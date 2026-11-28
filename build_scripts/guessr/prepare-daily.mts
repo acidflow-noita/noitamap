@@ -1,7 +1,10 @@
 /** Consume a completed main-world bake; never modify or delay map publication. */
 import { createHash, randomBytes } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
+import sharp from 'sharp';
+import { cropCluePixels } from '../../src/guessr/clue-pixels';
 import { readFile, writeFile, mkdir, readdir, symlink, stat } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exportImageSet } from './export-image-set.mjs';
 import { prepareWorkerData } from './prepare-worker-data.mts';
@@ -103,7 +106,16 @@ export async function prepareDaily(options: {
   const random = () => createHash('sha256').update(entropy).update(String(counter++)).digest().readUInt32LE(0) / 4294967296;
   const source = createPreparedRoundSource(async path => new Response(await readFile(join(workerDirectory, path))), pendingImages, pendingReference, random);
   const config = await source.config(), rounds = await withProgress('Selecting Daily rounds', DAILY_ROUNDS, async progress => {
-    const selected = await source.sampleRounds(DAILY_ROUNDS); progress.advance(selected.length); return selected;
+    const selected = await source.sampleRounds(DAILY_ROUNDS);
+    for (const round of selected) {
+      const rgba=await cropCluePixels(round.frames,{dx:0,dy:0,level:0},async frame=>{
+        const {data,info}=await sharp(join(output,'clues/images',basename(frame.image))).toColourspace('srgb').ensureAlpha().raw().toBuffer({resolveWithObject:true});
+        return {data,width:info.width,height:info.height};
+      });
+      round.opening=deflateSync(rgba).toString('base64');
+      progress.advance();
+    }
+    return selected;
   }, { unit: 'rounds' });
   const pack: DailyImagePack = {
     schemaVersion: 1, day: options.day, seed, version: config.version, renderId: manifest.renderId,

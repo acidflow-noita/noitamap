@@ -13,6 +13,9 @@ export function hostSnapshot(game: StreamGame): StreamGame {
   return { ...visible, ...(game.stage === 'complete' && reviewFlags?.length ? { reviewSuggested: true as const } : {}), recentNonces: undefined, receipts: undefined, submittedCounts: submittedCounts(game),
     participants: game.participants.map(player => hostPlayer(game, player)),
     session: { ...game.session, token: '', rounds: game.session.rounds.map((round, i) => ({ ...round, token: '',
-      clue: game.reveals[i] || i === game.round && game.timing?.phase === 'play' ? round.clue : { frames: [] },
+      clue: game.reveals[i] ? game.session.privateClues ? {frames:round.clue.frames} : round.clue
+        : i === game.round && game.timing?.phase === 'play'
+          ? game.session.privateClues ? {privateView: round.clue.privateView} : round.clue
+          : {frames: []},
       difficultyTier: game.reveals[i] || i === game.round && game.timing?.phase === 'play' ? round.difficultyTier : undefined })) } };
 }

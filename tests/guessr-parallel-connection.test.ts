@@ -117,7 +117,7 @@ it('automatically reconnects and replays exactly the same unacknowledged submiss
   expect(JSON.stringify(sessionStorage)).not.toContain('provider-token');
   first.close(1011); await vi.advanceTimersByTimeAsync(1500);
   const second = Socket.all[1]; await authorized(second);
-  expect(JSON.parse(second.sent[0])).toEqual({ type: 'authorize', protocol: 2, role: 'resume', ticket: 'safe-resume-ticket' });
+  expect(JSON.parse(second.sent[0])).toEqual({ type: 'authorize', protocol: 2, privateClues:true, role: 'resume', ticket: 'safe-resume-ticket' });
   expect(auth).toHaveBeenCalledOnce();
   expect(JSON.parse(second.sent[1])).toEqual({ type: 'guess', submission });
   second.receive({ type: 'receipt', round: 1, roundId: submission.roundId, nonce: submission.nonce, revision: 1, accepted: true });

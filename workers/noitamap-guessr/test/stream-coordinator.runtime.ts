@@ -17,6 +17,7 @@ import { encodeReplayFrames, type ReplayFrame } from '../../../src/guessr/clue-r
 import { encodeMapFrames, MAP_RECORD_CHARS } from '../../../src/guessr/guess-map-replay';
 import { archiveReplayBatch } from '../src/clue-replay-store';
 import { archivedClueReplay } from '../src/result-storage';
+import { decodeCluePixels, unpackClueImage } from '../../../src/guessr/private-clue';
 
 const sockets: WebSocket[] = [];
 afterEach(async () => { sockets.splice(0).forEach(s => { try { s.close(); } catch {} }); await reset(); });
@@ -261,9 +262,13 @@ it('reports missing and expired games without an upgrade, but keeps live games a
   const expired = await probe(session.id); expect(expired.status).toBe(404);
   expect(await expired.text()).toBe('Game unavailable');
 });
-async function fixture(mode: 'stream' | 'pvp' = 'stream') {
+async function fixture(mode: 'stream' | 'pvp' = 'stream', privateClues=false) {
   const now = Date.now(), service = new StreamService(streamSource(), streamSecret);
   const session = { ...await service.start(streamHost, now, 'parallel', 3, { mode }), live: true as const };
+  if(privateClues){
+    session.privateClues=true;session.imageRoot='https://a1b2c3d4.noitaguessr-tiles.pages.dev/images';
+    for(const r of session.rounds)r.clue={frames:[{image:session.imageRoot+'/'+ 'a'.repeat(32)+'.webp',x:-256,y:-256,width:512,height:512}]};
+  }
   const stub = env.STREAM_COORDINATORS.getByName(session.id);
   await stub.initialize({ owner: streamHost.sub, session, seconds: 30,
     reveals: await service.coordinatorReveals(session.token, streamHost, now) });
@@ -275,11 +280,11 @@ async function fixture(mode: 'stream' | 'pvp' = 'stream') {
       headers: { Origin: 'https://dynamic-map.noitamap.com', Upgrade: 'websocket', ...(address ? { 'CF-Connecting-IP': address } : {}) },
     }), { ...env, STREAM_ENABLED: 'true', GAME_SIGNING_SECRET: '' } as Env);
     expect(response.status).toBe(101);
-    const socket = response.webSocket!; sockets.push(socket); socket.accept();
+    const socket = response.webSocket!; sockets.push(socket); socket.binaryType='arraybuffer';socket.accept();
     const messages: ParallelServerMessage[] = [];
     const waiters: { match(value: ParallelServerMessage): boolean; resolve(value: ParallelServerMessage): void }[] = [];
     socket.addEventListener('message', event => {
-      if (event.data === 'pong') return;
+      if (typeof event.data!=='string' || event.data === 'pong') return;
       const value = JSON.parse(String(event.data)); messages.push(value);
       for (let i = waiters.length - 1; i >= 0; i--) if (waiters[i].match(value)) waiters.splice(i, 1)[0].resolve(value);
     });
@@ -288,11 +293,46 @@ async function fixture(mode: 'stream' | 'pvp' = 'stream') {
       waiters.push({ match, resolve: value => { clearTimeout(timeout); resolve(value); } });
     });
     const authorized = wait(m => rejected ? m.type === 'error' && m.code === 'capacity' : m.type === 'authorized');
-    socket.send(JSON.stringify({ type: 'authorize', protocol: 2, role: 'resume', ticket })); await authorized;
+    socket.send(JSON.stringify({ type: 'authorize', protocol: 2, privateClues:true, role: 'resume', ticket })); await authorized;
     return { socket, messages, wait, send: (data: unknown) => socket.send(JSON.stringify(data)) };
   };
   return { stub, session, join };
 }
+it.each(['stream','pvp'] as const)('grants exact %s pixels per player, persists their allowance and keeps future views closed',async mode=>{
+  const {stub,session,join}=await fixture(mode,true);
+  const host=await join('host'), player=await join();
+  await runInDurableObject(stub,(_,state)=>{
+    const stored=JSON.parse(state.storage.sql.exec<{data:string}>('SELECT data FROM game').one().data);
+    stored.game.timing.phase='play';stored.game.stage='guess';stored.game.timing.chatRound=0;
+    stored.game.timing.startsAt=Date.now()-1000; stored.game.timing.deadline=Date.now()+60000;
+    stored.game.timing.windows[0]={opensAt:Date.now()-1000,closesAt:Date.now()+60000,closed:false};
+    state.storage.sql.exec('UPDATE game SET data=?',JSON.stringify(stored));
+  });
+  await evictDurableObject(stub,{webSockets:'hibernate'});
+  const state=player.wait(m=>m.type==='state');
+  player.send({type:'recover'}); expect(JSON.stringify(await state)).not.toContain('/images/');
+  const hostState=host.wait(m=>m.type===(mode==='stream'?'host':'state'));
+  host.send({type:'recover'}); expect(JSON.stringify(await hostState)).not.toContain('/images/');
+  const roundId=session.rounds[0].id, from={dx:0,dy:0,level:0}, camera={...from,level:1};
+  const denied=player.wait(m=>m.type==='clue-view-error');
+  player.send({type:'clue-view',request:crypto.randomUUID(),roundId:session.rounds[1].id,from,camera});
+  await denied;
+  const data=new Promise<ArrayBuffer>((resolve,reject)=>{
+    const clock=setTimeout(()=>reject(Error('Missing authorized image: '+JSON.stringify(player.messages.map(m=>m.type)))),2500);
+    const read=(e:MessageEvent)=>{if(e.data instanceof ArrayBuffer){clearTimeout(clock);player.socket.removeEventListener('message',read);resolve(e.data);}};
+    player.socket.addEventListener('message',read);
+  });
+  player.send({type:'clue-view',request:crypto.randomUUID(),roundId,from,camera});
+  const image=unpackClueImage(await data);
+  expect(image.progress.widest).toBe(1);
+  expect((await decodeCluePixels(camera,image.compressed)).length).toBe(54*24*4);
+  await evictDurableObject(stub,{webSockets:'hibernate'});
+  const receipt=player.wait(m=>m.type==='receipt');
+  player.send({type:'guess',submission:{roundId,point:streamAnswer,maximum:5000,nonce:'0011223344556677',revision:1,automatic:false}});
+  expect(await receipt).toMatchObject({accepted:true,maximum:4600});
+  const remaining=await runInDurableObject(stub,(_,s)=>s.storage.sql.exec<{player:string}>('SELECT player FROM clue_grants').toArray());
+  expect(remaining).toEqual([{player:'200'}]);
+});
 it('persists one latest guess across hibernation and reconnect, and rejects retired relays', async () => {
   const { stub, session, join } = await fixture();
   const host = await join('host'), player = await join();

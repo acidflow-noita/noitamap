@@ -243,7 +243,7 @@ export async function streamRoute(
         await reserveFinish(env,id,'',gameRequests(mode,rounds),now+DAY_MS,now);
         const selected = source ? { source } : mode === 'pvp' ? { source: preparedSource(env) } : await generatedStreamSource(env, now);
         const service = new StreamService(selected.source, env.STREAM_SIGNING_SECRET || '');
-        const session = { ...await service.start(user, now, data.transport, rounds, { mode, streaming: data.streaming as boolean | undefined, id }), live: true as const };
+        const session = { ...await service.start(user, now, data.transport, rounds, { mode, streaming: data.streaming as boolean | undefined, id }), live: true as const, privateClues: true as const };
         if ('dataset' in selected) { session.dataset = selected.dataset; session.imageRoot = selected.imageRoot; }
         await env.STREAM_COORDINATORS.getByName(session.id).initialize({ owner: user.sub, session,
           reveals: await service.coordinatorReveals(session.token, user, now), seconds });

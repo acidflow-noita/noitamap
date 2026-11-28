@@ -1180,7 +1180,9 @@ export class StreamUI {
     );
     updateRoundIndicators(main, game.clue, reveal?.area.difficultyTier ?? game.session.rounds[index].difficultyTier);
     if (reveal || game.stage === "closing") {
-      const viewport = new ClueViewport(clue, game.session.rounds[index].clue);
+      const source=game.session.rounds[index].clue;
+      const viewport = new ClueViewport(clue,source,256,undefined,source.privateView && this.parallel
+        ? camera=>this.parallel!.clueViews.read(source.privateView!,camera,game.clue) : undefined);
       this.hooks.cleanupClue(() => viewport.destroy());
       void viewport
         .show(reveal ? { dx: 0, dy: 0, level: 6 } : game.clue)
@@ -1198,6 +1200,7 @@ export class StreamUI {
           256,
           this.save,
           { compact: true, difficultyTier: game.session.rounds[index].difficultyTier,
+            readView:this.parallel?.clueViews.read,resumeView:this.parallel?.clueViews.resume,
             onCamera: (camera, action) => this.parallel?.recordCamera(game.session.rounds[index].id, camera, action) },
         ),
       );

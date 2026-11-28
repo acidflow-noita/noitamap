@@ -5,6 +5,8 @@ export interface ClueImage {
   height: number;
 }
 export interface ClueSource {
+  /** Active game clients receive only the compressed pixels of the opening view. */
+  privateView?: { roundId: string; opening: string };
   views?: Record<string, ClueImage>;
   /** Reusable images positioned relative to the hidden starting point. */
   frames?: PreparedFrame[];

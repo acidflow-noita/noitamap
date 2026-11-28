@@ -28,6 +28,7 @@ export interface StreamRound {
   token: string;
 }
 export interface StreamSession {
+  privateClues?: true;
   clueReplays?: true;
   protocol?: number;
   imageRoot?: string;

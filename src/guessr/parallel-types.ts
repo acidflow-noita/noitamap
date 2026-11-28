@@ -46,7 +46,8 @@ export type ParallelAuthorization =
   | { role: 'player'; accessToken: string }
   | { role: 'resume'; ticket: string };
 export type ParallelClientMessage =
-  | ({ type: 'authorize'; protocol?: number } & ParallelAuthorization)
+  | ({ type: 'authorize'; protocol?: number; privateClues?: true } & ParallelAuthorization)
+  | import('./private-clue').ClueViewRequest
   | { type: 'clue-frames'; roundId: string; frames: import('./clue-replay').ReplayFrame[]; mapMoves?: MapPacket }
   | { type: 'clue-read'; request: string; round: number; player: string }
   | { type: 'activity'; id: string; roundId: string }
@@ -61,6 +62,8 @@ export type ParallelClientMessage =
   | { type: 'advance'; id: string }
   | { type: 'recover' };
 export type ParallelServerMessage =
+  | { type: 'clue-view-error'; request: string }
+  | { type: 'clue-progress'; roundId: string; progress: import('./rules').ClueProgress }
   | { type: 'authorized'; ticket: string; expiresAt: number; player: StreamPlayer; now: number; acceptedRevisions?: Record<string, number>; clueReplays?: true; guessMapReplays?: true }
   | { type: 'clue-ack'; roundId: string; through: number }
   | { type: 'clue-replay'; request: string; replay: import('./clue-replay').ClueReplay | null }

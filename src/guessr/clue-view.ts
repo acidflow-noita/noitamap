@@ -37,9 +37,12 @@ export function attachClueControls(
   travelStep: number,
   onChange: () => void,
   options: { compact?: boolean; difficultyTier?: AreaDifficulty | null | (() => AreaDifficulty | null | undefined);
+    readView?: import('./private-clue').ReadClueView;
+    resumeView?: (round:string,local:ClueProgress)=>ClueProgress|Promise<ClueProgress>;
     onExplore?: () => void; onCamera?: (camera: import('./clue-camera').Camera, action: CameraAction) => void } = {},
 ): () => void {
-  const viewport = new ClueViewport(clue, place, travelStep);
+  const viewport = new ClueViewport(clue, place, travelStep, undefined, place.privateView && options.readView
+    ? camera => options.readView!(place.privateView!,camera,progress) : undefined);
   clue.setAttribute('aria-keyshortcuts', Object.values(shortcuts).join(' '));
   bindAttribute(clue, 'aria-description', clueShortcutHelp);
   const controls = document.createElement("div");
@@ -213,8 +216,9 @@ export function attachClueControls(
     update();
     try {
       const explored = level > progress.level || level === progress.level && (dx !== progress.dx || dy !== progress.dy);
-      await viewport.show({ dx, dy, level }, () => {
-        changeClue(place, progress, dx, dy, level);
+      await viewport.show({ dx, dy, level }, authority => {
+        if (authority) Object.assign(progress,authority);
+        else changeClue(place, progress, dx, dy, level);
         options.onCamera?.({ dx, dy, level }, action);
         if (explored) options.onExplore?.();
         onChange();
@@ -223,7 +227,7 @@ export function attachClueControls(
     } catch {
       if (!stopped) {
         const message = bindText(document.createTextNode(""), () =>
-          `${tr("Image could not load. No points were charged.")} `);
+          `${tr(place.privateView ? "Clue image could not load. Reopen the round to retry." : "Image could not load. No points were charged.")} `);
         const retry = document.createElement("button");
         retry.type = "button";
         retry.className = "btn btn-sm btn-outline theme-secondary clue-retry";
@@ -264,7 +268,14 @@ export function attachClueControls(
       popover.setContent({ '.popover-header': shortcutTitle(label), '.popover-body': key });
     }
   });
-  void load(progress.dx, progress.dy, progress.level);
+  const firstView=()=>load(progress.dx, progress.dy, progress.level);
+  if(place.privateView && options.resumeView) {
+    pending=true;update();
+    void Promise.resolve(options.resumeView(place.privateView.roundId,progress))
+      .then(saved=>Object.assign(progress,saved))
+      .catch(()=>{})
+      .finally(()=>{pending=false;if(!stopped)void firstView();});
+  } else void firstView();
   return () => {
     stopped = true;
     document.removeEventListener('keydown', keydown);

@@ -55,6 +55,8 @@ export function watchParallelGame(viewer: TwitchViewer, _channel: string, gameId
     },
     submit: (input: ParallelSubmission) => { connect(); if (!socket) throw Error('Join game'); socket.submit(input); },
     recordCamera: (roundId: string, camera: import('./clue-camera').Camera, action?: import('./clue-replay').CameraAction) => socket?.recordCamera(roundId, camera, action),
+    readView: (...args: Parameters<import('./private-clue').ReadClueView>) => socket?.clueViews.read(...args) ?? Promise.reject(Error('Join game')),
+    resumeView: (round:string,local:import('./rules').ClueProgress)=>socket?.clueViews.resume(round,local)??local,
     recordMap: (roundId: string, pose: import('./guess-map-replay').MapPose, action: import('./guess-map-replay').MapReplayAction, at: number) =>
       socket?.recordMap(roundId, pose, action, at),
     readReplay: (round: number, player: string, signal: AbortSignal) =>
