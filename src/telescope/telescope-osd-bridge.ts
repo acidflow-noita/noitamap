@@ -3305,7 +3305,6 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
     const originFlag = pillarOriginByPoi.get(String((item.poi as any).id));
     const assoc = (originFlag ? pillarLocationForFlag(originFlag) : null) ?? defaultAssoc;
     if (assoc) {
-      const a = assoc;
       const pillarBtn = document.createElement('button');
       pillarBtn.type = 'button';
       pillarBtn.className = 'btn btn-sm btn-outline theme-secondary poi-card-pillar-button';
@@ -3314,21 +3313,11 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
       pillarBtn.title = i18next.t('poi.pillarGoto', 'Show on map');
       pillarBtn.onclick = e => {
         e.stopPropagation();
-        const v = (window as any).__osdViewer;
-        if (!v) return;
-        // Open the SPECIFIC segment's card for this achievement (this also
-        // closes the current card and runs the cinematic goto). Fall back to a
-        // plain pan to the column if the segment marker isn't indexed.
-        const seg = globalMarkerData?.items.find(
-          it => (it.poi as any).item === 'pillar_segment' && (it.poi as any).flag === a.flag
-        )?.poi as any;
-        if (seg) {
-          openTooltipForPOI(seg.id, v, { fallbackX: seg.x, fallbackY: seg.y, fallbackPoi: seg });
-        } else if (typeof v.panToTarget === 'function') {
-          v.panToTarget(a.x, a.y);
-        } else if (v.viewport) {
-          v.viewport.panTo(new (OpenSeadragon as any).Point(a.x, a.y), true);
-        }
+        if (!request.isCurrent()) return;
+        const segment = globalMarkerData?.items.find(
+          it => (it.poi as any).item === 'pillar_segment' && (it.poi as any).flag === assoc.flag
+        );
+        navigateToMarker(segment, (window as any).__osdViewer ?? viewer, { fallbackX: assoc.x, fallbackY: assoc.y });
       };
       topBar.appendChild(pillarBtn);
     }
@@ -4877,22 +4866,20 @@ function installClickHandler(viewer: OSDViewer, data: MarkerData): void {
   viewer.addHandler('canvas-drag', hideMarkerTooltip);
 }
 
+interface MarkerNavigationOptions {
+  sidebarRightPx?: number;
+  fallbackX?: number;
+  fallbackY?: number;
+  owner?: POICardOwner;
+  reportReturn?: { label: string; onClose(): void };
+}
+
 export function openTooltipForPOI(
   poiId: string,
   viewer: any,
-  opts?: { sidebarRightPx?: number; fallbackX?: number; fallbackY?: number; fallbackPoi?: any; owner?: POICardOwner; reportReturn?: { label: string; onClose(): void } }
+  opts?: MarkerNavigationOptions & { fallbackPoi?: any }
 ): void {
-  if (!poiId || poiId === 'undefined' || poiId === 'null' || drawingOwnsMapPointer() || isDropOverlayActive()) { opts?.reportReturn?.onClose(); return; }
-
-  // Close any tooltip card that was already open. Otherwise the previous POI's
-  // card sits on screen for ~2 s during the cinematic pan before getting
-  // replaced, which looks like the click did nothing.
-  const returnAction = opts?.reportReturn;
-  const request = poiCards.begin(opts?.owner ?? poiCards.owner ?? 'map', returnAction ? () => {
-    if (reportCardReturn === returnAction) reportCardReturn = undefined;
-    returnAction.onClose();
-  } : undefined);
-  if (returnAction) reportCardReturn = returnAction;
+  if (!poiId || poiId === 'undefined' || poiId === 'null') { opts?.reportReturn?.onClose(); return; }
 
   // Find the exact marker item based on its reference or fallback ID
   let item = globalMarkerData
@@ -4921,6 +4908,19 @@ export function openTooltipForPOI(
       h: entry?.h ?? 16,
     };
   }
+
+  navigateToMarker(item, viewer, opts);
+}
+
+/** Release the source card before moving the camera, including coordinate-only trips. */
+function navigateToMarker(item: MarkerItem | undefined, viewer: any, opts?: MarkerNavigationOptions): void {
+  if (drawingOwnsMapPointer() || isDropOverlayActive()) { opts?.reportReturn?.onClose(); return; }
+  const returnAction = opts?.reportReturn;
+  const request = poiCards.begin(opts?.owner ?? poiCards.owner ?? 'map', returnAction ? () => {
+    if (reportCardReturn === returnAction) reportCardReturn = undefined;
+    returnAction.onClose();
+  } : undefined);
+  if (returnAction) reportCardReturn = returnAction;
 
   // Decide where to pan to. Prefer the marker's exact position; otherwise use
   // the caller-supplied fallback world coords (so the cinematic pan still

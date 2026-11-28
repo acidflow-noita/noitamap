@@ -61,6 +61,7 @@
   margin: 0;
   letter-spacing: -0.015em;
 }
+.lobby-mode-heading { align-items: center; }
 .lobby-mode-heading .badge {
   padding: 0.15rem 0.45rem;
   font-size: 0.75rem;
@@ -89,7 +90,6 @@
   flex-wrap: nowrap;
 }
 .lobby-stream .lobby-mode-heading {
-  align-items: center;
   gap: .375rem;
 }
 .lobby-stream .lobby-mode-heading h2 { white-space: nowrap; }
