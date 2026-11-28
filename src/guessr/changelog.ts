@@ -11,6 +11,7 @@ export const GUESSR_CHANGELOG = {
   date: '2026-11-28',
   features: latestFeatures,
   notes: [
+    'In the game menu, the Pro badge is now centered vertically beside the mode name.',
     'The opening clue now appears for chat participants when the countdown ends.',
     'The game skips starting locations that still show a single color after you zoom out four times.',
     'Players voted 8 to 2 to exclude hard puzzles. This applies to new games in all four modes.',
