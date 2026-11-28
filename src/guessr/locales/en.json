@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "During the final round, players in chat see the streamer’s name above the scores.",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.",
+  "The opening clue now appears for chat participants when the countdown ends.": "The opening clue now appears for chat participants when the countdown ends.",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "The game skips starting locations that still show a single color after you zoom out four times.",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "In competitive games, each clue image shows only the terrain visible at the current zoom and position.",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "The clue and guess maps play side by side as a player pans, zooms and submits a guess.",
   "Clue map": "Clue map",
   "Guess map": "Guess map",

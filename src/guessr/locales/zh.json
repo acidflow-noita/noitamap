@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "在最后一轮中，聊天室里的玩家会在分数上方看到主播的名字。",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "在小屏幕上，放置图钉的空间更充裕。回放地图在每个缩放级别下都会填满其面板。",
+  "The opening clue now appears for chat participants when the countdown ends.": "倒计时结束后，聊天参与者现在会看到开场线索。",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "当你缩小四级后，游戏会跳过那些仍然显示为单一颜色的起始位置。",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "在竞技模式中，每张线索图仅显示当前缩放级别和位置下可见的地形。",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "线索地图和猜测地图并排回放，展示玩家平移、缩放并提交猜测的过程。",
   "Clue map": "线索地图",
   "Guess map": "猜测地图",

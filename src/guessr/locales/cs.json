@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "Během finálového kola se hráčům v chatu nad skóre zobrazuje jméno streamera.",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "Na malých obrazovkách máte více místa pro umístění značky. Mapa záznamu vyplňuje celý panel na všech úrovních přiblížení.",
+  "The opening clue now appears for chat participants when the countdown ends.": "Úvodní nápověda se nyní účastníkům chatu zobrazí po skončení odpočítávání.",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "Hra přeskočí výchozí lokace, které i po čtyřnásobném oddálení zobrazení stále zobrazují pouze jednu barvu.",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "V soutěžních hrách zobrazuje každý obrázek s nápovědou pouze terén viditelný při aktuálním přiblížení a z aktuální pozice.",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "Mapa nápovědy a mapa tipů se zobrazují vedle sebe, zatímco hráč posouvá pohled, mění přiblížení a odesílá tip.",
   "Clue map": "Mapa nápovědy",
   "Guess map": "Mapa tipů",

@@ -1,6 +1,18 @@
 import { bindAttribute, bindText } from './i18n';
 
 export const guessrFeatures = {
+  finalTurn: {
+    title: 'Waiting for the streamer',
+    note: 'During the final round, players in chat see the streamer’s name above the scores.',
+  },
+  mapFit: {
+    title: 'Guess map',
+    note: 'On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.',
+  },
+  competitiveClues: {
+    title: 'Clue map',
+    note: 'In competitive games, each clue image shows only the terrain visible at the current zoom and position.',
+  },
   replays: {
     title: 'Round replays',
     note: 'Watch the clue and guess map together. On phones, follow the action or choose a map.',
@@ -32,7 +44,9 @@ export const guessrFeatures = {
 } as const;
 
 type Feature = keyof typeof guessrFeatures;
-export const latestFeatures: readonly Feature[] = ['replays', 'scoreSummary', 'roundCount', 'markers', 'hostReview', 'limits', 'clueReset'];
+export const latestFeatures: readonly Feature[] = [
+  'finalTurn', 'mapFit', 'competitiveClues', 'replays', 'scoreSummary', 'roundCount', 'markers', 'hostReview', 'limits', 'clueReset',
+];
 
 export function newFeatureBadge(feature: Feature) {
   const badge = document.createElement('span');

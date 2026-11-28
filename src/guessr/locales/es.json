@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "Durante la ronda final, los jugadores que participan en el chat ven el nombre del streamer encima de las puntuaciones.",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "En las pantallas pequeñas hay más espacio para colocar un marcador. El mapa de repetición ocupa todo el panel en cualquier nivel de zoom.",
+  "The opening clue now appears for chat participants when the countdown ends.": "Ahora, la primera pista aparece para los participantes en el chat cuando termina la cuenta atrás.",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "El juego se salta las ubicaciones iniciales que siguen mostrando un solo color después de alejar la imagen cuatro veces.",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "En las partidas competitivas, cada imagen de pista muestra únicamente el terreno visible con el nivel de zoom y la posición actuales.",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "Los mapas de la pista y de respuestas se muestran en paralelo mientras el jugador desplaza la vista, cambia el zoom y envía su respuesta.",
   "Clue map": "Mapa de la pista",
   "Guess map": "Mapa de respuestas",

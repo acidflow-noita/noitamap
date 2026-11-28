@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "Finaalikierroksen aikana chatissa olevat pelaajat näkevät striimarin nimen pisteiden yläpuolella.",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "Pienillä näytöillä on enemmän tilaa merkin sijoittamiseen. Uusintakartta täyttää paneelinsa kaikilla zoomausasteilla.",
+  "The opening clue now appears for chat participants when the countdown ends.": "Chatin osallistujille näkyy nyt avausvihje, kun lähtölaskenta päättyy.",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "Peli ohittaa ne lähtöpaikat, jotka näkyvät edelleen yksivärisinä, kun olet loitonnut näkymää neljä kertaa.",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "Kilpailupeleissä jokaisessa vihjekuvassa näkyy vain se maasto, joka on näkyvissä nykyisellä zoomausasteella ja sijainnissa.",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "Vihjekartta ja arvauskartta näkyvät rinnakkain, kun pelaaja siirtää näkymää, zoomaa ja lähettää arvauksensa.",
   "Clue map": "Vihjekartta",
   "Guess map": "Arvauskartta",

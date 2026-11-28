@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "Under finalrundan ser spelarna i chatten streamarens namn ovanför poängen.",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "På små skärmar finns det mer utrymme att placera en markör. Kartan för repris fyller hela fönstret oavsett zoomnivå.",
+  "The opening clue now appears for chat participants when the countdown ends.": "Den inledande ledtråden visas nu för chattdeltagarna när nedräkningen är slut.",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "Spelet hoppar över startplatser som fortfarande visas i en enda färg när du har zoomat ut fyra gånger.",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "I tävlingsspel visar varje ledtrådsbild endast den terräng som är synlig vid den aktuella zoomnivån och positionen.",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "Ledtrådskartan och gissningskartan visas sida vid sida medan spelaren panorerar, zoomar och skickar en gissning.",
   "Clue map": "Ledtrådskarta",
   "Guess map": "Gissningskarta",

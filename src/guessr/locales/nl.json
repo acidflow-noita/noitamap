@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "Tijdens de laatste ronde zien spelers in de chat de naam van de streamer boven de scores staan.",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "Op kleine schermen heb je meer ruimte om een markering te plaatsen. De herhalingskaart vult het paneel volledig op elk zoomniveau.",
+  "The opening clue now appears for chat participants when the countdown ends.": "De openingsaanwijzing wordt nu aan de deelnemers aan de chat getoond zodra het aftellen is afgelopen.",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "Het spel slaat startlocaties over die nog steeds één kleur weergeven nadat je vier keer hebt uitgezoomd.",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "In competitieve spellen toont elke aanwijzingsafbeelding alleen het terrein dat zichtbaar is bij de huidige zoomfactor en positie.",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "De aanwijzingskaart en raadkaart staan naast elkaar terwijl de speler de kaart verschuift, zoomt en een gok instuurt.",
   "Clue map": "Aanwijzingskaart",
   "Guess map": "Raadkaart",
