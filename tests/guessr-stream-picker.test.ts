@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url":"https://noitamap.test/"}
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deflateSync } from 'node:zlib';
 import { mountStreamPicker } from '../src/guessr/stream-picker';
 import { encodeViewerClue, viewerClueLink } from '../src/guessr/viewer-clue';
+import { encodeOpening } from '../src/guessr/private-clue';
 import type { TwitchViewer, TwitchViewerState } from '../src/guessr/twitch-viewer';
 import type { ImageGameConfig } from '../src/guessr/image-game';
-import type { Point } from '../src/guessr/rules';
+import type { ClueProgress, Point } from '../src/guessr/rules';
 import type { LiveRoomView } from '../src/guessr/live-room-types';
 import type { StreamPublishedResult, StreamResult } from '../src/guessr/stream-types';
 import i18next from '../src/i18n';
@@ -21,7 +23,8 @@ const confirmation = vi.hoisted(() => ({ quit: undefined as (() => Promise<unkno
 vi.mock('../src/guessr/quit-game', () => ({ confirmQuitGame: (quit: () => Promise<unknown>) => { confirmation.quit = quit; } }));
 vi.mock('../src/guessr/parallel-game-client', () => ({ watchParallelGame: (_viewer: unknown, _channel: string, _id: string, events: NonNullable<typeof parallel.events>) => {
   parallel.events = events; events.status('connected', '');
-  return { hasJoined: () => true, join() {}, now: () => Date.now(), submit: parallel.submit, nextRevision: () => 1, explored() {}, command: parallel.command, receive() {}, transport() { events.status('connected', ''); }, retry: parallel.retry, requestRecovery() {}, dispose() {} };
+  return { hasJoined: () => true, join() {}, now: () => Date.now(), submit: parallel.submit, nextRevision: () => 1, explored() {}, command: parallel.command, receive() {}, transport() { events.status('connected', ''); }, retry: parallel.retry, requestRecovery() {}, dispose() {},
+    resumeView: (_round: string, local: ClueProgress) => ({ ...local }) };
 } }));
 const ui = vi.hoisted(() => ({ pick: (_point: Point) => {}, show: vi.fn(async (_camera: unknown, ready?: () => void) => { await Promise.resolve(); ready?.(); return true; }), destroy: vi.fn(), notice: vi.fn(), markers: vi.fn() }));
 vi.mock('../src/guessr/button-notice', () => ({ buttonNotice: () => ({ show: ui.notice, dispose: vi.fn() }) }));
@@ -93,15 +96,19 @@ describe('shared channel guess picker', () => {
     expect(f.viewer.disconnect).not.toHaveBeenCalled();
     expect(f.viewer.connect).not.toHaveBeenCalled();
   });
-  it('allows zoom and travel when each countdown ends on the same page', async () => {
+  it.each(['prepared', 'private'])('draws each %s opening and allows zoom and travel when the countdown ends', async kind => {
     vi.useFakeTimers();
     const id = '11111111-1111-4111-8111-111111111111';
     const f = mount(`/guess/wuote/${gameCode(id, 'parallel')}/`, { connected: true, login: 'viewer', userId: '123' });
+    const opening = deflateSync(new Uint8Array(27 * 12 * 4).fill(255)).toString('base64');
     for (const round of [1, 2]) {
       const startsAt = Date.now() + 3000;
+      const roundId = '22222222-2222-4222-8222-' + String(round).padStart(12, '0');
+      const drawsBeforeRound = ui.show.mock.calls.length;
       parallel.events!.state({ schema: 1, channel: 'wuote', gameId: id, hostId: '456', revision: round,
-        phase: 'guess', online: true, paused: false, round, totalRounds: 3, roundId: `round-${round}`,
-        clue: new URL(roundLink('/guess/?channel=wuote', round, true)).hash.slice(6), expiresAt: startsAt + 60000,
+        phase: 'guess', online: true, paused: false, round, totalRounds: 3, roundId,
+        clue: kind === 'private' ? encodeOpening(round - 1, { roundId, opening })
+          : new URL(roundLink('/guess/?channel=wuote', round, true)).hash.slice(6), expiresAt: startsAt + 60000,
         timing: { phase: 'play', startsAt, deadline: startsAt + 30000, seconds: 30, hostRound: round, chatRound: round } });
       await flush();
       const controls = f.main.querySelector<HTMLElement>('.clue-controls')!;
@@ -113,6 +120,8 @@ describe('shared channel guess picker', () => {
       expect(timer.getAttribute('aria-label')).toBe('Starting in 3');
       expect(f.main.querySelector('.stream-countdown')!.textContent).toBe('Starting in 3');
       expect(controls.inert).toBe(true);
+      expect(ui.show).toHaveBeenCalledTimes(drawsBeforeRound + 1);
+      expect(ui.show.mock.lastCall?.[0]).toEqual({ dx: 0, dy: 0, level: 0 });
       const initialDraws = ui.show.mock.calls.length;
       zoom.click();
       expect(ui.show).toHaveBeenCalledTimes(initialDraws);
