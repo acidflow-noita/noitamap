@@ -41,6 +41,8 @@ export function validateDailyPack(value: unknown, projects: string[], now: numbe
     if (!round || !within(round.answer, b) || !Array.isArray(round.frames) || !round.frames.length || round.frames.length > 32)
       throw new Error('Invalid daily round.');
     scoreAreaGuess(round.area, round.answer, null);
+    if (round.opening !== undefined && (typeof round.opening!=='string' || !/^[A-Za-z0-9+/]{1,1800}={0,2}$/.test(round.opening)))
+      throw Error('Invalid Daily opening image.');
     for (const frame of round.frames) {
       if (![frame.x, frame.y, frame.width, frame.height].every(Number.isSafeInteger)
           || frame.width <= 0 || frame.height <= 0 || frame.width > 516 || frame.height > 516
@@ -121,7 +123,8 @@ export async function publishDaily(request: Request, env: PublisherEnv, now: num
     statements.push(env.DB.prepare(`INSERT INTO questions(challenge_id,ordinal,asset_key,name,biome,x,y,seed,area_json,clue_json) VALUES(?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(challenge_id,ordinal) DO UPDATE SET asset_key=excluded.asset_key,name=excluded.name,biome=excluded.biome,x=excluded.x,y=excluded.y,seed=excluded.seed,area_json=excluded.area_json,clue_json=excluded.clue_json
       WHERE NOT EXISTS(SELECT 1 FROM attempts WHERE challenge_id=questions.challenge_id) AND EXISTS(SELECT 1 FROM challenges WHERE id=questions.challenge_id AND publication_hash=?)`)
-      .bind(id, ordinal, image, round.area.label, round.area.label, round.answer.x, round.answer.y, pack.seed, JSON.stringify(round.area), JSON.stringify({ frames: round.frames }), digest));
+      .bind(id, ordinal, image, round.area.label, round.area.label, round.answer.x, round.answer.y, pack.seed, JSON.stringify(round.area),
+        JSON.stringify({frames:round.frames,opening:round.opening}), digest));
   }
   await env.DB.batch([...statements, ...generatedMapStatements(env.DB, pack, now)]);
   const current = await env.DB.prepare('SELECT publication_hash FROM challenges WHERE id=?').bind(id).first<{ publication_hash: string }>();

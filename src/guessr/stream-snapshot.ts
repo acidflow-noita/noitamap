@@ -1,10 +1,12 @@
 import { encodeViewerClue } from './viewer-clue';
+import { encodeOpening } from './private-clue';
 import type { StreamGame } from './stream-types';
 import type { LiveRoomView } from './live-room-types';
 import { streamsAhead } from './match-settings';
 
 const clueCache = new WeakMap<StreamGame['session'], Map<number, string>>();
 export function streamClue(game: StreamGame, round: number, imageRoot: string): string {
+  if (game.session.privateClues) return encodeOpening(round,game.session.rounds[round].clue.privateView!);
   imageRoot = game.session.imageRoot ?? imageRoot;
   let clues = clueCache.get(game.session);
   if (!clues) { clues = new Map(); clueCache.set(game.session, clues); }

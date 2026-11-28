@@ -52,6 +52,7 @@ import {
 } from "./image-game";
 import { supportedCamera, type ClueSource } from "./clue-camera";
 import { ClueViewport } from "./clue-viewport";
+import { DailyClueConnection } from './daily-clue-connection';
 import { createLobby, type LobbyOptions } from "./lobby";
 import { confirmQuitGame } from './quit-game';
 import { instructionSteps } from './stepper';
@@ -93,6 +94,7 @@ let view:
   "home";
 let streamUI: StreamUI | undefined;
 let ranked: RankedState | null = null;
+let dailyClues: DailyClueConnection | undefined;
 let rankedReadOnly = false;
 let publicDaily: DailyResultSummary | null = null;
 let rankedGuess: Point | null = null;
@@ -191,6 +193,7 @@ function saveRankedView(): void {
   }, rankedClue, rankedGuess);
 }
 function cleanup(): void {
+  if (view!=='ranked' || !ranked || ranked.status!=='active') { dailyClues?.dispose(); dailyClues=undefined; }
   generation++;
   clearClue?.();
   clearClue = undefined;
@@ -1375,6 +1378,8 @@ function openRanked(state: RankedState, reviewRound?: number, readOnly = false):
   if (state.status === 'active' && hasViewedDailyAnswers(state.day, storage)) { showDailyAnswersBlock(state.day); return; }
   if (!readOnly) rememberDailyResume(state, storage);
   rankedReadOnly = readOnly;
+  if (state.id!==dailyClues?.id || !state.clue?.privateView || readOnly) { dailyClues?.dispose();dailyClues=undefined; }
+  if (state.clue?.privateView && !readOnly && api) dailyClues??=new DailyClueConnection(api,state.id);
   ranked = state;
   rankedGuess = null;
   rankedClue = newClueProgress();
@@ -1446,7 +1451,8 @@ function renderRanked(): void {
   );
   const { clue, mapBar } = makePlayPanels(main, rankedGuess, false);
   updateRoundIndicators(main, rankedClue, ranked.difficultyTier);
-  if (ranked.clue) clearClue = attachClueControls(clue, ranked.clue, rankedClue, 256, saveRankedView, { difficultyTier: ranked.difficultyTier });
+  if (ranked.clue) clearClue = attachClueControls(clue, ranked.clue, rankedClue, 256, saveRankedView,
+    { difficultyTier: ranked.difficultyTier, readView:dailyClues?.read, resumeView:dailyClues?.resume });
   else if (ranked.image) void rankedImage(clue, ranked.image);
   addSubmit(mapBar, submitRanked, !rankedGuess);
 }
@@ -1488,7 +1494,7 @@ async function submitRanked(): Promise<void> {
     };
   }
   try {
-    const next = await api.request<RankedState>(
+    const next = current.clue?.privateView && dailyClues ? await dailyClues.submit(body) : await api.request<RankedState>(
       "/api/attempts/" + current.id + "/guess",
       { body },
     );

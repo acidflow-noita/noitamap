@@ -10,6 +10,7 @@ import { GuessMapOutbox } from './guess-map-outbox';
 import type { MapPose, MapReplayAction } from './guess-map-replay';
 import type { ClueReplay, ReplayLoader } from './clue-replay';
 import type { Camera } from './clue-camera';
+import { ClueChannel } from './clue-channel';
 
 type Command = Extract<ParallelClientMessage, { id: string }>;
 function authorizationCloseCode(error: unknown): number {
@@ -18,6 +19,7 @@ function authorizationCloseCode(error: unknown): number {
     || ['expired', 'validation', 'disconnected'].includes(value?.code ?? '') ? 4001 : 1013;
 }
 export class ParallelConnection {
+  readonly clueViews = new ClueChannel(message=>this.send(message));
   private socket?: WebSocket;
   private closed = false;
   private ready = false;
@@ -145,6 +147,7 @@ export class ParallelConnection {
     this.update(this.failures ? 'retrying' : 'connecting', this.failures ? 'Reconnecting…' : 'Connecting…');
     const url = new URL(`/api/streams/live/${this.gameId}/socket`, this.origin); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     const socket = this.socket = new WebSocket(url);
+    socket.binaryType='arraybuffer';
     const current = () => !this.closed && this.socket === socket;
     this.timer = setTimeout(() => { if (current() && !this.ready) socket.close(); }, 25000);
     socket.onopen = () => {
@@ -154,16 +157,24 @@ export class ParallelConnection {
         const authorization = !this.renewTicket && resume && resume.expiresAt > Date.now() + 60000
           ? { role: 'resume' as const, ticket: resume.ticket }
           : await this.authorize(this.renewTicket);
-        if (current()) socket.send(JSON.stringify({ type: 'authorize', protocol: GAME_PROTOCOL, ...authorization }));
+        if (current()) socket.send(JSON.stringify({ type: 'authorize', protocol: GAME_PROTOCOL, privateClues:true, ...authorization }));
       })().catch(error => { if (current()) socket.close(authorizationCloseCode(error), 'Authorization unavailable'); });
     };
     socket.onmessage = event => {
-      if (!current() || typeof event.data !== 'string') return;
+      if (!current()) return;
+      if (event.data instanceof ArrayBuffer) {
+        clearTimeout(this.pongDeadline);
+        void this.clueViews.receive(event.data).catch(()=>socket.close(1007));
+        return;
+      }
+      if (typeof event.data !== 'string') return;
       clearTimeout(this.pongDeadline);
       if (event.data === 'pong') return;
       if (event.data.length > 3 * 1024 * 1024) { socket.close(1009); return; }
       let message: ParallelServerMessage;
       try { message = JSON.parse(event.data); } catch { return; }
+      if (message.type==='clue-view-error') { this.clueViews.fail(message.request); return; }
+      if (message.type==='clue-progress') { this.clueViews.restore(message.roundId,message.progress); return; }
       if ('now' in message && Number.isFinite(message.now)) this.offset = message.now - Date.now();
       if (message.type === 'error' && message.code === 'play-capacity') {
         if (message.scope !== 'game-size') acceptStartAvailability(message.scope,message.resetAt);
@@ -210,7 +221,7 @@ export class ParallelConnection {
         };
         this.heartbeat = setInterval(this.probe, 10000);
         this.refreshAuth = setTimeout(() => {
-          void this.authorize().then(auth => { if (current()) socket.send(JSON.stringify({ type: 'authorize', protocol: GAME_PROTOCOL, ...auth })); })
+          void this.authorize().then(auth => { if (current()) socket.send(JSON.stringify({ type: 'authorize', protocol: GAME_PROTOCOL, privateClues:true, ...auth })); })
             .catch(error => { if (current()) socket.close(authorizationCloseCode(error), 'Authorization unavailable'); });
         }, Math.max(1000, message.expiresAt - this.now() - 60000));
       } else if (message.type === 'clue-ack') {
@@ -235,6 +246,7 @@ export class ParallelConnection {
     socket.onerror = () => { if (current()) socket.close(); };
     socket.onclose = event => {
       if (!current()) return;
+      this.clueViews.disconnect();
       for (const read of this.replayReads.values()) read.fail();
       connectionDiagnostic({ event: 'socket-close', transport: 'coordinator', status: event.code });
       this.ready = false; clearTimeout(this.timer); clearInterval(this.heartbeat); clearTimeout(this.pongDeadline); clearTimeout(this.refreshAuth);
@@ -279,6 +291,7 @@ export class ParallelConnection {
   }
   retry(): void { if (!this.ready) { this.authFailures = 0; this.connect(); } }
   dispose(): void {
+    this.clueViews.disconnect();
     this.flushReplay();
     this.replayOutbox.dispose();
     for (const read of this.replayReads.values()) read.fail();

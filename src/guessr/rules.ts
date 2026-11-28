@@ -77,7 +77,7 @@ export function changeClue(
   level: number,
 ): boolean {
   if (
-    (!place.views && !place.frames) ||
+    (!place.views && !place.frames && !place.privateView) ||
     !supportedCamera(place, { dx, dy, level })
   )
     return false;

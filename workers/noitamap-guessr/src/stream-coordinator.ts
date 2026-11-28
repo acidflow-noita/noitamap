@@ -17,6 +17,9 @@ import { streamRoundData, type StreamRoundView } from '../../../src/guessr/strea
 import { pvpSnapshot } from '../../../src/guessr/pvp-state';
 import { hostSnapshot, hostPlayer, submittedCounts } from '../../../src/guessr/host-snapshot';
 import { GAME_PROTOCOL } from '../../../src/guessr/game-protocol';
+import { ClueAccess } from './clue-access';
+import { maximumScore } from '../../../src/guessr/rules';
+import { hostMayGuess } from '../../../src/guessr/stream-timing';
 import { acceptedReplayGuess, appendReplayGuess, type AcceptedReplayGuess, appendClueFrames, archiveReplayBatch, createReplayTable, releasedClueReplay, replayReservation } from './clue-replay-store';
 import { networkTag, newNetworkKey, newPlayerReview, roundNetworkFlags, type PrivatePlayerReview } from '../../../src/guessr/network-review';
 
@@ -27,6 +30,7 @@ class GameStorageError extends Error {
 /** One authenticated, hibernating coordinator per game. A receipt is emitted
  * only after the submission transaction is durable. */
 export class StreamCoordinator extends DurableObject<Env> {
+  private clueAccess: ClueAccess;
   private record?: ParallelRecord;
   private queue: Promise<unknown> = Promise.resolve();
   private roundViews = new Map<number, StreamRoundView>();
@@ -34,6 +38,7 @@ export class StreamCoordinator extends DurableObject<Env> {
   private reviews = new Map<string, PrivatePlayerReview>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.clueAccess = new ClueAccess(ctx.storage.sql);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     // Do not allocate a database for arbitrary guessed IDs.
     if (ctx.storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='game'").toArray().length) this.restore();
@@ -60,6 +65,12 @@ export class StreamCoordinator extends DurableObject<Env> {
   async initialize(input: ParallelInitialization): Promise<void> {
     return this.exclusive(async () => {
       if (this.record) throw Error('Game already exists');
+      if (input.session.privateClues) {
+        const root=input.session.imageRoot ?? this.env.STREAM_IMAGE_ROOT!;
+        for(const round of input.session.rounds)
+          round.clue.privateView=await this.clueAccess.images.opening(round.id,round.clue.frames!,root);
+        this.clueAccess.initialize();
+      }
       this.record = createParallelRecord(input, Date.now());
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS game (id INTEGER PRIMARY KEY, data TEXT NOT NULL)');
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, data TEXT NOT NULL)');
@@ -154,6 +165,11 @@ export class StreamCoordinator extends DurableObject<Env> {
     const record = this.record!, attachment = this.attachment(socket), identity = attachment.identity;
     if (!identity || attachment.protocol !== GAME_PROTOCOL || identity.expiresAt <= Date.now()) return;
     const now = Date.now();
+    if (history && record.game.session.privateClues) {
+      const index=identity.role==='host' ? record.game.round : record.game.timing?.chatRound;
+      const round=index==null?undefined:record.game.session.rounds[index];
+      if (round) this.send(socket,{type:'clue-progress',roundId:round.id,progress:this.clueAccess.grants(identity.id,round.id).progress});
+    }
     if (identity.role === 'host' && !record.game.pvp) this.send(socket, { type: 'host', game: hostSnapshot(record.game), metrics: record.metrics, now,
       publicationError: record.publicationError, ended: record.ended });
     else {
@@ -184,6 +200,7 @@ export class StreamCoordinator extends DurableObject<Env> {
     if (!message || typeof message !== 'object') { socket.close(1007, 'Invalid message'); return; }
     if (message.type === 'authorize') {
       if (message.protocol !== GAME_PROTOCOL) { socket.close(4004, 'Reload required'); return; }
+      if (this.record?.game.session.privateClues && message.privateClues!==true) { socket.close(4004,'Reload required'); return; }
       if (!attachment.identity && now - attachment.opened > 15000) { socket.close(1008, 'Authentication expired'); return; }
       try {
         const identity = await authorizeSocket(this.env, this.record!, message, now);
@@ -269,6 +286,25 @@ export class StreamCoordinator extends DurableObject<Env> {
     if (!attachment.identity || attachment.identity.expiresAt <= now) {
       this.send(socket, { type: 'error', code: 'auth', message: 'Sign in with Twitch to play.' }); socket.close(4001, 'Authorization required'); return;
     }
+    if (message.type==='clue-view') {
+      const identity=attachment.identity;
+      if (!this.record?.game.session.privateClues) return;
+      this.record.metrics.socketMessages++;
+      await this.clueAccess.reveal(socket,identity.id,message,()=>{
+        const record=this.record, game=record?.game, timing=game?.timing, at=Date.now();
+        if (!game || !timing || record?.ended || game.paused || game.stage==='complete' || identity.expiresAt<=at
+          || socket.readyState!==WebSocket.OPEN || !game.participants.some(p=>p.id===identity.id)) return;
+        const host=identity.role==='host' && game.session.host.id===identity.id;
+        const round=host?game.round:timing.chatRound;
+        if (round==null || game.reveals[round] || message.roundId!==game.session.rounds[round].id) return;
+        const window=timing.windows[round];
+        if (host ? !hostMayGuess(game,at) : !window || window.closed || at<window.opensAt || window.closesAt!==null && at>=window.closesAt) return;
+        if (game.pvp && (this.attachment(socket).generation!==game.pvp.controllers?.[identity.id]
+          || game.participants.find(p=>p.id===identity.id)?.guesses[round])) return;
+        return {frames:game.session.rounds[round].clue.frames!,root:game.session.imageRoot??this.env.STREAM_IMAGE_ROOT!};
+      });
+      return;
+    }
     await this.exclusive(async () => {
       try { await this.process(socket, attachment.identity!, message, now); }
       catch (error) {
@@ -285,6 +321,14 @@ export class StreamCoordinator extends DurableObject<Env> {
     // A busy final-second burst must not turn on-time frames into late guesses.
     const record = this.record!;
     record.metrics.socketMessages++;
+    if (record.game.session.privateClues && (message.type==='guess' || message.type==='host-guess')) {
+      const input=message.type==='guess'?message.submission:message;
+      const round=record.game.session.rounds.findIndex(r=>r.id===input?.roundId);
+      if (round<0) throw new ParallelActionError('Invalid round');
+      const previous=record.game.participants.find(p=>p.id===identity.id)?.guesses[round];
+      input.maximum=message.type==='guess' && previous?.nonce===message.submission.nonce && previous
+        ? previous.maximum : maximumScore(this.clueAccess.grants(identity.id,input.roundId).progress);
+    }
     if (message.type === 'clue-frames' || message.type === 'clue-read') {
       if (!record.game.session.clueReplays || !record.game.participants.some(p => p.id === identity.id)) throw new ParallelActionError('Invalid clue replay');
       if (record.game.pvp && this.attachment(socket).generation !== record.game.pvp.controllers?.[identity.id]) {

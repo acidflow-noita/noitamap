@@ -310,7 +310,7 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
           (action === 'map-view' || canGuess())) feed?.recordMap(replayRound, pose, action, at);
       });
       if (progress) clearControls = attachClueControls(clue, snapshot.source, progress, 256, () => { saveProgress(); refresh(); },
-        { compact: true, difficultyTier: () => live?.difficultyTier,
+        { compact: true, difficultyTier: () => live?.difficultyTier, readView: feed?.readView,resumeView:feed?.resumeView,
           onCamera: (camera, action) => { if (replayRound && live?.roundId === replayRound) feed?.recordCamera(replayRound, camera, action); },
           onExplore: () => { if (live?.roundId) feed?.explored(live.roundId); } });
       else {

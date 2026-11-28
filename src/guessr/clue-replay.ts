@@ -55,6 +55,7 @@ export interface StoredClueTrack {
 }
 
 export function publicClueReplay(clue: ClueSource, stored: StoredClueTrack): ClueReplay | null {
+  if (clue.privateView) clue={frames:clue.frames};
   if (stored.track.length % ENCODED_FRAME_SIZE || stored.track.length > REPLAY_LIMIT * ENCODED_FRAME_SIZE)
     throw Error('Invalid clue replay');
   const bytes = Uint8Array.from(atob(stored.track), c => c.charCodeAt(0));

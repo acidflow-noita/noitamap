@@ -1,7 +1,7 @@
 import { testGameKeys } from './helpers/game-ticket-keys';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { handle, type Env } from '../workers/noitamap-guessr/src/index';
+import { attempt, challenge, handle, saveDailyGuess, type Env } from '../workers/noitamap-guessr/src/index';
 import { gameDatabase } from './helpers/guessr-database';
 import { signGameTicket } from './helpers/game-ticket-keys';
 import type { DailyImagePack } from '../src/guessr/daily-pack';
@@ -37,6 +37,10 @@ async function fixture() {
   return { ...db, env, publish };
 }
 
+async function scoredGuess(env:Env,id:string,sub:string,data:Record<string,unknown>,maximum:number) {
+  const user={sub}, a=await attempt(env,id,user);
+  return saveDailyGuess(env,a,await challenge(env,a.challenge_id),user,data,now,maximum);
+}
 describe('prepared Daily publication and gameplay', () => {
   it('can publish the generated multiplayer source without replacing a played Daily', async () => {
     const f = await fixture(), original = pack(); await f.publish(original);
@@ -79,9 +83,9 @@ describe('prepared Daily publication and gameplay', () => {
     expect(JSON.stringify(state)).not.toContain('featureless-edr');
     expect((await call(`/api/attempts/${state.id}/image/9`)).status).toBe(403);
     for (let round = 0; round < 10; round++) {
-      const response = await call(`/api/attempts/${state.id}/guess`, {
+      const response = await scoredGuess(f.env,state.id,'twitch:ten',{
         round, guess: p.rounds[round].answer, requestId: `ten-round-guess-${round.toString().padStart(16, '0')}`,
-      });
+      },5000);
       expect(response.status, await response.clone().text()).toBe(200);
       state = await response.json();
       expect(state.status).toBe(round === 9 ? 'complete' : 'active');
@@ -124,17 +128,19 @@ describe('prepared Daily publication and gameplay', () => {
     }), f.env, now);
     const started = await (await call('/api/attempts', { challengeId: 'daily-2026-10-25' })).json() as any;
     expect(started.config.version).toBe(p.version); expect(started.image).toBeNull();
-    expect(started.clue.frames).toHaveLength(16); expect(started.results).toEqual([]);
+    expect(started.clue).toEqual({privateView:{roundId:started.id+'/0',opening:''}}); expect(started.results).toEqual([]);
     expect(JSON.stringify(started)).not.toContain('Test area'); expect(JSON.stringify(started)).not.toContain('answer');
     const body = { round: 0, guess: p.rounds[0].answer, maximum: 3400, requestId: 'daily-guess-0000000001' };
-    const submitted = await call(`/api/attempts/${started.id}/guess`, body);
+    expect((await call(`/api/attempts/${started.id}/guess`,body)).status).toBe(409);
+    expect((await call(`/api/attempts/${started.id}/image/0`)).status).toBe(403);
+    const submitted = await scoredGuess(f.env,started.id,'twitch:one',{...body,maximum:5000},3400);
     expect(submitted.status).toBe(200);
     const state = await submitted.json() as any;
     expect(state.round).toBe(1);
     expect(state.results[0].guess).toMatchObject({ score: 3400, maximum: 3400, area_score: 680, position_score: 2720 });
     expect(state.results[0].clue.frames).toEqual(p.rounds[0].frames);
-    expect((await call(`/api/attempts/${started.id}/guess`, body)).status).toBe(200);
-    expect((await call(`/api/attempts/${started.id}/guess`, { ...body, maximum: 5000 })).status).toBe(409);
+    expect((await scoredGuess(f.env,started.id,'twitch:one',body,3400)).status).toBe(200);
+    await expect(scoredGuess(f.env,started.id,'twitch:one',{...body,guess:null},3400)).rejects.toThrow('already submitted');
     const replacement = pack(); replacement.renderId = 'replacement'; replacement.generatedAt = new Date(now).toISOString();
     expect((await f.publish(replacement)).status).toBe(409);
   });

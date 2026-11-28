@@ -268,7 +268,8 @@ export async function archiveReplayBatch(
     }
     if (first) writes.push(insert(first, JSON.stringify(entries)));
     else {
-      writes.push(insert('', JSON.stringify(game.session.rounds[round - 1].clue)));
+      const clue=game.session.rounds[round - 1].clue;
+      writes.push(insert('', JSON.stringify(clue.privateView ? {frames:clue.frames} : clue)));
       round++;
       after = '';
     }

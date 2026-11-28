@@ -28,6 +28,7 @@ export interface Database {
   batch(statements: Statement[]): Promise<unknown[]>;
 }
 export interface Env {
+  DAILY_CLUES?: {getByName(id:string):{fetch(request:Request):Promise<Response>; endAttempt():Promise<void>}};
   DB: Database;
   STREAM_COORDINATORS?: import('../../../src/guessr/parallel-types').ParallelNamespace;
   TWITCH_PLAYER_CLIENT_ID?: string;
@@ -212,7 +213,7 @@ async function admit(env: Env, user: GameIdentity, now: number): Promise<void> {
     }
   }
 }
-async function challenge(env: Env, id: string): Promise<Challenge> {
+export async function challenge(env: Env, id: string): Promise<Challenge> {
   const value = await env.DB.prepare(
     "SELECT * FROM challenges WHERE id=? AND enabled=1",
   )
@@ -220,10 +221,10 @@ async function challenge(env: Env, id: string): Promise<Challenge> {
     .first<Challenge>();
   return value ?? fail(404, "Challenge not found.");
 }
-async function attempt(
+export async function attempt(
   env: Env,
   id: string,
-  user: GameIdentity,
+  user: Pick<GameIdentity,'sub'>,
 ): Promise<Attempt> {
   const value = await env.DB.prepare(
     "SELECT * FROM attempts WHERE id=? AND user_id=?",
@@ -281,7 +282,8 @@ async function state(env: Env, a: Pick<Attempt, 'id' | 'next_round' | 'score' | 
     bounds: JSON.parse(c.bounds_json) as Bounds,
     deadline: null,
     image: !finished && !c.image_config_json ? `/api/attempts/${a.id}/image/${a.next_round}` : null,
-    ...(c.image_config_json ? { config: JSON.parse(c.image_config_json), clue: current?.clue_json ? JSON.parse(current.clue_json) : null } : {}),
+    ...(c.image_config_json ? { config: JSON.parse(c.image_config_json), clue: current?.clue_json
+      ? {privateView:{roundId:a.id+'/'+a.next_round,opening:JSON.parse(current.clue_json).opening??''}} : null } : {}),
     ...(current?.area_json ? { difficultyTier: JSON.parse(current.area_json).difficultyTier } : {}),
     // Solo results are available immediately. Daily rotation is not a timer.
     submitted: guesses.map((g) => g.ordinal),
@@ -320,6 +322,89 @@ async function publicDailyResult(request: Request, env: Env, match: RegExpMatchA
   response.headers.set('Cache-Control', 'public, max-age=300');
   return response;
 }
+export async function saveDailyGuess(env: Env, a: Attempt, c: Challenge, user: Pick<GameIdentity,'sub'>,
+  data: Record<string,unknown>, now: number, serverMaximum?:number): Promise<Response> {
+  only(data, ["round", "guess", "requestId", "maximum"]);
+  const maximum = serverMaximum ?? (data.maximum === undefined ? 5000 : data.maximum);
+  if (!Number.isInteger(maximum) || Number(maximum) < 0 || Number(maximum) > 5000) fail(400, 'Invalid assistance allowance.');
+  if (
+    !Number.isInteger(data.round) ||
+    Number(data.round) < 0 ||
+    Number(data.round) >= DAILY_ROUNDS ||
+    typeof data.requestId !== "string" ||
+    !/^[\w-]{16,80}$/.test(data.requestId)
+  )
+    fail(400, "Invalid round submission.");
+  const bounds = JSON.parse(c.bounds_json) as Bounds;
+  if (data.guess !== null && !within(data.guess, bounds))
+    fail(400, "Pin must be inside the map.");
+  const guess = data.guess as Point | null;
+  const hash = JSON.stringify([
+    data.round,
+    guess?.x ?? null,
+    guess?.y ?? null,
+    ...(serverMaximum !== undefined || data.maximum === undefined ? [] : [maximum]),
+  ]);
+  const previous = await env.DB.prepare(
+    "SELECT * FROM guesses WHERE attempt_id=? AND ordinal=?",
+  )
+    .bind(a.id, data.round)
+    .first<Guess>();
+  if (previous) {
+    if (
+      previous.request_id !== data.requestId ||
+      previous.request_hash !== hash
+    )
+      fail(409, "That round was already submitted.");
+    return json(await state(env, a, c, now));
+  }
+  if (a.next_round !== data.round) fail(409, "This round is closed.");
+  const q = await env.DB.prepare(
+    "SELECT * FROM questions WHERE challenge_id=? AND ordinal=?",
+  )
+    .bind(c.id, data.round)
+    .first<Question>();
+  if (!q) fail(503, "Question unavailable.");
+  const elapsed = 0;
+  const accepted = guess;
+  const areaResult = q.area_json ? scoreAreaGuess(JSON.parse(q.area_json), { x: q.x, y: q.y }, accepted, Number(maximum)) : null;
+  const result = areaResult ?? scoreGuess(accepted, q);
+  try {
+    await env.DB.prepare(
+      "INSERT INTO guesses(attempt_id,ordinal,request_id,request_hash,x,y,score,distance,elapsed_ms,accepted_at,maximum,area_score,position_score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    )
+      .bind(
+        a.id,
+        data.round,
+        data.requestId,
+        hash,
+        accepted?.x ?? null,
+        accepted?.y ?? null,
+        result.score,
+        result.distance,
+        elapsed,
+        now,
+        maximum,
+        areaResult?.areaScore ?? null,
+        areaResult?.positionScore ?? null,
+      )
+      .run();
+  } catch {
+    const won = await env.DB.prepare(
+      "SELECT request_id,request_hash FROM guesses WHERE attempt_id=? AND ordinal=?",
+    )
+      .bind(a.id, data.round)
+      .first<Guess>();
+    if (
+      !won ||
+      won.request_id !== data.requestId ||
+      won.request_hash !== hash
+    )
+      fail(409, "That round was already submitted. Refresh your attempt.");
+  }
+  return json(await state(env, await attempt(env, a.id, user), c, now));
+}
+
 async function route(
   request: Request,
   env: Env,
@@ -333,6 +418,15 @@ async function route(
   }
   if (path === '/api/admin/daily') return publishDaily(request, env, now);
   if (path.startsWith("/api/streams/")) return streamRoute(request, env, now);
+  const dailySocket=/^\/api\/attempts\/([a-zA-Z0-9_-]{1,100})\/socket$/.exec(path);
+  if (dailySocket) {
+    if (env.GAME_ENABLED!=='true' || !env.DAILY_CLUES) fail(503,'Daily clue connection unavailable.');
+    const origin=request.headers.get('Origin');
+    if (!origin || !(env.ALLOWED_ORIGINS??'').split(',').map(v=>v.trim()).includes(origin)) fail(403,'Origin not allowed.');
+    if (env.PUBLIC_GAME_RATE_LIMIT && !(await env.PUBLIC_GAME_RATE_LIMIT.limit({key:'daily-socket:'+(request.headers.get('CF-Connecting-IP')??'unknown')})).success)
+      fail(429,'Too many connections. Please try again shortly.');
+    return env.DAILY_CLUES.getByName(dailySocket[1]).fetch(request);
+  }
   if (path.startsWith("/api/games/")) {
     if (
       env.SOLO_ENABLED !== "true" ||
@@ -474,6 +568,7 @@ async function route(
       )
         .bind(DAILY_ROUNDS, now, a.id, user.sub, DAILY_ROUNDS)
         .run();
+      if (c.image_config_json) await env.DAILY_CLUES?.getByName(a.id).endAttempt();
       return json(await state(env, await attempt(env, a.id, user), c, now));
     }
     if (
@@ -483,6 +578,7 @@ async function route(
     ) {
       const ordinal = Number(match[3]);
       if (ordinal >= DAILY_ROUNDS) fail(404, 'Image unavailable.');
+      if (ordinal===a.next_round && c.image_config_json) fail(403,'This round uses the private clue connection.');
       if (ordinal > a.next_round) fail(403, "This round is not available.");
       const q = await env.DB.prepare(
         "SELECT asset_key FROM questions WHERE challenge_id=? AND ordinal=?",
@@ -504,86 +600,9 @@ async function route(
       });
     }
     if (match[2] === "guess" && request.method === "POST") {
-      const data = await body(request);
-      only(data, ["round", "guess", "requestId", "maximum"]);
-      const maximum = data.maximum === undefined ? 5000 : data.maximum;
-      if (!Number.isInteger(maximum) || Number(maximum) < 0 || Number(maximum) > 5000) fail(400, 'Invalid assistance allowance.');
-      if (
-        !Number.isInteger(data.round) ||
-        Number(data.round) < 0 ||
-        Number(data.round) >= DAILY_ROUNDS ||
-        typeof data.requestId !== "string" ||
-        !/^[\w-]{16,80}$/.test(data.requestId)
-      )
-        fail(400, "Invalid round submission.");
-      const bounds = JSON.parse(c.bounds_json) as Bounds;
-      if (data.guess !== null && !within(data.guess, bounds))
-        fail(400, "Pin must be inside the map.");
-      const guess = data.guess as Point | null;
-      const hash = JSON.stringify([
-        data.round,
-        guess?.x ?? null,
-        guess?.y ?? null,
-        ...(data.maximum === undefined ? [] : [maximum]),
-      ]);
-      const previous = await env.DB.prepare(
-        "SELECT * FROM guesses WHERE attempt_id=? AND ordinal=?",
-      )
-        .bind(a.id, data.round)
-        .first<Guess>();
-      if (previous) {
-        if (
-          previous.request_id !== data.requestId ||
-          previous.request_hash !== hash
-        )
-          fail(409, "That round was already submitted.");
-        return json(await state(env, a, c, now));
-      }
-      if (a.next_round !== data.round) fail(409, "This round is closed.");
-      const q = await env.DB.prepare(
-        "SELECT * FROM questions WHERE challenge_id=? AND ordinal=?",
-      )
-        .bind(c.id, data.round)
-        .first<Question>();
-      if (!q) fail(503, "Question unavailable.");
-      const elapsed = 0;
-      const accepted = guess;
-      const areaResult = q.area_json ? scoreAreaGuess(JSON.parse(q.area_json), { x: q.x, y: q.y }, accepted, Number(maximum)) : null;
-      const result = areaResult ?? scoreGuess(accepted, q);
-      try {
-        await env.DB.prepare(
-          "INSERT INTO guesses(attempt_id,ordinal,request_id,request_hash,x,y,score,distance,elapsed_ms,accepted_at,maximum,area_score,position_score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        )
-          .bind(
-            a.id,
-            data.round,
-            data.requestId,
-            hash,
-            accepted?.x ?? null,
-            accepted?.y ?? null,
-            result.score,
-            result.distance,
-            elapsed,
-            now,
-            maximum,
-            areaResult?.areaScore ?? null,
-            areaResult?.positionScore ?? null,
-          )
-          .run();
-      } catch {
-        const won = await env.DB.prepare(
-          "SELECT request_id,request_hash FROM guesses WHERE attempt_id=? AND ordinal=?",
-        )
-          .bind(a.id, data.round)
-          .first<Guess>();
-        if (
-          !won ||
-          won.request_id !== data.requestId ||
-          won.request_hash !== hash
-        )
-          fail(409, "That round was already submitted. Refresh your attempt.");
-      }
-      return json(await state(env, await attempt(env, a.id, user), c, now));
+      const data=await body(request);
+      if (c.image_config_json) fail(409,'Reload this page to use the updated game connection.');
+      return saveDailyGuess(env,a,c,user,data,now);
     }
     fail(405, "Method not allowed.");
   }

@@ -52,6 +52,10 @@ The primary auth Worker requests `user:write:chat` only when the streamer enable
 
 ## Prepared imagery
 
+Daily, Chat vs Streamer and 1v1 keep the link between the hidden location and its source tiles on the server. The reference map remains available for placing a guess. The active clue opens at 27 by 12 pixels. The baker includes those exact pixels with each new Daily. The game room prepares multiplayer openings and can also read older Daily bakes.
+
+On a new pan or zoom, the player's authenticated game socket asks for that camera view. The room checks the player, round and camera, reads the required tiles, and returns a compressed rectangle of RGBA pixels. It saves the score allowance before sending the pixels. Recently visited views are available from the player's memory cache. Multiplayer uses its existing connection. Daily opens one connection per attempt and uses it for both exploration and submissions. Demo uses the original prepared-image protocol.
+
 The cook excludes starting positions that still show a single color after four centered zoom-outs (432 by 192 native pixels). It checks across tile boundaries and subtracts those positions from each area's start mask. A shoreline or structure inside the window stays eligible under this rule. The Worker draws from the prepared masks. Generated Daily manifests record `solidStartZoom: 4`.
 
 Apply `0009_generated_stream_maps.sql` before deploying generated SvC support. The existing Guessr CI job now also prepares the full eligible location catalog as bounded encrypted static files. The publisher stores only private metadata and the per-dataset key in D1. It verifies the uploaded files before activation. No new secret, binding, paid service or request per clue movement is needed.

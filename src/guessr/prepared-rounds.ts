@@ -21,6 +21,7 @@ export interface PreparedGameCatalog {
 }
 
 export interface PreparedRound {
+  opening?: string;
   area: AreaDefinition;
   answer: Point;
   frames: PreparedFrame[];

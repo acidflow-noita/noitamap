@@ -13,6 +13,8 @@ import { bindAttribute, tr } from "./i18n";
 import { clueLoadingPlaceholder } from './loading-placeholders';
 import { mapPinIcon } from './map-pin';
 import type { ReplayMotion } from './replay-motion';
+import { decodeCluePixels, openingCamera, sameCamera, type GrantedView } from './private-clue';
+import { type ClueProgress } from './rules';
 
 type ClueTransition = boolean | { replayFrom: Camera; motion: ReplayMotion };
 
@@ -30,6 +32,7 @@ export class ClueViewport {
     private source: ClueSource,
     private step = 256,
     private onDraw?: (rect: ViewRect) => void,
+    private readPrivate?: (camera: Camera) => Promise<GrantedView>,
   ) {
     this.canvas.setAttribute("role", "img");
     bindAttribute(this.canvas, "aria-label", "The location to identify");
@@ -59,7 +62,7 @@ export class ClueViewport {
       this.images.delete(this.images.keys().next().value!);
     return pending;
   }
-  async show(camera: Camera, onReady?: () => void, transition: ClueTransition = true): Promise<boolean> {
+  async show(camera: Camera, onReady?: (progress?: ClueProgress) => void, transition: ClueTransition = true): Promise<boolean> {
     if (!supportedCamera(this.source, camera))
       throw new Error(tr("View is outside the clue boundary."));
     this.stop();
@@ -74,8 +77,8 @@ export class ClueViewport {
       Math.abs(from.x - target.x) < target.width && Math.abs(from.y - target.y) < target.height &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches);
     const area = animate ? unionRect(from, target) : target;
-    let plan: PreparedFrame[], covered = true;
-    try {
+    let plan: PreparedFrame[] = [], covered = true;
+    if (!this.source.privateView) try {
       plan = planView(this.source, area, this.step);
     } catch (error) {
       if (!replay || !animate) throw error;
@@ -92,6 +95,17 @@ export class ClueViewport {
     buffer.height = area.height;
     const bufferContext = buffer.getContext("2d")!;
     bufferContext.imageSmoothingEnabled = false;
+    let authority: ClueProgress | undefined;
+    if (this.source.privateView) {
+      const result = this.readPrivate ? await this.readPrivate(camera) : undefined;
+      const pixels = result?.pixels ?? (sameCamera(camera, openingCamera) && this.source.privateView.opening
+        ? await decodeCluePixels(camera, Uint8Array.from(atob(this.source.privateView.opening),c=>c.charCodeAt(0))) : undefined);
+      if (!pixels) throw Error('Clue connection unavailable.');
+      if (this.closed || serial!==this.serial) return false;
+      if (animate && from) bufferContext.drawImage(this.canvas,from.x-area.x,from.y-area.y,from.width,from.height);
+      bufferContext.putImageData(new ImageData(pixels,target.width,target.height),target.x-area.x,target.y-area.y);
+      authority=result?.progress;
+    }
     for (let i = 0; i < plan.length; i++) {
       const frame = plan[i],
         cut = intersection(frame, area);
@@ -108,7 +122,7 @@ export class ClueViewport {
         cut.height,
       );
     }
-    onReady?.();
+    onReady?.(authority);
     const context = this.canvas.getContext("2d")!;
     this.canvas.dataset.ready = "false";
     const draw = (rect: ViewRect) => {

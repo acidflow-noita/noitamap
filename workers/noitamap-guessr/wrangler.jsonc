@@ -26,11 +26,15 @@
       "migrations_dir": "migrations",
     },
   ],
-  "durable_objects": { "bindings": [{ "name": "STREAM_COORDINATORS", "class_name": "StreamCoordinator" }] },
+  "durable_objects": { "bindings": [
+    { "name": "STREAM_COORDINATORS", "class_name": "StreamCoordinator" },
+    { "name": "DAILY_CLUES", "class_name": "DailyClueRoom" }
+  ] },
   "migrations": [
     { "tag": "live-rooms-v1", "new_sqlite_classes": ["LiveRoom"] },
     { "tag": "retire-live-rooms-v2", "deleted_classes": ["LiveRoom"] },
-    { "tag": "stream-coordinator-v3", "new_sqlite_classes": ["StreamCoordinator"] }
+    { "tag": "stream-coordinator-v3", "new_sqlite_classes": ["StreamCoordinator"] },
+    { "tag": "daily-private-clues-v1", "new_sqlite_classes": ["DailyClueRoom"] }
   ],
   "ratelimits": [{ "name": "PUBLIC_GAME_RATE_LIMIT", "namespace_id": "111103", "simple": { "limit": 120, "period": 60 } }],
   "assets": {

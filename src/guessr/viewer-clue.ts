@@ -1,5 +1,6 @@
 /** Static, current-view snapshots. Only opaque image IDs and clue-relative
  * geometry cross the fragment; a trusted caller supplies the image root. */
+import { decodeOpening, openingCamera } from './private-clue';
 import {
   cameraRect,
   intersection,
@@ -258,6 +259,12 @@ export function decodeViewerClue(
   payload: string,
   config: ViewerClueConfig,
 ): DecodedViewerClue {
+  if (payload.startsWith('crop1.')) {
+    const opening=decodeOpening(payload);
+    if (!opening) throw invalid();
+    return {source:{privateView:opening.view}, camera:{...openingCamera}, round:opening.round, version:config.version,
+      origin:{x:0,y:0}, assistance:{widest:0,travelSpent:0}};
+  }
   const bytes = readBase64(payload),
     data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 0;
