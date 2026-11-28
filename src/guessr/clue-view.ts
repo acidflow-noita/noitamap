@@ -209,7 +209,8 @@ export function attachClueControls(
   }
 
   async function load(dx: number, dy: number, level: number, action: CameraAction = 'view'): Promise<void> {
-    if (stopped || controls.inert || pending || !supportedCamera(place, { dx, dy, level }))
+    // The countdown locks navigation while the round's opening or restored view draws.
+    if (stopped || pending || (controls.inert && action !== 'view') || !supportedCamera(place, { dx, dy, level }))
       return;
     pending = true;
     error.replaceChildren();
