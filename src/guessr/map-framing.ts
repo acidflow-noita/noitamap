@@ -1,4 +1,5 @@
 import type { Bounds, Point } from "./rules";
+import { intersection } from './clue-camera';
 import { ANSWER_PIN_HEIGHT, GUESS_PIN_HEIGHT, HIGHLIGHT_PIN_HEIGHT } from './map-pin';
 
 export const RESULT_PIN_PADDING_Y = Math.max(GUESS_PIN_HEIGHT, HIGHLIGHT_PIN_HEIGHT, ANSWER_PIN_HEIGHT / 2) + 6;
@@ -23,6 +24,21 @@ export function frameMap(
     width: w,
     height: h,
   };
+}
+
+/** Keep the view on terrain, centering the world on axes where the whole map fits. */
+export function constrainMapView(view: Bounds, world: Bounds): Bounds {
+  const origin = (start: number, size: number, min: number, extent: number) =>
+    size >= extent ? min + (extent - size) / 2 : Math.max(min, Math.min(min + extent - size, start));
+  return { ...view, x: origin(view.x, view.width, world.x, world.width), y: origin(view.y, view.height, world.y, world.height) };
+}
+
+/** Fit the terrain the player saw into the current replay frame. A recorded
+ * full-world view can include wide empty margins from the original screen. */
+export function frameReplayMap(recorded: Bounds, world: Bounds, width: number, height: number): Bounds {
+  if (!(width > 0 && height > 0)) return { ...recorded };
+  const terrain = intersection(recorded, world) ?? world;
+  return constrainMapView(frameMap(terrain, width, height, 'contain'), world);
 }
 
 /** Keep the pins visible and prefer captured terrain for the surrounding context. */

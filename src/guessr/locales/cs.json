@@ -361,6 +361,7 @@
   "Wait for the current game action to finish, then try quitting again.": "Počkejte na dokončení aktuální akce a zkuste hru ukončit znovu.",
   "Wait for the current guess to finish sending.": "Počkejte na dokončení odesílání aktuálního tipu.",
   "Waiting for a round": "Čekání na kolo",
+  "Waiting for {{streamer}} to finish the final round.": "Čeká se, až {{streamer}} dokončí poslední kolo.",
   "Waiting for the streamer": "Čekání na streamera",
   "Waiting for the streamer to start a round": "Čekání, až streamer zahájí kolo",
   "Where are you?": "Kde jste?",

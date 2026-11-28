@@ -60,10 +60,10 @@ export function fitGameFrame(grid: HTMLElement): () => void {
     const useSplit = shortLandscape ? width >= 690 : width >= 960 && innerWidth >= 1024;
     if (!useSplit) {
       clear();
-      // The clue and touch controls keep their natural sizes. Give the map
-      // the space below them and reserve the footer even before a receipt.
+      // A tall toolbar may leave almost no screen space. Keep a usable map
+      // on phones and at least the clue's height on a wider stacked layout.
       const room = innerHeight - (map.getBoundingClientRect().top + scrollY) - bottom - heightAfter(map);
-      const height = Math.max(192, Math.min(448, Math.floor(room))) + 'px';
+      const height = Math.max(288, Math.ceil(width / 2.25), Math.min(448, Math.floor(room))) + 'px';
       if (grid.style.getPropertyValue('--round-map-height') !== height) grid.style.setProperty('--round-map-height', height);
       return;
     }

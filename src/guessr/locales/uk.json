@@ -361,6 +361,7 @@
   "Wait for the current game action to finish, then try quitting again.": "Дочекайтеся завершення поточної дії, а потім спробуйте вийти знову.",
   "Wait for the current guess to finish sending.": "Дочекайтеся завершення надсилання поточної відповіді.",
   "Waiting for a round": "Очікування раунду",
+  "Waiting for {{streamer}} to finish the final round.": "Чекаємо, поки {{streamer}} завершить останній раунд.",
   "Waiting for the streamer": "Очікування стримера",
   "Waiting for the streamer to start a round": "Очікування початку раунду стримером",
   "Where are you?": "Де ви перебуваєте?",

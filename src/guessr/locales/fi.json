@@ -355,6 +355,7 @@
   "Wait for the current game action to finish, then try quitting again.": "Odota käynnissä olevan pelitoiminnon valmistumista ja yritä sitten lopettaa uudelleen.",
   "Wait for the current guess to finish sending.": "Odota nykyisen arvauksen lähetyksen valmistumista.",
   "Waiting for a round": "Odotetaan kierrosta",
+  "Waiting for {{streamer}} to finish the final round.": "Odotetaan, että {{streamer}} saa viimeisen kierroksen päätökseen.",
   "Waiting for the streamer": "Odotetaan striimaajaa",
   "Waiting for the streamer to start a round": "Odotetaan, että striimaaja aloittaa kierroksen",
   "Where are you?": "Missä olet?",

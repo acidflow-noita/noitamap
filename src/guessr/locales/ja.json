@@ -355,6 +355,7 @@
   "Wait for the current game action to finish, then try quitting again.": "現在のゲームプレイが終了するまで待ってから、もう一度終了してみてください。",
   "Wait for the current guess to finish sending.": "現在の推測の送信が完了するまで待ちます。",
   "Waiting for a round": "ラウンドを待つ",
+  "Waiting for {{streamer}} to finish the final round.": "{{streamer}} が最終ラウンドを終えるのを待っています。",
   "Waiting for the streamer": "ストリーマーを待っている",
   "Waiting for the streamer to start a round": "ストリーマーがラウンドを開始するのを待っています",
   "Where are you?": "今どこにいるの？",

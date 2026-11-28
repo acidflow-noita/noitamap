@@ -375,6 +375,34 @@ describe('shared channel guess picker', () => {
     expect(f.main.querySelector('.stream-picker .round-maximum')).toBeNull();
   });
 
+  it.each([3,5,7,10])('shows the named final-turn wait above round results for a %i-round stream', rounds => {
+    const gameId = '11111111-1111-4111-8111-111111111111', now = Date.now();
+    const url = `/guess/wuote/${gameCode(gameId, 'parallel')}/`;
+    const identity = {connected:true, login:'chatter', userId:'123'};
+    let f = mount(url, identity);
+    const state: LiveRoomView = {schema:1,channel:'wuote',hostId:'456',gameId,revision:1,phase:'reveal',online:true,paused:false,
+      streaming:true,round:rounds,totalRounds:rounds,roundId:'last',clue:null,expiresAt:now+60000,
+      timing:{phase:'play',startsAt:now-1000,deadline:null,seconds:30,hostRound:rounds,chatRound:null}};
+    const status = () => f.main.querySelector('.stream-connection-bar > [role="status"].stream-room-status');
+    parallel.events!.state({...state,timing:{...state.timing!,hostRound:rounds-1,chatRound:rounds}});
+    expect(status()).toBeNull();
+    parallel.events!.state(state);
+    const host={id:'456',name:'WUOTE',login:'wuote'};
+    parallel.events!.roundResults({round:rounds-1,host,answer:streamAnswer,label:'Mines',
+      players:[{...host,score:1,total:2,guess:streamAnswer}]});
+    expect(f.main.querySelector<HTMLElement>('.stream-shared-round')!.hidden).toBe(false);
+    expect(status()?.textContent).toBe('Waiting for @wuote to finish the final round.');
+    expect(f.main.querySelector<HTMLButtonElement>('.stream-round-review-actions button')?.hidden).toBe(true);
+    f.leave();f=mount(url,identity);parallel.events!.state(state);
+    expect(status()?.textContent).toContain('@wuote');
+    parallel.events!.status('retrying','Reconnecting…');
+    expect(status()).toBeNull();
+    parallel.events!.status('connected','');
+    expect(status()).not.toBeNull();
+    parallel.events!.state({...state,phase:'complete',revision:2});
+    expect(status()).toBeNull();
+  });
+
   it('shares the released round table without interrupting the active clue, then restores the same result countdown after F5', async () => {
     const gameId = '11111111-1111-4111-8111-111111111111', roundId = '22222222-2222-4222-8222-222222222222';
     let now = Date.now(); vi.spyOn(Date, 'now').mockImplementation(() => now);

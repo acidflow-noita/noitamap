@@ -355,6 +355,7 @@
   "Wait for the current game action to finish, then try quitting again.": "Warte, bis die aktuelle Spielaktion abgeschlossen ist, und versuche dann erneut, das Spiel abzubrechen.",
   "Wait for the current guess to finish sending.": "Warte, bis der aktuelle Tipp fertig gesendet wurde.",
   "Waiting for a round": "Warte auf eine Runde",
+  "Waiting for {{streamer}} to finish the final round.": "Warte darauf, dass {{streamer}} die letzte Runde beendet.",
   "Waiting for the streamer": "Warte auf den Streamer",
   "Waiting for the streamer to start a round": "Warte darauf, dass der Streamer eine Runde startet",
   "Where are you?": "Wo bist du?",

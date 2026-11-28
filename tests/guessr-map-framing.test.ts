@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameMap, frameMarkers } from "../src/guessr/map-framing";
+import { frameMap, frameMarkers, frameReplayMap } from "../src/guessr/map-framing";
 import { ANSWER_PIN_HEIGHT } from '../src/guessr/map-pin';
 
 describe("starting map framing", () => {
@@ -31,6 +31,24 @@ describe("starting map framing", () => {
   );
   it("stays finite until the panel has been measured", () => {
     expect(frameMap(bounds, 0, 0)).toEqual(bounds);
+  });
+});
+
+describe('replay map framing', () => {
+  const world = {x: -17920, y: -31744, width: 36352, height: 73728};
+  it.each([[600,267], [340,550], [240,800]])('fits a recorded whole-world view in a %i by %i frame', (width,height) => {
+    const recorded = frameMap(world,920,192,'contain');
+    expect(frameReplayMap(recorded,world,width,height)).toEqual(frameMap(world,width,height,'contain'));
+  });
+  it('retains the recorded terrain, center and scale on matching screens and adds terrain on taller screens', () => {
+    const recorded = {x:-4000,y:1000,width:9200,height:1920};
+    const same = frameReplayMap(recorded,world,920,192);
+    for (const axis of ['x','y','width','height'] as const) expect(same[axis]).toBeCloseTo(recorded[axis], 8);
+    expect(frameReplayMap(recorded,world,460,230)).toEqual({x:-4000,y:-340,width:9200,height:4600});
+  });
+  it('uses terrain for added context at the world boundary', () => {
+    const recorded = {x:world.x,y:world.y,width:9200,height:1920};
+    expect(frameReplayMap(recorded,world,460,230)).toEqual({...recorded,height:4600});
   });
 });
 

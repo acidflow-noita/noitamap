@@ -93,9 +93,17 @@ it('keeps a usable map on a short phone and does not grow it when the page scrol
   const map = grid.querySelector<HTMLElement>('.map-board')!;
   map.getBoundingClientRect = () => new DOMRect(0, 420 - scroll, 360, 240);
   await tick();
-  expect(grid.style.getPropertyValue('--round-map-height')).toBe('254px');
+  expect(grid.style.getPropertyValue('--round-map-height')).toBe('288px');
   scroll = 120; vi.stubGlobal('scrollY', scroll); window.dispatchEvent(new Event('resize')); await tick();
-  expect(grid.style.getPropertyValue('--round-map-height')).toBe('254px');
+  expect(grid.style.getPropertyValue('--round-map-height')).toBe('288px');
   vi.stubGlobal('innerHeight', 520); window.dispatchEvent(new Event('resize')); await tick();
-  expect(grid.style.getPropertyValue('--round-map-height')).toBe('192px');
+  expect(grid.style.getPropertyValue('--round-map-height')).toBe('288px');
+});
+
+it('keeps a wide stacked guess map at least as tall as its clue when little screen height remains', async () => {
+  width = 952; vi.stubGlobal('innerWidth', 980); vi.stubGlobal('innerHeight', 650);
+  const map = document.querySelector<HTMLElement>('.map-board')!;
+  map.getBoundingClientRect = () => new DOMRect(0, 600, 920, 192);
+  await tick();
+  expect(document.querySelector<HTMLElement>('.stream-viewer-layout')!.style.getPropertyValue('--round-map-height')).toBe('409px');
 });

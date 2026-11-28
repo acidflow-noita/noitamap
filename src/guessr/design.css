@@ -566,8 +566,8 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
     :is(.game-grid, .stream-viewer-layout):not([data-round-frame="split"])
     > :is(.game-panel--map, .stream-picker)
     > .map-board {
-    block-size: var(--round-map-height, clamp(12rem, 35svh, 22rem));
-    min-block-size: 12rem;
+    block-size: var(--round-map-height, clamp(18rem, 50svh, 28rem));
+    min-block-size: 18rem;
     flex: none;
   }
   #guess-app .guess-map-controls .btn {

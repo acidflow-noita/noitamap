@@ -489,7 +489,7 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
 
     }
   };
-  const showSharedResults = () => {
+  const showSharedResults = (finalHostTurn: boolean) => {
     if (live?.ended || live?.phase === 'complete' || publishedResult) sharedRound = null;
     else if (live?.phase === 'reveal' && sharedRounds?.rounds.size)
       sharedRound = Math.max(...sharedRounds.rounds.keys());
@@ -521,7 +521,7 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
     const finalReveal = data.round === live?.totalRounds && !!live.timing?.seconds;
     const readyPhase = pvp && live?.phase === 'reveal' && !finalReveal;
     sharedBack!.hidden = readyPhase || (!pvp && live?.phase !== 'guess' && live?.phase !== 'complete');
-    sharedNext!.hidden = live?.phase === 'guess' || live?.phase === 'complete' || finalReveal;
+    sharedNext!.hidden = live?.phase === 'guess' || live?.phase === 'complete' || finalReveal || finalHostTurn;
     bindText(sharedBack!, live?.phase === 'complete' ? 'Back to results' : 'Back to round {{round}}', { round: formatGuessrNumber(live?.round ?? 1) });
     if (sharedReady) {
       sharedReady.hidden = !readyPhase;
@@ -531,7 +531,7 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
     }
     if (live?.phase !== 'guess') {
       bindText(round, 'Round {{round}} results', { round: formatGuessrNumber(data.round) });
-      const until = live?.phase === 'complete' || finalReveal ? undefined : live?.timing?.resultsUntil;
+      const until = live?.phase === 'complete' || finalReveal || finalHostTurn ? undefined : live?.timing?.resultsUntil;
       if (until) {
         const seconds = Math.max(0, Math.ceil((Math.max(until, live?.timing?.deadline ?? 0) - gameNow()) / 1000));
         bindText(sharedNext!, 'Next round in {{time}}', { time: formatRoundTime(seconds) });
@@ -559,7 +559,10 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
     if (snapshot && live?.phase !== 'complete' && reviewedRound === null && sharedRound === null)
       showRoundProgress(round, live?.totalRounds ?? STREAM_ROUNDS, snapshot.round);
     showPersonalOutcome();
-    const reviewSeconds = showSharedResults();
+    const finalHostTurn = !pvp && connectionState === 'connected' && !!live?.online && !live.paused && !live.ended
+      && !publishedResult && live.phase !== 'complete' && live.streaming !== false && live.timing?.phase === 'play'
+      && live.timing.chatRound === null && live.timing.hostRound === live.totalRounds;
+    const reviewSeconds = showSharedResults(finalHostTurn);
     if (progress) updateRoundIndicators(layout, progress,
       reviewedRound === null ? live?.difficultyTier : personal.round(reviewedRound).reveal?.area.difficultyTier);
     budget.hidden = !progress || reviewedRound !== null || !revealBar.hidden;
@@ -606,7 +609,7 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
       const value = reviewSeconds ?? (live.ended ? tr('Game ended') : live.paused ? tr('Reconnecting…') : timing.phase === 'lobby' ? tr('Not started')
         : live.phase !== 'guess' ? tr('Round closed') : starting || (timing.deadline === null ? tr('Manual timing') : remaining));
       const label = showRoundTime(timer, value, reviewSeconds === undefined && starting > 0);
-      timer.hidden = unavailableGame || timing.phase === 'lobby' || (live.phase !== 'guess' && reviewSeconds === undefined);
+      timer.hidden = unavailableGame || finalHostTurn || timing.phase === 'lobby' || (live.phase !== 'guess' && reviewSeconds === undefined);
       board.setLocked(!canGuess() || reviewedRound !== null);
       let countdown = cluePanel.querySelector<HTMLElement>('.stream-countdown');
       if (starting && live.phase === 'guess' && !live.paused) {
@@ -634,12 +637,22 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
     if (needsReceipt && Date.now() - lastSendAt > 20000) { lastSendAt = Date.now(); feed?.requestRecovery(); }
     retry.hidden = true;
     bindText(retry, needsReceipt && connectionState !== 'stopped' ? 'Check delivery' : 'Reconnect');
-    if (connectionState === 'connected') {
-      bindText(roomStatus, live?.ended ? 'The streamer ended this game.' : live?.timing?.phase === 'lobby' ? 'Waiting for the streamer to start the game.' : !live || live.phase === 'waiting' ? 'No active NoitaGuessr game'
-        : live.phase === 'complete' ? 'Game finished' : live.phase === 'reveal' && live.round === (live.totalRounds ?? STREAM_ROUNDS) ? tr('Waiting for the streamer', { rounds: formatGuessrNumber(live.totalRounds ?? STREAM_ROUNDS) }) : live.phase === 'reveal' ? 'Round closed'
-        : live.timing?.early ? 'Everyone has submitted. This round is closing.'
-        : !live.online ? 'Streamer disconnected from NoitaGuessr' : live.paused ? 'Paused' : isHost() ? 'You are the streamer' : '');
-    } else bindText(roomStatus, statusDetail);
+    // Keep the status above the round results throughout the host's last turn,
+    // including when a chatter joins or reconnects mid-round.
+    if (finalHostTurn) {
+      if (roomStatus.parentElement !== chat.panel) {
+        chat.panel.append(roomStatus);
+        bindText(roomStatus, 'Waiting for {{streamer}} to finish the final round.', () => ({ streamer: '@' + channel }));
+      }
+    } else {
+      if (roomStatus.parentElement !== activity) activity.prepend(roomStatus);
+      if (connectionState === 'connected') {
+        bindText(roomStatus, live?.ended ? 'The streamer ended this game.' : live?.timing?.phase === 'lobby' ? 'Waiting for the streamer to start the game.' : !live || live.phase === 'waiting' ? 'No active NoitaGuessr game'
+          : live.phase === 'complete' ? 'Game finished' : !live.online ? 'Streamer disconnected from NoitaGuessr' : live.paused ? 'Paused'
+          : live.phase === 'reveal' && live.round === (live.totalRounds ?? STREAM_ROUNDS) ? 'Waiting for the streamer' : live.phase === 'reveal' ? 'Round closed'
+          : live.timing?.early ? 'Everyone has submitted. This round is closing.' : isHost() ? 'You are the streamer' : '');
+      } else bindText(roomStatus, statusDetail);
+    }
     if (unavailableGame) bindText(roomStatus, 'This game is no longer active.');
     roomStatus.hidden = !channel || !roomStatus.textContent;
     result.hidden = !live?.resultId && !(unavailableGame && requestedGame);
@@ -695,7 +708,7 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
       bindText(roomStatus, actionError || (live?.ended ? 'The match was cancelled.' : connectionState === 'stopped' ? statusDetail : ''));
       roomStatus.hidden = !roomStatus.textContent || live?.phase === 'complete';
     }
-    activity.hidden = roomStatus.hidden && delivery.hidden;
+    activity.hidden = (finalHostTurn || roomStatus.hidden) && delivery.hidden;
   };
   const unsubscribe = viewer.subscribe(refresh);
   const unsubscribeLanguage = onGuessrLanguageChanged(refresh);
