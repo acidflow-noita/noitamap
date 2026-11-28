@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MapBoard } from "../src/guessr/map-board";
 import { mapControls } from '../src/guessr/map-controls';
+import { frameMap } from '../src/guessr/map-framing';
+import { mapPose } from '../src/guessr/guess-map-replay';
 import translationsDe from '../src/guessr/locales/de.json';
 import { MAP_PIN_PATH, MAP_PIN_TIP, ANSWER_PIN_CENTER, GUESS_PIN_COLOR, ANSWER_PIN_COLOR, GUESS_PIN_HEIGHT, ANSWER_PIN_HEIGHT, PLAYER_PIN_HEIGHT, HIGHLIGHT_PIN_HEIGHT } from '../src/guessr/map-pin';
 
@@ -133,6 +135,22 @@ function click(mount: HTMLElement, x: number, y: number) {
 }
 
 describe("guess-map camera", () => {
+  it('refits a saved full-map replay to the current frame and keeps terrain and markers aligned after resize', async () => {
+    width = 575; height = 254;
+    const { board, viewer } = await fixture();
+    const recorded = mapPose(frameMap(bounds, 920, 192, 'contain'), bounds);
+    await board.setReplayPose(recorded);
+    for (const [w, h] of [[575, 254], [320, 500]]) {
+      width = w; height = h;
+      observer([], {} as ResizeObserver);
+      const view = camera(), expected = frameMap(bounds, w, h, 'contain');
+      expect(view.width / view.height).toBeCloseTo(w / h, 8);
+      // The stored center and zoom are quantized to fractions of a world pixel and a zoom step.
+      expect(view.width / expected.width).toBeCloseTo(1, 3);
+      expect(view.height / expected.height).toBeCloseTo(1, 3);
+      aligned(viewer.viewport);
+    }
+  });
   it('records settled user gestures and flushes an in-progress wheel burst before a guess', async () => {
     const { board, mount } = await fixture();
     vi.useFakeTimers();

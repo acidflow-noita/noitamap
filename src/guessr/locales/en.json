@@ -355,6 +355,7 @@
   "Wait for the current game action to finish, then try quitting again.": "Wait for the current game action to finish, then try quitting again.",
   "Wait for the current guess to finish sending.": "Wait for the current guess to finish sending.",
   "Waiting for a round": "Waiting for a round",
+  "Waiting for {{streamer}} to finish the final round.": "Waiting for {{streamer}} to finish the final round.",
   "Waiting for the streamer": "Waiting for the streamer",
   "Waiting for the streamer to start a round": "Waiting for the streamer to start a round",
   "Where are you?": "Where are you?",

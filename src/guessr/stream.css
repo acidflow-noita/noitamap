@@ -171,11 +171,9 @@
 .replay-pane { min-inline-size: 0; margin: 0; display: grid; gap: .5rem; }
 .replay-pane[hidden], .replay-map-stage > [hidden] { display: none; }
 .replay-pane figcaption { color: var(--replay-map-color); font-weight: 600; }
-.replay-map-stage { container-type: size; display: grid; place-items: center; }
+.replay-map-stage { display: grid; place-items: center; }
 .replay-map-stage .replay-guess-map {
-  --map-replay-aspect: 2.25;
-  inline-size: min(100cqw, calc(100cqh * var(--map-replay-aspect)));
-  block-size: min(100cqh, calc(100cqw / var(--map-replay-aspect)));
+  position: absolute; inset: 0; inline-size: 100%; block-size: 100%;
   min-block-size: 0; margin: 0; padding: 0;
 }
 .replay-map-snapshot, .replay-map-snapshot > :is(canvas,svg) {
@@ -275,6 +273,10 @@
 .stream-clue-empty > p { max-inline-size: 40ch; }
 .stream-clue-empty p { margin: 0; }
 .stream-connection-bar { grid-column: 1 / -1; grid-row: 1; }
+.stream-connection-bar > .stream-room-status {
+  align-self: stretch; max-inline-size: none; padding: .5rem var(--game-gutter);
+  color: var(--text); font-size: 1rem; font-weight: 600; text-align: center; white-space: normal; overflow-wrap: anywhere;
+}
 .stream-chat-header { display: flex; flex-wrap: wrap; align-items: center; flex: none; gap: var(--game-gutter); padding: .5rem; font-size: .875rem; }
 .stream-chat-header.stream-toolbar { display: grid; padding: .5rem .75rem; }
 .stream-chat-header[hidden] { display: none; }

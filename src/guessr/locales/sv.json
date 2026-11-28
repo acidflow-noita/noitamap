@@ -355,6 +355,7 @@
   "Wait for the current game action to finish, then try quitting again.": "Vänta tills den pågående spelåtgärden är klar och försök sedan avsluta igen.",
   "Wait for the current guess to finish sending.": "Vänta tills den aktuella gissningen har skickats.",
   "Waiting for a round": "Väntar på en omgång",
+  "Waiting for {{streamer}} to finish the final round.": "Väntar på att {{streamer}} ska spela klart sista rundan.",
   "Waiting for the streamer": "Väntar på streamaren",
   "Waiting for the streamer to start a round": "Väntar på att streamaren startar en omgång",
   "Where are you?": "Var är du?",

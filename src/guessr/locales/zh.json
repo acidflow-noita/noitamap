@@ -355,6 +355,7 @@
   "Wait for the current game action to finish, then try quitting again.": "请等待当前游戏操作结束，然后再次尝试退出。",
   "Wait for the current guess to finish sending.": "等待当前猜测发送完成。",
   "Waiting for a round": "等待下一轮",
+  "Waiting for {{streamer}} to finish the final round.": "正在等待 {{streamer}} 完成最后一轮。",
   "Waiting for the streamer": "等待主播",
   "Waiting for the streamer to start a round": "等待主播开始一局",
   "Where are you?": "你在哪里？",

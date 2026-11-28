@@ -2,7 +2,7 @@ import { type Bounds, type Point, within } from "./rules";
 import type { Pack } from "./rules";
 import OpenSeadragon from "openseadragon";
 import { PIXEL_MAP_DRAW_OPTIONS } from "../osd-pixel-rendering";
-import { frameMap, frameMarkers } from "./map-framing";
+import { constrainMapView, frameMap, frameMarkers, frameReplayMap } from "./map-framing";
 import { bindAttribute, bindText } from "./i18n";
 import { twitchColor } from './player-color';
 import { gameShortcut } from './game-keyboard';
@@ -152,7 +152,7 @@ export class MapBoard {
     const width = this.element.clientWidth,
       height = this.element.clientHeight;
     if (this.playbackView) {
-      this.view = { ...this.playbackView };
+      this.view = frameReplayMap(this.playbackView, this.bounds, width, height);
     } else if (this.fittedMarkers) {
       this.view = frameMarkers(
         this.fittedMarkers,
@@ -167,25 +167,7 @@ export class MapBoard {
         this.view.y += (this.view.height - nextHeight) / 2;
         this.view.height = nextHeight;
       }
-      this.view.x = Math.max(
-        this.bounds.x,
-        Math.min(
-          this.bounds.x + this.bounds.width - this.view.width,
-          this.view.x,
-        ),
-      );
-      this.view.y = Math.max(
-        this.bounds.y,
-        Math.min(
-          this.bounds.y + this.bounds.height - this.view.height,
-          this.view.y,
-        ),
-      );
-      if (this.view.width > this.bounds.width)
-        this.view.x = this.bounds.x + (this.bounds.width - this.view.width) / 2;
-      if (this.view.height > this.bounds.height)
-        this.view.y =
-          this.bounds.y + (this.bounds.height - this.view.height) / 2;
+      this.view = constrainMapView(this.view, this.bounds);
     }
     this.svg.setAttribute(
       "viewBox",
@@ -235,12 +217,11 @@ export class MapBoard {
   clearReplayPose(): void {
     if (!this.playbackView) return;
     this.playbackView = undefined;
-    this.element.style.removeProperty('--map-replay-aspect');
     this.showEntireMap();
   }
-  /** Replays use the player's original world rectangle even on a different screen. */
+  /** Animate between the two cameras as framed on the playback screen. */
   async setReplayPose(pose: MapPose, motion?: ReplayMotion): Promise<void> {
-    const from = this.playbackView, to = mapView(pose, this.bounds);
+    const from = this.playbackView ? this.view : undefined;
     const animate = from && motion && !motion.reduced && this.element.clientWidth > 0;
     let previous: HTMLDivElement | undefined;
     if (animate) {
@@ -253,10 +234,10 @@ export class MapBoard {
       }
       previous.append(this.svg.cloneNode(true));
     }
-    this.playbackView = to;
-    this.element.style.setProperty('--map-replay-aspect', String(to.width / to.height));
+    this.playbackView = mapView(pose, this.bounds);
     this.updateView();
     if (!previous || !from || !motion) return;
+    const to = this.view;
     const project = (view: Bounds, into: Bounds) => {
       const x = (view.x + view.width / 2 - into.x - into.width / 2) * 100 / into.width;
       const y = (view.y + view.height / 2 - into.y - into.height / 2) * 100 / into.height;
