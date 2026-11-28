@@ -7,10 +7,12 @@ const isMainPage = () => readGuessRoute(new URL(location.href)).pane === 'home';
 
 // One announcement per release day. Editing hotfix notes must not reopen it.
 export const GUESSR_CHANGELOG = {
-  id: '2026-11-27-round-replays',
-  date: '2026-11-27',
+  id: '2026-11-28-round-maps',
+  date: '2026-11-28',
   features: latestFeatures,
   notes: [
+    'The opening clue now appears for chat participants when the countdown ends.',
+    'The game skips starting locations that still show a single color after you zoom out four times.',
     'Players voted 8 to 2 to exclude hard puzzles. This applies to new games in all four modes.',
     'The clue and guess panels line up side by side. {{nextRound}} now appears above the maps.',
     'In round reviews, {{backToResults}} is at the top left.',

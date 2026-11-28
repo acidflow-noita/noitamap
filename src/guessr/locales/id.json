@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "Selama babak final, para pemain yang berada di obrolan dapat melihat nama streamer di atas skor.",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "Di layar kecil, Anda memiliki ruang yang lebih luas untuk menempatkan penanda. Peta tayangan ulang akan memenuhi panelnya pada setiap tingkat pembesaran.",
+  "The opening clue now appears for chat participants when the countdown ends.": "Petunjuk pembuka kini muncul bagi para peserta obrolan saat hitungan mundur berakhir.",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "Permainan ini akan melewati lokasi awal yang masih menampilkan satu warna saja setelah Anda memperkecil tampilan sebanyak empat kali.",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "Dalam permainan kompetitif, setiap gambar petunjuk hanya menampilkan medan yang terlihat pada tingkat pembesaran dan posisi saat ini.",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "Peta petunjuk dan peta tebakan ditampilkan berdampingan saat pemain menggeser tampilan, mengubah zoom, dan mengirim tebakan.",
   "Clue map": "Peta petunjuk",
   "Guess map": "Peta tebakan",

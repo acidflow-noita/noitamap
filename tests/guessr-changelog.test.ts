@@ -2,6 +2,8 @@
 // @vitest-environment-options {"url":"https://dynamic-map.noitamap.com/guess/"}
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createGuessrChangelog, GUESSR_CHANGELOG } from '../src/guessr/changelog';
+import { guessrFeatures } from '../src/guessr/release-features';
+import english from '../src/guessr/locales/en.json';
 import { initializeGuessrTranslations } from '../src/guessr/i18n';
 import i18next from '../src/i18n';
 
@@ -125,11 +127,15 @@ it('allows a deliberate reopen and translates the open dialog without rebuilding
   expect(element.textContent).not.toContain('{{');
 });
 
-it('announces the replay release once and badges each current feature in the active language', async () => {
+it('announces the round map update and badges each current feature in the active language', async () => {
   localStorage.setItem('noitamap-guessr-changelog-seen', '2026-11-23');
   const controller = create(); controller.setSafe(true); await flush();
   const element = dialog()!;
-  expect(element.querySelector('time')?.dateTime).toBe('2026-11-27');
+  expect(element.querySelector('time')?.dateTime).toBe('2026-11-28');
+  const copy = [...GUESSR_CHANGELOG.notes, ...GUESSR_CHANGELOG.features.flatMap(id => [
+    guessrFeatures[id].title, guessrFeatures[id].note,
+  ])];
+  for (const key of copy) expect(Object.hasOwn(english, key), key).toBe(true);
   const badges = [...element.querySelectorAll<HTMLElement>('.guessr-release-features .badge.theme-success')];
   expect(badges.map(badge => badge.dataset.newFeature)).toEqual(GUESSR_CHANGELOG.features);
   expect(badges.every(badge => badge.textContent === 'New')).toBe(true);

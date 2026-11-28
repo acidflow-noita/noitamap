@@ -642,7 +642,7 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
     if (finalHostTurn) {
       if (roomStatus.parentElement !== chat.panel) {
         chat.panel.append(roomStatus);
-        bindText(roomStatus, 'Waiting for {{streamer}} to finish the final round.', () => ({ streamer: '@' + channel }));
+        bindText(roomStatus, 'Waiting for {{streamer}} to finish the final round.', () => ({ streamer: channel }));
       }
     } else {
       if (roomStatus.parentElement !== activity) activity.prepend(roomStatus);

@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "В финальном раунде игроки в чате видят имя стримера над результатами.",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "На небольших экранах у вас будет больше места для размещения метки. Карта повтора занимает всю панель при любом уровне масштабирования.",
+  "The opening clue now appears for chat participants when the countdown ends.": "Теперь участникам чата отображается начальная подсказка по окончании обратного отсчёта.",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "Игра пропускает начальные локации, которые после четырехкратного уменьшения масштаба по-прежнему отображаются одним цветом.",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "В соревновательных играх на каждом изображении-подсказке отображается только та часть местности, которая видна при текущем масштабе и в текущем положении.",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "Карта подсказки и карта ответа показаны рядом. Игрок двигает карту, меняет масштаб и отправляет ответ.",
   "Clue map": "Карта подсказки",
   "Guess map": "Карта ответа",

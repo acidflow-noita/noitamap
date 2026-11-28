@@ -391,10 +391,11 @@ describe('shared channel guess picker', () => {
     parallel.events!.roundResults({round:rounds-1,host,answer:streamAnswer,label:'Mines',
       players:[{...host,score:1,total:2,guess:streamAnswer}]});
     expect(f.main.querySelector<HTMLElement>('.stream-shared-round')!.hidden).toBe(false);
-    expect(status()?.textContent).toBe('Waiting for @wuote to finish the final round.');
+    const expected = 'Waiting for wuote to finish the final round.';
+    expect(status()?.textContent).toBe(expected);
     expect(f.main.querySelector<HTMLButtonElement>('.stream-round-review-actions button')?.hidden).toBe(true);
     f.leave();f=mount(url,identity);parallel.events!.state(state);
-    expect(status()?.textContent).toContain('@wuote');
+    expect(status()?.textContent).toBe(expected);
     parallel.events!.status('retrying','Reconnecting…');
     expect(status()).toBeNull();
     parallel.events!.status('connected','');

@@ -1,4 +1,9 @@
 {
+  "During the final round, players in chat see the streamer’s name above the scores.": "最終ラウンド中、チャットに参加しているプレイヤーには、スコアの上部にストリーマーの名前が表示されます。",
+  "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "小さな画面では、ピンを配置するスペースが広くなります。リプレイマップは、どのズームレベルでもパネルいっぱいに表示されます。",
+  "The opening clue now appears for chat participants when the countdown ends.": "カウントダウンが終了すると、チャット参加者に最初のヒントが表示されるようになりました。",
+  "The game skips starting locations that still show a single color after you zoom out four times.": "4回ズームアウトした後も単一の色しか表示されない開始地点は、ゲーム内でスキップされます。",
+  "In competitive games, each clue image shows only the terrain visible at the current zoom and position.": "対戦型ゲームでは、各手がかり画像には、現在のズームレベルと位置から見える地形のみが表示されます。",
   "The clue and guess maps play side by side as a player pans, zooms and submits a guess.": "ヒントのマップと回答用マップが並び、プレイヤーが表示位置や倍率を変えて回答を送信する様子が再生されます。",
   "Clue map": "ヒントのマップ",
   "Guess map": "回答用マップ",
