@@ -63,7 +63,6 @@ export class CpuTerrainRenderer {
       biomeData,
       sourceBiomeData: options.sourceBiomeData,
       sceneData: options.sceneData,
-      elevatorShafts: options.elevatorShafts?.map(serializeTileLayer),
       seed: options.seed,
       isNGP: options.isNGP,
       gameMode: options.gameMode,

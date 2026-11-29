@@ -27,7 +27,6 @@ export interface GLTerrainDeps {
 export interface GLTerrainGeneration {
   plane?: VerticalPlane;
   ngPlus?: number;
-  elevatorShafts?: any[];
   sceneData?: TerrainSceneData;
   tileLayers: any[];
   biomeData: {
@@ -171,7 +170,6 @@ export async function ensureGLTerrain(
       plane,
       sourceBiomeData: gen.sourceBiomeData,
       sceneData: gen.sceneData,
-      elevatorShafts: gen.elevatorShafts,
       isNGP: gen.isNGP,
       gameMode: gen.gameMode ?? "normal",
       lut: { recolorMaterials: true, clearSpawnPixels: true },

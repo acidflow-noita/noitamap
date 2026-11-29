@@ -27,7 +27,6 @@ export async function openGpuBakeRenderer(snapshot: any) {
     finishers.set(plane, await createCpuTerrain({
       ...data, sceneData: snapshot.sceneData,
       tileLayers: data.tileLayers.map(restoreTileLayer),
-      elevatorShafts: data.elevatorShafts?.map(restoreTileLayer),
     }));
   }
   const width = getWorldSize(main.isNGP, main.gameMode) * 512;

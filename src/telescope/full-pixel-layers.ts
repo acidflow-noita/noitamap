@@ -1,4 +1,3 @@
-import { includeElevatorOwnership } from "./terrain-elevator";
 import { prepareTerrainPlane } from "./terrain-planes";
 import {
   createPlaneOwnership,
@@ -48,8 +47,8 @@ export async function addFullPixelLayers(
       deps.GENERATOR_CONFIG,
       width,
       gen.biomeData.ngPlusWallCells,
+      gen.plane,
     );
-    includeElevatorOwnership(ownership, gen.elevatorShafts, gen.plane);
     const layers = createTileOverlaysCheap(
       gen.biomeData,
       gen.tileLayers,

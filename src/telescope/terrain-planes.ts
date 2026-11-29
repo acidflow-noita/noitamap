@@ -1,4 +1,3 @@
-import { prepareElevatorShafts } from "./terrain-elevator";
 import type { GLTerrainGeneration } from "./gl-terrain-tile-source";
 import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from "./terrain-policy";
 
@@ -32,8 +31,6 @@ export async function prepareTerrainPlane(
       );
     result = {
       ...gen,
-      elevatorShafts:
-        plane === 1 ? await prepareElevatorShafts(gen) : undefined,
       plane,
       sourceBiomeData,
       // Read-only: same generated buffers/claims, not newly generated strips.

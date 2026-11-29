@@ -72,7 +72,7 @@ describe.skipIf(process.platform !== "linux")("shared terrain resources with nat
     expect(result.diagnostics).toEqual([]);
     // A sampler-format change can trigger expensive first-use driver shader
     // work even when compileShader() is never called. Inspect actual uploads.
-    expect(result.planeChunkFormats).toEqual([0x8d76, 0x8d76, 0x8d76]); // RGBA16UI
+    expect(result.planeChunkFormats).toEqual([0x8234, 0x8234, 0x8234]); // R16UI
     expect(result.elevatorChunkFormats).toEqual(result.planeChunkFormats);
     expect(result.samples.length).toBeGreaterThanOrEqual(36);
     expect(result.comparedPixels).toBeGreaterThan(80_000);
@@ -122,15 +122,19 @@ describe.skipIf(process.platform !== "linux")("shared terrain resources with nat
     expect(result.replacedSeedPhaseMatches).toBe(true);
     expect(result.replacedSeedCompiles).toBe(0);
     expect(result.allOwnedTexturesReleased).toBe(true);
-    expect(result.elevatorSamples).toHaveLength(9);
+    expect(result.elevatorSamples).toHaveLength(12);
     for (const sample of result.elevatorSamples) {
-      expect(sample.solid, JSON.stringify(sample)).toBeGreaterThan(1024);
-      expect(sample.air, JSON.stringify(sample)).toBeGreaterThan(1024);
+      if (sample.row === 47) {
+        expect(sample.solid, JSON.stringify(sample)).toBeGreaterThan(1024);
+      } else {
+        expect(sample.air, JSON.stringify(sample)).toBe(sample.pixels);
+        expect(sample.solid).toBe(0);
+      }
       // CPU double and GPU float noise have rare contour threshold differences.
       expect(sample.mismatches / sample.pixels, JSON.stringify(sample)).toBeLessThan(0.0005);
     }
-    // One common lattice with one narrow 49-row shaft, not a second world.
-    expect(result.elevatorLatticeBytes).toBeLessThan(56 * 1024 ** 2);
+    // All three planes use just the original world lattice.
+    expect(result.elevatorLatticeBytes).toBe(Math.floor(70 * 512 / 10) * Math.floor(48 * 512 / 10) * 6);
     // Firefox must not security-clear a large null-allocated texture on the
     // first partial upload. Observe the real resource creation calls.
     expect(result.elevatorUninitializedUploads).toBe(0);

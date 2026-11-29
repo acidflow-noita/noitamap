@@ -114,7 +114,6 @@ self.onmessage = ({ data }) => {
           seed: gen.seed, isNGP: gen.isNGP, gameMode: gen.gameMode,
           liquidMaterialIds: gen.liquidMaterialIds,
           lut: { recolorMaterials: true, clearSpawnPixels: true }, generatorConfig: GENERATOR_CONFIG,
-          elevatorShafts: (gen.elevatorShafts ?? []).map(restoreTileLayer),
         }, data.limit);
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
         const buffers = new Set<ArrayBuffer>(), seen = new Set<object>();
@@ -151,7 +150,6 @@ self.onmessage = ({ data }) => {
             lut: { recolorMaterials: true, clearSpawnPixels: true },
             engineTerrain: true,
             generatorConfig: config,
-            elevatorShafts: (gen.elevatorShafts ?? []).map(restoreTileLayer),
           },
         );
         if (token !== latestToken)

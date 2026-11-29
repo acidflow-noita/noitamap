@@ -10,7 +10,6 @@ import {
 import { buildMatColorTable } from "noita-telescope-full-pixels/gl/engine_resources.js";
 import { createStaticTerrainMask } from "./static-terrain-mask";
 import { createTerrainEdges, type TerrainMaterialAt } from "./terrain-edges";
-import { includeElevatorOwnership } from "./terrain-elevator";
 import {
   createPlaneOwnership,
   createBackgroundOwnership,
@@ -43,8 +42,8 @@ export async function createTerrainComposition(
     config,
     width,
     gen.biomeData.ngPlusWallCells,
+    gen.plane,
   );
-  includeElevatorOwnership(ownership, gen.elevatorShafts, gen.plane);
   const backgroundOwnership = createBackgroundOwnership(
     ownership,
     gen.biomeData.pixels,

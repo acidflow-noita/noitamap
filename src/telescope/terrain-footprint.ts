@@ -6,7 +6,6 @@ import {
   WORLD_HEIGHT,
   WORLD_TOP,
 } from "./terrain-policy";
-import { includeElevatorOwnership } from "./terrain-elevator";
 
 /** Exact known-empty regions can be skipped at ANY pyramid level. This never
  * discards detail: it avoids traversing thousands of transparent leaf tiles.
@@ -23,8 +22,8 @@ export function createTerrainFootprint(
     config,
     width,
     gen.biomeData.ngPlusWallCells,
+    gen.plane,
   );
-  includeElevatorOwnership(owners, gen.elevatorShafts, gen.plane);
   const backgrounds = createBackgroundOwnership(
     owners,
     gen.biomeData.pixels,

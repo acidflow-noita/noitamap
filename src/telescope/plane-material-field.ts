@@ -21,7 +21,6 @@ export function createPlaneMaterialField(
   pixels: Uint32Array,
   mapWidth: number,
   offsetY: number,
-  regionOriginX?: number,
 ) {
   const grid = new CoverGrid(lattice.GW, lattice.GH, lattice.cov, lattice.mat);
   const table = new Map<number, any>(
@@ -38,10 +37,6 @@ export function createPlaneMaterialField(
   const noise = (color: number) => table.get(color)?.noiseBiomeEdges !== false;
   const coords = (scale: number, x: number, y: number) => {
     const c = lookupCoord(scale, x, y);
-    if (regionOriginX !== undefined) {
-      const pw = Math.floor((x + mapWidth * 256) / (mapWidth * 512));
-      c[0] = Math.fround(c[0] - regionOriginX - (pw * mapWidth * 512) / 10);
-    }
     c[1] = Math.fround(c[1] - offsetY / 10);
     return c;
   };

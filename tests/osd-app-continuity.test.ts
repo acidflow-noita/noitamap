@@ -9,10 +9,6 @@ import { installTerrainAdmission } from '../src/osd-terrain-admission';
 vi.mock('../src/data_sources/overlays', () => ({ createOverlays: () => [] }));
 vi.mock('../src/telescope/instant-terrain-backend', () => ({ usesDirectTerrainGPU: () => false, prepareInstantTerrain: vi.fn() }));
 vi.mock('../src/telescope/instant-terrain-plane', () => ({ setTerrainPlane: vi.fn() }));
-vi.mock('../src/telescope/terrain-elevator', () => ({
-  includeElevatorOwnership: (owner: unknown) => owner,
-  prepareElevatorShafts: async () => [],
-}));
 
 let OSD: any;
 let AppOSD: any;

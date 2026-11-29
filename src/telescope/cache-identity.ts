@@ -6,5 +6,5 @@ export function telescopeCacheKey(
   key: string,
   fullPixels = useRenderPerfGeneration(),
 ): string {
-  return fullPixels ? `${TERRAIN_VERSION}|${key}` : key;
+  return fullPixels ? `${TERRAIN_VERSION}|hiidet-endpoints-v1|${key}` : key;
 }

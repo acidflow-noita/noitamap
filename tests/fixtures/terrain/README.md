@@ -98,7 +98,10 @@ tests passed. The Vite production build passed. No browser or Docker/GitLab
 execution was performed.
 
 
-## Elevator continuation, 2026-09-08 (v7)
+## Historical elevator continuation, 2026-09-08 (v7)
+
+The November in-game check superseded this fixture. Current tests require
+terrain at rows 33 and 81 and the Power Plant backdrop throughout rows 34–80.
 
 The user identified the single-cell bottom-row Power Plant stub (NG0 biome-map
 column 2, row 47, around world x=−16,648/y=17,165) as a continuous lower shaft.

@@ -49,7 +49,6 @@ self.onmessage = async ({ data }) => {
       terrain = await createCpuTerrain({
         ...data.generation,
         tileLayers: data.generation.tileLayers.map(restoreTileLayer),
-        elevatorShafts: data.generation.elevatorShafts?.map(restoreTileLayer),
       });
       self.postMessage({
         id,

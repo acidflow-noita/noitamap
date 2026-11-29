@@ -1,3 +1,4 @@
+import { bottomElevatorColumns, elevatorInteriorCells } from "./terrain-elevator";
 /** Shared by live rendering and the daily baker. Static areas are never
  * procedural fill targets merely because engine_data contains a material. */
 export const STATIC_TERRAIN_BIOMES = new Set([
@@ -128,7 +129,7 @@ export function sceneBiomeNames(scene: { key: string; variantKey?: string }): st
 
 export const TERRAIN_VERSION = "full-pixel-v21-instant-gold-cavern";
 // Local pixel caches include artwork changes even while a compatible older DZI is published.
-export const TERRAIN_PIXEL_REVISION = "wang-ownership-628d14c-orb-rooms-v2";
+export const TERRAIN_PIXEL_REVISION = "wang-ownership-628d14c-hiidet-endpoints-v1";
 export const WORLD_HEIGHT = 48 * 512;
 export const WORLD_TOP = -14 * 512;
 export const NG_PLUS_WALL_TEXTURE = 'data/materials_gfx/rock_hard_border.png';
@@ -260,9 +261,14 @@ export function createPlaneOwnership(
   config: Record<string, any>,
   width: number,
   ngPlusWallCells?: Uint16Array,
+  plane: VerticalPlane = 0,
 ): TerrainOwnership {
   const source = createTerrainOwnership(layers, sourcePixels, config, width,
     sourcePixels !== paintPixels);
+  if (plane === 1) {
+    const columns = bottomElevatorColumns(layers, sourcePixels, width);
+    for (const i of elevatorInteriorCells(columns, width)) source.owners[i] = -1;
+  }
   if (sourcePixels === paintPixels) {
     if (ngPlusWallCells?.length) {
       const id = source.names.push('solid_wall') - 1;

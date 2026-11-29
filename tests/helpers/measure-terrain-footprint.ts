@@ -21,7 +21,6 @@ for (const plane of [-1, 0, 1]) {
     ...data,
     sceneData: snapshot.sceneData,
     tileLayers: data.tileLayers.map(restoreTileLayer),
-    elevatorShafts: data.elevatorShafts?.map(restoreTileLayer),
   };
   const has = createTerrainFootprint(gen, GENERATOR_CONFIG, width);
   let required = 0;

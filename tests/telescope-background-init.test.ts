@@ -5,10 +5,6 @@ vi.mock("../src/data-archive", () => ({ getDataZip: vi.fn(async () => ({})) }));
 vi.mock("../src/renderer_settings", () => ({
   useRenderPerfGeneration: () => true,
 }));
-vi.mock("../src/telescope/terrain-elevator", () => ({
-  prepareElevatorShafts: vi.fn(),
-  withoutElevatorEndpointSpawns: vi.fn(),
-}));
 vi.mock("../src/telescope/load-telescope", () => ({
   loadTelescopeModules: vi.fn(),
 }));

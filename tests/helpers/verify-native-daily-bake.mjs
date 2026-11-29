@@ -109,17 +109,11 @@ assert(
 for (const pw of [-1, 0, 1])
   for (const plane of [-1, 0, 1])
     addSample(pw * 35840, 512 + plane * 24576, "coalmine/vertical-plane");
-for (const shaft of snapshot.planes["1"].elevatorShafts ?? []) {
-  assert.equal(shaft.biomeName, "robobase");
-  assert.equal(shaft.validChunks.length, 49);
-  for (const pw of [-1, 0, 1])
-    for (let row = 0; row < 48; row++)
-      addSample(
-        shaft.minX * 512 - 17920 + pw * 35840,
-        17408 + row * 512,
-        "elevator-continuation",
-      );
-}
+// Independent capture oracle for regular NG0. Exercise both rooms and every intervening tile.
+for (const pw of [-1, 0, 1])
+  for (let cy = 33; cy <= 81; cy++)
+    addSample((-33 + 70 * pw) * 512, cy * 512,
+      cy === 33 || cy === 81 ? "elevator-room" : "elevator-background");
 const shaftTexture = await sharp(
   await zip
     .file("data/weather_gfx/background_robobase.png")
@@ -233,7 +227,7 @@ for (const job of allJobs) {
     image.core.equals(normalize(expected)),
     `published final pixels differ from native renderer: ${job.reason} ${job.world}/${job.tx}_${job.ty}`,
   );
-  if (job.reason === "elevator-continuation") {
+  if (job.reason.startsWith("elevator-")) {
     let solid = 0;
     const tw = shaftTexture.info.width,
       th = shaftTexture.info.height;
@@ -244,16 +238,16 @@ for (const job of allJobs) {
           ty = (((job.y + y - 17408) % th) + th) % th;
         const t = (ty * tw + tx) * 4;
         if (
-          image.core[i + 3] &&
-          (image.core[i] !== shaftTexture.data[t] ||
+          image.core[i] !== shaftTexture.data[t] ||
             image.core[i + 1] !== shaftTexture.data[t + 1] ||
-            image.core[i + 2] !== shaftTexture.data[t + 2])
+            image.core[i + 2] !== shaftTexture.data[t + 2] ||
+            image.core[i + 3] !== shaftTexture.data[t + 3]
         )
           solid++;
       }
     assert(
-      solid > 1024,
-      `Background-only elevator chunk ${job.world}/${job.tx}_${job.ty}: ${solid} terrain pixels`,
+      job.reason === "elevator-room" ? solid > 1024 : solid === 0,
+      `Unexpected pixels in ${job.reason} ${job.world}/${job.tx}_${job.ty}: ${solid} terrain pixels`,
     );
     report.elevatorTiles++;
   }
@@ -323,5 +317,5 @@ await writeFile(
   JSON.stringify(report, null, 2) + "\n",
 );
 console.log(
-  `Verified seed ${snapshot.seed} ${snapshot.version}: ${report.backgroundAssets.length} native-decoded backgrounds, ${allJobs.length} published final-pixel tiles, ${report.mipTiles} mip tiles, ${report.overlapPairs} overlap pairs, ${report.elevatorTiles} continuous elevator tiles`,
+  `Verified seed ${snapshot.seed} ${snapshot.version}: ${report.backgroundAssets.length} native-decoded backgrounds, ${allJobs.length} published final-pixel tiles, ${report.mipTiles} mip tiles, ${report.overlapPairs} overlap pairs, ${report.elevatorTiles} elevator room/background tiles`,
 );

@@ -125,22 +125,17 @@ It is independent of browser automation and does not claim complete Noita
 geometry accuracy.
 
 
-## Elevator continuation
+## Hiidet elevator
 
 ```bash
 npm test -- tests/terrain-elevator.test.ts tests/terrain-policy.test.ts
-npm test -- tests/cpu-terrain-runtime.test.ts tests/terrain-renderer-runtime.test.ts
-node tests/helpers/verify-native-daily-bake.mjs /path/to/completed-v7-bake
+npm test -- tests/cpu-terrain-runtime.test.ts tests/shared-terrain-resources-runtime.test.ts
+node tests/helpers/verify-native-daily-bake.mjs /path/to/completed-regular-bake
 ```
 
-The bottom-row Power Plant stub is identified from its single real biome-map
-claim, not a hardcoded world x. The lower-plane exception cannot open the general
-heaven/hell masks or fill neighboring static rock. Tests cover buffer/claim
-serialization, removal of only the false lower-endpoint spawn copy, and native
-CPU-worker/OSD rendering at the start, middle and bottom. Completed-bake
-verification requires non-background terrain in **every** shaft chunk (48 per
-world), identical direct/published final pixels and matching DZI overlaps.
-
+The capture oracle covers both endpoint rooms and all 47 intervening
+background-only chunks in each of the three published worlds. Native tests
+also exercise spawn bounds, the CPU tile worker and GPU material output.
 
 ## HD preference, offline bake isolation, and completed daily state
 

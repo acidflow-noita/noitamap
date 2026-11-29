@@ -1,5 +1,5 @@
 import { installWorkerScenes } from "./worker-scenes";
-import { withoutElevatorEndpointSpawns } from "./terrain-elevator";
+import { lowerPlaneSpawnInputs } from "./terrain-elevator";
 import { loadWorkerTelescopeModules } from "./load-worker-telescope";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor, installImageSrcInterceptor } from "./telescope-data-bridge";
@@ -40,7 +40,7 @@ self.onmessage = (e) => {
 async function generateParallelWorld(e: MessageEvent) {
   let phase = "initializing worker modules";
   try {
-    const { biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, unlocks, dailySeed, elevatorColumns = [], elevatorSpawns = [] } = e.data;
+    const { biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, unlocks, dailySeed, elevatorColumns = [] } = e.data;
 
     // Install matching runtime-data routes before evaluating either fork.
     installFetchInterceptor(!!e.data.fullPixels);
@@ -130,13 +130,11 @@ async function generateParallelWorld(e: MessageEvent) {
         verticalPois.push(...vtSpecial);
       }
 
-      const vtSources = pvt === 1 ? withoutElevatorEndpointSpawns(tileSpawns, elevatorColumns, biomeData.pixels.length / 48) : tileSpawns;
+      const width = biomeData.pixels.length / 48;
+      const vtSources = pvt === 1
+        ? lowerPlaneSpawnInputs(tileSpawns, elevatorColumns, width, pw, ngPlus > 0 || gameMode === "nightmare")
+        : tileSpawns;
       const vtScan = scanSpawnFunctions(biomeData, vtSources, seed, ngPlus, pw, pvt, skipCosmeticScenes, perks, gameMode);
-      if (pvt === 1 && elevatorSpawns.length) {
-        const shaftScan = scanSpawnFunctions(biomeData, elevatorSpawns, seed, ngPlus, pw, 0, skipCosmeticScenes, perks, gameMode);
-        vtScan.generatedSpawns.push(...shaftScan.generatedSpawns);
-        vtScan.finalPixelScenes.push(...shaftScan.finalPixelScenes);
-      }
       if (vtScan.generatedSpawns && vtScan.generatedSpawns.length > 0) {
         verticalPois.push(...vtScan.generatedSpawns);
       }

@@ -27,6 +27,9 @@ import {
 } from "noita-telescope-full-pixels/gl/material_atlas.js";
 import {
   createChunkTexture,
+  createCoverageLatticeTexture,
+  createMaterialLatticeTexture,
+  createEngineChunkTexture,
   createFillMaterialTexture,
   createFloatTableTexture,
   createForegroundTexture,
@@ -49,14 +52,9 @@ import { prewarmTerrainShader } from "./terrain-shader-prewarm";
 import { setTerrainPlane } from "./instant-terrain-plane";
 import type { VerticalPlane } from "./terrain-policy";
 import { createPlaneOwnership } from './terrain-policy';
-import { includeElevatorOwnership } from './terrain-elevator';
+import { bottomElevatorColumns, elevatorInteriorCells, ELEVATOR_AIR_FLAG } from './terrain-elevator';
 import { findLiquidSurfaces, loadLiquidMaterialIds } from './liquid-surfaces';
 import { packLiquidSurfaces } from './gpu-liquid-surfaces';
-import {
-  packElevatorLattices,
-  createElevatorChunkTexture,
-  createPackedLatticeTextures,
-} from "./instant-elevator-lattice";
 
 const slotsByColor = new Map<number, number>(
   BIOME_ENGINE.map((biome: any, i: number) => [biome.color, i]),
@@ -104,21 +102,21 @@ export async function buildSharedTerrainUpload(layers: any[], biomeData: any, op
   const width = getWorldSize(isNGP, gameMode);
   const resources = buildTerrainResources(layers, biomeData, { isNGP, gameMode, maxTextureSize: limit, lut: opts.lut });
   const engine = buildEngineResources(layers, biomeData, opts.generatorConfig ?? {}, width);
-  const elevators = packElevatorLattices(engine.lattice, opts.elevatorShafts ?? [], opts.generatorConfig ?? {}, limit);
+  const elevatorColumns = bottomElevatorColumns(layers, biomeData.pixels, width);
   const owners = ([-1, 0, 1] as const).map(plane => {
     const pixels = plane === 0 ? biomeData.pixels : new Uint32Array(width * 48);
     if (plane !== 0) {
       const row = (plane < 0 ? 0 : 47) * width;
       for (let y = 0; y < 48; y++) pixels.set(biomeData.pixels.subarray(row, row + width), y * width);
     }
-    return includeElevatorOwnership(createPlaneOwnership(layers, biomeData.pixels, pixels,
-      opts.generatorConfig ?? {}, width, biomeData.ngPlusWallCells), opts.elevatorShafts ?? [], plane).owners;
+    return createPlaneOwnership(layers, biomeData.pixels, pixels,
+      opts.generatorConfig ?? {}, width, biomeData.ngPlusWallCells, plane).owners;
   });
   const liquids = packLiquidSurfaces(buildEngineTable(opts.seed ?? 0),
     findLiquidSurfaces(engine.lattice, liquidIds, width), owners, width, limit);
   // The palette lookup closure is only used while building the atlas above.
   const { indexOf: _lookup, ...palette } = resources.palette;
-  return { resources: { ...resources, palette }, engine, elevators, liquids };
+  return { resources: { ...resources, palette }, engine, elevatorColumns, liquids };
 }
 
 type PlaneResources = { textures: Record<string, any>; chunks: Uint16Array };
@@ -135,7 +133,6 @@ export class SharedInstantTerrainResources {
   private biomes?: any;
   private key?: string;
   private generatorConfig?: object;
-  private shafts?: any[];
   private epoch = 0;
   private pending?: Promise<boolean>;
   private builds = 0;
@@ -179,7 +176,6 @@ export class SharedInstantTerrainResources {
       this.biomes === biomeData &&
       this.key === key &&
       this.generatorConfig === opts.generatorConfig &&
-      this.shafts === opts.elevatorShafts &&
       this.pending &&
       !this.renderer.contextLost &&
       (this.planes.size === 0 || this.renderer.engineReady)
@@ -190,7 +186,6 @@ export class SharedInstantTerrainResources {
     this.biomes = biomeData;
     this.key = key;
     this.generatorConfig = opts.generatorConfig;
-    this.shafts = opts.elevatorShafts;
     const epoch = this.epoch;
     const current = () => {
       opts.checkCurrent?.();
@@ -212,7 +207,7 @@ export class SharedInstantTerrainResources {
       const isNGP = opts.isNGP ?? false,
         gameMode = opts.gameMode ?? "normal";
       const width = getWorldSize(isNGP, gameMode);
-      const { resources, engine, elevators, liquids } = opts.upload ?? await buildSharedTerrainUpload(layers, biomeData, opts, maxTextureSize(gl));
+      const { resources, engine, elevatorColumns, liquids } = opts.upload ?? await buildSharedTerrainUpload(layers, biomeData, opts, maxTextureSize(gl));
       current();
       this.liquidUniform = gl.getUniformLocation(renderer.program, 'u_liquidRow');
       if (this.liquidUniform === null || this.liquidUniform === -1)
@@ -227,9 +222,6 @@ export class SharedInstantTerrainResources {
         this.textures.add(texture);
         return texture;
       };
-      const lattices = createPackedLatticeTextures(gl, elevators);
-      own(lattices.cov);
-      own(lattices.mat);
       this.common = {
         atlas: own(createRegionAtlasTexture(gl, resources.atlas)),
         regionMeta: own(createRegionMetaTexture(gl, resources.regions)),
@@ -245,8 +237,8 @@ export class SharedInstantTerrainResources {
             buildPaletteMaterialTable(atlas, resources.palette),
           ),
         ),
-        cov: lattices.cov,
-        latMat: lattices.mat,
+        cov: own(createCoverageLatticeTexture(gl, engine.lattice)),
+        latMat: own(createMaterialLatticeTexture(gl, engine.lattice)),
         engTable: own(
           createFloatTableTexture(gl, liquids),
         ),
@@ -255,7 +247,7 @@ export class SharedInstantTerrainResources {
         ),
       };
       this.commonUploads += Object.keys(this.common).length;
-      this.latticeBytes = elevators.lattice.GW * elevators.lattice.GH * 6;
+      this.latticeBytes = engine.lattice.GW * engine.lattice.GH * 6;
       for (const plane of [0, -1, 1] as VerticalPlane[]) {
         let map = biomeData;
         if (plane !== 0) {
@@ -268,15 +260,12 @@ export class SharedInstantTerrainResources {
             );
           map = { pixels };
         }
-        const covered = engine.lattice.chunkCovered.slice();
-        if (plane === 1)
-          for (const region of elevators.regions)
-            for (let y = 0; y < BIOME_MAP_HEIGHT; y++)
-              covered[y * width + region.column] = 1;
         const chunks =
           plane === 0
             ? engine.chunk
-            : buildPlaneEngineChunks(map.pixels, covered);
+            : buildPlaneEngineChunks(map.pixels, engine.lattice.chunkCovered);
+        if (plane === 1)
+          for (const i of elevatorInteriorCells(elevatorColumns, width)) chunks[i] |= ELEVATOR_AIR_FLAG;
         const legacy = buildChunkTextures(map, width);
         const indirection =
           plane === 0
@@ -296,12 +285,7 @@ export class SharedInstantTerrainResources {
               width,
             ),
           ),
-          engChunk: own(
-            // Keep the sampler format identical across planes. Switching from
-            // R16UI to hell's RGBA16UI can trigger a second cold driver shader
-            // specialization; ordinary chunks still read the same R flags.
-            createElevatorChunkTexture(gl, chunks, width, plane === 1 ? elevators.regions : []),
-          ),
+          engChunk: own(createEngineChunkTexture(gl, { chunk: chunks, width, height: BIOME_MAP_HEIGHT })),
         };
         this.planeUploads += Object.keys(textures).length;
         this.planes.set(plane, {
@@ -363,7 +347,6 @@ export class SharedInstantTerrainResources {
     this.liquidRow = this.liquidBytes = 0;
     this.liquidUniform = undefined;
     this.generatorConfig = undefined;
-    this.shafts = undefined;
     this.layers = this.biomes = this.key = this.pending = undefined;
     // Upstream owns its framebuffer and remaining state, but must not delete
     // the selected plane/common texture handles a second time.

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({ workers: [] as any[] }));
 vi.mock('../src/data-archive', () => ({ getDataZip: vi.fn() }));
 vi.mock('../src/renderer_settings', () => ({ useRenderPerfGeneration: () => true }));
-vi.mock('../src/telescope/terrain-elevator', () => ({ prepareElevatorShafts: vi.fn(), withoutElevatorEndpointSpawns: vi.fn() }));
 vi.mock('../src/telescope/load-telescope', () => ({ loadTelescopeModules: vi.fn() }));
 vi.mock('../src/telescope/telescope-dom-shim', () => ({ installTelescopeShim: vi.fn() }));
 vi.mock('../src/telescope/telescope-data-bridge', () => ({ installFetchInterceptor: vi.fn(), installImageSrcInterceptor: vi.fn() }));
