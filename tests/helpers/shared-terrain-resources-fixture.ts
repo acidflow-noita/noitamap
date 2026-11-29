@@ -9,7 +9,7 @@ import { initMaterialAtlas } from "noita-telescope-full-pixels/gl/material_atlas
 import { GENERATOR_CONFIG, BIOME_COLOR_TO_NAME, FILL_LAYER_COLORS } from "noita-telescope-full-pixels/generator_config.js";
 import { BIOME_ENGINE } from "noita-telescope-full-pixels/engine_resolve/engine_data.js";
 import { buildEngineResources } from "noita-telescope-full-pixels/gl/engine_resources.js";
-import { buildEngineLattice } from "noita-telescope-full-pixels/engine_resolve/lattice_builder.js";
+import { bottomElevatorColumns, ELEVATOR_AIR_FLAG } from "../../src/telescope/terrain-elevator";
 import { setTopo2WorldOffX } from "noita-telescope-full-pixels/engine_resolve/topo2_resolve.js";
 import { createPlaneMaterialField } from "../../src/telescope/plane-material-field";
 import { createMaterialField } from "noita-telescope-full-pixels/engine_resolve/material_field.js";
@@ -211,7 +211,7 @@ export async function verifySharedTerrainResources() {
   for (const sample of referenceOrder) {
     owner.setPlane(sample.plane);
     const table = expectedTables.get(sample.plane)!;
-    for (let i = 0; i < table.length; i++) if (renderer.engineChunkModes[i] !== table[i]) selectedPlaneTableMismatches++;
+    for (let i = 0; i < table.length; i++) if ((renderer.engineChunkModes[i] & ~ELEVATOR_AIR_FLAG) !== table[i]) selectedPlaneTableMismatches++;
     const actual = pixels(renderer, () => owner.render(view(sample))), baseline = expected.get(sample)!;
     let nonAir = 0, ownedPixels = 0, mainOwnedPixels = 0, verticalOwnedPixels = 0, nativePixelChanges = 0;
     for (let i = 3; i < baseline.length; i += 4) if (baseline[i]) nonAir++;
@@ -300,25 +300,20 @@ export async function verifySharedTerrainResources() {
   for (const entry of trace.deletes) if (["invalidate", "replace-seed", "dispose"].includes(entry.phase))
     owned.set(entry.texture, (owned.get(entry.texture) ?? 0) - 1);
   const allOwnedTexturesReleased = [...owned.values()].every(count => count === 0);
-  // The old three-renderer reference never consumed generated elevator shafts.
-  // Verify this exception against the independent CPU material resolver using
-  // the actual continuous Wang buffer, including all three parallel worlds.
+  // The lower endpoint uses the same source lattice and vertical lookup as neighboring regions.
   phase("elevator");
   const lower = await prepareTerrainPlane(generation, 1);
-  if (lower.elevatorShafts?.length !== 1) throw new Error("Missing fixture elevator shaft");
-  const shaft = lower.elevatorShafts[0];
-  const local = { ...shaft, minX: 0, minY: 0, chunkBasePos: { x: 0, y: 0 }, validChunks: undefined };
-  const lattice = buildEngineLattice([local], GENERATOR_CONFIG, Math.ceil(shaft.w / 512), Math.ceil(shaft.h / 512));
+  const columns = bottomElevatorColumns(generation.tileLayers, generation.biomeData.pixels, 70);
+  if (columns.length !== 1) throw new Error("Expected one Hiidet elevator column");
   setTopo2WorldOffX(17920);
-  const materialAt = createPlaneMaterialField(lattice, lower.biomeData.pixels, 70,
-    Math.trunc(shaft.minY * 512 / 10) * 10, Math.trunc(shaft.minX * 512 / 10));
+  const materialAt = createPlaneMaterialField(oracle.lattice, lower.biomeData.pixels, 70, 24576);
   // The shaft's edge wobble can select the neighboring solid-rock biome.
   // That topology-0 material uses the ordinary resolver, not shaft coverage.
   const neighboringMaterials = createMaterialField(generation.tileLayers, lower.biomeData,
     GENERATOR_CONFIG, 70, generation.seed, { lattice: oracle.lattice });
   const shaftRenderer = new GLTerrainRenderer(), shaftOwner = new SharedInstantTerrainResources(shaftRenderer);
   await shaftOwner.ensureResources(generation.tileLayers, generation.biomeData,
-    { ...options, elevatorShafts: lower.elevatorShafts });
+    options);
   const elevatorChunkFormats = chunkFormats(shaftOwner, shaftRenderer);
   const elevatorUploadCount = uploads("elevator").length;
   const elevatorUninitializedUploads = uploads("elevator").filter((upload: any) =>
@@ -334,9 +329,9 @@ export async function verifySharedTerrainResources() {
   }
   shaftOwner.setPlane(1);
   const elevatorSamples = [];
-  for (const row of [0, 23, 47]) for (const pw of [-1, 0, 1]) {
+  for (const row of [0, 23, 46, 47]) for (const pw of [-1, 0, 1]) {
     const sample: Sample = { name: "elevator", plane: 1, pw,
-      x: shaft.minX * 512 - 17920 + pw * 35840,
+      x: columns[0] * 512 - 17920 + pw * 35840,
       y: 17408 + row * 512 + 128, width: 512, height: 64 };
     const actual = pixels(shaftRenderer, () => shaftOwner.render(view(sample)), true);
     let mismatches = 0, solid = 0, air = 0, expectedSolid = 0;
@@ -344,7 +339,7 @@ export async function verifySharedTerrainResources() {
     for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
       const i = (y * sample.width + x) * 4;
       const material = actual[i] + (actual[i + 1] << 8) - 1;
-      const shaftMaterial = materialAt(sample.x + x, sample.y + y);
+      const shaftMaterial = row < 47 ? 0 : materialAt(sample.x + x, sample.y + y);
       const expectedMaterial = shaftMaterial < 0
         ? neighboringMaterials.materialAt(sample.x + x, sample.y + y) : shaftMaterial;
       if (material !== expectedMaterial) {

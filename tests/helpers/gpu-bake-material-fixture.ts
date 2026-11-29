@@ -21,8 +21,7 @@ export async function verifyGpuMaterials() {
   for (const plane of [0, -1, 1] as const) {
     const p = await prepareTerrainPlane(gen, plane);
     planes[String(plane)] = { ...p, seed:gen.seed,
-      tileLayers:p.tileLayers.map(serializeTileLayer),
-      elevatorShafts:p.elevatorShafts?.map(serializeTileLayer) };
+      tileLayers:p.tileLayers.map(serializeTileLayer) };
   }
   const { openGpuBakeRenderer } = await import("../../src/telescope/gpu-bake-renderer");
   const renderer = await openGpuBakeRenderer({ seed:gen.seed, planes });

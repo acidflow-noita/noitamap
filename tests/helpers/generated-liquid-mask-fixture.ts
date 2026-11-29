@@ -12,8 +12,7 @@ export async function verifyMasks(seed = 195331) {
   for (const plane of [0, -1, 1] as const) {
     const data = await prepareTerrainPlane(gen, plane);
     planes[String(plane)] = { ...data, seed: gen.seed,
-      tileLayers: data.tileLayers.map(serializeTileLayer),
-      elevatorShafts: data.elevatorShafts?.map(serializeTileLayer) };
+      tileLayers: data.tileLayers.map(serializeTileLayer) };
   }
   const snapshot = { seed: gen.seed, planes, sceneData: { scenes: [], sources: {}, staticMasks: [] } };
   const cpu = await openBakeRenderer(snapshot), gpu = await openBakeRenderer(snapshot, "gpu");

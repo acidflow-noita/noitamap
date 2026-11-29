@@ -36,7 +36,6 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
       plane,
       biomeData: data.biomeData,
       sourceBiomeData: data.sourceBiomeData,
-      elevatorShafts: data.elevatorShafts?.map(serializeTileLayer),
       tileLayers: data.tileLayers.map(serializeTileLayer),
     };
   }
@@ -92,7 +91,6 @@ export async function openBakeRenderer(snapshot: any, backend: "cpu" | "gpu" = "
         ...data,
         sceneData: snapshot.sceneData,
         tileLayers: data.tileLayers.map(restoreTileLayer),
-        elevatorShafts: data.elevatorShafts?.map(restoreTileLayer),
       }),
     );
   }

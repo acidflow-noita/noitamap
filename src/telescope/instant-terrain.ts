@@ -692,12 +692,8 @@ export async function addInstantTerrain(
     const mainRenderer = await getRenderer(0);
     if (!isCurrent() || lifetime.signal.aborted)
       throw new DOMException("Obsolete terrain generation", "AbortError");
-    const { includeElevatorOwnership, prepareElevatorShafts } = await import('./terrain-elevator');
-    const elevatorShafts = await prepareElevatorShafts(gen);
-    if (!isCurrent() || lifetime.signal.aborted)
-      throw new DOMException('Obsolete terrain generation', 'AbortError');
     const owners = [-1, 0, 1].map((plane) =>
-      includeElevatorOwnership(createPlaneOwnership(
+      createPlaneOwnership(
         gen.tileLayers,
         gen.biomeData.pixels,
         (plane < 0
@@ -708,7 +704,8 @@ export async function addInstantTerrain(
         deps.GENERATOR_CONFIG,
         width,
         gen.biomeData.ngPlusWallCells,
-      ), elevatorShafts, plane as VerticalPlane),
+        plane as VerticalPlane,
+      ),
     );
     clip = createInstantClip(owners, masks);
     mainRenderer.registerLiquidClipping?.({ owners, masks,

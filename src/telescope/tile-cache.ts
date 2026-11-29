@@ -52,7 +52,6 @@ interface CachedGeneration {
   worldCenter: number;
   parallelWorlds: number[];
   tileLayers: CachedTileLayer[];
-  elevatorShafts?: CachedTileLayer[];
   biomeDataPixels: ArrayBuffer;
   biomeDataW: number;
   biomeDataH: number;
@@ -146,7 +145,6 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       reportInventory: readReportInventorySnapshot(result.reportInventory, seed, result.parallelWorlds || [-1, 0, 1]) ?? undefined,
       parallelWorlds: result.parallelWorlds || [-1, 0, 1],
       tileLayers,
-      elevatorShafts: result.elevatorShafts?.map(serializeTileLayer),
       biomeDataPixels: result.biomeData?.pixels
         ? new Uint32Array(result.biomeData.pixels).buffer
         : new ArrayBuffer(0),
@@ -240,7 +238,6 @@ export async function getCachedGeneration(cacheKey: string): Promise<any | null>
       parallelWorlds: entry.parallelWorlds,
       biomeData,
       tileLayers,
-      elevatorShafts: entry.elevatorShafts?.map(restoreTileLayer),
       poisByPW: entry.poisByPW,
       pixelScenesByPW,
     });

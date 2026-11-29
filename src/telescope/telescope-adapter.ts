@@ -3,7 +3,7 @@ import { templeCrystals } from "./temple-crystals";
 import { captureWorlds } from "./world-coverage";
 import { finalizeGeneration } from "./finalize-generation";
 import { missingNightmareDragons } from "./boss-pois";
-import { prepareElevatorShafts, withoutElevatorEndpointSpawns } from "./terrain-elevator";
+import { bottomElevatorColumns, lowerPlaneSpawnInputs } from "./terrain-elevator";
 import { changedNGPlusWalls } from "./terrain-policy";
 import { changedNGPlusSurfaceCells } from "./ng-plus-surface-layout";
 import { loadTelescopeModules } from "./load-telescope";
@@ -165,7 +165,6 @@ export interface GenerationResult {
   worldSize: number;
   worldCenter: number;
   tileLayers: TileLayer[];
-  elevatorShafts?: TileLayer[];
   biomeData: any;
   /** POIs keyed by "pw,pwVertical" e.g. "0,0", "-1,0", "1,0" */
   poisByPW: Record<string, POI[]>;
@@ -195,7 +194,7 @@ export interface GenerateOptions {
    * This snapshot is not a complete map and must not be presented as one. */
   onTerrainReady?: (terrain: Pick<GenerationResult,
     "seed" | "gameMode" | "ngPlus" | "isNGP" | "worldSize" | "worldCenter" | "tileLayers" |
-    "elevatorShafts" | "biomeData" | "parallelWorlds">) => void;
+    "biomeData" | "parallelWorlds">) => void;
 }
 
 // ─── State ──────────────────────────────────────────────────────────────────
@@ -650,15 +649,10 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
     layer.pixelScenesByPW = {};
   }
 
-  // The isolated last-row Power Plant stub continues downward through the
-  // lower map. Generate its narrow strip once; scan its real placements instead
-  // of leaving a fake second endpoint and a gap between the two copies.
-  const elevatorShafts = useRenderPerfGeneration() ? await prepareElevatorShafts({ tileLayers, biomeData, seed, ngPlus, isNGP, gameMode }) : [];
   opts.signal?.throwIfAborted();
   opts.onTerrainReady?.({ seed, gameMode, ngPlus, isNGP, worldSize, worldCenter,
-    tileLayers, elevatorShafts, biomeData, parallelWorlds });
-  const elevatorColumns = elevatorShafts.map(layer => layer.minX);
-  const elevatorSpawns = prescanSpawnFunctions(elevatorShafts, isNGP, gameMode).filter((spawn: any) => spawn.y >= 34 * 512 && spawn.y < 82 * 512);
+    tileLayers, biomeData, parallelWorlds });
+  const elevatorColumns = bottomElevatorColumns(tileLayers, biomeData.pixels, worldSize);
 
   // Step 3: Prescan spawn functions (once per seed, reused across PWs)
   const tileSpawns = prescanSpawnFunctions(tileLayers, isNGP, gameMode);
@@ -687,7 +681,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
     biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks,
     skipCosmeticScenes: false,
     unlocks: dailySeed || opts.unlocks == null ? null : opts.unlocks,
-    dailySeed, fullPixels: useRenderPerfGeneration(), elevatorColumns, elevatorSpawns,
+    dailySeed, fullPixels: useRenderPerfGeneration(), elevatorColumns,
   }));
   // Observe failures immediately: workers can now finish while the UI runs
   // between main-world stages. Still propagate the failure at the join below.
@@ -733,13 +727,10 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
       }
 
       // Scan spawn functions (same wang tile spawns, offset vertically — matches telescope behavior)
-      const vtSources = pvt === 1 ? withoutElevatorEndpointSpawns(tileSpawns, elevatorColumns, worldSize) : tileSpawns;
+      const vtSources = pvt === 1
+        ? lowerPlaneSpawnInputs(tileSpawns, elevatorColumns, worldSize, pw, isNGP || gameMode === "nightmare")
+        : tileSpawns;
       const vtScan = scanSpawnFunctions(biomeData, vtSources, seed, ngPlus, pw, pvt, false, perks, gameMode);
-      if (pvt === 1 && elevatorSpawns.length) {
-        const shaftScan = scanSpawnFunctions(biomeData, elevatorSpawns, seed, ngPlus, pw, 0, false, perks, gameMode);
-        vtScan.generatedSpawns.push(...shaftScan.generatedSpawns);
-        vtScan.finalPixelScenes.push(...shaftScan.finalPixelScenes);
-      }
       if (vtScan.generatedSpawns && vtScan.generatedSpawns.length > 0) {
         verticalPois.push(...vtScan.generatedSpawns);
       }
@@ -1527,7 +1518,6 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
     worldSize,
     worldCenter,
     tileLayers,
-    elevatorShafts,
     biomeData,
     poisByPW,
     pixelScenesByPW,

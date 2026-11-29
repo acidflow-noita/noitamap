@@ -3,7 +3,6 @@ import { releaseTerrainImage } from "../../src/telescope/terrain-frame";
 import { generateDynamicMap, releaseParallelWorlds } from '../../src/telescope/telescope-adapter';
 import * as bridge from '../../src/telescope/telescope-osd-bridge';
 import { createPlaneOwnership, WORLD_TOP, WORLD_HEIGHT } from '../../src/telescope/terrain-policy';
-import { includeElevatorOwnership, prepareElevatorShafts } from '../../src/telescope/terrain-elevator';
 import { SharedInstantTerrainResources } from '../../src/telescope/shared-instant-terrain';
 import { createTerrainViewportCompositor, type TerrainViewportPlan } from '../../src/telescope/terrain-viewport-compositor';
 import { createRetainedViewportRenderer } from '../../src/telescope/retained-viewport-renderer';
@@ -15,12 +14,12 @@ import { createInstantClip } from '../../src/telescope/instant-terrain-clip';
 export async function run() {
   window.location.search='?terrain=gpu';
   const gen=await generateDynamicMap({seed:74809133,parallelWorlds:[-1,0,1],unlocks:null});
-  const masks: import("../../src/telescope/static-terrain-mask").StaticTerrainMask[]=await (bridge as any).__panSceneMasks(gen),shafts=await prepareElevatorShafts(gen);
-  const owners=[-1,0,1].map(plane=>includeElevatorOwnership(createPlaneOwnership(gen.tileLayers,gen.biomeData.pixels,
-    plane<0?gen.biomeData.heavenPixels:plane>0?gen.biomeData.hellPixels:gen.biomeData.pixels,GENERATOR_CONFIG,70),shafts,plane as -1|0|1));
+  const masks: import("../../src/telescope/static-terrain-mask").StaticTerrainMask[]=await (bridge as any).__panSceneMasks(gen);
+  const owners=[-1,0,1].map(plane=>createPlaneOwnership(gen.tileLayers,gen.biomeData.pixels,
+    plane<0?gen.biomeData.heavenPixels:plane>0?gen.biomeData.hellPixels:gen.biomeData.pixels,GENERATOR_CONFIG,70,undefined,plane as -1|0|1));
   const resources=new SharedInstantTerrainResources(new GLTerrainRenderer());
   await resources.ensureResources(gen.tileLayers,gen.biomeData,{seed:gen.seed,isNGP:false,gameMode:'normal',generatorConfig:GENERATOR_CONFIG,
-    elevatorShafts:shafts,lut:{recolorMaterials:true,clearSpawnPixels:true}});
+    lut:{recolorMaterials:true,clearSpawnPixels:true}});
   const gpu = await createGPUViewportCompositor(resources.renderer, {owners,masks,center:35},
     {x:-53760,y:WORLD_TOP-WORLD_HEIGHT,width:107520,height:3*WORLD_HEIGHT},new AbortController().signal);
   const samples:any[]=[];

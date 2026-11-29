@@ -1,3 +1,4 @@
+import { bottomElevatorColumns } from "../../src/telescope/terrain-elevator";
 import { prepareTerrainPlane } from "../../src/telescope/terrain-planes";
 import { setFullPixelTerrainForBake } from "../../src/renderer_settings";
 import {
@@ -360,15 +361,15 @@ export async function renderTerrainFixture(seed: number, cached = false) {
     // The elevator is a lower-plane exception: exercise the actual CPU worker
     // serialization and OSD tiles, even when the main-plane backend was GPU.
     const lower = await prepareTerrainPlane(gen, 1);
-    if (lower.elevatorShafts?.length !== 1)
-      throw new Error("NG0 elevator continuation was not prepared");
+    const columns = bottomElevatorColumns(gen.tileLayers, gen.biomeData.pixels, 70);
+    if (columns.length !== 1) throw new Error("Expected one captured elevator column");
     if (!(await ensureGLTerrain(deps, lower)))
       throw new Error("Elevator worker initialization failed");
     const shaftBackground = (await loadTerrainBackgrounds(["robobase"])).get(
       "robobase",
     )!;
-    for (const row of [0, 23, 47]) {
-      const x = lower.elevatorShafts[0].minX * 512 - 17920,
+    for (const row of [0, 23, 46, 47]) {
+      const x = columns[0] * 512 - 17920,
         y = 17408 + row * 512;
       const source = createGLTerrainTileSource({
         deps,
@@ -408,11 +409,11 @@ export async function renderTerrainFixture(seed: number, cached = false) {
             x + px + 17920,
             y + py - 17408,
           );
-          if (rgba !== bg && pixels[i + 3]) terrainPixels++;
+          if (rgba !== bg) terrainPixels++;
         }
-      if (terrainPixels < 1024)
+      if (row === 47 ? terrainPixels < 1024 : terrainPixels !== 0)
         throw new Error(
-          `Elevator row ${row} is background-only: ${terrainPixels} terrain pixels`,
+          `Elevator row ${row} differs from expected endpoint/shaft: ${terrainPixels} terrain pixels`,
         );
     }
   } finally {

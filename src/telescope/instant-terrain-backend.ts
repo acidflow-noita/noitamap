@@ -5,7 +5,6 @@ import type {
 } from "./gl-terrain-tile-source";
 import { WORLD_TOP, WORLD_HEIGHT, type VerticalPlane } from "./terrain-policy";
 import { prepareTerrainPlane } from "./terrain-planes";
-import { prepareElevatorShafts } from "./terrain-elevator";
 import { serializeTileLayer } from "./tile-layer-cache";
 import { scheduleTerrainWork } from "./terrain-work-queue";
 
@@ -327,9 +326,8 @@ export async function prepareInstantTerrain(
         throw new DOMException("Terrain preparation cancelled", "AbortError");
     };
     slot.prepared = (async () => {
-      const [prepared, elevatorShafts] = await Promise.all([
+      const [prepared] = await Promise.all([
         prepareTerrainPlane(gen, 0),
-        prepareElevatorShafts(gen),
         warmSlot(slot, deps),
       ]);
       current();
@@ -342,11 +340,11 @@ export async function prepareInstantTerrain(
         const { loadLiquidMaterialIds } = await import('./liquid-surfaces');
         const liquidMaterialIds = [...await loadLiquidMaterialIds()];
         current();
-        const layers = prepared.tileLayers.map(serializeTileLayer), shafts = elevatorShafts.map(serializeTileLayer);
-        const transfer = [...layers, ...shafts].map(layer => layer.buffer).filter((value): value is ArrayBuffer => value !== null);
+        const layers = prepared.tileLayers.map(serializeTileLayer);
+        const transfer = layers.map(layer => layer.buffer).filter((value): value is ArrayBuffer => value !== null);
         const data = await slot.worker.request('prepare', { token, limit: slot.main.gl.getParameter(slot.main.gl.MAX_TEXTURE_SIZE), generation: {
           seed: gen.seed, isNGP: gen.isNGP, gameMode: gen.gameMode, tileLayers: layers,
-          elevatorShafts: shafts, biomeData: prepared.biomeData, liquidMaterialIds,
+          biomeData: prepared.biomeData, liquidMaterialIds,
         } }, undefined, transfer);
         current();
         if (!data.upload) throw new Error('GPU terrain preparation returned no resource data');
@@ -355,8 +353,7 @@ export async function prepareInstantTerrain(
       } else if (slot.worker) {
         const worker = slot.worker;
         const layers = prepared.tileLayers.map(serializeTileLayer);
-        const shafts = elevatorShafts.map(serializeTileLayer);
-        const transfer = [...layers, ...shafts]
+        const transfer = layers
           .map((layer) => layer.buffer)
           .filter((buffer): buffer is ArrayBuffer => buffer !== null);
         try {
@@ -369,7 +366,6 @@ export async function prepareInstantTerrain(
                 isNGP: gen.isNGP,
                 gameMode: gen.gameMode,
                 tileLayers: layers,
-                elevatorShafts: shafts,
                 biomeData: prepared.biomeData,
               },
             },
@@ -422,7 +418,6 @@ export async function prepareInstantTerrain(
               lut: { recolorMaterials: true, clearSpawnPixels: true },
               engineTerrain: true,
               generatorConfig: deps.GENERATOR_CONFIG,
-              elevatorShafts,
               upload,
               checkCurrent: current,
             },

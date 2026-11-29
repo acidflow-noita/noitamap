@@ -224,7 +224,6 @@ export async function benchmarkInstantTerrain(native: NativeHarness) {
     planes[String(plane)] = {
       ...data,
       tileLayers: data.tileLayers.map(serializeTileLayer),
-      elevatorShafts: data.elevatorShafts?.map(serializeTileLayer),
     };
   }
   (globalThis as any).OpenSeadragon = (await import("openseadragon")).default;
@@ -286,7 +285,6 @@ export async function benchmarkInstantTerrain(native: NativeHarness) {
       seed: generation.seed,
       biomeData: generation.biomeData,
       layers: generation.tileLayers.map(serializeTileLayer),
-      elevatorShafts: generation.elevatorShafts?.map(serializeTileLayer),
       pois: generation.poisByPW,
       scenes: Object.fromEntries(
         Object.entries(generation.pixelScenesByPW).map(([world, scenes]) => [

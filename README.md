@@ -189,24 +189,18 @@ alpha-preserving mip reduction and overlaps. For the exact daily entrypoint test
 without resetting a local checkout, see `task/biome-baker/README.md`.
 
 
-### Bottom-row elevator continuation
+### Infinite Hiidet elevator
 
-`full-pixel-v7` treats the isolated bottom-row `robobase` (Power Plant) stub as a
-narrow continuous shaft below the main world, not two endpoint copies of the
-same chunk. It generates only that column with the existing Wang generator and
-world seed, resolves its native material pixels at absolute coordinates, and
-scans the continued strip for its own scenes/POIs. The false lower endpoint's
-spawn copy is removed. Original main-world buffers, ordinary Power Plant regions,
-static exclusions and the other heaven/hell columns are not regenerated.
+In the Regular map, the isolated bottom-row Power Plant room appears at chunk
+(−33, 33) and repeats at (−33, 81). In-game verification confirms that rows
+34–80 show only the repeating Power Plant backdrop. The same structure repeats
+every 70 chunks horizontally in the parallel worlds.
 
-The continuation covers the displayed lower plane (48 chunks, y=17,408 through
-41,983 in NG0). This does not extend the map's displayed bounds infinitely.
-The native baker and live full-pixel CPU tile worker share the same continuation;
-old v6 completed tiles need rebaking. `tests/terrain-elevator.test.ts` checks the
-exception's footprint and serialization. The native terrain runtime suites
-exercise its top/middle/bottom through real OSD jobs, and the bake-artifact
-verifier checks all 144 lower shaft chunks across the three horizontal worlds.
-
+Live rendering and the Daily baker identify the isolated room from its actual
+biome-map claim. Both endpoints use the original Wang geometry and spawn scan.
+The 47 intervening chunks retain the biome background. The native bake verifier
+checks both rooms and compares every intervening pixel with the backdrop across
+the three published worlds.
 
 ### Final-pixel refinement v8
 

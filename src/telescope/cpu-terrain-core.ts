@@ -1,5 +1,5 @@
 import { cacheMaterialAt } from "./material-cache";
-import { buildEngineLattice } from "noita-telescope-full-pixels/engine_resolve/lattice_builder.js";
+import { bottomElevatorColumns, elevatorInteriorCells, ELEVATOR_AIR_FLAG } from "./terrain-elevator";
 import { createTerrainComposition } from "./terrain-composition";
 import { createPlaneMaterialField } from "./plane-material-field";
 import { WORLD_HEIGHT } from "./terrain-policy";
@@ -104,35 +104,11 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
           mapWidth,
           offsetY,
         );
-  const shaftFields = new Map<number, (x: number, y: number) => number>();
-  if (plane === 1)
-    for (const shaft of gen.elevatorShafts ?? []) {
-      // A small region-local lattice, not a second world-sized allocation. Rebase
-      // only its storage; lookup noise/materials still use absolute world pixels.
-      const local = {
-        ...shaft,
-        minX: 0,
-        minY: 0,
-        chunkBasePos: { x: 0, y: 0 },
-        validChunks: undefined,
-      };
-      const lattice = buildEngineLattice(
-        [local],
-        GENERATOR_CONFIG,
-        Math.ceil(shaft.w / 512),
-        Math.ceil(shaft.h / 512),
-      );
-      shaftFields.set(
-        shaft.minX,
-        createPlaneMaterialField(
-          lattice,
-          gen.biomeData.pixels,
-          mapWidth,
-          Math.trunc((shaft.minY * 512) / 10) * 10,
-          Math.trunc((shaft.minX * 512) / 10),
-        ),
-      );
-    }
+  if (plane === 1) {
+    const source = gen.sourceBiomeData ?? gen.biomeData;
+    for (const i of elevatorInteriorCells(bottomElevatorColumns(gen.tileLayers, source.pixels, mapWidth), mapWidth))
+      engine.chunk[i] |= ELEVATOR_AIR_FLAG;
+  }
   const resources = buildTerrainResources(
     gen.tileLayers,
     gen.sourceBiomeData ?? gen.biomeData,
@@ -193,10 +169,10 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
   function rawMaterialAt(x: number, worldY: number): number {
     const y = worldY - offsetY;
     if (y < -7168 || y >= 17408) return 0;
-    const shaft = shaftFields.get(
-      mod(Math.floor((x + centerPx) / 512), mapWidth),
-    );
-    if (shaft) return shaft(x, worldY);
+    if (plane === 1) {
+      const cx = mod(Math.floor((x + centerPx) / 512), mapWidth);
+      if (engine.chunk[Math.floor((y + 7168) / 512) * mapWidth + cx] & ELEVATOR_AIR_FLAG) return 0;
+    }
     resolveCellFull(bmap, x, plane === 0 ? y : worldY, noiseEnabled, cell);
     const info = engine.chunk[cell.cy * mapWidth + cell.cx];
     if (info & 2048) return 0;

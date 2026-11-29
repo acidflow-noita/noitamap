@@ -1,22 +1,7 @@
-import { expect, it, vi } from "vitest";
-import {
-  bottomElevatorStubs,
-  includeElevatorOwnership,
-  withoutElevatorEndpointSpawns,
-  prepareElevatorShafts,
-} from "../src/telescope/terrain-elevator";
-import { createTerrainOwnership } from "../src/telescope/terrain-policy";
-import {
-  serializeTileLayer,
-  restoreTileLayer,
-} from "../src/telescope/tile-layer-cache";
+import { expect, it } from "vitest";
+import { bottomElevatorColumns, lowerPlaneSpawnInputs } from "../src/telescope/terrain-elevator";
+import { createBackgroundOwnership, createPlaneOwnership } from "../src/telescope/terrain-policy";
 const ROBOT = 0xff4e5267;
-const generate = vi.hoisted(() => vi.fn());
-vi.mock("noita-telescope-full-pixels/tile_generator.js", () => ({ generateBiomeTiles: generate }));
-vi.mock("noita-telescope-full-pixels/generator_config.js", () => ({
-  GENERATOR_CONFIG: { robobase: { color: 0xff4e5267, wangData: {} } },
-}));
-vi.mock("noita-telescope-full-pixels/png_sanitizer.js", () => ({ loadPNG: vi.fn() }));
 function stub(x = 2, y = 47) {
   return {
     biomeName: "robobase",
@@ -30,24 +15,6 @@ function stub(x = 2, y = 47) {
     validChunks: new Set([`${x},${y}`]),
   };
 }
-it("coalesces shaft generation, retries failures, and honors an explicit shaft result", async () => {
-  const pixels = new Uint32Array(70 * 48);
-  pixels[47 * 70 + 2] = ROBOT;
-  const gen: any = { seed: 42, isNGP: false, tileLayers: [stub()], biomeData: { pixels } };
-  const shaft = { ...stub(), validChunks: new Set(Array.from({ length: 49 }, (_, row) => `2,${47 + row}`)) };
-  generate.mockReset().mockRejectedValueOnce(new Error("missing Wang image")).mockResolvedValue([shaft]);
-  const failed = prepareElevatorShafts(gen);
-  expect(prepareElevatorShafts(gen)).toBe(failed);
-  await expect(failed).rejects.toThrow("missing Wang image");
-  const ready = prepareElevatorShafts(gen);
-  expect(prepareElevatorShafts(gen)).toBe(ready);
-  expect(await ready).toEqual([shaft]);
-  expect(await prepareElevatorShafts(gen)).toEqual([shaft]);
-  expect(generate).toHaveBeenCalledTimes(2);
-  gen.elevatorShafts = [];
-  expect(await prepareElevatorShafts(gen)).toBe(gen.elevatorShafts);
-  expect(generate).toHaveBeenCalledTimes(2);
-});
 it("detects only the real isolated bottom-row elevator stub, not the ordinary Power Plant", () => {
   const pixels = new Uint32Array(70 * 48).fill(0xff3d3d3d);
   pixels[47 * 70 + 2] = ROBOT;
@@ -59,67 +26,47 @@ it("detects only the real isolated bottom-row elevator stub, not the ordinary Po
     { ...stub(3), biomeName: "the_end" },
     { ...stub(4), isFill: true },
   ];
-  expect(bottomElevatorStubs(layers, pixels, 70)).toEqual([elevator]);
-  expect(bottomElevatorStubs([stub(3)], pixels, 70)).toEqual([]);
-  expect(bottomElevatorStubs([stub(2, 46)], pixels, 70)).toEqual([]);
+  expect(bottomElevatorColumns(layers, pixels, 70)).toEqual([2]);
+  expect(bottomElevatorColumns([stub(3)], pixels, 70)).toEqual([]);
+  expect(bottomElevatorColumns([stub(2, 46)], pixels, 70)).toEqual([]);
 });
 it("uses actual chunk ownership instead of hardcoding the NG0 shaft coordinate", () => {
   const pixels = new Uint32Array(72 * 48);
   pixels[47 * 72 + 5] = ROBOT;
   const elevator = stub(5);
-  expect(bottomElevatorStubs([elevator], pixels, 72)).toEqual([elevator]);
-});
-it("adds all lower-plane shaft rows and no neighboring rock or heaven/main cells", () => {
-  const pixels = new Uint32Array(70 * 48),
-    shafts = [stub()];
-  for (const plane of [-1, 0, 1]) {
-    const ownership = createTerrainOwnership([], pixels, {}, 70);
-    includeElevatorOwnership(ownership, shafts, plane);
-    for (let y = 0; y < 48; y++)
-      for (let x = 0; x < 70; x++) {
-        const id = ownership.at(x * 512 - 17920, y * 512 - 7168);
-        if (plane === 1 && x === 2)
-          expect(ownership.names[id]).toBe("robobase");
-        else expect(id).toBe(-1);
-      }
-  }
-});
-it("preserves existing sky/hell ownership when extending the isolated shaft", () => {
-  const pixels = new Uint32Array(70 * 48).fill(1);
-  const ownership = createTerrainOwnership(
-    [{ ...stub(35, 15), biomeName: "the_end" }],
-    pixels,
-    { the_end: { color: 1, wangFile: "end" } },
-    70,
-  );
-  const before = ownership.owners.slice();
-  includeElevatorOwnership(ownership, [stub()], 1);
-  for (let i = 0; i < before.length; i++)
-    if (i % 70 !== 2) expect(ownership.owners[i]).toBe(before[i]);
-});
-it("preserves shaft buffers and absolute source origin through worker/bake serialization", () => {
-  const shaft = {
-    ...stub(),
-    mapH: 2509,
-    h: 25090,
-    validChunks: new Set(
-      Array.from({ length: 49 }, (_, row) => `2,${row + 47}`),
-    ),
-  };
-  const restored = restoreTileLayer(serializeTileLayer(shaft));
-  expect(restored.buffer).toEqual(shaft.buffer);
-  expect(restored.validChunks).toEqual(shaft.validChunks);
-  expect([restored.minX, restored.minY, restored.mapH]).toEqual([2, 47, 2509]);
+  expect(bottomElevatorColumns([elevator], pixels, 72)).toEqual([5]);
 });
 
-it("replaces only the fake lower endpoint's spawns, preserving all other biome scans", () => {
-  const main = [
-    { sourceBiome: "robobase", x: -16600, y: 17300 },
-    { sourceBiome: "robobase", x: 14000, y: 10000 },
-    { sourceBiome: "robobase", x: -16600, y: 6000 },
-    { sourceBiome: "the_end", x: -16600, y: 17300 },
+it("keeps the Power Plant backdrop in every shaft cell and both endpoint rooms in each world", () => {
+  const width = 70, pixels = new Uint32Array(width * 48), lower = new Uint32Array(pixels.length);
+  const config = { robobase: { color: ROBOT, wangFile: "robobase" } };
+  // A separate region higher in the same column must not project into the lower shaft.
+  const layers = [stub(), { ...stub(2, 15), validChunks: new Set(["2,15", "3,15"]) }];
+  for (const cell of [47 * width + 2, 15 * width + 2, 15 * width + 3]) pixels[cell] = ROBOT;
+  lower.fill(ROBOT);
+  const main = createPlaneOwnership(layers, pixels, pixels, config, width);
+  const hell = createPlaneOwnership(layers, pixels, lower, config, width, undefined, 1);
+  const bg = createBackgroundOwnership(hell, lower, config, 1);
+  for (const pw of [-2, -1, 0, 1, 2]) {
+    const x = (-33 + pw * width) * 512;
+    expect(main.names[main.at(x, 33 * 512)]).toBe("robobase");
+    expect(hell.names[hell.at(x, 33 * 512)]).toBe("robobase");
+    for (let row = 0; row < 47; row++) {
+      const localY = (row - 14) * 512;
+      expect(hell.at(x, localY)).toBe(-1);
+      expect(bg.names[bg.at(x, localY)]).toBe("robobase");
+    }
+    expect(hell.names[hell.at(x + 512, 512)]).toBe("robobase");
+  }
+});
+
+it("scans real endpoints and neighboring chunks while skipping the empty shaft", () => {
+  const x = -33 * 512;
+  const spawns = [
+    { x, y: 34 * 512 - 24570 }, { x: x + 511, y: 81 * 512 - 24571 },
+    { x, y: 81 * 512 - 24570 }, { x: x + 512, y: 0 },
   ];
-  expect(withoutElevatorEndpointSpawns(main, [2], 70)).toEqual(main.slice(1));
-  expect(withoutElevatorEndpointSpawns(main, [], 70)).toBe(main);
-  expect(main).toHaveLength(4);
+  for (const pw of [-1, 0, 1])
+    expect(lowerPlaneSpawnInputs(spawns, [2], 70, pw, false)).toEqual(spawns.slice(2));
+  expect(lowerPlaneSpawnInputs(spawns, [], 70, 0, false)).toBe(spawns);
 });
