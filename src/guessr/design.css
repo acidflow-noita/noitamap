@@ -613,7 +613,7 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
   #guess-app .logo-status-trigger { top: 50%; }
   #guess-app
     .site-header
-    :is(.map-return, .guessr-help, .guessr-updates, .guessr-exit, .guessr-account, .combobox-toggle, .guessr-nav-toggle):not(.menu-item) {
+    :is(.map-return, .guessr-board-link, .guessr-help, .guessr-updates, .guessr-exit, .guessr-account, .combobox-toggle, .guessr-nav-toggle):not(.menu-item) {
     display: inline-grid;
     place-items: center;
     inline-size: 2.75rem;
@@ -626,7 +626,7 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
   }
   #guess-app
     .site-header
-    :is(.map-return, .guessr-help, .guessr-updates, .guessr-exit, .guessr-account):not(.menu-item)
+    :is(.map-return, .guessr-board-link, .guessr-help, .guessr-updates, .guessr-exit, .guessr-account):not(.menu-item)
     > span:not(.badge) {
     position: absolute;
     inline-size: 1px;
@@ -636,6 +636,7 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
     white-space: nowrap;
   }
   #guess-app .header-identity .combobox-caret,
+  #guess-app .guessr-board-link:not(.menu-item) > .badge,
   #guess-app .guessr-account > .badge {
     display: none;
   }

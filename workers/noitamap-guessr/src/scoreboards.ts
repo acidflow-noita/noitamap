@@ -1,19 +1,20 @@
 import type { Database } from './index';
 import { storedHistorySummary } from './history-summary';
 import type { StoredResultBody } from './result-storage';
-import { boardPage, boardPageSize, rankedScoresQuery, type BoardPage, type BoardRow } from '../../../src/guessr/scoreboard-query';
+import { boardPage, boardPageSize, rankedScoresQuery, readBoardOrder, type BoardPage, type BoardRow } from '../../../src/guessr/scoreboard-query';
 
 const caches = new WeakMap<Database, Map<string, { at: number; data: BoardPage }>>();
 
 export async function scoreBoard(db: Database, url: URL, daily: boolean, now: number): Promise<Response> {
   const channel = url.searchParams.get('channel') || '';
   const rawPage = url.searchParams.get('page') ?? '1';
-  if (!/^[1-9]\d{0,5}$/.test(rawPage) || channel && (daily || !/^[a-z0-9_]{1,25}$/.test(channel)))
+  const order = readBoardOrder(url.searchParams);
+  if (!order || !/^[1-9]\d{0,5}$/.test(rawPage) || channel && (daily || !/^[a-z0-9_]{1,25}$/.test(channel)))
     return Response.json({ error: 'Invalid leaderboard selection.' }, { status: 400 });
   const offset = (Number(rawPage) - 1) * boardPageSize;
   let cache = caches.get(db);
   if (!cache) { cache = new Map(); caches.set(db, cache); }
-  const key = JSON.stringify([daily, channel, offset]);
+  const key = JSON.stringify([daily, channel, offset, order.column, order.direction]);
   const cached = cache.get(key);
   const headers = { 'Cache-Control': daily ? 'private, max-age=60' : 'public, max-age=60' };
   if (cached && now - cached.at < 60_000) return Response.json(cached.data, { headers });
@@ -45,7 +46,7 @@ export async function scoreBoard(db: Database, url: URL, daily: boolean, now: nu
         s.result_json->>'$.scheduledRounds',json_array_length(s.result_json,'$.rounds')) rounds,s.created_at at,s.id game,p.value->>'$.color' color
       FROM stream_results s LEFT JOIN stream_result_history h ON h.result_id=s.id,
       json_each(COALESCE(s.result_json->>'$.summary.standings',h.summary_json->>'$.standings',s.result_json->>'$.players')) p ${byHost}`;
-  const { results } = await db.prepare(rankedScoresQuery(scores, daily ? 'daily' : 'twitch'))
+  const { results } = await db.prepare(rankedScoresQuery(scores, daily ? 'daily' : 'twitch', order))
     .bind(...(daily ? [now] : bindings), boardPageSize + 1, offset).all<BoardRow>();
   const data = boardPage(results);
   if (cache.size >= 48) cache.delete(cache.keys().next().value!);

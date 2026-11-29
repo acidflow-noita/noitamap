@@ -121,7 +121,8 @@ it('allows a deliberate reopen and translates the open dialog without rebuilding
   await i18next.changeLanguage('de');
   expect(dialog()).toBe(element);
   expect(element.querySelector('h1')?.textContent).not.toBe("What's new");
-  expect(element.querySelectorAll('li')).toHaveLength(GUESSR_CHANGELOG.notes.length + GUESSR_CHANGELOG.features.length);
+  expect(element.querySelectorAll('li')).toHaveLength(GUESSR_CHANGELOG.notes.length + GUESSR_CHANGELOG.features.length
+    + GUESSR_CHANGELOG.previousNotes.length + GUESSR_CHANGELOG.previousFeatures.length);
   expect(element.querySelector('.btn-close')?.getAttribute('aria-label')).toBe('Schließen');
   expect(element.querySelector('.dialog-footer')).toBeNull();
   expect(element.textContent).not.toContain('{{');
@@ -139,20 +140,28 @@ it('announces the leaderboard and clue update and badges each current feature in
   const badges = [...element.querySelectorAll<HTMLElement>('.guessr-release-features .badge.theme-success')];
   expect(badges.map(badge => badge.dataset.newFeature)).toEqual(GUESSR_CHANGELOG.features);
   expect(badges.every(badge => badge.textContent === 'New')).toBe(true);
-  expect(element.querySelector('.changelog-more .badge')).toBeNull();
+  const more = element.querySelector<HTMLDetailsElement>('.changelog-more')!;
+  expect(more.open).toBe(false);
+  expect(more.textContent).toContain('Waiting for the streamer');
+  expect(more.querySelector('.badge')).toBeNull();
+  expect(element.querySelector('.dialog-body > .guessr-release-features')?.textContent).toContain('Leaderboards');
   await i18next.changeLanguage('de');
   expect(badges.every(badge => badge.textContent === 'Neu')).toBe(true);
-  expect(element.querySelector('.guessr-release-preview img')?.getAttribute('alt')).not.toContain('highlighted');
+  expect(element.querySelector('.guessr-release-preview')).toBeNull();
 });
 
 it.each([true, false])('uses the motion preference (%s) and lets the reader stop or replay the GIF', async normal => {
   vi.stubGlobal('matchMedia', () => ({ matches: normal }));
   const controller = create(); controller.setSafe(true); await flush();
-  const image = dialog()!.querySelector<HTMLImageElement>('.guessr-release-preview img')!;
+  const more = dialog()!.querySelector<HTMLDetailsElement>('.changelog-more')!;
+  more.open = true; more.dispatchEvent(new Event('toggle'));
+  const image = more.querySelector<HTMLImageElement>('.guessr-release-preview img')!;
   const toggle = dialog()!.querySelector<HTMLButtonElement>('.guessr-release-preview button')!;
   const imagePath = () => new URL(image.src).pathname;
   expect(imagePath().endsWith(normal ? '.gif' : '.webp')).toBe(true);
   expect(toggle.textContent).toBe(normal ? 'Stop animation' : 'Play animation');
   toggle.click(); expect(imagePath().endsWith(normal ? '.webp' : '.gif')).toBe(true);
   toggle.click(); expect(imagePath().endsWith(normal ? '.gif' : '.webp')).toBe(true);
+  more.open = false; more.dispatchEvent(new Event('toggle'));
+  expect(more.querySelector('.guessr-release-preview')).toBeNull();
 });

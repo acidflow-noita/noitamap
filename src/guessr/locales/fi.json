@@ -4,7 +4,7 @@
   "Average per game": "Keskiarvo peliä kohti",
   "Average per round": "Keskiarvo kierrosta kohti",
   "Ranked by average points per round. Unplayed rounds count as zero.": "Sijoitus määräytyy kierroskohtaisen pistekeskiarvon mukaan. Pelaamatta jääneistä kierroksista saa nolla pistettä.",
-  "Compare average scores across all channels or within one Twitch channel.": "Vertaa pistekeskiarvoja kaikkien kanavien kesken tai yhden Twitch-kanavan sisällä.",
+  "Compare average scores across all channels or within one Twitch channel. Open Leaderboards in the navigation bar and select a column to sort.": "Vertaa pistekeskiarvoja kaikkien kanavien kesken tai yhden Twitch-kanavan sisällä. Avaa sijoitustaulukot navigointipalkista ja järjestä taulukko valitsemalla sarake.",
   "Click a replay step to watch it. Submitted pins stay in view.": "Toista vaihe napsauttamalla sitä. Lähetettyjen arvausten merkit pysyvät näkyvissä.",
   "New games draw from different location types and skip repetitive water, lava and rock openings.": "Uusissa peleissä on erityyppisiä paikkoja. Yksitoikkoiset vesi-, laava- ja kallionäkymät ohitetaan kierrosten alussa.",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "Pelivalikossa Pro-merkki on nyt sijoitettu pystysuunnassa keskelle pelitilan nimen viereen.",

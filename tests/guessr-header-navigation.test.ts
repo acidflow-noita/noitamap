@@ -10,12 +10,12 @@ afterEach(() => {
 it('keeps the original links and keyboard focus when switching header layouts', () => {
   const viewport = Object.assign(new EventTarget(), { matches: false });
   vi.stubGlobal('matchMedia', () => viewport);
-  document.body.innerHTML = '<header><div><a href="/">Map</a></div><div><button>Help</button><button>Updates</button></div></header>';
-  const back = document.querySelector('a')!;
+  document.body.innerHTML = '<header><div><a href="/">Map</a></div><nav><a href="/guess/leaderboards/">Leaderboards</a><button>Help</button><button>Updates</button></nav></header>';
+  const [back, scores] = document.querySelectorAll('a');
   const [help, updates] = document.querySelectorAll('button');
   const identity = back.parentElement!;
   const actions = help.parentElement!;
-  const dispose = compactHeaderNavigation(back, help);
+  const dispose = compactHeaderNavigation(back, help, scores);
   const resize = (compact: boolean) => {
     viewport.matches = compact;
     viewport.dispatchEvent(new Event('change'));
@@ -25,12 +25,13 @@ it('keeps the original links and keyboard focus when switching header layouts', 
   resize(true);
   const toggle = actions.querySelector<HTMLButtonElement>('.guessr-nav-toggle')!;
   const menu = document.getElementById(toggle.getAttribute('aria-controls')!)!;
-  expect([...menu.children]).toEqual([back, help]);
+  expect([...menu.children]).toEqual([back, scores, help]);
   expect(updates.parentElement).toBe(actions);
   expect(document.activeElement).toBe(toggle);
 
   resize(false);
   expect(back.parentElement).toBe(identity);
+  expect(scores.nextElementSibling).toBe(help);
   expect(help.nextElementSibling).toBe(updates);
   expect(document.activeElement).toBe(help);
   dispose?.();

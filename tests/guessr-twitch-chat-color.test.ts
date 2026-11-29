@@ -25,3 +25,14 @@ it('preserves a known color on a temporary outage and accepts Twitch explicitly 
   expect(await verifiedChatColor('200', 'cached-test', 'user', secret, fetcher, 1000000)).toBe('#123456');
   expect(await verifiedChatColor('200', 'cached-test', 'user', secret, fetcher, 1000001)).toBeUndefined();
 });
+
+it('uses a changed Twitch color on the next player lookup after the color cache expires', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ data: [{ user_id: '214', color: '#ffffff' }] }))
+    .mockResolvedValueOnce(Response.json({ data: [{ user_id: '214', color: '#1e90ff' }] }));
+  const lookup = (at: number) => verifiedChatColor('214', 'change-test', 'user', async () => null, fetcher, at);
+  expect(await lookup(1)).toBe('#FFFFFF');
+  expect(await lookup(60_000)).toBe('#FFFFFF');
+  expect(await lookup(15 * 60_000 + 1)).toBe('#1E90FF');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});

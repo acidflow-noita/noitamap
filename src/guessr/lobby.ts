@@ -3,7 +3,6 @@ import { confirmQuitGame } from './quit-game';
 import { bindText, bindAttribute, tr, formatGuessrNumber, guessrLocale } from './i18n';
 import { msg, setText, type LocalizedText } from './messages';
 import { iconLabel, type ControlIcon } from './control-icons';
-import { newFeatureBadge } from './release-features';
 import { roundProgress } from './round-progress';
 
 type LobbyAction = () => unknown;
@@ -15,7 +14,6 @@ export interface LobbyResult {
 
 export interface LobbyOptions {
   startDemo: LobbyAction;
-  leaderboards?: LobbyAction;
   dailyToday: LobbyAction;
   dailyYesterday: LobbyAction;
   streamHost: LobbyAction;
@@ -214,12 +212,6 @@ export function createLobby(options: LobbyOptions): HTMLElement {
   if (options.pvp) modes.append(modeCard({ name: '1v1', image: 'pyramid',
     description: 'Challenge another player. Only one of you needs Pro.', badge: 'Pro', pro: true,
     actions: [newGameButton(msg('Play 1v1'), options.pvp)] }));
-  if (options.leaderboards) {
-    const scores = actionButton(msg('Leaderboards'), options.leaderboards);
-    scores.classList.add('guessr-feature-label', 'leaderboard-link');
-    scores.append(newFeatureBadge('leaderboards'));
-    lobby.append(scores);
-  }
   if (options.history) lobby.append(historySummary(options.history));
   return lobby;
 }

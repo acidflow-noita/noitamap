@@ -4,7 +4,7 @@
   "Average per game": "1ゲームの平均点",
   "Average per round": "1ラウンドの平均点",
   "Ranked by average points per round. Unplayed rounds count as zero.": "順位はラウンドごとの平均点で決まります。未プレイのラウンドは0点として扱います。",
-  "Compare average scores across all channels or within one Twitch channel.": "全チャンネルの平均点を比較したり、特定のTwitchチャンネルのランキングを確認したりできます。",
+  "Compare average scores across all channels or within one Twitch channel. Open Leaderboards in the navigation bar and select a column to sort.": "全チャンネルの平均点を比較したり、特定のTwitchチャンネルのランキングを確認したりできます。ナビゲーションバーからランキングを開き、列を選ぶと並べ替えられます。",
   "Click a replay step to watch it. Submitted pins stay in view.": "リプレイのステップをクリックすると再生できます。回答した位置のピンは画面内に表示されます。",
   "New games draw from different location types and skip repetitive water, lava and rock openings.": "新しいゲームでは種類の異なる場所が選ばれ、水や溶岩、岩ばかりの単調な景色から始まることが減ります。",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "ゲームメニューにおいて、「Pro」バッジがモード名の横に縦方向に中央揃えで表示されるようになりました。",
