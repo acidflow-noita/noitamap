@@ -53,3 +53,24 @@ describe('immutable result storage', () => {
     expect(f.sqlite.prepare('SELECT used_bytes,games FROM stream_result_storage').get()).toEqual({ used_bytes: 0, games: 0 });
   });
 });
+
+it('opens an old result with the current color, including an explicit clear, without rewriting its scores', async () => {
+  const { currentResultColors } = await import('../workers/noitamap-guessr/src/result-colors');
+  const { vi } = await import('vitest');
+  const game = result(3), saved = JSON.stringify(game), f=gameDatabase(); cleanups.push(f.close);
+  f.sqlite.exec('CREATE TABLE stream_player_colors(player_id TEXT PRIMARY KEY,color TEXT)');
+  f.sqlite.exec("INSERT INTO stream_player_colors VALUES ('3','#00FF00')");
+  const updated=await currentResultColors(f.db,game);
+  expect(updated.players[2].color).toBe('#00FF00');
+  const originalFetch = globalThis.fetch;
+  try {
+    const fetcher=vi.fn<typeof fetch>(async () => Response.json({colors:{'1':'#FFFFFF','2':null,'3':'#008000'}}));
+    globalThis.fetch=fetcher;
+    const current=await currentResultColors(f.db,game,'https://auth.test/colors');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(current.players.map(p=>p.color)).toEqual(['#FFFFFF',undefined,'#008000']);
+    expect(current.host.color).toBe('#FFFFFF');
+    expect(current.players.map(p=>p.rounds)).toEqual(game.players.map(p=>p.rounds));
+    expect(JSON.stringify(game)).toBe(saved);
+  } finally {globalThis.fetch=originalFetch;}
+});

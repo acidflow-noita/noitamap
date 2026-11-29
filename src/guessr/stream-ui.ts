@@ -1367,14 +1367,14 @@ export class StreamUI {
       }
     }
   }
-  private finish(): void {
+  private finish(publishedResult?: StreamResult): void {
     this.disposeHeader();
     if (!this.game) return;
     if (this.durable && !this.game.published) this.connectParallel();
     history.replaceState(null, '', guessRouteUrl('stream-result', location.href, { result: this.game.session.id }));
     clearTimeout(this.pulseTimer); this.pulseTimer = undefined;
     clearInterval(this.tickTimer);
-    const result = streamResult(this.game),
+    const result = publishedResult ?? streamResult(this.game),
       main = this.hooks.shell();
     allowGuessrChangelog(false);
     const entry: ArchivedStreamResult = { result, published: !!this.game.published,
@@ -1505,8 +1505,14 @@ export class StreamUI {
   async publicResult(id: string): Promise<void> {
     this.suspend();
     if (this.game?.session.id === id && this.game.stage === 'complete') {
-      if (!this.game.published) try { await this.api.result(id); this.game.published = true; this.save(); } catch {}
-      this.finish(); return;
+      const game = this.game, from = location.href;
+      let published: StreamResult | undefined;
+      if (navigator.onLine !== false) try {
+        published = await this.api.result(id);
+        if (!game.published && this.game === game) { game.published = true; this.save(); }
+      } catch { /* A locally finished game stays available offline. */ }
+      if (this.game === game && location.href === from) this.finish(published);
+      return;
     }
     const main = this.hooks.shell(),
       loading = el("p", "Loading results…");
@@ -1514,8 +1520,7 @@ export class StreamUI {
     main.append(heading, loading);
     try {
       let entry = await this.archive.get(id);
-      const missingColor = entry?.published && entry.result.players.some(p => (entry!.result.mode === 'pvp' || p.id !== entry!.result.host.id) && !p.color);
-      if (entry && (entry.result.mode === 'pvp' && !entry.published || missingColor) && navigator.onLine !== false) try {
+      if (entry && (entry.published || entry.result.mode === 'pvp') && navigator.onLine !== false) try {
         entry = { result: await this.api.result(id), published: true };
         await this.archive.save(entry);
       } catch { /* The saved complete result stays readable without a connection. */ }

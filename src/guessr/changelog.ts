@@ -11,6 +11,7 @@ export const GUESSR_CHANGELOG = {
   date: '2026-11-29',
   features: latestFeatures,
   notes: [
+    'Player colors refresh when you reopen a saved result.',
     'Click a replay step to watch it. Submitted pins stay in view.',
     'New games draw from different location types and skip repetitive water, lava and rock openings.',
   ],

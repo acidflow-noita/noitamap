@@ -50,6 +50,7 @@ async function fixture() {
   db.sqlite.exec(readFileSync('workers/noitamap-guessr/migrations/0010_stream_game_admission.sql', 'utf8'));
   db.sqlite.exec(readFileSync('workers/noitamap-guessr/migrations/0011_clue_replays.sql', 'utf8'));
   db.sqlite.exec(readFileSync('workers/noitamap-guessr/migrations/0012_player_colors.sql', 'utf8'));
+  db.sqlite.exec(readFileSync('workers/noitamap-guessr/migrations/0014_stream_result_stats.sql', 'utf8'));
   const ticket = await signGameTicket(
     streamHost.sub,
     streamHost.name,
@@ -316,7 +317,7 @@ describe("single-document stream publication", () => {
     const result = await f.publish( input);
     expect(result.status).toBe(201);
     expect(f.sqlite.prepare('SELECT COUNT(*) AS games FROM stream_results').get()).toEqual({ games: 251 });
-    const sum = f.sqlite.prepare('SELECT SUM(bytes+?) AS used_bytes, COUNT(*) AS games FROM stream_results').get(STREAM_RESULT_OVERHEAD_BYTES);
+    const sum = f.sqlite.prepare('SELECT SUM(bytes+?)+(SELECT COALESCE(SUM(length(CAST(players AS BLOB))+4096),0) FROM stream_result_stats) AS used_bytes, COUNT(*) AS games FROM stream_results').get(STREAM_RESULT_OVERHEAD_BYTES);
     expect(f.sqlite.prepare('SELECT used_bytes,games FROM stream_result_storage WHERE id=1').get()).toEqual(sum);
     const before = f.sqlite.prepare('SELECT total_changes() AS n').get();
     expect((await f.publish( input)).status).toBe(200);
@@ -536,23 +537,28 @@ it('redacts review reasons from public results and requires the matching host ti
   }
 });
 
-it('recovers a missing archived chatter color from another game, preserves the recorded colors and leaves the score document immutable', async () => {
+it('uses the latest known color for both missing and fully colored historical results without changing the scores', async () => {
   const f = await fixture();
   await f.publish(await f.completed());
   const {id: originalId} = f.sqlite.prepare('SELECT id FROM stream_results LIMIT 1').get() as {id:string};
   const base = await (await f.call('/results/'+originalId, undefined, null)).json() as any;
-  const newer = crypto.randomUUID(), older = crypto.randomUUID();
+  const newer = crypto.randomUUID(), older = crypto.randomUUID(), oldest = crypto.randomUUID();
   const insert = f.sqlite.prepare(`INSERT INTO stream_results(id,owner,day,created_at,bytes,digest,result_json,result_gzip,host_id,host_verified_at)
     SELECT ?,owner,day,?,bytes,digest,?,?,host_id,host_verified_at FROM stream_results WHERE id=?`);
-  for (const [id,color,at] of [[newer,undefined,streamNow],[older,'#1E90FF',streamNow-86400000]] as const) {
+  for (const [id,color,at] of [[newer,undefined,streamNow],[older,'#1E90FF',streamNow-86400000],[oldest,'#FF0000',streamNow-172800000]] as const) {
     const doc = {...base,id,finishedAt:at,players:[...base.players,{...base.players[0],id:'200',login:'chatter',name:'Chatter',color}]};
     const raw = JSON.stringify(doc);
     const gzip = new Uint8Array(await new Response(new Response(raw).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
-    insert.run(id,at,JSON.stringify({storage:'gzip-json-v1',rawBytes:new TextEncoder().encode(raw).length}),gzip,originalId);
+    insert.run(id,at,JSON.stringify({storage:'gzip-json-v1',rawBytes:new TextEncoder().encode(raw).length,hasMissingColors:!color,hasReviewReasons:false}),gzip,originalId);
   }
-  const stored = f.sqlite.prepare('SELECT hex(result_gzip) AS bytes FROM stream_results WHERE id=?').get(newer);
-  await indexPendingColors(f.db,8);
-  const result = await (await f.call('/results/'+newer,undefined,null)).json() as any;
-  expect(result.players.find((p:{id:string})=>p.id==='200').color).toBe('#1E90FF');
-  expect(f.sqlite.prepare('SELECT hex(result_gzip) AS bytes FROM stream_results WHERE id=?').get(newer)).toEqual(stored);
+  const bytes = f.sqlite.prepare('SELECT hex(result_gzip) AS bytes FROM stream_results WHERE id=?');
+  const original = [bytes.get(newer), bytes.get(oldest)];
+  await indexPendingColors(f.db, 8);
+  for (const id of [newer, oldest]) {
+    const response = await f.call('/results/' + id, undefined, null);
+    expect(response.status).toBe(200);
+    const doc = await response.json() as typeof base;
+    expect(doc.players.find((p: { id: string }) => p.id === '200').color).toBe('#1E90FF');
+  }
+  expect([bytes.get(newer), bytes.get(oldest)]).toEqual(original);
 });

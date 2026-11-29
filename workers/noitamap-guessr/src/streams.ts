@@ -106,7 +106,7 @@ export async function streamRoute(
         "Stream hosting is not available on this site yet. The guess picker and downloaded results remain available.",
       );
     const url = new URL(request.url), path = url.pathname;
-    if (path === '/api/streams/leaderboard' && request.method === 'GET') return await scoreBoard(env.DB, url, false, now);
+    if (path === '/api/streams/leaderboard' && request.method === 'GET') return await scoreBoard(env.DB, url, false, now, env.TWITCH_COLOR_URL);
     const socketMatch = /^\/api\/streams\/live\/([a-f0-9-]{36})\/socket$/.exec(path);
     if (socketMatch) {
       if (!idPattern.test(socketMatch[1]) || !env.STREAM_COORDINATORS) throw new ImageGameError(404, 'Game not found.');
@@ -210,7 +210,7 @@ export async function streamRoute(
           404,
           "Result not found. Ask the host for the downloaded result.",
         );
-      return await publicStoredResultResponse(stored, request, env.DB);
+      return await publicStoredResultResponse(stored, request, env.DB, env.TWITCH_COLOR_URL);
     }
     if (
       ![

@@ -3,7 +3,7 @@ import { bindAttribute, bindText } from './i18n';
 export const guessrFeatures = {
   leaderboards: {
     title: 'Leaderboards',
-    note: 'Compare average scores across all channels or within one Twitch channel. Open Leaderboards in the navigation bar and select a column to sort.',
+    note: 'Compare average scores across all channels or within one Twitch channel. Select Game stats for wins, perfect rounds and more.',
   },
   finalTurn: {
     title: 'Waiting for the streamer',

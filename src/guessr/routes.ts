@@ -81,7 +81,7 @@ export function guessRouteUrl(pane: GuessPane, from: string | URL, details: { ch
   for (const key of ['pane', 'channel', 'result', 'round']) {
     url.searchParams.delete(key);
   }
-  if (pane !== 'leaderboard') url.searchParams.delete('board');
+  if (pane !== 'leaderboard') { url.searchParams.delete('board'); if (previous.pane === 'leaderboard') url.searchParams.delete('view'); }
   if (channel && (pane === 'leaderboard' || pane === 'history' && reservedChannels.has(channel))) url.searchParams.set('channel', channel);
   if (pane !== 'ranked') for (const key of ['a', 'c']) url.searchParams.delete(key);
   const fragment = new URLSearchParams(url.hash.slice(1));

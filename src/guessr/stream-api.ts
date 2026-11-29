@@ -20,7 +20,7 @@ export class StreamApi {
     ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   readonly available = !!this.origin || this.local;
   private api = this.origin ? new GameApi(this.origin) : null;
-  private publicResults = new Map<string, Promise<StreamResult>>();
+  private publicResults = new Map<string, { pending: Promise<StreamResult>; expires: number }>();
   private localChannel?: string;
   hostSocketTicket(renew = false): Promise<string> {
     if (!this.api) return Promise.reject(new Error('Stream hosting is not configured on this site yet.'));
@@ -93,9 +93,9 @@ export class StreamApi {
   result(id: string): Promise<StreamResult> {
     if (!/^[a-f0-9-]{36}$/.test(id))
       return Promise.reject(new Error("Invalid result link."));
-    let pending = this.publicResults.get(id);
-    if (!pending) {
-      pending = this.local
+    const cached = this.publicResults.get(id);
+    if (cached && cached.expires > Date.now()) return cached.pending;
+    const pending = this.local
         ? this.localRequest<StreamPublishedResult>("/results/" + id).then(
             expandStreamResult,
           )
@@ -116,9 +116,10 @@ export class StreamApi {
               );
             return expandStreamResult(data as StreamPublishedResult);
           })();
-      this.publicResults.set(id, pending);
-      void pending.catch(() => this.publicResults.delete(id));
-    }
+    this.publicResults.set(id, { pending, expires: Date.now() + 60_000 });
+    void pending.catch(() => {
+      if (this.publicResults.get(id)?.pending === pending) this.publicResults.delete(id);
+    });
     return pending;
   }
   async history(channel: string, before?: string): Promise<StreamHistoryPage> {

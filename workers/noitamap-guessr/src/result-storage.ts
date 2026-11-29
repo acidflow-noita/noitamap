@@ -1,4 +1,4 @@
-import { fillMissingColors, hasMissingColors } from './result-colors';
+import { currentResultColors, hasMissingColors } from './result-colors';
 import type { Database } from './index';
 import { publicClueReplay, type StoredClueTrack } from '../../../src/guessr/clue-replay';
 import { publicResultReview, STREAM_MAX_DOCUMENT_BYTES, type StreamPublishedResult } from '../../../src/guessr/stream-types';
@@ -82,17 +82,11 @@ export async function readStoredResult(stored: StoredResultBody): Promise<Stream
 }
 
 /** Older compressed headers cannot establish whether the original document contained reasons. */
-export async function publicStoredResultResponse(stored: StoredResultBody, request: Request, db: Database): Promise<Response> {
+export async function publicStoredResultResponse(stored: StoredResultBody, request: Request, db: Database, colorEndpoint?: string): Promise<Response> {
   const header = JSON.parse(stored.result_json);
-  if (stored.result_gzip != null && header.hasReviewReasons === false && header.hasMissingColors === false)
-    return storedResultResponse(stored, request);
   const original = stored.result_gzip == null ? header as StreamPublishedResult : await readStoredResult(stored);
   const safe = publicResultReview(original);
-  let colored = safe;
-  if (hasMissingColors(safe)) {
-    // Color enrichment is optional. The public privacy projection is always applied.
-    try { colored = await fillMissingColors(db, safe); } catch { /* An unavailable color index does not hide scores. */ }
-  }
+  const colored = await currentResultColors(db, safe, colorEndpoint);
   if (colored === original) return storedResultResponse(stored, request);
   return Response.json(colored, { headers: { 'Cache-Control': 'public, max-age=60', Vary: 'Accept-Encoding' } });
 }

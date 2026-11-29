@@ -36,3 +36,18 @@ it('uses a changed Twitch color on the next player lookup after the color cache 
   expect(await lookup(15 * 60_000 + 1)).toBe('#1E90FF');
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+it('batches archived players, preserves explicit clears, and only requests uncached IDs', async () => {
+  const { verifiedChatColors } = await import('../workers/noitamap-auth/src/twitch-chat-color');
+  const fetcher = vi.fn<typeof fetch>(async (url) => {
+    if (String(url).includes('/oauth2/token')) return Response.json({access_token:'app',expires_in:3600});
+    const ids = new URL(String(url)).searchParams.getAll('user_id');
+    return Response.json({data: ids.map(id => ({user_id:id,color:id === '1' ? '' : '#00ff00'}))});
+  });
+  const get = (ids:string[]) => verifiedChatColors(ids, 'archive-test', undefined, async () => 'test', fetcher, 1000);
+  expect(await get(['1','2'])).toEqual({'1':null,'2':'#00FF00'});
+  expect(await get(['2','3'])).toEqual({'2':'#00FF00','3':'#00FF00'});
+  expect(new URL(String(fetcher.mock.calls[2][0])).searchParams.getAll('user_id')).toEqual(['3']);
+  expect(await get(Array(101).fill('1'))).toEqual({});
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});

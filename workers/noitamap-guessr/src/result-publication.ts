@@ -1,3 +1,4 @@
+import { indexGameStats } from './result-stats';
 import { rememberResultColors } from './result-colors';
 import { ImageGameError } from '../../../src/guessr/image-game-server';
 import type { StreamPublishedResult } from '../../../src/guessr/stream-types';
@@ -9,7 +10,9 @@ const json = (value: unknown, status = 200) => Response.json(value, { status, he
 /** Trusted coordinator publication. Admission limits must not block finishing games. */
 export async function persistStreamResult(env: Env, owner: string, result: StreamPublishedResult,
   hostVerifiedAt: number, now = Date.now(), replayBytes = 0): Promise<Response> {
-  const serialized = JSON.stringify(result),
+  const scores = { ...result, host: { ...result.host, color: undefined },
+    players: result.players.map(player => ({ ...player, color: undefined })) };
+  const serialized = JSON.stringify(scores),
     bytes = new TextEncoder().encode(serialized);
   // Host names/logins may change between an upload and its retry. Identity
   // and reported scores determine idempotency; mutable host labels do not.
@@ -40,7 +43,7 @@ export async function persistStreamResult(env: Env, owner: string, result: Strea
     return json({ id: result.id, published: true });
   }
   const day = new Date(now).toISOString().slice(0, 10);
-  const encoded = await encodeStoredResult(result, serialized, bytes);
+  const encoded = await encodeStoredResult(scores, serialized, bytes);
   // Reserve replay space atomically with the score. If only the score fits,
   // it still publishes and the coordinator can serve the replay until expiry.
   const scoreBytes = encoded.bytes + STREAM_RESULT_OVERHEAD_BYTES;
@@ -88,6 +91,7 @@ export async function persistStreamResult(env: Env, owner: string, result: Strea
       'Result storage is full. Download your result to keep a copy.',
     );
   }
+  try { await indexGameStats(env.DB, result); } catch { /* The leaderboard can index this finished game on its next read. */ }
   try { await rememberResultColors(env.DB, result); } catch { /* The scheduled backfill retries optional color indexing. */ }
   return json({ id: result.id, published: true }, 201);
 }

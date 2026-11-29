@@ -829,6 +829,8 @@
 .guessr-leaderboard { display: grid; gap: var(--game-gutter); min-inline-size: 0; }
 .guessr-leaderboard > p { margin: 0; }
 .guessr-leaderboard > button { justify-self: start; }
+.leaderboard-views { justify-self: start; }
+.leaderboard-detail { display: block; font-size: .75rem; white-space: nowrap; }
 .leaderboard-channel { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .leaderboard-channel input { inline-size: min(100%, 16rem); }
 .guessr-leaderboard .table { margin: 0; inline-size: 100%; }
