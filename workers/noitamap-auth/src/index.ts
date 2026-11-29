@@ -1,4 +1,4 @@
-import { verifiedChatColor } from './twitch-chat-color';
+import { verifiedChatColor, verifiedChatColors } from './twitch-chat-color';
 import { authKey, encryptCredential, decryptCredential, secretMatches, SESSION_FORMAT, SESSION_KEY_ID, type CredentialKeys } from './crypto';
 import { createLoginSession, readSessionAccount, rotateRefresh, revokeLoginSession, type LoginSession, type SessionClaims, type SessionAccount } from './sessions';
 import { signGameTicket } from './game-ticket';
@@ -254,6 +254,17 @@ export default {
         case "/auth/link/continue":
           if (request.method !== "GET") return methodNotAllowed("GET");
           return await handleLinkContinue(request, env, await resolveSessionSecrets(env));
+        case "/auth/twitch/chat-colors": {
+          if (request.method !== 'GET') return methodNotAllowed('GET', allowedOrigin);
+          const ids = (url.searchParams.get('ids') ?? '').split(',');
+          if (ids.length > 100 || ids.some(id => !/^\d{1,30}$/.test(id))) return jsonResponse({ error: 'Invalid Twitch IDs.' }, allowedOrigin, 400);
+          const client = await getSecret(env.TWITCH_CLIENT_ID);
+          if (!client) return jsonResponse({ error: 'Colors unavailable.' }, allowedOrigin, 503);
+          const colors = await verifiedChatColors(ids, client, undefined, () => getSecret(env.TWITCH_CLIENT_SECRET));
+          const response = jsonResponse({ colors }, allowedOrigin);
+          response.headers.set('Cache-Control', 'public, max-age=60');
+          return response;
+        }
         case "/auth/twitch/chat-session":
           if (request.method !== "GET") return methodNotAllowed("GET", allowedOrigin);
           return await handleTwitchChatSession(request, env, await resolveSessionSecrets(env), allowedOrigin);

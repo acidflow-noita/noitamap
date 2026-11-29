@@ -61,6 +61,25 @@ it('keeps private Daily identities and unrevealed results out of the averages', 
   } finally { close(); }
 });
 
+it('counts credited Daily perfects and unplayed rounds after quitting, once the challenge is revealed', async () => {
+  const { db, sqlite, close } = gameDatabase();
+  try {
+    sqlite.exec(`INSERT INTO challenges(id,day,title,opens_at,closes_at,reveal_at,bounds_json,round_seconds,enabled)
+      VALUES ('daily','2026-11-20','Daily',0,10,11,'{}',60,1);
+      INSERT INTO attempts(id,user_id,challenge_id,display_name,started_at,round_started_at)
+      VALUES ('attempt','private-id','daily','Player',0,0)`);
+    const submit = sqlite.prepare(`INSERT INTO guesses(attempt_id,ordinal,request_id,request_hash,elapsed_ms,score,accepted_at)
+      VALUES ('attempt',?,?,'hash',0,?,1)`);
+    submit.run(0,'first',5000); submit.run(1,'second',4000);
+    sqlite.exec("UPDATE attempts SET next_round=10,completed_at=2 WHERE id='attempt'");
+    const url = new URL('https://test/api/leaderboard?view=stats&sort=perfectRounds');
+    expect((await (await scoreBoard(db,url,true,5)).json() as BoardPage).rows).toEqual([]);
+    const { rows } = await (await scoreBoard(db,url,true,70_000)).json() as BoardPage;
+    expect(rows[0]).toMatchObject({name:'Player',perfectRounds:1,zeroRate:80,wins:null,beatStreamer:null});
+    expect(rows[0]).not.toHaveProperty('playerId');
+  } finally { close(); }
+});
+
 it('keeps an explicit white Twitch name and gives missing colors a stable presentation fallback', () => {
   expect(playerColor({id:'7',color:'#ffffff'})).toBe('#FFFFFF');
   const player = {id:'23'};
@@ -91,5 +110,37 @@ it('sorts all eligible players before taking a page and preserves their scoring 
     expect(descending.rows[0]).toMatchObject({ name: 'Player 102', rank: 1 });
     expect((await request('sort=constructor')).status).toBe(400);
     expect((await request('sort=name&dir=sideways')).status).toBe(400);
+  } finally { close(); }
+});
+
+it('counts submitted games, shared wins, awarded perfects, streamer ties and scheduled zeroes in archived results', async () => {
+  const { db, sqlite, close } = gameDatabase();
+  try {
+    for (const name of ['0002_stream_results','0005_stream_history','0006_stream_storage','0007_result_ownership',
+      '0008_result_history_summaries','0012_player_colors','0014_stream_result_stats'])
+      sqlite.exec(readFileSync('workers/noitamap-guessr/migrations/'+name+'.sql','utf8'));
+    const person = (id:string,rank:number,points:number[]) => ({id,login:'p'+id,name:'P'+id,rank,
+      score:points.reduce((a,b)=>a+b,0),rounds:points.map(score=>[score,0])});
+    const host = {id:'10',login:'p10',name:'P10'};
+    const insert=sqlite.prepare('INSERT INTO stream_results(id,owner,day,created_at,bytes,digest,result_json,result_gzip,host_id,host_verified_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+    for (const [id, players, scheduledRounds] of [
+      ['1',[person('10',1,[5000,0,0]),person('20',1,[5000,0,0]),person('30',3,[0,0,0]),person('40',3,[0,0,0])],3],
+      ['2',[person('10',2,[200]),person('20',1,[5000])],1],
+    ] as const) {
+      const game={id,format:'compact-scores-v1',schema:1,host,scheduledRounds,rounds:[],players,positions:{'30':[[0,0]]}};
+      const raw=JSON.stringify(game);
+      insert.run(id,'owner','day',Number(id),raw.length,'digest',JSON.stringify({storage:'gzip-json-v1',rawBytes:Buffer.byteLength(raw),host}),gzipSync(raw),'10',Number(id));
+    }
+    const query=new URL('https://test/api/streams/leaderboard?view=stats&sort=wins');
+    const data=await (await scoreBoard(db,query,false,100)).json() as BoardPage;
+    expect(data.rows[0]).toMatchObject({playerId:'20',wins:2,eligibleGames:2,perfectRounds:2,beatStreamer:50,streamerTies:1,comparisons:2,zeroRate:50});
+    expect(data.rows.find(p=>p.playerId==='10')).toMatchObject({wins:1,eligibleGames:2,perfectRounds:1,beatStreamer:null,comparisons:0,zeroRate:50});
+    expect(data.rows.find(p=>p.playerId==='30')).toMatchObject({eligibleGames:1,zeroRate:100,beatStreamer:0});
+    expect(data.rows.find(p=>p.playerId==='40')).toMatchObject({eligibleGames:0,zeroRate:100,beatStreamer:null});
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM stream_result_stats').get()?.n).toBe(2);
+    sqlite.exec("DELETE FROM stream_results WHERE id='1'");
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM stream_result_stats').get()?.n).toBe(1);
+    const remaining=await (await scoreBoard(db,query,false,70_000)).json() as BoardPage;
+    expect(remaining.rows[0]).toMatchObject({wins:1,perfectRounds:1,zeroRate:0,beatStreamer:100});
   } finally { close(); }
 });

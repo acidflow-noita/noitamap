@@ -4,7 +4,7 @@ import { streamRoundData, type StreamRoundView } from './stream-round-data';
 import type { ImageGameConfig } from './image-game';
 import type { StreamGame } from './stream-types';
 import { bindText, formatGuessrNumber, guessrGameTerm, guessrLocale, onGuessrLanguageChanged, tr } from './i18n';
-import { playerColor } from './player-color';
+import { playerColor, STREAMER_COLOR } from './player-color';
 import { RESULT_PIN_PADDING_Y } from './map-framing';
 import { within } from './rules';
 import type { ReplayLoader } from './clue-replay';
@@ -91,7 +91,7 @@ export function sharedRoundResults(main: HTMLElement, config: ImageGameConfig, d
   };
   placeSummary();
   if (summary) narrow?.addEventListener?.('change', placeSummary);
-  board.setPlayers(players.map(p => ({ id: p.id, name: p.name, color: playerColor(p, streamerId), guess: p.guess })), data.answer, select);
+  board.setPlayers(players.map(p => ({ id: p.id, name: p.name, color: p.id === streamerId ? STREAMER_COLOR : playerColor(p), guess: p.guess })), data.answer, select);
   let sort: 'rank' | 'name' | 'round' | 'total' = 'round', direction = -1;
   const columns = [['rank', 'Rank'], ['name', 'Player'], ['round', 'Round score'], ['total', 'Total']] as const;
   const headers: HTMLTableCellElement[] = [];

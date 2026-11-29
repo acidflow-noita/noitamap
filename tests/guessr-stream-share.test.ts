@@ -31,7 +31,7 @@ it('compares the selected chatter with the streamer and preserves competition ra
   const data = streamShareData(game(), '1')!;
   expect(data).toMatchObject({ kind: 'chatter', players: 5, gap: 1240, chatters: 4, outscored: 1,
     player: { name: 'Chatter1', rank: 2, color: '#FF4500', score: 38120 },
-    streamer: { name: 'dunkorslam', rank: 4, color: '#9146FF', score: 36880 } });
+    streamer: { name: 'dunkorslam', rank: 4, color: '#FF4500', score: 36880 } });
   expect(data.player.rounds).toEqual(Array(10).fill(3812));
   expect(Object.isFrozen(data.player.rounds)).toBe(true);
 });

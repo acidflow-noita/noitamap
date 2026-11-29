@@ -1,3 +1,4 @@
+import { gameMetrics } from '../../src/guessr/stream-metrics.ts';
 /** Local development adapter. Public images are served separately; private
  * catalog and session files never pass through a static asset route. */
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
@@ -188,17 +189,18 @@ export function localImageGameMiddleware(root: string, rooms = new LocalLiveRoom
           const { DatabaseSync } = await import('node:sqlite');
           const db = new DatabaseSync(':memory:');
           try {
-            db.exec('CREATE TABLE scores_local(id, name, color, points, rounds, at, game)');
-            const add = db.prepare('INSERT INTO scores_local VALUES (?,?,?,?,?,?,?)');
+            db.exec('CREATE TABLE scores_local(id, name, points, eligible, won, perfect, zeroes, against, color, rounds, at, game)');
+            const add = db.prepare('INSERT INTO scores_local VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
             await mkdir(streamDirectory, { recursive: true });
             for (const file of await readdir(streamDirectory)) {
               if (!/^[a-f0-9-]{36}\.json$/.test(file)) continue;
               const result: StreamPublishedResult = JSON.parse(await readFile(resolve(streamDirectory, file), 'utf8'));
               if (channel && result.host.login !== channel) continue;
-              for (const player of result.players) add.run(player.id, player.name, player.color ?? null, player.score,
-                result.scheduledRounds ?? result.rounds.length, result.finishedAt, result.id);
+              const metrics = gameMetrics(result);
+              metrics.players.forEach((player, index) => add.run(...player, result.players[index].color ?? null,
+                metrics.rounds, result.finishedAt, result.id));
             }
-            const rows = db.prepare(rankedScoresQuery('SELECT * FROM scores_local', 'local', order))
+            const rows = db.prepare(rankedScoresQuery('SELECT * FROM scores_local', 'local', order, url.searchParams.get('view') === 'stats'))
               .all(boardPageSize + 1, (page - 1) * boardPageSize) as unknown as BoardRow[];
             return send(200, boardPage(rows));
           } finally { db.close(); }

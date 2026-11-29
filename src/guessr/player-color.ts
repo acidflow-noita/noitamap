@@ -6,9 +6,9 @@ export function twitchColor(value: unknown): string | undefined {
 // so a later Twitch response can still supply the player's chosen color.
 const chatPalette = ['#FF7F50', '#1E90FF', '#00FF7F', '#DAA520', '#FF69B4', '#5F9EA0', '#9ACD32', '#FF4500', '#D2691E'];
 export function playerColor(player: { id: string; color?: string }, hostId?: string): string {
-  if (player.id === hostId) return STREAMER_COLOR;
   const verified = twitchColor(player.color);
   if (verified) return verified;
+  if (player.id === hostId) return STREAMER_COLOR;
   let index = 0;
   for (const character of player.id) index = (index * 31 + character.charCodeAt(0)) % chatPalette.length;
   return chatPalette[index];

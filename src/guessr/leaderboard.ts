@@ -1,6 +1,7 @@
-import { boardColumns, initialDirection, type BoardColumn, type BoardOrder, type BoardPage } from './scoreboard-query';
+import { boardColumns, statColumns, initialDirection, type BoardColumn, type BoardOrder, type BoardPage } from './scoreboard-query';
 import { gameApiOrigin, type GameApi } from './api';
-import { bindAttribute, bindText, formatGuessrNumber } from './i18n';
+import { bindAttribute, bindText, formatGuessrNumber, tr } from './i18n';
+import { newFeatureBadge } from './release-features';
 import { playerColor } from './player-color';
 import { gameFetch } from './quota-state';
 
@@ -56,33 +57,64 @@ export async function showScoreBoard(
   wrap.className = 'table-wrap stream-score-frame';
   table.className = 'table stream-score-table';
   const header = table.createTHead().insertRow(), body = table.createTBody();
-  const columns = Object.keys(boardColumns) as BoardColumn[];
+  let stats = new URL(location.href).searchParams.get('view') === 'stats';
+  let columns: BoardColumn[] = [];
+  let page = 0, latestRequest = 0;
   let order: BoardOrder = { column: 'rank', direction: 'asc' };
-  for (const key of columns) {
-    const cell = document.createElement('th');
-    cell.scope = 'col';
-    if (key !== 'name') cell.className = 'numeric';
-    const sort = bindText(document.createElement('button'), boardColumns[key]);
-    sort.type = 'button';
-    sort.className = 'stream-table-sort';
-    sort.onclick = () => {
-      const direction = key === order.column ? (order.direction === 'asc' ? 'desc' : 'asc') : initialDirection(key);
-      order = { column: key, direction };
-      page = 0;
-      body.replaceChildren();
-      void load();
+  const labels = { ...boardColumns, ...statColumns };
+  const views = document.createElement('div');
+  views.className = 'btn-group leaderboard-views';
+  views.setAttribute('role', 'group'); bindAttribute(views, 'aria-label', 'Leaderboards');
+  const selectors = ['Player scores', 'Game stats'].map((text, i) => {
+    const choice = document.createElement('button');
+    choice.append(bindText(document.createElement('span'), text));
+    if (i === 1) choice.append(' ', newFeatureBadge('leaderboards'));
+    choice.type = 'button'; views.append(choice);
+    choice.onclick = () => {
+      if (stats === Boolean(i)) return;
+      stats = Boolean(i);
+      const url = new URL(location.href);
+      if (stats) url.searchParams.set('view', 'stats'); else url.searchParams.delete('view');
+      history.replaceState(history.state, '', url);
+      order = { column: 'rank', direction: 'asc' };
+      refreshHeader();
+      page = 0; body.replaceChildren(); void load();
     };
-    cell.append(sort);
-    header.append(cell);
+    return choice;
+  });
+  function refreshHeader() {
+    bindText(note, stats && !daily
+      ? 'Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.'
+      : 'Ranked by average points per round. Unplayed rounds count as zero.');
+    const group = stats ? statColumns : boardColumns;
+    columns = (Object.keys(group) as BoardColumn[]).filter(key => !daily || key !== 'wins' && key !== 'beatStreamer');
+    header.replaceChildren();
+    selectors.forEach((el, index) => {
+      const active = stats === Boolean(index);
+      el.className = 'btn ' + (active ? 'btn-solid primary' : 'btn-outline theme-secondary');
+      el.setAttribute('aria-pressed', String(active));
+    });
+    for (const key of columns) {
+      const cell = document.createElement('th'); cell.scope = 'col';
+      if (key !== 'name') cell.className = 'numeric';
+      const sort = bindText(document.createElement('button'), labels[key]);
+      sort.type = 'button'; sort.className = 'stream-table-sort';
+      sort.onclick = () => {
+        const direction = key === order.column ? (order.direction === 'asc' ? 'desc' : 'asc') : initialDirection(key);
+        order = { column: key, direction }; page = 0;
+        body.replaceChildren(); void load();
+      };
+      cell.append(sort); header.append(cell);
+    }
   }
+  refreshHeader();
   wrap.append(table);
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   const more = document.createElement('button');
   more.type = 'button';
   more.className = 'btn btn-outline theme-secondary';
-  section.append(note, wrap, status, more);
-  let page = 0, latestRequest = 0;
+  section.append(views, note, wrap, status, more);
   const load = async () => {
     const request = ++latestRequest;
     columns.forEach((column, i) => {
@@ -94,6 +126,7 @@ export async function showScoreBoard(
     bindText(status, 'Loading results…');
     wrap.hidden = false;
     const params = new URLSearchParams({ page: String(page + 1), sort: order.column, dir: order.direction });
+    if (stats) params.set('view', 'stats');
     if (channel) params.set('channel', channel);
     try {
       let data: BoardPage;
@@ -109,17 +142,30 @@ export async function showScoreBoard(
       }
       if (!section.isConnected || request !== latestRequest) return;
       for (const row of data.rows) {
-        const tr = body.insertRow();
+        const rowElement = body.insertRow();
         for (const key of columns) {
           const value = row[key];
-          const cell = tr.insertCell();
-          if (typeof value === 'number') {
-            cell.className = 'numeric';
-            bindText(cell, () => formatGuessrNumber(value, { maximumFractionDigits: 1 }));
-          } else {
-            cell.textContent = value;
-            if (row.playerId) cell.style.color = playerColor({ id: row.playerId, color: row.color });
+          const cell = rowElement.insertCell();
+          if (key === 'name') {
+            cell.textContent = row.name;
+            if (row.playerId) cell.style.color = playerColor({ id: row.playerId, color: row.color ?? undefined });
+            continue;
           }
+          cell.className = 'numeric';
+          if (typeof value !== 'number') { cell.textContent = '—'; continue; }
+          if (key === 'wins') {
+            if (!row.eligibleGames) { cell.textContent = '—'; continue; }
+            bindText(cell, () => tr('{{wins}} of {{games}}', {wins:formatGuessrNumber(value), games:formatGuessrNumber(row.eligibleGames ?? 0)}));
+          } else if (key === 'zeroRate' || key === 'beatStreamer') {
+            cell.append(bindText(document.createElement('span'), () => formatGuessrNumber(value / 100, { style: 'percent', maximumFractionDigits: 1 })));
+            if (key === 'beatStreamer' && row.comparisons) {
+              const detail = bindText(document.createElement('small'), () => tr('{{games}} played · {{ties}} tied', {
+                games:formatGuessrNumber(row.comparisons!), ties:formatGuessrNumber(row.streamerTies ?? 0),
+              }));
+              detail.className = 'leaderboard-detail muted';
+              cell.append(detail);
+            }
+          } else bindText(cell, () => formatGuessrNumber(value, { maximumFractionDigits: 1 }));
         }
       }
       page++;

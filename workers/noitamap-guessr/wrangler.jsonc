@@ -12,6 +12,7 @@
     "SOLO_ENABLED": "true",
     "STREAM_ENABLED": "true",
     "TWITCH_PLAYER_CLIENT_ID": "9wmgerb87z6v5i8yb1q5ggy2ya2khj",
+    "TWITCH_COLOR_URL": "https://noitamap-auth.wuote.workers.dev/auth/twitch/chat-colors",
     "STREAM_IMAGE_ROOT": "https://guessr-tiles.sage-data.xyz/images",
     "STREAM_REFERENCE_ROOT": "https://guessr-map.sage-data.xyz/map_files/",
     "DAILY_ASSET_HOSTS": "noitaguessr-tiles.pages.dev,noitaguessr-map.pages.dev",

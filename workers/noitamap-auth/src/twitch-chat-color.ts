@@ -1,64 +1,65 @@
 type Fetcher = typeof fetch;
 const helix = 'https://api.twitch.tv/helix/chat/color';
 const tokens = new Map<string, { value: string; until: number }>();
-const colors = new Map<string, { value?: string; until: number }>();
+const colors = new Map<string, { value: string | null; until: number }>();
 
-/** Chat color is public Helix data. An expired player login must not prevent a lookup. */
-export async function verifiedChatColor(
-  userId: string,
-  clientId: string,
-  userToken: string | undefined,
-  clientSecret: () => Promise<string | null | undefined>,
-  fetcher: Fetcher = fetch,
-  now = Date.now()
-): Promise<string | undefined> {
-  if (!/^\d{1,30}$/.test(userId) || !clientId) return;
-  const key = clientId + '/' + userId;
-  const cached = colors.get(key);
+async function appToken(clientId: string, clientSecret: () => Promise<string | null | undefined>, fetcher: Fetcher, now: number) {
+  const cached = tokens.get(clientId);
   if (cached && cached.until > now) return cached.value;
-  const lookup = async (token: string) => {
-    const response = await fetcher(helix + '?user_id=' + userId, {
-      headers: { Authorization: 'Bearer ' + token, 'Client-Id': clientId },
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      return { status: response.status };
-    }
-    const data = (await response.json()) as { data?: { user_id: string; color: string }[] };
-    const color = data.data?.find(row => row.user_id === userId)?.color;
-    if (typeof color !== 'string' || (color && !/^#[\da-f]{6}$/i.test(color))) return { status: 502 };
-    return { status: 200, value: color.toUpperCase() || undefined };
-  };
-  try {
-    let result = userToken ? await lookup(userToken) : undefined;
-    if (!result || result.status === 401 || result.status === 403) {
-      let app = tokens.get(clientId);
-      if (!app || app.until <= now) {
-        const secret = await clientSecret();
-        if (!secret) return cached?.value;
-        const issued = await fetcher('https://id.twitch.tv/oauth2/token', {
-          method: 'POST',
-          body: new URLSearchParams({ client_id: clientId, client_secret: secret, grant_type: 'client_credentials' }),
-          signal: AbortSignal.timeout(3000),
-        });
-        if (!issued.ok) {
-          await issued.body?.cancel();
-          return cached?.value;
-        }
-        const data = (await issued.json()) as { access_token?: string; expires_in?: number };
-        if (!data.access_token || !Number.isFinite(data.expires_in) || data.expires_in! <= 0) return cached?.value;
-        app = { value: data.access_token, until: now + Math.max(0, data.expires_in! - 60) * 1000 };
-        tokens.set(clientId, app);
-      }
-      result = await lookup(app.value);
-      if (result.status === 401) tokens.delete(clientId);
-    }
-    if (result.status !== 200) return cached?.value;
-    if (colors.size >= 4096 && !cached) colors.delete(colors.keys().next().value!);
-    colors.set(key, { value: result.value, until: now + 15 * 60_000 });
-    return result.value;
-  } catch {
-    return cached?.value;
+  const secret = await clientSecret();
+  if (!secret) return;
+  const response = await fetcher('https://id.twitch.tv/oauth2/token', {
+    method: 'POST', body: new URLSearchParams({ client_id: clientId, client_secret: secret, grant_type: 'client_credentials' }),
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!response.ok) { await response.body?.cancel(); return; }
+  const data = await response.json() as { access_token?: string; expires_in?: number };
+  if (!data.access_token || !Number.isFinite(data.expires_in) || data.expires_in! <= 0) return;
+  tokens.set(clientId, { value: data.access_token, until: now + Math.max(0, data.expires_in! - 60) * 1000 });
+  return data.access_token;
+}
+
+/** Twitch accepts up to 100 IDs. A returned null means Twitch explicitly reported no chosen color. */
+export async function verifiedChatColors(ids: string[], clientId: string, userToken: string | undefined,
+  clientSecret: () => Promise<string | null | undefined>, fetcher: Fetcher = fetch, now = Date.now()) {
+  const palette: Record<string, string | null> = {};
+  if (!clientId || ids.length > 100 || ids.some(id => !/^\d{1,30}$/.test(id))) return palette;
+  const missing = new Set<string>();
+  for (const id of ids) {
+    const entry = colors.get(clientId + '/' + id);
+    if (entry) palette[id] = entry.value;
+    if (!entry || entry.until <= now) missing.add(id);
   }
+  if (!missing.size) return palette;
+  const url = new URL(helix);
+  for (const id of missing) url.searchParams.append('user_id', id);
+  const request = (token: string) => fetcher(url.href, {
+    headers: { Authorization: 'Bearer ' + token, 'Client-Id': clientId }, signal: AbortSignal.timeout(3000),
+  });
+  try {
+    let response = userToken ? await request(userToken) : undefined;
+    if (!response || response.status === 401 || response.status === 403) {
+      await response?.body?.cancel();
+      const token = await appToken(clientId, clientSecret, fetcher, now);
+      if (!token) return palette;
+      response = await request(token);
+      if (response.status === 401) tokens.delete(clientId);
+    }
+    if (!response.ok) { await response.body?.cancel(); return palette; }
+    const data = await response.json() as { data?: { user_id: string; color: string }[] };
+    for (const row of data.data ?? []) {
+      if (!missing.has(row.user_id) || typeof row.color !== 'string' || row.color && !/^#[\da-f]{6}$/i.test(row.color)) continue;
+      const value = row.color.toUpperCase() || null;
+      palette[row.user_id] = value;
+      const key = clientId + '/' + row.user_id;
+      if (colors.size >= 4096 && !colors.has(key)) colors.delete(colors.keys().next().value!);
+      colors.set(key, { value, until: now + 15 * 60_000 });
+    }
+  } catch { /* A temporary Twitch failure preserves the last verified color. */ }
+  return palette;
+}
+
+export async function verifiedChatColor(userId: string, clientId: string, userToken: string | undefined,
+  clientSecret: () => Promise<string | null | undefined>, fetcher: Fetcher = fetch, now = Date.now()) {
+  return (await verifiedChatColors([userId], clientId, userToken, clientSecret, fetcher, now))[userId] ?? undefined;
 }
