@@ -98,6 +98,7 @@ export function sharedRoundResults(main: HTMLElement, config: ImageGameConfig, d
   for (const [key, label] of columns) {
     const th = document.createElement('th'), button = document.createElement('button');
     th.scope = 'col'; if (key !== 'name') th.className = 'numeric';
+    if (key === 'round' && replays) th.classList.add('score-replay-heading');
     button.type = 'button'; button.className = 'stream-table-sort'; bindText(button, label);
     button.onclick = () => { direction = sort === key ? -direction : key === 'rank' || key === 'name' ? 1 : -1; sort = key; render(); };
     th.append(button); header.append(th); headers.push(th);

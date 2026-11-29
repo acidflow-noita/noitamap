@@ -1,3 +1,5 @@
+@import "./score-table-sort.css";
+
 .stream-banner,
 .stream-table-controls,
 .stream-actions {
@@ -90,10 +92,7 @@
 .stream-round-score-table { margin: 0; inline-size: 100%; }
 .stream-round-score-table thead { position: sticky; inset-block-start: 0; background: var(--surface-1); z-index: 1; }
 #guess-app .stream-table-sort { border: 0; background: transparent; border-radius: 0; padding: .25rem 0; font: inherit; min-height: 0; }
-.stream-table-sort::after { content: ''; display: inline-block; inline-size: .4rem; block-size: .4rem; margin-inline-start: .5rem; vertical-align: .15em; visibility: hidden; border-inline-end: 2px solid; border-block-end: 2px solid; transform: rotate(45deg); }
-[aria-sort='ascending'] > .stream-table-sort::after { visibility: visible; transform: rotate(225deg); vertical-align: 0; }
-[aria-sort='descending'] > .stream-table-sort::after { visibility: visible; }
-.stream-score-table { --bs-table-color: var(--text); --bs-table-bg: transparent; --bs-table-border-color: var(--border); border-collapse: collapse; }
+.stream-score-table { --score-control-gap: .5rem; --score-replay-size: 2.5rem; --bs-table-color: var(--text); --bs-table-bg: transparent; --bs-table-border-color: var(--border); border-collapse: collapse; }
 .host-review-notice:not([hidden]) { display: grid; justify-items: start; gap: var(--panel-padding); padding: var(--game-gutter);
   margin-block: var(--game-gutter); border: 1px solid var(--bs-warning-border-subtle, var(--border)); border-radius: var(--radius-panel); }
 .host-review-notice p { margin: 0; }
@@ -133,9 +132,9 @@
 #guess-app .stream-score-table .score-with-replay > button.clue-replay-open[aria-expanded="true"] {
   background: var(--accent-fg); color: var(--bg); border-color: var(--accent-fg);
 }
-.score-with-replay { display: inline-flex; align-items: center; justify-content: end; gap: .5rem; white-space: nowrap; }
+.score-with-replay { display: inline-flex; align-items: center; justify-content: end; gap: var(--score-control-gap); white-space: nowrap; }
 #guess-app .score-with-replay > .clue-replay-open {
-  flex: none; display: inline-grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem;
+  flex: none; display: inline-grid; place-items: center; inline-size: var(--score-replay-size); block-size: var(--score-replay-size);
   min-inline-size: 0; min-block-size: 0; box-sizing: border-box; aspect-ratio: 1; padding: 0; line-height: 1;
 }
 #guess-app .clue-replay-open > .bi { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
@@ -225,7 +224,7 @@
   .replay-step[aria-current="step"] .replay-step-icon { forced-color-adjust: none; color: HighlightText; }
 }
 @media (pointer: coarse) {
-  #guess-app .score-with-replay > .clue-replay-open { inline-size: 2.75rem; block-size: 2.75rem; }
+  .stream-score-table { --score-replay-size: 2.75rem; }
 }
 .stream-table-controls input {
   min-width: 14rem;

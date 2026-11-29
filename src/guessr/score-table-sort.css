@@ -1,0 +1,24 @@
+.stream-table-sort {
+  display: inline-grid;
+  grid-auto-flow: column;
+  align-items: center;
+  column-gap: var(--score-control-gap, .5rem);
+}
+.stream-table-sort::after {
+  content: '';
+  grid-row: 1;
+  justify-self: center;
+  box-sizing: border-box;
+  inline-size: .4rem;
+  block-size: .4rem;
+  border-inline-end: 2px solid;
+  border-block-end: 2px solid;
+  transform: rotate(45deg);
+  visibility: hidden;
+}
+th.numeric > .stream-table-sort::after { grid-column: 1; }
+/* Match the replay button's slot so the label ends above the score. */
+th.score-replay-heading > .stream-table-sort { grid-template-columns: auto var(--score-replay-size); }
+th.score-replay-heading > .stream-table-sort::after { grid-column: 2; }
+[aria-sort='ascending'] > .stream-table-sort::after { visibility: visible; transform: rotate(225deg); }
+[aria-sort='descending'] > .stream-table-sort::after { visibility: visible; }
