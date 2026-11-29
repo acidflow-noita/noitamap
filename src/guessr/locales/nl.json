@@ -1,4 +1,12 @@
 {
+  "Leaderboards": "Ranglijsten",
+  "All channels": "Alle kanalen",
+  "Average per game": "Gemiddelde per spel",
+  "Average per round": "Gemiddelde per ronde",
+  "Ranked by average points per round. Unplayed rounds count as zero.": "De rangschikking volgt het gemiddelde aantal punten per ronde. Ongespeelde rondes tellen als nul punten.",
+  "Compare average scores across all channels or within one Twitch channel.": "Vergelijk de gemiddelde scores van alle kanalen of binnen één Twitch-kanaal.",
+  "Click a replay step to watch it. Submitted pins stay in view.": "Klik op een stap om die af te spelen. De spelden van ingezonden antwoorden blijven in beeld.",
+  "New games draw from different location types and skip repetitive water, lava and rock openings.": "Nieuwe spellen wisselen soorten locaties af en slaan eentonige beginbeelden van water, lava en rots over.",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "In het spelmenu staat het Pro-embleem nu verticaal gecentreerd naast de naam van de spelmodus.",
   "During the final round, players in chat see the streamer’s name above the scores.": "Tijdens de laatste ronde zien spelers in de chat de naam van de streamer boven de scores staan.",
   "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "Op kleine schermen heb je meer ruimte om een markering te plaatsen. De herhalingskaart vult het paneel volledig op elk zoomniveau.",

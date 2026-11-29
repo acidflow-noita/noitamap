@@ -1,4 +1,12 @@
 {
+  "Leaderboards": "Таблицы лидеров",
+  "All channels": "Все каналы",
+  "Average per game": "В среднем за игру",
+  "Average per round": "В среднем за раунд",
+  "Ranked by average points per round. Unplayed rounds count as zero.": "Место определяется по среднему числу очков за раунд. Непройденные раунды дают ноль очков.",
+  "Compare average scores across all channels or within one Twitch channel.": "Сравнивайте средние результаты по всем каналам или на отдельном Twitch-канале.",
+  "Click a replay step to watch it. Submitted pins stay in view.": "Нажмите на шаг повтора, чтобы воспроизвести его. Метки отправленных ответов остаются в кадре.",
+  "New games draw from different location types and skip repetitive water, lava and rock openings.": "В новых играх чередуются разные типы локаций. Однообразные стартовые виды с водой, лавой или камнем пропускаются.",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "В меню игры значок «Pro» теперь расположен по центру по вертикали рядом с названием режима.",
   "During the final round, players in chat see the streamer’s name above the scores.": "В финальном раунде игроки в чате видят имя стримера над результатами.",
   "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "На небольших экранах у вас будет больше места для размещения метки. Карта повтора занимает всю панель при любом уровне масштабирования.",

@@ -7,10 +7,12 @@ const isMainPage = () => readGuessRoute(new URL(location.href)).pane === 'home';
 
 // One announcement per release day. Editing hotfix notes must not reopen it.
 export const GUESSR_CHANGELOG = {
-  id: '2026-11-28-round-maps',
-  date: '2026-11-28',
+  id: '2026-11-29-scores-and-clues',
+  date: '2026-11-29',
   features: latestFeatures,
   notes: [
+    'Click a replay step to watch it. Submitted pins stay in view.',
+    'New games draw from different location types and skip repetitive water, lava and rock openings.',
     'In the game menu, the Pro badge is now centered vertically beside the mode name.',
     'The opening clue now appears for chat participants when the countdown ends.',
     'The game skips starting locations that still show a single color after you zoom out four times.',

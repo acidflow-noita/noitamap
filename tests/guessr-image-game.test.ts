@@ -115,6 +115,16 @@ describe("reusable-image rounds", () => {
     expect(service.areas).toEqual(areas);
   });
 
+  it('keeps a second Sky Temple out of a game when selecting another local round', () => {
+    const f = fixture();
+    const temples = ['biome/biome_barren', 'biome/biome_potion_mimics', 'biome/biome_darkness', 'biome/biome_boss_sky'];
+    const areas = [...temples, 'biome/crypt'].map(id => ({ ...f.area, id }));
+    const service = new ImageGameService(f.index, areas, f.store, '/images', '/reference', () => 0);
+    const previous = service.selectRounds(1);
+    expect(previous[0].areaId).toBe(temples[0]);
+    expect(service.selectRounds(1, previous)[0].areaId).toBe('biome/crypt');
+  });
+
   it('keeps the family limit after pool refill and preserves valid already-started rounds', async () => {
     const f = fixture();
     const areas = [{ ...f.area, id: 'landmark/holy-mountain-final' }, { ...f.area, id: 'landmark/holy-mountain-1' }, f.area];

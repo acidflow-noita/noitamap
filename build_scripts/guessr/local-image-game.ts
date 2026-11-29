@@ -17,6 +17,7 @@ import {
   type StreamPublishWireInput,
   type StreamPublishedResult,
 } from "../../src/guessr/stream-types.ts";
+import { boardPage, boardPageSize, rankedScoresQuery, type BoardRow } from '../../src/guessr/scoreboard-query.ts';
 import { LocalLiveRooms } from './local-live-room.ts';
 import { liveRoomGame } from '../../src/guessr/live-room-game.ts';
 import { liveRoomErrorMessage, liveRoomErrorStatus } from '../../src/guessr/live-room-core.ts';
@@ -136,7 +137,7 @@ export function localImageGameMiddleware(root: string, rooms = new LocalLiveRoom
         new URL(req.headers.origin).host !== req.headers.host
       )
         return send(403, { error: "Use the game on this origin." });
-      const path = new URL(req.url, "http://local").pathname;
+      const url = new URL(req.url, "http://local"), path = url.pathname;
       let body: Record<string, unknown> = {};
       if (req.method === "POST") {
         let text = "",
@@ -179,6 +180,28 @@ export function localImageGameMiddleware(root: string, rooms = new LocalLiveRoom
           ...simulatedHost, sub: 'account:local-twitch-' + body.localChannel,
           twitchLogin: body.localChannel as string, name: body.localChannel + ' (test host)',
         } : simulatedHost;
+        if (path === '/stream/leaderboard' && req.method === 'GET') {
+          const channel = url.searchParams.get('channel') || '', page = Number(url.searchParams.get('page') ?? 1);
+          if (!Number.isSafeInteger(page) || page < 1 || page > 999999 || channel && !/^[a-z0-9_]{1,25}$/.test(channel))
+            return send(400, { error: 'Invalid leaderboard selection.' });
+          const { DatabaseSync } = await import('node:sqlite');
+          const db = new DatabaseSync(':memory:');
+          try {
+            db.exec('CREATE TABLE scores_local(id, name, color, points, rounds, at, game)');
+            const add = db.prepare('INSERT INTO scores_local VALUES (?,?,?,?,?,?,?)');
+            await mkdir(streamDirectory, { recursive: true });
+            for (const file of await readdir(streamDirectory)) {
+              if (!/^[a-f0-9-]{36}\.json$/.test(file)) continue;
+              const result: StreamPublishedResult = JSON.parse(await readFile(resolve(streamDirectory, file), 'utf8'));
+              if (channel && result.host.login !== channel) continue;
+              for (const player of result.players) add.run(player.id, player.name, player.color ?? null, player.score,
+                result.scheduledRounds ?? result.rounds.length, result.finishedAt, result.id);
+            }
+            const rows = db.prepare(rankedScoresQuery('SELECT * FROM scores_local', 'local'))
+              .all(boardPageSize + 1, (page - 1) * boardPageSize) as unknown as BoardRow[];
+            return send(200, boardPage(rows));
+          } finally { db.close(); }
+        }
         const service = await streams();
         const room = rooms.getByName(localHost.twitchLogin);
         if (path === "/stream/sessions" && req.method === "POST") {

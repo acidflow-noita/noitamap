@@ -4,7 +4,7 @@ import { featurelessDifficulty, type AreaDefinition } from '../src/guessr/area-r
 import { cameraRect } from '../src/guessr/clue-camera';
 import type { Bounds } from '../src/guessr/rules';
 import type { PrivateImageSet } from '../src/guessr/image-game-server';
-import { featurelessCentres, plainCell, type Texture } from '../build_scripts/guessr/featureless-views.mts';
+import { featurelessCentres, plainCell, materialOnlyCell, type Texture } from '../build_scripts/guessr/featureless-views.mts';
 
 const contains = (rects: readonly Bounds[], x: number, y: number) => rects.some(r => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
 function image(width: number, height: number, pixel: (x: number, y: number) => number[]): Texture {
@@ -88,4 +88,13 @@ describe('complete-view difficulty evidence', () => {
     index.viewDifficulty!.imageVersion = 'different';
     expect(() => areaStartVariants(index, area, starts)).toThrow('does not match');
   });
+});
+
+it('filters textured water and lava against volcanic rock but keeps nearby structures', () => {
+  const water = image(32,32,(x,y) => (x+y)%5 ? [39,67,65,255] : [46,73,73,255]);
+  const lava = image(32,32,(x,y) => x%5 < 2 ? [255,96,0,255] : [55,34,29,255]);
+  const shore = image(32,32,(x,y) => x<11 ? [112,94,77,255] : [39,67,65,255]);
+  expect(materialOnlyCell(water,0,0,false)).toBe(true);
+  expect(materialOnlyCell(lava,0,0,false)).toBe(true);
+  expect(materialOnlyCell(shore,0,0,false)).toBe(false);
 });

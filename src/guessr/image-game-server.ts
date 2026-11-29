@@ -1,6 +1,6 @@
 /** Server-only image selection and scoring. No image decoder, cropper, encoder
  * or filesystem dependency: all round images already exist in the dataset. */
-import { eligibleForNewRound, isHolyMountainArea, scoreAreaGuess, type AreaDefinition, type AreaDifficulty, type AreaScoring, type ViewDifficulty } from "./area-rules.ts";
+import { eligibleForNewRound, pickPuzzleArea, scoreAreaGuess, type AreaDefinition, type AreaDifficulty, type AreaScoring, type ViewDifficulty } from "./area-rules.ts";
 import { cameraRect, type PreparedFrame } from "./clue-camera.ts";
 import { within, type Bounds, type Point } from "./rules.ts";
 import {
@@ -38,6 +38,7 @@ export interface PrivateImageSet {
     schemaVersion: 1;
     imageVersion: string;
     cellSize: number;
+    materialOnly?: readonly Bounds[];
     areas: Record<string, readonly Bounds[]>;
   };
   solidViews?: { imageVersion: string; level: number; rectangles: readonly Bounds[] };
@@ -200,31 +201,20 @@ export class ImageGameService {
       ...(round.difficulty.view ? { viewDifficulty: round.difficulty.view } : {}) } : area;
   }
   selectRounds(count: number, previous: readonly PrivateRound[] = []): PrivateRound[] {
-    let holyMountainUsed = previous.some(r => isHolyMountainArea({ id: r.areaId }));
-    let selection = this.areas.filter(area => !holyMountainUsed || !isHolyMountainArea(area));
+    const candidates = new Map(this.areas.map(area => [area.id, area]));
+    const played = previous.map(round => round.areaId);
     const rounds: PrivateRound[] = [];
     while (rounds.length < count) {
-      if (!selection.length) {
-        const eligible = this.areas.filter((area) => this.areaStarts(area).pixels > 0);
-        if (!eligible.length)
-          throw new Error(
-            "No starting views contain terrain in the reviewed areas.",
-          );
-        selection = eligible.filter(area => (!holyMountainUsed || !isHolyMountainArea(area)) && this.areaVariants(area).length > 0);
-        if (!selection.length) throw new Error('Not enough eligible puzzle areas.');
+      const id = pickPuzzleArea([...candidates.keys()], played, length => Math.floor(this.random() * length));
+      if (!id) {
+        if (!this.areas.some(area => this.areaStarts(area).pixels > 0))
+          throw new Error('No starting views contain terrain in the reviewed areas.');
+        throw new Error('Not enough eligible puzzle areas.');
       }
-      const area = selection.splice(
-        Math.floor(this.random() * selection.length),
-        1,
-      )[0];
-      const round = this.createRound(area);
-      if (round) {
-        rounds.push(round);
-        if (isHolyMountainArea(area)) {
-          holyMountainUsed = true;
-          selection = selection.filter(candidate => !isHolyMountainArea(candidate));
-        }
-      }
+      const round = this.createRound(candidates.get(id)!);
+      if (!round) { candidates.delete(id); continue; }
+      played.push(id);
+      rounds.push(round);
     }
     return rounds;
   }

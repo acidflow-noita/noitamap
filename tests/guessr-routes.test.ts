@@ -11,6 +11,15 @@ describe('Guessr page routes', () => {
     expect(guessRouteUrl('home', url).searchParams.has('channel')).toBe(false);
     expect(guessRouteUrl('stream', url).searchParams.has('channel')).toBe(false);
   });
+  it('preserves shareable channel leaderboard links through reload and clears their scope on exit', () => {
+    const url = guessRouteUrl('leaderboard', origin, {channel:'Wuote'});
+    expect(readGuessRoute(url)).toEqual({pane:'leaderboard',channel:'wuote'});
+    expect(isGuessrPagePath(url.pathname)).toBe(true);
+    expect(guessRouteUrl('leaderboard', url).href).toBe(url.href);
+    expect(guessRouteUrl('history', origin, {channel:'leaderboards'}).pathname).toBe('/guess/history/');
+    url.searchParams.set('board', 'daily');
+    expect(guessRouteUrl('home', url).search).toBe('');
+  });
   it('opens canonical channel history without colliding with reserved panes or callbacks', () => {
     for (const path of ['/guess/wuote', '/guess/WUOTE/']) {
       const url = new URL(path, origin);

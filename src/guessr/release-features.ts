@@ -1,6 +1,10 @@
 import { bindAttribute, bindText } from './i18n';
 
 export const guessrFeatures = {
+  leaderboards: {
+    title: 'Leaderboards',
+    note: 'Compare average scores across all channels or within one Twitch channel.',
+  },
   finalTurn: {
     title: 'Waiting for the streamer',
     note: 'During the final round, players in chat see the streamer’s name above the scores.',
@@ -45,7 +49,7 @@ export const guessrFeatures = {
 
 type Feature = keyof typeof guessrFeatures;
 export const latestFeatures: readonly Feature[] = [
-  'finalTurn', 'mapFit', 'competitiveClues', 'replays', 'scoreSummary', 'roundCount', 'markers', 'hostReview', 'limits', 'clueReset',
+  'leaderboards', 'finalTurn', 'mapFit', 'competitiveClues', 'replays', 'scoreSummary', 'roundCount', 'markers', 'hostReview', 'limits', 'clueReset',
 ];
 
 export function newFeatureBadge(feature: Feature) {

@@ -1,3 +1,4 @@
+import { scoreBoard } from './scoreboards';
 import { CapacityError, capacityResponse, gameRequests, reserveFinish, cancelFinish, DAY_MS } from './capacity';
 import { privateReviewReasons } from './private-review';
 import { ImageGameError } from "../../../src/guessr/image-game-server";
@@ -104,7 +105,8 @@ export async function streamRoute(
         503,
         "Stream hosting is not available on this site yet. The guess picker and downloaded results remain available.",
       );
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url), path = url.pathname;
+    if (path === '/api/streams/leaderboard' && request.method === 'GET') return await scoreBoard(env.DB, url, false, now);
     const socketMatch = /^\/api\/streams\/live\/([a-f0-9-]{36})\/socket$/.exec(path);
     if (socketMatch) {
       if (!idPattern.test(socketMatch[1]) || !env.STREAM_COORDINATORS) throw new ImageGameError(404, 'Game not found.');

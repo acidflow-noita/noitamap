@@ -99,10 +99,14 @@ it('keeps names plain, frames the pin on hover and opens the requested replay ab
   expect([...steps].map(step => step.parentElement?.dataset.board)).toEqual(['clue', 'clue', 'guess', 'guess']);
   expect(steps[3].textContent).toContain('23');
   steps[1].dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'mouse', movementX: 1 }));
+  steps[1].focus();
+  expect(steps[0].getAttribute('aria-current')).toBe('step');
+  expect(document.querySelector('.replay-play')?.textContent).toBe('Pause');
+  steps[1].click();
   await Promise.resolve();
   expect(seen.show).toHaveBeenLastCalledWith({ dx: 24, dy: 0, level: 0 }, expect.any(Function),
     expect.objectContaining({ replayFrom: { dx: 0, dy: 0, level: 0 } }));
-  steps[3].focus();
+  steps[3].click();
   expect(document.querySelector('.replay-action-badge')?.textContent).toBe('Updated guess');
   expect(seen.players).toHaveBeenLastCalledWith(
     expect.arrayContaining([

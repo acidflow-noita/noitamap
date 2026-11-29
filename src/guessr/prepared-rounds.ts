@@ -1,6 +1,6 @@
 /** Compact, private build products for Workers Free. Eligibility is computed
  * offline; requests only sample a weighted strip and select existing images. */
-import { eligibleForNewRound, isHolyMountainArea, type AreaDefinition } from "./area-rules";
+import { eligibleForNewRound, pickPuzzleArea, type AreaDefinition } from "./area-rules";
 import { cameraRect, type PreparedFrame } from "./clue-camera";
 import type { ImageGameConfig } from "./image-game";
 import type { Point } from "./rules";
@@ -281,15 +281,13 @@ export function createPreparedRoundSource(
         const group = grouped.get(area.definition.id) ?? [];
         group.push(area); grouped.set(area.definition.id, group);
       }
-      let holyMountainUsed = false;
-      const available = (group: PreparedGameCatalog['areas']) => !holyMountainUsed || !isHolyMountainArea(group[0].definition);
-      const refill = () => [...grouped.values()].filter(available);
-      let pool = refill();
+      const ids = [...grouped.keys()], previous: string[] = [];
       const result: PreparedRound[] = [];
       for (let n = 0; n < count; n++) {
-        if (!pool.length) pool = refill();
-        if (!pool.length) throw new Error('Not enough eligible puzzle areas.');
-        const group = pool.splice(drawIndex(pool.length), 1)[0];
+        const id = pickPuzzleArea(ids, previous, drawIndex);
+        if (!id) throw new Error('Not enough eligible puzzle areas.');
+        previous.push(id);
+        const group = grouped.get(id)!;
         // Select a semantic area once, then weight its view variants by native
         // eligible positions. Splitting an area must not give it extra tickets.
         let area = group[0];
@@ -303,10 +301,7 @@ export function createPreparedRoundSource(
           answer,
           frames: frames(data.capture, native, answer),
         });
-        if (isHolyMountainArea(area.definition)) {
-          holyMountainUsed = true;
-          pool = pool.filter(available);
-        }
+
       }
       return result;
     },

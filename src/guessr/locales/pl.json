@@ -1,4 +1,12 @@
 {
+  "Leaderboards": "Rankingi",
+  "All channels": "Wszystkie kanały",
+  "Average per game": "Średnia na grę",
+  "Average per round": "Średnia na rundę",
+  "Ranked by average points per round. Unplayed rounds count as zero.": "O miejscu decyduje średnia liczba punktów na rundę. Nierozegrane rundy liczą się jako zero punktów.",
+  "Compare average scores across all channels or within one Twitch channel.": "Porównaj średnie wyniki ze wszystkich kanałów lub na jednym kanale Twitcha.",
+  "Click a replay step to watch it. Submitted pins stay in view.": "Kliknij krok powtórki, aby go odtworzyć. Znaczniki wysłanych odpowiedzi pozostają widoczne.",
+  "New games draw from different location types and skip repetitive water, lava and rock openings.": "Nowe gry losują różne typy miejsc i pomijają monotonne widoki początkowe z wodą, lawą lub skałą.",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "W menu gry ikona „Pro” jest teraz wyśrodkowana w pionie obok nazwy trybu.",
   "During the final round, players in chat see the streamer’s name above the scores.": "W ostatniej rundzie gracze na czacie widzą nazwę streamera nad wynikami.",
   "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "Na małych ekranach jest więcej miejsca na umieszczenie pinezki. Mapa powtórki wypełnia cały panel na każdym poziomie powiększenia.",
