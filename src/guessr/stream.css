@@ -176,10 +176,6 @@
   position: absolute; inset: 0; inline-size: 100%; block-size: 100%;
   min-block-size: 0; margin: 0; padding: 0;
 }
-.replay-map-snapshot, .replay-map-snapshot > :is(canvas,svg) {
-  position: absolute; inset: 0; inline-size: 100%; block-size: 100%; pointer-events: none;
-}
-.replay-map-snapshot { overflow: hidden; z-index: 1; }
 .replay-map-note { color: var(--text-muted); text-align: center; padding: .75rem; }
 .replay-board-switch { display: none; }
 @media (max-width: 48rem) {
@@ -193,7 +189,7 @@
 .replay-pan-layer, .replay-pin-layer { pointer-events: none; transform-origin: 0 0; }
 .replay-pin-layer > .replay-pan-marker { left: 0; top: 0; }
 .clue:has(> .replay-pan-layer) > .clue-pin-icon { visibility: hidden; }
-.replay-action-badge { position: absolute; z-index: 1; inset-block-end: 16%; inset-inline-start: 50%; transform: translateX(-50%);
+.replay-action-badge { position: absolute; z-index: 1; inset-block-end: .5rem; inset-inline-start: 50%; transform: translateX(-50%);
   display: inline-flex; align-items: center; justify-content: center; gap: .5rem; inline-size: max-content; max-inline-size: calc(100% - 2rem);
   padding: .375rem .75rem; border: 1px solid rgb(255 255 255 / .7); border-radius: var(--radius-control);
   background: rgb(8 12 20 / .94); color: #fff; font-size: .9375rem; font-weight: 600; line-height: 1.25; text-align: center;
@@ -215,6 +211,7 @@
   content: ""; grid-area: 1 / 1; box-sizing: border-box;
   background-color: var(--bs-gray-800); border: 2px solid var(--replay-map-color);
 }
+.replay-timeline .stepper-item:has(.replay-step:is(:hover, :focus-visible))::before { outline: 2px solid var(--text-muted); outline-offset: 2px; }
 .replay-timeline .stepper-item.active::before { background-color: var(--replay-map-color); }
 .replay-timeline .replay-row-end::after { display: none; }
 #guess-app .replay-step { grid-area: 1 / 1 / span 2; z-index: 2; display: grid; grid-template-rows: var(--bs-stepper-size) auto;
@@ -541,7 +538,6 @@
 .score-summary { display: grid; gap: .5rem; min-inline-size: 0; }
 .score-summary h3 { font-size: 1rem; margin: 0; }
 .round-review-score-panel .score-summary { margin-block-end: var(--game-gutter); }
-.stream-round-results-layout .round-review-score-panel > .score-summary { margin-inline: var(--game-gutter); }
 .stream-review-grid > .score-summary { grid-column: 1 / -1; }
 .score-summary .score-summary-table { margin: 0; min-inline-size: 0; }
 #guess-app .score-summary .score-summary-table :is(th, td) { padding: .375rem .75rem; }
@@ -829,3 +825,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.guessr-leaderboard { display: grid; gap: var(--game-gutter); min-inline-size: 0; }
+.guessr-leaderboard > p { margin: 0; }
+.guessr-leaderboard > button, .leaderboard-link { justify-self: start; }
+.leaderboard-channel { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.leaderboard-channel input { inline-size: min(100%, 16rem); }
+.guessr-leaderboard .table { margin: 0; inline-size: 100%; }
+#guess-app .guessr-leaderboard th { white-space: normal; }

@@ -6,6 +6,8 @@
 /guess/demo/ /guess/ 200
 /guess/daily /guess/ 200
 /guess/daily/ /guess/ 200
+/guess/leaderboards /guess/ 200
+/guess/leaderboards/ /guess/ 200
 /guess/history /guess/ 200
 /guess/history/ /guess/ 200
 /guess/join /guess/ 200

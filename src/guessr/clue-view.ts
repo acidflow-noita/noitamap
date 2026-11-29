@@ -224,7 +224,7 @@ export function attachClueControls(
         if (explored) options.onExplore?.();
         onChange();
         update();
-      });
+      }, false);
     } catch {
       if (!stopped) {
         const message = bindText(document.createTextNode(""), () =>

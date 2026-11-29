@@ -38,6 +38,7 @@ export class MapBoard {
   private pendingCamera?: { pose:MapPose; action:MapReplayAction; at:number };
   private gestureZoom?: number;
   private playbackView?: Bounds;
+  private playbackPin?: Point;
   constructor(
     readonly element: HTMLElement,
     readonly bounds: Bounds,
@@ -148,11 +149,12 @@ export class MapBoard {
       ? point.matrixTransform(transform.inverse())
       : { x: this.bounds.x, y: this.bounds.y };
   }
-  private updateView(): void {
+  private updateView(animatedFrame?: Bounds): void {
     const width = this.element.clientWidth,
       height = this.element.clientHeight;
-    if (this.playbackView) {
-      this.view = frameReplayMap(this.playbackView, this.bounds, width, height);
+    if (animatedFrame) this.view = animatedFrame;
+    else if (this.playbackView) {
+      this.view = frameReplayMap(this.playbackView, this.bounds, width, height, this.playbackPin);
     } else if (this.fittedMarkers) {
       this.view = frameMarkers(
         this.fittedMarkers,
@@ -217,39 +219,30 @@ export class MapBoard {
   clearReplayPose(): void {
     if (!this.playbackView) return;
     this.playbackView = undefined;
+    this.playbackPin = undefined;
     this.showEntireMap();
   }
-  /** Animate between the two cameras as framed on the playback screen. */
-  async setReplayPose(pose: MapPose, motion?: ReplayMotion): Promise<void> {
-    const from = this.playbackView ? this.view : undefined;
-    const animate = from && motion && !motion.reduced && this.element.clientWidth > 0;
-    let previous: HTMLDivElement | undefined;
-    if (animate) {
-      previous = document.createElement('div'); previous.className = 'replay-map-snapshot';
-      previous.setAttribute('aria-hidden', 'true');
-      for (const source of this.element.querySelectorAll<HTMLCanvasElement>('.map-tiles canvas')) {
-        if (!source.width || !source.height) continue;
-        const copy = document.createElement('canvas'); copy.width = source.width; copy.height = source.height;
-        copy.getContext('2d')?.drawImage(source, 0, 0); previous.append(copy);
-      }
-      previous.append(this.svg.cloneNode(true));
+  /** Move the tile viewport and SVG pins through the same world coordinates on each frame. */
+  async setReplayPose(pose: MapPose, motion?: ReplayMotion, pin?: Point): Promise<void> {
+    const recorded = mapView(pose, this.bounds);
+    const from = this.view;
+    const { clientWidth, clientHeight } = this.element;
+    const to = frameReplayMap(recorded, this.bounds, clientWidth, clientHeight, pin);
+    if (this.playbackView && motion && !motion.reduced && clientWidth && clientHeight &&
+        (from.x !== to.x || from.y !== to.y || from.width !== to.width)) {
+      this.playbackPin = undefined;
+      const finished = await motion.sample(this.element, t => {
+        const width = from.width * (to.width / from.width) ** t;
+        const d = Math.abs(to.width - from.width) < 1e-6 ? t : (width - from.width) / (to.width - from.width);
+        this.playbackView = { x: from.x + (to.x - from.x) * d, y: from.y + (to.y - from.y) * d,
+          width, height: from.height + (to.height - from.height) * d };
+        this.updateView(this.playbackView);
+      });
+      if (!finished) return;
     }
-    this.playbackView = mapView(pose, this.bounds);
+    this.playbackView = recorded;
+    this.playbackPin = pin;
     this.updateView();
-    if (!previous || !from || !motion) return;
-    const to = this.view;
-    const project = (view: Bounds, into: Bounds) => {
-      const x = (view.x + view.width / 2 - into.x - into.width / 2) * 100 / into.width;
-      const y = (view.y + view.height / 2 - into.y - into.height / 2) * 100 / into.height;
-      return `translate(${x}%, ${y}%) scale(${view.width / into.width}, ${view.height / into.height})`;
-    };
-    // Request the destination tiles once. The already-painted terrain covers the move between endpoints.
-    const layers = [this.element.querySelector('.map-tiles'), this.svg].filter((el): el is Element => !!el);
-    this.element.append(previous);
-    try {
-      await Promise.all([motion.animate(previous, [{ transform:'none', opacity:1 }, { transform:project(from, to), opacity:0 }]),
-        ...layers.map(el => motion.animate(el, [{ transform:project(to, from) }, { transform:'none' }]))]);
-    } finally { previous.remove(); }
   }
   private updateMarkers(): void {
     const matrix = this.svg.getScreenCTM();

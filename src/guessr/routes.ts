@@ -1,4 +1,4 @@
-export type GuessPane = 'home' | 'practice' | 'ranked' | 'history' | 'stream' | 'stream-picker' | 'stream-result' | 'pvp' | 'pvp-game';
+export type GuessPane = 'home' | 'leaderboard' | 'practice' | 'ranked' | 'history' | 'stream' | 'stream-picker' | 'stream-result' | 'pvp' | 'pvp-game';
 export interface GuessRoute { pane: GuessPane; channel?: string; result?: string; game?: string; transport?: 'twitch' | 'parallel' }
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const codeAlphabet = '0123456789abcdefghjkmnpqrstvwxyz';
@@ -20,16 +20,16 @@ export function gameIdFromCode(code: string): string | undefined {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 const paths: Record<GuessPane, string> = {
-  home: '/guess/', practice: '/guess/demo/', ranked: '/guess/daily/', history: '/guess/history/',
+  home: '/guess/', leaderboard: '/guess/leaderboards/', practice: '/guess/demo/', ranked: '/guess/daily/', history: '/guess/history/',
   stream: '/guess/stream/', 'stream-picker': '/guess/join/', 'stream-result': '/guess/results/',
   pvp: '/guess/pvp/', 'pvp-game': '/guess/pvp/',
 };
-const reservedChannels = new Set(['demo', 'daily', 'history', 'join', 'stream', 'results', 'pvp']);
+const reservedChannels = new Set(['demo', 'daily', 'history', 'join', 'stream', 'results', 'pvp', 'leaderboards']);
 const validChannel = (value?: string | null) => value && /^[a-z0-9_]{1,25}$/i.test(value) ? value.toLowerCase() : undefined;
 
 /** Shared by navigation and the dev server. Assets and OAuth callbacks are excluded. */
 export function isGuessrPagePath(path: string): boolean {
-  return /^\/guess\/(?:demo|daily|history|join|pvp)\/?$/.test(path)
+  return /^\/guess\/(?:demo|daily|history|leaderboards|join|pvp)\/?$/.test(path)
     || /^\/guess\/stream(?:\/[a-z0-9_]{1,25})?\/?$/i.test(path)
     || /^\/guess\/results(?:\/[a-f0-9-]{36})?\/?$/.test(path)
     || /^\/guess\/[a-z0-9_]{1,25}\/[0-9abcdefghjkmnpqrstvwxyz]{26}\/?$/i.test(path)
@@ -53,7 +53,7 @@ export function readGuessRoute(url: URL): GuessRoute {
   if (result) return { pane: 'stream-result', result };
   for (const [pane, route] of Object.entries(paths)) {
     if (pane !== 'home' && path.toLowerCase() === route.replace(/\/$/, '')) {
-      const channel = pane === 'history' ? validChannel(url.searchParams.get('channel')) : undefined;
+      const channel = pane === 'history' || pane === 'leaderboard' ? validChannel(url.searchParams.get('channel')) : undefined;
       return { pane: pane as GuessPane, ...(channel ? { channel } : {}) };
     }
   }
@@ -81,7 +81,8 @@ export function guessRouteUrl(pane: GuessPane, from: string | URL, details: { ch
   for (const key of ['pane', 'channel', 'result', 'round']) {
     url.searchParams.delete(key);
   }
-  if (pane === 'history' && channel && reservedChannels.has(channel)) url.searchParams.set('channel', channel);
+  if (pane !== 'leaderboard') url.searchParams.delete('board');
+  if (channel && (pane === 'leaderboard' || pane === 'history' && reservedChannels.has(channel))) url.searchParams.set('channel', channel);
   if (pane !== 'ranked') for (const key of ['a', 'c']) url.searchParams.delete(key);
   const fragment = new URLSearchParams(url.hash.slice(1));
   if (pane !== 'stream-picker' && fragment.has('clue')) {

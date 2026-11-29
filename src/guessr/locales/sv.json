@@ -1,4 +1,12 @@
 {
+  "Leaderboards": "Topplistor",
+  "All channels": "Alla kanaler",
+  "Average per game": "Snitt per spel",
+  "Average per round": "Snitt per runda",
+  "Ranked by average points per round. Unplayed rounds count as zero.": "Placeringen avgörs av snittpoängen per runda. Ospelade rundor räknas som noll poäng.",
+  "Compare average scores across all channels or within one Twitch channel.": "Jämför snittpoäng för alla kanaler eller inom en enskild Twitch-kanal.",
+  "Click a replay step to watch it. Submitted pins stay in view.": "Klicka på ett steg för att spela upp det. Markeringarna för inskickade gissningar stannar i bild.",
+  "New games draw from different location types and skip repetitive water, lava and rock openings.": "Nya spel varierar typen av plats och hoppar över enformiga startvyer med vatten, lava eller sten.",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "I spelmenyn är Pro-märket nu centrerat vertikalt bredvid lägesnamnet.",
   "During the final round, players in chat see the streamer’s name above the scores.": "Under finalrundan ser spelarna i chatten streamarens namn ovanför poängen.",
   "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "På små skärmar finns det mer utrymme att placera en markör. Kartan för repris fyller hela fönstret oavsett zoomnivå.",

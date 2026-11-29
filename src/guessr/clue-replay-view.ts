@@ -348,15 +348,6 @@ export function openClueReplay(
         node.append(circle, time);
         bindAttribute(node, 'aria-label', () => stepTitle(i) + ', ' + stamp(step.second));
         bindAttribute(node, 'title', () => stepTitle(i));
-        const preview = () => {
-          stopSequence(i === steps.length - 1);
-          if (active !== i) void display(i);
-        };
-        node.onpointerenter = e => { if (e.pointerType !== 'touch' && playback !== 'playing') preview(); };
-        node.onpointermove = e => {
-          if (e.pointerType !== 'touch' && playback === 'playing' && (e.movementX || e.movementY)) preview();
-        };
-        node.onfocus = preview;
         node.onclick = () => {
           stopSequence(i === steps.length - 1);
           if (active !== i || !rendering) void display(i);
@@ -429,14 +420,15 @@ export function openClueReplay(
         }
         mapNote.hidden = !!board || !!guessStep;
         mapSurface.hidden = false;
-        if (pose && board && (shownMap !== mapIndex || 'map' in step)) {
+        const pinToShow = guessIndex > mapIndex && guessStep && 'point' in guessStep ? guessStep.point : undefined;
+        if (pose && board && (shownMap !== mapIndex || shownGuess !== guessIndex || 'map' in step)) {
           const previous = steps[priorMap[i]];
           const from = previous && 'map' in previous ? previous.map : initialMap;
           if ('map' in step && from && shownMap !== priorMap[i]) {
             await board.setReplayPose(from);
           }
           if (dead || serial !== paint) return false;
-          work.push(board.setReplayPose(pose, 'map' in step ? movement : undefined));
+          work.push(board.setReplayPose(pose, 'map' in step || 'point' in step ? movement : undefined, pinToShow));
           shownMap = mapIndex;
         } else if (!pose && cached?.mapSteps?.length) { board?.clearReplayPose(); shownMap = -2; }
         if (shownGuess !== guessIndex || 'point' in step) {

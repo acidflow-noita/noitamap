@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { featurelessKind, type AreaDefinition, type ViewDifficulty } from '../../src/guessr/area-rules.ts';
+import { featurelessKind, reviewsMaterialStarts, type AreaDefinition, type ViewDifficulty } from '../../src/guessr/area-rules.ts';
 import { viewSize } from '../../src/guessr/clue-camera.ts';
 import type { PrivateImageSet } from '../../src/guessr/image-game-server.ts';
 import type { Bounds } from '../../src/guessr/rules.ts';
@@ -58,10 +58,32 @@ export function plainCell(image: Texture, left: number, top: number, worldX: num
   return true;
 }
 
+// Colors shared by the deep Hell backdrop and volcanic walls in the published
+// Guessr tiles. Tiny variations in an otherwise repetitive material are not landmarks.
+const hellColors = new Set([0x040000, 0x140a0a, 0x0e0707, 0x20100e,
+  0x251511, 0x37221d, 0x40231c, 0x623b32, 0x7b4a3f]);
+
+
+export function materialOnlyCell(image: Texture, left: number, top: number, rock: boolean): boolean {
+  const size = FEATURELESS_CELL;
+  if (left < 0 || top < 0 || left + size > image.width || top + size > image.height) return false;
+  let detail = 0;
+  for (let y = top; y < top + size; y++) for (let x = left; x < left + size; x++) {
+    const i = (y * image.width + x) * 4, d = image.data;
+    const r = d[i], g = d[i+1], b = d[i+2];
+    const lava = r >= 245 && g >= 85 && g <= 106 && b <= 10;
+    const deepWater = r >= 30 && r <= 51 && g - r >= 22 && g - r <= 33 && Math.abs(g - b) <= 4;
+    const plain = d[i+3] === 255 && (lava || deepWater || hellColors.has((r << 16) | (g << 8) | b)
+      || (rock && edrPixel(r, g, b, 255)));
+    if (!plain && ++detail > size * size * .04) return false;
+  }
+  return true;
+}
+
 /** Every possible native-pixel centre in an emitted cell must have a wholly
  * plain widest view. Rounding grows the tested footprint, never shrinks it. */
 export function featurelessCentres(grid: Uint8Array, columns: number, rows: number, value: number,
-  originX: number, originY: number): Bounds[] {
+  originX: number, originY: number, zoom = 6): Bounds[] {
   const stride = columns + 1, sums = new Uint32Array(stride * (rows + 1));
   for (let y = 0; y < rows; y++) {
     let row = 0;
@@ -70,7 +92,7 @@ export function featurelessCentres(grid: Uint8Array, columns: number, rows: numb
       sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1] + row;
     }
   }
-  const size = FEATURELESS_CELL, widest = viewSize(6), halfX = Math.ceil(widest.width / 2 / size), halfY = Math.ceil(widest.height / 2 / size);
+  const size = FEATURELESS_CELL, widest = viewSize(zoom), halfX = Math.ceil(widest.width / 2 / size), halfY = Math.ceil(widest.height / 2 / size);
   const needed = (halfX * 2 + 1) * (halfY * 2 + 1), result: Bounds[] = [];
   let previous = new Map<string, Bounds>();
   for (let y = halfY; y < rows - halfY; y++) {
@@ -98,10 +120,11 @@ export async function classifyFeaturelessViews(index: PrivateImageSet, areas: re
   if (c.tileSize % size || c.originX % size || c.originY % size || hell.width !== 256 || hell.height !== 256)
     throw new Error('Unsupported featureless-view geometry or Hell artwork.');
   const columns = Math.ceil(c.width / size), rows = Math.ceil(c.height / size), owners = new Uint8Array(columns * rows);
-  const relevant = areas.filter(a => featurelessKind(a) && a.runs?.length && Number.isInteger(a.originY));
+  const relevant = areas.filter(a => reviewsMaterialStarts(a) && a.runs?.length && Number.isInteger(a.originY));
   const jobs = new Set<string>();
   for (const area of relevant) {
-    const value = featurelessKind(area) === 'featureless-edr' ? 1 : 2;
+    const kind = featurelessKind(area);
+    const value = kind === 'featureless-edr' ? 1 : kind === 'hell-background-only' ? 2 : 3;
     for (const [row, begin, end] of area.runs!) {
       const left = Math.max(0, Math.ceil((-17920 + begin * 512 - c.originX) / size));
       const right = Math.min(columns, Math.floor((-17920 + end * 512 - c.originX) / size));
@@ -114,9 +137,9 @@ export async function classifyFeaturelessViews(index: PrivateImageSet, areas: re
       }
     }
   }
-  const plain = new Uint8Array(owners.length), tiles = [...jobs];
+  const plain = new Uint8Array(owners.length), material = new Uint8Array(owners.length), tiles = [...jobs];
   let cursor = 0;
-  await withProgress('Classifying EDR and Hell views', tiles.length, async progress => Promise.all(Array.from({ length: 4 }, async () => {
+  await withProgress('Checking rock, water and lava clues', tiles.length, async progress => Promise.all(Array.from({ length: 4 }, async () => {
     while (cursor < tiles.length) {
       const coordinate = tiles[cursor++], [column, row] = coordinate.split(',').map(Number), id = index.levels[c.maxLevel].images[coordinate];
       if (!/^[a-f0-9]{32,64}$/.test(id ?? '')) throw new Error('Missing native image for view classification.');
@@ -130,17 +153,20 @@ export async function classifyFeaturelessViews(index: PrivateImageSet, areas: re
         const x = column * c.tileSize / size + bx, y = row * c.tileSize / size + by;
         if (x >= columns || y >= rows) continue;
         const p = y * columns + x, owner = owners[p];
+        const left = bx * size + (column ? c.overlap : 0), top = by * size + (row ? c.overlap : 0);
+        if (materialOnlyCell(image, left, top, owner === 1)) material[p] = 1;
         if (owner !== 1 && owner !== 2) continue;
-        if (plainCell(image, bx * size + (column ? c.overlap : 0), by * size + (row ? c.overlap : 0),
-          c.originX + x * size, c.originY + y * size, owner === 1 ? 'featureless-edr' : 'hell-background-only', hell)) plain[p] = owner;
+        if (plainCell(image, left, top,
+          c.originX + x * size, c.originY + y * size, owner === 1 ? 'featureless-edr' : 'hell-background-only', hell)) { plain[p] = owner; material[p] = 1; }
       }
       progress.advance();
     }
   })), { unit: 'tiles' });
   const classified: Record<string, Bounds[]> = {};
-  for (const area of relevant) classified[area.id] = featurelessCentres(plain, columns, rows,
+  for (const area of relevant.filter(a => featurelessKind(a))) classified[area.id] = featurelessCentres(plain, columns, rows,
     featurelessKind(area) === 'featureless-edr' ? 1 : 2, c.originX, c.originY);
-  return { schemaVersion: 1 as const, imageVersion: index.version, cellSize: size, areas: classified };
+  const materialOnly = featurelessCentres(material, columns, rows, 1, c.originX, c.originY, 2);
+  return { schemaVersion: 1 as const, imageVersion: index.version, cellSize: size, areas: classified, materialOnly };
 }
 
 export async function prepareFeaturelessViews(options: { indexPath?: string; inventoryPath?: string; imageDirectory?: string } = {}) {
@@ -156,7 +182,7 @@ export async function prepareFeaturelessViews(options: { indexPath?: string; inv
   await prepareSolidViews(index, imageDirectory);
   const evidence = await classifyFeaturelessViews(index, inventory.puzzleAreas,
     id => readFile(resolve(imageDirectory, id + '.webp')), { data, width: info.width, height: info.height });
-  const policy = createHash('sha256').update('featureless-view-v1').update(textureBytes).digest('hex');
+  const policy = createHash('sha256').update('featureless-view-v2').update(textureBytes).digest('hex');
   const updated = { ...index, viewDifficulty: { ...evidence, policy } }, temporary = indexPath + '.' + randomUUID() + '.tmp';
   try { await writeFile(temporary, JSON.stringify(updated), { mode: 0o600, flag: 'wx' }); await rename(temporary, indexPath); }
   finally { await rm(temporary, { force: true }); }

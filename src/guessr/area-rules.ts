@@ -41,10 +41,51 @@ export function eligibleForNewRound(area: AreaDefinition): boolean {
 export function isHolyMountainArea(area: Pick<AreaDefinition, 'id'>): boolean {
   return area.id.startsWith('landmark/holy-mountain-');
 }
+
+/** A family gets one ticket and one round. The chosen place keeps its own scoring footprint. */
+export function puzzleFamily(id: string): string {
+  if (isHolyMountainArea({ id })) return 'holy-mountain';
+  if (id.startsWith('biome/fungal-caverns-')) return 'fungal-caverns';
+  if (id.startsWith('biome/meat-realm-')) return 'meat-realm';
+  switch (id) {
+    case 'biome/biome_barren':
+    case 'biome/biome_potion_mimics':
+    case 'biome/biome_darkness':
+    case 'biome/biome_boss_sky': return 'sky-temples';
+    case 'biome/ancient-laboratory': case 'landmark/alchemist-boss-room': return 'ancient-laboratory';
+    case 'biome/lake': case 'biome/volcanic-lake': return 'lakes';
+    case 'biome/coalmine': case 'biome/coalmine_alt': return 'mines';
+    case 'biome/power-plant': case 'landmark/hiidet-elevator': return 'power-plant';
+    case 'biome/vault': case 'biome/frozen-vault': return 'vault';
+    case 'biome/the-work-sky': case 'biome/the-work-hell': return 'the-work';
+    default: return id;
+  }
+}
+
+export function pickPuzzleArea(ids: readonly string[], previous: readonly string[], drawIndex: (size: number) => number): string | undefined {
+  const used = new Set(previous.map(puzzleFamily));
+  const families = new Map<string, string[]>();
+  for (const id of ids) {
+    const family = puzzleFamily(id);
+    if (family !== id && used.has(family)) continue;
+    const members = families.get(family);
+    if (members) members.push(id); else families.set(family, [id]);
+  }
+  const fresh = [...families.keys()].filter(family => !used.has(family));
+  const pool = fresh.length ? fresh : [...families.keys()];
+  if (!pool.length) return;
+  const members = families.get(pool[drawIndex(pool.length)])!;
+  return members.length === 1 ? members[0] : members[drawIndex(members.length)];
+}
+
 export function featurelessKind(area: Pick<AreaDefinition, 'id'>): ViewDifficulty | undefined {
   if (area.id === 'terrain/edr') return 'featureless-edr';
   if (area.id === 'biome/the-work-hell') return 'hell-background-only';
 }
+export function reviewsMaterialStarts(area: Pick<AreaDefinition, 'id'>): boolean {
+  return !!featurelessKind(area) || ['biome/lake', 'biome/volcanic-lake', 'biome/laboratory'].includes(area.id);
+}
+
 export function featurelessDifficulty(area: AreaDefinition): AreaDefinition {
   const viewDifficulty = featurelessKind(area);
   if (!viewDifficulty || !area.scoring) throw new Error('Unsupported featureless puzzle area.');

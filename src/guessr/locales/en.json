@@ -1,4 +1,12 @@
 {
+  "Leaderboards": "Leaderboards",
+  "All channels": "All channels",
+  "Average per game": "Average per game",
+  "Average per round": "Average per round",
+  "Ranked by average points per round. Unplayed rounds count as zero.": "Ranked by average points per round. Unplayed rounds count as zero.",
+  "Compare average scores across all channels or within one Twitch channel.": "Compare average scores across all channels or within one Twitch channel.",
+  "Click a replay step to watch it. Submitted pins stay in view.": "Click a replay step to watch it. Submitted pins stay in view.",
+  "New games draw from different location types and skip repetitive water, lava and rock openings.": "New games draw from different location types and skip repetitive water, lava and rock openings.",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "In the game menu, the Pro badge is now centered vertically beside the mode name.",
   "During the final round, players in chat see the streamer’s name above the scores.": "During the final round, players in chat see the streamer’s name above the scores.",
   "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.",

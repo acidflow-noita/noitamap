@@ -53,6 +53,7 @@ import {
 import { supportedCamera, type ClueSource } from "./clue-camera";
 import { ClueViewport } from "./clue-viewport";
 import { DailyClueConnection } from './daily-clue-connection';
+import { showScoreBoard, type BoardScope } from './leaderboard';
 import { createLobby, type LobbyOptions } from "./lobby";
 import { confirmQuitGame } from './quit-game';
 import { instructionSteps } from './stepper';
@@ -315,6 +316,7 @@ function home(): void {
   main.append(
     createLobby({
       startDemo: startPractice,
+      leaderboards: () => openScoreBoard('global'),
       dailyToday: () => rankedLobby(undefined, utcDay()),
       dailyYesterday: () =>
         rankedLobby(undefined, utcDay(Date.now() - 86400000)),
@@ -1008,6 +1010,17 @@ async function reviewImageGame(ordinal: number): Promise<void> {
   }
 }
 
+function openScoreBoard(scope: BoardScope, channel = ''): void {
+  const url = guessRouteUrl('leaderboard', location.href, { channel });
+  if (scope === 'global' || channel) url.searchParams.delete('board');
+  else url.searchParams.set('board', scope);
+  historyReplace(url);
+  view = 'leaderboard';
+  const main = shell();
+  main.append(pageHeading(node('h1', '', msg('Leaderboards')), button(msg('Back'), home)));
+  void showScoreBoard(main, scope, channel, openScoreBoard, rankedAccess);
+}
+
 function history(): void {
   const route = readGuessRoute(new URL(location.href));
   const channel = route.pane === 'history' ? route.channel : undefined;
@@ -1019,6 +1032,7 @@ function history(): void {
     historyReplace(guessRouteUrl('history', location.href, { channel }));
     main.append(pageHeading(node('h1', '', msg('{{player}}’s results', { player: channel }), 'clock-history'),
       button(msg('Back'), () => { historyReplace(guessRouteUrl('history', location.href, { channel: '' })); history(); })));
+    main.append(button(msg('Leaderboards'), () => openScoreBoard('channel', channel), 'btn btn-outline theme-secondary leaderboard-link'));
     void streamHistorySection(main, channel).then(dispose => { if (main.isConnected) clearClue = dispose; else dispose(); }); return;
   }
   const entries = readHistory(storage);
@@ -1635,7 +1649,7 @@ if (!isGuessrAvailable(location.hostname, import.meta.env.DEV)) {
       home,
       toast,
     });
-    if (pane !== "stream-picker" && pane !== "stream-result" && pane !== 'pvp' && pane !== 'pvp-game') try {
+    if (pane !== 'leaderboard' && pane !== "stream-picker" && pane !== "stream-result" && pane !== 'pvp' && pane !== 'pvp-game') try {
       const saved = JSON.parse(storage.getItem(IMAGE_SESSION_KEY) || "null");
       if (
         saved?.version === config.version &&
@@ -1669,7 +1683,10 @@ if (!isGuessrAvailable(location.hostname, import.meta.env.DEV)) {
     } catch {
       imageSession = null;
     }
-    if (pane === 'pvp') openPvp();
+    if (pane === 'leaderboard') {
+      const board = new URL(location.href).searchParams.get('board');
+      openScoreBoard(route.channel || board === 'channel' ? 'channel' : board === 'daily' ? 'daily' : 'global', route.channel);
+    } else if (pane === 'pvp') openPvp();
     else if (pane === 'pvp-game') openPvpGame();
     else if (pane === "stream") openStream();
     else if (pane === "stream-picker") openStreamPicker();

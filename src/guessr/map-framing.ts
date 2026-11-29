@@ -35,10 +35,17 @@ export function constrainMapView(view: Bounds, world: Bounds): Bounds {
 
 /** Fit the terrain the player saw into the current replay frame. A recorded
  * full-world view can include wide empty margins from the original screen. */
-export function frameReplayMap(recorded: Bounds, world: Bounds, width: number, height: number): Bounds {
+export function frameReplayMap(recorded: Bounds, world: Bounds, width: number, height: number, pin?: Point): Bounds {
   if (!(width > 0 && height > 0)) return { ...recorded };
   const terrain = intersection(recorded, world) ?? world;
-  return constrainMapView(frameMap(terrain, width, height, 'contain'), world);
+  const framed = constrainMapView(frameMap(terrain, width, height, 'contain'), world);
+  if (!pin) return framed;
+  // A timeout submits the existing pin even if the player has since panned away.
+  // Keep their zoom and move only far enough to show the whole marker.
+  const padX = Math.min(width / 2, RESULT_PIN_PADDING_X) * framed.width / width;
+  const padY = Math.min(height / 2, RESULT_PIN_PADDING_Y) * framed.height / height;
+  return { ...framed, x: Math.max(pin.x - framed.width + padX, Math.min(pin.x - padX, framed.x)),
+    y: Math.max(pin.y - framed.height + padY, Math.min(pin.y - padY, framed.y)) };
 }
 
 /** Keep the pins visible and prefer captured terrain for the surrounding context. */

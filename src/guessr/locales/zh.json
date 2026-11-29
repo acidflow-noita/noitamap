@@ -1,4 +1,12 @@
 {
+  "Leaderboards": "排行榜",
+  "All channels": "所有频道",
+  "Average per game": "每局平均分",
+  "Average per round": "每轮平均分",
+  "Ranked by average points per round. Unplayed rounds count as zero.": "按每轮平均分排名。未玩的轮次按零分计算。",
+  "Compare average scores across all channels or within one Twitch channel.": "查看所有频道或单个 Twitch 频道的平均分排名。",
+  "Click a replay step to watch it. Submitted pins stay in view.": "点击回放中的步骤即可播放。已提交的猜测标记会保持在画面内。",
+  "New games draw from different location types and skip repetitive water, lava and rock openings.": "新游戏会选取不同类型的地点，并跳过只有水、熔岩或岩石等单调景象的开局。",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "在游戏菜单中，“Pro”徽章现在位于模式名称旁边，并已垂直居中。",
   "During the final round, players in chat see the streamer’s name above the scores.": "在最后一轮中，聊天室里的玩家会在分数上方看到主播的名字。",
   "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "在小屏幕上，放置图钉的空间更充裕。回放地图在每个缩放级别下都会填满其面板。",

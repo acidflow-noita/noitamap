@@ -1,0 +1,121 @@
+import type { BoardPage } from './scoreboard-query';
+import { gameApiOrigin, type GameApi } from './api';
+import { bindAttribute, bindText, formatGuessrNumber } from './i18n';
+import { playerColor } from './player-color';
+import { gameFetch } from './quota-state';
+
+export type BoardScope = 'global' | 'channel' | 'daily';
+const scopes = { global: 'All channels', channel: 'Twitch channel', daily: 'Daily' } as const;
+
+export async function showScoreBoard(
+  main: HTMLElement, scope: BoardScope, channel: string,
+  navigate: (scope: BoardScope, channel?: string) => void,
+  dailyAccess: (element: HTMLElement) => Promise<GameApi | null>,
+): Promise<void> {
+  const section = document.createElement('section');
+  section.className = 'guessr-leaderboard';
+  const choices = document.createElement('div');
+  choices.className = 'd-flex flex-wrap gap-2';
+  choices.setAttribute('role', 'group');
+  bindAttribute(choices, 'aria-label', 'Leaderboards');
+  for (const [key, label] of Object.entries(scopes)) {
+    const choice = bindText(document.createElement('button'), label);
+    choice.type = 'button';
+    choice.className = 'btn ' + (scope === key ? 'btn-solid primary' : 'btn-outline theme-secondary');
+    choice.setAttribute('aria-pressed', String(scope === key));
+    choice.onclick = () => { if (key !== scope) navigate(key as BoardScope); };
+    choices.append(choice);
+  }
+  section.append(choices);
+  main.append(section);
+  if (scope === 'channel') {
+    const form = document.createElement('form'), input = document.createElement('input');
+    form.className = 'leaderboard-channel';
+    input.type = 'search';
+    input.required = true;
+    input.maxLength = 25;
+    input.pattern = '[a-zA-Z0-9_]{1,25}';
+    input.className = 'form-control';
+    input.value = channel;
+    bindAttribute(input, 'placeholder', 'Twitch channel');
+    bindAttribute(input, 'aria-label', 'Twitch channel');
+    const submit = bindText(document.createElement('button'), 'View results');
+    submit.className = 'btn btn-outline theme-secondary';
+    submit.type = 'submit';
+    form.onsubmit = event => { event.preventDefault(); navigate('channel', input.value.toLowerCase()); };
+    form.append(input, submit);
+    section.append(form);
+    if (!channel) { input.focus(); return; }
+  }
+
+  const daily = scope === 'daily' ? await dailyAccess(section) : null;
+  if (scope === 'daily' && !daily || !main.isConnected) return;
+  const note = bindText(document.createElement('p'), 'Ranked by average points per round. Unplayed rounds count as zero.');
+  note.className = 'muted';
+  const wrap = document.createElement('div'), table = document.createElement('table');
+  wrap.className = 'table-wrap stream-score-frame';
+  table.className = 'table stream-score-table';
+  const header = table.createTHead().insertRow(), body = table.createTBody();
+  for (const label of ['Rank', 'Player', 'Games finished', 'Average per game', 'Average per round']) {
+    const cell = bindText(document.createElement('th'), label);
+    cell.scope = 'col';
+    if (label !== 'Player') cell.className = 'numeric';
+    header.append(cell);
+  }
+  wrap.append(table);
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'btn btn-outline theme-secondary';
+  section.append(note, wrap, status, more);
+  let page = 0;
+  const load = async () => {
+    more.hidden = true;
+    status.hidden = false;
+    bindText(status, 'Loading results…');
+    wrap.hidden = !body.rows.length;
+    const params = new URLSearchParams({ page: String(page + 1) });
+    if (channel) params.set('channel', channel);
+    try {
+      let data: BoardPage;
+      if (daily) {
+        params.set('period', 'all');
+        data = await daily.request<BoardPage>('/api/leaderboard?' + params);
+      } else {
+        const origin = gameApiOrigin();
+        const path = origin ? origin + '/api/streams/leaderboard' : '/guessr-api/stream/leaderboard';
+        const response = await gameFetch(path + '?' + params, { signal: AbortSignal.timeout(15000) });
+        if (!response.ok) throw Error('Could not load scores.');
+        data = await response.json();
+      }
+      if (!section.isConnected) return;
+      for (const row of data.rows) {
+        const tr = body.insertRow();
+        for (const value of [row.rank, row.name, row.games, row.averageGame, row.averageRound]) {
+          const cell = tr.insertCell();
+          if (typeof value === 'number') {
+            cell.className = 'numeric';
+            bindText(cell, () => formatGuessrNumber(value, { maximumFractionDigits: 1 }));
+          } else {
+            cell.textContent = value;
+            if (row.playerId) cell.style.color = playerColor({ id: row.playerId, color: row.color });
+          }
+        }
+      }
+      page++;
+      wrap.hidden = !body.rows.length;
+      status.hidden = !wrap.hidden;
+      if (wrap.hidden) bindText(status, 'No completed games yet.');
+      more.hidden = !data.more;
+      bindText(more, 'Load more');
+    } catch {
+      if (!section.isConnected) return;
+      bindText(status, 'Could not load results. Please retry.');
+      bindText(more, 'Try again');
+      more.hidden = false;
+    }
+  };
+  more.onclick = () => void load();
+  await load();
+}

@@ -151,6 +151,26 @@ describe("guess-map camera", () => {
       aligned(viewer.viewport);
     }
   });
+  it('shows an automatically submitted pin at the recorded zoom even if the last camera was elsewhere', async () => {
+    const { board, viewer } = await fixture();
+    const pose = mapPose({x: 9000, y: 12000, width: 1600, height: 900}, bounds);
+    await board.setReplayPose(pose);
+    const before = camera(), pin = {x:-15000, y:-14000};
+    expect(pin.x).toBeLessThan(before.x);
+    await board.setReplayPose(pose, undefined, pin);
+    board.setPlayers([{id:'current',name:'Test',guess:pin}], {x:3000,y:5000}, () => {});
+    for (const [w,h] of [[800,400],[360,500]]) {
+      width=w; height=h; observer([], {} as ResizeObserver);
+      const view = camera();
+      expect((pin.x-view.x)*w/view.width).toBeGreaterThan(15);
+      expect((pin.y-view.y)*h/view.height).toBeGreaterThan(35);
+      expect(pin.x).toBeLessThan(view.x+view.width);
+      expect(pin.y).toBeLessThan(view.y+view.height);
+      expect(view.width).toBeLessThan(bounds.width/5);
+      aligned(viewer.viewport);
+    }
+  });
+
   it('records settled user gestures and flushes an in-progress wheel burst before a guess', async () => {
     const { board, mount } = await fixture();
     vi.useFakeTimers();

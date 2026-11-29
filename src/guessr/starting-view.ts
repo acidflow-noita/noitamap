@@ -1,6 +1,6 @@
 /** Private, exact starting-view eligibility. No decoding or image generation
  * at round time: the export already recorded the native nonblack pixels. */
-import { featurelessDifficulty, featurelessKind, type AreaDefinition } from "./area-rules.ts";
+import { featurelessDifficulty, featurelessKind, reviewsMaterialStarts, type AreaDefinition } from "./area-rules.ts";
 import { cameraRect, intersection } from "./clue-camera.ts";
 import type { PrivateImageSet } from "./image-game-server.ts";
 import type { Bounds, Point } from "./rules.ts";
@@ -91,6 +91,7 @@ export function prepareAreaStarts(
   if (solid && (!Array.isArray(solid.rectangles) || solid.rectangles.some(r =>
     ![r.x, r.y, r.width, r.height].every(Number.isSafeInteger) || r.width <= 0 || r.height <= 0)))
     throw new Error('Invalid solid-view mask.');
+  const excluded = solid?.rectangles ?? [];
   const initial = cameraRect({ dx: 0, dy: 0, level: 0 });
   const widest = cameraRect({ dx: 0, dy: 0, level: 6 });
   const allowed = {
@@ -174,7 +175,7 @@ export function prepareAreaStarts(
           }
         }
       const candidates = union(rectangles);
-      const cuts = solid?.rectangles.filter(r => r.x < mask.x + mask.width && r.x + r.width > mask.x
+      const cuts = excluded.filter(r => r.x < mask.x + mask.width && r.x + r.width > mask.x
         && r.y < mask.y + mask.height && r.y + r.height > mask.y);
       if (candidates.length && cuts?.length) {
         const { inside, outside } = partitionStarts(candidates, cuts);
@@ -272,17 +273,31 @@ export function partitionStarts(source: readonly Bounds[], mask: readonly Bounds
 
 export function areaStartVariants(index: PrivateImageSet, area: AreaDefinition, starts = prepareAreaStarts(index, area)) {
   const evidence = index.viewDifficulty;
-  if (!featurelessKind(area)) return [{ definition: area, sampler: starts }];
-  if (!evidence) return [];
+  if (!evidence || !reviewsMaterialStarts(area)) return featurelessKind(area) ? [] : [{ definition: area, sampler: starts }];
   if (evidence.schemaVersion !== 1 || evidence.imageVersion !== index.version || evidence.cellSize !== 32)
     throw new Error('View difficulty does not match the prepared images.');
+  const playable = (rectangles: readonly Bounds[]) => {
+    const cuts = evidence.materialOnly;
+    if (!cuts?.length) return startSampler(rectangles);
+    // Adjacent sweep strips with identical spans represent a single sampler rectangle.
+    // Keep their upload and per-game download small even across large rock regions.
+    const merged: Bounds[] = [], lastBySpan = new Map<string, Bounds>();
+    for (const strip of partitionStarts(rectangles, cuts).outside) {
+      const key = strip.x + ',' + strip.width;
+      const last = lastBySpan.get(key);
+      if (last && last.y + last.height === strip.y) last.height += strip.height;
+      else { merged.push(strip); lastBySpan.set(key, strip); }
+    }
+    return startSampler(merged);
+  };
+  if (!featurelessKind(area)) return [{ definition: area, sampler: playable(starts.rectangles) }];
   const mask = evidence.areas[area.id];
   if (!mask) return [];
   if (mask.some(r => ![r.x, r.y, r.width, r.height].every(Number.isSafeInteger) || r.width <= 0 || r.height <= 0))
     throw new Error('Invalid view-difficulty mask.');
   const { inside, outside } = partitionStarts(starts.rectangles, mask);
   return [
-    { definition: area, sampler: startSampler(outside) },
+    { definition: area, sampler: playable(outside) },
     { definition: featurelessDifficulty(area), sampler: startSampler(inside) },
   ].filter(variant => variant.sampler.pixels > 0);
 }

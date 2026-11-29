@@ -1,3 +1,4 @@
+import { scoreBoard } from './scoreboards';
 import { CapacityError, capacityResponse, gameAvailability, gameRequests, reserveFinish, releaseFinish, noteRoundsLeft, cancelFinish } from './capacity';
 import { indexPendingColors } from './result-publication';
 import {
@@ -631,6 +632,7 @@ async function route(
   }
   if (path === "/api/leaderboard" && request.method === "GET") {
     const period = url.searchParams.get("period") || "daily";
+    if (period === "all") return scoreBoard(env.DB, url, true, now);
     if (!["daily", "weekly"].includes(period))
       fail(400, "Invalid leaderboard period.");
     const day =

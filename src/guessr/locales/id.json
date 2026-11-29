@@ -1,4 +1,12 @@
 {
+  "Leaderboards": "Papan peringkat",
+  "All channels": "Semua kanal",
+  "Average per game": "Rata-rata per permainan",
+  "Average per round": "Rata-rata per ronde",
+  "Ranked by average points per round. Unplayed rounds count as zero.": "Peringkat ditentukan oleh rata-rata poin per ronde. Ronde yang tidak dimainkan dihitung nol.",
+  "Compare average scores across all channels or within one Twitch channel.": "Bandingkan skor rata-rata di semua kanal atau dalam satu kanal Twitch.",
+  "Click a replay step to watch it. Submitted pins stay in view.": "Klik langkah untuk memutar ulang. Penanda tebakan yang sudah dikirim tetap terlihat.",
+  "New games draw from different location types and skip repetitive water, lava and rock openings.": "Permainan baru memilih beragam jenis lokasi dan menghindari petunjuk awal berupa air, lava, atau batu yang monoton.",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "Di menu permainan, lencana Pro kini ditempatkan tepat di tengah secara vertikal di samping nama mode.",
   "During the final round, players in chat see the streamer’s name above the scores.": "Selama babak final, para pemain yang berada di obrolan dapat melihat nama streamer di atas skor.",
   "On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.": "Di layar kecil, Anda memiliki ruang yang lebih luas untuk menempatkan penanda. Peta tayangan ulang akan memenuhi panelnya pada setiap tingkat pembesaran.",

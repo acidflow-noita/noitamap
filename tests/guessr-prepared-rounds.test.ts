@@ -174,6 +174,20 @@ describe("prepared private Worker rounds", () => {
     await expect(onlyMountains.source.sampleRounds(3)).rejects.toThrow('Not enough eligible puzzle areas');
   });
 
+  it('gives all four Sky Temples one ticket across ten rounds, including after a small pool refills', async () => {
+    const temples = ['biome/biome_barren', 'biome/biome_potion_mimics', 'biome/biome_darkness', 'biome/biome_boss_sky'];
+    const other = 'biome/crypt'; // Temple of the Art has a different setting.
+    let draw = 0;
+    const { source } = await fixture([...temples, other], () => draw);
+    for (const [index, temple] of temples.entries()) {
+      // Force a different Sky Temple to the front of each game through its member draw.
+      draw = (index + 0.5) / temples.length;
+      const rounds = await source.sampleRounds(10);
+      expect(rounds.filter(round => temples.includes(round.area.id)).map(round => round.area.id)).toEqual([temple]);
+      expect(rounds.filter(round => round.area.id === other)).toHaveLength(9);
+    }
+  });
+
   it("samples exact eligible points and the same opaque frames without decoding pixel masks", async () => {
     const f = await fixture(),
       rounds = await f.source.sampleRounds(2);
