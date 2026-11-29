@@ -1,4 +1,4 @@
-import type { BoardPage } from './scoreboard-query';
+import { boardColumns, initialDirection, type BoardColumn, type BoardOrder, type BoardPage } from './scoreboard-query';
 import { gameApiOrigin, type GameApi } from './api';
 import { bindAttribute, bindText, formatGuessrNumber } from './i18n';
 import { playerColor } from './player-color';
@@ -56,10 +56,23 @@ export async function showScoreBoard(
   wrap.className = 'table-wrap stream-score-frame';
   table.className = 'table stream-score-table';
   const header = table.createTHead().insertRow(), body = table.createTBody();
-  for (const label of ['Rank', 'Player', 'Games finished', 'Average per game', 'Average per round']) {
-    const cell = bindText(document.createElement('th'), label);
+  const columns = Object.keys(boardColumns) as BoardColumn[];
+  let order: BoardOrder = { column: 'rank', direction: 'asc' };
+  for (const key of columns) {
+    const cell = document.createElement('th');
     cell.scope = 'col';
-    if (label !== 'Player') cell.className = 'numeric';
+    if (key !== 'name') cell.className = 'numeric';
+    const sort = bindText(document.createElement('button'), boardColumns[key]);
+    sort.type = 'button';
+    sort.className = 'stream-table-sort';
+    sort.onclick = () => {
+      const direction = key === order.column ? (order.direction === 'asc' ? 'desc' : 'asc') : initialDirection(key);
+      order = { column: key, direction };
+      page = 0;
+      body.replaceChildren();
+      void load();
+    };
+    cell.append(sort);
     header.append(cell);
   }
   wrap.append(table);
@@ -69,13 +82,18 @@ export async function showScoreBoard(
   more.type = 'button';
   more.className = 'btn btn-outline theme-secondary';
   section.append(note, wrap, status, more);
-  let page = 0;
+  let page = 0, latestRequest = 0;
   const load = async () => {
+    const request = ++latestRequest;
+    columns.forEach((column, i) => {
+      header.cells[i].setAttribute('aria-sort', column === order.column
+        ? order.direction === 'asc' ? 'ascending' : 'descending' : 'none');
+    });
     more.hidden = true;
     status.hidden = false;
     bindText(status, 'Loading results…');
-    wrap.hidden = !body.rows.length;
-    const params = new URLSearchParams({ page: String(page + 1) });
+    wrap.hidden = false;
+    const params = new URLSearchParams({ page: String(page + 1), sort: order.column, dir: order.direction });
     if (channel) params.set('channel', channel);
     try {
       let data: BoardPage;
@@ -89,10 +107,11 @@ export async function showScoreBoard(
         if (!response.ok) throw Error('Could not load scores.');
         data = await response.json();
       }
-      if (!section.isConnected) return;
+      if (!section.isConnected || request !== latestRequest) return;
       for (const row of data.rows) {
         const tr = body.insertRow();
-        for (const value of [row.rank, row.name, row.games, row.averageGame, row.averageRound]) {
+        for (const key of columns) {
+          const value = row[key];
           const cell = tr.insertCell();
           if (typeof value === 'number') {
             cell.className = 'numeric';
@@ -110,7 +129,7 @@ export async function showScoreBoard(
       more.hidden = !data.more;
       bindText(more, 'Load more');
     } catch {
-      if (!section.isConnected) return;
+      if (!section.isConnected || request !== latestRequest) return;
       bindText(status, 'Could not load results. Please retry.');
       bindText(more, 'Try again');
       more.hidden = false;

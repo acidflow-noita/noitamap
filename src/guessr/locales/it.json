@@ -4,7 +4,7 @@
   "Average per game": "Media per partita",
   "Average per round": "Media per turno",
   "Ranked by average points per round. Unplayed rounds count as zero.": "La classifica si basa sulla media dei punti per turno. I turni non giocati valgono zero.",
-  "Compare average scores across all channels or within one Twitch channel.": "Confronta i punteggi medi di tutti i canali o di un singolo canale Twitch.",
+  "Compare average scores across all channels or within one Twitch channel. Open Leaderboards in the navigation bar and select a column to sort.": "Confronta i punteggi medi di tutti i canali o di un singolo canale Twitch. Apri le classifiche dalla barra di navigazione e seleziona una colonna per ordinare la tabella.",
   "Click a replay step to watch it. Submitted pins stay in view.": "Fai clic su un passaggio per rivederlo. I segnaposto delle risposte inviate restano visibili.",
   "New games draw from different location types and skip repetitive water, lava and rock openings.": "Le nuove partite alternano diversi tipi di luoghi ed evitano vedute iniziali ripetitive di acqua, lava e roccia.",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "Nel menu di gioco, il badge \"Pro\" è ora centrato verticalmente accanto al nome della modalità.",

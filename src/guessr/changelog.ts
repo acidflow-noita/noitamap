@@ -1,7 +1,7 @@
 import Dialog from 'bootstrap/js/dist/dialog.js';
 import { bindAttribute, bindText, guessrLocale, tr } from './i18n';
 import { readGuessRoute } from './routes';
-import { featureLabel, guessrFeatures, latestFeatures } from './release-features';
+import { featureLabel, guessrFeatures, latestFeatures, previousFeatures } from './release-features';
 
 const isMainPage = () => readGuessRoute(new URL(location.href)).pane === 'home';
 
@@ -13,6 +13,9 @@ export const GUESSR_CHANGELOG = {
   notes: [
     'Click a replay step to watch it. Submitted pins stay in view.',
     'New games draw from different location types and skip repetitive water, lava and rock openings.',
+  ],
+  previousFeatures,
+  previousNotes: [
     'In the game menu, the Pro badge is now centered vertically beside the mode name.',
     'The opening clue now appears for chat participants when the countdown ends.',
     'The game skips starting locations that still show a single color after you zoom out four times.',
@@ -151,12 +154,27 @@ export function createGuessrChangelog(release = GUESSR_CHANGELOG) {
       hostAction: tr('Play as streamer'), chatterAction: tr('Play as chatter'), nextRound: tr('Next round'), backToResults: tr('Back to results'),
       dailyMode: tr('Daily'), received: tr('Guess received'), startGame: tr('Start game'), howToPlay: tr('How to play'), whatsNew: tr("What's new"),
       share: tr('Share result'), answers: tr('View answers') });
-    const earlier = document.createElement('ul'); earlier.className = 'guessr-changelog-notes';
-    for (const text of release.notes) earlier.append(bindText(document.createElement('li'), text, labels));
+    const noteList = (entries: readonly string[]) => {
+      const list = document.createElement('ul'); list.className = 'guessr-changelog-notes';
+      for (const text of entries) list.append(bindText(document.createElement('li'), text, labels));
+      return list;
+    };
     body.append(date, notes);
-    if (earlier.childElementCount) {
+    if (release.notes.length) body.append(noteList(release.notes));
+    if (release.previousFeatures.length || release.previousNotes.length) {
       const more = document.createElement('details'); more.className = 'changelog-more';
-      more.append(bindText(document.createElement('summary'), 'More changes'), earlier); body.append(more);
+      const archive = document.createElement('ul'); archive.className = 'guessr-release-features';
+      for (const key of release.previousFeatures) {
+        const feature = guessrFeatures[key], item = document.createElement('li');
+        item.append(bindText(document.createElement('h2'), feature.title), bindText(document.createElement('p'), feature.note));
+        if (key === 'replays') more.addEventListener('toggle', () => {
+          if (more.open && !item.querySelector('figure')) item.append(replayPreview());
+          if (!more.open) item.querySelector('figure')?.remove();
+        });
+        archive.append(item);
+      }
+      more.append(bindText(document.createElement('summary'), 'More changes'), archive, noteList(release.previousNotes));
+      body.append(more);
     }
     dialog.append(header, body); document.body.append(dialog);
     const instance = new Dialog(dialog);

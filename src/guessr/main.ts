@@ -54,6 +54,7 @@ import { supportedCamera, type ClueSource } from "./clue-camera";
 import { ClueViewport } from "./clue-viewport";
 import { DailyClueConnection } from './daily-clue-connection';
 import { showScoreBoard, type BoardScope } from './leaderboard';
+import { newFeatureBadge } from './release-features';
 import { createLobby, type LobbyOptions } from "./lobby";
 import { confirmQuitGame } from './quit-game';
 import { instructionSteps } from './stepper';
@@ -218,18 +219,29 @@ function shell(game = false): HTMLElement {
   const header = node("header", "site-header"), logo = gameLogo(home);
   const identity = node('div', 'header-identity');
   identity.append(logo.element, createGuessrLanguagePicker());
-  const actions = node("div", "header-actions");
+  const actions = node("nav", "header-actions");
+  bindAttribute(actions, 'aria-label', 'Navigation menu');
+  const route = readGuessRoute(new URL(location.href));
   let back: HTMLAnchorElement | undefined;
-  if (readGuessRoute(new URL(location.href)).pane !== 'stream-picker') {
+  if (route.pane !== 'stream-picker') {
     back = link(msg("Back to map"), mapReturnUrl(), 'btn btn-sm btn-outline theme-secondary map-return', 'arrow-left');
     bindAttribute(back, 'title', 'Back to map'); identity.append(back);
   }
+  const scoresUrl = guessRouteUrl('leaderboard', location.href, { channel: route.channel ?? '' });
+  const scores = node('a', 'btn btn-sm btn-outline theme-secondary with-icon guessr-board-link');
+  scores.href = scoresUrl.href;
+  const trophy = node('i', 'bi bi-trophy'); trophy.setAttribute('aria-hidden', 'true');
+  const scoresLabel = bindText(document.createElement('span'), 'Leaderboards');
+  scores.append(trophy, scoresLabel, newFeatureBadge('leaderboards'));
+  bindAttribute(scores, 'aria-label', 'Leaderboards'); bindAttribute(scores, 'title', 'Leaderboards');
+  if (route.pane === 'leaderboard') scores.setAttribute('aria-current', 'page');
+  actions.append(scores);
   const helpButton: HTMLButtonElement = button(msg("How to play"), () => help(helpButton), "small secondary guessr-help", 'info-circle');
   bindAttribute(helpButton, 'aria-label', 'How to play'); bindAttribute(helpButton, 'title', 'How to play'); actions.append(helpButton);
   const updatesButton = button(msg("What's new"), () => showGuessrChangelog(updatesButton), 'small secondary guessr-updates', 'clock-history');
   bindAttribute(updatesButton, 'aria-label', "What's new"); bindAttribute(updatesButton, 'title', "What's new"); actions.append(updatesButton);
   const clearAccount = mountAccountMenu(actions);
-  const clearNavigation = back && compactHeaderNavigation(back, helpButton);
+  const clearNavigation = compactHeaderNavigation(back, helpButton, scores);
   clearHeader = () => { logo.dispose(); clearAccount(); clearNavigation?.(); };
   header.append(identity, actions);
   root.append(header);
@@ -316,7 +328,6 @@ function home(): void {
   main.append(
     createLobby({
       startDemo: startPractice,
-      leaderboards: () => openScoreBoard('global'),
       dailyToday: () => rankedLobby(undefined, utcDay()),
       dailyYesterday: () =>
         rankedLobby(undefined, utcDay(Date.now() - 86400000)),
@@ -1032,7 +1043,6 @@ function history(): void {
     historyReplace(guessRouteUrl('history', location.href, { channel }));
     main.append(pageHeading(node('h1', '', msg('{{player}}’s results', { player: channel }), 'clock-history'),
       button(msg('Back'), () => { historyReplace(guessRouteUrl('history', location.href, { channel: '' })); history(); })));
-    main.append(button(msg('Leaderboards'), () => openScoreBoard('channel', channel), 'btn btn-outline theme-secondary leaderboard-link'));
     void streamHistorySection(main, channel).then(dispose => { if (main.isConnected) clearClue = dispose; else dispose(); }); return;
   }
   const entries = readHistory(storage);

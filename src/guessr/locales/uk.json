@@ -4,7 +4,7 @@
   "Average per game": "У середньому за гру",
   "Average per round": "У середньому за раунд",
   "Ranked by average points per round. Unplayed rounds count as zero.": "Місце визначається за середньою кількістю очок за раунд. Незіграні раунди дають нуль очок.",
-  "Compare average scores across all channels or within one Twitch channel.": "Порівнюйте середні результати за всіма каналами або в межах одного каналу Twitch.",
+  "Compare average scores across all channels or within one Twitch channel. Open Leaderboards in the navigation bar and select a column to sort.": "Порівнюйте середні результати за всіма каналами або в межах одного каналу Twitch. Відкрийте таблицю лідерів на панелі навігації та натисніть заголовок стовпця, щоб відсортувати таблицю.",
   "Click a replay step to watch it. Submitted pins stay in view.": "Натисніть на крок повтору, щоб відтворити його. Позначки надісланих відповідей залишаються в кадрі.",
   "New games draw from different location types and skip repetitive water, lava and rock openings.": "У нових іграх чергуються різні типи локацій. Одноманітні початкові краєвиди з водою, лавою чи каменем пропускаються.",
   "In the game menu, the Pro badge is now centered vertically beside the mode name.": "У меню гри значок «Pro» тепер розташований по центру по вертикалі поруч із назвою режиму.",

@@ -43,10 +43,11 @@ export function updateGameConnection(state: Connection, detail = '') {
 }
 
 /** Put secondary links in a menu when six full-size touch targets would crowd the wordmark. */
-export function compactHeaderNavigation(back: HTMLAnchorElement, help: HTMLButtonElement) {
-  const compact = window.matchMedia?.('(max-width: 25rem)');
+export function compactHeaderNavigation(back: HTMLAnchorElement | undefined, help: HTMLButtonElement, scores: HTMLAnchorElement) {
+  const compact = window.matchMedia?.('(max-width: 30rem)');
   if (!compact) return;
-  const identity = back.parentElement!;
+  const identity = back?.parentElement;
+  const links = back ? [back, scores, help] : [scores, help];
   const group = document.createElement('div');
   group.className = 'guessr-nav';
   const toggle = document.createElement('button');
@@ -66,22 +67,21 @@ export function compactHeaderNavigation(back: HTMLAnchorElement, help: HTMLButto
   menu.id = 'guessr-nav-links';
   menu.className = 'menu';
   group.append(toggle, menu);
-  help.before(group);
+  scores.before(group);
 
   const layout = () => {
     const focused = document.activeElement;
     group.hidden = !compact.matches;
     if (compact.matches) {
-      menu.append(back, help);
+      menu.append(...links);
     } else if (help.parentElement === menu) {
       void Menu.getInstance(toggle)?.hide();
-      identity.append(back);
-      group.after(help);
+      if (back) identity?.append(back);
+      group.after(scores, help);
     }
-    back.classList.toggle('menu-item', compact.matches);
-    help.classList.toggle('menu-item', compact.matches);
-    if (focused === back || focused === help || focused === toggle) {
-      const direct = focused === back ? back : help;
+    for (const link of links) link.classList.toggle('menu-item', compact.matches);
+    if (focused === back || focused === help || focused === scores || focused === toggle) {
+      const direct = focused === back && back ? back : focused === scores ? scores : help;
       (compact.matches ? toggle : direct).focus({ preventScroll: true });
     }
   };

@@ -34,6 +34,9 @@ it('ranks published players by their whole round history across channels, includ
     const before = calls();
     expect(await get()).toEqual(global);
     expect(calls()).toBe(before);
+    expect((await get('sort=name&dir=desc')).rows.map(row => row.name)).toEqual(['Two','Three','Renamed']);
+    expect((await get('sort=averageGame&dir=asc')).rows.map(row => row.rank)).toEqual([3,1,1]);
+    expect((await get('sort=games')).rows.map(row => row.games)).toEqual([3,2,1]);
     expect((await get('channel=after')).rows[0]).toMatchObject({playerId:'21',games:2,averageGame:13000,averageRound:2000});
     expect((await get('channel=before')).rows).toEqual([]);
     expect((await get('page=2')).rows).toEqual([]);
@@ -65,4 +68,28 @@ it('keeps an explicit white Twitch name and gives missing colors a stable presen
   expect(playerColor(player)).not.toBe('#FFFFFF');
   expect(playerColor({...player,color:'invalid'})).toBe(playerColor(player));
   expect(player).toEqual({id:'23'});
+});
+
+it('sorts all eligible players before taking a page and preserves their scoring ranks', async () => {
+  const { db, sqlite, close } = gameDatabase();
+  try {
+    sqlite.exec("INSERT INTO challenges(id,day,title,opens_at,closes_at,reveal_at,bounds_json,round_seconds,enabled) VALUES ('a','2026-11-21','Daily',0,10,11,'{}',60,1)");
+    const insert = sqlite.prepare("INSERT INTO attempts(id,user_id,challenge_id,display_name,started_at,round_started_at,next_round,score,completed_at) VALUES (?,?,'a',?,0,0,5,?,10)");
+    for (let i = 0; i < 103; i++) {
+      const id = String(i).padStart(3, '0');
+      insert.run(id, id, i === 0 ? 'alpha' : 'Player ' + id, i);
+    }
+    const request = (query: string) => scoreBoard(db, new URL('https://test/api/leaderboard?' + query), true, 25);
+    const first: BoardPage = await (await request('sort=name&dir=asc')).json();
+    expect(first.rows[0]).toMatchObject({ name: 'alpha', rank: 103 });
+    expect(first.rows).toHaveLength(100);
+    expect(first.more).toBe(true);
+    const second: BoardPage = await (await request('sort=name&dir=asc&page=2')).json();
+    expect(second.rows.map(row => row.name)).toEqual(['Player 100', 'Player 101', 'Player 102']);
+    expect(second.more).toBe(false);
+    const descending: BoardPage = await (await request('sort=averageRound&dir=desc')).json();
+    expect(descending.rows[0]).toMatchObject({ name: 'Player 102', rank: 1 });
+    expect((await request('sort=constructor')).status).toBe(400);
+    expect((await request('sort=name&dir=sideways')).status).toBe(400);
+  } finally { close(); }
 });
