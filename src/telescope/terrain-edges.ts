@@ -2,10 +2,10 @@ import Flatbush from "flatbush";
 import {
   EDGE_DECAL_HALO,
   initEdgeDecalAtlas,
-  stampEdgeDecals,
 } from "noita-telescope-full-pixels/edge_decals.js";
 import { createMaterialField } from "noita-telescope-full-pixels/engine_resolve/material_field.js";
 import { sceneMaterialGrid, SCENE_UNTOUCHED } from "./scene-material-grid";
+import { stampWorldMaterialTile } from "./scene-material-edges";
 import { compositeTerrain } from "./terrain-backgrounds";
 import { readRGBA, writeRGBA } from "./terrain-scenes";
 import type { GLTerrainGeneration } from "./gl-terrain-tile-source";
@@ -39,6 +39,7 @@ export async function createTerrainEdges(
         gen.seed,
       );
   const sample = materialAt ?? ((x, y) => field!.materialAt(x, y));
+  const edgeField = { seed: gen.seed, worldSize: width, biomeData: gen.biomeData };
   const scenes = gen.sceneData?.scenes ?? [];
   const index = scenes.length ? new Flatbush(scenes.length) : null;
   for (const scene of scenes)
@@ -84,14 +85,7 @@ export async function createTerrainEdges(
           }
           return grid;
         });
-      const decals = stampEdgeDecals(materials, pw, ph, left, top, gen.seed, {
-        chunkShiftX: (width * 256) % 512,
-        chunkShiftY: 0,
-        scenes: sceneGrids,
-        biomeData: gen.biomeData,
-        mapWidth: width,
-        inset: pad,
-      });
+      const decals = stampWorldMaterialTile(edgeField, materials, pw, ph, left, top, sceneGrids);
       const authoredAt = (wx: number, wy: number) => sceneGrids.some(scene => {
         const sx = wx - scene.x, sy = wy - scene.y;
         return sx >= 0 && sy >= 0 && sx < scene.width && sy < scene.height &&

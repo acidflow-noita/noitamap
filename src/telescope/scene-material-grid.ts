@@ -98,6 +98,7 @@ export function sceneMaterialGrid(
       artMask[p >> 3] |= 0x80 >> (p & 7);
   }
   return {
+    key: scene.key,
     grid,
     width,
     height,

@@ -1,6 +1,7 @@
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
 import { drawViewportArt } from './viewport-art';
+import type { WorldEdgeDetail } from './world-edge-detail';
 
 declare const OpenSeadragon: any;
 
@@ -25,10 +26,12 @@ export function createPixelSceneTileSource(options: {
   /** Shared decoded artwork is released by its layer's lease owner. */
   releaseBitmaps?: () => void;
   redraw?: () => void;
+  edges?: WorldEdgeDetail;
 }) {
-  const { items, bitmapByKey, generationId } = options;
-  if (!items.length) throw new Error("Cannot tile an empty scene layer");
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const { items, bitmapByKey, generationId, edges } = options;
+  if (!items.length && !edges) throw new Error("Cannot tile an empty scene layer");
+  let minX = edges?.bounds.left ?? Infinity, minY = edges?.bounds.top ?? Infinity;
+  let maxX = edges?.bounds.right ?? -Infinity, maxY = edges?.bounds.bottom ?? -Infinity;
   for (const item of items) {
     minX = Math.min(minX, item.osdX);
     minY = Math.min(minY, item.osdY);
@@ -37,11 +40,11 @@ export function createPixelSceneTileSource(options: {
   }
   const originX = minX - 50, originY = minY - 50;
   const width = maxX - minX + 100, height = maxY - minY + 100;
-  const index = new Flatbush(items.length);
+  const index = items.length ? new Flatbush(items.length) : null;
   for (const item of items)
-    index.add(item.osdX - originX, item.osdY - originY,
+    index!.add(item.osdX - originX, item.osdY - originY,
       item.osdX + item.w - originX, item.osdY + item.h - originY);
-  index.finish();
+  index?.finish();
 
   const tileSize = 512;
   const maxLevel = Math.max(0, Math.ceil(Math.log2(Math.max(width, height))));
@@ -71,7 +74,7 @@ export function createPixelSceneTileSource(options: {
     return drawViewportArt(context, item, viewport, width, height, bounds => {
       // Query full scene rectangles; no padding or coarse tile rounding is
       // needed when original artwork is drawn at its exact world placement.
-      const hits = index.search(bounds.left, bounds.top, bounds.right, bounds.bottom).sort((a, b) => a - b);
+      const hits = index?.search(bounds.left, bounds.top, bounds.right, bounds.bottom).sort((a, b) => a - b) ?? [];
       for (const id of hits) {
         const scene = items[id];
         let bitmap = bitmapByKey.get(scene.sceneKey);
@@ -89,6 +92,8 @@ export function createPixelSceneTileSource(options: {
         if (bitmap) context.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height,
           scene.osdX - originX, scene.osdY - originY, scene.w, scene.h);
       }
+      edges?.viewport(context, { left: originX + bounds.left, top: originY + bounds.top,
+        right: originX + bounds.right, bottom: originY + bounds.bottom }, bounds.scale, originX, originY);
     });
   };
 
@@ -98,13 +103,13 @@ export function createPixelSceneTileSource(options: {
     // Exact scene rectangles are sufficient: artwork is clipped by the tile
     // canvas, never enlarged to manufacture overlap at the edges.
     return { bx, by, span,
-      hits: index.search(bx, by, Math.min(width, bx + span), Math.min(height, by + span)) };
+      hits: index?.search(bx, by, Math.min(width, bx + span), Math.min(height, by + span)) ?? [] };
   }
   const withinBounds = source.tileExists.bind(source);
   const validTile = (level: number, x: number, y: number) =>
     [level, x, y].every(Number.isInteger) && withinBounds(level, x, y);
   source.tileExists = (level: number, x: number, y: number) =>
-    !destroyed && validTile(level, x, y) && query(level, x, y).hits.length > 0;
+    !destroyed && validTile(level, x, y) && (!!edges && level === maxLevel || query(level, x, y).hits.length > 0);
 
   function render(key: string, level: number, x: number, y: number): Work {
     const work: Work = { aborted: false, subscribers: 0, promise: null! };
@@ -166,6 +171,10 @@ export function createPixelSceneTileSource(options: {
           }
         }
         if (count) finishChunk();
+        if (edges && level === maxLevel) await edges.tile(context, {
+          left: originX + bx, top: originY + by, right: originX + Math.min(width, bx + span),
+          bottom: originY + Math.min(height, by + span),
+        }, originX, originY, () => !work.aborted && !destroyed);
         cancelled();
         cache.set(key, context, level >= cutoff && level <= baseEnd);
         rendered++;
@@ -256,6 +265,7 @@ export function createPixelSceneTileSource(options: {
     for (const work of inflight.values()) work.aborted = true;
     inflight.clear();
     cache.clear();
+    edges?.dispose();
     if (options.releaseBitmaps) options.releaseBitmaps();
     else for (const bitmap of new Set(bitmapByKey.values())) bitmap.close?.();
     bitmapByKey.clear();

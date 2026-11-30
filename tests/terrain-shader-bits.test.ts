@@ -1,11 +1,19 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { correctTerrainShaderBits, POLKA_FLOAT_BITS, TOPOLOGY_WARP_FLOAT_BITS, standaloneTerrainShaders, shareTerrainMaterialResolve } from "../build_scripts/vite-terrain-shaders";
+import { correctEdgeMaterialTypes, correctTerrainShaderBits, POLKA_FLOAT_BITS, TOPOLOGY_WARP_FLOAT_BITS, standaloneTerrainShaders, shareTerrainMaterialResolve } from "../build_scripts/vite-terrain-shaders";
 const root=resolve(import.meta.dirname,"..");
 const original=readFileSync(resolve(root,"lib/noita-telescope-vm/js/gl/shaders.js"),"utf8");
 const float=(bits:number)=>new Float32Array(new Uint32Array([bits]).buffer)[0];
 const bits=(value:number)=>new Uint32Array(new Float32Array([value]).buffer)[0];
+it('classifies settled, loose and liquid materials from the native cell properties', () => {
+  const source = readFileSync(resolve(root, 'lib/noita-telescope-vm/js/engine_resolve/edge_data.js'), 'utf8');
+  const materials = JSON.parse(readFileSync(resolve(root, 'public/assets/full_materials.json'), 'utf8'));
+  const corrected = correctEdgeMaterialTypes(source, materials);
+  const types = JSON.parse(corrected.match(/^export const MATERIAL_TYPE_BY_NAME = (.+);$/m)![1]);
+  for (const name of ['soil', 'mud', 'soil_dead', 'snow_static']) expect(types[name]).toBe(types.rock_static_intro);
+  expect(new Set([types.rock_static_intro, types.sand, types.water, types.water_static]).size).toBe(4);
+});
 it('shares the expensive material resolve while retaining both color and encoded-id outputs', () => {
  const source=correctTerrainShaderBits(original);
  const main=source.slice(source.indexOf('void main() {',source.indexOf('export const TERRAIN_FS')));

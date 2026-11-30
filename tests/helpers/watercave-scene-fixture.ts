@@ -7,6 +7,8 @@ import { decodePngToRgba } from '../../src/telescope/png-decode';
 import { compositeTerrain, textureColor } from '../../src/telescope/terrain-backgrounds';
 import { readRGBA, writeRGBA } from '../../src/telescope/terrain-scenes';
 import { createTerrainEdges } from '../../src/telescope/terrain-edges';
+import { createSceneEdgeWorld } from '../../src/telescope/scene-material-edges';
+import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
 
 export async function run() {
   // Test-only exports supplied by the fixture build plugin.
@@ -15,6 +17,7 @@ export async function run() {
   setFullPixelTerrainForBake(fullPixels);
   window.location.search=fullPixels?'?terrain=gpu':'';
   const gen=await generateDynamicMap({seed:12726363,parallelWorlds:[0],unlocks:null});
+  const world = await createSceneEdgeWorld(gen);
   const selected=Object.values(gen.pixelScenesByPW).flat().find(s=>s.name.startsWith('watercave_layout'))!;
   const index=await getScenePngIndex();
   const zip=await getZip('main');
@@ -29,7 +32,7 @@ export async function run() {
       const before=raw.imgElement.slice();
       const scene={...selected,key,name,imgElement:new Uint8Array(raw.imgElement.length).fill(255)};
       const begin=performance.now();
-      const result=await compositeSceneBitmap(key,scene,index,gen.seed);
+      const result=await compositeSceneBitmap(key,scene,index,gen.seed,async () => world);
       const ms=performance.now()-begin;
       if(layout===4)(globalThis as any).__watercavePreview?.(result.bitmap);
       const actual=result.bitmap.getContext('2d').getImageData(0,0,result.width,result.height).data;
@@ -38,10 +41,10 @@ export async function run() {
       for(let i=0;i<undressed.length;i+=4)
         if(before[i+3]&&before[i]===0&&before[i+1]===0&&before[i+2]===66)undressed.fill(0,i,i+4);
       const expected=undressed.slice();
-      // Independent baker path: scene-local edges over an otherwise empty
-      // material field. Captured frame pixels remain outside scene ownership.
-      const edges=await createTerrainEdges({...gen,tileLayers:[],sceneData:{scenes:[scene],
-        sources:{[key]:{data:before,width:raw.width,height:raw.height}}}}, {}, gen.worldSize, ()=>0);
+      // Independent full-lattice baker reference. The display renderer
+      // resolves the same seeded neighborhood through its sparse sampler.
+      const edges=await createTerrainEdges({...gen,sceneData:{scenes:[scene],
+        sources:{[key]:{data:before,width:raw.width,height:raw.height,skipEdgeTextures:raw.skipEdgeTextures}}}}, GENERATOR_CONFIG, gen.worldSize);
       edges.paint(expected,scene.x,scene.y,raw.width,raw.height,(x,y)=>!!before[((y-scene.y)*raw.width+x-scene.x)*4+3]);
       let mismatches=0,air=0,solid=0,translucent=0,changedStonePixels=0,nonStoneChanges=0;
       const colors=new Set();
@@ -72,17 +75,18 @@ export async function run() {
     const oldKeys=[selected.key,`${selected.key}|watercave-textures-v1|${selected.variantKey}|${selected.x},${selected.y}|1,1`];
     for(const key of oldKeys)(globalThis as any).__warmSceneStore.set(key, {width:512,height:512,
       blob:new Blob([await zip!.file('data/biome_impl/'+selected.name+'.png')!.async('arraybuffer')],{type:'image/png'})});
-    const first=await __warmSceneBuild(onlyWater),a=first.bitmapByKey.get(sceneRenderKey(selected,gen.seed));
+    const first=await __warmSceneBuild(onlyWater),a=first.bitmapByKey.get(first.renderKey(selected));
     const begin=performance.now(),second=await __warmSceneBuild(onlyWater);
-    const cache={ms:performance.now()-begin,sameBitmap:a===second.bitmapByKey.get(sceneRenderKey(selected,gen.seed))};
-    const persistedKey=sceneRenderKey(selected,gen.seed);
+    const cache={ms:performance.now()-begin,sameBitmap:a===second.bitmapByKey.get(second.renderKey(selected))};
+    const persistedKey=first.renderKey(selected);
     const revisedCached=(globalThis as any).__warmSceneStore.has(persistedKey);
     const diskBitmap=await createImageBitmap((globalThis as any).__warmSceneStore.get(persistedKey).blob);
     const diskPixels=(diskBitmap as any).getContext('2d').getImageData(0,0,512,512).data;
     const freshPixels=a.getContext('2d').getImageData(0,0,512,512).data;
     const diskMatches=freshPixels.every((v:number,i:number)=>v===diskPixels[i]);diskBitmap.close();
-    const otherSeed=gen.seed+1,otherKey=sceneRenderKey(selected,otherSeed);
+    const otherSeed=gen.seed+1;
     const third=await __warmSceneBuild({...onlyWater,seed:otherSeed});
+    const otherKey=third.renderKey(selected);
     const otherPixels=third.bitmapByKey.get(otherKey).getContext('2d').getImageData(0,0,512,512).data;
     const seedChangesPixels=freshPixels.some((v:number,i:number)=>v!==otherPixels[i]);
     third.release();
@@ -94,14 +98,14 @@ export async function run() {
     const bgOnKey=sceneRenderKey(selected,gen.seed);
     pixelSceneConfig.layers.background=false;
     const bgOffKey=sceneRenderKey(selected,gen.seed);
-    const transparent=await compositeSceneBitmap(selected.key,selected,index,gen.seed);
+    const transparent=await compositeSceneBitmap(selected.key,selected,index,gen.seed,async () => world);
     const bytes=transparent.bitmap.getContext('2d').getImageData(0,0,512,512).data;
     const raw=await ensurePixelSceneData(selected.key,{art:false});
     let forceAirOpaque=0;
     for(let i=0;i<bytes.length;i+=4)if(raw.imgElement[i+3]&&raw.imgElement[i]===0&&raw.imgElement[i+1]===0&&raw.imgElement[i+2]===66&&bytes[i+3])forceAirOpaque++;
     transparent.bitmap.close();
     pixelSceneConfig.layers.mid=false;
-    const disabled=await compositeSceneBitmap(selected.key,selected,index,gen.seed);
+    const disabled=await compositeSceneBitmap(selected.key,selected,index,gen.seed,async () => world);
     pixelSceneConfig.layers.background=true;pixelSceneConfig.layers.mid=true;
     const unchangedKeys={frame:sceneRenderKey({key:'general/watercave',x:-2048,y:0},gen.seed),
       friend:sceneRenderKey({key:'general/friendroom',x:3072,y:5632},gen.seed),

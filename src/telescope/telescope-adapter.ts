@@ -147,6 +147,8 @@ export interface PixelScene {
   variantKey?: string;
   /** Original mountain stamp when its visible material is clipped to a Mines chunk. */
   entranceOrigin?: { x: number; y: number };
+  /** Draw-only group of overlapping mountain stamps in one destination chunk. */
+  entranceParts?: PixelScene[];
   spawnPoints?: any[];
 }
 

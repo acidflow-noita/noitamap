@@ -1,7 +1,7 @@
 import { createTerrainScenes, readRGBA, writeRGBA, type TerrainScene, type TerrainSceneSource } from './terrain-scenes';
 import { compositeTerrain, textureColor } from './terrain-backgrounds';
 import { decodePngToRgba, type RawImageData } from './png-decode';
-import { paintSceneEdges } from './scene-material-edges';
+import { paintSceneEdges, type SceneEdgeWorld } from './scene-material-edges';
 
 const BACKGROUND_PATH = 'data/weather_gfx/background_cave_04_alt.png';
 let backgroundReady: Promise<RawImageData> | undefined;
@@ -17,7 +17,7 @@ function background() {
 
 /** The layout PNG is material instructions, never visual artwork. Use the
  * baker's native scene painter; leave untouched pixels to the captured frame. */
-export async function paintWaterCaveScene(scene: TerrainScene, source: TerrainSceneSource, withBackground: boolean, seed: number) {
+export async function paintWaterCaveScene(scene: TerrainScene, source: TerrainSceneSource, withBackground: boolean, world?: SceneEdgeWorld) {
   const placed = { ...scene, width: source.width, height: source.height,
     variantKey: (scene.variantKey ?? '').split('&').some(part => part.startsWith('biome='))
       ? scene.variantKey : [scene.variantKey, 'biome=watercave'].filter(Boolean).join('&') };
@@ -27,7 +27,7 @@ export async function paintWaterCaveScene(scene: TerrainScene, source: TerrainSc
   const pixels = new Uint8ClampedArray(source.width * source.height * 4);
   const backdrop = new Uint8ClampedArray(pixels.length);
   painter.paint(pixels, backdrop, placed.x, placed.y, source.width, source.height);
-  await paintSceneEdges(pixels, placed, source, seed);
+  if (world) await paintSceneEdges(pixels, placed, source, world);
   for (let i = 0; i < pixels.length; i += 4)
     writeRGBA(pixels, i, compositeTerrain(readRGBA(pixels, i), readRGBA(backdrop, i)));
   return pixels;

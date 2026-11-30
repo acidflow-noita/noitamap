@@ -56,6 +56,37 @@ export function enableHills2MaterialField(source: string) {
   return replaceSurfaceRule(source, prefix + 'false,', prefix + 'true,');
 }
 
+type EdgeMaterial = {
+  id: string; liquid_static: boolean; liquid_sand: boolean;
+  liquid_sticks_to_ceiling: number; liquid_sand_never_box2d: boolean;
+};
+
+/** Both native painters age a fresh cell before comparing edge types
+ * (0x881e70, 0x73b9ce). CLiquidCell includes its sand flag and settled
+ * state in that comparison (0x70d1be, 0x70b160). Sticky soil thus has
+ * the same edge class as rock_static; static water is a different class. */
+export function correctEdgeMaterialTypes(source: string, materials: EdgeMaterial[]): string {
+  const keys = '["air","static","sand","liquid","solid","gas","fire"]';
+  const keyLine = 'export const MATERIAL_TYPE_KEYS = ' + keys + ';';
+  const table = /^export const MATERIAL_TYPE_BY_NAME = (\{[^\n]+\});$/m;
+  const match = source.match(table);
+  if (!source.includes(keyLine) || !match) throw new Error('Review changed Telescope edge material types');
+  const types: Record<string, number> = JSON.parse(match[1]);
+  const byName = new Map(materials.map(material => [material.id, material]));
+  const classes: string[] = JSON.parse(keys);
+  const staticLiquid = classes.push('static-liquid') - 1;
+  const looseSand = classes.push('sand-never-box2d') - 1;
+  for (const [name, type] of Object.entries(types)) {
+    if (type < 1 || type > 3) continue;
+    const cell = byName.get(name);
+    if (!cell) throw new Error('Missing material properties for ' + name);
+    if (cell.liquid_static || cell.liquid_sticks_to_ceiling) types[name] = cell.liquid_sand ? 1 : staticLiquid;
+    else if (cell.liquid_sand && cell.liquid_sand_never_box2d) types[name] = looseSand;
+  }
+  return source.replace(keyLine, 'export const MATERIAL_TYPE_KEYS = ' + JSON.stringify(classes) + ';')
+    .replace(table, 'export const MATERIAL_TYPE_BY_NAME = ' + JSON.stringify(types) + ';');
+}
+
 /** Both output modes resolve exactly the same material. Keep one call site
  * for the large topology/noise tree so drivers need not compile it twice. */
 export function shareTerrainMaterialResolve(source: string): string {
@@ -251,6 +282,8 @@ export function terrainShaderBitsPlugin(directory: string): Plugin {
   const path = resolve(directory, "gl/shaders.js").replace(/\\/g, "/");
   const resolver = resolve(directory, "engine_resolve/topo0_resolve.js").replace(/\\/g, "/");
   const table = resolve(directory, "engine_resolve/engine_data.js").replace(/\\/g, "/");
+  const edges = resolve(directory, "engine_resolve/edge_data.js").replace(/\\/g, "/");
+  const materials = resolve(directory, "../../../public/assets/full_materials.json");
   const standalone = "\0virtual:instant-terrain-shaders";
   return {
     name: "noita-exact-terrain-shader-constants",
@@ -265,6 +298,10 @@ export function terrainShaderBitsPlugin(directory: string): Plugin {
       );
     },
     transform(source, id) {
+      if (id === edges) {
+        this.addWatchFile(materials);
+        return { code: correctEdgeMaterialTypes(source, JSON.parse(readFileSync(materials, 'utf8'))), map: null };
+      }
       if (id === resolver) return { code: correctSurfaceResolver(source), map: null };
       if (id === table) return { code: enableHills2MaterialField(source), map: null };
       if (id !== path) return null;
