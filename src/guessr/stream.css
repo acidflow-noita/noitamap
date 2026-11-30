@@ -825,12 +825,17 @@
   white-space: nowrap;
 }
 
-.guessr-leaderboard { display: grid; gap: var(--game-gutter); min-inline-size: 0; }
+.shell:has(> .guessr-leaderboard) { inline-size: fit-content; max-inline-size: 100%; margin-inline: auto; }
+.guessr-leaderboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--game-gutter); min-inline-size: 0; }
 .guessr-leaderboard > p { margin: 0; }
 .guessr-leaderboard > button { justify-self: start; }
-.leaderboard-views { justify-self: start; }
+.leaderboard-toolbar, .leaderboard-toolbar > [role="group"], .leaderboard-channel {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--section-gap);
+}
 .leaderboard-detail { display: block; font-size: .75rem; white-space: nowrap; }
-.leaderboard-channel { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.leaderboard-channel input { inline-size: min(100%, 16rem); }
-.guessr-leaderboard .table { margin: 0; inline-size: 100%; }
-#guess-app .guessr-leaderboard th { white-space: normal; }
+.leaderboard-channel input { inline-size: 16rem; max-inline-size: 100%; min-inline-size: 0; }
+.guessr-leaderboard .stream-score-frame {
+  container-type: normal; justify-self: start; max-inline-size: 100%;
+}
+.guessr-leaderboard .table { margin: 0; inline-size: auto; }
+.guessr-leaderboard .stream-rank-column { inline-size: 1ch; }

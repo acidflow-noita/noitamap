@@ -15,8 +15,9 @@ export async function showScoreBoard(
 ): Promise<void> {
   const section = document.createElement('section');
   section.className = 'guessr-leaderboard';
+  const toolbar = document.createElement('div');
+  toolbar.className = 'leaderboard-toolbar';
   const choices = document.createElement('div');
-  choices.className = 'd-flex flex-wrap gap-2';
   choices.setAttribute('role', 'group');
   bindAttribute(choices, 'aria-label', 'Leaderboards');
   for (const [key, label] of Object.entries(scopes)) {
@@ -27,7 +28,8 @@ export async function showScoreBoard(
     choice.onclick = () => { if (key !== scope) navigate(key as BoardScope); };
     choices.append(choice);
   }
-  section.append(choices);
+  toolbar.append(choices);
+  section.append(toolbar);
   main.append(section);
   if (scope === 'channel') {
     const form = document.createElement('form'), input = document.createElement('input');
@@ -63,7 +65,6 @@ export async function showScoreBoard(
   let order: BoardOrder = { column: 'rank', direction: 'asc' };
   const labels = { ...boardColumns, ...statColumns };
   const views = document.createElement('div');
-  views.className = 'btn-group leaderboard-views';
   views.setAttribute('role', 'group'); bindAttribute(views, 'aria-label', 'Leaderboards');
   const selectors = ['Player scores', 'Game stats'].map((text, i) => {
     const choice = document.createElement('button');
@@ -96,7 +97,7 @@ export async function showScoreBoard(
     });
     for (const key of columns) {
       const cell = document.createElement('th'); cell.scope = 'col';
-      if (key !== 'name') cell.className = 'numeric';
+      if (key !== 'name') cell.className = key === 'rank' ? 'numeric stream-rank-column' : 'numeric';
       const sort = bindText(document.createElement('button'), labels[key]);
       sort.type = 'button'; sort.className = 'stream-table-sort';
       sort.onclick = () => {
@@ -114,7 +115,8 @@ export async function showScoreBoard(
   const more = document.createElement('button');
   more.type = 'button';
   more.className = 'btn btn-outline theme-secondary';
-  section.append(views, note, wrap, status, more);
+  toolbar.append(views);
+  section.append(note, wrap, status, more);
   const load = async () => {
     const request = ++latestRequest;
     columns.forEach((column, i) => {
@@ -151,7 +153,7 @@ export async function showScoreBoard(
             if (row.playerId) cell.style.color = playerColor({ id: row.playerId, color: row.color ?? undefined });
             continue;
           }
-          cell.className = 'numeric';
+          cell.className = key === 'rank' ? 'numeric stream-rank-column' : 'numeric';
           if (typeof value !== 'number') { cell.textContent = '—'; continue; }
           if (key === 'wins') {
             if (!row.eligibleGames) { cell.textContent = '—'; continue; }
