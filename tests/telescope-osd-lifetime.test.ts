@@ -11,7 +11,10 @@ function barrier() {
 
 /** Run the bridge's actual orchestration without booting its browser UI imports. */
 function bridgeLifecycle(dependencies: Record<string, unknown>) {
-  dependencies = { buildSceneBitmaps: async () => null, clearLiquidWobble: vi.fn(), ...dependencies };
+  dependencies = {
+    pixelSceneConfig: { enabled: true, layers: { background: true } }, addMinesEntranceBackdrops: async () => {},
+    minesEntranceTiles: () => [], buildSceneBitmaps: async () => null, clearLiquidWobble: vi.fn(), ...dependencies,
+  };
   const source = createSourceFile('bridge.ts', readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8'), ScriptTarget.Latest);
   const names = ['clearInstantTerrain', 'beginMarkerRequest', 'cancelPendingDynamicTerrain', 'clearDynamicOverlays', 'renderGenerationResult', 'rebuildAltLayers'];
   if (!dependencies.addOrbOverlays) names.push('addOrbOverlays');
@@ -52,7 +55,7 @@ describe('terrain presentation lifetime', () => {
     });
     const viewer = { world: { getItemCount: () => 0 } };
     const scenes = ['static_tile/temples-assets/potion_mimics', 'static_tile/temples-assets/darkness', 'coalmine/room', 'static_tile/other'].map(key => ({ key }));
-    const result = { worldSize: 70, isNGP: false, pixelScenesByPW: { '0,-1': scenes, '1,1': scenes } };
+    const result = { worldSize: 70, isNGP: false, tileLayers: [], pixelScenesByPW: { '0,-1': scenes, '1,1': scenes } };
     await expect(bridge.renderGenerationResult(viewer, result,
       undefined, false, undefined, undefined, undefined, false, false, forceApproximate)).rejects.toBe(stopAfterScenes);
     const rendered = (addPixelScenes.mock.calls[0] as any)[1];
@@ -75,7 +78,7 @@ describe('terrain presentation lifetime', () => {
       buildMarkerData: async () => ({}), ensureTelescopeModules, instantSceneMasks,
       loadInstantTerrain: async () => ({ addInstantTerrain }), glTerrainDeps: {},
     });
-    const outgoing = bridge.renderGenerationResult(viewer, { worldSize: 70, isNGP: false, pixelScenesByPW: {} });
+    const outgoing = bridge.renderGenerationResult(viewer, { worldSize: 70, isNGP: false, tileLayers: [], pixelScenesByPW: {} });
     if (stage === 'masks') await vi.waitFor(() => expect(instantSceneMasks).toHaveBeenCalledOnce());
     else expect(ensureTelescopeModules).toHaveBeenCalledOnce();
 
@@ -118,7 +121,7 @@ function presentationFixture(instant = true) {
     createMarkerTileSource: vi.fn(() => ({})), installPortalAnimations: vi.fn(),
     clearLiquidWobble: vi.fn(), installLiquidWobble: vi.fn(),
     getSunUnlocks: vi.fn(() => ['sun', 'dark_sun']), getActiveDescriptor: () => 'all',
-    isSimplisticBackground: () => false, supportsCapturedLiquidMask: () => true,
+    isSimplisticBackground: () => false, capturedWaterMap: () => 'dynamic-main-branch',
     renderableScenes: () => [], ensurePixelSceneData: vi.fn(), liquidMarkerExclusions: vi.fn(() => []),
     resetPOICardContext: vi.fn(), liveSceneBitmaps: { clear: vi.fn() },
     resetPersistentBiomeBackgrounds: vi.fn(), clearBiomeBackgroundLayers: vi.fn(),
@@ -129,7 +132,7 @@ function presentationFixture(instant = true) {
     }),
   };
   const bridge = bridgeLifecycle(deps);
-  const result = { worldSize: 70, isNGP: false, pixelScenesByPW: {} };
+  const result = { worldSize: 70, isNGP: false, tileLayers: [], pixelScenesByPW: {} };
   const firstPaint = vi.fn();
   const start = () => bridge.renderGenerationResult(viewer, result, null, false, firstPaint);
   return { ...deps, bridge, viewer, result, artwork, calls, module, firstPaint, start, oldImage };

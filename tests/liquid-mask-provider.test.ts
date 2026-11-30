@@ -27,7 +27,7 @@ describe('Holy Mountain water source', () => {
     const masks = [];
     for (const extras of [{ live: { seed: 42, scenes: [], loadScene: vi.fn() } },
       { baked: [{ pw: 0 }] }, { baked: [{ pw: 0, liquidMask: { url: 'https://daily.test/liquid-mask.bin' } }] }]) {
-      const provider = new LiquidMaskProvider({ staticBackground: true, exclusions: () => [], ...extras });
+      const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions: () => [], ...extras });
       const mask = await provider.prepare(view, new AbortController().signal);
       expect(mask).toMatchObject({ complete: true, coverage: expect.objectContaining({ x: -768, y: 1280 }) });
       masks.push(mask); provider.destroy();
@@ -41,25 +41,38 @@ describe('Holy Mountain water source', () => {
     }
   });
   it.each([
+    ['new-game-plus-dynamic-main-branch', 5, 7, '-ng-plus.bin.gz'],
+    ['nightmare-dynamic-main-branch', 7, 5, '-nightmare.bin.gz'],
+  ] as const)('loads the matching pool asset only at the captured rows for %s', async (capture, wet, dry, suffix) => {
+    const provider = new LiquidMaskProvider({ capture, exclusions: () => [] });
+    const box = (row: number) => ({ x: -32768 - 550, y: row * 512 + 400, width: 30, height: 20 });
+    await provider.prepare(box(dry), new AbortController().signal);
+    expect(io.paint).not.toHaveBeenCalled();
+    await provider.prepare(box(wet), new AbortController().signal);
+    expect(io.paint).toHaveBeenCalledOnce();
+    expect(io.paint.mock.calls[0][1][0].url).toContain(suffix);
+    provider.destroy();
+  });
+  it.each([
     { x: -500, y: 1300, width: 30, height: 20 }, // same aligned block, water still outside view
     { x: 585, y: 984, width: 367, height: 240 }, // upper basin and portal cup
     { x: 526, y: 1943, width: 200, height: 200 }, // generated liquid
     { x: -4096, y: 13312, width: 512, height: 512 }, // lava lake
     { x: -14848, y: 512, width: 512, height: 512 }, // captured lake
   ])('does no mask IO for other liquids at $x,$y', async bounds => {
-    const provider = new LiquidMaskProvider({ staticBackground: true, exclusions: () => [] });
+    const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions: () => [] });
     expect(await provider.prepare(bounds, new AbortController().signal)).toBeNull();
     expect(io.paint).not.toHaveBeenCalled(); expect(io.live).not.toHaveBeenCalled();
     provider.destroy(); expect(io.destroy).not.toHaveBeenCalled();
   });
   it('does no mask IO for unsupported base maps', async () => {
-    const provider = new LiquidMaskProvider({ staticBackground: false, exclusions: () => [] });
+    const provider = new LiquidMaskProvider({ capture: null, exclusions: () => [] });
     expect(await provider.prepare(view, new AbortController().signal)).toBeNull();
     expect(io.paint).not.toHaveBeenCalled(); provider.destroy();
   });
   it('reapplies marker exclusions and releases its worker', async () => {
     const exclusions = vi.fn(() => [] as typeof view[]);
-    const provider = new LiquidMaskProvider({ staticBackground: true, exclusions });
+    const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions });
     expect(await provider.prepare(view, new AbortController().signal)).not.toBeNull();
     exclusions.mockReturnValue([{ x: -768, y: 1280, width: 512, height: 256 }]);
     expect(await provider.prepare(view, new AbortController().signal)).toBeNull();
@@ -71,7 +84,7 @@ describe('Holy Mountain water source', () => {
   it('rejects a cancelled crop instead of presenting stale water', async () => {
     let release!: (mask: any) => void;
     io.crop.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
-    const provider = new LiquidMaskProvider({ staticBackground: true, exclusions: () => [] });
+    const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions: () => [] });
     const controller = new AbortController();
     const pending = provider.prepare(view, controller.signal);
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });

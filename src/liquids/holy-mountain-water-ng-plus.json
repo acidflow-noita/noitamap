@@ -1,0 +1,251 @@
+{
+  "version": 1,
+  "scope": "holy-mountain-water",
+  "material": "water",
+  "capture": {
+    "mapKey": "new-game-plus-dynamic-main-branch",
+    "sourceDate": "2025-01-25",
+    "filenameSeed": 78633191,
+    "parallelWorlds": [
+      -1,
+      0,
+      1
+    ],
+    "worldWidth": 32768
+  },
+  "artifact": {
+    "path": "src/liquids/assets/holy-mountain-water-ng-plus.bin.gz",
+    "bytes": 817,
+    "sha256": "222b671c804af7e2569cae527d46f0612b7b81edf01af16d5b5c0a05de3f8cde",
+    "rawBytes": 18252,
+    "rawSha256": "a7fe665530c21b7dc67ba1a11ab1b322455319ed81da9a196d3ad7427aa45362"
+  },
+  "pools": [
+    {
+      "key": "temple/altar_left",
+      "x": -33339,
+      "y": 1402,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": -33280,
+      "y": 1402,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": -571,
+      "y": 1402,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": -512,
+      "y": 1402,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": 32197,
+      "y": 1402,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": 32256,
+      "y": 1402,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": -33339,
+      "y": 2938,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": -33280,
+      "y": 2938,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": -571,
+      "y": 2938,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": -512,
+      "y": 2938,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": 32197,
+      "y": 2938,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": 32256,
+      "y": 2938,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": -33339,
+      "y": 6522,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": -33280,
+      "y": 6522,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": -571,
+      "y": 6522,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": -512,
+      "y": 6522,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": 32197,
+      "y": 6522,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": 32256,
+      "y": 6522,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": -33339,
+      "y": 10618,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": -33280,
+      "y": 10618,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": -571,
+      "y": 10618,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": -512,
+      "y": 10618,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    },
+    {
+      "key": "temple/altar_left",
+      "x": 32197,
+      "y": 10618,
+      "width": 59,
+      "height": 85,
+      "pixels": 4688
+    },
+    {
+      "key": "temple/altar",
+      "x": 32256,
+      "y": 10618,
+      "width": 124,
+      "height": 78,
+      "pixels": 4985
+    }
+  ],
+  "sourceChecks": [
+    {
+      "path": "src/liquids/static-sources.json",
+      "sha256": "1d156d096734f85914f9605656b0d3be6b9488d9a5aecad56f5f1be110f9aeea"
+    },
+    {
+      "path": "lib/noita-telescope-vm/data/biome_maps/biome_map_newgame_plus.png",
+      "sha256": "3d91374940b213baedc109805416fdd8677e5b248f44fb1aaf9c7c8aa86c9d55"
+    },
+    {
+      "path": "lib/noita-telescope-vm/data/pixel_scenes/temple/altar.png",
+      "sha256": "2a185ef84dd1d9e469d1e6890783e4bfe4efe7f949497dc3b7fb2895c499ca9d"
+    },
+    {
+      "path": "lib/noita-telescope-vm/data/pixel_scenes/temple/altar_left.png",
+      "sha256": "9432dddc808e139ec951b33164538b0fb692d702b0b048d6a4160e0269280de7"
+    },
+    {
+      "path": "lib/noita-telescope-vm/data/pixel_scenes/temple/altar_right.png",
+      "sha256": "4bd71427cc54493c377fd4b0d4a7c1ca8e737508d28366cad461ce11c39e18ab"
+    },
+    {
+      "path": "lib/noita-telescope-vm/data/pixel_scenes/temple/altar_right_snowcastle.png",
+      "sha256": "3f2a0ee1b5b244a7eefb7a182dd8b5709e08fcdfec1f08f6b59b8219b5f5fcb0"
+    },
+    {
+      "path": "lib/noita-telescope-vm/js/engine_resolve/engine_data.js",
+      "sha256": "a2beaefdd1a4feb84e3784857ba4d210f8c15d0b02dee8bd13be7658ab10af41"
+    },
+    {
+      "path": "build_scripts/build-holy-mountain-water-mask.mts",
+      "sha256": "3c8810fdb30ba0bed11f8721dc2c20aa32c558212e6478580d3163b0ec2b4149"
+    }
+  ]
+}
