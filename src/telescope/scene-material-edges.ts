@@ -2,21 +2,103 @@ import { compositeTerrain } from './terrain-backgrounds';
 import { readRGBA, writeRGBA, type TerrainScene, type TerrainSceneSource } from './terrain-scenes';
 import { EDGE_DECAL_HALO, initEdgeDecalAtlas, stampEdgeDecals } from 'noita-telescope-full-pixels/edge_decals.js';
 import { sceneMaterialGrid } from './scene-material-grid';
+import { createGenerationCheckpoint } from './generation-task';
+import type { GenerationResult } from './telescope-adapter';
+import Flatbush from 'flatbush';
 
-export async function paintSceneEdges(pixels: Uint8ClampedArray, placed: TerrainScene, source: TerrainSceneSource, seed: number) {
-  // EdgeGraphics dresses the scene's material cells before the backdrop is
-  // composited. Use the scene-local pass, without resolving a world lattice.
-  // As in the baker, stamps use deterministic seed/position randomness rather
-  // than the game's runtime RNG, so individual flecks can differ from a capture.
+export type SceneGrid = ReturnType<typeof sceneMaterialGrid> & { clip?: {x:number; y:number; width:number; height:number} };
+export type EdgePlacement = TerrainScene & { entranceOrigin?: {x: number; y: number} };
+type EdgeField = { seed: number; worldSize: number; biomeData: {pixels: ArrayLike<number>} };
+export type SceneEdgeWorld = EdgeField & {
+  materialAt(x: number, y: number): number;
+  current(): boolean;
+  nearby?(x: number, y: number, width: number, height: number, local: SceneGrid[]): Promise<SceneGrid[]>;
+};
+
+/** Native terrain tiles and display-only art use the same world coordinates,
+ * halo and ordered scene paint pass. The stamper updates the material buffer
+ * in place, including FORCE AIR. */
+export function stampWorldMaterialTile(field: EdgeField, materials: Int16Array, width: number, height: number,
+  x: number, y: number, scenes: SceneGrid[]) {
+  return stampEdgeDecals(materials, width, height, x, y, field.seed, {
+    scenes, mapWidth: field.worldSize, biomeData: field.biomeData,
+    chunkShiftX: field.worldSize * 256 % 512, inset: EDGE_DECAL_HALO,
+  });
+}
+
+export async function createSceneEdgeWorld(result: GenerationResult, current = () => true,
+  placements: EdgePlacement[] = [], load?: (scene: EdgePlacement) => Promise<SceneGrid | undefined>): Promise<SceneEdgeWorld> {
+  const { createWorldMaterialSampler } = await import('./world-material-sampler');
+  // Index placements, not decoded images. A close-up only needs the rooms
+  // touching its halo, even when the seed has thousands of repeated scenes.
+  const index = placements.length ? new Flatbush(placements.length) : null;
+  for (const s of placements) index!.add(s.x, s.y, s.x + s.width, s.y + s.height);
+  index?.finish();
+  const grids = new Map<number, Promise<SceneGrid | undefined>>();
+  return { seed: result.seed, worldSize: result.worldSize, biomeData: result.biomeData,
+    materialAt: createWorldMaterialSampler(result), current,
+    async nearby(x, y, w, h, local) {
+      const ids = index?.search(x, y, x + w, y + h).sort((a, b) => a - b) ?? [];
+      const ordered: SceneGrid[] = [];
+      const used = new Set<SceneGrid>();
+      for (const id of ids) {
+        const s = placements[id], origin = s.entranceOrigin ?? s;
+        // Floor-only display crops and complete templates use the same
+        // placement. The caller supplies its active visual/material options.
+        const supplied = local.find(g => g.key === s.key.split('#')[0] && g.x === origin.x &&
+          (g.clip ? g.clip.x === s.x && g.clip.y === s.y && g.clip.width === s.width && g.clip.height === s.height :
+            g.y === origin.y || (g.y > origin.y && g.y + g.height === s.y + s.height)));
+        if (supplied) {
+          if (!used.has(supplied)) { ordered.push(supplied); used.add(supplied); }
+          continue;
+        }
+        let pending = grids.get(id);
+        if (!pending && load) {
+          pending = load(s).catch(err => { grids.delete(id); throw err; });
+          grids.set(id, pending);
+          if (grids.size > 128) grids.delete(grids.keys().next().value!);
+        }
+        const g = await pending;
+        if (g) ordered.push(g);
+      }
+      for (const grid of local) if (!used.has(grid)) ordered.push(grid);
+      return ordered;
+    } };
+}
+
+export async function paintWorldSceneEdges(pixels: Uint8ClampedArray, stride: number, offset: number,
+  x: number, y: number, width: number, height: number, world: SceneEdgeWorld, local: SceneGrid[],
+  canPaint: (pixel: number) => boolean) {
   await initEdgeDecalAtlas();
-  const pad = EDGE_DECAL_HALO, width = source.width + 2 * pad, height = source.height + 2 * pad;
-  const decals = stampEdgeDecals(new Int16Array(width * height), width, height,
-    placed.x - pad, placed.y - pad, seed, { scenes: [sceneMaterialGrid(placed, source)], inset: pad });
-  for (let y = 0; y < source.height; y++) {
-    for (let x = 0; x < source.width; x++) {
-      const i = (y * source.width + x) * 4, s = ((y + pad) * width + x + pad) * 4;
-      if (source.data[i + 3] && decals[s + 3])
-        writeRGBA(pixels, i, compositeTerrain(readRGBA(decals, s), readRGBA(pixels, i)));
-    }
+  const pad = EDGE_DECAL_HALO, padded = width + 2 * pad, rows = height + 2 * pad;
+  const cells = new Int16Array(padded * rows), left = x - pad, top = y - pad;
+  const scenes = world.nearby ? await world.nearby(left, top, padded, rows, local) : local;
+  const checkpoint = createGenerationCheckpoint();
+  for (let row = 0; row < rows; row++) {
+    if (!world.current()) return;
+    for (let col = 0; col < padded; col++) cells[row * padded + col] = world.materialAt(left + col, top + row);
+    const pause = checkpoint();
+    if (pause) await pause;
   }
+  // Keep the complete halo for each strip. Slice the input because painting a
+  // scene changes its underlying cells; the next strip needs untouched input.
+  for (let row = 0; row < height; row += 64) {
+    if (!world.current()) return;
+    const n = Math.min(64, height - row);
+    const block = cells.slice(row * padded, (row + n + 2 * pad) * padded);
+    const decals = stampWorldMaterialTile(world, block, padded, n + 2 * pad, left, top + row, scenes);
+    for (let dy = 0; dy < n; dy++) for (let col = 0; col < width; col++) {
+      const dst = offset + (row + dy) * stride + col, src = ((dy + pad) * padded + pad + col) * 4;
+      if (decals[src + 3] && canPaint(dst))
+        writeRGBA(pixels, dst * 4, compositeTerrain(readRGBA(decals, src), readRGBA(pixels, dst * 4)));
+    }
+    const pause = checkpoint();
+    if (pause) await pause;
+  }
+}
+
+export async function paintSceneEdges(pixels: Uint8ClampedArray, placed: TerrainScene, source: TerrainSceneSource, world: SceneEdgeWorld) {
+  // Untouched pixels outside this scene's ownership show the layer below it.
+  await paintWorldSceneEdges(pixels, source.width, 0, placed.x, placed.y, source.width, source.height, world,
+    [sceneMaterialGrid(placed, source)], i => !!source.data[i * 4 + 3]);
 }

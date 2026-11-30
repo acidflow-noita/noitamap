@@ -6,6 +6,7 @@ interface Placement {
   x: number;
   y: number;
 }
+type Rect = { x: number; y: number; width: number; height: number };
 interface ScenePixels {
   width: number;
   height: number;
@@ -23,6 +24,7 @@ const preparedMasks = new WeakMap<ArrayBufferView, { byteLength: number; mask: M
 export async function loadInstantSceneMasks(
   placements: readonly Placement[],
   load: (key: string) => Promise<ScenePixels | null | undefined>,
+  generatedCrops?: (scene: Placement) => readonly Rect[] | undefined,
 ): Promise<StaticTerrainMask[]> {
   const keys = [...new Set(placements.map((scene) => scene.key))];
   const byKey = new Map<string, MaskPixels>();
@@ -52,7 +54,25 @@ export async function loadInstantSceneMasks(
   const masks: StaticTerrainMask[] = [];
   for (const scene of placements) {
     const mask = byKey.get(scene.key);
-    if (mask) masks.push({ x: scene.x, y: scene.y, ...mask });
+    if (!mask) continue;
+    const crops = generatedCrops?.(scene);
+    if (!crops?.length) { masks.push({ x: scene.x, y: scene.y, ...mask }); continue; }
+    // The same Lua template can be captured on one side of a biome boundary
+    // and generated on the other. Only change this placement's copy.
+    if (crops.some(c => c.x <= scene.x && c.y <= scene.y &&
+      c.x + c.width >= scene.x + mask.width && c.y + c.height >= scene.y + mask.height)) continue;
+    const bits = mask.bits.slice(), airBits = mask.airBits?.slice();
+    for (const crop of crops) {
+      const right = Math.min(scene.x + mask.width, crop.x + crop.width);
+      const bottom = Math.min(scene.y + mask.height, crop.y + crop.height);
+      for (let y = Math.max(scene.y, crop.y); y < bottom; y++) for (let x = Math.max(scene.x, crop.x); x < right; x++) {
+        const i = (y - scene.y) * mask.width + x - scene.x;
+        const keep = ~(1 << (i & 7));
+        bits[i >> 3] &= keep;
+        if (airBits) airBits[i >> 3] &= keep;
+      }
+    }
+    masks.push({ x: scene.x, y: scene.y, ...mask, bits, airBits });
   }
   return masks;
 }

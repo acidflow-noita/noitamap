@@ -1,15 +1,19 @@
 import { checkOrbRoomFloors } from './orb-room-floor-fixture';
-import { minesEntranceScenes } from '../../src/telescope/mines-entrance';
+import { minesEntranceTiles } from '../../src/telescope/mines-entrance';
 import { generateDynamicMap, releaseParallelWorlds } from '../../src/telescope/telescope-adapter';
 // @ts-ignore -- the test build exposes the real compositor/cache orchestration.
-import { sceneRenderKey, compositeSceneBitmap, getScenePngIndex, __warmSceneBuild, __clearSceneMemory } from '../../src/telescope/telescope-osd-bridge';
+import { sceneRenderKey, compositeSceneBitmap, getScenePngIndex, __warmSceneBuild, __clearSceneMemory, worldEdgesFor, prepareTerrainSceneData, capturedSceneMasks } from '../../src/telescope/telescope-osd-bridge';
+import { createWorldEdgeDetail } from '../../src/telescope/world-edge-detail';
+import { createStaticTerrainMask } from '../../src/telescope/static-terrain-mask';
+import { createTerrainEdges } from '../../src/telescope/terrain-edges';
+import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
 const pixels = (bitmap: any): Uint8ClampedArray => bitmap.getContext('2d').getImageData(0, 0, bitmap.width, bitmap.height).data;
 const digest = async (bitmap: any) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', pixels(bitmap) as any))).map(v => v.toString(16).padStart(2, '0')).join('');
 export async function run() {
   window.location.search = (globalThis as any).__watercaveFullPixels ? '?terrain=gpu' : '?terrain=approx';
   const leases: any[] = [];
   try {
-    const generation = await generateDynamicMap({ seed: 1, parallelWorlds: [-1, 0, 1], unlocks: null });
+    const generation = await generateDynamicMap({ seed: 786433191, parallelWorlds: [-1, 0, 1], unlocks: null });
     const sceneKey = 'general/the_end_shop';
     const scenes = Object.values(generation.pixelScenesByPW).flat().filter(scene => scene.key === sceneKey);
     const sky = scenes.find(scene => scene.variantKey === 'biome=the_sky');
@@ -49,15 +53,70 @@ export async function run() {
     __clearSceneMemory();
     const third = await __warmSceneBuild(selected); leases.push(third);
     const disk = await inspect(third), diskComposites = (globalThis as any).__sceneComposites - coldComposites;
-    const entrance = minesEntranceScenes(generation).find(s => s.name === 'left_stub_edge' && s.x === 0 && s.y === 0)!;
-    const rendered = await compositeSceneBitmap(entrance.key, entrance, index, generation.seed);
-    let roof: number[], opening: number;
+    const entrance = minesEntranceTiles(generation).find(s => s.x === 0 && s.y === 0)!;
+    const built = await __warmSceneBuild({ ...generation, pixelScenesByPW: {} }, [entrance]); leases.push(built);
+    const data = pixels(built.bitmapByKey.get(built.renderKey(entrance)));
+    const roofIndex = (65 * entrance.width + 50) * 4;
+    const roof = Array.from(data.subarray(roofIndex, roofIndex + 4)), opening = data[data.length - 1];
+    function highlights(data: Uint8ClampedArray, width: number, x0: number, y0: number, x1: number, y1: number, rgb: number) {
+      let n = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const i = (y * width + x) * 4;
+        if (data[i + 3] === 255 && (data[i] << 16 | data[i + 1] << 8 | data[i + 2]) === rgb) n++;
+      }
+      return n;
+    }
+    const band = (p: Uint8ClampedArray, w: number) => ({
+      buriedSoil: highlights(p, w, 0, 0, 29, 40, 0x5b657d), buriedOchre: highlights(p, w, 62, 8, 125, 27, 0x5b657d),
+      caveRock: highlights(p, w, 165, 2, 240, 23, 0x5b657d), caveBrown: highlights(p, w, 246, 8, 316, 33, 0x7b4a3f),
+    });
+    const edges = band(data, entrance.width);
+    // Run the actual detail layer in seed space, and the full-lattice baker
+    // independently over multi-tile rectangles in both directions.
+    const world = await worldEdgesFor(generation, () => true);
+    let firstRedraw!: () => void, worldLoads = 0;
+    const rendered = new Promise<void>(resolve => { firstRedraw = resolve; });
+    const detailLayer = createWorldEdgeDetail(generation, async () => { worldLoads++; return world; }, () => capturedSceneMasks(generation), firstRedraw);
+    const actual = async (x: number, y: number, width: number) => {
+      const ctx = new OffscreenCanvas(width, 128).getContext('2d')!;
+      await detailLayer.tile(ctx as any, {left:x, top:y, right:x+width, bottom:y+128}, x, y, () => true);
+      return ctx.getImageData(0, 0, width, 128).data;
+    };
+    let detail;
     try {
-      const data = pixels(rendered.bitmap), roofIndex = (65 * entrance.width + 50) * 4;
-      roof = Array.from(data.subarray(roofIndex, roofIndex + 4));
-      opening = data[data.length - 1];
-    } finally { rendered.bitmap.close(); }
+      const view = new OffscreenCanvas(128, 128).getContext('2d')!;
+      const area = { left: -512, top: 512, right: -384, bottom: 640 };
+      const show = (scale: number) => detailLayer.viewport(view as any, area, scale, area.left, area.top);
+      show(0.5);
+      const overviewLoads = worldLoads;
+      show(1);
+      await rendered;
+      show(1);
+      const visible = view.getImageData(0, 0, 128, 128).data;
+      const tile = await actual(area.left, area.top, 128);
+      const viewportMatchesTile = tile.some(v => v !== 0) && visible.every((v, i) => v === tile[i]);
+      const main = band(await actual(0, 0, 384), 384);
+      const sceneData = await prepareTerrainSceneData(generation);
+      const protect = createStaticTerrainMask(sceneData.staticMasks);
+      const native = await createTerrainEdges({...generation, sceneData}, GENERATOR_CONFIG, generation.worldSize);
+      const tileChecks = [];
+      for (const [x,y] of [[0, 0], [256, 0], [-512, 512], [-generation.worldSize*512-512, 512], [generation.worldSize*512-1792, 3840]]) {
+        const width=256, painted=await actual(x,y,width);
+        const reference = new Uint8ClampedArray(width*128*4);
+        native.paint(reference,x,y,width,128,()=>true);
+        protect.clear(reference,x,y,width,128,true);
+        protect.clear(reference,x,y,width,128);
+        let differences=0, changed=0;
+        for (let j=0; j<128; j++) for(let i=0; i<width; i++) {
+          const off=(j*width+i)*4;
+          if (reference[off+3]) changed++;
+          if (reference[off+3] !== painted[off+3] || [0,1,2].some(c=>Math.abs(reference[off+c]-painted[off+c])>1)) differences++;
+        }
+        tileChecks.push({x,y,changed,differences});
+      }
+      detail = {main, tileChecks, overviewLoads, viewportMatchesTile};
+    } finally { detailLayer.dispose(); }
     return { references, differentPixels, cold, coldComposites, warm, warmComposites, shared, disk, diskComposites,
-      roof, opening, legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors() };
+      roof, opening, edges, detail, legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors() };
   } finally { for (const lease of leases) lease.release(); releaseParallelWorlds(); }
 }

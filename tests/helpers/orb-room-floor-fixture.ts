@@ -27,7 +27,7 @@ export async function checkOrbRoomFloors() {
       const original = selected.pixelScenesByPW[pw + ',0'].find(s => s.x === -10752 + pw * 32768 && s.y === 2560)!;
       const upper = built.validScenes.find((s: any) => s.x === original.x && s.y === original.y && s.key === room + '#upper');
       const lower = built.validScenes.find((s: any) => s.x === original.x && s.y === original.y + upper.height && s.key === room + '#floor');
-      const key = sceneRenderKey(lower, seed), pending = built.loadFloor(key);
+      const key = built.renderKey(lower), pending = built.loadFloor(key);
       if (built.loadFloor(key) !== pending) throw new Error('Duplicated an in-flight floor request');
       const floor = await pending;
       const ctx = new OffscreenCanvas(512, 512).getContext('2d')!;
@@ -49,8 +49,8 @@ export async function checkOrbRoomFloors() {
       samples.push({ pw, biome: lower.variantKey, colors: colors.size, exposed, stairs, artworkErrors,
         rock: await patchHash(ctx, 264, 456, 64, 32), pool: await patchHash(ctx, 40, 316, 36, 12) });
     }
-    const remaining = built.validScenes.find((s: any) => s.key === room + '#floor' && !built.bitmapByKey.has(sceneRenderKey(s, seed)));
-    const obsolete = built.loadFloor(sceneRenderKey(remaining, seed));
+    const remaining = built.validScenes.find((s: any) => s.key === room + '#floor' && !built.bitmapByKey.has(built.renderKey(s)));
+    const obsolete = built.loadFloor(built.renderKey(remaining));
     built.release();
     return { initialImages, samples, cancelled: await obsolete === undefined };
   } finally { built.release(); }

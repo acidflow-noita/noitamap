@@ -185,6 +185,7 @@ for (const file of [
   "src/liquids/materials.ts",
   "package-lock.json",
   "public/data.zip",
+  "public/assets/full_materials.json",
   "public/wang_tiles.zip",
   "public/pixel_scenes.zip",
   "lib/noita-telescope-vm/data/material_atlas.bin",

@@ -1,6 +1,7 @@
 import type { GenerationResult, PixelScene } from './telescope-adapter';
 import type { ScenePixels, TerrainSceneSource } from './terrain-scenes';
 import { WORLD_TOP } from './terrain-policy';
+import type { SceneEdgeWorld } from './scene-material-edges';
 
 export const MINE_ENTRANCE_SUFFIX = '#mine-entrance';
 type Grid = Pick<GenerationResult, 'worldSize' | 'worldCenter' | 'biomeData' | 'parallelWorlds'>;
@@ -63,6 +64,25 @@ export function minesEntranceScenes({ biomeData, worldSize, worldCenter, paralle
   return pieces;
 }
 
+/** Apply all overlapping stamps to the same neighborhood before presenting it.
+ * Both the live decoration layer and the baker draw these same chunk crops. */
+export function minesEntranceTiles(result: GenerationResult): PixelScene[] {
+  const groups = new Map<string, PixelScene[]>();
+  for (const piece of minesEntranceScenes(result)) {
+    const key = Math.floor(piece.x / 512) + ',' + Math.floor(piece.y / 512);
+    const previous = groups.get(key);
+    if (previous) previous.push(piece);
+    else groups.set(key, [piece]);
+  }
+  return Array.from(groups.values(), parts => {
+    const x = Math.min(...parts.map(s => s.x)), y = Math.min(...parts.map(s => s.y));
+    return { name: 'entrance', key: 'mountain/entrance' + MINE_ENTRANCE_SUFFIX, imgElement: empty, x, y,
+      width: Math.max(...parts.map(s => s.x + s.width)) - x, height: Math.max(...parts.map(s => s.y + s.height)) - y,
+      variantKey: [result.gameMode || 'normal', result.ngPlus, +!!result.dailySeed, +!!result.tileLayers.length].join('/'),
+      entranceParts: parts };
+  });
+}
+
 const art = new Map<string, Promise<ScenePixels>>();
 function gameArt(name: string): Promise<ScenePixels> {
   let ready = art.get(name);
@@ -105,7 +125,7 @@ export function backdropCropKey(scene: PixelScene) {
 
 const colorArt = new Set(['hall_b', 'hall_br', 'hall_r']);
 const materialSources = new Map<string, Promise<TerrainSceneSource>>();
-function materialSource(name: string): Promise<TerrainSceneSource> {
+export function entranceMaterialSource(name: string): Promise<TerrainSceneSource> {
   let ready = materialSources.get(name);
   if (!ready) {
     ready = Promise.all([gameArt(name), colorArt.has(name) ? gameArt(name + '_visual') : null]).then(([raw, visualArt]) => {
@@ -124,27 +144,83 @@ function materialSource(name: string): Promise<TerrainSceneSource> {
   return ready;
 }
 
-export async function renderMinesEntrance(scene: Piece, seed: number, layers: { mid: boolean; visual: boolean }) {
-  const origin = scene.entranceOrigin!;
-  const [raw, { loadSceneMaterialPainter }, { paintSceneEdges }] = await Promise.all([
-    materialSource(scene.name), import('./terrain-scenes'), import('./scene-material-edges'),
+// The native scene painter stamps the full source rectangle at its Lua origin.
+// Mask the writes outside the destination chunk, preserving the original
+// dimensions and world coordinates used by texture and edge sampling.
+export async function entranceTileSource(scene: Pick<PixelScene, 'name' | 'x' | 'y' | 'width' | 'height' | 'entranceOrigin'>, visual: boolean): Promise<TerrainSceneSource> {
+  const raw = await entranceMaterialSource(scene.name);
+  const { x, y } = scene.entranceOrigin!;
+  const dx = scene.x - x, dy = scene.y - y;
+  const visualArt = visual ? raw.visualArt : null;
+  if (dx === 0 && dy === 0 && scene.width === raw.width && scene.height === raw.height) return { ...raw, visualArt };
+  const data = new Uint8ClampedArray(raw.data.length);
+  for (let row = dy; row < dy + scene.height; row++) {
+    const start = (row * raw.width + dx) * 4;
+    data.set(raw.data.subarray(start, start + scene.width * 4), start);
+  }
+  return { ...raw, data, visualArt };
+}
+
+type Layers = (part: PixelScene) => { mid: boolean; visual: boolean };
+
+export function entranceTileKey(parts: PixelScene[], tile: { variantKey?: string; x?: number; y?: number }, seed: number, layers: Layers) {
+  const draws = parts.map(part => {
+    const style = layers(part);
+    return [part.name, part.entranceOrigin!.x, part.entranceOrigin!.y, part.variantKey, +style.mid, +style.visual].join(',');
+  });
+  return ['mountain/entrance-world-edges-v1', seed, tile.variantKey, tile.x, tile.y, ...draws].join('|');
+}
+
+export async function renderEntranceTile(tile: PixelScene, layers: Layers, world?: SceneEdgeWorld) {
+  const [{ loadSceneMaterialPainter, readRGBA, writeRGBA }, { sceneMaterialGrid }, { paintWorldSceneEdges }, { EDGE_DECAL_HALO: pad }] = await Promise.all([
+    import('./terrain-scenes'), import('./scene-material-grid'), import('./scene-material-edges'),
+    import('noita-telescope-full-pixels/edge_decals.js'),
   ]);
-  const source = { ...raw, visualArt: layers.visual ? raw.visualArt : null };
-  if (!layers.mid) source.data = new Uint8Array(raw.data.length);
-  const placed = { ...scene, ...origin, key: 'mountain/' + scene.name, width: raw.width, height: raw.height };
-  const { pixels } = (await loadSceneMaterialPainter())(placed, source);
-  const rgba = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength);
-  if (layers.mid) await paintSceneEdges(rgba, placed, source, seed);
-  const cut = cropPiece(scene, { ...raw, data: rgba });
-  const canvas = new OffscreenCanvas(cut.width, cut.height);
+  const paint = await loadSceneMaterialPainter();
+  const { width, height } = tile, pixels = new Uint8ClampedArray(width * height * 4);
+  const footprints = new Uint8Array(width * height);
+  const grids: (ReturnType<typeof sceneMaterialGrid> & { clip: PixelScene })[] = [];
+  let left = width, top = height, right = 0, bottom = 0;
+  for (const part of tile.entranceParts!) {
+    const style = layers(part);
+    if (!style.mid) continue;
+    const source = await entranceTileSource(part, style.visual);
+    const placed = { ...part, ...part.entranceOrigin!, key: 'mountain/' + part.name, width: source.width, height: source.height };
+    const painted = paint(placed, source);
+    if (world) grids.push({ ...sceneMaterialGrid(placed, source), clip: part });
+    for (let wy = part.y; wy < part.y + part.height; wy++) {
+      const dst = (wy - tile.y) * width + part.x - tile.x;
+      const src = (wy - placed.y) * source.width + part.x - placed.x;
+      footprints.fill(1, dst, dst + part.width);
+      for (let dx = 0; dx < part.width; dx++) {
+        const s = (src + dx) * 4;
+        if (!source.data[s + 3]) continue;
+        const tx = part.x - tile.x + dx, ty = wy - tile.y;
+        left = Math.min(left, tx); top = Math.min(top, ty);
+        right = Math.max(right, tx + 1); bottom = Math.max(bottom, ty + 1);
+        writeRGBA(pixels, (dst + dx) * 4, readRGBA(painted.pixels, s));
+      }
+    }
+  }
+  if (world && left < right && top < bottom) {
+    left = Math.max(0, left - pad); top = Math.max(0, top - pad);
+    right = Math.min(width, right + pad); bottom = Math.min(height, bottom + pad);
+    await paintWorldSceneEdges(pixels, width, top * width + left, tile.x + left, tile.y + top,
+      right - left, bottom - top, world, grids, i => !!footprints[i]);
+  }
+  return !world || world.current() ? entranceBitmap(width, height, pixels) : null;
+}
+
+async function entranceBitmap(width: number, height: number, pixels: Uint8ClampedArray) {
+  const canvas = new OffscreenCanvas(width, height);
   try {
     const ctx = canvas.getContext('2d')!;
-    const image = ctx.createImageData(cut.width, cut.height);
-    image.data.set(cut.data);
+    const image = ctx.createImageData(width, height);
+    image.data.set(pixels);
     ctx.putImageData(image, 0, 0);
     const bitmap = await createImageBitmap(canvas);
     const blob = await canvas.convertToBlob({ type: 'image/png' }).catch(() => null);
-    return { bitmap, blob, width: cut.width, height: cut.height, kind: 'composite' as const };
+    return { bitmap, blob, width, height, kind: 'composite' as const };
   } finally {
     canvas.width = canvas.height = 0;
   }

@@ -200,3 +200,12 @@ it("propagates loader errors and stops admitting more keys after failure", async
   await Promise.resolve();
   expect(load).toHaveBeenCalledTimes(8);
 });
+
+it('yields only the regenerated part of a captured template, preserving other placements', async () => {
+  const placed = [{key: 'room', x: 0, y: 0}, {key: 'room', x: 20, y: 0}, {key: 'room', x: 40, y: 0}];
+  const masks = await loadInstantSceneMasks(placed, async () => raw(), scene => {
+    if (scene.x === 0) return [{x: 0, y: 0, width: 1, height: 1}];
+    if (scene.x === 40) return [{x: 40, y: 0, width: 2, height: 2}];
+  });
+  expect(masks.map(m => [m.x, m.bits[0], m.airBits?.[0]])).toEqual([[0, 0, 2], [20, 1, 2]]);
+});

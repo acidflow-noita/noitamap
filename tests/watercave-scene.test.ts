@@ -56,7 +56,7 @@ it.each([true, false])('paints all five real layouts and preserves their cache w
       expect(sample.edgePixels).toBeGreaterThan(1000);
       expect(sample.changedStonePixels).toBeGreaterThan(1000);
       expect(sample.nonStoneChanges).toBe(0);
-      expect(sample.renderKey).toContain('|watercave-edges-v2|12726363|');
+      expect(sample.renderKey).toContain('|watercave-world-edges-v3|12726363|');
     }
     expect(result.cache).toMatchObject({ sameBitmap: true, revisedCached: true, diskMatches: true, survivesRelease: true,
       addedPrefetchKeys: [], seedChangesPixels: true, seedKeyIsSeparate: true, oldKeysKept: true,

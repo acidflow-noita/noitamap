@@ -1,5 +1,7 @@
 import { it, expect } from "vitest";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
 import { constants } from "node:fs";
 import { cp, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -116,20 +118,31 @@ it("prepares missing scene assets and the CI seed through the actual native bake
     expect(snapshot.decor.cells.length).toBeGreaterThan(0);
     // The empty-world capture erased the mountain's overhanging roof in
     // the Mines. A valid manifest alone cannot detect the missing pixels.
-    for (const pw of [-1, 0, 1]) {
-      const origin = pw * snapshot.width;
-      const back = snapshot.sceneData.scenes.find((s: { name: string; x: number; y: number }) =>
-        s.name === 'left_entrance_below_background' && s.x === origin && s.y === 0);
-      expect(snapshot.sceneData.sources[back?.key]?.backgroundArt?.width).toBe(512);
-      const cell = Math.floor((origin + 50) / snapshot.decor.cellSize);
-      const png = await readFile(resolve(out, 'generation.bin.decor', cell + '_0.png'));
-      const image = decodePngToRgba(png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer);
-      for (const [x, y] of [[50, 65], [100, 10]]) {
-        const i = (y * image.width + origin + x - cell * image.width) * 4;
-        expect(image.data[i + 3]).toBe(255);
-        expect(Math.max(...image.data.subarray(i, i + 3))).toBeGreaterThan(0);
+    const renderer = new Worker(resolve(root, 'build_scripts/native-terrain-worker.mjs'), { workerData: {
+      role: 'render', root, bundle: resolve(out, 'runtime'), entry: resolve(out, 'runtime/bake.js'),
+      snapshot: resolve(out, 'generation.bin'),
+    } });
+    try {
+      const [ready] = await once(renderer, 'message');
+      expect(ready.type, ready.error).toBe('ready');
+      for (const pw of [-1, 0, 1]) {
+        const x0 = pw * snapshot.width;
+        const back = snapshot.sceneData.scenes.find((s: { name: string; x: number; y: number }) =>
+          s.name === 'left_entrance_below_background' && s.x === x0 && s.y === 0);
+        expect(snapshot.sceneData.sources[back?.key]?.backgroundArt?.width).toBe(512);
+        const path = resolve(out, 'roof-' + pw + '.png');
+        renderer.postMessage({kind:'render', id:pw+1, x:x0, y:0, width:128, height:128, path});
+        const [done] = await once(renderer, 'message');
+        expect(done.type, done.error).toBe('done');
+        const png = await readFile(path);
+        const image = decodePngToRgba(png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer);
+        for (const [x, y] of [[50, 65], [100, 10]]) {
+          const i = (y * image.width + x) * 4;
+          expect(image.data[i + 3]).toBe(255);
+          expect(Math.max(...image.data.subarray(i, i + 3))).toBeGreaterThan(0);
+        }
       }
-    }
+    } finally { await renderer.terminate(); }
     expect(snapshot.decor.mimicSpritesVersion).toBe(1);
     expect(snapshot.metadata).toMatchObject({ version: 1, seed: snapshot.seed, ngPlus: 0, isNGP: false,
       worldSize: 70, worldCenter: 35, biomeDataW: 70, biomeDataH: 48, mimicSpritesVersion: 1 });

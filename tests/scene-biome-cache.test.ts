@@ -12,9 +12,9 @@ it.each([true, false])('preserves shop variants and location-specific NG+ orb fl
         if (id === root + '/src/telescope/telescope-osd-bridge.ts') return code + `
           const __originalComposite = compositeSceneBitmap;
           compositeSceneBitmap = (...args) => { globalThis.__sceneComposites++; return __originalComposite(...args); };
-          export { sceneRenderKey, compositeSceneBitmap, getScenePngIndex };
+          export { sceneRenderKey, compositeSceneBitmap, getScenePngIndex, worldEdgesFor, capturedSceneMasks };
           export function __clearSceneMemory() { liveSceneBitmaps.clear(); }
-          export function __warmSceneBuild(result) { currentGenerationId++; return buildSceneBitmaps(result, currentGenerationId); }`;
+          export function __warmSceneBuild(result, entrance = []) { currentGenerationId++; return buildSceneBitmaps(result, currentGenerationId, entrance); }`;
         if (id === root + '/src/telescope/tile-cache.ts') return code
           .replace('export async function getCachedSceneBitmapsBulk(keys: string[]): Promise<Map<string, CachedSceneBitmap>> {',
             'export async function getCachedSceneBitmapsBulk(keys: string[]): Promise<Map<string, CachedSceneBitmap>> { return new Map(keys.filter(key => globalThis.__warmSceneStore.has(key)).map(key => [key, globalThis.__warmSceneStore.get(key)]));')
@@ -43,6 +43,16 @@ it.each([true, false])('preserves shop variants and location-specific NG+ orb fl
     expect(result.roof[3]).toBe(255);
     expect(Math.max(...result.roof.slice(0, 3))).toBeGreaterThan(0);
     expect(result.opening).toBe(0);
+    expect(result.edges.buriedSoil).toBe(0);
+    expect(result.edges.buriedOchre).toBe(0);
+    expect(result.edges.caveRock).toBeGreaterThan(0);
+    expect(result.edges.caveBrown).toBeGreaterThan(0);
+    expect(result.detail.main).toEqual(result.edges);
+    expect(result.detail).toMatchObject({ overviewLoads: 0, viewportMatchesTile: true });
+    for (const probe of result.detail.tileChecks) {
+      expect(probe.changed, JSON.stringify(probe)).toBeGreaterThan(0);
+      expect(probe.differences, JSON.stringify(probe)).toBe(0);
+    }
     for (const phase of ['cold', 'warm', 'disk']) {
       expect(result[phase].entries).toBe(2);
       expect(result[phase].matching).toBe(result[phase].total);

@@ -4,6 +4,7 @@ import { readTelescopeAsset } from './telescope-assets';
 import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrain-backgrounds';
 import { loadSceneMaterialPainter, readRGBA, writeRGBA, type ScenePixels } from './terrain-scenes';
 import { NG_PLUS_ORB_BACKGROUNDS, WORLD_TOP } from './terrain-policy';
+import type { SceneEdgeWorld } from './scene-material-edges';
 
 const roomKey = 'general/orbroom';
 const upperKey = 'general/orbroom#upper';
@@ -57,7 +58,7 @@ export async function splitOrbRoomArt(scenes: PixelScene[]): Promise<PixelScene[
   return draws;
 }
 
-export async function renderOrbRoomArt(scene: Placement, seed: number, layers: Layers) {
+export async function renderOrbRoomArt(scene: Placement, layers: Layers, world?: SceneEdgeWorld) {
   const art = await assets();
   const onlyUpper = scene.key === upperKey, preview = scene.key === previewKey;
   const onlyFloor = scene.key === floorKey || preview;
@@ -77,7 +78,7 @@ export async function renderOrbRoomArt(scene: Placement, seed: number, layers: L
       const [paint, { paintSceneEdges }] = await Promise.all([loadSceneMaterialPainter(), import('./scene-material-edges')]);
       const painted = paint(placed, source);
       const material = new Uint8ClampedArray(painted.pixels.buffer, painted.pixels.byteOffset, painted.pixels.byteLength);
-      await paintSceneEdges(material, placed, source, seed);
+      if (world) await paintSceneEdges(material, placed, source, world);
       const biome = (scene.variantKey ?? '').split('&').find(p => p.startsWith('biome='))?.slice(6).split('@').pop();
       const texture = layers.background && biome && NG_PLUS_ORB_BACKGROUNDS[biome]
         ? (await loadTerrainBackgrounds([biome])).get(biome) : undefined;
