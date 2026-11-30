@@ -145,6 +145,8 @@ export interface PixelScene {
   name: string;
   key: string;
   variantKey?: string;
+  /** Original mountain stamp when its visible material is clipped to a Mines chunk. */
+  entranceOrigin?: { x: number; y: number };
   spawnPoints?: any[];
 }
 

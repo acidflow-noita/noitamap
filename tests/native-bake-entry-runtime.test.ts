@@ -114,6 +114,22 @@ it("prepares missing scene assets and the CI seed through the actual native bake
       expect(Buffer.from(actual.data), name).toEqual(Buffer.from(expected.data));
     }
     expect(snapshot.decor.cells.length).toBeGreaterThan(0);
+    // The empty-world capture erased the mountain's overhanging roof in
+    // the Mines. A valid manifest alone cannot detect the missing pixels.
+    for (const pw of [-1, 0, 1]) {
+      const origin = pw * snapshot.width;
+      const back = snapshot.sceneData.scenes.find((s: { name: string; x: number; y: number }) =>
+        s.name === 'left_entrance_below_background' && s.x === origin && s.y === 0);
+      expect(snapshot.sceneData.sources[back?.key]?.backgroundArt?.width).toBe(512);
+      const cell = Math.floor((origin + 50) / snapshot.decor.cellSize);
+      const png = await readFile(resolve(out, 'generation.bin.decor', cell + '_0.png'));
+      const image = decodePngToRgba(png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer);
+      for (const [x, y] of [[50, 65], [100, 10]]) {
+        const i = (y * image.width + origin + x - cell * image.width) * 4;
+        expect(image.data[i + 3]).toBe(255);
+        expect(Math.max(...image.data.subarray(i, i + 3))).toBeGreaterThan(0);
+      }
+    }
     expect(snapshot.decor.mimicSpritesVersion).toBe(1);
     expect(snapshot.metadata).toMatchObject({ version: 1, seed: snapshot.seed, ngPlus: 0, isNGP: false,
       worldSize: 70, worldCenter: 35, biomeDataW: 70, biomeDataH: 48, mimicSpritesVersion: 1 });
