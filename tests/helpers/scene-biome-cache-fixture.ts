@@ -1,4 +1,5 @@
 import { checkOrbRoomFloors } from './orb-room-floor-fixture';
+import { minesEntranceScenes } from '../../src/telescope/mines-entrance';
 import { generateDynamicMap, releaseParallelWorlds } from '../../src/telescope/telescope-adapter';
 // @ts-ignore -- the test build exposes the real compositor/cache orchestration.
 import { sceneRenderKey, compositeSceneBitmap, getScenePngIndex, __warmSceneBuild, __clearSceneMemory } from '../../src/telescope/telescope-osd-bridge';
@@ -48,7 +49,15 @@ export async function run() {
     __clearSceneMemory();
     const third = await __warmSceneBuild(selected); leases.push(third);
     const disk = await inspect(third), diskComposites = (globalThis as any).__sceneComposites - coldComposites;
+    const entrance = minesEntranceScenes(generation).find(s => s.name === 'left_stub_edge' && s.x === 0 && s.y === 0)!;
+    const rendered = await compositeSceneBitmap(entrance.key, entrance, index, generation.seed);
+    let roof: number[], opening: number;
+    try {
+      const data = pixels(rendered.bitmap), roofIndex = (65 * entrance.width + 50) * 4;
+      roof = Array.from(data.subarray(roofIndex, roofIndex + 4));
+      opening = data[data.length - 1];
+    } finally { rendered.bitmap.close(); }
     return { references, differentPixels, cold, coldComposites, warm, warmComposites, shared, disk, diskComposites,
-      legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors() };
+      roof, opening, legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors() };
   } finally { for (const lease of leases) lease.release(); releaseParallelWorlds(); }
 }

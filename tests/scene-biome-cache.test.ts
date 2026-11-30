@@ -40,6 +40,9 @@ it.each([true, false])('preserves shop variants and location-specific NG+ orb fl
     });
     expect(result.diagnostics).toEqual([]);
     expect(result.differentPixels).toBeGreaterThan(0);
+    expect(result.roof[3]).toBe(255);
+    expect(Math.max(...result.roof.slice(0, 3))).toBeGreaterThan(0);
+    expect(result.opening).toBe(0);
     for (const phase of ['cold', 'warm', 'disk']) {
       expect(result[phase].entries).toBe(2);
       expect(result[phase].matching).toBe(result[phase].total);

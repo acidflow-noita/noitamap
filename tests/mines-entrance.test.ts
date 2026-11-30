@@ -1,0 +1,49 @@
+import { expect, it } from 'vitest';
+import { backdropCropKey, minesEntranceScenes } from '../src/telescope/mines-entrance';
+
+function grid() {
+  const worldSize = 8, worldCenter = 4;
+  const pixels = new Uint32Array(worldSize * 48);
+  const set = (x: number, y: number, color: number) => { pixels[(y + 14) * worldSize + x + worldCenter] = color; };
+  return { set, result: { worldSize, worldCenter, biomeData: { pixels }, parallelWorlds: [0, -1, 1] } };
+}
+
+it('restores intersecting mountain Lua stamps in painting order without relying on saved scene lists', () => {
+  const { result, set } = grid();
+  set(-1, 0, 0xff608080); // Mountain left stub
+  set(0, -1, 0xff208080); // Mountain left entrance
+  set(1, -1, 0xff204060); // Mountain hall
+  set(0, 0, 0xffd57917);  // Mines
+  const scenes = minesEntranceScenes(result);
+  for (const pw of result.parallelWorlds) {
+    const x = pw * result.worldSize * 512;
+    const draws = scenes.filter(scene => scene.x === x && scene.y === 0);
+    expect(draws.map(s => [s.name, s.width, s.height])).toEqual([
+      ['left_entrance_below', 512, 512], ['left_entrance_bottom', 512, 28],
+      ['left_stub_edge', 192, 192], ['hall_bottom', 512, 64],
+    ]);
+    expect(draws.every(scene => scene.variantKey === 'biome=coalmine')).toBe(true);
+    const back = minesEntranceScenes(result, true).filter(scene => scene.x === x);
+    expect(back.map(scene => [scene.name, scene.width, scene.height])).toEqual([
+      ['left_stub_background', 38, 512], ['left_entrance_below_background', 512, 512],
+    ]);
+    expect(backdropCropKey(back[0])).toBe('mountain/left_stub_background/512,0,38,512');
+  }
+  expect(scenes).toHaveLength(12);
+  set(0, 0, 0xff408080); // The capture already contains this mountain cell.
+  expect(minesEntranceScenes(result)).toEqual([]);
+  expect(minesEntranceScenes(result, true)).toEqual([]);
+});
+
+it('clips by the actual destination biome and preserves the phase of a stamp spanning two chunks', () => {
+  const { set, result } = grid();
+  set(0, 0, 0xff408080); // Right bottom starts at x=320 and ends at 570.
+  set(0, 1, 0xffd56517);
+  set(1, 1, 0xffd57917);
+  result.parallelWorlds = [0];
+  expect(minesEntranceScenes(result).map(({ x, y, width, height, variantKey, entranceOrigin }) =>
+    [x, y, width, height, variantKey, entranceOrigin])).toEqual([
+    [320, 512, 192, 250, 'biome=coalmine_alt', { x: 320, y: 512 }],
+    [512, 512, 58, 250, 'biome=coalmine', { x: 320, y: 512 }],
+  ]);
+});

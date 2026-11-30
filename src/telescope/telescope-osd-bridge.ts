@@ -1,4 +1,5 @@
 import { pitPart, pitBackground } from "./nightmare-lava-pit";
+import { MINE_ENTRANCE_SUFFIX, backdropCropKey, entranceBackdrop, minesEntranceScenes, renderMinesEntrance } from './mines-entrance';
 import { visibleWorldSpan } from "./world-coverage";
 import * as bootstrap from "../bootstrap";
 import { clearPortalAnimations, installPortalAnimations } from "../portals";
@@ -1042,10 +1043,12 @@ export async function prepareDecorationExport(
     pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW).map(([key, scenes]) =>
       [key, scenes.filter(scene => scene.key.startsWith('static_tile/') && !isRepeatedTempleTemplate(scene))])),
   };
-  const built = await buildSceneBitmaps(decorationResult, null);
+  const built = await buildSceneBitmaps(decorationResult, null, minesEntranceScenes(result));
   if (!built) return null;
   for (const scene of built.validScenes) {
     const bmp = built.bitmapByKey.get(sceneRenderKey(scene, result.seed));
+    if (scene.entranceOrigin && (!bmp || bmp.width !== scene.width || bmp.height !== scene.height))
+      throw new Error(`Missing baked Mines entrance at ${scene.x},${scene.y}: ${scene.key}`);
     if (!bmp) continue;
     draws.push({ img: bmp, x: scene.x, y: scene.y, w: scene.width, h: scene.height });
   }
@@ -2037,8 +2040,12 @@ async function loadVisualPngBitmap(sceneKey: string): Promise<ImageBitmap | null
  * biome part is normally implied by scene.key. The shared sky/hell shop needs
  * its explicit biome, while unrelated scenes retain their existing keys.
  */
-function sceneRenderKey(scene: { key: string; variantKey?: string; x?: number; y?: number }, seed: number): string {
+function sceneRenderKey(scene: { key: string; variantKey?: string; x?: number; y?: number; width?: number; height?: number; entranceOrigin?: PixelScene['entranceOrigin'] }, seed: number): string {
   const vk = scene.variantKey || '';
+  if (scene.entranceOrigin) {
+    const layers = { ...pixelSceneConfig.layers, ...pixelSceneConfig.layerOverrides[scene.key.slice(0, -MINE_ENTRANCE_SUFFIX.length)] };
+    return `${scene.key}|${seed}|${vk}|${scene.entranceOrigin.x},${scene.entranceOrigin.y}|${scene.x},${scene.y},${scene.width},${scene.height}|${+layers.mid}${+layers.visual}`;
+  }
   // Native materials/backdrops are phased in world space; edge decorations
   // also depend on the seed. Only these five layouts need revised entries.
   if (isWaterCaveLayout(scene.key)) {
@@ -2111,7 +2118,7 @@ function recolorSceneVariant(
  */
 async function compositeSceneBitmap(
   key: string,
-  scene: { imgElement: any; width: number; height: number; name: string; key: string; variantKey?: string; x?: number; y?: number },
+  scene: { imgElement: any; width: number; height: number; name: string; key: string; variantKey?: string; x?: number; y?: number; entranceOrigin?: PixelScene['entranceOrigin'] },
   idx: {
     visualByPath: Map<string, string>;
     visualByName: Map<string, string>;
@@ -2126,6 +2133,9 @@ async function compositeSceneBitmap(
   height: number;
   kind: 'composite' | 'fallback';
 } | null> {
+  if (scene.entranceOrigin) {
+    return renderMinesEntrance(scene, seed, { ...pixelSceneConfig.layers, ...pixelSceneConfig.layerOverrides[key.slice(0, -MINE_ENTRANCE_SUFFIX.length)] });
+  }
   if (key === 'general/orbroom' || key.startsWith('general/orbroom#')) {
     const { renderOrbRoomArt } = await import('./orb-room-art');
     const layers = { ...pixelSceneConfig.layers, ...(pixelSceneConfig.layerOverrides.orbroom ?? pixelSceneConfig.layerOverrides['general/orbroom']) };
@@ -2462,7 +2472,17 @@ export async function prepareTerrainSceneData(result: GenerationResult): Promise
     if (!bits) { bits = staticSceneBits(raw.imgElement); maskByKey.set(scene.key, bits); }
     staticMasks.push({ x: scene.x, y: scene.y, width: raw.width, height: raw.height, bits, airBits: staticSceneBits(raw.imgElement, true) });
   }
-  return { sources, staticMasks, scenes: scenes.map(({ key, name, variantKey, x, y, width, height }) => ({ key, name, variantKey, x, y, width, height })) };
+  const placements = scenes.map(({ key, name, variantKey, x, y, width, height }) => ({ key, name, variantKey, x, y, width, height }));
+  // Put the authored cave backdrop behind the Wang terrain. The mountain's
+  // foreground stamps are composited over the retained capture separately.
+  if (pixelSceneConfig.enabled && pixelSceneConfig.layers.background) {
+    for (const scene of minesEntranceScenes(result, true)) {
+      const key = backdropCropKey(scene);
+      sources[key] ??= { data: new Uint8Array(4), width: 1, height: 1, backgroundArt: await entranceBackdrop(scene) };
+      placements.push({ key, name: scene.name, variantKey: scene.variantKey, x: scene.x, y: scene.y, width: 1, height: 1 });
+    }
+  }
+  return { sources, staticMasks, scenes: placements };
 }
 
 /** Reuse raw scene pixels already loaded by the generator. Only the mask is
@@ -2474,9 +2494,11 @@ async function instantSceneMasks(result: GenerationResult): Promise<StaticTerrai
 
 async function buildSceneBitmaps(
   result: GenerationResult,
-  generationId: number | null
+  generationId: number | null,
+  entrance: PixelScene[] = [],
 ): Promise<{ validScenes: PixelScene[]; bitmapByKey: Map<string, ImageBitmap>; release: () => void; loadFloor?: (key: string) => Promise<ImageBitmap | undefined> } | null> {
   let validScenes = renderableScenes(result);
+  if (pixelSceneConfig.enabled) validScenes.push(...entrance);
   if (validScenes.some(scene => scene.key === 'general/orbroom')) {
     const { splitOrbRoomArt } = await import('./orb-room-art');
     validScenes = await splitOrbRoomArt(validScenes);
@@ -2618,6 +2640,43 @@ async function buildSceneBitmaps(
   }
 }
 
+async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: ReturnType<typeof import('./pixel-scene-tile-source').createPixelSceneTileSource>) {
+  // Both the backdrop and the foreground must finish attaching in paint order.
+  await new Promise<void>((resolve, reject) => viewer.addTiledImage({
+    tileSource: tiles.source, x: tiles.originX, y: tiles.originY, width: tiles.width,
+    error: (error: unknown) => { tiles.source.destroy(); reject(error); },
+    success: ({ item }: any) => {
+      if (currentGenerationId !== generationId) {
+        try { viewer.world.removeItem(item); } catch { /* The old viewer may already be closed. */ }
+      } else dynamicTiledImages.add(item);
+      resolve();
+    },
+  }));
+}
+
+async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number) {
+  const pieces = minesEntranceScenes(result, true);
+  if (!pieces.length) return;
+  const { createPixelSceneTileSource } = await import('./pixel-scene-tile-source');
+  const bitmapByKey = new Map<string, ImageBitmap>();
+  const release = () => { for (const image of bitmapByKey.values()) image.close(); bitmapByKey.clear(); };
+  try {
+    const items: SceneTileItem[] = [];
+    for (const scene of pieces) {
+      const sceneKey = backdropCropKey(scene);
+      if (!bitmapByKey.has(sceneKey)) {
+        const art = await entranceBackdrop(scene);
+        bitmapByKey.set(sceneKey, await createImageBitmap(new ImageData(new Uint8ClampedArray(art.data), art.width, art.height)));
+      }
+      items.push({ osdX: scene.x, osdY: scene.y, w: scene.width, h: scene.height, sceneKey });
+    }
+    if (currentGenerationId !== generationId) { release(); return; }
+    const tiles = createPixelSceneTileSource({ items, bitmapByKey, generationId, maxCacheBytes: 4 * 1024 * 1024, releaseBitmaps: release });
+    tiles.source.getTileUrl = (level: number, x: number, y: number) => `mines-backdrop://${generationId}/${level}/${x}/${y}`;
+    await attachSceneTiles(viewer, generationId, tiles);
+  } catch (error) { release(); throw error; }
+}
+
 export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult, generationId: number,
   prepared?: ReturnType<typeof buildSceneBitmaps>): Promise<void> {
   if (!pixelSceneConfig.enabled) {
@@ -2643,7 +2702,7 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
     );
   }
 
-  const bitmapWork = prepared ?? buildSceneBitmaps(result, generationId);
+  const bitmapWork = prepared ?? buildSceneBitmaps(result, generationId, minesEntranceScenes(result));
   const sourceWork = import('./pixel-scene-tile-source').catch(error => {
     // A failed module download must also release images still being prepared.
     void bitmapWork.then(built => built?.release(), () => {});
@@ -2682,25 +2741,13 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
   }
   if (items.length === 0) { built.release(); return; }
   try {
-    const { source, originX, originY, width: bboxWidth } = createPixelSceneTileSource({
+    const tiles = createPixelSceneTileSource({
       items, bitmapByKey, generationId, releaseBitmaps: built.release,
       redraw: () => (viewer.viewer ?? viewer).forceRedraw?.(),
     });
 
     // Complete attachment before the first atomic terrain/art frame is released.
-    await new Promise<void>((resolve, reject) => viewer.addTiledImage({
-      tileSource: source,
-      x: originX,
-      y: originY,
-      width: bboxWidth,
-      error: (error: unknown) => { source.destroy(); reject(error); },
-      success: (event: any) => {
-        if (currentGenerationId !== generationId) {
-          try { viewer.world.removeItem(event.item); } catch {}
-        } else dynamicTiledImages.add(event.item);
-        resolve();
-      },
-    }));
+    await attachSceneTiles(viewer, generationId, tiles);
 
     console.log(`[OSD Bridge] Added ${items.length} pixel scenes as single tile source`);
   } catch (error) {
@@ -5207,6 +5254,8 @@ export async function renderGenerationResult(
   } else if (keepBiomeBackgrounds) {
     addBiomeBgToOSD(viewer);
   }
+  if (keepBiomeBackgrounds && pixelSceneConfig.enabled && pixelSceneConfig.layers.background)
+    await addMinesEntranceBackdrops(viewer, result, generationId);
   if (currentGenerationId !== generationId) return;
 
   // Correct the captured base beneath both live terrain and archived Daily
@@ -5353,7 +5402,7 @@ export async function renderGenerationResult(
         // Cutout masks are complete. Compose required artwork while the
         // terrain worker prepares/uploads resources; attach only afterwards
         // to preserve OSD order and the atomic terrain/art first-paint gate.
-        const work = buildSceneBitmaps(sceneResult, generationId);
+        const work = buildSceneBitmaps(sceneResult, generationId, minesEntranceScenes(result));
         void work.catch(() => {}); // Terrain may fail or retire before joining.
         preparedScenes = { result: sceneResult, work };
       }
