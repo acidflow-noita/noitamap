@@ -7,7 +7,7 @@ import { clearPortalAnimations, installPortalAnimations } from "../portals";
 import { getSunUnlocks } from "../sun-unlocks";
 import { clearLiquidWobble, installLiquidWobble } from "../liquids";
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
-import { supportsCapturedLiquidMask } from "../liquids/capture-identity";
+import { capturedWaterMap } from "../liquids/capture-identity";
 import { createDustAttribution, usesDustAnimation } from "../portals/attribution";
 import { particleIcon, type ParticleIconPOI } from '../portals/icons';
 import { canOpenPOIFromCanvas, drawingOwnsMapPointer, onDrawingMapOwnershipChange } from "../drawing/poi-interaction";
@@ -5590,7 +5590,7 @@ export async function renderGenerationResult(
     // added to loot counts. Scene metadata also works on existing daily bakes.
     installPortalAnimations(viewer, result, getSunUnlocks(getActiveDescriptor()), !!bakedDZIs?.length);
     installLiquidWobble(viewer, {
-      staticBackground: !result.isNGP && result.worldSize === 70 && !isSimplisticBackground() && supportsCapturedLiquidMask(),
+      capture: isSimplisticBackground() ? null : capturedWaterMap(result),
       exclusions: bounds => liquidMarkerExclusions(activeMarkerData, bounds),
     });
 

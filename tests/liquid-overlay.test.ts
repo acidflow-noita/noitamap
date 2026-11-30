@@ -68,14 +68,14 @@ function setup(options: { scale?: number; ratio?: number; ratioY?: number; mask?
         height: Math.ceil((bounds.y + bounds.height - y) / 256) * 256 } } : null;
     }),
     stats: vi.fn(() => ({ preparations: provider.prepare.mock.calls.length, cachedBlocks: 0, cachedBytes: 0,
-      capturedMask: false, missingBakedWorlds: [] as number[], liveReady: true, generatedPending: false,
+      capturedMask: false, capture: null, missingBakedWorlds: [] as number[], liveReady: true, generatedPending: false,
       pendingBlocks: 0, progressUpdates: 0, lastPrepareMs: 0 })), destroy: vi.fn() };
   const renderer = { setSource: vi.fn((_source: any, _firstFrame?: { timeSeconds: number; strength: number }): boolean | null => true), render: vi.fn((_time: number, _strength: number): boolean | null => true),
     stats: vi.fn(() => ({ uploads: renderer.setSource.mock.calls.length * 2 })), dispose: vi.fn() };
   const factory = vi.fn((_canvas: HTMLCanvasElement) => renderer);
   const bitmap = vi.fn(async (_source: ImageBitmapSource, _x: number, _y: number, w: number, h: number, options?: ImageBitmapOptions): Promise<ImageBitmap> =>
     image(options?.resizeWidth ?? w, options?.resizeHeight ?? h, scene));
-  const overlay = new LiquidOverlay(viewer, { staticBackground: false, exclusions: () => [] }, {
+  const overlay = new LiquidOverlay(viewer, { capture: null, exclusions: () => [] }, {
     provider, renderer: factory as unknown as LiquidOverlayDeps['renderer'], bitmap: bitmap as unknown as typeof createImageBitmap,
   });
   layers.push(overlay);

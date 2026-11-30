@@ -313,7 +313,7 @@
   "sourceChecks": [
     {
       "path": "src/liquids/static-sources.json",
-      "sha256": "fabfb23622c3fb81a3e3f460c5aad1894cba94380c26be8df4bfed9e49cf9eff"
+      "sha256": "1d156d096734f85914f9605656b0d3be6b9488d9a5aecad56f5f1be110f9aeea"
     },
     {
       "path": "lib/noita-telescope-vm/data/biome_maps/biome_map.png",
@@ -341,7 +341,7 @@
     },
     {
       "path": "build_scripts/build-holy-mountain-water-mask.mts",
-      "sha256": "83212bbe7635754840cf0481bd98505930057e25eebe3478a1f2c09d4911dc3c"
+      "sha256": "3c8810fdb30ba0bed11f8721dc2c20aa32c558212e6478580d3163b0ec2b4149"
     }
   ]
 }

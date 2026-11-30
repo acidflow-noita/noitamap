@@ -7,23 +7,26 @@ effect, not a complete recreation of Noita liquid rendering.
 
 ## Geometry and source
 
-`holy-mountain-water.json` records the capture identity, exact pool bounds and
-source hashes. The mask selects only the authored `water` material in the lower
-`temple/altar` room family, placed at the Lua offset of 260 world pixels. It
-contains 36 adjoining pool sections (18 Holy Mountains across three worlds),
-174,114 water pixels, and is 919 gzip bytes. No rendered-color classification,
-liquid settling, basin expansion or live material query is involved.
+Each captured background has a manifest in `src/liquids`. The mask uses the
+authored water pixels in the lower `temple/altar` rooms at the Lua offset of
+260 world pixels. West and east copies follow the in-game world width.
 
-Rebuild it offline with:
+| Capture | World width | Holy Mountain chunk rows | Pools across three worlds | Water pixels | Gzip bytes |
+|---|---:|---|---:|---:|---:|
+| Regular | 35,840 | 2, 5, 9, 12, 16, 20 | 18 | 174,114 | 919 |
+| NG+ | 32,768 | 2, 5, 12, 20 | 12 | 116,076 | 817 |
+| Nightmare | 32,768 | 2, 7, 12, 20 | 12 | 116,076 | 817 |
+
+Regenerate all three masks from the stock biome maps and room images with
 
 ```sh
 node --import tsx build_scripts/build-holy-mountain-water-mask.mts
 ```
 
-Unsupported capture identities, NG+, and simplistic backgrounds do not enable
-the effect. Looking outside the HM pools does not start the mask worker or load
-its asset. The same mask is used for live seeds and baked Daily maps; no Daily
-liquid-mask file is downloaded. Existing marker exclusions protect sprites.
+Live and baked maps use the mask for their capture. The viewer checks the
+three DZI identities, crop origins and sizes before enabling water animation.
+The worker loads the matching asset when a pool enters the view. Simplistic
+backgrounds skip the effect. Marker exclusions protect sprites.
 
 The former 15-pixel upper-basin reservations are removed from native terrain,
 scene preparation and both background presentation paths. The surrounding

@@ -12,7 +12,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 const ROOMS = new Set(['temple/altar', 'temple/altar_left', 'temple/altar_right', 'temple/altar_right_snowcastle']);
 
-export async function buildHolyMountainWaterMask() {
+const CAPTURES = [
+  { mapKey: 'dynamic-main-branch', biomeMap: 'biome_map.png', columns: 70, suffix: '' },
+  { mapKey: 'new-game-plus-dynamic-main-branch', biomeMap: 'biome_map_newgame_plus.png', columns: 64, suffix: '-ng-plus' },
+  { mapKey: 'nightmare-dynamic-main-branch', biomeMap: 'biome_map_nightmare.png', columns: 64, suffix: '-nightmare' },
+] as const;
+
+async function buildCapture(capture: typeof CAPTURES[number]) {
   const checks: { path: string; sha256: string }[] = [];
   const source = async (path: string) => {
     const bytes = await readFile(resolve(ROOT, path));
@@ -24,9 +30,10 @@ export async function buildHolyMountainWaterMask() {
     const bytes = await source(path);
     return decodePngToRgba(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   };
-  const map = await png(manifest.biomeMap);
+  const map = await png(`lib/noita-telescope-vm/data/biome_maps/${capture.biomeMap}`);
+  const worldWidth = map.width * 512;
   const waterId = MATERIAL_NAMES_BY_ID.indexOf('water');
-  if (waterId < 0 || map.width !== 70) throw new Error('Unsupported Holy Mountain material/map source');
+  if (waterId < 0 || map.width !== capture.columns || map.height !== 48) throw new Error('Unsupported Holy Mountain material/map source');
   const waterColors = new Set<number>((WANG_COLOR_TO_ID as [number, number][])
     .filter(([, id]) => id === waterId).map(([rgb]) => rgb));
   if (!waterColors.size) throw new Error('Water has no authored material color');
@@ -52,7 +59,7 @@ export async function buildHolyMountainWaterMask() {
       const i = p * 4, color = (map.data[i] << 16) | (map.data[i + 1] << 8) | map.data[i + 2];
       if (!colors.has(color)) continue;
       for (const pw of manifest.capture.parallelWorlds) {
-        const x = (p % map.width) * 512 - map.width * 256 + pw * manifest.capture.worldWidth + (rule.offsetX ?? 0) + left;
+        const x = (p % map.width) * 512 - map.width * 256 + pw * worldWidth + (rule.offsetX ?? 0) + left;
         const y = (Math.floor(p / map.width) - 14) * 512 + (rule.offsetY ?? 0) + top;
         blocks.push(maskBlock(x, y, width, height, pixels)!);
         pools.push({ key: rule.key, x, y, width, height, pixels: count });
@@ -65,16 +72,22 @@ export async function buildHolyMountainWaterMask() {
   pools.sort((a, b) => a.y - b.y || a.x - b.x);
   if (!blocks.length) throw new Error('Holy Mountain water mask is empty');
   const raw = encodeLiquidMask(blocks), compressed = gzipSync(raw, { level: 9 });
-  const { mapKey, sourceDate, filenameSeed, parallelWorlds, worldWidth } = manifest.capture;
-  const artifact = { path: 'src/liquids/assets/holy-mountain-water.bin.gz', bytes: compressed.byteLength,
+  const { sourceDate, filenameSeed, parallelWorlds } = manifest.capture;
+  const mapKey = capture.mapKey;
+  const name = 'holy-mountain-water' + capture.suffix;
+  const artifact = { path: `src/liquids/assets/${name}.bin.gz`, bytes: compressed.byteLength,
     sha256: sha256(compressed), rawBytes: raw.byteLength, rawSha256: sha256(raw) };
   await writeFile(resolve(ROOT, artifact.path), compressed);
-  await writeFile(resolve(ROOT, 'src/liquids/holy-mountain-water.json'), JSON.stringify({
+  await writeFile(resolve(ROOT, `src/liquids/${name}.json`), JSON.stringify({
     version: 1, scope: 'holy-mountain-water', material: 'water',
     capture: { mapKey, sourceDate, filenameSeed, parallelWorlds, worldWidth },
     artifact, pools, sourceChecks: checks,
   }, null, 2) + '\n');
-  console.log(`[HM water] ${pools.length} pool sections, ${pools.reduce((n, p) => n + p.pixels, 0)} water pixels, ${compressed.byteLength} compressed bytes`);
+  console.log(`[HM water] ${mapKey}: ${pools.length} pool sections, ${pools.reduce((n, p) => n + p.pixels, 0)} water pixels, ${compressed.byteLength} compressed bytes`);
+}
+
+export async function buildHolyMountainWaterMask() {
+  for (const capture of CAPTURES) await buildCapture(capture);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await buildHolyMountainWaterMask();

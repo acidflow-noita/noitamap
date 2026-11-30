@@ -1,18 +1,29 @@
 import Flatbush from 'flatbush';
 import { describe, expect, it } from 'vitest';
-import { supportsCapturedLiquidMask } from '../src/liquids/capture-identity';
+import { capturedWaterMap } from '../src/liquids/capture-identity';
 import { liquidMarkerExclusions } from '../src/liquids/marker-exclusions';
 import { getTileData } from '../src/data_sources/tile_data';
 import type { MarkerData } from '../src/telescope/poi-spatial-index';
 
 describe('liquid map inputs', () => {
-  it('accepts the current capture and rejects other map geometry or an unreviewed seed', () => {
-    expect(supportsCapturedLiquidMask()).toBe(true);
-    expect(supportsCapturedLiquidMask(getTileData('regular-main-branch'))).toBe(false);
+  const regular = { worldSize: 70, isNGP: false }, ngPlus = { worldSize: 64, isNGP: true };
+  const nightmare = { worldSize: 64, isNGP: false, gameMode: 'nightmare' };
+  it('matches each mode to the correct capture, independent of the procedural seed or DZI order', () => {
+    expect(capturedWaterMap(regular)).toBe('dynamic-main-branch');
+    expect(capturedWaterMap(ngPlus)).toBe('new-game-plus-dynamic-main-branch');
+    expect(capturedWaterMap(nightmare)).toBe('nightmare-dynamic-main-branch');
+    const current = getTileData('nightmare-dynamic-main-branch');
+    expect(capturedWaterMap(nightmare, current.slice().reverse().map(v => ({ ...v, url: v.url + '?v=updated' }))))
+      .toBe('nightmare-dynamic-main-branch');
+    expect(capturedWaterMap(ngPlus, current)).toBeNull();
+    expect(capturedWaterMap({ ...ngPlus, worldSize: 70 })).toBeNull();
+  });
+  it('rejects a missing or duplicated world, a moved crop, and an unreviewed capture', () => {
     const current = getTileData('dynamic-main-branch');
-    expect(supportsCapturedLiquidMask(current.slice(0, 1))).toBe(false);
-    expect(supportsCapturedLiquidMask(current.map(item => ({ ...item, url: item.url.replace('78633191', '123456') })))).toBe(false);
-    expect(supportsCapturedLiquidMask(current.map(item => ({ ...item, url: item.url + '?v=new-cache' })))).toBe(true);
+    for (const entries of [getTileData('regular-main-branch'), current.slice(0, 1), current.map(() => current[0]),
+      current.map(v => ({ ...v, dziContent: v.dziContent.replace('-31744', '-31232') })),
+      current.map(v => ({ ...v, url: v.url.replace('78633191', '123456') }))])
+      expect(capturedWaterMap(regular, entries)).toBeNull();
   });
   it('protects sprite hotspots, compound images and rotated wands, skipping click-only landmarks', () => {
     const items = [

@@ -40,11 +40,15 @@ const createBridge = new Function('exports', 'attachBiomeBackgroundLayer', '_bgL
   const dynamicTiledImages = new Set();
   let dynamicOverlayElements = [], dynamicBlobUrls = [], activeOrbTargets = [];
   const isGLTerrainEnabled = () => false, isInstantTerrainEnabled = () => false, isLightMode = () => false;
-  const isSimplisticBackground = () => false, supportsCapturedLiquidMask = () => false;
+  const isSimplisticBackground = () => false, capturedWaterMap = () => null;
   const clearPortalAnimations = () => {}, clearInstantTerrain = () => {}, clearTerrainPngEncoders = () => {};
   const clearLiquidWobble = () => {};
-  let finish;
+  const pixelSceneConfig = { enabled: true, layers: { background: true } };
+  const addMinesEntranceBackdrops = () => {};
+  let finish, signalReady;
+  const ready = new Promise(resolve => { signalReady = resolve; });
   const addBiomeLayersProgressively = (_viewer, _result, _generation, firstPaint) => new Promise(resolve => {
+    signalReady();
     finish = () => {
       firstPaint();
       // End after the production handoff; unrelated POI preparation is outside this fixture.
@@ -53,7 +57,7 @@ const createBridge = new Function('exports', 'attachBiomeBackgroundLayer', '_bgL
     };
   });
   ${bridgeCode}
-  return { render: renderGenerationResult, finish: () => finish() };
+  return { render: renderGenerationResult, ready, finish: () => finish() };
 `);
 
 let OSD: any, texture: any, original: Uint8ClampedArray;
@@ -279,7 +283,7 @@ describe("native biome backgrounds through installed OSD and native canvas", () 
         const backgrounds = items.filter(item => item.source.__biomeBg);
         expect(backgrounds).toHaveLength(3);
         expect(paint).not.toHaveBeenCalled();
-        bridge.finish(); await pending;
+        await bridge.ready; bridge.finish(); await pending;
         expect(paint).toHaveBeenCalledOnce();
         expect(items).not.toContain(replaced);
         expect(items.filter(item => item.source.__biomeBg)).toEqual(backgrounds);
