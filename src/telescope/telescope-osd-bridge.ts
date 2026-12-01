@@ -1823,6 +1823,14 @@ interface ScenePngIndex {
 }
 let _pngIndex: ScenePngIndex | null = null;
 
+// _pixel_scenes.xml declares no foreground art for these material scenes.
+// Only the Hiisi Base exit has a background. Never inherit the unrelated altar art.
+const exitCapsuleBackgrounds = new Map<string, string | null>([
+  ['snowcave/altar_snowcave_capsule', null],
+  ['snowcastle/altar_snowcastle_capsule', 'data/biome_impl/temple/altar_snowcastle_capsule_background.png'],
+  ['vault/altar_vault_capsule', null],
+]);
+
 async function getScenePngIndex(): Promise<ScenePngIndex> {
   if (_pngIndex) return _pngIndex;
   const zip = await getDataZip();
@@ -1880,12 +1888,15 @@ async function getScenePngIndex(): Promise<ScenePngIndex> {
 
 /** Resolve best matching zip path for a scene across lookup maps, with suffix-stripping fallback. */
 function resolveScenePath(
-  byPath: Map<string, string>,
-  byName: Map<string, string>,
-  biome: string,
-  name: string,
-  sceneKey: string
+  index: ScenePngIndex, sceneKey: string, layer: 'visual' | 'background'
 ): string | undefined {
+  if (exitCapsuleBackgrounds.has(sceneKey)) {
+    return layer === 'background' ? exitCapsuleBackgrounds.get(sceneKey) ?? undefined : undefined;
+  }
+  const split = sceneKey.indexOf('/');
+  const biome = split < 0 ? '' : sceneKey.slice(0, split), name = sceneKey.slice(split + 1);
+  const byPath = layer === 'visual' ? index.visualByPath : index.bgByPath;
+  const byName = layer === 'visual' ? index.visualByName : index.bgByName;
   let found = byPath.get(sceneKey) || byName.get(name);
   if (found) return found;
   let base = name;
@@ -1985,14 +1996,13 @@ async function loadVisualPngBitmap(sceneKey: string): Promise<ImageBitmap | null
   if (slashIdx === -1) return null;
 
   const biome = sceneKey.substring(0, slashIdx);
-  const name = sceneKey.substring(slashIdx + 1);
 
   const idx = await getScenePngIndex();
 
-  const visualPath = resolveScenePath(idx.visualByPath, idx.visualByName, biome, name, sceneKey);
+  const visualPath = resolveScenePath(idx, sceneKey, 'visual');
   // Skip backgrounds for biomes where the prebaked map already provides the bg
   const skipBg = biome === 'temple' || biome === 'general';
-  const bgPath = skipBg ? undefined : resolveScenePath(idx.bgByPath, idx.bgByName, biome, name, sceneKey);
+  const bgPath = skipBg ? undefined : resolveScenePath(idx, sceneKey, 'background');
 
   if (!visualPath && !bgPath) {
     if (!_visualPngMissLog.has(sceneKey)) {
@@ -2070,14 +2080,15 @@ async function worldEdgesFor(result: GenerationResult, current: () => boolean) {
 function sceneRenderKey(scene: { key: string; variantKey?: string; x?: number; y?: number; entranceParts?: PixelScene[] }, seed: number): string {
   const vk = scene.variantKey || '';
   if (scene.entranceParts) return entranceTileKey(scene.entranceParts, scene, seed, entranceLayers);
-  // Native materials/backdrops are phased in world space; edge decorations
-  // also depend on the seed. Only these five layouts need revised entries.
-  if (isWaterCaveLayout(scene.key)) {
+  // Native materials are phased in world space and edge decorations depend on the seed.
+  if (isWaterCaveLayout(scene.key) || exitCapsuleBackgrounds.has(scene.key)) {
     const name = scene.key.substring(scene.key.lastIndexOf('/') + 1);
     const layers = pixelSceneConfig.layerOverrides[name] || pixelSceneConfig.layerOverrides[scene.key];
     const background = layers?.background ?? pixelSceneConfig.layers.background;
     const mid = layers?.mid ?? pixelSceneConfig.layers.mid;
-    return `${scene.key}|watercave-world-edges-v3|${seed}|${vk || 'biome=watercave'}|${scene.x ?? 0},${scene.y ?? 0}|${+background},${+mid}`;
+    const waterCave = isWaterCaveLayout(scene.key);
+    const version = waterCave ? 'watercave-world-edges-v3' : 'exit-capsule-v1';
+    return `${scene.key}|${version}|${seed}|${vk || (waterCave ? 'biome=watercave' : '')}|${scene.x ?? 0},${scene.y ?? 0}|${+background},${+mid}`;
   }
   if (pitPart(scene.key) >= 0) return `${scene.key}|${seed}|${vk}`;
   const mat = vk.split('&').filter(p => p && !p.startsWith('biome='));
@@ -2190,6 +2201,7 @@ async function compositeSceneBitmap(
 
   const caveBiome = carvedRoomBiome(key);
   const waterCave = isWaterCaveLayout(key);
+  const exitCapsule = exitCapsuleBackgrounds.has(key);
   const skipBg = biome === 'temple' || (biome === 'general' && !caveBiome);
 
   const override = pixelSceneConfig.layerOverrides[name] || pixelSceneConfig.layerOverrides[key];
@@ -2198,24 +2210,40 @@ async function compositeSceneBitmap(
   const wantVis = override?.visual ?? pixelSceneConfig.layers.visual;
 
   const part = pitPart(key);
-  const visualPath = wantVis && !waterCave && part < 0 ? resolveScenePath(idx.visualByPath, idx.visualByName, biome, name, key) : undefined;
+  const visualPath = wantVis && !waterCave && part < 0 ? resolveScenePath(idx, key, 'visual') : undefined;
   const bgPath = skipBg || !wantBg ? undefined : part >= 0 ? pitBackground(part)
-    : resolveScenePath(idx.bgByPath, idx.bgByName, biome, name, key);
+    : resolveScenePath(idx, key, 'background');
 
   const zip = await getDataZip();
   let bgData: ImageData | null = null;
   let visualData: ImageData | null = null;
 
   if (zip && bgPath) {
-    bgData = await decodeScenePng(zip, bgPath, !!caveBiome).catch(() => null);
+    const decoded = decodeScenePng(zip, bgPath, !!caveBiome || exitCapsule);
+    bgData = exitCapsule ? await decoded : await decoded.catch(() => null);
     if (bgData && scene.width > 0 && bgData.width < scene.width / 2) bgData = null;
   }
+  if (exitCapsule && bgPath && !bgData) throw new Error(`Missing exit capsule background: ${bgPath}`);
   if (zip && visualPath) {
     visualData = await decodeScenePng(zip, visualPath).catch(() => null);
   }
 
   let midBitmap: ImageBitmap | null = null;
-  if (wantMid && waterCave) {
+  if (wantMid && exitCapsule) {
+    const raw = await ensurePixelSceneData(key, { art: false });
+    if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement) || scene.x === undefined || scene.y === undefined)
+      throw new Error(`Missing exit capsule materials or placement: ${key}`);
+    const { loadSceneMaterialPainter } = await import('./terrain-scenes');
+    const placed = { ...scene, x: scene.x, y: scene.y };
+    const source = { data: raw.imgElement, width: raw.width, height: raw.height, skipEdgeTextures: !!raw.skipEdgeTextures };
+    const image = new ImageData(raw.width, raw.height);
+    image.data.set((await loadSceneMaterialPainter())(placed, source).pixels);
+    if (world) {
+      const { paintSceneEdges } = await import('./scene-material-edges');
+      await paintSceneEdges(image.data, placed, source, await world());
+    }
+    midBitmap = await createImageBitmap(image);
+  } else if (wantMid && waterCave) {
     // Always use the raw source, not a legacy scene instance's flat recolor.
     const raw = await ensurePixelSceneData(scene.key, { art: false });
     if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement))
@@ -2295,7 +2323,7 @@ async function compositeSceneBitmap(
   if (hasMid && !hasBg && !hasVis) {
     cw = midBitmap!.width;
     ch = midBitmap!.height;
-    kind = waterCave ? 'composite' : 'fallback';
+    kind = waterCave || exitCapsule ? 'composite' : 'fallback';
   } else if (hasVis && !hasBg && !hasMid) {
     cw = visualData!.width;
     ch = visualData!.height;
@@ -2357,7 +2385,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
     try {
       // These scenes need actual placement coordinates, seed or biome context.
       const allKeys = getAllPixelSceneKeys().filter(key => !carvedRoomBiome(key) && !isWaterCaveLayout(key)
-        && key !== 'general/the_end_shop' && key !== 'general/orbroom');
+        && !exitCapsuleBackgrounds.has(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom');
       if (allKeys.length === 0) return;
       const cached = await getCachedSceneBitmapKeys();
       const missing = allKeys.filter(k => !cached.has(k));
@@ -2465,18 +2493,20 @@ export async function prepareTerrainSceneData(result: GenerationResult): Promise
       throw new Error(`Missing full-resolution scene material data: ${scene.key}`);
     const override = pixelSceneConfig.layerOverrides[scene.name] || pixelSceneConfig.layerOverrides[scene.key];
     let backgroundArt = null;
-    if ((override?.background ?? pixelSceneConfig.layers.background) && raw.backgroundArt) {
+    const exitCapsule = exitCapsuleBackgrounds.has(scene.key);
+    const backgroundPath = exitCapsule ? exitCapsuleBackgrounds.get(scene.key) : raw.backgroundArt;
+    if ((override?.background ?? pixelSceneConfig.layers.background) && backgroundPath) {
       // Engine backgrounds live in the main archive; spliced backgrounds
       // (including both moons) use the prepared pixel-scene archive instead.
-      const file = await readTelescopeAsset(raw.backgroundArt);
-      if (!file) throw new Error(`Missing scene background: ${raw.backgroundArt}`);
+      const file = await readTelescopeAsset(backgroundPath);
+      if (!file) throw new Error(`Missing scene background: ${backgroundPath}`);
       backgroundArt = decodePngToRgba(await file.arrayBuffer());
     }
     sources[scene.key] = {
       data: (override?.mid ?? pixelSceneConfig.layers.mid) ? raw.imgElement : new Uint8Array(raw.imgElement.length),
       width: raw.width, height: raw.height,
       skipEdgeTextures: !!raw.skipEdgeTextures,
-      visualArt: (override?.visual ?? pixelSceneConfig.layers.visual) ? raw.visualArt : null,
+      visualArt: !exitCapsule && (override?.visual ?? pixelSceneConfig.layers.visual) ? raw.visualArt : null,
       backgroundArt,
     };
   }
@@ -2538,7 +2568,7 @@ async function buildSceneBitmaps(
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
   const renderKey = (scene: PixelScene) => {
     const key = sceneRenderKey(scene, result.seed);
-    if (!scene.entranceParts && !isWaterCaveLayout(scene.key) && scene.key !== 'general/orbroom#floor') return key;
+    if (!scene.entranceParts && !isWaterCaveLayout(scene.key) && !exitCapsuleBackgrounds.has(scene.key) && scene.key !== 'general/orbroom#floor') return key;
     return key + (detailOnTop ? '|undressed' : '|world=' + contextKey);
   };
   let validScenes = renderableScenes(result);
