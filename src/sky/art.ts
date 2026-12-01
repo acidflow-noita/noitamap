@@ -1,3 +1,4 @@
+import { createSkyGrading, type SkyGradeIndex } from './biome-grade';
 import type { SkyTempleName, SkyTempleRegion } from './mask';
 import { createSkyPainter, type SkyAtmosphere, type SkySprite } from './parallax';
 import type { StartingSky } from './start-state';
@@ -5,6 +6,7 @@ import type { StartingSky } from './start-state';
 type SkyArtIndex = {
   sprites: { id: number; width: number; height: number; hasColor: boolean }[];
   biomes: Record<SkyTempleName, Required<SkyAtmosphere>>;
+  grading: SkyGradeIndex;
 };
 
 export async function painterFromArchive(source: ArrayBuffer | Response, state: StartingSky, regions: readonly SkyTempleRegion[] = []) {
@@ -26,9 +28,10 @@ export async function painterFromArchive(source: ArrayBuffer | Response, state: 
     const rgba = hasColor ? take(width * height * 4) : undefined;
     sprites.set(id, { width, height, alpha, rgba });
   }
+  const grade = createSkyGrading(index.grading, take(index.grading.width * index.grading.height),
+    state.type === 'snow' || state.type === 'slush', state.frame);
   if (offset !== buffer.byteLength) throw new Error('Invalid sky artwork length');
   const paint = createSkyPainter({ palette, sprites }, state);
-  if (!regions.length) return paint;
   const paintObservation: typeof paint = (rect, mask, camera, atmosphere) => {
     // 0xc43037 samples the biome at the camera center, then 0xc43155
     // updates WorldState over time. One startup panorama has one atmosphere.
@@ -36,10 +39,14 @@ export async function painterFromArchive(source: ArrayBuffer | Response, state: 
     // islands. A stationary observation in a temple can use its settled state.
     const region = camera && regions.find(r => camera.x >= r.x && camera.x < r.x + r.width &&
       camera.y >= r.y && camera.y < r.y + r.height);
-    if (!region) return paint(rect, mask, camera, atmosphere);
-    const t = index.biomes[region.name];
-    return paint(rect, mask, camera, { ...t, clouds: Math.max(state.clouds, t.clouds),
-      fog: Math.max(state.fog, t.fog), ...atmosphere });
+    if (region) {
+      const t = index.biomes[region.name];
+      atmosphere = { ...t, clouds: Math.max(state.clouds, t.clouds),
+        fog: Math.max(state.fog, t.fog), ...atmosphere };
+    }
+    const rgba = paint(rect, mask, camera, atmosphere);
+    grade(rect, rgba, camera);
+    return rgba;
   };
   return paintObservation;
 }

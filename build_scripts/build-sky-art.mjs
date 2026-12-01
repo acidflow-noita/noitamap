@@ -39,7 +39,49 @@ for (const [name, file] of Object.entries({ barren: 'barren', potion_mimics: 'po
     fog: Number(attributes.get('fog_target_mod') ?? 0),
   };
 }
-const index = Buffer.from(JSON.stringify({ sprites, biomes }));
+// Pack the real regular biome map and only the surface modifiers applied by
+// the game scripts. Both weather variants share a single byte per map cell.
+const registry = (await data.file('data/biome/_biomes_all.xml').async('string')).replace(/<!--[\s\S]*?-->/g, '');
+const mapPath = registry.match(/\bbiome_image_map="([^"]+)"/)[1];
+const offsetY = Number(registry.match(/\bbiome_offset_y="(\d+)"/)[1]);
+const map = decodePngToRgba(await data.file(mapPath).async('arraybuffer'));
+const lua = async file => (await data.file('data/scripts/' + file + '.lua').async('string')).replace(/--[^\n]*/g, '');
+const modifiers = await lua('biome_modifiers');
+const weather = (await lua('init')).match(/\bif snows then\b([\s\S]+?)\belseif rains then\b/)[1];
+const tags = ['FREEZING', 'HOT', 'FREEZING_COSMETIC'];
+const targets = [[1, 1, 1, 0]];
+for (const tag of tags) {
+  const block = modifiers.split(new RegExp('\\bid\\s*=\\s*"' + tag + '"'))[1]?.split(/\bid\s*=\s*"/)[0];
+  const fields = new Map(Array.from((block ?? '').matchAll(/BiomeSetValue\(\s*biome_filename,\s*"color_grading_(\w+)",\s*([\d.]+)\s*\)/g),
+    m => [m[1], Number(m[2])]));
+  if (fields.size !== 4) throw new Error('Missing color grade for ' + tag);
+  targets.push(['r', 'g', 'b', 'grayscale'].map(ch => fields.get(ch)));
+}
+const surface = modifiers.match(/function get_modifier_mappings\(\)([\s\S]+?)function init_biome_modifiers/)[1];
+function surfaceGrades(src) {
+  const grades = new Map();
+  for (const [, biome, tag] of src.matchAll(/(?:apply|set)_modifier_if_has_none\(\s*"(\w+)",\s*"(FREEZING|HOT)"\s*\)/g))
+    grades.set(biome, tags.indexOf(tag) + 1);
+  for (const [, biome] of src.matchAll(/result\["(\w+)"\]\s*=\s*biome_modifier_cosmetic_freeze/g))
+    grades.set(biome, tags.indexOf('FREEZING_COSMETIC') + 1);
+  for (const [, biome] of src.matchAll(/apply_modifier_from_data\(\s*"(\w+)",\s*biome_modifier_cosmetic_freeze\s*\)/g))
+    grades.set(biome, tags.indexOf('FREEZING_COSMETIC') + 1);
+  return grades;
+}
+const dry = surfaceGrades(surface), snow = surfaceGrades(weather), codes = new Map();
+for (const [tag] of registry.matchAll(/<Biome\b[^>]*>/g)) {
+  const biome = tag.match(/biome_filename="[^"]*\/([^/"]+)\.xml"/)[1];
+  const color = parseInt(tag.match(/\bcolor="([a-fA-F0-9]+)"/)[1], 16) & 0xffffff;
+  const base = dry.get(biome) ?? 0;
+  codes.set(color, base | ((snow.get(biome) ?? base) << 4));
+}
+const cells = Uint8Array.from({ length: map.width * map.height }, (_, i) => {
+  const p = i * 4;
+  return codes.get(map.data[p] << 16 | map.data[p + 1] << 8 | map.data[p + 2]) ?? 0;
+});
+planes.push(cells);
+const grading = { width: map.width, height: map.height, offsetY, targets };
+const index = Buffer.from(JSON.stringify({ sprites, biomes, grading }));
 const length = Buffer.alloc(4);
 length.writeUInt32LE(index.length);
 await writeFile(new URL('../src/sky/sky-art.bin', import.meta.url),

@@ -2,6 +2,8 @@ import { NollaPrng } from '../telescope/starting-equipment/rng.js';
 
 const f = Math.fround;
 const rngScale = 4.656612875e-10;
+export const skyReferenceFrame = 300;
+const timestep = f(1 / 60), clockTick = f(timestep * f(0.0015));
 
 // The two 6-bit correction tables in Noita's weather noise generator are
 // weighted sums of the bits. The fine correction accumulates in float32.
@@ -34,8 +36,8 @@ function weatherNoise(seed: number) {
     const sample = table[index & 1023];
     return index & 1024 ? -sample : sample;
   }
-  return (frequency: number) => {
-    const position = f(f(seed) * f(frequency)); // time_total is zero on initialization
+  return (frequency: number, elapsed: number) => {
+    const position = f(f(f(seed) + f(elapsed * 100)) * f(frequency)); // 0xc41008
     const index = Math.floor(position);
     const fraction = f(position - index);
     const blend = f(f(3 - 2 * fraction) * f(fraction * fraction));
@@ -108,26 +110,59 @@ function precipitation(seed: number, observedAt: Date) {
   return { type, fog, clouds: Math.max(fog, next()) };
 }
 
-/** Newly initialized world state. A continuing save can have its own clock. */
-export function startingSky(seed: number, ngPlus: number, observedAt: Date, introHasPlayed = true) {
+// 0xc430d8 checks the local calendar for the Finnish midsummer event.
+// Our reproducible snapshot uses the bake's UTC date for that calendar.
+const midsummerDays = [25, 24, 23, 21, 20, 19, 25, 23, 22, 21, 20, 25, 24, 23, 22, 20, 19, 25, 24];
+
+/** A new world's frozen opening. Frame zero samples the unadvanced constructor. */
+export function startingSky(seed: number, ngPlus: number, observedAt: Date, introHasPlayed = true, frame = skyReferenceFrame) {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
-      !Number.isInteger(ngPlus) || ngPlus < 0 || !Number.isFinite(observedAt.getTime())) {
-    throw new RangeError('Starting sky needs a world seed, NG+ count and valid observation time');
+      !Number.isInteger(ngPlus) || ngPlus < 0 || !Number.isFinite(observedAt.getTime()) || !Number.isSafeInteger(frame) || frame < 0) {
+    throw new RangeError('Invalid starting sky seed, NG+ count, observation time or frame');
   }
   const noise = weatherNoise(seed);
   const weather = precipitation((seed + ngPlus) >>> 0, observedAt);
   const seedByte = seed & 255;
   const threshold = seedByte === 11 ? 0.5 : seedByte < 9 ? 0.75 : 1;
-  // 0xc40ff0 combines native atmospheric noise and Lua precipitation targets.
+  let elapsed = 0;
   const amount = (frequency: number, cutoff: number, gain: number) =>
-    Math.min(1, Math.max(0, f(f(noise(frequency) - f(threshold * f(cutoff))) * f(gain))));
-  const cloudHeight = f(noise(0.01) + 0.5);
+    Math.min(1, Math.max(0, f(f(noise(frequency, elapsed) - f(threshold * f(cutoff))) * f(gain))));
+  const approach = (current: number, target: number) => {
+    const difference = f(target - current);
+    return Math.abs(difference) > f(0.005) ? f(current + f(f(difference * timestep) * f(0.2))) : current;
+  };
+  // 0xc41fd1 initializes live values from natural noise. Lua sets its
+  // precipitation targets on the first update; smoothing uses the previous
+  // target, then 0xc4332e recomputes that target from the elapsed world clock.
+  let fog = amount(0.0211, 0.14, 4), clouds = amount(0.007151, 0.1, 8.1);
+  let fogTarget = fog, cloudsTarget = clouds;
+  const clock = worldClock(seed, introHasPlayed);
+  let time = clock.time;
+  const year = Math.max(0, Math.min(midsummerDays.length - 1, observedAt.getUTCFullYear() - 2021));
+  const midsummer = observedAt.getUTCMonth() === 5 && observedAt.getUTCDate() === midsummerDays[year];
+  const initialHeights = startingCloudHeights(seed);
+  let cloud1Y = initialHeights.startCloud1Y, cloud2Y = initialHeights.startCloud2Y;
+  let cloudHeight = f(noise(0.01, elapsed) + 0.5);
+  for (let tick = 0; tick < frame; tick++) {
+    elapsed = f(elapsed + clockTick);
+    time = f(time + clockTick);
+    if (time >= 1) time = f(time - 1);
+    if (midsummer) time = time <= 0.5 ? f(f(time * 2) * f(0.2)) : f(f(f(f(time - 0.5) * 2) * f(0.2)) + f(0.8));
+    fog = approach(fog, fogTarget);
+    clouds = approach(clouds, cloudsTarget);
+    fogTarget = Math.max(weather.fog, amount(0.0211, 0.14, 4));
+    cloudsTarget = Math.max(weather.clouds, amount(0.007151, 0.1, 8.1));
+    cloudHeight = f(noise(0.01, elapsed) + 0.5);
+    // Gameplay sends the first cloud height target to both ordinary sheets
+    // (0x6f1d40). The renderer eases their independent initial positions.
+    const cloudY = f(f(cloudHeight * 127) - 27);
+    cloud1Y = f(cloud1Y + f(f(cloudY - cloud1Y) * f(1 / 600)));
+    cloud2Y = f(cloud2Y + f(f(cloudY - cloud2Y) * f(1 / 600)));
+  }
   return {
-    ...worldClock(seed, introHasPlayed),
-    ...startingCloudHeights(seed),
-    type: weather.type,
-    fog: Math.max(weather.fog, amount(0.0211, 0.14, 4)),
-    clouds: Math.max(weather.clouds, amount(0.007151, 0.1, 8.1)),
+    time, elapsed, frame, noGradient: clock.noGradient, type: weather.type,
+    fog, clouds, fogTarget, cloudsTarget,
+    ...initialHeights, cloud1Y, cloud2Y,
     cloudLayer1Y: f(f(cloudHeight * 127) - 27),
     cloudLayer2Y: f(f(cloudHeight * 285) - 100),
   };

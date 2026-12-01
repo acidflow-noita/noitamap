@@ -6,7 +6,7 @@ const winter = new Date('2026-12-01T18:00:00Z');
 
 describe('Noita starting sky', () => {
   it('reproduces a returning player’s saved clock', () => {
-    const { time } = startingSky(519012762, 0, november);
+    const { time } = startingSky(519012762, 0, november, true, 0);
     let clock = time;
     let elapsed = 0;
     const tick = Math.fround(Math.fround(1 / 60) * Math.fround(0.0015));
@@ -20,16 +20,46 @@ describe('Noita starting sky', () => {
   });
 
   it('respects the extra returning-player draw and the native cloud noise', () => {
-    const returning = startingSky(786433191, 0, november);
-    expect(returning).toEqual({
+    const returning = startingSky(786433191, 0, november, true, 0);
+    expect(returning).toMatchObject({
       time: 0.1648452877998352, noGradient: true, type: 'rain',
-      fog: 0.4717289209365845, clouds: 0.8909935355186462,
+      fog: 0.28658485412597656, clouds: 0, elapsed: 0,
       startCloud1Y: -3.324381113052368, startCloud2Y: 54.31428527832031,
       cloudLayer1Y: 6.182781219482422, cloudLayer2Y: -25.534706115722656,
     });
-    expect(startingSky(786433191, 0, november, false)).toEqual({
+    expect(startingSky(786433191, 0, november, false, 0)).toEqual({
       ...returning, time: 0.5127723217010498, noGradient: false,
     });
+    expect(startingSky(786433191, 0, november, true, 1)).toMatchObject({
+      fogTarget: 0.4717289209365845, cloudsTarget: 0.8909935355186462,
+    });
+  });
+
+  it('replays the observed opening fog, cloud cover and daylight for a rainy game', () => {
+    // WorldStateComponent, returning player in Hills, seed 4208. Both targets
+    // were already active on frame 1; the live values first moved on frame 2.
+    const trace = [
+      [1, 0.942363, 0.245793, 0], [2, 0.942388, 0.247330, 0.003315],
+      [30, 0.943087, 0.288358, 0.091790], [132, 0.945634, 0.409196, 0.352374],
+      [300, 0.949830, 0.537056, 0.628102], [310, 0.950080, 0.542637, 0.640137],
+    ];
+    const date = new Date('2026-12-02T00:00:00Z');
+    for (const [frame, time, fog, rain] of trace) {
+      const state = startingSky(4208, 0, date, true, frame);
+      expect(state.time).toBeCloseTo(time, 6);
+      expect(state.elapsed).toBeCloseTo(frame * 0.000025, 6);
+      expect(state.fogTarget).toBeCloseTo(0.707015, 6);
+      expect(state.cloudsTarget).toBeCloseTo(0.994613, 6);
+      expect(state.fog).toBeCloseTo(fog, 5);
+      expect(state.clouds).toBeCloseTo(rain, 5);
+    }
+    expect(startingSky(4208, 0, date)).toEqual(startingSky(4208, 0, date, true, 300));
+    const start = startingSky(4208, 0, date, true, 0);
+    expect(start.cloud1Y).toBe(start.startCloud1Y);
+    expect(start.cloud2Y).toBe(start.startCloud2Y);
+    const later = startingSky(4208, 0, date);
+    expect(Math.abs(later.cloud1Y - later.cloudLayer1Y)).toBeLessThan(Math.abs(start.cloud1Y - start.cloudLayer1Y));
+    expect(Math.abs(later.cloud2Y - later.cloudLayer1Y)).toBeLessThan(Math.abs(start.cloud2Y - start.cloudLayer1Y));
   });
 
   it('freezes each cloud bank inside its own native starting range', () => {
@@ -52,9 +82,9 @@ describe('Noita starting sky', () => {
 
   it('takes winter and NG+ precipitation from the same streams as the game Lua', () => {
     expect(startingSky(8, 0, november).type).toBe('clear');
-    expect(startingSky(8, 0, winter)).toMatchObject({ type: 'snow', fog: 0.6460732221603394 });
-    expect(startingSky(33, 0, winter)).toMatchObject({ type: 'slush', clouds: 0.3247219920158386 });
-    expect(startingSky(93, 0, winter)).toMatchObject({ type: 'rain_heavy', fog: 0.42896735668182373 });
+    expect(startingSky(8, 0, winter)).toMatchObject({ type: 'snow', fogTarget: 0.6460732221603394 });
+    expect(startingSky(33, 0, winter)).toMatchObject({ type: 'slush', cloudsTarget: 0.3247219920158386 });
+    expect(startingSky(93, 0, winter)).toMatchObject({ type: 'rain_heavy', fogTarget: 0.42896735668182373 });
     const initial = startingSky(7, 0, winter);
     expect(startingSky(7, 1, winter)).toMatchObject({
       type: 'snow', time: initial.time, cloudLayer1Y: initial.cloudLayer1Y,
