@@ -25,8 +25,6 @@ import { getUnlocksFromURL, unlocksChanged, UNLOCK_KEYS, getUrlUnlockKind } from
 import { getPillarFlagsFromURL } from "./pillars-unlocks";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
 import { isLightMode } from "./light-mode";
-import { isSimplisticBackground } from "./simplistic-background";
-import { clearSeededSky, showSeededSky, skyStartTime } from "./sky/layer";
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import {
   renderGenerationResult,
@@ -78,7 +76,6 @@ let currentGameMode: DynamicGameMode = "normal";
 let currentNGPlus = 0;
 export function getCurrentNGPlus(): number { return currentNGPlus; }
 let currentSeed: number | null = null;
-let skySelectedAt = 0;
 let currentIsDaily: boolean = false;
 let currentUnlocksKey: string | null = null;
 let currentAllowsBaked: boolean | null = null;
@@ -240,10 +237,6 @@ async function runDynamicMapRequest(
   if (gameMode === "nightmare" && parseURL().dailySeed) updateURLWithSeed(seed, false);
   const ngPlus = gameMode === "nightmare" ? 0 : opts.ngPlus ?? 0;
   const modeChanged = currentGameMode !== gameMode || ngPlus !== currentNGPlus;
-  if (modeChanged || seed !== currentSeed || !skySelectedAt) {
-    clearSeededSky(viewer);
-    skySelectedAt = Date.now();
-  }
   beginAltSeed(seed, gameMode, ngPlus);
   opts.onMapReplacementStart?.();
   if (myToken !== generationToken) return null;
@@ -449,12 +442,6 @@ async function runDynamicMapRequest(
     // Baked terrain needs no live renderer or speculative asset preparation.
     const bakedData = await bakedProbePromise;
     if (myToken !== generationToken) return null;
-    const skyMode = ngPlus ? "ng-plus" : gameMode === "nightmare" ? "nightmare" : "regular";
-    if (skyMode === "regular" && isSimplisticBackground()) clearSeededSky(viewer);
-    else {
-      const stamp = bakedData?.probe.baked ? bakedData.probe.placements[0]?.bust : undefined;
-      showSeededSky(viewer, skyMode, seed, ngPlus, skyStartTime(bakedData?.generation ?? null, stamp, skySelectedAt), lightMode);
-    }
     if (bakeOnly && !bakedData?.generation) {
       // Valid pyramids were attached above. Keep those tiles usable even if
       // the matching POI files are unavailable. Selecting the map again retries.
@@ -705,7 +692,6 @@ export async function runDynamicMapFromURL(opts: DynamicMapOptions, requirePubli
  * Clear all dynamic overlays from the viewer.
  */
 export function clearDynamicMap(viewer: any): void {
-  clearSeededSky(viewer);
   scenePrefetchLifetime?.abort();
   scenePrefetchLifetime = undefined;
   releaseParallelWorlds();

@@ -16,10 +16,10 @@ const rooms: Record<string, { url: string; markerX: number; markerY: number }> =
 const capturedTileRoots = getTileData('dynamic-main-branch').map(({ url }) => url.replace(/\.dzi$/, '_files/'));
 interface PatchItem {
   setOpacity(opacity: number): void;
-  source?: { tilesUrl?: string; __simplisticBase?: boolean; __seededSky?: boolean };
+  source?: { tilesUrl?: string; __simplisticBase?: boolean };
 }
 function isCapturedBase(item: PatchItem) {
-  return item.source?.__seededSky || item.source?.__simplisticBase || capturedTileRoots.some(root => item.source?.tilesUrl?.startsWith(root));
+  return item.source?.__simplisticBase || capturedTileRoots.some(root => item.source?.tilesUrl?.startsWith(root));
 }
 interface PatchViewer {
   addTiledImage(options: {
