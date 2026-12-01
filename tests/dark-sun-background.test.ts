@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { decode } from 'fast-png';
+import JSZip from 'jszip';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { MOON_BOUNDS } from '../src/portals/suns/moon-patches';
 import { WORLD_TOP } from '../src/telescope/terrain-policy';
@@ -9,6 +11,14 @@ const source = readFileSync('public/biome_bg/background_the_end.png');
 const raw = decode(source);
 const bounds = MOON_BOUNDS.dark_sun;
 const phaseX = -17920, phaseY = WORLD_TOP;
+
+it('uses the native upper Moon silhouette down to the transparent edge pixels', async () => {
+  const archive = await JSZip.loadAsync(readFileSync('public/data.zip'));
+  const visual = await archive.file('data/biome_impl/spliced/moon_visual.png')!.async('nodebuffer');
+  const alpha = (buffer: Buffer) => sharp(buffer).ensureAlpha().extractChannel('alpha').raw().toBuffer();
+  const patch = readFileSync('src/portals/assets/backgrounds/upper-moon-mask.png');
+  expect((await alpha(patch)).equals(await alpha(visual))).toBe(true);
+});
 
 describe('Dark Moon replacement artwork', () => {
   it.each([false, true])('matches the surrounding Hell texture at every pixel (baked=%s)', async baked => {

@@ -22,13 +22,13 @@ function fixture(baked = false) {
   } };
 }
 describe('Moon replacement patches', () => {
-  it('uses black sky for the Sun and Hell artwork for the Dark Sun, below markers', () => {
+  it('uses the upper Moon silhouette and the lower Hell artwork below markers', () => {
     const f = fixture(); expect(f.viewer.addTiledImage).not.toHaveBeenCalled();
     f.patches.show(['sun', 'dark_sun']); const sun = f.loaded(), dark = f.loaded(1);
     const [first, second] = f.viewer.addTiledImage.mock.calls.map(call => call[0]);
     expect(first).toMatchObject({ x: 0, y: -26112, width: 512, opacity: 0, blendTime: 0 });
     expect(second).toMatchObject({ x: 0, y: 37512, width: 512, opacity: 0 });
-    expect(first.tileSource.url).toContain('empty.svg');
+    expect(first.tileSource.url).toContain('upper-moon-mask.png');
     expect(second.tileSource.url).toContain('dark-sun-hell.png');
     expect(first.tileSource).toMatchObject({ type: 'image', buildPyramid: false });
     expect(f.items).toEqual([f.base, f.live, sun, dark, f.marker]);

@@ -2,6 +2,7 @@ import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { capturedSkyMask, SkyGuide } from '../src/sky/mask';
+import { SkyChunkBoundaries } from '../build_scripts/sky-chunk-boundaries.mjs';
 
 function maskFor(rows: string[], classify: (x: number, y: number) => number) {
   const w = rows[0].length, h = rows.length, pixels = new Uint8ClampedArray(w * h * 4);
@@ -41,6 +42,23 @@ it('carries a single witness through narrow turns without crossing one-pixel wal
   const single = new Uint8ClampedArray(4 * 7);
   for (let i = 3; i < single.length; i += 4) single[i] = 255;
   expect([...capturedSkyMask({ classify: () => 2 }, 0, 0, 1, 1, 7, single).bits]).toEqual([127]);
+});
+
+it('propagates outdoor air across several capture tiles, including turns, without joining diagonals', () => {
+  const size = 3, edges = new SkyChunkBoundaries(size);
+  const rows = [['###', '#..', '###'], ['###', '...', '###'], ['###', '..#', '#.#'],
+    ['###', '###', '##.'], ['###', '###', '.##'], ['#.#', '#.#', '.##']];
+  const chunks = rows.map((tile, index) => {
+    const rgba = new Uint8ClampedArray(size * size * 4).fill(255);
+    for (let n = 0; n < size * size; n++)
+      if (tile[Math.floor(n / size)][n % size] === '.') rgba.fill(0, 4 * n, 4 * n + 3);
+    const chunk = { edges: null, pending: [] };
+    const { bits } = capturedSkyMask({classify: (x, y) => index === 5 && x === 1 && y === 1 ? 2 : 1}, 0, 0, 1, size, size, rgba,
+      (spans, witnessed) => edges.record(chunk, spans, witnessed));
+    return { ...chunk, bits };
+  });
+  edges.resolve(chunks, 3);
+  expect(chunks.map(c => [...c.bits])).toEqual([[48, 0], [56, 0], [152, 0], [0, 0], [0, 0], [18, 0]]);
 });
 
 it('looks up each fine guide cell once while keeping the per-pixel capture and DZI overlap', () => {

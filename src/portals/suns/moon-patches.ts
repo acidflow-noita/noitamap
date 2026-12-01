@@ -1,7 +1,8 @@
 import type { SunEffect } from './placements';
 
+export const UPPER_MOON_MASK_URL = new URL('../assets/backgrounds/upper-moon-mask.png', import.meta.url).href;
 const BACKGROUNDS = {
-  sun: new URL('../assets/empty.svg', import.meta.url).href,
+  sun: UPPER_MOON_MASK_URL,
   dark_sun: new URL('../assets/backgrounds/dark-sun-hell.png', import.meta.url).href,
   dark_sun_baked: new URL('../assets/backgrounds/dark-sun-hell-baked.png', import.meta.url).href,
 };
@@ -32,9 +33,8 @@ export interface MoonPatchViewer {
 }
 type Patch = { item?: PatchItem; opacity: number };
 
-/** Black sky for the Sun, world-aligned Hell texture for the Dark Sun.
- * Covers Moon art in live and baked rasters,
- * below POI markers. No animation, pixel copies, shader or tile pyramid. */
+/** Cover the original Moon only when its replacement Sun is visible. The
+ * regular sky painter colors the native upper Moon silhouette on tile load. */
 export class MoonPatches {
   private patches = new Map<SunEffect, Patch>();
   private visible = new Set<SunEffect>();

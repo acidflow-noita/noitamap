@@ -6,24 +6,26 @@ import sharp from 'sharp';
 // These four static Wang biomes occupy the open sky. The Watchtower is a
 // surface landmark and follows the existing terrain/sky boundary.
 const templates = { barren: 0xff00fb, boss: 0xff00fc, darkness: 0xff00fd, potion_mimics: 0xff00fe };
+const staticBiomes = { ...templates, watchtower: 0xb70000 };
 const stems = { regular: 'biome_map', nightmare: 'biome_map_nightmare', 'ng-plus': 'biome_map_newgame_plus' };
 const chunk = 512, step = 16, wang = 10;
 let art;
 async function templateArt() {
   const zip = await JSZip.loadAsync(await readFile(new URL('../public/data.zip', import.meta.url)));
   const result = {};
-  for (const name of Object.keys(templates)) {
+  for (const name of Object.keys(staticBiomes)) {
     const read = async suffix => {
       const file = zip.file('data/biome_impl/static_tile/temples-assets/' + name + '_' + suffix + '.png');
       if (!file) throw new Error('Missing temple ' + name + '_' + suffix);
       return sharp(await file.async('nodebuffer')).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
     };
     const fg = await read('fg'), bg = await read('bg');
-    if (fg.info.width !== bg.info.width || fg.info.height !== bg.info.height) throw new Error('Mismatched sky temple images: ' + name);
+    if (fg.info.width !== bg.info.width || bg.info.height < fg.info.height) throw new Error('Mismatched sky temple images: ' + name);
     const { width, height } = fg.info;
+    const bgOffset = (bg.info.height - height) * width;
     const covered = Uint8Array.from({length: width * height}, (_, i) =>
-      +(fg.data.readUIntBE(i * 3, 3) !== 0 || bg.data[i * 3] >= 128));
-    result[name] = { width, height, covered };
+      +(fg.data.readUIntBE(i * 3, 3) !== 0 || bg.data[(bgOffset + i) * 3] >= 128));
+    result[name] = { width, height, covered, bg };
   }
   return result;
 }
@@ -63,6 +65,53 @@ async function blackSamples(entries, readTile, x, y, width, height) {
 // Telescope's static tile foreground and backdrop use the same -5 visual
 // offset. A sample crossing the authored silhouette is left to the captures.
 const wangOrigin = cell => Math.floor(cell / 5) * 5 * chunk + (cell % 5) * 51 * wang - 5;
+
+// The capture decides which side of a soft backdrop edge a world pixel
+// actually landed on. If the backdrop texture never paints black, black in
+// the edge ramp can be sky even in a Wang cell that generated a grass tuft.
+// Solid backdrop interiors still require a connected opening.
+export async function staticSkyOpenings(layout, biomes) {
+  const images = await (art ??= templateArt());
+  const { width: cols, height: rows } = layout.info;
+  const placed = new Map();
+  const textures = new Map();
+  for (const [name, color] of Object.entries(staticBiomes)) {
+    let cx = cols, cy = rows;
+    for (let n = 0; n < cols * rows; n++) {
+      if (layout.data.readUIntBE(n * 3, 3) !== color) continue;
+      cx = Math.min(cx, n % cols);
+      cy = Math.min(cy, Math.floor(n / cols));
+    }
+    if (cx === cols) continue;
+    const texture = biomes.get(color)?.background_image;
+    if (!texture) throw Error('Missing static backdrop for ' + name);
+    if (!textures.has(texture)) {
+      const url = new URL('../public/biome_bg/' + texture.split('/').pop(), import.meta.url);
+      const pixels = await sharp(await readFile(url)).ensureAlpha().toColourspace('srgb').raw().toBuffer();
+      let opaqueAndNonblack = true;
+      for (let i = 0; i < pixels.length; i += 4)
+        if (pixels[i + 3] !== 255 || !(pixels[i] | pixels[i + 1] | pixels[i + 2])) { opaqueAndNonblack = false; break; }
+      textures.set(texture, opaqueAndNonblack);
+    }
+    const resolveRamp = textures.get(texture);
+    const { width, height, bg } = images[name];
+    const fgX = wangOrigin(cx), fgY = wangOrigin(cy);
+    // Backdrop templates align at the bottom of the foreground template.
+    const bgY = fgY - (bg.info.height - height) * wang;
+    placed.set(color, (x, y) => {
+      const u = Math.floor((x - fgX) / wang), v = Math.floor((y - fgY) / wang);
+      if (u < 0 || u >= width || v < 0 || v >= height) return false;
+      const bx = Math.floor((x - fgX + 0.5) / wang - 0.5);
+      const by = Math.floor((y - bgY + 0.5) / wang - 0.5);
+      const x0 = Math.max(0, bx), x1 = Math.min(width - 1, bx + 1);
+      const y0 = Math.max(0, by), y1 = Math.min(bg.info.height - 1, by + 1);
+      const a = bg.data[3 * (y0 * width + x0)], b = bg.data[3 * (y0 * width + x1)];
+      const c = bg.data[3 * (y1 * width + x0)], d = bg.data[3 * (y1 * width + x1)];
+      return resolveRamp ? Math.min(a, b, c, d) < 255 : Math.max(a, b, c, d) < 128;
+    });
+  }
+  return placed;
+}
 function sourceClass(art, x, y) {
   const x0 = Math.max(0, Math.floor(x / wang)), x1 = Math.min(art.width - 1, Math.floor((x + step - 1) / wang));
   const y0 = Math.max(0, Math.floor(y / wang)), y1 = Math.min(art.height - 1, Math.floor((y + step - 1) / wang));

@@ -1,7 +1,7 @@
 const group = 32; // 32 guide samples per 512 world pixels
 const setBit = (bits: Uint8Array, i: number) => { bits[i >>> 3] |= 1 << (i & 7); };
 const bitAt = (bits: Uint8Array, i: number) => (bits[i >>> 3] >>> (i & 7)) & 1;
-function setRange(bits: Uint8Array, start: number, end: number) {
+export function setRange(bits: Uint8Array, start: number, end: number) {
   while (start < end && start % 8) setBit(bits, start++);
   bits.fill(255, start >>> 3, end >>> 3);
   for (let i = Math.max(start, end - end % 8); i < end; i++) setBit(bits, i);
@@ -150,7 +150,8 @@ export class SkyGuide {
 /** Black is eligible if connected to the exterior, or to a known open
  * window in a temple. The capture supplies the fine silhouette in both cases. */
 export function capturedSkyMask(guide: Pick<SkyGuide, 'classify'>, x: number, y: number, step: number,
-  width: number, height: number, rgba: Uint8ClampedArray) {
+  width: number, height: number, rgba: Uint8ClampedArray,
+  onBoundary?: (spans: Int32Array, witnessed: boolean) => void) {
   if (rgba.length !== 4 * width * height) throw new Error('Invalid captured pixel buffer');
   const flags = new Uint8Array(width * height), bits = new Uint8Array(Math.ceil(flags.length / 8));
   const packed = rgba.byteOffset % 4 === 0 ? new Uint32Array(rgba.buffer, rgba.byteOffset, flags.length) : null;
@@ -188,7 +189,7 @@ export function capturedSkyMask(guide: Pick<SkyGuide, 'classify'>, x: number, y:
       if (value === 3) hasOpening = true;
     }
   }
-  if (!hasWitness || eligible === flags.length) {
+  if (!eligible || (!onBoundary && (!hasWitness || eligible === flags.length))) {
     if (hasWitness) {
       bits.fill(255);
       if (flags.length % 8) bits[bits.length - 1] = (1 << (flags.length % 8)) - 1;
@@ -200,7 +201,7 @@ export function capturedSkyMask(guide: Pick<SkyGuide, 'classify'>, x: number, y:
   const queue = new Int32Array(2 * Math.ceil(width / 2) * height);
   // Process one exterior-connected component at a time. A cropped sliver at
   // a tile edge may be fringe while its witness is farther inside the tile.
-  const visit = (index: number) => {
+  const visit = (index: number, boundary = false) => {
     if (flags[index] === 0) return;
     let tail = 0, head = 0, witness = false;
     const enqueue = (n: number) => {
@@ -225,9 +226,10 @@ export function capturedSkyMask(guide: Pick<SkyGuide, 'classify'>, x: number, y:
         n = flags[n] ? enqueue(n) : n + 1;
     }
     if (witness) for (let i = 0; i < tail; i += 2) setRange(bits, queue[i], queue[i + 1]);
+    if (boundary && onBoundary) onBoundary(queue.subarray(0, tail), witness);
   };
-  for (let i = 0; i < width; i++) { visit(i); visit((height - 1) * width + i); }
-  for (let j = 1; j < height - 1; j++) { visit(j * width); visit((j + 1) * width - 1); }
+  for (let i = 0; i < width; i++) { visit(i, true); visit((height - 1) * width + i, true); }
+  for (let j = 1; j < height - 1; j++) { visit(j * width, true); visit((j + 1) * width - 1, true); }
   if (hasOpening) for (let n = 0; n < flags.length; n++) if (flags[n] === 3) visit(n);
   return { bits, width, height };
 }
