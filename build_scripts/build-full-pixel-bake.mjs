@@ -30,6 +30,7 @@ import {
   atomicWrite,
 } from "./terrain-pyramid.mjs";
 
+import { MOON_LAYER_VERSION } from "../src/telescope/quest-moon.ts";
 import { bakedWorldSpan } from "../src/telescope/world-coverage.ts";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -252,7 +253,7 @@ if (selected.length === 3) {
         const m = JSON.parse(
           await readFile(resolve(out, world, "manifest.json"), "utf8"),
         );
-        if (!m.complete || m.renderId !== renderId || m.reportInventoryVersion !== REPORT_INVENTORY_VERSION)
+        if (!m.complete || m.renderId !== renderId || m.reportInventoryVersion !== REPORT_INVENTORY_VERSION || m.moonLayerVersion !== MOON_LAYER_VERSION)
           return false;
         return true;
       } catch {
@@ -522,6 +523,7 @@ try {
       terrainVersion: data.version,
       renderBackend: backend,
       reportInventoryVersion: REPORT_INVENTORY_VERSION,
+      moonLayerVersion: MOON_LAYER_VERSION,
       templeCrystalVersion: data.metadata.templeCrystalVersion,
       complete: true,
       tileCount: verified,

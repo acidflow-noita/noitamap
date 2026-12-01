@@ -5,7 +5,7 @@ import { SUNS, SUN_FRAME_SIZE, SUN_REVISION, type SunEffect, type SunPlacement }
 import { sunVisibility } from './visibility';
 import type { SunFrameStats, SunResponse, SunWorker } from './protocol';
 import { SunFramePacing } from './frame-pacing';
-import { MoonPatches, type MoonPatchViewer } from './moon-patches';
+import { MoonForeground, type MoonViewer } from './moon-foreground';
 
 declare const OpenSeadragon: typeof OSD;
 const EVENTS = ['update-viewport', 'resize', 'rotate', 'flip'] as const;
@@ -13,13 +13,13 @@ const PREVIEWS = {
   sun: new URL('./sun-preview.webp', import.meta.url).href,
   dark_sun: new URL('./dark-sun-preview.webp', import.meta.url).href,
 };
-interface Viewer extends MoonPatchViewer {
+interface Viewer extends MoonViewer {
   canvas: HTMLElement;
   viewport: { pixelFromPoint(point: OSD.Point, current?: boolean): { x: number; y: number }; getFlip?(): boolean };
 }
 type Figure = {
   sun: SunPlacement; element: HTMLDivElement; preview: HTMLImageElement; canvas: HTMLCanvasElement;
-  context: ImageBitmapRenderingContext | null; hasFrame: boolean; previewReady: boolean; active: boolean; prepare: boolean;
+  context: ImageBitmapRenderingContext | null; hasFrame: boolean; active: boolean; prepare: boolean;
   pixels: number; lastRequest: number; animations: Animation[];
 };
 function makeWorker(): SunWorker {
@@ -45,18 +45,15 @@ export class SunOverlay {
   private pacing = new SunFramePacing();
   private deliveryMS = 0;
   private submittedAt = 0;
-  private moons: MoonPatches;
+  private moons: MoonForeground;
   constructor(private viewer: Viewer, private seed: number, private factory = makeWorker, enabled = true,
-    effects: readonly SunEffect[] = [], baked = false) {
+    effects: readonly SunEffect[] = [], sites: readonly SunPlacement[] = SUNS) {
     this.enabled = enabled;
     this.layer.className = 'noitamap-suns';
     this.layer.setAttribute('aria-hidden', 'true');
     Object.assign(this.layer.style, { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' });
-    this.moons = new MoonPatches(viewer, () => {
-      this.setEnabled(false); // Keep the original Moon if its replacement cannot be presented.
-      this.fail('Unable to load the Moon replacement background');
-    }, baked);
-    this.figures = SUNS.filter(sun => effects.includes(sun.effect)).map(sun => {
+    this.moons = new MoonForeground(viewer, sites.map(sun => sun.effect).filter(effect => !effects.includes(effect)));
+    this.figures = sites.filter(sun => effects.includes(sun.effect)).map(sun => {
       const element = document.createElement('div'), preview = document.createElement('img'), canvas = document.createElement('canvas');
       element.dataset.effect = sun.effect;
       Object.assign(element.style, { position: 'absolute', width: `${SUN_FRAME_SIZE}px`, height: `${SUN_FRAME_SIZE}px`,
@@ -67,52 +64,66 @@ export class SunOverlay {
       preview.alt = ''; preview.decoding = 'async'; preview.draggable = false;
       canvas.hidden = true;
       element.append(preview, canvas); this.layer.append(element);
-      const figure: Figure = { sun, element, preview, canvas, context: null, hasFrame: false, previewReady: false, active: false, prepare: false,
+      return { sun, element, preview, canvas, context: null, hasFrame: false, active: false, prepare: false,
         pixels: 0, lastRequest: 0, animations: [] };
-      preview.onload = () => {
-        if (this.destroyed) return;
-        figure.previewReady = preview.naturalWidth > 0;
-        this.updateMoonPatches();
-      };
-      return figure;
     });
     viewer.canvas.append(this.layer);
     for (const event of EVENTS) viewer.addHandler(event, this.update);
     document.addEventListener('visibilitychange', this.update);
     this.update();
   }
-  setEnabled(enabled: boolean) { this.enabled = enabled; this.update(); }
+  setEnabled(enabled: boolean) {
+    if (enabled === this.enabled) return;
+    this.enabled = enabled;
+    if (!enabled) {
+      this.cancel(); this.worker?.terminate(); this.worker = null;
+      this.ready = false; this.inFlight = null;
+      for (const figure of this.figures) {
+        for (const animation of figure.animations) animation.cancel();
+        figure.animations = [];
+        figure.context?.transferFromImageBitmap(null);
+        figure.canvas.width = figure.canvas.height = 1;
+        figure.canvas.hidden = true;
+        figure.canvas.style.mixBlendMode = 'normal';
+        figure.preview.style.opacity = '1';
+        figure.hasFrame = false;
+      }
+    } else this.error = null;
+    this.update();
+  }
   private update = () => {
     if (this.destroyed) return;
     const width = this.viewer.canvas.clientWidth, height = this.viewer.canvas.clientHeight;
     const matrix = readCameraMatrix((x, y) => this.viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true),
       width, this.viewer.viewport.getFlip?.());
-    this.layer.hidden = !this.enabled || document.hidden;
+    this.layer.hidden = document.hidden;
+    if (!this.layer.hidden) this.moons.update(matrix, width, height);
     for (const figure of this.figures) {
       const state = sunVisibility(figure.sun, matrix, width, height, figure.active);
-      const active = !this.layer.hidden && state.animate;
+      const active = this.enabled && !this.layer.hidden && state.animate;
       if (active !== figure.active) { figure.lastRequest = 0; this.transitions++; }
-      figure.active = active; figure.prepare = !this.layer.hidden && state.prepare; figure.pixels = state.pixels;
+      figure.active = active; figure.prepare = this.enabled && !this.layer.hidden && state.prepare; figure.pixels = state.pixels;
       figure.element.hidden = !state.visible;
       const x = figure.sun.x - SUN_FRAME_SIZE / 2, y = figure.sun.y - SUN_FRAME_SIZE / 2;
       figure.element.style.transform = `matrix(${matrix.a},${matrix.b},${matrix.c},${matrix.d},${matrix.a * x + matrix.c * y + matrix.e},${matrix.b * x + matrix.d * y + matrix.f})`;
       if (!this.layer.hidden && state.visible && !figure.preview.hasAttribute('src')) figure.preview.src = PREVIEWS[figure.sun.effect];
     }
-    this.updateMoonPatches();
     if (!this.worker && !this.error && this.figures.some(figure => figure.prepare)) this.start();
     if (this.figures.some(figure => figure.active)) this.wake();
     else this.cancel();
   };
-  private updateMoonPatches() {
-    this.moons.show(this.figures.filter(figure => !this.layer.hidden && !figure.element.hidden &&
-      (figure.hasFrame || figure.previewReady)).map(figure => figure.sun.effect));
-  }
   private start() {
     try {
-      this.worker = this.factory();
-      this.worker.onmessage = ({ data }) => this.receive(data);
-      this.worker.onerror = event => { event.preventDefault(); this.fail(event.message || 'Sun worker failed'); };
-      this.worker.postMessage({ type: 'init', seed: this.seed });
+      const worker = this.worker = this.factory();
+      worker.onmessage = ({ data }) => {
+        if (worker === this.worker) this.receive(data);
+        else if (data.type === 'frame') data.bitmap.close();
+      };
+      worker.onerror = event => {
+        event.preventDefault();
+        if (worker === this.worker) this.fail(event.message || 'Sun worker failed');
+      };
+      worker.postMessage({ type: 'init', seed: this.seed });
     } catch (error) { this.fail(error instanceof Error ? error.message : String(error)); }
   }
   private wake() {
@@ -150,7 +161,6 @@ export class SunOverlay {
       if (!figure.hasFrame) {
         this.reveal(figure);
         figure.hasFrame = true;
-        this.updateMoonPatches();
       }
       this.latest = data.stats; this.frames++;
       this.deliveryMS = performance.now() - this.submittedAt;
@@ -182,7 +192,7 @@ export class SunOverlay {
   }
   stats() {
     return { revision: SUN_REVISION, status: this.error ? 'error' :
-      !this.enabled ? 'disabled' : !this.worker ? 'still' : !this.ready ? 'loading' :
+      !this.worker ? 'still' : !this.ready ? 'loading' :
       !this.layer.hidden && this.figures.some(figure => figure.active) ? 'animated' : 'paused',
     effects: this.figures.map(figure => figure.sun.effect),
     error: this.error, startupMS: this.startupMS, frames: this.frames, transitions: this.transitions, targetFPS: this.pacing.fps,
@@ -195,7 +205,6 @@ export class SunOverlay {
     for (const event of EVENTS) this.viewer.removeHandler(event, this.update);
     document.removeEventListener('visibilitychange', this.update);
     for (const figure of this.figures) {
-      figure.preview.onload = null;
       for (const animation of figure.animations) animation.cancel();
       figure.context?.transferFromImageBitmap(null); figure.canvas.width = figure.canvas.height = 1;
     }

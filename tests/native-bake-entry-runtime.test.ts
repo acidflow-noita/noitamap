@@ -3,12 +3,11 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
 import { constants } from "node:fs";
-import { cp, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { deserialize } from "node:v8";
-import JSZip from "jszip";
 import { decodePngToRgba } from "../src/telescope/png-decode";
 import { writeBakedWorldMetadata, readBakedWorldMetadata, REPORT_INVENTORY_VERSION } from "../build_scripts/baked-world-metadata.mjs";
 import { hydrateBakedGeneration } from "../src/telescope/baked-generation";
@@ -64,7 +63,14 @@ it("prepares missing scene assets and the CI seed through the actual native bake
       // Real files preserve Vite's root-relative transforms; symlinked forks do not.
       await cp(resolve(source, path), resolve(root, path), { recursive: true, mode: constants.COPYFILE_FICLONE });
     }
-    await symlink(resolve(source, "node_modules"), resolve(root, "node_modules"), "dir");
+    // Share dependencies while keeping Vite's generated config cache private
+    // to this fixture. The developer checkout can have read-only dependencies.
+    const deps = resolve(source, "node_modules"), fixtureDeps = resolve(root, "node_modules");
+    await mkdir(fixtureDeps);
+    for (const entry of await readdir(deps)) {
+      if (!entry.startsWith(".") || entry === ".bin")
+        await symlink(resolve(deps, entry), resolve(fixtureDeps, entry), "dir");
+    }
     const scenes = resolve(root, "build_data/telescope-scenes");
     await expect(stat(scenes)).rejects.toMatchObject({ code: "ENOENT" });
 
@@ -104,16 +110,9 @@ it("prepares missing scene assets and the CI seed through the actual native bake
     // Production preparation must not restore the removed 15px basin cutouts.
     expect(snapshot.sceneData.staticMasks.some((mask: { x: number; y: number; width: number; height: number }) =>
       mask.x === 585 && mask.y === 1009 && mask.width === 367 && mask.height === 15)).toBe(false);
-    // Telescope's spliced backgrounds use pixel_scenes.zip, not data.zip.
-    // The actual CI entrypoint must export their authored pixels, not omit them.
-    const sceneArchive = await JSZip.loadAsync(await readFile(resolve(root, "public/pixel_scenes.zip")));
-    for (const name of ["moon", "moon_dark"]) {
-      const expected = decodePngToRgba(await sceneArchive.file(`spliced/${name}_background.png`)!.async("arraybuffer"));
-      const scene = snapshot.sceneData.scenes.find((scene: { name: string; key: string }) => scene.name === name);
-      expect(scene, name).toBeDefined();
-      const actual = snapshot.sceneData.sources[scene.key].backgroundArt;
-      expect([actual.width, actual.height], name).toEqual([expected.width, expected.height]);
-      expect(Buffer.from(actual.data), name).toEqual(Buffer.from(expected.data));
+    for (const key of ["general/moon", "general/moon_dark", "spliced/moon", "spliced/moon_dark"]) {
+      expect(snapshot.sceneData.scenes.some((scene: { key: string }) => scene.key === key), key).toBe(false);
+      expect(snapshot.sceneData.sources[key], key).toBeUndefined();
     }
     expect(snapshot.decor.cells.length).toBeGreaterThan(0);
     // The empty-world capture erased the mountain's overhanging roof in

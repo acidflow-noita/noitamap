@@ -15,6 +15,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("baked DZI rendering", () => {
+  it.each([undefined, 1, 2])('preserves the published terrain and recognizes neutral Moon version %s per world', async version => {
+    const fetcher = vi.fn(async (url: string) => {
+      const world = new URL(url).hostname.split('.')[0].split('-').at(-1);
+      const pw = ['left', 'middle', 'right'].indexOf(world!) - 1;
+      return { ok: true, json: async () => ({ seed: 214, world, baked: true, complete: true,
+        moonLayerVersion: pw === 0 ? version : 1, terrainVersion: TERRAIN_VERSION,
+        regions: [{ pw, dzi: 'map.dzi', minX: 0, minY: 0, fullW: 35840, fullH: 73728 }] }) };
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const result = await probeBakedDZIs('daily', 214);
+    expect(result.baked).toBe(true);
+    if (result.baked) expect(result.placements.map(r => !!r.neutralMoons)).toEqual([true, version === 1, true]);
+  });
+
   it('allows live NG+1 before publication and keeps partial or previously seen bakes out of the generator', async () => {
     const seed = 117, missing = { ok: false };
     const fetcher = vi.fn(async (_url: string): Promise<any> => missing);

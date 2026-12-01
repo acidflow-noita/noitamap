@@ -1,4 +1,5 @@
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
+import { MOON_LAYER_VERSION } from "./quest-moon";
 import { bakedWorldSpan } from "./world-coverage";
 import { takeInitialDailyResponse } from '../data_sources/daily_seed';
 import { isGLTerrainEnabled } from "../renderer_settings";
@@ -38,6 +39,8 @@ export interface BakedDziPlacement {
   /** Absolute DZI URL on a CF worker, e.g.
    *  https://daily-middle.acidflow.stream/dynamic-daily-middle.dzi */
   dziUrl: string;
+  /** Both quest sites are empty in the terrain. Their foreground follows the current save. */
+  neutralMoons?: true;
   legacyCrystalGhosts?: CrystalPoint[];
   /** Top-left in OSD coords (seed-anchored world coords). */
   x: number;
@@ -102,6 +105,7 @@ interface PerWorldManifest {
   complete?: boolean;
   terrainVersion?: string;
   templeCrystalVersion?: number;
+  moonLayerVersion?: number;
   renderId?: string;
   liquidMask?: { version: number; capturedVersion?: number; path: string; bytes: number; sha256: string; seed: number; renderId: string };
   regions: PerWorldManifestRegion[];
@@ -109,7 +113,10 @@ interface PerWorldManifest {
 
 /** Explicit local inspection of a completed bake, never enabled in production. */
 export function isLocalBakeView(): boolean {
-  return import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('bake') === 'local';
+  if (typeof window === 'undefined') return false;
+  const { hostname, search } = window.location;
+  return (import.meta.env.DEV || ['localhost', '127.0.0.1', '[::1]'].includes(hostname))
+    && new URLSearchParams(search).get('bake') === 'local';
 }
 
 export function originFor(prefix: BakedMapPrefix, world: World): string {
@@ -227,6 +234,7 @@ export async function probeBakedDZIs(
     for (const r of m.regions) {
       placements.push({
         pw: r.pw,
+        ...(m.moonLayerVersion === MOON_LAYER_VERSION ? { neutralMoons: true as const } : {}),
         pvt: r.pvt,
         dziUrl: `${origin}/${r.dzi}`,
         x: r.minX,

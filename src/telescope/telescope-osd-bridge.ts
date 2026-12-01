@@ -4,7 +4,6 @@ import type { SceneEdgeWorld } from './scene-material-edges';
 import { visibleWorldSpan } from "./world-coverage";
 import * as bootstrap from "../bootstrap";
 import { clearPortalAnimations, installPortalAnimations } from "../portals";
-import { getSunUnlocks } from "../sun-unlocks";
 import { clearLiquidWobble, installLiquidWobble } from "../liquids";
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
 import { capturedWaterMap } from "../liquids/capture-identity";
@@ -26,6 +25,7 @@ import { loadInstantSceneMasks } from "./instant-scene-masks";
 import { isSimplisticBackground } from '../simplistic-background';
 import { GOLD_ROOM_KEY, GOLD_ROOM_REPAIR_KEY, isCapturedGoldRoom, capturedGoldRepairs, capturedGoldRepairPixels } from './captured-gold-room';
 import type { TerrainSceneData, TerrainSceneSource } from "./terrain-scenes";
+import { questMoonEffect } from './quest-moon';
 import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isWaterCaveLayout } from "./terrain-policy";
 import { loadTelescopeModules } from "./load-telescope";
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
@@ -91,6 +91,7 @@ import {
 } from './gl-terrain-tile-source';
 import {
   getActiveDescriptor,
+  getActiveSunUnlocks,
   setActiveDescriptor,
   primaryDescriptor,
   isModSourced,
@@ -1502,7 +1503,7 @@ export const pixelSceneConfig = {
     static: true, // hardcoded-position scenes (pyramid boss, fishing hut, etc.)
     biomeChunk: true, // biome-color-driven chunk scenes (orbrooms, essencerooms, etc.)
     spawned: true, // scenes placed by spawn functions (shops, oiltanks, etc.)
-    spliced: true, // spliced scenes (moon, watercave edges, mountain_lake, etc.)
+    spliced: true, // spliced scenes (watercave edges, mountain_lake, etc.)
     temple: true, // holy mountain altar scenes
     friendRoom: true, // friend caves
     watercave: true, // watercave layouts
@@ -2384,7 +2385,7 @@ async function compositeSceneBitmap(
 export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, beforeScene) => {
     try {
       // These scenes need actual placement coordinates, seed or biome context.
-      const allKeys = getAllPixelSceneKeys().filter(key => !carvedRoomBiome(key) && !isWaterCaveLayout(key)
+      const allKeys = getAllPixelSceneKeys().filter(key => !questMoonEffect(key) && !carvedRoomBiome(key) && !isWaterCaveLayout(key)
         && !exitCapsuleBackgrounds.has(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom');
       if (allKeys.length === 0) return;
       const cached = await getCachedSceneBitmapKeys();
@@ -2460,6 +2461,9 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
  * scenes and the native bake. Static holy mountains and authored map art must
  * not be repainted by switching renderers. */
 function isCapturedPixelScene(scene: PixelScene, result: GenerationResult): boolean {
+  // Quest scenes have their own foreground even when a runtime skip list is
+  // changed. Treating one as captured would punch its mask into neutral tiles.
+  if (questMoonEffect(scene.key)) return false;
   // Regular and Nightmare have fixed orb rooms in their captures. NG+ places them per seed.
   return (scene.key === 'general/orbroom' && !result.isNGP) ||
     (isCapturedGoldRoom(scene, result.worldSize) && !isSimplisticBackground()) ||
@@ -2471,7 +2475,7 @@ function renderableScenes(result: GenerationResult): PixelScene[] {
   const allScenes = Object.values(result.pixelScenesByPW).flat();
   const visible = allScenes.filter(s => {
     if (!s || s.width <= 0 || s.height <= 0) return false;
-    if (isCapturedPixelScene(s, result)) return false;
+    if (questMoonEffect(s.key) || isCapturedPixelScene(s, result)) return false;
     const category = getSceneCategory(s);
     if (category && !pixelSceneConfig.categories[category]) return false;
     if (pixelSceneConfig.skipFn && pixelSceneConfig.skipFn(s)) return false;
@@ -2497,7 +2501,7 @@ export async function prepareTerrainSceneData(result: GenerationResult): Promise
     const backgroundPath = exitCapsule ? exitCapsuleBackgrounds.get(scene.key) : raw.backgroundArt;
     if ((override?.background ?? pixelSceneConfig.layers.background) && backgroundPath) {
       // Engine backgrounds live in the main archive; spliced backgrounds
-      // (including both moons) use the prepared pixel-scene archive instead.
+      // use the prepared pixel-scene archive instead.
       const file = await readTelescopeAsset(backgroundPath);
       if (!file) throw new Error(`Missing scene background: ${backgroundPath}`);
       backgroundArt = decodePngToRgba(await file.arrayBuffer());
@@ -4460,7 +4464,7 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
       const label = poi.type || 'Unknown';
       title.textContent = gameTranslator.translateItem(label).replace(/_/g, ' ');
     }
-    const placeIcon = particleIcon(poi as ParticleIconPOI, getSunUnlocks(getActiveDescriptor()));
+    const placeIcon = particleIcon(poi as ParticleIconPOI, getActiveSunUnlocks());
     if (placeIcon) {
       const header = document.createElement('div');
       header.className = 'poi-card-header';
@@ -5618,9 +5622,10 @@ export async function renderGenerationResult(
     }
     if (currentGenerationId !== generationId) return;
 
-    // A separate, non-interactive animation layer; never baked into terrain or
-    // added to loot counts. Scene metadata also works on existing daily bakes.
-    installPortalAnimations(viewer, result, getSunUnlocks(getActiveDescriptor()), !!bakedDZIs?.length);
+    // Only the main world owns the two quest sites. Older bakes already
+    // contain their Moons and remain viewable until their next bake.
+    const neutralMoons = !bakedDZIs?.length || bakedDZIs.some(region => region.pw === 0 && region.neutralMoons);
+    installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons);
     installLiquidWobble(viewer, {
       capture: isSimplisticBackground() ? null : capturedWaterMap(result),
       exclusions: bounds => liquidMarkerExclusions(activeMarkerData, bounds),
@@ -5733,7 +5738,7 @@ export async function getPOISpriteFirstFrame(poi: ParticleIconPOI & {
   entity?: string;
 }): Promise<string | null> {
   if (!isSpoilerFree()) {
-    const thumbnail = particleIcon(poi, getSunUnlocks(getActiveDescriptor()));
+    const thumbnail = particleIcon(poi, getActiveSunUnlocks());
     if (thumbnail) return thumbnail;
   }
   // Eagerly load atlas+spritesheet if not already cached

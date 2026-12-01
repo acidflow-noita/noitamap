@@ -1,3 +1,4 @@
+import { questMoonEffect } from '../../telescope/quest-moon';
 import structures from '../../data/structures.json';
 
 export type SunEffect = 'sun' | 'dark_sun';
@@ -12,3 +13,15 @@ export const SUNS: readonly SunPlacement[] = [
   const place = structures.find(place => place.name === name)!;
   return { effect: effect as SunEffect, x: place.x, y: place.y, diameter: Number(diameter) };
 });
+
+/** The main world's generation inventory owns the sites, including mode
+ * differences and repeated entries from separate generation passes. */
+export function questSunSites(scenes: readonly { key?: string }[]): SunPlacement[] {
+  const present = new Set<SunEffect>();
+  for (const scene of scenes) {
+    const effect = questMoonEffect(scene.key);
+    if (effect) present.add(effect);
+    if (present.size === SUNS.length) break;
+  }
+  return SUNS.filter(sun => present.has(sun.effect));
+}

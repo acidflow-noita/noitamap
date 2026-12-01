@@ -129,7 +129,7 @@ export function sceneBiomeNames(scene: { key: string; variantKey?: string }): st
 
 export const TERRAIN_VERSION = "full-pixel-v21-instant-gold-cavern";
 // Local pixel caches include artwork changes even while a compatible older DZI is published.
-export const TERRAIN_PIXEL_REVISION = "world-material-edges-v1";
+export const TERRAIN_PIXEL_REVISION = "world-material-edges-v2-neutral-moons";
 export const WORLD_HEIGHT = 48 * 512;
 export const WORLD_TOP = -14 * 512;
 export const NG_PLUS_WALL_TEXTURE = 'data/materials_gfx/rock_hard_border.png';

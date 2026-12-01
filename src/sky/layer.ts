@@ -1,5 +1,4 @@
 import { getTileData } from "../data_sources/tile_data";
-import { MOON_BOUNDS, UPPER_MOON_MASK_URL } from "../portals/suns/moon-patches";
 import type { MatteRect } from "./matte";
 import type { SkySetup } from "./sky-worker";
 
@@ -95,7 +94,6 @@ export function showSeededSky(
     sequence = 0;
   type Paint = {
     id: number;
-    type: "paint" | "moon";
     rect: MatteRect;
     stale: () => boolean;
     done: (bmp?: ImageBitmap) => void;
@@ -112,7 +110,7 @@ export function showSeededSky(
         continue;
       }
       current = task;
-      worker.postMessage({ type: task.type, id, rect: task.rect });
+      worker.postMessage({ type: "paint", id, rect: task.rect });
       break;
     }
   }
@@ -120,16 +118,13 @@ export function showSeededSky(
   // sky contribution to a working copy of that same tile. At reduced zoom
   // the capture already includes the foreground's weighted contribution.
   async function apply(event: any) {
-    const source = event.tiledImage?.source;
-    const base = captures.get(source?.tilesUrl);
-    const moon = source?.url === UPPER_MOON_MASK_URL;
-    if (!ready || (!base && !moon) || event.outdated()) return;
-    const rect = base ? captureRegion(event.tiledImage, event.tile, base) :
-      { ...MOON_BOUNDS.sun, height: MOON_BOUNDS.sun.width, step: 1 };
+    const base = captures.get(event.tiledImage?.source?.tilesUrl);
+    if (!ready || !base || event.outdated()) return;
+    const rect = captureRegion(event.tiledImage, event.tile, base);
     if (rect.y >= 512 || rect.y + rect.height * rect.step <= -31744) return;
     const id = ++sequence;
     const bmp = await new Promise<ImageBitmap | undefined>((done) => {
-      queue.set(id, { id, rect, type: moon ? "moon" : "paint", stale: event.outdated, done });
+      queue.set(id, { id, rect, stale: event.outdated, done });
       dispatch();
     });
     if (!bmp) return;
@@ -139,9 +134,7 @@ export function showSeededSky(
       if (disposed || event.outdated()) return;
       ctx.save();
       try {
-        // The upper Moon's authored scene contains only the Moon and open sky.
-        // Filtering a second copy of its silhouette leaves the baked rim visible.
-        ctx.globalCompositeOperation = moon ? "copy" : "lighter";
+        ctx.globalCompositeOperation = "lighter";
         ctx.drawImage(bmp, 0, 0);
       } finally {
         ctx.restore();
@@ -153,7 +146,7 @@ export function showSeededSky(
   const refresh = () => {
     for (let i = 0; i < viewer.world.getItemCount(); i++) {
       const item = viewer.world.getItemAt(i);
-      if (captures.has(item.source?.tilesUrl) || item.source?.url === UPPER_MOON_MASK_URL)
+      if (captures.has(item.source?.tilesUrl))
         void item.requestInvalidate(true);
     }
   };

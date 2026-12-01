@@ -4,7 +4,7 @@ import type { PortalSeed } from './placements';
 import type { PortalGPUOverlay, PortalGPUStats } from './overlay';
 import type { PortalBackgroundPatches } from './background-patches';
 import { SunOverlay } from './suns/overlay';
-import type { SunEffect } from './suns/placements';
+import { questSunSites, type SunEffect, type SunPlacement } from './suns/placements';
 export interface PortalGPUState {
   enabled:boolean; status:'off'|'waiting'|'loading'|'running'|'error'; error:string|null; stats:PortalGPUStats|null;
 }
@@ -13,7 +13,7 @@ const listeners=new Set<(state:PortalGPUState)=>void>();
 let backgrounds:PortalBackgroundPatches|null=null;
 let suns:SunOverlay|null=null;
 let sunUnlocks:readonly SunEffect[]=[];
-let sunBackgroundBaked=false;
+let sunSites:readonly SunPlacement[]=[];
 let overlay:PortalGPUOverlay|null=null,revision=0,owner:any=null,seed:PortalSeed|null=null,request:AbortController|null=null;
 function publish(next:Partial<PortalGPUState>){state={...state,...next};for(const listener of listeners)listener(state);}
 export function getPortalGPUState():PortalGPUState{return state;}
@@ -51,35 +51,38 @@ async function start(){
 export function setPortalGPUEnabled(enabled:boolean):void {
   if(state.enabled===enabled)return;
   publish({enabled,error:null,stats:null,status:enabled?'waiting':'off'});
-  if(enabled){startSuns();void start();}else{stop();suns?.destroy();suns=null;}
+  suns?.setEnabled(enabled && sunAnimationsAllowed());
+  if(enabled)void start();else stop();
 }
+function sunAnimationsAllowed(){return new URLSearchParams(location.search).get('sunEffects')!=='0';}
 function startSuns(){
   suns?.destroy();suns=null;
-  if(owner&&seed&&sunUnlocks.length&&new URLSearchParams(location.search).get('sunEffects')!=='0')
-    suns=new SunOverlay(owner,seed.seed,undefined,!isSpoilerFree(),sunUnlocks,sunBackgroundBaked);
+  if(owner&&seed&&sunSites.length)
+    suns=new SunOverlay(owner,seed.seed,undefined,state.enabled&&sunAnimationsAllowed(),isSpoilerFree()?[]:sunUnlocks,sunSites);
 }
 /** Unlock changes are presentation-only and must not restart portal workers. */
 export function setSunUnlocks(effects:readonly SunEffect[]):void {
   if(effects.length===sunUnlocks.length&&effects.every(effect=>sunUnlocks.includes(effect)))return;
   sunUnlocks=[...effects];
-  if(state.enabled)startSuns();
+  startSuns();
 }
 export function clearPortalAnimations():void {
   suns?.destroy();suns=null;
   sunUnlocks=[];
-  sunBackgroundBaked=false;
+  sunSites=[];
   stop();owner?.removeHandler('destroy',clearPortalAnimations);owner=null;seed=null;
   publish({status:state.enabled?'waiting':'off',stats:null,error:null});
 }
-/** Register metadata only while off: no GPU modules, resources, context or RAF. */
-export function installPortalAnimations(viewer:any,current:PortalSeed,effects:readonly SunEffect[]=[],baked=false):void {
+/** A neutral terrain surface always gets its quest foregrounds. The setting only controls animation. */
+export function installPortalAnimations(viewer:any,current:PortalSeed,effects:readonly SunEffect[]=[],neutralMoons=true):void {
   clearPortalAnimations();owner=viewer;seed=current;owner.addHandler('destroy',clearPortalAnimations);
   sunUnlocks=[...effects];
-  sunBackgroundBaked=baked;
-  if(state.enabled){startSuns();void start();}
+  sunSites=neutralMoons?questSunSites(current.pixelScenesByPW?.['0,0']??[]):[];
+  startSuns();
+  if(state.enabled)void start();
 }
 onPortalAnimationsChange(setPortalGPUEnabled);
-onSpoilerFreeChange(()=>{overlay?.setEnabled(!isSpoilerFree());suns?.setEnabled(!isSpoilerFree());if(overlay)publish({stats:overlay.stats()});});
+onSpoilerFreeChange(()=>{overlay?.setEnabled(!isSpoilerFree());startSuns();if(overlay)publish({stats:overlay.stats()});});
 export function getPortalAnimationStats(){return overlay?.stats()??state;}
 if(typeof window!=='undefined')(window as any).__portalOverlayStats=getPortalAnimationStats;
 export function getSunAnimationStats(){return suns?.stats()??{status:'disabled'};}

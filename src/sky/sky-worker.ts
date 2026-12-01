@@ -9,7 +9,7 @@ export interface SkySetup {
 }
 type Request =
   | { type: "start"; setup: SkySetup }
-  | { type: "paint" | "moon"; rect: MatteRect; id: number };
+  | { type: "paint"; rect: MatteRect; id: number };
 
 async function asset(url: URL) {
   const res = await fetch(url);
@@ -45,12 +45,12 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       self.postMessage({ ready: true });
       return;
     }
-    const { width, height } = data.rect;
-    const alpha = data.type === "moon" ? new Uint8Array(width * height).fill(255) : await sky.matte.raster(data.rect);
+    const alpha = await sky.matte.raster(data.rect);
     if (!alpha) {
       self.postMessage({ id: data.id });
       return;
     }
+    const { width, height } = data.rect;
     const canvas = new OffscreenCanvas(width, height);
     const ctx = canvas.getContext("2d");
     if (!ctx) throw Error("Sky canvas unavailable");
@@ -63,7 +63,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
     self.postMessage({ id: data.id, bitmap }, { transfer: [bitmap] });
   } catch (error) {
     self.postMessage({
-      id: data.type === "start" ? undefined : data.id,
+      id: data.type === "paint" ? data.id : undefined,
       error: String(error),
     });
   }

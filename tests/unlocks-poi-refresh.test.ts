@@ -7,11 +7,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GenerationResult } from '../src/telescope/telescope-adapter';
 import { getUnlocksFromURL } from '../src/unlocks';
-import { getSunUnlocks } from '../src/sun-unlocks';
 
-const { generate } = vi.hoisted(() => ({ generate: vi.fn() }));
+const { generate, isDaily } = vi.hoisted(() => ({ generate: vi.fn(), isDaily: vi.fn(() => false) }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ generateDynamicMap: generate }));
-vi.mock('../src/dynamic-map', () => ({ getCurrentIsDaily: () => false }));
+vi.mock('../src/dynamic-map', () => ({ getCurrentIsDaily: isDaily }));
 vi.mock('../src/light-mode', () => ({ isLightMode: () => false }));
 
 // Execute the app's real refresh wiring with the real unlock cache/listeners,
@@ -49,7 +48,7 @@ async function fixture(unlockParam = '') {
   };
   const dependencies = {
     ...variants, getCurrentDynamicSeed: () => seed, getCurrentIsDaily: () => false,
-    getLastGenerationResult: () => primary, getUnlocksFromURL, getSunUnlocks, setSunUnlocks,
+    getLastGenerationResult: () => primary, getUnlocksFromURL, setSunUnlocks,
     getAllPOIsFlat: (value: GenerationResult) => Object.values(value.poisByPW).flat(),
     buildPOIName: () => 'Wand', isSkipCreatures: () => false,
     app: { osd: {} }, rebuildAltLayers, unifiedSearch,
@@ -73,6 +72,18 @@ describe('POI refresh after background unlock generation', () => {
     generate.mockImplementation(async ({ seed }) => result(seed));
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps Daily terrain fixed while reading both altar flags from a companion link', async () => {
+    isDaily.mockReturnValue(true);
+    const { getActiveDescriptor, getActiveSunUnlocks } = await import('../src/unlocks-toggle');
+    for (const [mask, expected] of [['0', []], ['1', ['sun']], ['2', ['dark_sun']], ['3', ['sun', 'dark_sun']]] as const) {
+      history.replaceState({}, '', `/?m=dy&ds=1&u=AQAAAAA&sun=${mask}`);
+      expect(getActiveDescriptor()).toBe('all');
+      expect(getActiveSunUnlocks()).toEqual(expected);
+    }
+    history.replaceState({}, '', '/?m=dy&ds=1');
+    expect(getActiveSunUnlocks()).toEqual(['sun', 'dark_sun']);
+  });
 
   it.each([
     ['all', '', 1], ['none', '&u=none', 1], ['mod', '&u=AQAAAAA', 2],
@@ -107,7 +118,7 @@ describe('POI refresh after background unlock generation', () => {
     history.replaceState({}, '', '/?m=dy&se=92&u=AQAAAAA&sun=2');
     f.resetUnlocksForNavigation();
     expect(f.getActiveDescriptor()).toBe('mod');
-    expect(getSunUnlocks(f.getActiveDescriptor())).toEqual(['dark_sun']);
+    expect(f.getActiveSunUnlocks()).toEqual(['dark_sun']);
   });
 
   it('still switches markers for explicit changes to a cached variant and back to primary', async () => {

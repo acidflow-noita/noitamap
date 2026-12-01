@@ -1,11 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getTileData } from '../src/data_sources/tile_data';
 import { painterFromArchive } from '../src/sky/art';
 import { clearSeededSky, showSeededSky, skyStartTime } from '../src/sky/layer';
-import { UPPER_MOON_MASK_URL } from '../src/portals/suns/moon-patches';
 import * as masks from '../src/sky/mask';
 import { startingSky } from '../src/sky/start-state';
 
@@ -71,9 +69,8 @@ it('paints the original capture with its DZI overlap and releases pending work o
     getTileWidth: () => tileSize, getTileHeight: () => tileSize, tileOverlap: +image.Overlap, maxLevel: 16,
     getTileBounds: () => ({ width: 516, height: 516 }) }, requestInvalidate: vi.fn() };
   const terrain = { source: { tilesUrl: 'generated' }, requestInvalidate: vi.fn() };
-  const upperMoon = { source: { url: UPPER_MOON_MASK_URL }, requestInvalidate: vi.fn() };
   const handlers = new Map();
-  const viewer = { world: { getItemCount: () => 3, getItemAt: (i: number) => [capture, terrain, upperMoon][i] },
+  const viewer = { world: { getItemCount: () => 2, getItemAt: (i: number) => [capture, terrain][i] },
     addHandler: (name: string, f: Function) => handlers.set(name, f),
     removeHandler: (name: string) => handlers.delete(name) };
   const postMessage = vi.fn(), terminate = vi.fn();
@@ -88,7 +85,6 @@ it('paints the original capture with its DZI overlap and releases pending work o
   deliver({ ready: true });
   expect(capture.requestInvalidate).toHaveBeenCalledOnce();
   expect(terrain.requestInvalidate).not.toHaveBeenCalled();
-  expect(upperMoon.requestInvalidate).toHaveBeenCalledOnce();
   const ctx = { save: vi.fn(), restore: vi.fn(), drawImage: vi.fn(), globalCompositeOperation: '' };
   const event = { tile: { level: 15, x: 3, y: 2 }, tiledImage: capture, outdated: () => false, getData: vi.fn().mockResolvedValue(ctx) };
   const frame = handlers.get('tile-invalidated')(event);
@@ -100,31 +96,6 @@ it('paints the original capture with its DZI overlap and releases pending work o
   expect(ctx.drawImage).toHaveBeenCalledWith(bitmap, 0, 0);
   expect(ctx.globalCompositeOperation).toBe('lighter');
   expect(bitmap.close).toHaveBeenCalledOnce();
-  const moon = await loadImage(readFileSync('src/portals/assets/backgrounds/upper-moon-mask.png'));
-  const patch = createCanvas(moon.width, moon.height);
-  const patchContext = patch.getContext('2d');
-  patchContext.drawImage(moon, 0, 0);
-  const moonFrame = handlers.get('tile-invalidated')({ ...event, tiledImage: upperMoon, getData: async () => patchContext });
-  expect(postMessage).toHaveBeenLastCalledWith({ type: 'moon', id: 2,
-    rect: { x: 0, y: -26112, width: 512, height: 512, step: 1 } });
-  const sky = Object.assign(createCanvas(moon.width, moon.height), { close: vi.fn() });
-  const skyContext = sky.getContext('2d');
-  skyContext.fillStyle = '#b89170';
-  skyContext.fillRect(0, 0, sky.width, sky.height);
-  deliver({ id: 2, bitmap: sky }); await moonFrame;
-
-  // OSD scales the baked Moon and the replacement independently at fractional zoom.
-  const screen = createCanvas(260, 260).getContext('2d');
-  screen.fillStyle = skyContext.fillStyle;
-  screen.fillRect(0, 0, 260, 260);
-  screen.drawImage(sky, 1.25, 1.25, 257.5, 257.5);
-  const openSky = Buffer.from(screen.getImageData(0, 0, 260, 260).data);
-  screen.fillRect(0, 0, 260, 260);
-  screen.drawImage(moon, 1.25, 1.25, 257.5, 257.5);
-  expect(Buffer.from(screen.getImageData(0, 0, 260, 260).data).equals(openSky)).toBe(false);
-  screen.drawImage(patch, 1.25, 1.25, 257.5, 257.5);
-  expect(Buffer.from(screen.getImageData(0, 0, 260, 260).data).equals(openSky)).toBe(true);
-  expect(sky.close).toHaveBeenCalledOnce();
   const queued = handlers.get('tile-invalidated')(event);
   clearSeededSky(viewer); await queued;
   expect(terminate).toHaveBeenCalledOnce();
