@@ -8,7 +8,7 @@ import { SunFramePacing } from './frame-pacing';
 import { MoonPatches, type MoonPatchViewer } from './moon-patches';
 
 declare const OpenSeadragon: typeof OSD;
-const EVENTS = ['update-viewport', 'resize', 'rotate', 'flip'];
+const EVENTS = ['update-viewport', 'resize', 'rotate', 'flip'] as const;
 const PREVIEWS = {
   sun: new URL('./sun-preview.webp', import.meta.url).href,
   dark_sun: new URL('./dark-sun-preview.webp', import.meta.url).href,
@@ -16,8 +16,6 @@ const PREVIEWS = {
 interface Viewer extends MoonPatchViewer {
   canvas: HTMLElement;
   viewport: { pixelFromPoint(point: OSD.Point, current?: boolean): { x: number; y: number }; getFlip?(): boolean };
-  addHandler(name: string, callback: () => void): void;
-  removeHandler(name: string, callback: () => void): void;
 }
 type Figure = {
   sun: SunPlacement; element: HTMLDivElement; preview: HTMLImageElement; canvas: HTMLCanvasElement;

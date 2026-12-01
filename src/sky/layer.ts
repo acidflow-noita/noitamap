@@ -139,7 +139,9 @@ export function showSeededSky(
       if (disposed || event.outdated()) return;
       ctx.save();
       try {
-        ctx.globalCompositeOperation = moon ? "source-in" : "lighter";
+        // The upper Moon's authored scene contains only the Moon and open sky.
+        // Filtering a second copy of its silhouette leaves the baked rim visible.
+        ctx.globalCompositeOperation = moon ? "copy" : "lighter";
         ctx.drawImage(bmp, 0, 0);
       } finally {
         ctx.restore();

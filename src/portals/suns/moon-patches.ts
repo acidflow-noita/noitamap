@@ -1,3 +1,4 @@
+import type OSD from 'openseadragon';
 import type { SunEffect } from './placements';
 
 export const UPPER_MOON_MASK_URL = new URL('../assets/backgrounds/upper-moon-mask.png', import.meta.url).href;
@@ -13,17 +14,37 @@ export const MOON_BOUNDS = {
   dark_sun: { x: 0, y: 37512, width: 512 },
 } as const;
 
+// A baked DZI contains the Moon itself. Clear its samples before the drawer
+// filters them, including copies in adjacent tiles' two-pixel overlap.
+function bakedMoonRect(tile: OSD.Tile): [number, number, number, number] | undefined {
+  const item = tile.tiledImage;
+  if (!item || !(item.source as OSD.TileSource & { __bakedDzi?: boolean }).__bakedDzi) return;
+  const layer = item.getBoundsNoRotate(true);
+  const moon = MOON_BOUNDS.sun;
+  const pixels = item.source.dimensions.x * item.source.getLevelScale(tile.level);
+  const scale = pixels / layer.width;
+  const size = moon.width * scale;
+  // Coarser samples also contain terrain from outside this scene.
+  if (size < 1) return;
+  const x = Math.round((moon.x - layer.x) * scale - tile.bounds.x * pixels);
+  const y = Math.round((moon.y - layer.y) * scale - tile.bounds.y * pixels);
+  if (x >= tile.sourceBounds.width || y >= tile.sourceBounds.height || x + size <= 0 || y + size <= 0) return;
+  return [x, y, size, size];
+}
+
 interface PatchItem {
   _isMarkerLayer?: boolean;
   setOpacity(opacity: number): void;
 }
-export interface MoonPatchViewer {
+export interface MoonPatchViewer extends Pick<OSD.Viewer, 'addHandler' | 'removeHandler'> {
   addTiledImage(options: {
     tileSource: { type: 'image'; url: string; buildPyramid: boolean };
     x: number; y: number; width: number; opacity: number; blendTime: number;
     success(event: { item: PatchItem }): void; error(): void;
   }): void;
   world: {
+    viewer: { tileCache: Pick<OSD.TileCache, 'getLoadedTilesFor'> };
+    requestTileInvalidateEvent: OSD.World['requestTileInvalidateEvent'];
     removeItem(item: PatchItem): void;
     getItemCount(): number; getItemAt(index: number): PatchItem;
     setItemIndex(item: PatchItem, index: number): void;
@@ -32,9 +53,10 @@ export interface MoonPatchViewer {
   };
 }
 type Patch = { item?: PatchItem; opacity: number };
+let lastMoonInvalidation = 0;
 
-/** Cover the original Moon only when its replacement Sun is visible. The
- * regular sky painter colors the native upper Moon silhouette on tile load. */
+/** Cover each original Moon while its replacement Sun is visible. The regular
+ * sky painter restores the open sky across the upper Moon scene on tile load. */
 export class MoonPatches {
   private patches = new Map<SunEffect, Patch>();
   private visible = new Set<SunEffect>();
@@ -58,18 +80,36 @@ export class MoonPatches {
           if (this.destroyed) { this.viewer.world.removeItem(item); return; }
           patch.item = item;
           this.orderLayers();
-          this.setOpacity(patch, this.visible.has(effect) ? 1 : 0);
+          this.setOpacity(effect, patch, this.visible.has(effect) ? 1 : 0);
         },
         error: () => { if (!this.destroyed) this.failure(); },
       });
       if (this.destroyed) return;
     }
-    for (const [effect, patch] of this.patches) this.setOpacity(patch, this.visible.has(effect) ? 1 : 0);
+    for (const [effect, patch] of this.patches) this.setOpacity(effect, patch, this.visible.has(effect) ? 1 : 0);
   }
-  private setOpacity(patch: Patch, opacity: number) {
+  private setOpacity(effect: SunEffect, patch: Patch, opacity: number) {
     if (!patch.item || patch.opacity === opacity) return;
     patch.opacity = opacity;
     patch.item.setOpacity(opacity);
+    if (effect === 'sun' && this.baked) this.setBakedMoonHidden(!!opacity);
+  }
+  private clearBakedMoon = (event: OSD.TileInvalidatedEvent) => {
+    const rect = bakedMoonRect(event.tile);
+    if (!rect) return;
+    return event.getData('context2d').then(async ctx => {
+      if (!this.destroyed && this.visible.has('sun') && !(await event.outdated())) ctx.clearRect(...rect);
+    });
+  };
+  private setBakedMoonHidden(hidden: boolean) {
+    if (hidden) this.viewer.addHandler('tile-invalidated', this.clearBakedMoon);
+    else this.viewer.removeHandler('tile-invalidated', this.clearBakedMoon);
+    const world = this.viewer.world;
+    const affected = world.viewer.tileCache.getLoadedTilesFor(null).filter(tile => bakedMoonRect(tile));
+    if (affected.length) {
+      lastMoonInvalidation = Math.max(Date.now(), lastMoonInvalidation + 1);
+      void world.requestTileInvalidateEvent(affected, lastMoonInvalidation, true);
+    }
   }
   private scheduleOrder = () => {
     if (this.orderPending || this.destroyed) return;
@@ -93,6 +133,7 @@ export class MoonPatches {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    if (this.baked && this.patches.get('sun')?.opacity) this.setBakedMoonHidden(false);
     this.viewer.world.removeHandler('add-item', this.scheduleOrder);
     for (const patch of this.patches.values()) if (patch.item) this.viewer.world.removeItem(patch.item);
     this.patches.clear(); this.visible.clear();
