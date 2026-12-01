@@ -19,7 +19,10 @@ vi.mock('../src/telescope/telescope-osd-bridge', () => ({
   hasDynamicOverlays: vi.fn(), ensurePersistentBiomeBackgrounds: vi.fn(),
   resetPersistentBiomeBackgrounds: vi.fn(), prefetchAllSceneBitmaps: vi.fn(), prepareInstantTerrainResources: vi.fn(), prewarmMapPresentation: vi.fn(),
 }));
-vi.mock('../src/telescope/baked-dzi-loader', () => ({ addBakedDZIsToOSD: vi.fn(), probeBakedDZIs: vi.fn(), isLocalBakeView: () => false }));
+vi.mock('../src/telescope/baked-dzi-loader', async importOriginal => ({
+  originFor: (await importOriginal<typeof import('../src/telescope/baked-dzi-loader')>()).originFor,
+  addBakedDZIsToOSD: vi.fn(), probeBakedDZIs: vi.fn(), isLocalBakeView: () => false,
+}));
 vi.mock('../src/telescope/baked-generation', () => ({ fetchBakedGeneration: vi.fn() }));
 vi.mock('../src/telescope/daily-asset-prewarm', () => ({ scheduleDailyAssetWarmup: vi.fn() }));
 vi.mock('../src/telescope/perk-i18n', () => ({ perkNameKey: vi.fn() }));
@@ -234,6 +237,57 @@ describe('URL seed request ownership', () => {
       expect(generateDynamicMap).not.toHaveBeenCalled();
       expect(prewarmParallelWorlds).not.toHaveBeenCalled();
     } finally { pipeline.clearDynamicMap(viewer); frame.mockRestore(); }
+  });
+
+  it.each([
+    { name: 'matching metadata', manifest: 'current', first: 'current', expected: 'initial' },
+    { name: 'stale same-seed metadata', manifest: 'current', first: 'old', retry: 'current', expected: 'retry' },
+    { name: 'one stale parallel world', manifest: 'current', first: 'current', west: 'old', retry: 'current', expected: 'retry' },
+    { name: 'an independent middle-world publication', manifest: 'current', middleManifest: 'new', first: 'current', expected: 'retry' },
+    { name: 'a stale revision-keyed reply', manifest: 'current', first: 'old', retry: 'old', expected: 'none' },
+    { name: 'metadata without render IDs', manifest: 'current', first: undefined, expected: 'initial' },
+    { name: 'a manifest without a render ID', manifest: undefined, first: 'old', expected: 'initial' },
+  ])('selects the Daily generation for $name', async ({ manifest, middleManifest, first, west, retry, expected }) => {
+    const frame = livePipeline(), viewer = {};
+    const prefix = west ? 'previous-daily' : 'daily', seed = west ? previous : today;
+    const sky = vi.spyOn(await import('../src/sky/layer'), 'showSeededSky').mockImplementation(() => {});
+    vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
+    const worldRenderIds = middleManifest ? { left: manifest, middle: middleManifest, right: manifest } : undefined;
+    vi.mocked(probeBakedDZIs).mockResolvedValue({ baked: true, prefix, renderId: worldRenderIds ? undefined : manifest, worldRenderIds, placements: [],
+      decorationsBaked: true, fullPixelsBaked: true });
+    const real = await vi.importActual<typeof import('../src/telescope/baked-generation')>('../src/telescope/baked-generation');
+    vi.mocked(fetchBakedGeneration).mockImplementation(real.fetchBakedGeneration);
+    const cachedTime = Date.UTC(2026, 11, 1, 6), publishedTime = Date.UTC(2026, 11, 1, 7);
+    const requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = new URL(String(input)), revision = url.searchParams.get('v'), initial = revision === String(seed);
+      const world = ['left', 'middle', 'right'].indexOf(url.hostname.slice(prefix.length + 1).split('.')[0]) - 1;
+      return Response.json({ version: 1, seed, ngPlus: 0, isNGP: false, worldSize: 1, worldCenter: 0,
+        biomeDataW: 1, biomeDataH: 1, biomeDataPixels: 'AAAAAA==', parallelWorlds: [world], poisByPW: {}, pixelScenesByPW: {},
+        skyStartedAt: initial ? cachedTime : publishedTime, renderId: initial ? (world === -1 ? west ?? first : first) : retry ?? revision });
+    });
+    const pipeline = await import('../src/dynamic-map');
+    try {
+      const result = await pipeline.runDynamicMap(seed, true, { viewer });
+      const versions = requests.mock.calls.map(([input]) => new URL(String(input)).searchParams.get('v'));
+      const published = worldRenderIds ? Object.values(worldRenderIds) : Array(3).fill(manifest);
+      expect(versions).toEqual([...Array(3).fill(String(seed)), ...(expected === 'initial' ? [] : published)]);
+      if (expected === 'none') {
+        expect(result).toBeNull();
+        expect(cacheGeneration).not.toHaveBeenCalled();
+      } else {
+        const expectedTime = expected === 'initial' ? cachedTime : publishedTime;
+        expect(result?.skyStartedAt).toBe(expectedTime);
+        expect(sky).toHaveBeenCalledWith(viewer, seed, 0, expectedTime);
+      }
+      expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
+      expect(generateDynamicMap).not.toHaveBeenCalled();
+    } finally {
+      pipeline.clearDynamicMap(viewer);
+      requests.mockRestore();
+      vi.mocked(fetchBakedGeneration).mockReset();
+      sky.mockRestore();
+      frame.mockRestore();
+    }
   });
 
   it.each([false, true])('keeps a deep link on baked Daily pixels with current or legacy crystal artwork (%s)', async current => {
