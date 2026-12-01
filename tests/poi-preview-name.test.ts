@@ -73,6 +73,8 @@ describe("canonical loot display names", () => {
     ["kiuaskivi", "Kiuaskivi"],
     ["paha_silma", "Paha Silmä"],
     ["chaos_die", "Chaos die"],
+    ["shiny_orb", "Shiny orb"],
+    ["greed_orb", "Cruel Orb"],
   ])("translates %s through the real game key", (item, name) => {
     expect(getPOIDisplayName({ type: "item", item })).toBe(name);
   });

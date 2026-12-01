@@ -3044,6 +3044,8 @@ function getWikiUrl(poi: any): string | null {
     if (mimic) wikiName = CREATURE_DATA[mimic]?.wikipage || CREATURE_DATA[mimic]?.name || mimic;
     else if (item === 'portal' || item === 'buried_eye_teleporter') wikiName = 'Portal';
     else if (item === 'orb') wikiName = 'Orb_of_True_Knowledge';
+    else if (item === 'shiny_orb') wikiName = 'Shiny_Orb';
+    else if (item === 'greed_orb') wikiName = 'Cruel_Orb';
     else if (item === 'heart' || item === 'heart_bigger' || item === 'full_heal') wikiName = 'Health';
     else if (item === 'gold' || item === 'goldnugget') wikiName = 'Gold';
     else if (item.includes('potion')) wikiName = 'Potions';

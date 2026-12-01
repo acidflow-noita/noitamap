@@ -314,8 +314,8 @@ const POI_NAME_TO_CSV_KEY = {
   // Orbs.
   "orb": "item_orb",
   "true_orb": "item_orb",
-  "shiny_orb": "item_orb",
-  "greed_orb": "item_greed_crystal",
+  "shiny_orb": "item_gold_orb",
+  "greed_orb": "item_gold_orb_greed",
 
   // Chests + chest types.
   "chest": "item_chest_treasure",

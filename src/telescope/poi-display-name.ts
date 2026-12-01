@@ -17,7 +17,6 @@ const ITEM_KEYS: Record<string, string> = {
   kiuaskivi: "item_brimstone",
   paha_silma: "item_evil_eye",
   chaos_die: "item_die",
-  shiny_orb: "item_orb",
   chest: "item_chest_treasure",
   great_chest: "item_chest_treasure_super",
   potion: "item_potion",

@@ -261,7 +261,7 @@ function getSpriteKey(poi: POI, atlas?: Record<string, AtlasEntry>): string | st
         const specificKey = `item:orbs/orb_${String(orbIdx).padStart(2, "0")}`;
         if (atlas && atlas[specificKey]) return specificKey;
       }
-      return "item:orb"; // fallback
+      return "ui_item:orb"; // generic Orb of Knowledge icon
     }
     if (item === "perk") {
       // Parallel-world perks are travel-order dependent and unknowable — show
@@ -336,7 +336,8 @@ function getSpriteKey(poi: POI, atlas?: Record<string, AtlasEntry>): string | st
     if (item === "kammi" || item === "safe_haven") return "ui_item:safe_haven";
     if (item === "kuu") return "ui_item:moon";
     if (item === "chaos_die") return "ui_item:die";
-    if (item === "shiny_orb") return "ui_item:orb";
+    if (item === "shiny_orb") return "ui_item:orb_gold";
+    if (item === "greed_orb") return "ui_item:orb_gold_greed";
     if (item === "music_machine") return "prop:music_machine";
     // The Hourglass Chamber synthetic POI — use the hourglass entity sprite.
     if (item === "hourglass") return "enemy:teleport_hourglass";
