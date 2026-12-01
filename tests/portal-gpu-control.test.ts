@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/spoiler-free',()=>({isSpoilerFree:()=>false,onSpoilerFreeChange:vi.fn()}));
 vi.mock('../src/portals/suns/overlay',()=>({SunOverlay:class{
-  constructor(...args:any[]){runtime.sun(...args);} setEnabled(){}destroy(){runtime.sunDestroy();}stats(){return {};}
+  constructor(...args:any[]){runtime.sun(...args);} setEnabled(on:boolean){runtime.sunEnabled(on);}destroy(){runtime.sunDestroy();}stats(){return {};}
 }}));
-const runtime=vi.hoisted(()=>({load:vi.fn(),create:vi.fn(),construct:vi.fn(),destroy:vi.fn(),enabled:vi.fn(),sun:vi.fn(),sunDestroy:vi.fn()}));
+const runtime=vi.hoisted(()=>({load:vi.fn(),create:vi.fn(),construct:vi.fn(),destroy:vi.fn(),enabled:vi.fn(),sunEnabled:vi.fn(),sun:vi.fn(),sunDestroy:vi.fn()}));
 vi.mock('../src/portals/overlay',()=>({
   loadPortalResources:runtime.load,createGPURuntime:runtime.create,
   PortalGPUOverlay:class{
@@ -17,33 +17,40 @@ vi.mock('../src/portals/overlay',()=>({
 import { clearPortalAnimations,getPortalGPUState,installPortalAnimations,setPortalGPUEnabled,setSunUnlocks } from '../src/portals';
 import { isPortalAnimations,setPortalAnimations } from '../src/portal-animations';
 const viewer=()=>({addHandler:vi.fn(),removeHandler:vi.fn(),addTiledImage:vi.fn(),world:{addHandler:vi.fn(),removeHandler:vi.fn(),removeItem:vi.fn(),getItemCount:vi.fn(()=>0),getItemAt:vi.fn(),setItemIndex:vi.fn()}});
-const seed={seed:42,worldSize:70,worldCenter:35,pixelScenesByPW:{'0,0':[{key:'temple/altar_top',name:'altar_top',x:0,y:984}]}};
+const seed={seed:42,worldSize:70,worldCenter:35,pixelScenesByPW:{'0,0':[{key:'temple/altar_top',name:'altar_top',x:0,y:984},{key:'general/moon',name:'moon',x:0,y:-26112},{key:'general/moon_dark',name:'moon_dark',x:0,y:37512}]}};
 beforeEach(()=>{setPortalGPUEnabled(false);clearPortalAnimations();vi.clearAllMocks();runtime.load.mockResolvedValue({});runtime.construct.mockReset();});
 afterEach(()=>{setPortalGPUEnabled(false);clearPortalAnimations();document.body.replaceChildren();});
 describe('GPU-only portal renderer driven by the performance setting',()=>{
-  it('retains the baked background choice across particle and unlock toggles',()=>{
-    installPortalAnimations(viewer(),seed,['sun','dark_sun'],true);
-    setPortalGPUEnabled(true);expect(runtime.sun.mock.calls.at(-1)?.[5]).toBe(true);
-    setSunUnlocks(['dark_sun']);expect(runtime.sun.mock.calls.at(-1)?.[5]).toBe(true);
-    setPortalGPUEnabled(false);setPortalGPUEnabled(true);
-    expect(runtime.sun.mock.calls.at(-1)?.[5]).toBe(true);
-    installPortalAnimations(viewer(),{...seed,seed:43},['dark_sun']);
-    expect(runtime.sun.mock.calls.at(-1)?.[5]).toBe(false);
-  });
-  it('requires explicit Sun unlocks and updates them without restarting portals',async()=>{
-    installPortalAnimations(viewer(),seed);setPortalGPUEnabled(true);
-    await vi.waitFor(()=>expect(runtime.construct).toHaveBeenCalledOnce());
+  it('leaves legacy flattened bakes intact through animation and quest changes',()=>{
+    installPortalAnimations(viewer(),seed,['sun','dark_sun'],false);
+    setPortalGPUEnabled(true);setSunUnlocks(['dark_sun']);setPortalGPUEnabled(false);
     expect(runtime.sun).not.toHaveBeenCalled();
-    setSunUnlocks(['sun']);expect(runtime.sun.mock.calls[0][4]).toEqual(['sun']);
-    setSunUnlocks(['sun']);expect(runtime.sun).toHaveBeenCalledOnce();
-    setSunUnlocks([]);expect(runtime.sunDestroy).toHaveBeenCalledOnce();
-    expect(runtime.destroy).not.toHaveBeenCalled();
-    setSunUnlocks(['dark_sun']);expect(runtime.sun.mock.calls[1][4]).toEqual(['dark_sun']);
-    setPortalGPUEnabled(false);expect(runtime.sunDestroy).toHaveBeenCalledTimes(2);
+    installPortalAnimations(viewer(),{...seed,seed:43},['dark_sun'],true);
+    expect(runtime.sun.mock.calls.at(-1)?.slice(3,5)).toEqual([false,['dark_sun']]);
+  });
+  it('keeps both foregrounds independent of animation and updates unlocks without restarting portals',async()=>{
+    installPortalAnimations(viewer(),seed);
+    expect(runtime.sun.mock.calls[0].slice(3,5)).toEqual([false,[]]);
     setPortalGPUEnabled(true);
-    expect(runtime.sun.mock.calls[2][4]).toEqual(['dark_sun']);
+    await vi.waitFor(()=>expect(runtime.construct).toHaveBeenCalledOnce());
+    expect(runtime.sunEnabled).toHaveBeenLastCalledWith(true);
+    setSunUnlocks(['sun']);setSunUnlocks(['sun']);
+    expect(runtime.sun.mock.calls.map(call=>call[4])).toEqual([[],['sun']]);
+    setSunUnlocks(['dark_sun']);
+    expect(runtime.sun.mock.calls.at(-1)?.[4]).toEqual(['dark_sun']);
+    expect(runtime.destroy).not.toHaveBeenCalled();
+    setPortalGPUEnabled(false);
+    expect(runtime.sunEnabled).toHaveBeenLastCalledWith(false);
     installPortalAnimations(viewer(),{...seed,seed:43});
-    expect(runtime.sun).toHaveBeenCalledTimes(3); // no stale save state on a new owner
+    expect(runtime.sun.mock.calls.at(-1)?.slice(3,5)).toEqual([false,[]]);
+  });
+  it('installs only sites present in this mode and ignores parallel-world or duplicate records',()=>{
+    const upper={key:'general/moon',x:0,y:-26112}, lower={key:'general/moon_dark',x:0,y:37512};
+    installPortalAnimations(viewer(),{...seed,pixelScenesByPW:{'0,0':[upper,upper],'-1,0':[lower]}},['sun','dark_sun']);
+    expect(runtime.sun.mock.calls.at(-1)?.[5].map((site:{effect:string})=>site.effect)).toEqual(['sun']);
+    const count=runtime.sun.mock.calls.length;
+    installPortalAnimations(viewer(),{...seed,pixelScenesByPW:{'0,0':[]}},['sun','dark_sun']);
+    expect(runtime.sun).toHaveBeenCalledTimes(count);
   });
   it('is on by default and persists the setting when switched',()=>{
     const storage=(globalThis as any).localStorage as Storage|undefined;

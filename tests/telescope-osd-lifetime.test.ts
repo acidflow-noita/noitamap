@@ -120,7 +120,7 @@ function presentationFixture(instant = true) {
     addOrbOverlays: vi.fn(), installClickHandler: vi.fn(), rebuildHighValueOverlays: vi.fn(),
     createMarkerTileSource: vi.fn(() => ({})), installPortalAnimations: vi.fn(),
     clearLiquidWobble: vi.fn(), installLiquidWobble: vi.fn(),
-    getSunUnlocks: vi.fn(() => ['sun', 'dark_sun']), getActiveDescriptor: () => 'all',
+    getActiveSunUnlocks: vi.fn(() => ['sun', 'dark_sun']), getActiveDescriptor: () => 'all',
     isSimplisticBackground: () => false, capturedWaterMap: () => 'dynamic-main-branch',
     renderableScenes: () => [], ensurePixelSceneData: vi.fn(), liquidMarkerExclusions: vi.fn(() => []),
     resetPOICardContext: vi.fn(), liveSceneBitmaps: { clear: vi.fn() },
@@ -494,7 +494,7 @@ describe('same-seed marker request ownership', () => {
     expect(f.window.dispatchEvent).not.toHaveBeenCalled();
     expect(f.installClickHandler).toHaveBeenCalledOnce();
     expect(f.bridge.markers().result).toBe(f.result);
-    expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, initial, ['sun', 'dark_sun'], false);
+    expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, initial, ['sun', 'dark_sun'], true);
     expect(f.installLiquidWobble).toHaveBeenCalledOnce();
     expect(f.viewer.world.removeItem).toHaveBeenCalledWith(f.oldImage);
   });

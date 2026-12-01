@@ -57,44 +57,41 @@ function setup(initialScale = 1, visible = true, enabled = true, effects: readon
   } };
 }
 describe('Sun transitions and resource lifetime', () => {
-  it('does not load previews, a patch or a worker for locked Suns', () => {
-    const test = setup(1, true, true, []);
-    expect(test.factory).not.toHaveBeenCalled(); expect(test.requests).toHaveLength(0);
-    expect(test.canvas.querySelectorAll('img, canvas')).toHaveLength(0);
-  });
-  it('loads only the unlocked Sun, including when the camera visits the other Moon', () => {
-    const test = setup(1, true, true, ['dark_sun']);
-    expect(test.factory).not.toHaveBeenCalled(); expect(test.requests).toHaveLength(0);
-    expect(test.canvas.querySelector('[data-effect="sun"]')).toBeNull();
-    test.move(1, SUNS[1]); test.send({ type: 'ready', startupMS: 20 }); tick(1); test.reply();
-    expect(test.frames().map(frame => frame.effect)).toEqual(['dark_sun']);
-    expect(test.requests).toHaveLength(1);
-    expect(test.requests[0]).toMatchObject({ x: 0, y: 37512, width: 512 });
-  });
-  it('covers a Moon only when a real preview or frame is visible and restores it on disable', () => {
-    const test = setup(.01);
-    expect(test.requests).toHaveLength(0); // pending preview must not erase the Moon
-    const preview = test.canvas.querySelector('img')!;
-    Object.defineProperty(preview, 'naturalWidth', { value: 1536 });
-    preview.dispatchEvent(new Event('load'));
-    expect(test.requests).toHaveLength(1);
-    const patch = test.loadPatch(); expect(patch.setOpacity).toHaveBeenLastCalledWith(1);
-    expect(test.factory).not.toHaveBeenCalled(); // overview still needs no GPU work
-    overlay!.setEnabled(false); expect(patch.setOpacity).toHaveBeenLastCalledWith(0);
-    overlay!.setEnabled(true); expect(patch.setOpacity).toHaveBeenLastCalledWith(1);
-    expect(test.requests).toHaveLength(1);
-    overlay!.destroy(); expect(test.viewer.world.removeItem).toHaveBeenCalledWith(patch);
-    preview.dispatchEvent(new Event('load')); expect(test.requests).toHaveLength(1);
-  });
-  it('retains the Moon if both preview and animation fail, and removes patches when hidden', () => {
-    const test = setup(); vi.spyOn(console, 'warn').mockImplementation(() => {});
-    test.send({ type: 'error', message: 'no GPU' });
+  it.each([
+    { effects: [], art: ['moon.png', 'dark-moon.png'] },
+    { effects: ['sun'], art: ['dark-moon.png'] },
+    { effects: ['dark_sun'], art: ['moon.png'] },
+    { effects: ['sun', 'dark_sun'], art: [] },
+  ])('loads only the native foregrounds for the locked sites with $effects', ({ effects, art }) => {
+    const test = setup(1, false, false, effects as SunEffect[]);
     expect(test.requests).toHaveLength(0);
-    const preview = test.canvas.querySelector('img')!;
-    Object.defineProperty(preview, 'naturalWidth', { value: 1536 }); preview.dispatchEvent(new Event('load'));
-    const patch = test.loadPatch(); expect(patch.setOpacity).toHaveBeenLastCalledWith(1);
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true); document.dispatchEvent(new Event('visibilitychange'));
-    expect(patch.setOpacity).toHaveBeenLastCalledWith(0);
+    expect(test.factory).not.toHaveBeenCalled();
+    for (const sun of SUNS) test.move(1, sun);
+    expect(test.requests.map(request => request.tileSource.url.split('/').at(-1))).toEqual(art);
+    expect([...test.canvas.querySelectorAll('[data-effect]')].map(node => (node as HTMLElement).dataset.effect)).toEqual(effects);
+    expect(test.factory).not.toHaveBeenCalled();
+  });
+  it('keeps the selected Sun still when disabling animation and releases its worker', () => {
+    const test = setup(); test.send({ type: 'ready', startupMS: 5 }); tick(1); test.reply();
+    overlay!.setEnabled(false); test.move(1);
+    const image = test.canvas.querySelector('img')!;
+    expect(image.src).toContain('sun-preview.webp');
+    expect(image.style.opacity).toBe('1');
+    expect(test.canvas.querySelector('canvas')!.hidden).toBe(true);
+    expect(test.worker.terminate).toHaveBeenCalledOnce();
+    expect(test.requests).toHaveLength(0);
+    expect(test.frames()).toHaveLength(1);
+    expect(test.reply().close).toHaveBeenCalledOnce();
+  });
+  it('keeps the correct Sun still after a worker failure', () => {
+    const test = setup(1, true, true, ['sun']);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    test.send({ type: 'error', message: 'GPU unavailable' });
+    expect(test.canvas.querySelector('img')!.src).toContain('sun-preview.webp');
+    expect(test.canvas.querySelector('canvas')!.hidden).toBe(true);
+    expect(test.requests).toHaveLength(0);
+    test.move(1, SUNS[1]);
+    expect(test.requests[0].tileSource.url).toContain('dark-moon.png');
   });
   it('overrides the real map pixelation rule for Sun frames without changing terrain filtering', () => {
     const css = readFileSync(resolve('public/css/style.css'), 'utf8');
@@ -107,12 +104,12 @@ describe('Sun transitions and resource lifetime', () => {
     for (const image of test.canvas.querySelectorAll('.noitamap-suns img, .noitamap-suns canvas'))
       expect(getComputedStyle(image).imageRendering).toBe('auto');
   });
-  it('does not start a worker at the surface, at world overview, or in spoiler-free mode', () => {
+  it('does not start a worker at the surface, at world overview, or with animations disabled', () => {
     let test = setup(1, false); expect(test.factory).not.toHaveBeenCalled(); overlay!.destroy();
     test = setup(.01); expect(test.factory).not.toHaveBeenCalled();
     expect(test.canvas.querySelector('img')!.getAttribute('src')).toContain('sun-preview.webp'); overlay!.destroy();
     test = setup(1, true, false); expect(test.factory).not.toHaveBeenCalled();
-    expect(test.canvas.querySelector('img')!.hasAttribute('src')).toBe(false);
+    expect(test.canvas.querySelector('img')!.src).toContain('sun-preview.webp');
   });
   it('keeps the still visible until a real frame arrives, never queues overlapping work', () => {
     const test = setup(); expect(test.factory).toHaveBeenCalledOnce();

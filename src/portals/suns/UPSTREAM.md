@@ -14,23 +14,21 @@ all-unlocked view shows both; the locked view shows neither. The mod view uses
 the game's Moon initializer scripts. Sun-creation achievements are not Moon
 replacement flags. Missing/invalid state in older mod links leaves both Moons.
 
-The Sun uses a 1-by-1 opaque black image. The Dark Sun uses the original Hell
-background texture, repeated at native scale and aligned to the surrounding
-biome background. Each covers its original 512-by-512 scene footprint.
-Their source positions are in Noita's
-`data/biome_impl/spliced/_moon.bat` (0, -26112) and `_moon_dark.bat` (0, 37512).
-The patch covers captured, generated and baked Moon pixels, below POI markers.
-It becomes visible only with a loaded Sun preview or frame, remains with the
-paused image at overview zoom, and is removed on disable/reseed. It creates no
-new animation loop, terrain bake, shader pass or tile pyramid.
+Full-pixel bakes and live terrain omit both quest scenes. The world manifest
+records this with `moonLayerVersion: 1`. Earlier flattened bakes retain their
+published appearance until rebaked.
 
-Regenerate the Dark Sun patch with
-`node --import tsx build_scripts/build-dark-sun-background.mts`. It repeats
-`public/biome_bg/background_the_end.png` over opaque black, with the same
-texture phase (-17920, -7168) as the biome background layer. Live maps use
-the original PNG color metadata; baked maps use raw RGB values, matching
-their existing background pipelines. Only the relevant patch is loaded.
-Each prepared PNG is one static image, with no per-frame canvas generation.
+The main-world scene inventory determines which sites exist in each game mode.
+Each locked site loads its transparent Moon foreground when it enters the
+viewport. Noita's `data/biome_impl/spliced/_moon.bat` and `_moon_dark.bat`
+place the 512-by-512 scenes at (0, -26112) and (0, 37512). The upper Moon
+uses its original visual PNG. The Dark Moon combines its painted shell, cave
+wall and native blood material. Regenerate the sprites from `public/data.zip`
+and the material definitions with `node --import tsx build_scripts/build-moon-sprites.mts`.
+
+An unlocked site shows its Sun preview. The animation setting determines
+whether the worker runs as the viewer zooms in. Quest foregrounds remain
+visible with animations disabled.
 
 Initial stills are prepared once with `node build_scripts/build-sun-previews.mjs`
 (Node, Mesa GLES, no browser). They use the same lighting and renderer as live
@@ -65,7 +63,7 @@ Local inspection:
 - Change `sun=0` for neither replacement or `sun=3` for both. These mod-view
   examples intentionally leave the spell-unlock list empty; do not use them
   as a claim about the player's real save. The updated mod sends actual flags.
-- Add `&sunEffects=0` for a comparison with no Sun overlay.
+- Add `&sunEffects=0` to keep Sun stills and disable their particle worker.
 - `window.__sunOverlayStats()` reports state, cold startup, delivery time,
   frame count, target cadence, output dimensions, GPU timing when supported,
   and allocated buffers.

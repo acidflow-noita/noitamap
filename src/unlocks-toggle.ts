@@ -27,6 +27,7 @@
 
 import { generateDynamicMap, type GenerationResult } from "./telescope/telescope-adapter";
 import { getUnlocksFromURL, getUrlUnlockKind } from "./unlocks";
+import { getSunUnlocks } from "./sun-unlocks";
 import { getPillarFlagsFromURL } from "./pillars-unlocks";
 import type { DynamicGameMode } from "./data_sources/tile_data";
 import { isLightMode } from "./light-mode";
@@ -133,6 +134,14 @@ export function getActiveDescriptor(): UnlockDescriptor {
   const allowed = availableDescriptors();
   if (stored && (allowed as string[]).includes(stored)) return stored as UnlockDescriptor;
   return primaryDescriptor();
+}
+
+export function getActiveSunUnlocks() {
+  const mask = new URLSearchParams(window.location.search).get("sun");
+  // Daily terrain always uses the complete spell pool. A companion link can
+  // still specify the two independent altar flags from the player's save.
+  const hasDailyFlags = getCurrentIsDaily() && mask !== null && getUrlUnlockKind() === "mod";
+  return getSunUnlocks(hasDailyFlags ? "mod" : getActiveDescriptor(), mask);
 }
 
 export function setActiveDescriptor(desc: UnlockDescriptor): void {
