@@ -277,10 +277,16 @@ describe("POI sprite coverage", () => {
 
 it.each([
   ["kammi", "ui_item:safe_haven"], ["kuu", "ui_item:moon"],
-  ["chaos_die", "ui_item:die"], ["shiny_orb", "ui_item:orb"],
+  ["chaos_die", "ui_item:die"], ["shiny_orb", "ui_item:orb_gold"],
+  ["greed_orb", "ui_item:orb_gold_greed"],
 ])("resolves chest loot alias %s to real authored pixels", (item, expected) => {
   expect(getSpriteKey({type:"item",item},atlasMap)).toBe(expected);
   expect(atlasMap[expected]).toBeTruthy();
+});
+
+it("keeps the lore orb icon separate from the gold pickup when the orb index is missing", () => {
+  expect(getSpriteKey({ type: "item", item: "orb" }, atlasMap)).toBe("ui_item:orb");
+  expect(getSpriteKey({ type: "item", item: "orb", orbIndex: 0 }, atlasMap)).toBe("item:orbs/orb_00");
 });
 
 it("uses the authored Ambrosia tint instead of an empty potion for its gameplay alias", () => {

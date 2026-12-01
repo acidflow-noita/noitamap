@@ -226,6 +226,19 @@ describe("POI render coverage (real buildMarkerData)", () => {
     expect(hit(100, 102)).not.toContain(i);
     expect(hit(100, 80)).not.toContain(i);
   });
+  it('draws the Snowy Depths pedestal pickup from seed 297986879, including its Greed Curse variant', async () => {
+    const { spawnItem } = await import('../lib/noita-telescope-vm/js/potion_generation.js');
+    for (const [greedCurse, item, spriteKey] of [
+      [false, 'shiny_orb', 'ui_item:orb_gold'],
+      [true, 'greed_orb', 'ui_item:orb_gold_greed'],
+    ] as const) {
+      const pickup = spawnItem(297986879, 0, -700, 3193, 'snowcave', { greedCurse });
+      const data = await buildMarkerData({ worldCenter: 35, poisByPW: { '0,0': [pickup] } });
+      expect(data.items.find(marker => marker.poi.item === item)).toMatchObject({
+        spriteKey, poi: { item, x: -700, y: 3191 },
+      });
+    }
+  });
   it('draws the exact chest mimic from daily seed 1344443116 at 7435,6847', async () => {
     const { appSettings } = await import('../lib/noita-telescope-vm/js/settings.js');
     const { spawnHeart } = await import('../lib/noita-telescope-vm/js/heart_generation.js');
@@ -322,7 +335,6 @@ const NO_SPRITE_YET: Record<string, string> = {
   treasure: "no item:treasure key",
   kivi: "no item:kivi sprite (stone boss; only in commented-out dead code)",
   kummitus: "no item:kummitus sprite (only in commented-out dead code)",
-  greed_orb: "no item:greed_orb sprite",
   potion_mimic_empty: "no item:potion_mimic_empty sprite",
   oil_receptacle_puzzle: "puzzle receptacle, no sprite",
   steam_receptacle_puzzle: "puzzle receptacle, no sprite",
