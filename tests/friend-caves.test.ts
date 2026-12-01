@@ -61,7 +61,7 @@ beforeAll(async () => {
     },
   }, 'const textures = new Map();');
   bridge = functions('src/telescope/telescope-osd-bridge.ts', [
-    'getScenePngIndex', 'resolveScenePath', 'decodeScenePng', 'imgElementToBitmap',
+    'exitCapsuleBackgrounds', 'getScenePngIndex', 'resolveScenePath', 'decodeScenePng', 'imgElementToBitmap',
     'sceneRenderKey', 'recolorSceneVariant', 'compositeSceneBitmap',
   ], {
     ...policy, ...telescope, ...goldRoom, pitPart, pitBackground, decodePngToRgba, ImageData, HTMLCanvasElement: Canvas,
@@ -84,6 +84,11 @@ beforeAll(async () => {
   }, 'let _pngIndex = null;');
 });
 afterEach(() => vi.restoreAllMocks());
+
+function bitmapScenePolicy() {
+  return { pixelSceneConfig: { enabled: true }, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
+    isWaterCaveLayout: policy.isWaterCaveLayout };
+}
 
 it('does not mistake Friend material PNGs for visual artwork', async () => {
   const index = await bridge.getScenePngIndex();
@@ -241,7 +246,7 @@ it('caches the repair through the real scene builder and omits it with the simpl
   let simplistic = false;
   const composite = vi.fn(bridge.compositeSceneBitmap);
   const { buildSceneBitmaps } = functions('src/telescope/telescope-osd-bridge.ts', ['buildSceneBitmaps'], {
-    ...goldRoom, isSimplisticBackground: () => simplistic, prepareAssetJobs,
+    ...bitmapScenePolicy(), ...goldRoom, isSimplisticBackground: () => simplistic, prepareAssetJobs,
     renderableScenes: (result: any) => Object.values(result.pixelScenesByPW).flat(),
     sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
     compositeSceneBitmap: composite, createImageBitmap: bitmap,
@@ -253,7 +258,7 @@ it('caches the repair through the real scene builder and omits it with the simpl
     key: goldRoom.GOLD_ROOM_KEY, name: 'solid_wall_hidden_cavern',
     x: -4126 + pw * 35840, y: 11264, width: 512, height: 512, imgElement: material.data,
   }));
-  const result = { worldSize: 70, pixelScenesByPW: { '0,0': scenes } };
+  const result = { worldSize: 70, tileLayers: [], pixelScenesByPW: { '0,0': scenes } };
   for (let pass = 0; pass < 3; pass++) {
     simplistic = pass === 2;
     const built = await buildSceneBitmaps(result, null);
@@ -273,7 +278,7 @@ it('reuses native room artwork across live seeds without closing the incoming la
   const read = vi.fn(async (keys: string[]) => new Map(keys.filter(key => disk.has(key)).map(key => [key, disk.get(key)])));
   vi.stubGlobal('currentGenerationId', 1);
   const { buildSceneBitmaps } = functions('src/telescope/telescope-osd-bridge.ts', ['buildSceneBitmaps'], {
-    ...goldRoom, isSimplisticBackground: () => false, prepareAssetJobs, liveSceneBitmaps: memory,
+    ...bitmapScenePolicy(), ...goldRoom, isSimplisticBackground: () => false, prepareAssetJobs, liveSceneBitmaps: memory,
     renderableScenes: (result: any) => Object.values(result.pixelScenesByPW).flat(),
     sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
     compositeSceneBitmap: composite, createImageBitmap: decode, getCachedSceneBitmapsBulk: read,
@@ -282,7 +287,7 @@ it('reuses native room artwork across live seeds without closing the incoming la
   const material = raw.get(goldRoom.GOLD_ROOM_KEY)!;
   const scenes = [-1, 0, 1].map(pw => ({ key: goldRoom.GOLD_ROOM_KEY, name: 'solid_wall_hidden_cavern',
     x: -4126 + pw * 35840, y: 11264, width: 512, height: 512, imgElement: material.data }));
-  const generation = { worldSize: 70, pixelScenesByPW: { '0,0': scenes } };
+  const generation = { worldSize: 70, tileLayers: [], pixelScenesByPW: { '0,0': scenes } };
   let old: any, next: any, exported: any;
   const pixels = (image: any) => Buffer.from(image.getContext('2d').getImageData(0, 0, image.width, image.height).data);
   try {
@@ -323,7 +328,7 @@ it.each(['cancelled', 'failed'])('releases a late decoded image after its scene 
   const keys = outcome === 'failed' ? ['late', 'broken'] : ['late'];
   vi.stubGlobal('currentGenerationId', 1);
   const { buildSceneBitmaps } = functions('src/telescope/telescope-osd-bridge.ts', ['buildSceneBitmaps'], {
-    isSimplisticBackground: () => true, prepareAssetJobs, liveSceneBitmaps: memory,
+    ...bitmapScenePolicy(), isSimplisticBackground: () => true, prepareAssetJobs, liveSceneBitmaps: memory,
     renderableScenes: () => keys.map(key => ({ key, name: key, width: 4, height: 4, x: 0, y: 0 })),
     sceneRenderKey: (scene: any) => scene.key, getScenePngIndex: async () => ({}),
     compositeSceneBitmap: async () => { throw new Error('Scene preparation failed'); },
@@ -332,7 +337,7 @@ it.each(['cancelled', 'failed'])('releases a late decoded image after its scene 
     cacheSceneBitmap: vi.fn(),
   });
   try {
-    const pending = buildSceneBitmaps({ worldSize: 70 }, 1);
+    const pending = buildSceneBitmaps({ worldSize: 70, tileLayers: [] }, 1);
     await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(keys.length));
     if (outcome === 'failed') {
       const rejected = expect(pending).rejects.toThrow('Scene preparation failed');
@@ -351,10 +356,10 @@ it('releases late scene ownership when the layer module fails to load', async ()
   let finish!: (value: any) => void;
   const work = new Promise(resolve => { finish = resolve; }), release = vi.fn();
   const { addPixelScenes } = functions('src/telescope/telescope-osd-bridge.ts', ['addPixelScenes'], {
-    pixelSceneConfig: { enabled: true }, buildSceneBitmaps: () => work,
+    pixelSceneConfig: { enabled: true }, isGLTerrainEnabled: () => true, buildSceneBitmaps: () => work,
     require: () => { throw new Error('Scene layer module unavailable'); },
   });
-  await expect(addPixelScenes({}, { pixelScenesByPW: {} }, 1)).rejects.toThrow('Scene layer module unavailable');
+  await expect(addPixelScenes({}, { pixelScenesByPW: {}, tileLayers: [] }, 1)).rejects.toThrow('Scene layer module unavailable');
   finish({ release });
   await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
 });
