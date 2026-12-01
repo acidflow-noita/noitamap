@@ -268,7 +268,7 @@ export class AppOSD {
 
   isLoading(): boolean {
     const isFullyLoaded = this.getAllItems().reduce((isReady, item) => {
-      if (this.failedItems.has(item) || (item.source as any).__seededSky) return isReady;
+      if (this.failedItems.has(item)) return isReady;
       return (item as any).getDrawArea() !== null ? isReady && item.getFullyLoaded() : isReady;
     }, true);
     return !isFullyLoaded;
