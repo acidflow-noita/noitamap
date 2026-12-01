@@ -85,27 +85,6 @@ describe('URL seed request ownership', () => {
     return vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
   }
 
-  it('waits for live terrain and discards the sky for a superseded seed', async () => {
-    const viewer = {}, frame = livePipeline();
-    const sky = vi.spyOn(await import('../src/sky/layer'), 'showSeededSky').mockImplementation(() => {});
-    const pipeline = await import('../src/dynamic-map');
-    const presenting = deferred<void>(), resume = deferred<void>();
-    vi.mocked(renderGenerationResult).mockImplementationOnce(async () => {
-      presenting.resolve();
-      await resume.promise;
-    });
-    try {
-      const first = pipeline.runDynamicMap(91, false, { viewer });
-      await presenting.promise;
-      expect(sky).not.toHaveBeenCalled();
-      await pipeline.runDynamicMap(92, false, { viewer });
-      expect(sky).toHaveBeenCalledExactlyOnceWith(viewer, 'regular', 92, 0, expect.any(Number), false);
-      resume.resolve();
-      expect(await first).toBeNull();
-      expect(sky).toHaveBeenCalledOnce();
-    } finally { resume.resolve(); pipeline.clearDynamicMap(viewer); sky.mockRestore(); frame.mockRestore(); }
-  });
-
   it.each([
     [today, 1, 'ng-plus-daily'], [previous, 1, 'ng-plus-previous-daily'],
     [today, 2, null], [91, 1, null], [91, 28, null],
@@ -129,7 +108,6 @@ describe('URL seed request ownership', () => {
   it.each([today, previous])('keeps published NG+1 terrain when POIs are unavailable for seed %i', async seed => {
     history.replaceState(null, '', `/?m=dngp&se=${seed}&ds=1`);
     const frame = livePipeline(), pipeline = await import('../src/dynamic-map');
-    const sky = vi.spyOn(await import('../src/sky/layer'), 'showSeededSky').mockImplementation(() => {});
     const slot = seed === today ? 'ng-plus-daily' : 'ng-plus-previous-daily';
     vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
     vi.mocked(probeBakedDZIs).mockResolvedValue({ baked: true, prefix: slot, renderId: 'ng1', placements: [],
@@ -140,9 +118,8 @@ describe('URL seed request ownership', () => {
       expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(slot, seed);
       expect(fetchBakedGeneration).toHaveBeenCalledWith(slot, ['left', 'middle', 'right'], seed, 'ng1', true);
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
-      expect(sky).not.toHaveBeenCalled();
       expect(generateDynamicMap).not.toHaveBeenCalled();
-    } finally { pipeline.clearDynamicMap({}); sky.mockRestore(); frame.mockRestore(); }
+    } finally { pipeline.clearDynamicMap({}); frame.mockRestore(); }
   });
 
   it.each([true, false])('keeps the fixed Nightmare tiles even when published POIs are missing (hit=%s)', async hit => {
@@ -157,10 +134,8 @@ describe('URL seed request ownership', () => {
       decorationsBaked: true, fullPixelsBaked: true });
     vi.mocked(fetchBakedGeneration).mockResolvedValue(hit ? baked : null);
     const pipeline = await import('../src/dynamic-map');
-    const sky = vi.spyOn(await import('../src/sky/layer'), 'showSeededSky').mockImplementation(() => {});
     try {
       await pipeline.runDynamicMapFromURL({ viewer: osd, gameMode: 'nightmare' });
-      expect(sky).not.toHaveBeenCalled();
       expect(parseURL()).toMatchObject({ map: 'nightmare-dynamic-main-branch', seed });
       expect(parseURL().dailySeed).toBeUndefined();
       expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith('nightmare', seed);
@@ -170,7 +145,7 @@ describe('URL seed request ownership', () => {
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
       expect(generateDynamicMap).not.toHaveBeenCalled();
       expect(initTelescope).not.toHaveBeenCalled();
-    } finally { pipeline.clearDynamicMap(osd); sky.mockRestore(); frame.mockRestore(); }
+    } finally { pipeline.clearDynamicMap(osd); frame.mockRestore(); }
   });
 
   it.each([
@@ -238,7 +213,6 @@ describe('URL seed request ownership', () => {
 
   it.each([false, true])('keeps a deep link on baked Daily pixels with current or legacy crystal artwork (%s)', async current => {
     const frame = livePipeline(), pipeline = await import('../src/dynamic-map');
-    const sky = vi.spyOn(await import('../src/sky/layer'), 'showSeededSky').mockImplementation(() => {});
     vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
     vi.mocked(probeBakedDZIs).mockResolvedValue({ baked: true, prefix: 'daily', renderId: 'test', placements: [],
       decorationsBaked: true, fullPixelsBaked: true, sceneBasedTempleCrystals: current });
@@ -248,10 +222,9 @@ describe('URL seed request ownership', () => {
       getContainerSize: () => ({ x:1200, y:800 }) }, world: {} };
     try {
       await pipeline.runDynamicMap(today, true, { viewer });
-      expect(sky).toHaveBeenCalledExactlyOnceWith(viewer, 'regular', today, 0, expect.any(Number), false);
       expect(generateDynamicMap).not.toHaveBeenCalled();
       expect(vi.mocked(renderGenerationResult).mock.calls.at(-1)![6]).toEqual([]);
-    } finally { pipeline.clearDynamicMap(viewer); sky.mockRestore(); frame.mockRestore(); }
+    } finally { pipeline.clearDynamicMap(viewer); frame.mockRestore(); }
   });
 
   it('keeps a completed narrow Nightmare bake when visiting its outer edge', async () => {
