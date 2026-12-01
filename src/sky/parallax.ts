@@ -1,17 +1,18 @@
 import type { StartingSky } from './start-state';
 
-// Gameplay pixels from data/magic_numbers.xml. Mapcap enlarges this viewport
-// for terrain capture, which makes the screen-space sunset repeat.
-const gameView = { width: 427, height: 242 };
-// The world-fixed panorama uses the opening viewpoint as its projection
-// plane. A gameplay observation moves the origin and keeps the ordinary viewport.
-const opening = { x: 227, y: -85 };
+// Noita/config.xml and data/magic_numbers.xml. The foreground camera includes
+// GRID_RENDER_BORDER on both sides in X, and a -1 virtual offset on each axis.
+const gameView = { width: 427, height: 242, border: 2, offsetX: -1, offsetY: -1 };
+const stockResolution = { width: 1280, height: 720 };
+const centerX = gameView.width / 2 + gameView.border + gameView.offsetX;
+const centerY = gameView.height / 2 + gameView.offsetY;
+// Fixed in-game viewpoint in the snowy valley above the High Alchemist.
+const panoramaCamera = { x: -4905, y: -141 };
 const parallaxY = 50;
-// A fixed map has no single gameplay camera. Unroll the native atmosphere
-// once between the top of the captured world and the opening horizon.
-// Near-field scenery keeps its original texel density.
+// The map spans the full world height. Unroll the native atmosphere once
+// between the top of the captured world and the reference horizon.
 const skyTop = -62 * 512;
-const horizon = opening.y + gameView.height / 2;
+const horizon = panoramaCamera.y - centerY + stockResolution.height * gameView.width / stockResolution.width;
 function atmosphereRay(wy: number) {
   return 0.5 + (gameView.height - 1) * clamp((wy - skyTop) / (horizon - skyTop), 0, 1);
 }
@@ -28,8 +29,8 @@ export interface SkyArt {
   sprites: ReadonlyMap<number, SkySprite>;
 }
 export interface SkyRect { x: number; y: number; width: number; height: number; step: number }
-/** World-space center of Noita's ordinary gameplay camera. */
-export interface SkyCamera { x: number; y: number }
+/** World-space gameplay camera center, with optional Noita internal render dimensions. */
+export interface SkyCamera { x: number; y: number; resolution?: { width: number; height: number } }
 export interface SkyAtmosphere { gradientAlpha?: number; sunsetAlpha?: number; clouds?: number; fog?: number }
 
 // noita.exe 0x888690 samples every twentieth bitmap row. The game interpolates
@@ -100,19 +101,17 @@ function stormCap(sprite: SkySprite) {
   };
 }
 
-// 0x888c80 sets the draw order and depth divisors. 0x889cb0 draws into the
-// current camera's viewport. Register the sky planes at native texel density
-// when unrolling a still panorama. Taking the center ray at every world
-// pixel magnifies a mountain texel by its parallax divisor (25).
+// 0x888c80 sets the draw order and depth divisors. The panorama extends one
+// stationary game camera's scenery quads across the map. Texture sizes and
+// cloud-to-mountain placement stay fixed when the user moves or zooms.
 export function createSkyPainter(art: SkyArt, state: StartingSky) {
   const colors = sampleSkyPalette(art.palette, state.time);
-  // Gameplay (0x6f214c) passes one cloud-height target to both layers.
-  // The still uses their settled height. During play, separately initialized
-  // cloud banks approach that target by 1/600 of the difference per update.
+  // The two ordinary cloud sheets start at independent heights (0x8896e0)
+  // and have no accumulated wind displacement in the opening frame.
   // The fixed draw list at 0x888c80 interleaves the three storm sheets with
   // the mountains. Cloud cover changes the opacity and height of those sheets.
-  const stack = [[1, 0, 0], [2, 0, 0], [3, 50, state.cloudLayer1Y], [10, 45, 0],
-    [7, 40, 42.74], [4, 30, state.cloudLayer1Y], [9, 35, 0],
+  const stack = [[1, 0, 0], [2, 0, 0], [3, 50, state.startCloud1Y], [10, 45, 0],
+    [7, 40, 42.74], [4, 30, state.startCloud2Y], [9, 35, 0],
     [6, 25, 39.49], [5, 25, 39.49], [8, 20, 0]];
   const sprites = stack.flatMap(([id, depth, offsetY]) => {
     const sprite = art.sprites.get(id);
@@ -125,9 +124,16 @@ export function createSkyPainter(art: SkyArt, state: StartingSky) {
     camera?: SkyCamera, atmosphere: SkyAtmosphere = {}) {
     if (mask.length !== width * height) throw new Error('Wrong sky mask dimensions');
     const rgba = new Uint8ClampedArray(width * height * 4);
-    const { width: viewWidth, height: viewHeight } = gameView;
-    const frameLeft = (camera?.x ?? opening.x) - viewWidth / 2;
-    const frameTop = (camera?.y ?? opening.y) - viewHeight / 2;
+    const viewWidth = gameView.width;
+    const resolution = camera?.resolution ?? stockResolution;
+    // 0x6afedb scales the foreground transform by internal W / virtual W.
+    // 0x636849 applies the virtual offsets before multiplying the camera
+    // translation; 0x6f21d0 passes that translation directly to the sky.
+    const scale = resolution.width / viewWidth;
+    const viewHeight = resolution.height / scale;
+    const view = camera ?? panoramaCamera;
+    const frameLeft = view.x - centerX;
+    const frameTop = view.y - centerY;
     const clouds = clamp(atmosphere.clouds ?? state.clouds, 0, 1);
     const fog = clamp(atmosphere.fog ?? state.fog, 0, 1);
     const stormY = 130 - 90 * clouds;
@@ -139,23 +145,20 @@ export function createSkyPainter(art: SkyArt, state: StartingSky) {
       if (opacity < 1 / 255) return [];
       // Native sends the vertex color (including alpha) as packed bytes.
       const columns = new Uint32Array(width);
-      const shift = layer.depth ? frameLeft / layer.depth : 0;
+      const rate = layer.depth ? scale / layer.depth : 0;
       for (let col = 0; col < width; col++) {
-        const sx = x + (col + 0.5) * step - frameLeft;
-        const tx = Math.floor(sx + shift) % layer.width;
+        const wx = x + (col + 0.5) * step;
+        const u = wx - frameLeft + frameLeft * rate;
+        const tx = Math.floor(u) % layer.width;
         columns[col] = tx < 0 ? tx + layer.width : tx;
       }
-      return [{ ...layer, columns, opacity: Math.trunc(clamp(opacity, 0, 1) * 255) / 255 }];
+      return [{ ...layer, columns, rate, opacity: Math.trunc(clamp(opacity, 0, 1) * 255) / 255 }];
     });
     for (let row = 0; row < height; row++) {
       const wy = y + (row + 0.5) * step;
       const frameY = wy - frameTop;
       if (camera && (frameY < 0 || frameY >= viewHeight)) continue;
       const sy = camera ? frameY : atmosphereRay(wy);
-      // Register each scenery sheet in world pixels at the opening camera.
-      // Scenery is a finite quad. Following the camera at every sample would
-      // magnify a cloud vertically by its parallax depth (up to 50 times).
-      const cameraTop = frameTop;
       // The shader reads the unclamped UV of the 16px white base texture.
       const mix = state.noGradient ? 1 : clamp(sy / 16 * 0.15, 0, 1.4) - 0.05;
       const baseR = colors[0][0] * (0.5 + 0.5 * mix);
@@ -166,8 +169,11 @@ export function createSkyPainter(art: SkyArt, state: StartingSky) {
         let capAlpha: number | undefined;
         if (layer.depth) {
           const storm = layer.id >= 8;
-          const top = -cameraTop / layer.depth - (storm ? stormY : layer.offsetY) - parallaxY;
-          const localY = frameY - (storm ? Math.min(0, top) : Math.max(viewHeight - layer.height, top));
+          const top = -frameTop * layer.rate - (storm ? stormY : layer.offsetY) - parallaxY;
+          // Gameplay clips storm tops to the screen. A fixed atlas can extend
+          // above that screen, where the authored coverage supplies the cap.
+          const quadTop = storm ? Math.min(0, top) : Math.max(viewHeight - layer.height, top);
+          const localY = frameY - quadTop;
           const extent = storm ? layer.height : viewWidth;
           // 0x888420 offsets only the top UV by one texel for scenery quads.
           v = 1 + localY * (1 - 1 / extent);

@@ -1,4 +1,8 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
+import { painterFromArchive } from '../src/sky/art';
 import { createSkyPainter, spriteFiles, type SkySprite } from '../src/sky/parallax';
 import { startingSky } from '../src/sky/start-state';
 
@@ -40,25 +44,52 @@ it('composites each overlapping pair of mountain and cloud sheets in Noita draw 
   }
 });
 
-it('moves the near mountain one game pixel on screen per 25 pixels of camera travel', () => {
+it('moves and repeats the near mountain at its native internal-resolution rate', () => {
   const alpha = new Uint8Array(1024 * 512);
-  for (let y = 0; y < 512; y++) alpha[y * 1024 + 600] = 255;
+  for (let y = 0; y < 512; y++) alpha[y * 1024 + 660] = 255;
   const paint = createSkyPainter(fixture(5, { width: 1024, height: 512, alpha }), state);
-  const row = { x: -12600, y: -300, width: 400, height: 1, step: 1 };
-  const mask = new Uint8Array(row.width).fill(255);
-  const bright = (rgba: Uint8ClampedArray) => Array.from(rgba.filter((_, i) => i % 4 === 0))
-    .flatMap((v, x) => v ? [x] : []);
-  const x = bright(paint(row, mask, snowyCamera));
-  expect(x).toHaveLength(1);
-  const shifted = { ...snowyCamera, x: snowyCamera.x - 25 };
-  expect(bright(paint({ ...row, x: row.x - 25 }, mask, shifted))).toEqual([x[0] + 1]);
+  const mask = new Uint8Array(425).fill(255);
+  function markedColumn(x: number, resolution?: { width: number; height: number }) {
+    const row = { x: x - 214, y: -159, width: mask.length, height: 1, step: 1 };
+    const rgb = paint(row, mask, { x, y: -141, resolution });
+    return Array.from(rgb.filter((_, i) => i % 4 === 0)).flatMap((v, col) => v ? [col] : []);
+  }
+  expect(markedColumn(-4905)).toEqual([249]);
+  expect(markedColumn(-4905 + 25)).toEqual([246]);
+  // 1024 texels × depth 25 / (1280 internal / 427 virtual pixels).
+  expect(markedColumn(-4905 + 8540)).toEqual([249]);
+  expect(markedColumn(-4905 - 8540)).toEqual([249]);
+  const half = { width: 640, height: 360 };
+  expect(markedColumn(7000, half)).toEqual([253]);
+  expect(markedColumn(7000 + 17080, half)).toEqual([253]);
+});
+
+it('places the etched church at its measured position above the High Alchemist', async () => {
+  const packed = gunzipSync(readFileSync(new URL('../src/sky/sky-art.bin', import.meta.url)));
+  // Isolate the shipped detail artwork in white. In the stock 1280x720 F2
+  // frame for seed 4208 at (-4905,-301), the steeple starts at (749,364).
+  // At texel centers red minus blue separates its 48 pixels (>= -27) from
+  // all 237 background pixels (<= -29). Its sprite tip is (660,161).
+  const palette = 4 + packed.readUInt32LE(0), stride = 512 * 3;
+  packed.fill(0, palette, palette + 11 * stride);
+  packed.fill(255, palette + 5 * stride, palette + 6 * stride);
+  const paint = await painterFromArchive(Uint8Array.from(gzipSync(packed)).buffer, state);
+  const rect = { x: -4880, y: -161, width: 15, height: 19, step: 1 };
+  const mask = new Uint8Array(15 * 19).fill(255);
+  const rgba = paint(rect, mask, { x: -4905, y: -141 });
+  expect(paint(rect, mask)).toEqual(rgba);
+  const unobstructed = paint({ ...rect, y: -302 }, mask, { x: -4905, y: -301 });
+  expect(unobstructed).toEqual(rgba);
+  const outline = unobstructed.filter((_, i) => i % 4 === 0).map(a => Number(a > 64));
+  expect(outline.reduce((a, b) => a + b, 0)).toBe(48);
+  expect(createHash('sha256').update(outline).digest('hex')).toBe('7f7c98206805ab67489c6edb12e09372291630e68949b01088160878a90208b6');
 });
 
 it('samples the sunset in screen pixels and applies the independent sunset opacity', () => {
   const alpha = new Uint8Array(256);
   alpha[7] = 204;
   const paint = createSkyPainter(fixture(2, { width: 1, height: 256, alpha }), state);
-  const y = snowyCamera.y - 121 + 7;
+  const y = snowyCamera.y - 120 + 7;
   expect(paint(pixel(snowyCamera.x, y), opaque, snowyCamera)[0]).toBe(204);
   expect(paint(pixel(snowyCamera.x, y), opaque, snowyCamera, { sunsetAlpha: 0.5 })[0]).toBe(102);
   expect(paint(pixel(snowyCamera.x, y + 1), opaque, snowyCamera)[0]).toBe(0);
@@ -84,20 +115,24 @@ it('keeps colored gradient texels and cutouts when reusing flat sky rows', () =>
   const paint = createSkyPainter(fixture(1, sprite), state);
   const rect = { x: 0, y: 0, width: 3, height: 2, step: 1 };
   const mask = Uint8Array.of(0, 70, 255, 255, 0, 150);
-  expect([...paint(rect, mask, { x: 213.5, y: 121 }, { gradientAlpha: 1 })]).toEqual([
+  expect([...paint(rect, mask, { x: 214.5, y: 120 }, { gradientAlpha: 1 })]).toEqual([
     0, 0, 0, 0, 30, 80, 140, 70, 200, 40, 30, 255,
     10, 120, 50, 255, 0, 0, 0, 0, 10, 120, 50, 150,
   ]);
 });
 
-it('keeps one mountain texel per map pixel on both sides of the world', () => {
-  const width = 64, height = 512;
-  const alpha = Uint8Array.from({ length: width * height }, (_, i) => i % width);
+it('extends the fixed camera at original texture size across the map', () => {
+  const width = 1024, height = 512;
+  const alpha = Uint8Array.from({ length: width * height }, (_, i) => (i % width + 7 * Math.floor(i / width)) % 251);
   const paint = createSkyPainter(fixture(6, { width, height, alpha }), state);
-  for (const x of [-12544, 227, 15117]) {
-    const rect = { x, y: -85, width, height: 1, step: 1 };
-    const row = paint(rect, new Uint8Array(width).fill(255));
-    expect(new Set(row.filter((_, i) => i % 4 === 0)).size).toBe(width);
+  const reference = { x: -4905, y: -141 };
+  const mask = new Uint8Array(64).fill(255);
+  for (const [x, y] of [[-5010, -230], [-4905, -141], [-4800, -85]]) {
+    const strip = { x, y, width: mask.length, height: 1, step: 1 };
+    const frame = paint(strip, mask, reference);
+    expect(new Set(frame.filter((_, i) => i % 4 === 0)).size).toBe(mask.length);
+    for (const repeats of [-8, 0, 1, 20])
+      expect(paint({ ...strip, x: x + repeats * width }, mask)).toEqual(frame);
   }
 });
 

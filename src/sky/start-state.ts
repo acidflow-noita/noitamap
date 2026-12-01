@@ -44,6 +44,20 @@ function weatherNoise(seed: number) {
   };
 }
 
+// The scene constructor (0x8896e0) takes two draws from the shared game RNG.
+// Freeze one reproducible sample per seed. The actual draw position also
+// depends on what happened before the game opened this scene.
+function startingCloudHeights(seed: number) {
+  let state = seed;
+  const next = (min: number, max: number) => {
+    state = (Math.imul(state, 214013) + 2531011) >>> 0;
+    const unit = f(((state >>> 16) & 0x7fff) / 32767);
+    return f(f(min) + f(unit * f(f(max) - f(min))));
+  };
+  // data/global/weather_config.xml, clouds_01/02_offset_y_min/max
+  return { startCloud1Y: next(-5, 74), startCloud2Y: next(36.4, 127) };
+}
+
 function worldClock(seed: number, introHasPlayed: boolean) {
   // WorldState initialization at 0xc41ce0 draws four warm-up values.
   // A returning player consumes one further draw to pick the gradient flag.
@@ -110,6 +124,7 @@ export function startingSky(seed: number, ngPlus: number, observedAt: Date, intr
   const cloudHeight = f(noise(0.01) + 0.5);
   return {
     ...worldClock(seed, introHasPlayed),
+    ...startingCloudHeights(seed),
     type: weather.type,
     fog: Math.max(weather.fog, amount(0.0211, 0.14, 4)),
     clouds: Math.max(weather.clouds, amount(0.007151, 0.1, 8.1)),
