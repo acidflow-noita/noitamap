@@ -4,7 +4,7 @@ import { Worker } from 'node:worker_threads';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-it.each([true, false])('preserves shop variants and location-specific NG+ orb floors (full=%s)', async fullPixels => {
+it.each([true, false])('preserves shop variants, Holy Mountain exit layers and location-specific NG+ orb floors (full=%s)', async fullPixels => {
   const root = resolve(import.meta.dirname, '..'), bundle = await mkdtemp('/tmp/noitamap-scene-biome-');
   try {
     await build({ configFile: resolve(root, 'vite.config.ts'), publicDir: false, logLevel: 'error',
@@ -39,6 +39,13 @@ it.each([true, false])('preserves shop variants and location-specific NG+ orb fl
       });
     });
     expect(result.diagnostics).toEqual([]);
+    expect(result.capsules.map((s: { name: string }) => s.name).sort()).toEqual([
+      'altar_snowcastle_capsule', 'altar_snowcave_capsule', 'altar_vault_capsule',
+    ]);
+    for (const capsule of result.capsules) {
+      expect(capsule.air).toBeGreaterThan(5000);
+      expect(capsule).toMatchObject({ incorrect: 0, newCacheKey: true, bakeMatches: true });
+    }
     expect(result.differentPixels).toBeGreaterThan(0);
     expect(result.roof[3]).toBe(255);
     expect(Math.max(...result.roof.slice(0, 3))).toBeGreaterThan(0);

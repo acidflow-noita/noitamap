@@ -6,9 +6,41 @@ import { sceneRenderKey, compositeSceneBitmap, getScenePngIndex, __warmSceneBuil
 import { createWorldEdgeDetail } from '../../src/telescope/world-edge-detail';
 import { createStaticTerrainMask } from '../../src/telescope/static-terrain-mask';
 import { createTerrainEdges } from '../../src/telescope/terrain-edges';
+import { getDataZip } from '../../src/data-archive';
+import { decodePngToRgba } from '../../src/telescope/png-decode';
+import type { GenerationResult } from '../../src/telescope/telescope-adapter';
+import type { TerrainSceneData } from '../../src/telescope/terrain-scenes';
 import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
 const pixels = (bitmap: any): Uint8ClampedArray => bitmap.getContext('2d').getImageData(0, 0, bitmap.width, bitmap.height).data;
 const digest = async (bitmap: any) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', pixels(bitmap) as any))).map(v => v.toString(16).padStart(2, '0')).join('');
+
+async function checkExitCapsules(generation: GenerationResult, sceneData: TerrainSceneData) {
+  const index = await getScenePngIndex();
+  const zip = (await getDataZip())!;
+  const background = decodePngToRgba(await zip.file('data/biome_impl/temple/altar_snowcastle_capsule_background.png')!.async('arraybuffer'));
+  const scenes = generation.pixelScenesByPW['0,0'].filter(scene => /^altar_(snowcave|snowcastle|vault)_capsule$/.test(scene.name));
+  const results = [];
+  for (const scene of scenes) {
+    const source = sceneData.sources[scene.key];
+    const expected = scene.name === 'altar_snowcastle_capsule' ? background : null;
+    const output = await compositeSceneBitmap(scene.key, scene, index, generation.seed);
+    const rgba = pixels(output.bitmap);
+    let air = 0, incorrect = 0;
+    for (let i = 0; i < source.data.length; i += 4) {
+      if (!source.data[i + 3] || source.data[i] || source.data[i + 1] || source.data[i + 2] !== 66) continue;
+      air++;
+      if (expected?.data[i + 3]) {
+        if (rgba.subarray(i, i + 4).some((value, channel) => value !== expected.data[i + channel])) incorrect++;
+      } else if (rgba[i + 3]) incorrect++;
+    }
+    output.bitmap.close();
+    results.push({ name: scene.name, air, incorrect, newCacheKey: sceneRenderKey(scene, generation.seed) !== scene.key,
+      bakeMatches: expected ? source.backgroundArt?.data.length === expected.data.length &&
+        source.backgroundArt.data.every((value, i) => value === expected.data[i]) : !source.backgroundArt });
+  }
+  return results;
+}
+
 export async function run() {
   window.location.search = (globalThis as any).__watercaveFullPixels ? '?terrain=gpu' : '?terrain=approx';
   const leases: any[] = [];
@@ -82,7 +114,7 @@ export async function run() {
       await detailLayer.tile(ctx as any, {left:x, top:y, right:x+width, bottom:y+128}, x, y, () => true);
       return ctx.getImageData(0, 0, width, 128).data;
     };
-    let detail;
+    let detail, capsules;
     try {
       const view = new OffscreenCanvas(128, 128).getContext('2d')!;
       const area = { left: -512, top: 512, right: -384, bottom: 640 };
@@ -97,6 +129,7 @@ export async function run() {
       const viewportMatchesTile = tile.some(v => v !== 0) && visible.every((v, i) => v === tile[i]);
       const main = band(await actual(0, 0, 384), 384);
       const sceneData = await prepareTerrainSceneData(generation);
+      capsules = await checkExitCapsules(generation, sceneData);
       const protect = createStaticTerrainMask(sceneData.staticMasks);
       const native = await createTerrainEdges({...generation, sceneData}, GENERATOR_CONFIG, generation.worldSize);
       const tileChecks = [];
@@ -117,6 +150,6 @@ export async function run() {
       detail = {main, tileChecks, overviewLoads, viewportMatchesTile};
     } finally { detailLayer.dispose(); }
     return { references, differentPixels, cold, coldComposites, warm, warmComposites, shared, disk, diskComposites,
-      roof, opening, edges, detail, legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors() };
+      roof, opening, edges, detail, capsules, legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors() };
   } finally { for (const lease of leases) lease.release(); releaseParallelWorlds(); }
 }
