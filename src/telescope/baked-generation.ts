@@ -46,6 +46,7 @@ export interface BakedGenerationFile {
   gameMode?: string;
   renderId?: string;
   calendar?: { month: number; day: number };
+  skyStartedAt?: number;
   startingLoadoutVersion?: number;
   ngPlus: number;
   isNGP: boolean;
@@ -112,6 +113,7 @@ export function serializeGenerationForBake(result: GenerationResult): BakedGener
     dailySeed: result.dailySeed,
     gameMode: result.gameMode,
     calendar: result.calendar,
+    skyStartedAt: result.skyStartedAt,
     startingLoadoutVersion: result.startingLoadoutVersion,
     ngPlus: result.ngPlus,
     isNGP: result.isNGP,
@@ -181,6 +183,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
     seed: base.seed,
     dailySeed: daily || base.dailySeed,
     calendar: base.calendar,
+    skyStartedAt: base.skyStartedAt,
     startingLoadoutVersion: repairedLoadout ? 1 : base.startingLoadoutVersion,
     sage: files.find(file => (file.sage as any)?.seed === base.seed)?.sage,
     reportInventory: inventoryComplete ? reportInventory : undefined,

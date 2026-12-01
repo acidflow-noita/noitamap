@@ -1,0 +1,178 @@
+export const CHUNK = 512;
+export const COARSE_STEP = 16;
+const coarseLevels = 1365; // (512/16)^2 + 16^2 + 8^2 + 4^2 + 2^2 + 1
+
+/** Average the native binary coverage exactly once at each DZI level. */
+export function alphaLevels(bits: Uint8Array) {
+  const levels: Uint8Array[] = [];
+  let size = CHUNK;
+  let counts = new Uint32Array(size * size);
+  for (let i = 0; i < counts.length; i++)
+    counts[i] = (bits[i >>> 3] >>> (i & 7)) & 1;
+  let area = 1;
+  for (;;) {
+    const alpha = new Uint8Array(counts.length);
+    for (let i = 0; i < counts.length; i++)
+      alpha[i] = Math.round((255 * counts[i]) / area);
+    levels.push(alpha);
+    if (size === 1) return levels;
+    const half = size / 2,
+      next = new Uint32Array(half * half);
+    for (let y = 0; y < half; y++)
+      for (let x = 0; x < half; x++) {
+        const i = y * 2 * size + 2 * x;
+        next[y * half + x] =
+          counts[i] + counts[i + 1] + counts[i + size] + counts[i + size + 1];
+      }
+    size = half;
+    area *= 4;
+    counts = next;
+  }
+}
+
+export interface MatteRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  step: number;
+}
+
+export class SkyMatte {
+  readonly left: number;
+  readonly top: number;
+  readonly cols: number;
+  readonly rows: number;
+  private readonly dir: Uint16Array;
+  private readonly offsets: DataView;
+  private readonly coarse: Uint8Array;
+  private compressed?: Promise<Uint8Array<ArrayBuffer>>;
+  private fine = new Map<number, Promise<Uint8Array[]>>();
+
+  constructor(
+    buffer: ArrayBuffer,
+    private readFine: () => Promise<ArrayBuffer>,
+  ) {
+    const header = new DataView(buffer);
+    if (header.getUint32(0) !== 0x534b4d32) throw Error("Unknown sky matte");
+    this.left = header.getInt32(4, true);
+    this.top = header.getInt32(8, true);
+    this.cols = header.getUint32(12, true);
+    this.rows = header.getUint32(16, true);
+    const count = header.getUint32(20, true);
+    this.dir = new Uint16Array(buffer, 24, this.cols * this.rows);
+    const offset = 24 + this.dir.byteLength;
+    this.offsets = new DataView(buffer, offset, (count + 1) * 4);
+    this.coarse = new Uint8Array(
+      buffer,
+      offset + this.offsets.byteLength,
+      count * coarseLevels,
+    );
+    if (this.coarse.byteOffset + this.coarse.byteLength !== buffer.byteLength)
+      throw Error("Incomplete sky matte");
+  }
+
+  private levels(record: number) {
+    let result = this.fine.get(record);
+    if (result) this.fine.delete(record);
+    else {
+      const start = this.offsets.getUint32(record * 4, true),
+        end = this.offsets.getUint32((record + 1) * 4, true);
+      this.compressed ??= this.readFine()
+        .then((bytes) => {
+          if (
+            bytes.byteLength !==
+            this.offsets.getUint32(this.offsets.byteLength - 4, true)
+          )
+            throw Error("Incomplete sky silhouettes");
+          return new Uint8Array(bytes);
+        })
+        .catch((error) => {
+          this.compressed = undefined;
+          throw error;
+        });
+      result = this.compressed
+        .then((compressed) => {
+          const zipped = compressed.subarray(start, end);
+          const stream = new Blob([zipped])
+            .stream()
+            .pipeThrough(new DecompressionStream("deflate"));
+          return new Response(stream).arrayBuffer();
+        })
+        .then((bytes) => {
+          if (bytes.byteLength !== (CHUNK * CHUNK) / 8)
+            throw Error("Invalid sky silhouette");
+          return alphaLevels(new Uint8Array(bytes)).slice(
+            0,
+            Math.log2(COARSE_STEP),
+          );
+        })
+        .catch((error) => {
+          this.fine.delete(record);
+          throw error;
+        });
+    }
+    this.fine.set(record, result);
+    // About 340 KiB per decoded native chunk. Overviews use only the small
+    // prefiltered planes and never populate this cache.
+    if (this.fine.size > 12) this.fine.delete(this.fine.keys().next().value!);
+    return result;
+  }
+
+  /** Capture DZI origins are chunk-aligned. Reduced levels can span several
+   * chunks per output sample, including the boundary with protected terrain. */
+  async raster(rect: MatteRect): Promise<Uint8Array | null> {
+    const { width, height, step } = rect;
+    const x = rect.x - this.left,
+      y = rect.y - this.top;
+    const x0 = Math.max(0, Math.floor(x / CHUNK)),
+      y0 = Math.max(0, Math.floor(y / CHUNK));
+    const x1 = Math.min(this.cols, Math.ceil((x + width * step) / CHUNK));
+    const y1 = Math.min(this.rows, Math.ceil((y + height * step) / CHUNK));
+    const out = new Uint8Array(width * height);
+    const sums = step > CHUNK ? new Uint32Array(out.length) : null;
+    let inside = false;
+    for (let cy = y0; cy < y1; cy++)
+      for (let cx = x0; cx < x1; cx++) {
+        const id = this.dir[cy * this.cols + cx];
+        if (!id) continue;
+        inside = true;
+        const dx = (cx * CHUNK - x) / step,
+          dy = (cy * CHUNK - y) / step;
+        if (sums) {
+          sums[Math.floor(dy) * width + Math.floor(dx)] +=
+            id === 1 ? 255 : this.coarse[(id - 1) * coarseLevels - 1];
+          continue;
+        }
+        const size = CHUNK / step,
+          a = Math.max(0, dx),
+          b = Math.min(width, dx + size);
+        const first = Math.max(0, dy),
+          last = Math.min(height, dy + size);
+        let plane: Uint8Array | undefined;
+        if (id > 1) {
+          if (step < COARSE_STEP)
+            plane = (await this.levels(id - 2))[Math.log2(step)];
+          else {
+            // Sum of all subsequent 4:1 mip areas, including the current one.
+            const end = (id - 1) * coarseLevels,
+              start = end - (4 * size * size - 1) / 3;
+            plane = this.coarse.subarray(start, start + size * size);
+          }
+        }
+        for (let j = first; j < last; j++) {
+          const dest = j * width + a,
+            src = (j - dy) * size + a - dx;
+          if (plane) out.set(plane.subarray(src, src + b - a), dest);
+          else out.fill(255, dest, dest + b - a);
+        }
+      }
+    if (!inside) return null;
+    if (sums) {
+      const chunks = (step / CHUNK) ** 2;
+      for (let i = 0; i < out.length; i++)
+        out[i] = Math.round(sums[i] / chunks);
+    }
+    return out.some(Boolean) ? out : null;
+  }
+}
