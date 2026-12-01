@@ -20,6 +20,7 @@ import { CAPTURED_FLUID_VERSION } from '../liquids/mask-codec';
 
 const WORLDS = ['left', 'middle', 'right'] as const;
 export type World = (typeof WORLDS)[number];
+export type WorldRenderIds = Partial<Record<World, string>>;
 export type BakedMapPrefix = DailyMapPrefix | 'nightmare';
 
 // Remember a publication across map switches if its origin temporarily goes offline.
@@ -61,6 +62,8 @@ export interface BakedDziProbeOk {
   prefix: BakedMapPrefix;
   placements: BakedDziPlacement[];
   renderId?: string;
+  /** The origins can briefly serve different revisions during a Regular Daily deployment. */
+  worldRenderIds?: WorldRenderIds;
   /** Old fixed bakes cover only three native worlds; new side pages include the capture margins. */
   includesNightmareEdges?: boolean;
   /** All three pyramids baked their crystals from actual altar scenes. */
@@ -218,6 +221,11 @@ export async function probeBakedDZIs(
   for (let i = 0; i < WORLDS.length; i++) {
     const m = manifests[i]!;
     if (!m.baked) decorationsBaked = false;
+    // The early stitcher emitted baked:false (or omitted it before it
+    // supported decorations). Those tiles contain only biome artwork.
+    // Native full-pixel bakes already contain their Moons until version 1.
+    const backgroundOnly = !m.baked && m.complete === undefined && m.terrainVersion === undefined;
+    const neutralMoons = m.moonLayerVersion === undefined ? backgroundOnly : m.moonLayerVersion === MOON_LAYER_VERSION;
     const origin = originFor(prefix, WORLDS[i]);
     // Per-bake token: prefer the manifest timestamp, fall back to the seed.
     // Stable within a bake (tiles stay browser-cached all day) but changes on
@@ -234,7 +242,7 @@ export async function probeBakedDZIs(
     for (const r of m.regions) {
       placements.push({
         pw: r.pw,
-        ...(m.moonLayerVersion === MOON_LAYER_VERSION ? { neutralMoons: true as const } : {}),
+        ...(neutralMoons ? { neutralMoons: true as const } : {}),
         pvt: r.pvt,
         dziUrl: `${origin}/${r.dzi}`,
         x: r.minX,
@@ -253,8 +261,11 @@ export async function probeBakedDZIs(
     publishedNGPlus.set(prefix, seed);
     try { localStorage.setItem(publicationKey, String(seed)); } catch { /* Storage is optional. */ }
   }
+  const worldRenderIds = Object.fromEntries(WORLDS.map((world, i) => [world, manifests[i]?.renderId]));
+  const renderId = worldRenderIds.left;
   return finish({ baked: true, prefix, placements, decorationsBaked, fullPixelsBaked,
-    renderId: manifests[0]?.renderId, includesNightmareEdges, sceneBasedTempleCrystals });
+    ...(WORLDS.every(world => worldRenderIds[world] === renderId) ? { renderId } : { worldRenderIds }),
+    includesNightmareEdges, sceneBasedTempleCrystals });
 }
 
 /**

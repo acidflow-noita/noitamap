@@ -40,7 +40,7 @@ import {
   prepareInstantTerrainResources,
   prewarmMapPresentation,
 } from "./telescope/telescope-osd-bridge";
-import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult } from "./telescope/baked-dzi-loader";
+import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult, type WorldRenderIds } from "./telescope/baked-dzi-loader";
 import { perkNameKey } from "./telescope/perk-i18n";
 import { gameTranslator } from "./game-translations/translator";
 
@@ -375,7 +375,7 @@ async function runDynamicMapRequest(
       // Start Daily metadata alongside manifests so tile downloads cannot queue it.
       // Every ordinary Daily uses the published all-unlocked POIs.
       const worlds: ("left" | "middle" | "right")[] = lightMode ? ["middle"] : ["left", "middle", "right"];
-      const readDailyMetadata = async (revision = String(seed)) => {
+      const readDailyMetadata = async (revision: string | WorldRenderIds = String(seed)) => {
         const { fetchBakedGeneration } = await import("./telescope/baked-generation");
         return fetchBakedGeneration(prefix, worlds, seed, revision);
       };
@@ -406,7 +406,16 @@ async function runDynamicMapRequest(
         } }));
         onLoadingChange?.(false);
       }
-      let generation = await generationPromise;
+      const publishedRevision = probe.worldRenderIds ?? probe.renderId;
+      const matchingMetadata = (data: Awaited<typeof generationPromise>) => {
+        for (const world of worlds) {
+          const expected = typeof publishedRevision === "string" ? publishedRevision : publishedRevision?.[world];
+          const received = data?.worldRenderIds?.[world];
+          if (expected && received && expected !== received) return null;
+        }
+        return data;
+      };
+      let generation = matchingMetadata(await generationPromise);
       if (!generation && myToken === generationToken) {
         // Nightmare validates metadata against all three manifests. A stale
         // Daily response gets one retry keyed to the publication we just read.
@@ -414,7 +423,7 @@ async function runDynamicMapRequest(
           const { fetchBakedGeneration } = await import("./telescope/baked-generation");
           generation = await fetchBakedGeneration(prefix, worlds, seed, probe.renderId, ngPlus === 1 || probe.includesNightmareEdges === true);
         } else {
-          generation = await readDailyMetadata(probe.renderId || probe.placements[0]?.bust || String(seed));
+          generation = matchingMetadata(await readDailyMetadata(publishedRevision || probe.placements[0]?.bust || String(seed)));
         }
       }
       return { probe, generation };

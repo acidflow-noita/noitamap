@@ -15,6 +15,40 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("baked DZI rendering", () => {
+  it('retains each available Regular revision while the three origins roll over', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const world = new URL(url).hostname.split('-')[1].split('.')[0];
+      const pw = ['left', 'middle', 'right'].indexOf(world) - 1;
+      return { ok: true, json: async () => ({ seed: 206, world, renderId: [undefined, 'new', 'old'][pw + 1],
+        regions: [{ pw, dzi: 'map.dzi', minX: 0, minY: 0, fullW: 35840, fullH: 73728 }] }) };
+    }));
+    const result = await probeBakedDZIs('daily', 206);
+    if (!result.baked) throw Error(result.reason);
+    expect(result.renderId).toBeUndefined();
+    expect(result.worldRenderIds).toEqual({ left: undefined, middle: 'new', right: 'old' });
+    expect(result.placements).toHaveLength(3);
+  });
+
+  it.each([
+    { label: 'background-only stitch', manifest: { baked: false }, neutral: true },
+    { label: 'stitch before decoration support', manifest: {}, neutral: true },
+    { label: 'flattened stitch', manifest: { baked: true }, neutral: false },
+    { label: 'native bake without decoration flag', manifest: { terrainVersion: TERRAIN_VERSION, complete: true }, neutral: false },
+    { label: 'conflicting native metadata', manifest: { baked: false, complete: true, terrainVersion: TERRAIN_VERSION }, neutral: false },
+    { label: 'unknown foreground format', manifest: { baked: false, moonLayerVersion: 2 }, neutral: false },
+  ])('preserves Moon ownership for a legacy $label', async ({ manifest, neutral }) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const world = new URL(url).hostname.split('.')[0].split('-').at(-1)!;
+      const pw = ['left', 'middle', 'right'].indexOf(world) - 1;
+      return { ok: true, json: async () => ({ seed: 207, world,
+        ...(pw === 0 ? manifest : { baked: true }),
+        regions: [{ pw, dzi: 'map.dzi', minX: 0, minY: 0, fullW: 35840, fullH: 73728 }] }) };
+    }));
+    const result = await probeBakedDZIs('previous-daily', 207);
+    if (!result.baked) throw Error(result.reason);
+    expect(result.placements.map(r => !!r.neutralMoons)).toEqual([false, neutral, false]);
+  });
+
   it.each([undefined, 1, 2])('preserves the published terrain and recognizes neutral Moon version %s per world', async version => {
     const fetcher = vi.fn(async (url: string) => {
       const world = new URL(url).hostname.split('.')[0].split('-').at(-1);

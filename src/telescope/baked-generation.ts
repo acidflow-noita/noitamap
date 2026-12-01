@@ -28,7 +28,7 @@ import { getStartingLoadout } from "./starting-equipment/loadout.js";
  */
 
 import type { GenerationResult } from "./telescope-adapter";
-import { originFor, type World, type BakedMapPrefix } from "./baked-dzi-loader";
+import { originFor, type World, type WorldRenderIds, type BakedMapPrefix } from "./baked-dzi-loader";
 
 export const BAKED_GENERATION_VERSION = 1;
 
@@ -216,13 +216,14 @@ export async function fetchBakedGeneration(
   prefix: BakedMapPrefix,
   worlds: World[],
   seed: number,
-  renderId?: string,
+  revision?: string | WorldRenderIds,
   includesCaptureEdges = false,
-): Promise<GenerationResult | null> {
+): Promise<(GenerationResult & { worldRenderIds?: WorldRenderIds }) | null> {
   try {
     const files = await Promise.all(
       worlds.map(async (w) => {
         const url = originFor(prefix, w) + "/generation.json";
+        const renderId = typeof revision === "object" ? revision[w] ?? String(seed) : revision;
         const resp = await fetch(renderId ? url + "?v=" + encodeURIComponent(renderId) : url,
           { signal: AbortSignal.timeout(prefix === "nightmare" ? 10000 : 30000) });
         if (!resp.ok) return null;
@@ -241,8 +242,10 @@ export async function fetchBakedGeneration(
         return j;
       }),
     );
-    if (files.some((f) => !f)) return null;
-    return hydrateBakedGeneration(files as BakedGenerationFile[], prefix !== "nightmare");
+    const slices = files.filter((file): file is BakedGenerationFile => file !== null);
+    if (!slices.length || slices.length !== worlds.length) return null;
+    const worldRenderIds = Object.fromEntries(slices.map((file, i) => [worlds[i], file.renderId]));
+    return { ...hydrateBakedGeneration(slices, prefix !== "nightmare"), worldRenderIds };
   } catch (e) {
     console.warn("[baked-generation] fetch failed:", e);
     return null;
