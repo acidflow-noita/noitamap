@@ -1,4 +1,5 @@
 import type { PixelScene } from "./telescope-adapter";
+import { decodePngToRgba } from "./png-decode";
 
 // Nightmare's data/biome/_pixel_scenes.xml includes the three material slices in
 // data/biome_impl/spliced/lavalake_pit_bottom.xml, only in the central world.
@@ -36,7 +37,7 @@ export function pitMaterialSlice(source: { data: Uint8Array | Uint8ClampedArray;
 let materials: Promise<Uint8Array[]> | undefined;
 export function loadPitMaterials(): Promise<Uint8Array[]> {
   return materials ??= (async () => {
-    const [{ getZip }, { decodePngToRgba }] = await Promise.all([import("../data-archive"), import("./png-decode")]);
+    const { getZip } = await import("../data-archive");
     const file = (await getZip("main"))?.file("data/biome_impl/spliced/lavalake_pit_bottom.png");
     if (!file) throw new Error("Missing original lava pit material image");
     const strip = decodePngToRgba(await file.async("arraybuffer"));

@@ -2,6 +2,55 @@
 <html lang="en" data-bs-theme="dark">
   <head>
     <script data-cfasync="false" src="/auth-bootstrap.js"></script>
+    <script id="map-module-recovery" data-cfasync="false">
+      (() => {
+        // Keep this in the document so it also handles a missing entry module.
+        const entrySelector = 'script[type="module"][src^="/build/map-entry-"]';
+        const storageKey = 'noitamap:module-recovery';
+        let checking = false;
+        async function recover(failedURL) {
+          const entry = document.querySelector(entrySelector);
+          if (!entry || checking || !navigator.onLine) return;
+          checking = true;
+          try {
+            const page = await fetch('/', { cache: 'no-store' });
+            if (!page.ok) return;
+            const fresh = new DOMParser().parseFromString(await page.text(), 'text/html');
+            const next = fresh.querySelector(entrySelector)?.getAttribute('src');
+            if (!next) return;
+            const attempt = entry.getAttribute('src') + '>' + next;
+            if (sessionStorage.getItem(storageKey) === attempt) return;
+            if (next === entry.getAttribute('src')) {
+              // The release is current. Replace a cached HTML response only if
+              // the server can now supply the missing module or stylesheet.
+              if (!failedURL) return;
+              const url = new URL(failedURL, location.href);
+              if (url.origin !== location.origin || !/^\/build\/[\w./-]+\.(js|css)$/.test(url.pathname)) return;
+              const asset = await fetch(url, { cache: 'reload' });
+              const mime = asset.headers.get('content-type')?.split(';')[0].trim();
+              const valid = url.pathname.endsWith('.css') ? mime === 'text/css' : /^(text|application)\/javascript$/.test(mime);
+              if (!asset.ok || !valid) return;
+              await asset.arrayBuffer();
+            }
+            sessionStorage.setItem(storageKey, attempt);
+            location.reload();
+          } catch {
+            // Keep the normal error and manual retry when offline or storage is unavailable.
+          } finally {
+            checking = false;
+          }
+        }
+        window.addEventListener('error', event => {
+          const asset = event.target;
+          if (asset?.matches?.('script[type="module"][src],link[rel="modulepreload"][href]')) void recover(asset.src || asset.href);
+        }, true);
+        window.addEventListener('vite:preloadError', event => {
+          const message = event.payload?.message || '';
+          if (/dynamically imported module|importing a module script failed|unable to preload css/i.test(message))
+            void recover(message.match(/(?:https?:\/\/[^\s"'<>]+)?\/build\/[\w./-]+\.(?:js|css)\b/)?.[0]);
+        });
+      })();
+    </script>
     <!-- Google tag (gtag.js) -->
     <script data-cfasync="false" async src="https://www.googletagmanager.com/gtag/js?id=G-DNR100WX23"></script>
     <script data-cfasync="false">
