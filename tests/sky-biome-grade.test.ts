@@ -27,12 +27,10 @@ it('matches the measured winter/Hills difference at the same mountain feature in
   const paint = await surface('rain');
   for (const [x, expected] of [[-4905, winter], [3635, hills], [-4905 - 35840, winter]] as const) {
     const rect = { x, y: -301, width: 1, height: 1, step: 1 };
-    for (const camera of [undefined, { x, y: rect.y }]) {
-      const value = [...paint(rect, Uint8Array.of(255), camera)];
-      expect(value).toEqual(expected);
-      const observed = expected === hills ? [156.4, 145.3, 163.2] : [144.8, 138.6, 174.7];
-      for (let i = 0; i < 3; i++) expect(Math.abs(value[i] - observed[i])).toBeLessThan(1);
-    }
+    const value = [...paint(rect, Uint8Array.of(255), { x, y: rect.y })];
+    expect(value).toEqual(expected);
+    const observed = expected === hills ? [156.4, 145.3, 163.2] : [144.8, 138.6, 174.7];
+    for (let i = 0; i < 3; i++) expect(Math.abs(value[i] - observed[i])).toBeLessThan(1);
   }
 });
 
@@ -59,42 +57,42 @@ it('matches the absolute mountain colors in two stock 1280×720 gameplay frames'
   }
 });
 
-it('uses the warm desert grade and the weather script’s snow/slush Hills override', async () => {
+it('uses the desert and winter targets for native camera observations', async () => {
   const rect = { x: 3635, y: -301, width: 1, height: 1, step: 1 };
   const mask = Uint8Array.of(255);
   const clear = await surface('clear');
-  expect([...clear({ ...rect, x: 7280 }, mask)]).toEqual([156, 138, 150, 255]);
+  const desert = { x: 7280, y: rect.y };
+  expect([...clear({ ...rect, x: desert.x }, mask, desert)]).toEqual([156, 138, 150, 255]);
   for (const type of ['snow', 'slush'] as const) {
     const snowy = await surface(type);
-    expect([...snowy(rect, mask)]).toEqual(winter);
-    expect([...snowy({ ...rect, x: 7280 }, mask)]).toEqual([156, 138, 150, 255]);
+    expect([...snowy(rect, mask, { x: rect.x, y: rect.y })]).toEqual(winter);
+    expect([...snowy({ ...rect, x: desert.x }, mask, desert)]).toEqual([156, 138, 150, 255]);
   }
 });
 
-it('blends atlas boundaries continuously, repeats across worlds, and preserves the matte', () => {
-  // Four 512-wide columns: neutral, freezing, hot, neutral.
-  const grade = createSkyGrading({ ...grading, width: 4, height: 2, offsetY: 1 },
-    Uint8Array.of(0, 1, 2, 0, 0, 1, 2, 0), false, 300);
-  function strip(x: number, width: number, y = -256, alpha = 255, observer?: number) {
-    const rgba = new Uint8ClampedArray(width * 4);
-    for (let i = 0; i < width; i++) rgba.set([156, 145, 163, alpha], i * 4);
-    grade({ x, y, width, height: 1, step: 1 }, rgba,
-      observer === undefined ? undefined : { x: observer, y });
-    return rgba;
+it('keeps the startup sky tint across the full world, parallel worlds, and overview tile edges', async () => {
+  // A flat palette isolates biome-shaped bands from the authored mountain silhouettes.
+  for (const [weather, expected] of [['rain', hills], ['snow', winter]] as const) {
+    const paint = await surface(weather);
+    const mask = new Uint8Array(257).fill(255);
+    for (const step of [1, 16, 256]) {
+      for (const y of [-16000, -7168, -420, -30]) {
+        for (const x of [-35840, -5120, 0, 7168, 10046]) {
+          const strip = paint({ x, y, step, width: mask.length, height: 1 }, mask);
+          for (let ch = 0; ch < 4; ch++)
+            expect(strip.filter((_, i) => i % 4 === ch).every(v => v === expected[ch])).toBe(true);
+        }
+      }
+    }
   }
-  const whole = strip(-768, 1536);
-  expect(whole).toEqual(Uint8ClampedArray.from([...strip(-768, 768), ...strip(0, 768)]));
-  expect(whole).toEqual(strip(-768 - 2048, 1536));
-  for (let i = 4; i < whole.length; i++)
-    expect(Math.abs(whole[i] - whole[i - 4])).toBeLessThanOrEqual(1);
-  expect([...strip(-1, 1, -256, 0)]).toEqual([156, 145, 163, 0]);
-  expect(strip(0, 1, -256, 64)[3]).toBe(64);
-  // A real camera applies its own biome to the whole frame, including the
-  // neighboring cell visible over the border. A fixed map crosses gradually.
-  expect([...strip(1, 1, -256, 255, -1)]).toEqual(winter);
-  expect([...strip(1, 1)]).not.toEqual(winter);
-  expect([...strip(-256, 1, -633)]).toEqual(hills);
-  expect([...strip(-256, 1, -512)]).not.toEqual(hills);
-  expect([...strip(-256, 1, -391)]).toEqual(winter);
-  expect([...strip(-256, 1, -30000, 255, -256)]).toEqual(winter);
+});
+
+it('preserves transparency and uses a single camera grade across the whole frame', () => {
+  const apply = createSkyGrading({ ...grading, width: 4, height: 2, offsetY: 1 },
+    Uint8Array.of(0, 1, 2, 0, 0, 1, 2, 0), false, 300);
+  for (const camera of [{ x: -1, y: -256 }, { x: -2049, y: -30000 }]) {
+    const frame = Uint8ClampedArray.of(...hills, ...hills.slice(0, 3), 64, ...hills.slice(0, 3), 0);
+    apply(frame, camera);
+    expect([...frame]).toEqual([...winter, ...winter.slice(0, 3), 64, ...hills.slice(0, 3), 0]);
+  }
 });

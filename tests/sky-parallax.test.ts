@@ -77,10 +77,10 @@ it('places the etched church at its measured position above the High Alchemist',
   const rect = { x: -4880, y: -161, width: 15, height: 19, step: 1 };
   const mask = new Uint8Array(15 * 19).fill(255);
   const rgba = paint(rect, mask, { x: -4905, y: -141 });
-  expect(paint(rect, mask)).toEqual(rgba);
-  // The artwork repeats across winter and Hills. Their grade changes its RGB.
+  // The native winter camera and the fixed panorama can have different tints.
   const silhouette = (pixels: Uint8ClampedArray) => pixels.filter((_, i) => i % 4 === 0).map(a => Number(a > 64));
   const outline = silhouette(rgba);
+  expect(silhouette(paint(rect, mask))).toEqual(outline);
   for (const dx of [-8540, 8540])
     expect(silhouette(paint({ ...rect, x: rect.x + dx }, mask))).toEqual(outline);
   expect(silhouette(paint({ ...rect, x: rect.x + 1024 }, mask))).not.toEqual(outline);
