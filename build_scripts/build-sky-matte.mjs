@@ -7,6 +7,8 @@ import { deflateSync, gzipSync, gunzipSync } from "node:zlib";
 import sharp from "sharp";
 import { SkyGuide, capturedSkyMask } from "../src/sky/mask.ts";
 import { alphaLevels, CHUNK, COARSE_STEP } from "../src/sky/matte.ts";
+import { SkyChunkBoundaries } from "./sky-chunk-boundaries.mjs";
+import { staticSkyOpenings } from "./sky-temple-guides.mjs";
 
 const [cache, mod] = process.argv.slice(2);
 if (!cache || !mod)
@@ -59,6 +61,7 @@ const layout = await sharp(resolve(mod, "data/biome_impl/biome_map.png"))
   .toColourspace("srgb")
   .raw()
   .toBuffer({ resolveWithObject: true });
+const staticScenes = await staticSkyOpenings(layout, byColor);
 async function readTile(root, level, x, y) {
   const url = new URL(level + "/" + x + "_" + y + ".webp", root);
   const path = resolve(cache, url.hostname, "." + url.pathname);
@@ -107,6 +110,7 @@ async function coarseChunk(c, tx, ty) {
 const cols = (guide.width * guide.step) / CHUNK,
   rows = (guide.height * guide.step) / CHUNK;
 const records = new Array(cols * rows);
+const boundaries = new SkyChunkBoundaries(CHUNK);
 async function processChunk(index) {
   const x = guide.left + (index % cols) * CHUNK,
     y = guide.top + Math.floor(index / cols) * CHUNK;
@@ -121,67 +125,61 @@ async function processChunk(index) {
       layout.info.width) %
     layout.info.width;
   const ly = Math.max(0, Math.min(layout.info.height - 1, y / CHUNK + 14));
-  const biome = byColor.get(
-    layout.data.readUIntBE((ly * layout.info.width + lx) * 3, 3),
-  );
+  const color = layout.data.readUIntBE((ly * layout.info.width + lx) * 3, 3);
+  const biome = byColor.get(color);
+  const scene = staticScenes.get(color);
   // A height-limited background is absent above its horizon even inside an
   // isolated pocket of Hills. Retained surface scenery can enclose open sky
   // between leaves. A static temple has its own authored backing mask.
   const horizon =
-    biome?.limit_background_image && !guide.templeAt(x, y)
+    biome?.limit_background_image && !scene
       ? biome.background_image_height
       : -Infinity;
   const open = y < horizon;
-  if (!open && !guide.intersects(x, y, CHUNK, CHUNK)) return 0;
+  if (!open && !scene && !guide.intersects(x, y, CHUNK, CHUNK)) return 0;
   const black = await coarseChunk(c, tx, ty);
+  const cell = new Uint8Array(32 * 32);
   let admitted = 0,
     fringe = false;
   for (let j = 0; j < 32; j++)
     for (let i = 0; i < 32; i++) {
       const wy = y + j * 16,
         v = guide.classify(x + i * 16, wy, 16);
+      cell[j * 32 + i] = v;
       if (black(i, j) && (wy + 16 <= horizon || v >= 2)) admitted++;
       else if (v || wy < horizon) fringe = true;
     }
-  if (admitted === 1024) return 1;
-  if (!admitted && !fringe) return 0;
+  if (!scene && admitted === 1024) return 1;
+  if (!scene && !admitted && !fringe) return 0;
   const bytes = await readTile(c.url, c.max, tx, ty);
   const image = await sharp(bytes)
+    .extract({left: tx ? c.overlap : 0, top: ty ? c.overlap : 0, width: CHUNK, height: CHUNK})
     .ensureAlpha()
     .toColourspace("srgb")
     .raw()
     .toBuffer({ resolveWithObject: true });
-  const left = tx ? c.overlap : 0,
-    top = ty ? c.overlap : 0;
-  const w = image.info.width,
-    h = image.info.height,
-    pixels = new Uint8ClampedArray(
+  const pixels = new Uint8ClampedArray(
       image.data.buffer,
       image.data.byteOffset,
       image.data.byteLength,
     );
-  // Keep the original DZI overlap while tracing connectivity. A temple's
-  // coarse protected cells override the exterior at its windows and walls.
-  const rules = open
-    ? {
-        classify(wx, wy, size) {
-          return wx >= x &&
-            wx < x + CHUNK &&
-            wy >= y &&
-            wy < Math.min(y + CHUNK, horizon)
-            ? 3
-            : guide.classify(wx, wy, size);
-        },
-      }
-    : guide;
-  const mask = capturedSkyMask(rules, x - left, y - top, 1, w, h, pixels).bits;
-  const native = Buffer.alloc((CHUNK * CHUNK) / 8);
-  for (let j = 0; j < CHUNK; j++)
-    for (let i = 0; i < CHUNK; i++) {
-      const n = (top + j) * w + left + i;
-      if (mask[n >>> 3] & (1 << (n & 7)))
-        native[j * 64 + (i >>> 3)] |= 1 << (i & 7);
-    }
+  const rules = {
+    classify(wx, wy) {
+      if (wy < horizon) return 3;
+      const value = cell[((wy - y) >> 4) * 32 + ((wx - x) >> 4)];
+      if (!scene) return value;
+      if (value === 3 || scene(lx * CHUNK + wx - x, ly * CHUNK + wy - y)) return 3;
+      return Math.max(1, value);
+    },
+  };
+  const chunk = { edges: null, pending: [] };
+  const { bits } = capturedSkyMask(rules, x, y, 1, CHUNK, CHUNK, pixels,
+    (spans, witnessed) => boundaries.record(chunk, spans, witnessed));
+  return { ...chunk, bits };
+}
+function encodeChunk(chunk) {
+  if (typeof chunk === "number") return chunk;
+  const native = chunk.bits;
   if (native.every((b) => b === 0)) return 0;
   if (native.every((b) => b === 255)) return 1;
   return {
@@ -199,6 +197,8 @@ async function run() {
   }
 }
 await Promise.all(Array.from({ length: 4 }, run));
+boundaries.resolve(records, cols);
+for (let i = 0; i < records.length; i++) records[i] = encodeChunk(records[i]);
 const mixed = records.filter((r) => typeof r === "object");
 const header = Buffer.alloc(24 + records.length * 2 + (mixed.length + 1) * 4);
 header.write("SKM2");

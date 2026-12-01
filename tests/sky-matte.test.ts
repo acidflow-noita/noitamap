@@ -53,3 +53,17 @@ it("opens the high Hills strip, temple windows and air around Minä while preser
   expect(await coverage(216, -92)).toBe(255);
   expect(await coverage(1050, 150)).toBe(0);
 });
+
+it("keeps native sky continuous through window frames, grass and captured props", async () => {
+  const { matte } = fixture();
+  for (const [x, y] of [
+    [-2095, -4523], [-2049, -4523], [-2048, -4523], [-2016, -4523], // Potion temple window crosses a DZI edge.
+    [-5165, -5230], [-5154, -5230], [2752, -4991], [2799, -4991], [6946, -4879],
+    [2719, -4985], [-5706, -5366], [-28928, -4866], [38569, -4985], [14328, -5], // Enclosed gaps at native scale.
+  ]) {
+    expect((await matte.raster({ x, y, width: 1, height: 1, step: 1 }))?.[0], String([x, y])).toBe(255);
+  }
+  for (const [x, y] of [[-1952, -4768], [2688, -4640], [6965, -4878]]) {
+    expect((await matte.raster({ x, y, width: 1, height: 1, step: 1 }))?.[0] ?? 0, String([x, y])).toBe(0);
+  }
+});
