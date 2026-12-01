@@ -24,11 +24,23 @@ describe('Noita starting sky', () => {
     expect(returning).toEqual({
       time: 0.1648452877998352, noGradient: true, type: 'rain',
       fog: 0.4717289209365845, clouds: 0.8909935355186462,
+      startCloud1Y: -3.324381113052368, startCloud2Y: 54.31428527832031,
       cloudLayer1Y: 6.182781219482422, cloudLayer2Y: -25.534706115722656,
     });
     expect(startingSky(786433191, 0, november, false)).toEqual({
       ...returning, time: 0.5127723217010498, noGradient: false,
     });
+  });
+
+  it('freezes each cloud bank inside its own native starting range', () => {
+    for (const seed of [0, 4208, 420807399, 0x7fffffff, 0xffffffff]) {
+      const { startCloud1Y, startCloud2Y } = startingSky(seed, 0, winter);
+      expect(startCloud1Y).toBeGreaterThanOrEqual(-5);
+      expect(startCloud1Y).toBeLessThanOrEqual(74);
+      expect(startCloud2Y).toBeGreaterThanOrEqual(Math.fround(36.4));
+      expect(startCloud2Y).toBeLessThanOrEqual(127);
+      expect(startingSky(seed, 0, november)).toMatchObject({ startCloud1Y, startCloud2Y });
+    }
   });
 
   it('preserves native atmospheric fog on a seed with no precipitation', () => {
