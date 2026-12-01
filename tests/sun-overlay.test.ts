@@ -26,13 +26,15 @@ function setup(initialScale = 1, visible = true, enabled = true, effects: readon
   const canvas = document.createElement('div'); document.body.append(canvas);
   Object.defineProperties(canvas, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
   let scale = initialScale, x = SUNS[0].x, y = visible ? SUNS[0].y : 0;
-  const handlers = new Map<string, () => void>();
+  const handlers = new Map<string, (...args: any[]) => void>();
   const items: any[] = [];
   const requests: any[] = [];
   const viewer = { canvas, viewport: { pixelFromPoint: (p: { x: number; y: number }) => ({ x: (p.x - x) * scale + 400, y: (p.y - y) * scale + 300 }) },
-    addHandler: (name: string, cb: () => void) => handlers.set(name, cb), removeHandler: (name: string) => handlers.delete(name),
+    addHandler: (name: string, cb: (...args: any[]) => void) => { handlers.set(name, cb); return true; },
+    removeHandler: (name: string) => handlers.delete(name),
     addTiledImage: vi.fn(options => { requests.push(options); }),
-    world: { addHandler: vi.fn(), removeHandler: vi.fn(), getItemCount: () => items.length,
+    world: { viewer: { tileCache: { getLoadedTilesFor: vi.fn().mockReturnValue([]) } },
+      addHandler: vi.fn(), removeHandler: vi.fn(), requestTileInvalidateEvent: vi.fn(), getItemCount: () => items.length,
       getItemAt: (index: number) => items[index],
       setItemIndex: vi.fn((item, index) => { items.splice(items.indexOf(item), 1); items.splice(index, 0, item); }),
       removeItem: vi.fn(item => { const i = items.indexOf(item); if (i >= 0) items.splice(i, 1); }) },

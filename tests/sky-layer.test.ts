@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getTileData } from '../src/data_sources/tile_data';
 import { painterFromArchive } from '../src/sky/art';
@@ -99,11 +100,31 @@ it('paints the original capture with its DZI overlap and releases pending work o
   expect(ctx.drawImage).toHaveBeenCalledWith(bitmap, 0, 0);
   expect(ctx.globalCompositeOperation).toBe('lighter');
   expect(bitmap.close).toHaveBeenCalledOnce();
-  const moonFrame = handlers.get('tile-invalidated')({ ...event, tiledImage: upperMoon });
+  const moon = await loadImage(readFileSync('src/portals/assets/backgrounds/upper-moon-mask.png'));
+  const patch = createCanvas(moon.width, moon.height);
+  const patchContext = patch.getContext('2d');
+  patchContext.drawImage(moon, 0, 0);
+  const moonFrame = handlers.get('tile-invalidated')({ ...event, tiledImage: upperMoon, getData: async () => patchContext });
   expect(postMessage).toHaveBeenLastCalledWith({ type: 'moon', id: 2,
     rect: { x: 0, y: -26112, width: 512, height: 512, step: 1 } });
-  deliver({ id: 2, bitmap }); await moonFrame;
-  expect(ctx.globalCompositeOperation).toBe('source-in');
+  const sky = Object.assign(createCanvas(moon.width, moon.height), { close: vi.fn() });
+  const skyContext = sky.getContext('2d');
+  skyContext.fillStyle = '#b89170';
+  skyContext.fillRect(0, 0, sky.width, sky.height);
+  deliver({ id: 2, bitmap: sky }); await moonFrame;
+
+  // OSD scales the baked Moon and the replacement independently at fractional zoom.
+  const screen = createCanvas(260, 260).getContext('2d');
+  screen.fillStyle = skyContext.fillStyle;
+  screen.fillRect(0, 0, 260, 260);
+  screen.drawImage(sky, 1.25, 1.25, 257.5, 257.5);
+  const openSky = Buffer.from(screen.getImageData(0, 0, 260, 260).data);
+  screen.fillRect(0, 0, 260, 260);
+  screen.drawImage(moon, 1.25, 1.25, 257.5, 257.5);
+  expect(Buffer.from(screen.getImageData(0, 0, 260, 260).data).equals(openSky)).toBe(false);
+  screen.drawImage(patch, 1.25, 1.25, 257.5, 257.5);
+  expect(Buffer.from(screen.getImageData(0, 0, 260, 260).data).equals(openSky)).toBe(true);
+  expect(sky.close).toHaveBeenCalledOnce();
   const queued = handlers.get('tile-invalidated')(event);
   clearSeededSky(viewer); await queued;
   expect(terminate).toHaveBeenCalledOnce();
