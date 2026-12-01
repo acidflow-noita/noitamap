@@ -82,13 +82,18 @@ describe("production delivery output", () => {
     expect(await readFile(join(root, 'dist/_headers'), 'utf8')).toContain('max-age=31536000, immutable');
     await expect(readFile(join(root, 'dist/game-translations/common.csv'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
-  it("omits only build-only copies and caches the fingerprinted bucket", async () => {
+  it("revalidates missing chunks and only caches emitted filenames as immutable", async () => {
     const existingHeaders = "/*\n  X-Content-Type-Options: nosniff\n";
     const root = await fixture(existingHeaders);
     await compile(root);
     const headers = await readFile(join(root, "dist/_headers"), "utf8");
     expect(headers).toContain(existingHeaders);
-    expect(headers).toContain("/build/*\n  Cache-Control: public, max-age=31536000, immutable");
+    const html = await readFile(join(root, "dist/index.html"), "utf8");
+    const script = html.match(/src="(\/build\/[^"]+\.js)"/)![1];
+    expect(headers).toContain("/build/*\n  Cache-Control: no-cache\n");
+    expect(headers).toContain(script + "\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable");
+    expect(headers).not.toMatch(/\*\n[^\n]*immutable/);
+    expect(await readFile(join(root, "dist/build/404.html"), "utf8")).toContain("<title>404</title>");
     expect(headers).not.toContain("/assets/*");
     for (const file of ["game-translations/common.csv", "translations.csv", "assets/atlas.json"]) {
       await expect(readFile(join(root, "dist", file))).rejects.toMatchObject({ code: "ENOENT" });

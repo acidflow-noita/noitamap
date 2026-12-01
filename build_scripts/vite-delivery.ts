@@ -10,7 +10,7 @@ const BUILD_ONLY_PUBLIC_FILES = [
   "translations.csv",
   "assets/atlas.json",
 ];
-const IMMUTABLE_PATH = "/build/*";
+const PAGES_HEADER_RULE_LIMIT = 100;
 
 /** Cloudflare Pages already negotiates gzip/Brotli. Keep the deploy small and
  * cache only the separate bucket containing Vite's fingerprinted outputs. */
@@ -49,14 +49,9 @@ export function deliveryPlugin(): Plugin {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
-      // A user-authored policy takes precedence. Never append a second cache
-      // directive: Pages concatenates matching header values rather than
-      // applying a most-specific-rule-wins policy.
-      if (/^\s*Cache-Control\s*:/im.test(headers)) {
-        this.warn("Existing _headers cache policy retained; configure /build/* caching there if desired.");
-      } else {
-        headers += `\n# Vite fingerprinted outputs only.\n${IMMUTABLE_PATH}\n  Cache-Control: public, max-age=31536000, immutable\n`;
-      }
+      const hasCachePolicy = /^\s*Cache-Control\s*:/im.test(headers);
+      // Pages would otherwise return index.html with status 200 for missing modules.
+      await writeFile(resolve(outDir, 'build/404.html'), '<!doctype html><title>404</title>404\n');
       if (/^\s*Content-Security-Policy(?:-Report-Only)?\s*:/im.test(headers))
         throw Error('Review the existing CSP before combining it with the generated security policy.');
       const documents = Object.values(bundle).filter(file => file.type === 'asset' && file.fileName.endsWith('.html'))
@@ -66,6 +61,20 @@ export function deliveryPlugin(): Plugin {
       try { documents.push(await readFile(resolve(outDir, 'guess/twitch-callback.html'), 'utf8')); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
       headers += `\n/*\n  Cache-Control: no-transform\n  Content-Security-Policy: ${contentSecurityPolicy(documents)}\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n/auth-bootstrap.js\n  Cache-Control: no-cache\n`;
+      if (!hasCachePolicy) {
+        headers += '/\n  Cache-Control: no-cache\n/build/*\n  Cache-Control: no-cache\n';
+        // Only grant immutable caching to files this deployment actually has.
+        // Fit Pages' rule limit by prioritizing the entry graph, then the largest assets.
+        const files = Object.values(bundle).filter(file => file.fileName.startsWith('build/') &&
+          /-[\w-]{8}\.[^/]+$/.test(file.fileName));
+        const entryFiles = new Set(files.flatMap(file => file.type === 'chunk' && file.isEntry ? [file.fileName, ...file.imports] : []));
+        const ranked = files.map(file => ({ name: file.fileName, entry: entryFiles.has(file.fileName),
+          size: file.type === 'chunk' ? file.code.length : file.source.length }));
+        ranked.sort((a, b) => Number(b.entry) - Number(a.entry) || b.size - a.size || a.name.localeCompare(b.name));
+        const available = Math.max(0, PAGES_HEADER_RULE_LIMIT - (headers.match(/^(?:\/|https?:\/\/)/gm) ?? []).length);
+        for (const file of ranked.slice(0, available))
+          headers += `/${file.name}\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n`;
+      }
       await writeFile(headersPath, headers.trimStart());
     },
   };

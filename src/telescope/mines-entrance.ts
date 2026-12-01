@@ -1,5 +1,6 @@
 import type { GenerationResult, PixelScene } from './telescope-adapter';
 import type { ScenePixels, TerrainSceneSource } from './terrain-scenes';
+import { decodePngToRgba } from './png-decode';
 import { WORLD_TOP } from './terrain-policy';
 import type { SceneEdgeWorld } from './scene-material-edges';
 
@@ -88,7 +89,7 @@ function gameArt(name: string): Promise<ScenePixels> {
   let ready = art.get(name);
   if (!ready) {
     ready = (async () => {
-      const [{ readTelescopeAsset }, { decodePngToRgba }] = await Promise.all([import('./telescope-assets'), import('./png-decode')]);
+      const { readTelescopeAsset } = await import('./telescope-assets');
       const file = await readTelescopeAsset('data/biome_impl/mountain/' + name + '.png');
       if (!file) throw new Error('Missing Mines entrance artwork: ' + name);
       return decodePngToRgba(await file.arrayBuffer());
