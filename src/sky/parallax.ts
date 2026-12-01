@@ -1,3 +1,4 @@
+import { mountainPanorama } from './mountain-panorama';
 import type { StartingSky } from './start-state';
 
 // Noita/config.xml and data/magic_numbers.xml. The foreground camera includes
@@ -8,6 +9,7 @@ const centerX = gameView.width / 2 + gameView.border + gameView.offsetX;
 const centerY = gameView.height / 2 + gameView.offsetY;
 // Fixed in-game viewpoint in the snowy valley above the High Alchemist.
 const panoramaCamera = { x: -4905, y: -141 };
+const panoramaMountain = mountainPanorama(panoramaCamera.x - centerX, stockResolution.width / gameView.width);
 const parallaxY = 50;
 // The map spans the full world height. Unroll the native atmosphere once
 // between the top of the captured world and the reference horizon.
@@ -106,16 +108,18 @@ function stormCap(sprite: SkySprite) {
 // cloud-to-mountain placement stay fixed when the user moves or zooms.
 export function createSkyPainter(art: SkyArt, state: StartingSky) {
   const colors = sampleSkyPalette(art.palette, state.time);
-  // The two ordinary cloud sheets start at independent heights (0x8896e0)
-  // and have no accumulated wind displacement in the opening frame.
+  // The two ordinary clouds ease from their independent opening heights.
   // The fixed draw list at 0x888c80 interleaves the three storm sheets with
   // the mountains. Cloud cover changes the opacity and height of those sheets.
-  const stack = [[1, 0, 0], [2, 0, 0], [3, 50, state.startCloud1Y], [10, 45, 0],
-    [7, 40, 42.74], [4, 30, state.startCloud2Y], [9, 35, 0],
+  const stack = [[1, 0, 0], [2, 0, 0], [3, 50, state.cloud1Y], [10, 45, 0],
+    [7, 40, 42.74], [4, 30, state.cloud2Y], [9, 35, 0],
     [6, 25, 39.49], [5, 25, 39.49], [8, 20, 0]];
   const sprites = stack.flatMap(([id, depth, offsetY]) => {
     const sprite = art.sprites.get(id);
-    return sprite ? [{ ...sprite, id, depth, offsetY, color: colors[id], rows: classifySpriteRows(sprite),
+    // 0x889448 inserts a copy of bitmap row zero before the first row.
+    // The base and first sprite therefore share row zero at draw time.
+    return sprite ? [{ ...sprite, id, depth, offsetY, color: colors[id - 1], rows: classifySpriteRows(sprite),
+      panoramaColumn: panoramaMountain(id, sprite.width),
       cap: id >= 8 ? stormCap(sprite) : undefined }] : [];
   });
   const night = clamp((0.55 - Math.abs(state.time - 0.57) - 0.4) * 10, 0, 1);
@@ -146,11 +150,14 @@ export function createSkyPainter(art: SkyArt, state: StartingSky) {
       // Native sends the vertex color (including alpha) as packed bytes.
       const columns = new Uint32Array(width);
       const rate = layer.depth ? scale / layer.depth : 0;
+      const panoramaColumn = !camera && layer.panoramaColumn;
       for (let col = 0; col < width; col++) {
         const wx = x + (col + 0.5) * step;
-        const u = wx - frameLeft + frameLeft * rate;
-        const tx = Math.floor(u) % layer.width;
-        columns[col] = tx < 0 ? tx + layer.width : tx;
+        if (panoramaColumn) columns[col] = panoramaColumn(wx);
+        else {
+          const tx = Math.floor(wx - frameLeft + frameLeft * rate) % layer.width;
+          columns[col] = tx < 0 ? tx + layer.width : tx;
+        }
       }
       return [{ ...layer, columns, rate, opacity: Math.trunc(clamp(opacity, 0, 1) * 255) / 255 }];
     });

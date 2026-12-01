@@ -14,7 +14,7 @@ const pixel = (x: number, y: number) => ({ x, y, width: 1, height: 1, step: 1 })
 
 function fixture(id: number, sprite: SkySprite, tint = [255, 255, 255]) {
   const palette = new Uint8Array(11 * 512 * 3);
-  for (let x = 0; x < 512; x++) palette.set(tint, (id * 512 + x) * 3);
+  for (let x = 0; x < 512; x++) palette.set(tint, ((id - 1) * 512 + x) * 3);
   return { palette, sprites: new Map([[id, sprite]]) };
 }
 
@@ -30,7 +30,7 @@ it('composites each overlapping pair of mountain and cloud sheets in Noita draw 
   for (let i = 1; i < nativeOrder.length; i++) {
     const back = ids.get(nativeOrder[i - 1])!, front = ids.get(nativeOrder[i])!;
     const art = fixture(back, sprite, [255, 0, 0]);
-    for (let x = 0; x < 512; x++) art.palette.set([0, 255, 0], (front * 512 + x) * 3);
+    for (let x = 0; x < 512; x++) art.palette.set([0, 255, 0], ((front - 1) * 512 + x) * 3);
     art.sprites.set(front, sprite);
     const paint = createSkyPainter(art, state);
     const caseName = `${nativeOrder[i]} over ${nativeOrder[i - 1]}`;
@@ -72,15 +72,20 @@ it('places the etched church at its measured position above the High Alchemist',
   // all 237 background pixels (<= -29). Its sprite tip is (660,161).
   const palette = 4 + packed.readUInt32LE(0), stride = 512 * 3;
   packed.fill(0, palette, palette + 11 * stride);
-  packed.fill(255, palette + 5 * stride, palette + 6 * stride);
+  packed.fill(255, palette + 4 * stride, palette + 5 * stride);
   const paint = await painterFromArchive(Uint8Array.from(gzipSync(packed)).buffer, state);
   const rect = { x: -4880, y: -161, width: 15, height: 19, step: 1 };
   const mask = new Uint8Array(15 * 19).fill(255);
   const rgba = paint(rect, mask, { x: -4905, y: -141 });
   expect(paint(rect, mask)).toEqual(rgba);
+  // The artwork repeats across winter and Hills. Their grade changes its RGB.
+  const silhouette = (pixels: Uint8ClampedArray) => pixels.filter((_, i) => i % 4 === 0).map(a => Number(a > 64));
+  const outline = silhouette(rgba);
+  for (const dx of [-8540, 8540])
+    expect(silhouette(paint({ ...rect, x: rect.x + dx }, mask))).toEqual(outline);
+  expect(silhouette(paint({ ...rect, x: rect.x + 1024 }, mask))).not.toEqual(outline);
   const unobstructed = paint({ ...rect, y: -302 }, mask, { x: -4905, y: -301 });
-  expect(unobstructed).toEqual(rgba);
-  const outline = unobstructed.filter((_, i) => i % 4 === 0).map(a => Number(a > 64));
+  expect(silhouette(unobstructed)).toEqual(outline);
   expect(outline.reduce((a, b) => a + b, 0)).toBe(48);
   expect(createHash('sha256').update(outline).digest('hex')).toBe('7f7c98206805ab67489c6edb12e09372291630e68949b01088160878a90208b6');
 });
@@ -102,8 +107,10 @@ it('tints the RGB gradient artwork separately from the shader path', () => {
   const rect = pixel(snowyCamera.x, snowyCamera.y);
   expect([...createSkyPainter(art, state)(rect, opaque, snowyCamera, { gradientAlpha: 1 })])
     .toEqual([100, 60, 10, 255]);
-  expect([...createSkyPainter(art, { ...state, noGradient: false })(rect, opaque, snowyCamera, { gradientAlpha: 1 })])
-    .toEqual([0, 0, 0, 255]);
+  const shader = createSkyPainter(art, { ...state, noGradient: false });
+  const base = createSkyPainter({ ...art, sprites: new Map() }, { ...state, noGradient: false });
+  expect(shader(rect, opaque, snowyCamera, { gradientAlpha: 1 })).toEqual(base(rect, opaque, snowyCamera));
+  expect([...base(rect, opaque, snowyCamera)][0]).toBeGreaterThan(128);
 });
 
 it('keeps colored gradient texels and cutouts when reusing flat sky rows', () => {
@@ -121,19 +128,47 @@ it('keeps colored gradient texels and cutouts when reusing flat sky rows', () =>
   ]);
 });
 
-it('extends the fixed camera at original texture size across the map', () => {
+it.each([[5, 1024, 8540], [6, 1024, 8540], [7, 800, 10675]])(
+  'keeps mountain sheet %i at original size across the full reference frame and each native repeat',
+  (id, width, period) => {
+    const height = 512;
+    const alpha = Uint8Array.from({ length: width * height }, (_, i) => (i % width + 7 * Math.floor(i / width)) % 251);
+    const paint = createSkyPainter(fixture(id, { width, height, alpha }), state);
+    const reference = { x: -4905, y: -141 };
+    const mask = new Uint8Array(427).fill(255);
+    for (const y of [-230, -141, -85]) {
+      const strip = { x: -5119.5, y, width: mask.length, height: 1, step: 1 };
+      const frame = paint(strip, mask, reference);
+      expect(new Set(frame.filter((_, i) => i % 4 === 0)).size).toBeGreaterThan(240);
+      for (const repeats of [-8, 0, 1, 20])
+        expect(paint({ ...strip, x: strip.x + repeats * period }, mask)).toEqual(frame);
+    }
+  });
+
+it('renders one copy of each foreground summit per 8,540 world pixels, including at tile boundaries', () => {
   const width = 1024, height = 512;
-  const alpha = Uint8Array.from({ length: width * height }, (_, i) => (i % width + 7 * Math.floor(i / width)) % 251);
-  const paint = createSkyPainter(fixture(6, { width, height, alpha }), state);
-  const reference = { x: -4905, y: -141 };
-  const mask = new Uint8Array(64).fill(255);
-  for (const [x, y] of [[-5010, -230], [-4905, -141], [-4800, -85]]) {
-    const strip = { x, y, width: mask.length, height: 1, step: 1 };
-    const frame = paint(strip, mask, reference);
-    expect(new Set(frame.filter((_, i) => i % 4 === 0)).size).toBe(mask.length);
-    for (const repeats of [-8, 0, 1, 20])
-      expect(paint({ ...strip, x: x + repeats * width }, mask)).toEqual(frame);
+  const alpha = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    alpha.fill(255, y * width + 646, y * width + 649);
+    alpha[y * width + 220] = 153;
   }
+  const paint = createSkyPainter(fixture(6, { width, height, alpha }), state);
+  const strip = { x: -13480, y: -160, width: 8540, height: 1, step: 1 };
+  const mask = new Uint8Array(strip.width).fill(255);
+  const reds = paint(strip, mask).filter((_, i) => i % 4 === 0);
+  expect(reds.filter(r => r === 255).length).toBe(3);
+  expect(reds.filter(r => r === 153).length).toBe(1);
+  const split = 512;
+  const left = paint({ ...strip, width: split }, mask.subarray(0, split));
+  const right = paint({ ...strip, x: strip.x + split, width: strip.width - split }, mask.subarray(split));
+  expect([...left, ...right].filter((_, i) => i % 4 === 0)).toEqual([...reds]);
+  const firstSummit = strip.x + reds.indexOf(255) + 0.5;
+  const overviewRect = { ...strip, x: firstSummit - 202, width: 128, step: 4 };
+  const overview = paint(overviewRect, mask.subarray(0, 128)).filter((_, i) => i % 4 === 0);
+  const detail = paint({ ...overviewRect, x: overviewRect.x + 1.5, y: strip.y + 1.5, width: 512, step: 1 },
+    mask.subarray(0, 512)).filter((_, i) => i % 4 === 0);
+  expect(overview.includes(255)).toBe(true);
+  expect([...overview]).toEqual([...detail].filter((_, i) => i % 4 === 0));
 });
 
 it('projects the native sunset once over the full world without repeating it or clamping at the opening', () => {
