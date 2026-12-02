@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Regn och snö",
+    "weather": "Lagt till väder för varje frö. När det regnar eller snöar kan du zooma in utomhus för att se hur vinden för med sig dropparna eller flingorna.",
+    "mobileOpening": "Justerat startvyn på mobiler så att hela kartan ryms på skärmen.",
+    "skySwitch": "Åtgärdat svarta fält på himlen vid byte mellan dagskartor.",
     "title": "Vad är nytt?",
     "new": "Nytt",
     "earlier": "Tidigare ändringar",

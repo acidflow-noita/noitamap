@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Pioggia e neve",
+    "weather": "Aggiunto il meteo per ogni seed. Quando piove o nevica, ingrandisci una zona all’aperto per vedere il vento spostare le gocce o i fiocchi.",
+    "mobileOpening": "Corretto lo zoom iniziale sui telefoni per mostrare tutta la mappa sullo schermo.",
+    "skySwitch": "Corrette le macchie nere nel cielo che comparivano passando da una mappa giornaliera all’altra.",
     "title": "Novità",
     "new": "Novità",
     "earlier": "Modifiche precedenti",

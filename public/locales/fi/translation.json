@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Vesi- ja lumisade",
+    "weather": "Lisätty siemenen mukainen sää. Kun sataa vettä tai lunta, lähennä ulkoaluetta, niin näet tuulen kuljettavan pisaroita tai hiutaleita.",
+    "mobileOpening": "Korjattu puhelimen aloitusnäkymä niin, että koko kartta mahtuu näytölle.",
+    "skySwitch": "Korjattu taivaan mustat alueet, jotka näkyivät päivästä toiseen vaihdettaessa.",
     "title": "Uutta",
     "new": "Uusi",
     "earlier": "Aiemmat muutokset",

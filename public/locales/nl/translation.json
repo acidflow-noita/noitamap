@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Regen en sneeuw",
+    "weather": "Weer per seed toegevoegd. Zoom bij regen of sneeuw in op een plek in de openlucht om te zien hoe de wind de druppels of vlokken meevoert.",
+    "mobileOpening": "Het zoomniveau bij het openen op een telefoon aangepast, zodat de hele kaart op het scherm past.",
+    "skySwitch": "Zwarte vlakken in de lucht bij het wisselen tussen dagkaarten verholpen.",
     "title": "Wat is er nieuw?",
     "new": "Nieuw",
     "earlier": "Eerdere wijzigingen",

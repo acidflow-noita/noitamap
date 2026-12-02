@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Pluie et neige",
+    "weather": "Ajout de la météo propre à chaque graine. Quand il pleut ou qu’il neige, zoomez sur une zone à ciel ouvert pour voir le vent emporter les gouttes ou les flocons.",
+    "mobileOpening": "Correction du zoom initial sur téléphone pour afficher toute la carte à l’écran.",
+    "skySwitch": "Correction des taches noires dans le ciel au passage d’une carte quotidienne à une autre.",
     "title": "Quoi de neuf ?",
     "new": "Nouveau",
     "earlier": "Modifications précédentes",
