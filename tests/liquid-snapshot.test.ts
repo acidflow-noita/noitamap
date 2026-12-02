@@ -11,9 +11,13 @@ function fixture() {
   context.putImageData(pixels, 0, 0);
   const canvases: typeof source[] = [];
   const create = vi.fn(() => { const canvas = createCanvas(1, 1); canvases.push(canvas); return canvas as unknown as HTMLCanvasElement; });
-  const bitmap = vi.fn(async (canvas: HTMLCanvasElement | OffscreenCanvas): Promise<ImageBitmap> => ({ width: canvas.width, height: canvas.height,
-    pixels: canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.slice(), close: vi.fn(),
-  }) as unknown as ImageBitmap);
+  const bitmap = vi.fn(async (canvas: HTMLCanvasElement | OffscreenCanvas): Promise<ImageBitmap> => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !('getImageData' in ctx)) throw Error('Expected a 2D snapshot context');
+    return { width: canvas.width, height: canvas.height,
+      pixels: ctx.getImageData(0, 0, canvas.width, canvas.height).data.slice(), close: vi.fn(),
+    } as unknown as ImageBitmap;
+  });
   const capture = new LiquidSnapshot(create, bitmap);
   return { source: source as unknown as HTMLCanvasElement, context, create, bitmap, capture, canvases };
 }

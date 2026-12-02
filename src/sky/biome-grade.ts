@@ -1,4 +1,4 @@
-import { surfaceColumns, surfaceViews } from './mountain-panorama';
+import { surfaceColumns, surfaceViews } from './mountain-panorama.ts';
 import type { SkyCamera, SkyRect } from './parallax';
 
 type Grade = [red: number, green: number, blue: number, grayscale: number];

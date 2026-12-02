@@ -3,7 +3,9 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getTileData } from '../src/data_sources/tile_data';
 import { painterFromArchive } from '../src/sky/art';
-import { clearSeededSky, showSeededSky, skyStartTime } from '../src/sky/layer';
+import { clearSeededSky, primeSeededSky, showSeededSky, skyStartTime } from '../src/sky/layer';
+import { paintSkyOverview, skyOverviewRect } from '../src/sky/overview';
+import * as overview from '../src/sky/overview-layer';
 import * as masks from '../src/sky/mask';
 import { startingSky } from '../src/sky/start-state';
 
@@ -62,7 +64,20 @@ it('uses the camera biome for a settled frame and keeps the starting panorama co
   expect(inside.equals(Buffer.from(regular(rect, mask, camera)))).toBe(false);
 });
 
-it('paints the original capture with its DZI overlap and releases pending work on map change', async () => {
+it('preserves captured landmarks and blends partial coverage into the first view', () => {
+  const capture = new Uint8Array(skyOverviewRect.width * skyOverviewRect.height * 4);
+  capture.set([96, 64, 127, 0, 0, 0, 0, 255, 20, 30, 40, 128]);
+  const pixels = paintSkyOverview(capture, (rect, alpha) => {
+    expect(rect).toBe(skyOverviewRect);
+    expect([...alpha.slice(0, 3)]).toEqual([0, 255, 128]);
+    const out = new Uint8ClampedArray(capture.length);
+    for (let i = 0; i < 3; i++) out.set([100, 90, 80, alpha[i]], i * 4);
+    return out;
+  });
+  expect([...pixels.slice(0, 12)]).toEqual([96, 64, 127, 255, 100, 90, 80, 255, 70, 75, 80, 255]);
+});
+
+it('holds incoming sky tiles until the whole overview is ready and releases work on map change', async () => {
   const tileSize = 512;
   const entry = getTileData('dynamic-main-branch')[0], image = JSON.parse(entry.dziContent).Image;
   const capture = { source: { tilesUrl: entry.url.replace(/\.dzi$/, '_files/'),
@@ -80,14 +95,27 @@ it('paints the original capture with its DZI overlap and releases pending work o
     constructor() { deliver = data => this.onmessage({ data }); }
   });
   vi.stubGlobal('OffscreenCanvas', class {});
-  showSeededSky(viewer, 8, 0, instant);
-  expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'start', setup: { seed: 8, ngPlus: 0, startedAt: instant } });
-  deliver({ ready: true });
-  expect(capture.requestInvalidate).toHaveBeenCalledOnce();
-  expect(terrain.requestInvalidate).not.toHaveBeenCalled();
+  let overviewLoaded!: () => void;
+  const removeOverview = vi.fn();
+  vi.spyOn(overview, 'attachSkyOverview').mockImplementation((_v, _bitmap, _captures, loaded) => {
+    overviewLoaded = loaded;
+    return removeOverview;
+  });
+  primeSeededSky(viewer);
   const ctx = { save: vi.fn(), restore: vi.fn(), drawImage: vi.fn(), globalCompositeOperation: '' };
   const event = { tile: { level: 15, x: 3, y: 2 }, tiledImage: capture, outdated: () => false, getData: vi.fn().mockResolvedValue(ctx) };
   const frame = handlers.get('tile-invalidated')(event);
+  await handlers.get('tile-invalidated')({ ...event, tile: { ...event.tile, y: 40 } });
+  expect(postMessage).not.toHaveBeenCalled();
+  showSeededSky(viewer, 8, 0, instant);
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'start', setup: { seed: 8, ngPlus: 0, startedAt: instant } });
+  deliver({ ready: true });
+  deliver({ overview: {} });
+  expect(postMessage).toHaveBeenCalledTimes(1);
+  expect(event.getData).not.toHaveBeenCalled();
+  expect(capture.requestInvalidate).toHaveBeenCalledOnce();
+  expect(terrain.requestInvalidate).not.toHaveBeenCalled();
+  overviewLoaded();
   expect(postMessage).toHaveBeenLastCalledWith({ type: 'paint', id: 1,
     rect: { x: +image.TopLeft.X + (3 * tileSize - +image.Overlap) * 2,
       y: +image.TopLeft.Y + (2 * tileSize - +image.Overlap) * 2, width: 516, height: 516, step: 2 } });
@@ -99,6 +127,7 @@ it('paints the original capture with its DZI overlap and releases pending work o
   const queued = handlers.get('tile-invalidated')(event);
   clearSeededSky(viewer); await queued;
   expect(terminate).toHaveBeenCalledOnce();
+  expect(removeOverview).toHaveBeenCalledOnce();
   expect(handlers.size).toBe(0);
   expect(capture.requestInvalidate).toHaveBeenCalledTimes(2);
 });

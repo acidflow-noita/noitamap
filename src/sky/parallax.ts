@@ -1,4 +1,4 @@
-import { sceneryColumns, surfaceColumns } from './mountain-panorama';
+import { sceneryColumns, surfaceColumns } from './mountain-panorama.ts';
 import type { StartingSky } from './start-state';
 
 // Noita/config.xml and data/magic_numbers.xml. The foreground camera includes
@@ -107,6 +107,11 @@ function stormCap(sprite: SkySprite) {
 // cloud-to-mountain placement stay fixed when the user moves or zooms.
 export function createSkyPainter(art: SkyArt, state: StartingSky) {
   const colors = sampleSkyPalette(art.palette, state.time);
+  // The far cloud's initial height depends on shared game randomness. In
+  // open-air captures its ridge sat 30–44 pixels higher than our frozen draw.
+  // For the panorama use the upper quarter of its native opening range,
+  // retaining the seed variation and the game's 1/600 easing towards weather.
+  const farCloudLift = (74 - state.startCloud1Y) * 0.75 * (1 - 1 / 600) ** state.frame;
   // The two ordinary clouds ease from their independent opening heights.
   // The fixed draw list at 0x888c80 interleaves the three storm sheets with
   // the mountains. Cloud cover changes the opacity and height of those sheets.
@@ -164,7 +169,8 @@ export function createSkyPainter(art: SkyArt, state: StartingSky) {
           columns[col] = tx < 0 ? tx + layer.width : tx;
         }
       }
-      return [{ ...layer, columns, rate, opacity: Math.trunc(clamp(opacity, 0, 1) * 255) / 255 }];
+      const offsetY = layer.offsetY + (layer.id === 3 && !camera ? farCloudLift : 0);
+      return [{ ...layer, offsetY, columns, rate, opacity: Math.trunc(clamp(opacity, 0, 1) * 255) / 255 }];
     });
     function paintRows(first: number, end: number, elevation: number, from: number, to: number) {
       for (let row = from; row < to; row++) {
