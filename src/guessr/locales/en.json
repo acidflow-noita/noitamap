@@ -687,7 +687,7 @@
   "Result storage is full. A new game cannot be started.": "Result storage is full. A new game cannot be started.",
   "The game creation limit resets at {{time}}.": "The game creation limit resets at {{time}}.",
   "Invite someone to play 1v1. You need Pro to host. Your opponent plays for free.": "Invite someone to play 1v1. You need Pro to host. Your opponent plays for free.",
-  "The \"{{streaming}}\" option lets chat or your opponent play one round ahead. Turn it off to play each round together. It is on by default for {{streamMode}} and off for 1v1.": "The \"{{streaming}}\" option lets chat or your opponent play one round ahead. Turn it off to play each round together. It is on by default for {{streamMode}} and off for 1v1.",
+  "Added a streaming option that lets chat or an opponent play one round ahead. Turn it off to play each round together. It defaults to on for {{streamMode}} and off for 1v1.": "Added a streaming option that lets chat or an opponent play one round ahead. Turn it off to play each round together. It defaults to on for {{streamMode}} and off for 1v1.",
   "{{streamMode}} uses the {{dailyMode}} map with a new set of locations for each game.": "{{streamMode}} uses the {{dailyMode}} map with a new set of locations for each game.",
   "Submitted answers no longer appear in Twitch chat. Hosts can still post invitation and result links in their channel.": "Submitted answers no longer appear in Twitch chat. Hosts can still post invitation and result links in their channel.",
   "You no longer have to sign in repeatedly. Changes to a submitted guess survive a reconnect or page refresh.": "You no longer have to sign in repeatedly. Changes to a submitted guess survive a reconnect or page refresh.",

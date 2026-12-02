@@ -109,7 +109,7 @@ export const GUESSR_RELEASES: readonly Release<keyof typeof features>[] = [
     id: '2026-11-15',
     notes: [
       "Invite someone to play 1v1. You need Pro to host. Your opponent plays for free.",
-      "The \"{{streaming}}\" option lets chat or your opponent play one round ahead. Turn it off to play each round together. It is on by default for {{streamMode}} and off for 1v1.",
+      "Added a streaming option that lets chat or an opponent play one round ahead. Turn it off to play each round together. It defaults to on for {{streamMode}} and off for 1v1.",
       "{{streamMode}} uses the {{dailyMode}} map with a new set of locations for each game.",
       "Fixed an error that stopped you from creating a game in {{streamMode}} mode.",
       "Before you start a {{streamMode}} game, allow NoitaGuessr to post messages in your Twitch chat.",
@@ -152,7 +152,7 @@ function replayPreview() {
 }
 
 const labels = () => ({
-  streaming: tr('I’m streaming'), streamMode: tr('Chat vs Streamer'), dailyMode: tr('Daily'),
+  streamMode: tr('Chat vs Streamer'), dailyMode: tr('Daily'),
   hostAction: tr('Play as streamer'), chatterAction: tr('Play as chatter'), nextRound: tr('Next round'),
   backToResults: tr('Back to results'), received: tr('Guess received'), startGame: tr('Start game'),
   howToPlay: tr('How to play'), whatsNew: tr("What's new"), share: tr('Share result'), answers: tr('View answers'),
