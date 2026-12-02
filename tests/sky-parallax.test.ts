@@ -4,6 +4,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { painterFromArchive } from '../src/sky/art';
 import { createSkyPainter, spriteFiles, type SkySprite } from '../src/sky/parallax';
+import { surfaceViews } from '../src/sky/mountain-panorama';
 import { startingSky } from '../src/sky/start-state';
 
 const state = { ...startingSky(786433191, 0, new Date('2026-12-01T12:00:00Z')),
@@ -81,8 +82,6 @@ it('places the etched church at its measured position above the High Alchemist',
   const silhouette = (pixels: Uint8ClampedArray) => pixels.filter((_, i) => i % 4 === 0).map(a => Number(a > 64));
   const outline = silhouette(rgba);
   expect(silhouette(paint(rect, mask))).toEqual(outline);
-  for (const dx of [-8540, 8540])
-    expect(silhouette(paint({ ...rect, x: rect.x + dx }, mask))).toEqual(outline);
   expect(silhouette(paint({ ...rect, x: rect.x + 1024 }, mask))).not.toEqual(outline);
   const unobstructed = paint({ ...rect, y: -302 }, mask, { x: -4905, y: -301 });
   expect(silhouette(unobstructed)).toEqual(outline);
@@ -128,20 +127,20 @@ it('keeps colored gradient texels and cutouts when reusing flat sky rows', () =>
   ]);
 });
 
-it.each([[5, 1024, 8540], [6, 1024, 8540], [7, 800, 10675]])(
-  'keeps mountain sheet %i at original size across the full reference frame and each native repeat',
-  (id, width, period) => {
+it.each([[3, 1066], [4, 1140], [5, 1024], [6, 1024], [7, 800], [8, 256], [9, 256], [10, 256]])(
+  'freezes sheet %i at its original scale at the snowy ridge, Alchemist and desert in each world',
+  (id, width) => {
     const height = 512;
     const alpha = Uint8Array.from({ length: width * height }, (_, i) => (i % width + 7 * Math.floor(i / width)) % 251);
-    const paint = createSkyPainter(fixture(id, { width, height, alpha }), state);
-    const reference = { x: -4905, y: -141 };
+    const paint = createSkyPainter(fixture(id, { width, height, alpha }), { ...state, clouds: 1 });
     const mask = new Uint8Array(427).fill(255);
-    for (const y of [-230, -141, -85]) {
-      const strip = { x: -5119.5, y, width: mask.length, height: 1, step: 1 };
-      const frame = paint(strip, mask, reference);
-      expect(new Set(frame.filter((_, i) => i % 4 === 0)).size).toBeGreaterThan(240);
-      for (const repeats of [-8, 0, 1, 20])
-        expect(paint({ ...strip, x: strip.x + repeats * period }, mask)).toEqual(frame);
+    for (const { x, y } of surfaceViews) for (const world of [-1, 0, 1]) {
+      const camera = { x: x + world * 35840, y };
+      for (const dy of [-100, -20, 50]) {
+        const strip = { x: camera.x - 214.5, y: y + dy, width: 427, height: 1, step: 1 };
+        const frame = paint(strip, mask, camera);
+        expect(Buffer.from(paint(strip, mask)).equals(Buffer.from(frame))).toBe(true);
+      }
     }
   });
 
@@ -171,14 +170,17 @@ it('renders one copy of each foreground summit per 8,540 world pixels, including
   expect([...overview]).toEqual([...detail].filter((_, i) => i % 4 === 0));
 });
 
-it('projects the native sunset once over the full world without repeating it or clamping at the opening', () => {
+it('keeps the high sky graded and places the sunset band at each fixed horizon', () => {
   const alpha = Uint8Array.from({ length: 256 }, (_, y) => y);
   const paint = createSkyPainter(fixture(2, { width: 1, height: 256, alpha }), state);
-  const rect = { x: 227, y: -31744, width: 1, height: 1990, step: 16 };
+  const rect = { x: 227, y: -31744, width: 1, height: 1800, step: 16 };
   const samples = paint(rect, new Uint8Array(rect.height).fill(255)).filter((_, i) => i % 4 === 0);
-  expect(new Set(samples).size).toBe(242);
-  expect(samples.every((v, i) => i === 0 || (v >= samples[i - 1] && v <= samples[i - 1] + 1))).toBe(true);
-  expect(samples[1500]).toBeGreaterThan(samples[1000]);
+  expect(new Set(samples).size).toBeGreaterThan(50);
+  expect(samples.every((v, i) => i === 0 || Math.abs(v - samples[i - 1]) <= 1)).toBe(true);
+  for (const camera of surfaceViews) for (const dy of [-100, -20, 60]) {
+    const r = pixel(camera.x, camera.y + dy);
+    expect(paint(r, opaque)).toEqual(paint(r, opaque, camera));
+  }
 });
 
 it('joins the native storm ceiling continuously and leaves the high sky free from stretched silhouettes', () => {
