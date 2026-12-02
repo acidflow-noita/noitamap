@@ -1,4 +1,5 @@
 {
+  "Unread updates appear at most once a day. Choose \"{{whatsNew}}\" in the header to read these notes again.": "Lukemattomat päivitykset näytetään enintään kerran päivässä. Valitse otsikosta ”{{whatsNew}}”, jos haluat lukea nämä huomautukset uudelleen.",
   "Game stats": "Pelitilastot",
   "Wins": "Voitot",
   "Perfect rounds": "Täydet pisteet",
@@ -737,7 +738,7 @@
   "The join confirmation appears at the top center in green.": "Liittymisvahvistus näkyy yläreunassa keskellä vihreänä.",
   "Game headers use the same round indicator as the main page.": "Pelien otsikoissa käytetään samaa pyöreää merkkiä kuin pääsivulla.",
   "Status messages stay at the bottom without moving the maps. The streamer name and game mode share one line.": "Tilanilmoitukset pysyvät alareunassa ilman, että kartat liikkuvat. Streamerin nimi ja pelitila näkyvät samalla rivillä.",
-  "Choose \"{{whatsNew}}\" in the header to read these notes again.": "Valitse otsikosta ”{{whatsNew}}”, jos haluat lukea nämä huomautukset uudelleen.",
+  "You can now reopen the release notes.": "Muutoshistorian voi nyt avata uudelleen.",
   "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.": "Yhteyspiste hehkuu ja vilkkuu hitaasti, kun yhteys on päällä. Liikkeen vähentäminen pitää sen vakaana.",
   "Round progress and sharing controls are aligned with the timer.": "Kierroksen etenemistä ja jakamista koskevat hallintalaitteet on sovitettu ajastimen kanssa.",
   "Game settings": "Pelin asetukset",

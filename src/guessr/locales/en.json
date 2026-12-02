@@ -1,4 +1,5 @@
 {
+  "Unread updates appear at most once a day. Choose \"{{whatsNew}}\" in the header to read these notes again.": "Unread updates appear at most once a day. Choose \"{{whatsNew}}\" in the header to read these notes again.",
   "Game stats": "Game stats",
   "Wins": "Wins",
   "Perfect rounds": "Perfect rounds",
@@ -737,7 +738,7 @@
   "The join confirmation appears at the top center in green.": "The join confirmation appears at the top center in green.",
   "Game headers use the same round indicator as the main page.": "Game headers use the same round indicator as the main page.",
   "Status messages stay at the bottom without moving the maps. The streamer name and game mode share one line.": "Status messages stay at the bottom without moving the maps. The streamer name and game mode share one line.",
-  "Choose \"{{whatsNew}}\" in the header to read these notes again.": "Choose \"{{whatsNew}}\" in the header to read these notes again.",
+  "You can now reopen the release notes.": "You can now reopen the release notes.",
   "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.": "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.",
   "Round progress and sharing controls are aligned with the timer.": "Round progress and sharing controls are aligned with the timer.",
   "Game settings": "Game settings",

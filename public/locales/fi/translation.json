@@ -1,4 +1,19 @@
 {
+  "changelog": {
+    "title": "Uutta",
+    "new": "Uusi",
+    "earlier": "Aiemmat muutokset",
+    "upToDate": "Olet nähnyt kaikki päivitykset.",
+    "sinceLastVisit": "Uutta edellisen käyntisi jälkeen",
+    "history": "Lukemattomat päivitykset näytetään enintään kerran päivässä. Voit avata nämä tiedot uudelleen valitsemalla …-valikosta kohdan ”$t(changelog.title)”.",
+    "orb": "Jalustoilla näkyy nyt kiiltävän pallon oikea kuvake.",
+    "exits": "Pyhän vuoren uloskäyntien alta poistettiin ylimääräinen tasanne.",
+    "poolsTitle": "Animoidut altaat",
+    "pools": "Pyhän vuoren altaiden vesi liikkuu nyt NG+- ja Painajainen-kartoilla.",
+    "mines": "Kaivosten sisäänkäynnin kallionreunat noudattavat nyt ympäröivän maaston muotoja.",
+    "elevator": "Hiisien hissikuilussa näkyy nyt päätyhuoneiden välissä pelkkä tausta.",
+    "leaderboardLayout": "Tulostaulukon leveys mukautuu nyt sisältöön, ja sijoitussarake on kapeampi."
+  },
   "fullPixels": {
     "description": "Piirrä tämän siemenen maasto täydellä pikselitarkkuudella. Asetuksen muuttaminen lataa kartan uudelleen.",
     "baked": "Tämä päivittäinen kartta on jo esirenderöity täydellä pikselitarkkuudella.",

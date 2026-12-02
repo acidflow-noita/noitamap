@@ -1,4 +1,5 @@
 {
+  "Unread updates appear at most once a day. Choose \"{{whatsNew}}\" in the header to read these notes again.": "未読の更新は1日に1回まで自動で表示されます。ヘッダーの「{{whatsNew}}」を選択すると、このお知らせを再度確認できます。",
   "Game stats": "ゲーム統計",
   "Wins": "勝利数",
   "Perfect rounds": "満点のラウンド",
@@ -737,7 +738,7 @@
   "The join confirmation appears at the top center in green.": "参加確認メッセージが画面上部の中央に緑色で表示されます。",
   "Game headers use the same round indicator as the main page.": "ゲームのヘッダーには、メインページと同じラウンドインジケーターが使用されています。",
   "Status messages stay at the bottom without moving the maps. The streamer name and game mode share one line.": "ステータスメッセージは、マップを動かさずに画面下部に表示されたままになります。ストリーマーの名前とゲームモードは1行にまとめて表示されます。",
-  "Choose \"{{whatsNew}}\" in the header to read these notes again.": "ヘッダーの「{{whatsNew}}」を選択すると、このお知らせを再度確認できます。",
+  "You can now reopen the release notes.": "更新履歴をもう一度開けるようになりました。",
   "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.": "接続中は、接続ドットが光り、ゆっくりと点滅します。動きを抑えると、光り方が安定します。",
   "Round progress and sharing controls are aligned with the timer.": "ラウンドの進行状況と共有用のコントロールは、タイマーに合わせて表示されます。",
   "Game settings": "ゲーム設定",

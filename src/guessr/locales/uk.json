@@ -1,4 +1,5 @@
 {
+  "Unread updates appear at most once a day. Choose \"{{whatsNew}}\" in the header to read these notes again.": "Непрочитані оновлення з’являються щонайбільше раз на день. Виберіть «{{whatsNew}}» у верхній частині сторінки, щоб ще раз ознайомитися з цими примітками.",
   "Game stats": "Статистика ігор",
   "Wins": "Перемоги",
   "Perfect rounds": "Раунди на 5 000",
@@ -755,7 +756,7 @@
   "The join confirmation appears at the top center in green.": "Підтвердження приєднання відображається у верхній центральній частині екрана зеленим кольором.",
   "Game headers use the same round indicator as the main page.": "У заголовках ігор використовується той самий круглий індикатор, що й на головній сторінці.",
   "Status messages stay at the bottom without moving the maps. The streamer name and game mode share one line.": "Повідомлення про стан залишаються внизу, не зміщуючи карти. Ім’я стрімера та режим гри розміщуються в одному рядку.",
-  "Choose \"{{whatsNew}}\" in the header to read these notes again.": "Виберіть «{{whatsNew}}» у верхній частині сторінки, щоб ще раз ознайомитися з цими примітками.",
+  "You can now reopen the release notes.": "Тепер список змін можна відкрити повторно.",
   "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.": "Під час з'єднання індикатор з'єднання світиться і повільно пульсує. Якщо рухатися якомога менше, він залишається стабільним.",
   "Round progress and sharing controls are aligned with the timer.": "Елементи керування ходом раунду та обміном даними синхронізовані з таймером.",
   "Game settings": "Налаштування гри",

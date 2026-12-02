@@ -1,4 +1,19 @@
 {
+  "changelog": {
+    "title": "What's new",
+    "new": "New",
+    "earlier": "Earlier changes",
+    "upToDate": "You’ve seen all updates.",
+    "sinceLastVisit": "Updates since your last visit",
+    "history": "Unread updates appear at most once a day. To reopen these notes, choose “$t(changelog.title)” from the … menu.",
+    "orb": "Pedestals now show the correct Shiny Orb icon.",
+    "exits": "Removed the extra platform below Holy Mountain exits.",
+    "poolsTitle": "Animated pools",
+    "pools": "Holy Mountain pools are now animated on NG+ and Nightmare maps.",
+    "mines": "Rock edges at the Mines entrance now follow the surrounding terrain.",
+    "elevator": "The Hiidet elevator shaft now shows only the background between its two end rooms.",
+    "leaderboardLayout": "The leaderboard now fits its contents, with a narrower rank column."
+  },
   "fullPixels": {
     "description": "Render this seed’s terrain at full pixel resolution. Changing this setting reloads the map.",
     "baked": "This daily map is already baked at full pixel resolution.",

@@ -1,4 +1,19 @@
 {
+  "changelog": {
+    "title": "Novedades",
+    "new": "Nuevo",
+    "earlier": "Cambios anteriores",
+    "upToDate": "Ya has visto todas las novedades.",
+    "sinceLastVisit": "Novedades desde tu última visita",
+    "history": "Las novedades pendientes se muestran como máximo una vez al día. Para volver a abrir estas notas, selecciona «$t(changelog.title)» en el menú «…».",
+    "orb": "Los pedestales ahora muestran el icono correcto del orbe brillante.",
+    "exits": "Se ha eliminado la plataforma sobrante bajo las salidas de la Montaña Sagrada.",
+    "poolsTitle": "Estanques animados",
+    "pools": "Los estanques de la Montaña Sagrada ahora tienen animación en los mapas de NG+ y Pesadilla.",
+    "mines": "Los bordes de las rocas en la entrada de las Minas ahora siguen el relieve del terreno.",
+    "elevator": "En el hueco del ascensor de los Hiisi ahora solo se ve el fondo entre las salas de ambos extremos.",
+    "leaderboardLayout": "La clasificación ahora se ajusta al ancho de su contenido y la columna de posición es más estrecha."
+  },
   "fullPixels": {
     "description": "Renderizar el terreno de esta semilla con resolución completa de píxeles. Cambiar esta opción recarga el mapa.",
     "baked": "Este mapa diario ya está prerrenderizado con resolución completa de píxeles.",

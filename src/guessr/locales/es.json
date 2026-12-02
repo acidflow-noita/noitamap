@@ -1,4 +1,5 @@
 {
+  "Unread updates appear at most once a day. Choose \"{{whatsNew}}\" in the header to read these notes again.": "Las novedades pendientes se muestran como máximo una vez al día. Selecciona «{{whatsNew}}» en el encabezado para volver a leer estas notas.",
   "Game stats": "Estadísticas de juego",
   "Wins": "Victorias",
   "Perfect rounds": "Rondas perfectas",
@@ -746,7 +747,7 @@
   "The join confirmation appears at the top center in green.": "La confirmación de la inscripción aparece en la parte superior central, en color verde.",
   "Game headers use the same round indicator as the main page.": "Los encabezados de los juegos utilizan el mismo indicador circular que la página principal.",
   "Status messages stay at the bottom without moving the maps. The streamer name and game mode share one line.": "Los mensajes de estado permanecen en la parte inferior sin que se desplacen los mapas. El nombre del streamer y el modo de juego comparten una misma línea.",
-  "Choose \"{{whatsNew}}\" in the header to read these notes again.": "Selecciona «{{whatsNew}}» en el encabezado para volver a leer estas notas.",
+  "You can now reopen the release notes.": "Ahora puedes volver a abrir las notas de actualización.",
   "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.": "El punto de conexión brilla y parpadea lentamente mientras hay conexión. Si se reduce el movimiento, se mantiene estable.",
   "Round progress and sharing controls are aligned with the timer.": "Los controles de avance y de compartir de la ronda están sincronizados con el temporizador.",
   "Game settings": "Configuración del juego",

@@ -239,6 +239,7 @@ function shell(game = false): HTMLElement {
   const helpButton: HTMLButtonElement = button(msg("How to play"), () => help(helpButton), "small secondary guessr-help", 'info-circle');
   bindAttribute(helpButton, 'aria-label', 'How to play'); bindAttribute(helpButton, 'title', 'How to play'); actions.append(helpButton);
   const updatesButton = button(msg("What's new"), () => showGuessrChangelog(updatesButton), 'small secondary guessr-updates', 'clock-history');
+  updatesButton.setAttribute('aria-haspopup', 'dialog');
   bindAttribute(updatesButton, 'aria-label', "What's new"); bindAttribute(updatesButton, 'title', "What's new"); actions.append(updatesButton);
   const clearAccount = mountAccountMenu(actions);
   const clearNavigation = compactHeaderNavigation(back, helpButton, scores);

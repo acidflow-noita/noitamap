@@ -49,9 +49,6 @@ export const guessrFeatures = {
 
 type Feature = keyof typeof guessrFeatures;
 export const latestFeatures: readonly Feature[] = ['leaderboards'];
-export const previousFeatures: readonly Feature[] = [
-  'finalTurn', 'mapFit', 'competitiveClues', 'replays', 'scoreSummary', 'roundCount', 'markers', 'hostReview', 'limits', 'clueReset',
-];
 
 export function newFeatureBadge(feature: Feature) {
   const badge = document.createElement('span');

@@ -197,6 +197,7 @@ import { isSimplisticBackground, setSimplisticBackground } from "./simplistic-ba
 import { isPortalAnimations, setPortalAnimations } from "./portal-animations";
 import { createLanguageSelector } from "./language-selector";
 import { updateTranslations } from "./i18n-dom";
+import { initializeMapChangelog } from "./map-changelog";
 import { initKonamiCode } from "./konami";
 import { AuthUI } from "./auth/auth-ui";
 import { authService } from "./auth/auth-service";
@@ -247,7 +248,10 @@ export function reportMapStartupFailure(error: unknown): void {
 export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState: URLState, initialDaily?: InitialDaily) {
   // Bundled English is usable immediately. A slow selected-language download
   // must not hold the viewer or the entire toolbar behind its placeholder.
-  void initializeTranslations().then(updateTranslations).catch(error => {
+  void initializeTranslations().then(() => {
+    updateTranslations();
+    initializeMapChangelog();
+  }).catch(error => {
     console.error("i18next initialization failed:", error);
   });
 

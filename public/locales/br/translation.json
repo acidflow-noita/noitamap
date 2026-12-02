@@ -1,4 +1,19 @@
 {
+  "changelog": {
+    "title": "Novidades",
+    "new": "Novo",
+    "earlier": "Alterações anteriores",
+    "upToDate": "Você já viu todas as atualizações.",
+    "sinceLastVisit": "Novidades desde a sua última visita",
+    "history": "As novidades que você ainda não viu aparecem no máximo uma vez por dia. Para reabrir estas notas, selecione “$t(changelog.title)” no menu “…”.",
+    "orb": "Os pedestais agora exibem o ícone correto do orbe brilhante.",
+    "exits": "Removemos a plataforma extra abaixo das saídas da Montanha Sagrada.",
+    "poolsTitle": "Piscinas animadas",
+    "pools": "As piscinas da Montanha Sagrada agora têm animação nos mapas de NG+ e Pesadelo.",
+    "mines": "As bordas das rochas na entrada das Minas agora acompanham o terreno ao redor.",
+    "elevator": "No poço do elevador dos Hiisi, agora só aparece o cenário de fundo entre as duas salas das extremidades.",
+    "leaderboardLayout": "A largura da tabela de classificação agora se ajusta ao conteúdo, e a coluna de posição ficou mais estreita."
+  },
   "fullPixels": {
     "description": "Renderizar o terreno desta seed com resolução completa de pixels. Alterar esta opção recarrega o mapa.",
     "baked": "Este mapa diário já foi pré-renderizado com resolução completa de pixels.",

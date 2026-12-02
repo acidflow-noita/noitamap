@@ -95,7 +95,7 @@ html {
   border: 1px solid oklch(0.555 0.163 48.998) !important; /* amber-800 */
 }
 
-.menu .badge.theme-success,
+.menu .badge.theme-success:where(:not([data-new-feature])),
 .map-badge-icon-only.theme-success {
   background-color: var(--daily-bg) !important;
   color: var(--daily-fg) !important;

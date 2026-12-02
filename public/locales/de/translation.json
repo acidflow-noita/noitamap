@@ -1,4 +1,19 @@
 {
+  "changelog": {
+    "title": "Was gibt’s Neues?",
+    "new": "Neu",
+    "earlier": "Frühere Änderungen",
+    "upToDate": "Du hast alle Neuigkeiten gesehen.",
+    "sinceLastVisit": "Neu seit deinem letzten Besuch",
+    "history": "Ungelesene Neuigkeiten erscheinen höchstens einmal am Tag. Um diese Hinweise erneut zu öffnen, wähle im Menü „…“ den Eintrag „$t(changelog.title)“.",
+    "orb": "Auf Sockeln erscheint jetzt das richtige Symbol für die funkelnde Kugel.",
+    "exits": "Die überzählige Plattform unter den Ausgängen des Heiligen Berges wurde entfernt.",
+    "poolsTitle": "Animierte Becken",
+    "pools": "Die Becken im Heiligen Berg sind jetzt auf NG+- und Albtraumkarten animiert.",
+    "mines": "Die Felskanten am Eingang der Minen folgen jetzt dem umliegenden Gelände.",
+    "elevator": "Im Hiisi-Aufzugsschacht ist zwischen den beiden Endräumen jetzt nur der Hintergrund zu sehen.",
+    "leaderboardLayout": "Die Rangliste passt sich jetzt ihrem Inhalt an. Die Spalte für den Rang ist schmaler."
+  },
   "fullPixels": {
     "description": "Das Gelände dieses Seeds in voller Pixelauflösung rendern. Eine Änderung dieser Einstellung lädt die Karte neu.",
     "baked": "Diese Tageskarte ist bereits in voller Pixelauflösung vorgerendert.",

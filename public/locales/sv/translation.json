@@ -1,4 +1,19 @@
 {
+  "changelog": {
+    "title": "Vad är nytt?",
+    "new": "Nytt",
+    "earlier": "Tidigare ändringar",
+    "upToDate": "Du har sett alla uppdateringar.",
+    "sinceLastVisit": "Nytt sedan ditt senaste besök",
+    "history": "Olästa uppdateringar visas högst en gång om dagen. Välj ”$t(changelog.title)” i menyn ”…” för att öppna listan igen.",
+    "orb": "På piedestaler visas nu rätt ikon för det glänsande klotet.",
+    "exits": "Den extra plattformen under utgångarna från det heliga berget har tagits bort.",
+    "poolsTitle": "Animerade bassänger",
+    "pools": "Bassängerna i det heliga berget är nu animerade på kartorna för NG+ och Mardröm.",
+    "mines": "Klippkanterna vid ingången till gruvorna följer nu den omgivande terrängen.",
+    "elevator": "I Hiisis hisschakt syns nu bara bakgrunden mellan rummen i de båda ändarna.",
+    "leaderboardLayout": "Topplistan anpassar nu sin bredd till innehållet och kolumnen för placering är smalare."
+  },
   "fullPixels": {
     "description": "Rendera terrängen för detta frö med full pixelupplösning. Om inställningen ändras laddas kartan om.",
     "baked": "Den här dagliga kartan är redan förrenderad med full pixelupplösning.",
