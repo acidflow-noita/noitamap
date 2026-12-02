@@ -131,3 +131,83 @@ it('holds incoming sky tiles until the whole overview is ready and releases work
   expect(handlers.size).toBe(0);
   expect(capture.requestInvalidate).toHaveBeenCalledTimes(2);
 });
+
+it('switches resident sky tiles and the overview together, even if another seed interrupts a switch', async () => {
+  const handlers = new Map<string, Function>();
+  const finished: string[] = [];
+  const frames: Promise<void>[] = [];
+  const ctx = { save() {}, restore() {}, drawImage() {} };
+  let selection = '';
+  const captures = getTileData('dynamic-main-branch').map((entry, i) => {
+    const item = {
+      source: { tilesUrl: entry.url.replace(/\.dzi$/, '_files/'), maxLevel: 16, tileOverlap: 0,
+        getTileWidth: () => 256, getTileHeight: () => 256, getTileBounds: () => ({ width: 256, height: 256 }) },
+      requestInvalidate() {
+        const handler = handlers.get('tile-invalidated');
+        const name = selection + i;
+        if (handler) frames.push(handler({ tiledImage: item, tile: { level: 16, x: 0, y: 0 },
+          outdated: () => false, getData: async () => ctx }).then(() => finished.push(name)));
+      },
+    };
+    return item;
+  });
+  expect(captures).toHaveLength(3);
+  const viewer = { world: { getItemCount: () => captures.length, getItemAt: (i: number) => captures[i] },
+    addHandler: (name: string, handler: Function) => handlers.set(name, handler),
+    removeHandler: (name: string) => handlers.delete(name) };
+  const mounts: ReturnType<typeof vi.fn>[] = [];
+  vi.spyOn(overview, 'attachSkyOverview').mockImplementation((_v, _bmp, _captures, ready) => {
+    const remove = vi.fn();
+    mounts.push(remove);
+    ready();
+    return remove;
+  });
+  let deliver!: (data: object) => void;
+  vi.stubGlobal('Worker', class {
+    onmessage!: Function; postMessage() {} terminate() {}
+    constructor() { deliver = data => this.onmessage({ data }); }
+  });
+  vi.stubGlobal('OffscreenCanvas', class {});
+  function select(name: string, seed: number) {
+    selection = name;
+    showSeededSky(viewer, seed, 0, instant);
+    deliver({ ready: true });
+    deliver({ overview: {} });
+  }
+  function paint(id: number) { deliver({ id, bitmap: { close() {} } }); }
+  select('today', 1);
+  paint(1); paint(2); paint(3);
+  await Promise.all(frames);
+
+  select('yesterday', 2);
+  // A fresh download while panning must wait for the old tiles, but it must
+  // not delay the swap when its own paint is still in progress.
+  selection = 'incoming';
+  captures[0].requestInvalidate();
+  paint(1); paint(2);
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  expect(finished).toEqual(['today0', 'today1', 'today2']);
+  expect(mounts[0]).not.toHaveBeenCalled();
+  paint(3);
+  await Promise.all(frames.slice(3, 6));
+  expect(finished.slice(3)).toEqual(['yesterday0', 'yesterday1', 'yesterday2']);
+  expect(mounts[0]).toHaveBeenCalledOnce();
+  paint(4);
+  await frames[6];
+
+  select('interrupted', 3);
+  paint(1);
+  const obsoleteWorker = deliver;
+  select('latest', 4);
+  expect(mounts[1]).not.toHaveBeenCalled();
+  expect(mounts[2]).toHaveBeenCalledOnce();
+  const late = { close: vi.fn() };
+  obsoleteWorker({ overview: late });
+  expect(late.close).toHaveBeenCalledOnce();
+  paint(1); paint(2); paint(3);
+  await Promise.all(frames);
+  expect(mounts[1]).toHaveBeenCalledOnce();
+  expect(mounts[3]).not.toHaveBeenCalled();
+  clearSeededSky(viewer);
+  expect(mounts[3]).toHaveBeenCalledOnce();
+});

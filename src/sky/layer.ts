@@ -9,6 +9,9 @@ interface Session {
   dispose(restore?: boolean): void;
 }
 const active = new WeakMap<object, Session>();
+// A replacement session keeps the last complete panorama on screen until
+// OpenSeadragon can publish the new overview and its detail tiles together.
+const displayedOverview = new WeakMap<object, () => void>();
 // Current bakes carry an absolute clock. Earlier CI containers recorded their
 // calendar in UTC. A bake without either field can still supply an ISO manifest time.
 type BakeClock = {
@@ -67,8 +70,10 @@ function captureRegion(image: any, tile: any, capture: Capture): MatteRect {
 }
 
 export function primeSeededSky(viewer: any): Session | undefined {
-  const existing = active.get(viewer);
-  if (existing) return existing;
+  return active.get(viewer) ?? createSkySession(viewer);
+}
+
+function createSkySession(viewer: any, previous?: Session): Session | undefined {
   if (!viewer?.world || typeof Worker !== "function" || typeof OffscreenCanvas !== "function" ||
       typeof DecompressionStream !== "function") return;
   const captures = new Map<string, Capture>();
@@ -88,9 +93,10 @@ export function primeSeededSky(viewer: any): Session | undefined {
     console.warn("[Sky] Worker unavailable", error);
     return;
   }
+  previous?.dispose(false);
   const hadCapture = Array.from({ length: viewer.world.getItemCount() }, (_, i) => viewer.world.getItemAt(i))
     .some(item => captures.has(item.source?.tilesUrl));
-  let removeOverview: (() => void) | undefined;
+  let nextOverview: (() => void) | undefined;
   let overviewReady = false;
   let disposed = false,
     ready = false,
@@ -103,6 +109,21 @@ export function primeSeededSky(viewer: any): Session | undefined {
   };
   let current: Paint | undefined;
   const queue = new Map<number, Paint>();
+  let releaseSwap: (() => void) | undefined;
+  const swap = displayedOverview.has(viewer)
+    ? new Promise<void>(resolve => { releaseSwap = resolve; })
+    : undefined;
+  let refreshing = false;
+  let pendingDetails = 0;
+
+  function presentOverview() {
+    if (disposed || !overviewReady || !nextOverview || pendingDetails) return;
+    displayedOverview.get(viewer)?.();
+    displayedOverview.set(viewer, nextOverview);
+    nextOverview = undefined;
+    releaseSwap?.();
+    releaseSwap = undefined;
+  }
 
   function dispatch() {
     if (disposed || !ready || !overviewReady) return;
@@ -127,14 +148,19 @@ export function primeSeededSky(viewer: any): Session | undefined {
     if (!base || event.outdated()) return;
     const rect = captureRegion(event.tiledImage, event.tile, base);
     if (rect.y >= 512 || rect.y + rect.height * rect.step <= -31744) return;
+    const waitForSwap = releaseSwap && swap;
+    // Only tiles from the old cache are required for the switch. New tile
+    // downloads wait for that switch too, but cannot hold it open during a pan.
+    const replacingTile = !!waitForSwap && refreshing;
+    if (replacingTile) pendingDetails++;
     const id = ++sequence;
-    const bmp = await new Promise<ImageBitmap | undefined>((done) => {
-      queue.set(id, { id, rect, stale: event.outdated, done });
-      dispatch();
-    });
-    if (!bmp) return;
+    let bmp: ImageBitmap | undefined;
     try {
-      if (disposed || event.outdated()) return;
+      bmp = await new Promise<ImageBitmap | undefined>((done) => {
+        queue.set(id, { id, rect, stale: event.outdated, done });
+        dispatch();
+      });
+      if (!bmp || disposed || event.outdated()) return;
       const ctx = await event.getData("context2d");
       if (disposed || event.outdated()) return;
       ctx.save();
@@ -145,7 +171,13 @@ export function primeSeededSky(viewer: any): Session | undefined {
         ctx.restore();
       }
     } finally {
-      bmp.close();
+      bmp?.close();
+      if (replacingTile) {
+        pendingDetails--;
+        presentOverview();
+      }
+      // OSD still draws the old cache entry until this handler returns.
+      if (waitForSwap) await waitForSwap;
     }
   }
   const refresh = () => {
@@ -162,7 +194,13 @@ export function primeSeededSky(viewer: any): Session | undefined {
     disposed = true;
     active.delete(viewer);
     clearTimeout(startupTimeout);
-    removeOverview?.();
+    nextOverview?.();
+    const displayed = displayedOverview.get(viewer);
+    if (restore) {
+      displayed?.();
+      displayedOverview.delete(viewer);
+    }
+    releaseSwap?.();
     worker.terminate();
     current?.done();
     current = undefined;
@@ -170,8 +208,8 @@ export function primeSeededSky(viewer: any): Session | undefined {
     queue.clear();
     viewer.removeHandler("map-change-start", dispose);
     viewer.removeHandler("before-destroy", dispose);
-    viewer.removeHandler("tile-invalidated", apply);
-    if (restore && ready && !(viewer.viewer ?? viewer).isDestroyed?.()) refresh();
+    (viewer.viewer ?? viewer).removeHandler("tile-invalidated", apply);
+    if (restore && (ready || displayed) && !(viewer.viewer ?? viewer).isDestroyed?.()) refresh();
   }
   const fail = (error: unknown) => {
     if (!disposed) {
@@ -192,11 +230,14 @@ export function primeSeededSky(viewer: any): Session | undefined {
       return;
     }
     if (data.overview) {
-      removeOverview = attachSkyOverview(viewer, data.overview, captures, () => {
+      nextOverview = attachSkyOverview(viewer, data.overview, captures, () => {
         if (disposed) return;
         overviewReady = true;
+        presentOverview();
         dispatch();
       });
+      // The overview may already be ready when attachSkyOverview returns.
+      presentOverview();
     } else if (data.ready) {
       ready = true;
       dispatch();
@@ -212,7 +253,11 @@ export function primeSeededSky(viewer: any): Session | undefined {
       clearTimeout(startupTimeout);
       startupTimeout = setTimeout(() => fail("The sky did not finish loading"), 15000);
       worker.postMessage({ type: "start", setup, ...(overviewUrl && { overviewUrl }) });
-      if (hadCapture) refresh();
+      if (hadCapture) {
+        refreshing = true;
+        try { refresh(); }
+        finally { refreshing = false; }
+      }
     },
   };
   active.set(viewer, session);
@@ -220,7 +265,9 @@ export function primeSeededSky(viewer: any): Session | undefined {
   viewer.addHandler("before-destroy", dispose);
   // OSD awaits this hook before marking a newly downloaded tile drawable.
   // Ordinary black capture pixels must never win a race against the sky.
-  viewer.addHandler("tile-invalidated", apply);
+  // Register before async tile handlers so all resident tiles join the batch
+  // during requestInvalidate, before any new downloads can arrive.
+  (viewer.viewer ?? viewer).addHandler("tile-invalidated", apply, null, 1);
   return session;
 }
 
@@ -228,8 +275,7 @@ export function showSeededSky(viewer: any, seed: number, ngPlus: number, started
   const key = JSON.stringify([seed, ngPlus, Math.floor(startedAt / 3600000)]);
   const previous = active.get(viewer);
   if (previous?.key === key) return;
-  if (previous?.key) previous.dispose(false);
-  const session = primeSeededSky(viewer);
+  const session = previous?.key ? createSkySession(viewer, previous) : primeSeededSky(viewer);
   if (session) {
     session.key = key;
     session.start({ seed, ngPlus, startedAt }, overviewUrl);
