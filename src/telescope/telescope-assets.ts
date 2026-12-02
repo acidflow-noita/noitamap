@@ -105,7 +105,7 @@ export async function readTelescopeAsset(url: string): Promise<Blob | null> {
   const packaged = PACKAGED_PNGS[path];
   if (!packaged) return null;
   return readOnce(packaged, async () => {
-    const response = await fetch(packaged);
+    const response = await fetch(packaged, { cache: import.meta.env.PROD ? "force-cache" : "default" });
     if (!response.ok)
       throw new Error(
         `Packaged telescope PNG unavailable: ${path} (HTTP ${response.status})`,

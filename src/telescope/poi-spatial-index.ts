@@ -15,7 +15,8 @@ import { PILLAR_PLACES } from "../data/pillars";
 import { getMimicSpriteKey } from './poi-mimics';
 import { canonicalEntityId } from './entity-canonical';
 import spritesheetRevision from '../data/spritesheet-revision.json';
-import { immutableTelescopeAssets } from './immutable-assets';
+import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
+import { url as markerAtlasUrl, revision as markerAtlasRevision } from 'virtual:noitamap-marker-atlas';
 import { createPortalCardMarkers } from '../portals/card-data';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -90,10 +91,12 @@ async function loadSpritesheet(): Promise<HTMLImageElement> {
 
 async function loadAtlas(): Promise<Record<string, AtlasEntry>> {
   if (cachedAtlas) return cachedAtlas;
-  // Bundled at build time so we don't trip CSP `connect-src` (the deployed
-  // site has it set to `none`, which broke marker sprites on FF/Debian).
-  return atlasLoading ??= import("../data/atlas.json").then(mod => {
-    cachedAtlas = mod.default;
+  return atlasLoading ??= immutableTelescopeAssets.fetch('marker-atlas', markerAtlasRevision,
+    () => fetch(revisionedAssetUrl(markerAtlasUrl, markerAtlasRevision), { cache: 'force-cache', signal: AbortSignal.timeout(30000) }))
+  .then(response => { if (!response.ok) throw Error('Marker atlas unavailable'); return response.json(); })
+  .catch(async () => (await import("../data/atlas.json")).default)
+  .then(atlas => {
+    cachedAtlas = atlas;
     return cachedAtlas!;
   }).finally(() => { atlasLoading = null; });
 }

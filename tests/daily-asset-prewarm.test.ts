@@ -1,204 +1,92 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
-vi.mock('../src/telescope/daily-asset-worker-client', () => ({ prepareDailyAssetsOffThread: vi.fn(async () => ({ type: 'done', prepared: 1, failures: 0, elapsedMs: 1 })) }));
-vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(async () => true) }));
-import { scheduleDailyAssetWarmup } from "../src/telescope/daily-asset-prewarm";
+import { afterEach, expect, it, vi } from 'vitest';
+import { scheduleMapAssetWarmup } from '../src/telescope/daily-asset-prewarm';
 import { prepareDailyAssetsOffThread } from '../src/telescope/daily-asset-worker-client';
-import {
-  backgroundAssetYield,
-  prepareAssetJobs,
-} from "../src/telescope/background-idle";
+import { backgroundAssetYield, prepareAssetJobs } from '../src/telescope/background-idle';
 
+vi.mock('../src/telescope/daily-asset-worker-client', () => ({ prepareDailyAssetsOffThread: vi.fn() }));
+vi.mock('../src/renderer_settings', () => ({ useRenderPerfGeneration: () => true }));
+
+const cleanups: Array<() => void> = [];
 afterEach(() => {
+  cleanups.splice(0).forEach(dispose => dispose());
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
-function viewer() {
-  const handlers = new Set<(event: any) => void>();
-  return {
-    addHandler: vi.fn((_name: string, handler: (event: any) => void) =>
-      handlers.add(handler),
-    ),
-    removeHandler: vi.fn((_name: string, handler: (event: any) => void) =>
-      handlers.delete(handler),
-    ),
-    draw(baked = true) {
-      for (const handler of [...handlers])
-        handler({ tiledImage: { source: { __bakedDzi: baked } } });
-    },
-    handlers,
-  };
+function setup(options: { saveData?: boolean; busy?: boolean } = {}) {
+  vi.useFakeTimers();
+  const visible = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  vi.stubGlobal('Worker', class {});
+  vi.stubGlobal('caches', {});
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const connection = Object.assign(new EventTarget(), { saveData: Boolean(options.saveData) });
+  const request = vi.fn(async (_name, _options, callback) => callback());
+  vi.stubGlobal('navigator', { locks: { request }, connection, onLine: true });
+  vi.mocked(prepareDailyAssetsOffThread).mockImplementation((_request, signal) =>
+    new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })));
+  const map = new EventTarget();
+  const loader = { jobsInProgress: 0 };
+  const generationBusy = vi.fn(() => Boolean(options.busy));
+  const handle = scheduleMapAssetWarmup({
+    addHandler: map.addEventListener.bind(map), removeHandler: map.removeEventListener.bind(map), imageLoader: loader,
+  }, generationBusy);
+  cleanups.push(handle.dispose);
+  return { map, loader, connection, request, visible, generationBusy, handle };
 }
-function barrier() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+const idle = () => vi.advanceTimersByTimeAsync(1600);
 
-it('uses only the asset worker by default and aborts it when the daily map is replaced', async () => {
-  const map = viewer();
-  const cancel = scheduleDailyAssetWarmup({ viewer: map, isCurrent: () => true, yieldTask: async () => {} });
-  map.draw();
-  await vi.waitFor(() => expect(prepareDailyAssetsOffThread).toHaveBeenCalled());
-  const [request, signal] = vi.mocked(prepareDailyAssetsOffThread).mock.calls.at(-1)!;
-  expect(request.baseUrl).toBe(new URL('./', document.baseURI).href);
-  expect(signal.aborted).toBe(false);
-  cancel();
-  expect(signal.aborted).toBe(true);
+it('waits for foreground work and takes one shared download lock on an idle map', async () => {
+  const { request, loader, generationBusy, handle } = setup({ busy: true });
+  await idle();
+  expect(request).not.toHaveBeenCalled();
+  generationBusy.mockReturnValue(false);
+  loader.jobsInProgress = 1;
+  handle.changed();
+  await idle();
+  expect(request).not.toHaveBeenCalled();
+  loader.jobsInProgress = 0;
+  await idle();
+  expect(request.mock.calls[0][0]).toBe('noitamap-source-download');
+  expect(prepareDailyAssetsOffThread).toHaveBeenCalledOnce();
 });
 
-it("waits for an actual baked tile and a later task, then warms stages serially", async () => {
-  const map = viewer(),
-    idle = barrier(),
-    first = barrier();
-  const one = vi.fn(() => first.promise),
-    two = vi.fn(async () => {});
-  const yieldTask = vi.fn(async () => {
-    await idle.promise;
-  });
-  const cancel = scheduleDailyAssetWarmup({
-    viewer: map,
-    isCurrent: () => true,
-    stages: [one, two],
-    yieldTask,
-  });
-  map.draw(false);
-  expect(yieldTask).not.toHaveBeenCalled();
-  map.draw();
-  map.draw();
-  expect(yieldTask).toHaveBeenCalledOnce();
-  expect(one).not.toHaveBeenCalled();
-  idle.resolve();
-  await vi.waitFor(() => expect(one).toHaveBeenCalledOnce());
-  expect(two).not.toHaveBeenCalled();
-  first.resolve();
-  await vi.waitFor(() => expect(two).toHaveBeenCalledOnce());
-  expect(map.handlers.size).toBe(0);
-  expect(yieldTask).toHaveBeenCalledTimes(2);
-  cancel();
+it('stops during map motion and after the tab closes, then resumes when visible and idle', async () => {
+  const { map, visible } = setup();
+  const signal = () => vi.mocked(prepareDailyAssetsOffThread).mock.lastCall![1];
+  await idle();
+  map.dispatchEvent(new Event('canvas-press'));
+  expect(signal().aborted).toBe(true);
+  await idle();
+  expect(prepareDailyAssetsOffThread).toHaveBeenCalledTimes(1);
+  map.dispatchEvent(new Event('canvas-release'));
+  await idle();
+  expect(signal().aborted).toBe(false);
+  visible.mockReturnValue(true);
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(signal().aborted).toBe(true);
+  await idle();
+  expect(prepareDailyAssetsOffThread).toHaveBeenCalledTimes(2);
+  visible.mockReturnValue(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await idle();
+  window.dispatchEvent(new Event('pagehide'));
+  expect(signal().aborted).toBe(true);
+  await idle();
+  expect(prepareDailyAssetsOffThread).toHaveBeenCalledTimes(3);
 });
 
-it("cancels before paint without starting downloads or leaving a draw listener", () => {
-  const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-  const map = viewer(),
-    stage = vi.fn();
-  const cancel = scheduleDailyAssetWarmup({
-    viewer: map,
-    isCurrent: () => true,
-    stages: [stage],
-  });
-  cancel();
-  map.draw();
-  expect(stage).not.toHaveBeenCalled();
-  expect(map.handlers.size).toBe(0);
-  expect(info).not.toHaveBeenCalled();
-});
-
-it('logs one start and timed finish including idle waits and the final preparation stage', async () => {
-  let now = 100;
-  vi.spyOn(performance, 'now').mockImplementation(() => now);
-  const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-  const map = viewer(), idle = barrier(), work = barrier();
-  const stage = vi.fn(() => work.promise);
-  const cancel = scheduleDailyAssetWarmup({
-    viewer: map, isCurrent: () => true,
-    yieldTask: () => idle.promise, stages: [stage],
-  });
-  map.draw(false);
-  expect(info).not.toHaveBeenCalled();
-  map.draw(); map.draw();
-  expect(info).toHaveBeenCalledExactlyOnceWith('[Dynamic assets] Daily warmup started', { sinceNavigationMs: 100 });
-  now = 900;
-  idle.resolve();
-  await vi.waitFor(() => expect(stage).toHaveBeenCalledOnce());
-  expect(info).toHaveBeenCalledOnce();
-  now = 2600;
-  work.resolve();
-  await vi.waitFor(() => expect(info).toHaveBeenCalledWith(
-    '[Dynamic assets] Daily warmup finished in 2.50 seconds',
-    expect.objectContaining({ elapsedMs: 2500, sinceNavigationMs: 2600, failures: 0 }),
-  ));
-  cancel();
-  expect(info.mock.calls.filter(([message]) => String(message).startsWith('[Dynamic assets]'))).toHaveLength(2);
-});
-
-it('logs cancellation time without a later success for an abandoned warmup', async () => {
-  let now = 100;
-  vi.spyOn(performance, 'now').mockImplementation(() => now);
-  const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-  const map = viewer(), work = barrier();
-  const stage = vi.fn(() => work.promise);
-  const cancel = scheduleDailyAssetWarmup({
-    viewer: map, isCurrent: () => true, yieldTask: async () => {}, stages: [stage],
-  });
-  map.draw();
-  await vi.waitFor(() => expect(stage).toHaveBeenCalledOnce());
-  now = 800;
-  cancel(); cancel();
-  work.resolve();
-  await work.promise;
-  await Promise.resolve();
-  expect(info.mock.calls.map(([message]) => message)).toEqual([
-    '[Dynamic assets] Daily warmup started',
-    '[Dynamic assets] Daily warmup cancelled in 0.70 seconds',
-  ]);
-});
-
-it("preserves an in-flight shared operation but never starts its next stage after navigation", async () => {
-  const map = viewer(),
-    first = barrier();
-  const one = vi.fn(() => first.promise),
-    two = vi.fn();
-  const cancel = scheduleDailyAssetWarmup({
-    viewer: map,
-    isCurrent: () => true,
-    stages: [one, two],
-    yieldTask: async () => {},
-  });
-  map.draw();
-  await vi.waitFor(() => expect(one).toHaveBeenCalledOnce());
-  cancel();
-  first.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(two).not.toHaveBeenCalled();
-});
-
-it("ignores obsolete daily intents and keeps a failed GPU stage separate from cached assets", async () => {
-  const map = viewer(),
-    failure = new Error("GPU unavailable"),
-    failed = vi.fn();
-  const download = vi.fn(async () => {}),
-    gpu = vi.fn(async () => {
-      throw failure;
-    }),
-    scenes = vi.fn(async () => {});
-  const info = vi.spyOn(console, "info").mockImplementation(() => {});
-  const cancel = scheduleDailyAssetWarmup({
-    viewer: map,
-    isCurrent: () => true,
-    stages: [download, gpu, scenes],
-    yieldTask: async () => {},
-    onFailure: failed,
-  });
-  map.draw();
-  await vi.waitFor(() => expect(scenes).toHaveBeenCalledOnce());
-  expect(download).toHaveBeenCalledOnce();
-  expect(failed).toHaveBeenCalledWith(failure);
-  expect(info.mock.calls.find(([message]) => String(message).startsWith('[Dynamic assets] Daily warmup finished'))?.[1]).toMatchObject({ failures: 1 });
-  cancel();
-  const stale = vi.fn();
-  scheduleDailyAssetWarmup({
-    viewer: map,
-    isCurrent: () => false,
-    stages: [stale],
-  });
-  map.draw();
-  expect(stale).not.toHaveBeenCalled();
-  expect(map.handlers.size).toBe(0);
+it('respects data saver and stops scheduling after the worker confirms all files are present', async () => {
+  const { connection, handle } = setup({ saveData: true });
+  await idle();
+  expect(prepareDailyAssetsOffThread).not.toHaveBeenCalled();
+  connection.saveData = false;
+  vi.mocked(prepareDailyAssetsOffThread).mockResolvedValue({ type: 'done', prepared: 0, failures: 0, elapsedMs: 1 });
+  connection.dispatchEvent(new Event('change'));
+  await idle(); handle.changed(); await idle();
+  expect(prepareDailyAssetsOffThread).toHaveBeenCalledTimes(1);
 });
 
 it("releases an idle wait immediately when foreground initialization takes over", async () => {

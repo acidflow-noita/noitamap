@@ -23,7 +23,7 @@ import { clearDynamicMap, runDynamicMap } from '../src/dynamic-map';
 import { beginAltSeed } from '../src/unlocks-toggle';
 import { fetchDailySeed, fetchPreviousDailySeed } from '../src/data_sources/daily_seed';
 import { updateURLWithSeed } from '../src/data_sources/url';
-import { generateDynamicMap, initTelescope } from '../src/telescope/telescope-adapter';
+import { generateDynamicMap, initTelescope, prewarmParallelWorlds } from '../src/telescope/telescope-adapter';
 import { isInstantTerrainEnabled } from '../src/renderer_settings';
 import { ensureTelescopeCacheVersion } from '../src/telescope/telescope-cache-version';
 import { prewarmInstantTerrain } from '../src/telescope/instant-terrain-backend';
@@ -43,7 +43,7 @@ describe('dynamic map request invalidation before daily lookup', () => {
     const daily = pendingSeed(), onMapReplacementStart = vi.fn(), onLoadingChange = vi.fn();
     vi.mocked(fetchDailySeed).mockReturnValueOnce(daily.promise);
     const pending = runDynamicMap(42, false, { viewer: {}, onMapReplacementStart, onLoadingChange });
-    expect(beginAltSeed).toHaveBeenCalledWith(42, 'normal');
+    expect(beginAltSeed).toHaveBeenCalledWith(42, 'normal', 0);
     expect(vi.mocked(beginAltSeed).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(fetchDailySeed).mock.invocationCallOrder[0]);
     expect(onMapReplacementStart).toHaveBeenCalledOnce();
@@ -102,6 +102,16 @@ describe('independent live-map startup work', () => {
     await runDynamicMap(42, true, { viewer: {} });
     expect(vi.mocked(renderGenerationResult).mock.calls[0][11]).toBe(kind === 'live hit');
     expect(generateDynamicMap).toHaveBeenCalledTimes(kind === 'live hit' ? 0 : 1);
+  });
+
+  it('reopens a stored HD map without generating or preparing parallel worlds', async () => {
+    vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+    vi.mocked(getCachedGeneration).mockResolvedValue(generated);
+    await runDynamicMap(42, true, { viewer: {} });
+    expect(initTelescope).toHaveBeenCalledOnce();
+    expect(initTelescope).toHaveBeenCalledWith({ presentationOnly: true });
+    expect(prewarmParallelWorlds).not.toHaveBeenCalled();
+    expect(generateDynamicMap).not.toHaveBeenCalled();
   });
 
   it('cancels a waiting scene prefetch before a new seed lookup finishes', async () => {

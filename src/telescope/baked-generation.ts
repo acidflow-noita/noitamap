@@ -1,3 +1,4 @@
+import { bakedImages } from './baked-tile-cache';
 import { bakedWorldMembers } from "./world-coverage";
 import { reconcileTempleCrystals } from "./temple-crystals";
 import { finalizeGeneration } from "./finalize-generation";
@@ -45,6 +46,7 @@ export interface BakedGenerationFile {
   dailySeed?: boolean;
   gameMode?: string;
   renderId?: string;
+  generatedAt?: string;
   calendar?: { month: number; day: number };
   skyStartedAt?: number;
   startingLoadoutVersion?: number;
@@ -218,34 +220,56 @@ export async function fetchBakedGeneration(
   seed: number,
   revision?: string | WorldRenderIds,
   includesCaptureEdges = false,
-): Promise<(GenerationResult & { worldRenderIds?: WorldRenderIds }) | null> {
+  publicationTimes?: WorldRenderIds,
+): Promise<(GenerationResult & { worldRenderIds?: WorldRenderIds; worldPublishedAt?: WorldRenderIds }) | null> {
   try {
     const files = await Promise.all(
       worlds.map(async (w) => {
         const url = originFor(prefix, w) + "/generation.json";
         const renderId = typeof revision === "object" ? revision[w] ?? String(seed) : revision;
-        const resp = await fetch(renderId ? url + "?v=" + encodeURIComponent(renderId) : url,
+        const expectedTime = publicationTimes?.[w];
+        const ngPlus = prefix.startsWith("ng-plus-");
+        const owner = prefix === 'nightmare' ? 'nightmare' : (ngPlus ? 'ng1:' : 'regular:') + seed;
+        const key = 'generation/' + owner + '/' + w;
+        function validated(j: BakedGenerationFile | null) {
+          if (!j || j.version !== BAKED_GENERATION_VERSION || j.seed !== seed || !j.biomeDataPixels) return null;
+          if (expectedTime && j.generatedAt && expectedTime !== j.generatedAt) return null;
+          if (prefix === "nightmare" || ngPlus) {
+            const pw = { left: -1, middle: 0, right: 1 }[w];
+            const expected = bakedWorldMembers(pw, includesCaptureEdges ? "nightmare" : "normal", ngPlus);
+            if (!renderId || j.renderId !== renderId || j.gameMode !== (ngPlus ? "normal" : "nightmare") || j.ngPlus !== (ngPlus ? 1 : 0) ||
+              !!j.isNGP !== ngPlus || !!j.dailySeed !== ngPlus || j.worldSize !== 64 || j.worldCenter !== 32 || j.biomeDataW !== 64 || j.biomeDataH !== 48 ||
+              j.parallelWorlds?.length !== expected.length || !expected.every(id => j.parallelWorlds.includes(id) &&
+                Array.isArray(j.poisByPW?.[id + ",0"]) && Array.isArray(j.pixelScenesByPW?.[id + ",0"]))) return null;
+            if (!j.poisByPW?.[pw + ",0"]?.length) return null;
+          } else if ((j.gameMode ?? "normal") !== "normal" || (j.ngPlus ?? 0) !== 0) return null;
+          return j;
+        }
+        const saved = await bakedImages.get(key, owner);
+        if (saved) {
+          try {
+            const file = validated(JSON.parse(await saved.blob.text()));
+            if (file?.renderId && file.generatedAt && (file.renderId === renderId || renderId === String(seed) || !renderId)) return file;
+          } catch { /* An invalid cache entry can be replaced by the publication. */ }
+        }
+        const query = new URLSearchParams();
+        if (renderId) query.set('v', renderId);
+        if (expectedTime) query.set('published', expectedTime);
+        const resp = await fetch(query.size ? url + '?' + query : url,
           { signal: AbortSignal.timeout(prefix === "nightmare" ? 10000 : 30000) });
         if (!resp.ok) return null;
-        const j = (await resp.json()) as BakedGenerationFile;
-        if (!j || j.version !== BAKED_GENERATION_VERSION || j.seed !== seed || !j.biomeDataPixels) return null;
-        const ngPlus = prefix.startsWith("ng-plus-");
-        if (prefix === "nightmare" || ngPlus) {
-          const pw = { left: -1, middle: 0, right: 1 }[w];
-          const expected = bakedWorldMembers(pw, includesCaptureEdges ? "nightmare" : "normal", ngPlus);
-          if (!renderId || j.renderId !== renderId || j.gameMode !== (ngPlus ? "normal" : "nightmare") || j.ngPlus !== (ngPlus ? 1 : 0) ||
-            !!j.isNGP !== ngPlus || !!j.dailySeed !== ngPlus || j.worldSize !== 64 || j.worldCenter !== 32 || j.biomeDataW !== 64 || j.biomeDataH !== 48 ||
-            j.parallelWorlds?.length !== expected.length || !expected.every(id => j.parallelWorlds.includes(id) &&
-              Array.isArray(j.poisByPW?.[id + ",0"]) && Array.isArray(j.pixelScenesByPW?.[id + ",0"]))) return null;
-          if (!j.poisByPW?.[pw + ",0"]?.length) return null;
-        } else if ((j.gameMode ?? "normal") !== "normal" || (j.ngPlus ?? 0) !== 0) return null;
-        return j;
+        const blob = await resp.blob();
+        const file = validated(JSON.parse(await blob.text()));
+        if (file?.renderId && file.generatedAt && (!renderId || renderId === String(seed) || renderId === file.renderId))
+          void bakedImages.put(key, blob, null, undefined, owner);
+        return file;
       }),
     );
     const slices = files.filter((file): file is BakedGenerationFile => file !== null);
     if (!slices.length || slices.length !== worlds.length) return null;
     const worldRenderIds = Object.fromEntries(slices.map((file, i) => [worlds[i], file.renderId]));
-    return { ...hydrateBakedGeneration(slices, prefix !== "nightmare"), worldRenderIds };
+    const worldPublishedAt = Object.fromEntries(slices.map((file, i) => [worlds[i], file.generatedAt]));
+    return { ...hydrateBakedGeneration(slices, prefix !== "nightmare"), worldRenderIds, worldPublishedAt };
   } catch (e) {
     console.warn("[baked-generation] fetch failed:", e);
     return null;

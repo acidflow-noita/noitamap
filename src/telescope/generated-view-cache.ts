@@ -1,0 +1,69 @@
+import { MapImageCache } from './map-image-cache';
+import { telescopeCacheKey } from './cache-identity';
+import { TELESCOPE_VERSION } from './telescope-cache-version';
+import type { InstantTerrainViewportPlan } from './instant-terrain-viewport';
+
+declare const OpenSeadragon: any;
+const frames = new MapImageCache<InstantTerrainViewportPlan>('noitamap-generated-views-v1', 16 * 1024 * 1024);
+const keyFor = (seed: string) => TELESCOPE_VERSION + '/' + telescopeCacheKey(seed);
+const pending = new WeakMap<object, () => void>();
+
+export function saveTerrainView(key: string, plan: InstantTerrainViewportPlan, image: CanvasImageSource): void {
+  const saved = Date.now();
+  const scale = Math.min(1, Math.sqrt(5_000_000 / (plan.pixelWidth * plan.pixelHeight)));
+  // Capture the current terrain buffer while it is valid. The GPU can discard it
+  // after this paint. PNG encoding runs asynchronously, once per resting camera.
+  let canvas: HTMLCanvasElement;
+  if (scale === 1 && image instanceof HTMLCanvasElement) canvas = image;
+  else {
+    canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.floor(plan.pixelWidth * scale));
+    canvas.height = Math.max(1, Math.floor(plan.pixelHeight * scale));
+    const context = canvas.getContext('2d')!;
+    context.imageSmoothingEnabled = false;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  }
+  const revision = keyFor(key);
+  canvas.toBlob(blob => { if (blob) void frames.put(revision, blob, plan, saved); }, 'image/png');
+}
+
+export function clearSavedTerrainView(viewer: any): void {
+  const osd = viewer.viewer || viewer;
+  pending.get(osd)?.();
+}
+
+/** Place genuine terrain pixels at their world coordinates. Static artwork,
+ * the current sky, player markers and controls have independent lifetimes. */
+export function restoreTerrainView(viewer: any, key: string): void {
+  const osd = viewer.viewer || viewer;
+  clearSavedTerrainView(viewer);
+  if (!osd.viewport || !osd.addOverlay) return;
+  let closed = false, url: string | undefined, image: HTMLImageElement | undefined;
+  const close = () => {
+    closed = true;
+    if (image) osd.removeOverlay(image);
+    if (url) URL.revokeObjectURL(url);
+    osd.removeHandler('before-destroy', close);
+    osd.removeHandler('map-change-start', close);
+    pending.delete(osd);
+  };
+  pending.set(osd, close);
+  osd.addHandler('before-destroy', close);
+  osd.addHandler('map-change-start', close);
+  void (async () => {
+    const stored = await frames.get(keyFor(key));
+    if (closed || !stored) return;
+    const p = stored.meta, view = osd.viewport.getBounds(true);
+    if (view.x + view.width <= p.x || view.x >= p.x + p.width ||
+      view.y + view.height <= p.y || view.y >= p.y + p.height) return;
+    const img = new Image();
+    img.alt = ''; img.setAttribute('aria-hidden', 'true');
+    img.style.pointerEvents = 'none'; img.style.imageRendering = 'pixelated';
+    img.src = url = URL.createObjectURL(stored.blob);
+    await img.decode();
+    if (closed) return;
+    image = img;
+    osd.addOverlay({ element: img, location: new OpenSeadragon.Rect(p.x, p.y, p.width, p.height), checkResize: false });
+    performance.mark('noitamap.generated-view.restored');
+  })().catch(() => { if (!closed) close(); });
+}

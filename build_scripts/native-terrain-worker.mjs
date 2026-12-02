@@ -31,6 +31,14 @@ try {
       const snapshot = await api.prepareBake(workerData.seed, workerData.mode);
       await env.waitImages();
       env.restoreProcess();
+      let patchSelection;
+      if (workerData.patchScope) {
+        const { selectPatchChunks, patchDecorCells } = await import("./terrain-patch.mjs");
+        const { bakeWorldSpans } = await import("./baked-world-metadata.mjs");
+        const { biomes } = JSON.parse(await readFile(resolve(workerData.root, "lib/noita-telescope-vm/data/biome_flags.json"), "utf8"));
+        patchSelection = selectPatchChunks(workerData.patchScope, snapshot, bakeWorldSpans(snapshot), biomes);
+        snapshot.decor.cells = patchDecorCells(patchSelection, snapshot);
+      }
       const decorDir = workerData.snapshot + ".decor";
       await mkdir(decorDir, { recursive: true });
       let done = 0;
@@ -54,6 +62,7 @@ try {
         width: snapshot.width,
         height: snapshot.height,
         version: snapshot.version,
+        patchSelection,
       });
       env.close();
     } else {

@@ -2,7 +2,7 @@ import { normalizePath, type Plugin, type ResolvedConfig } from "vite";
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { archiveFiles, buildRuntimeAssets } from './runtime-assets.ts';
+import { archiveFiles, buildRuntimeAssets, type RuntimeAssetIndex } from './runtime-assets.ts';
 import { createBuildCache } from './vite-build-cache.ts';
 
 export const createRuntimeAssetInputs = (root: string) =>
@@ -40,7 +40,20 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
         for (const [, path] of paths) this.addWatchFile(path);
         const prepared = await inputs.read();
         if (config?.command === 'serve') devAssets = prepared.assets;
-        return `export const assetManifests = ${JSON.stringify(prepared.manifests)};`;
+        const ordered = new Map(Object.values(prepared.manifests).map(page => [page.file, page]));
+        const later = [];
+        for (const [group, descriptor] of Object.entries(prepared.manifests)) {
+          const index: RuntimeAssetIndex = JSON.parse(prepared.assets.get(descriptor.file)!.toString());
+          const common = new Set(Object.entries(index.entries)
+            .filter(([path]) => /^(?:data\/)?(?:biome(?:s|_impl)?\/|wang_tiles\/|scripts\/biomes\/)/.test(path))
+            .map(([, [page]]) => page));
+          for (const [i, page] of index.pages.entries()) {
+            if (group === 'wang_tiles' || (group === 'main' && common.has(i))) ordered.set(page.file, page);
+            else later.push(page);
+          }
+        }
+        for (const page of later) ordered.set(page.file, page);
+        return `export const assetManifests = ${JSON.stringify(prepared.manifests)};\nexport const warmPages = ${JSON.stringify([...ordered.values()])};`;
       }
       if (source !== id) return;
       // Hash these small standalone downloads independently of data.zip. The

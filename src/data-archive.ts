@@ -3,7 +3,7 @@
 import { assetManifests } from "virtual:noitamap-asset-pages";
 import { ImmutableTelescopeAssets } from "./telescope/immutable-assets";
 
-interface AssetPage { file: string; revision: string; bytes: number }
+export interface AssetPage { file: string; revision: string; bytes: number }
 interface AssetIndex {
   version: 1;
   pages: AssetPage[];
@@ -31,11 +31,11 @@ function validPage(page: AssetPage): boolean {
     && page.file === `game-assets/assets-${page.revision}.${page.file?.endsWith('.json') ? 'json' : 'bin'}`
     && Number.isSafeInteger(page.bytes) && page.bytes >= 0;
 }
-async function readPage(page: AssetPage, base: string): Promise<Blob> {
+async function readPage(page: AssetPage, base: string, priority: RequestPriority = 'auto'): Promise<Blob> {
   if (!validPage(page)) throw new Error('Invalid game asset descriptor');
   const url = new URL(page.file, base).href;
   const response = await assets.fetch(page.file, page.revision, () => fetch(url, {
-    cache: 'force-cache', signal: AbortSignal.timeout(30_000),
+    cache: 'force-cache', priority, signal: AbortSignal.timeout(30_000),
   }), undefined, async response => {
     if (!response.ok) throw new Error(`Game asset unavailable: ${page.file} (HTTP ${response.status})`);
     const bytes = await response.arrayBuffer();
@@ -120,11 +120,13 @@ export async function getZip(key = 'main', silent = false): Promise<AssetCatalog
   }
 }
 
-/** Optional baked-map preparation only fetches the small indexes. Files load
- * on demand; workers can fetch missing pages even when storage is unavailable. */
-export async function prepareDataArchive(key: string, base: string): Promise<void> {
-  await loadCatalog(key, base);
+/** Fetch exactly the page a foreground generation would use, including its
+ * length and digest checks. A verified disk write is the download checkpoint. */
+export async function warmAssetPage(page: AssetPage, base: string): Promise<void> {
+  if (await assets.isStored(page.file, page.revision)) return;
+  await readPage(page, base, 'low');
   await assets.flushWrites();
+  if (!await assets.isStored(page.file, page.revision)) throw Error('Cannot save game asset');
 }
 export async function getDataZip(): Promise<AssetCatalog | null> { return getZip('main'); }
 

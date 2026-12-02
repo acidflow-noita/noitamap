@@ -10,6 +10,7 @@ import {
   writeFile,
   readFile,
   readdir,
+  mkdtemp,
   rename,
   rm,
   stat,
@@ -18,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { deserialize } from "node:v8";
 import { createHash } from "node:crypto";
 import { availableParallelism, totalmem } from "node:os";
-import { createBakedWorldMetadata, readBakedWorldMetadata, writeBakedWorldMetadata, REPORT_INVENTORY_VERSION } from "./baked-world-metadata.mjs";
+import { bakeWorldSpans, createBakedWorldMetadata, readBakedWorldMetadata, writeBakedWorldMetadata, REPORT_INVENTORY_VERSION } from "./baked-world-metadata.mjs";
 import {
   TILE,
   OVERLAP,
@@ -30,8 +31,8 @@ import {
   atomicWrite,
 } from "./terrain-pyramid.mjs";
 
+import { writeBakedTileIndex } from "./baked-tile-index.mjs";
 import { MOON_LAYER_VERSION } from "../src/telescope/quest-moon.ts";
-import { bakedWorldSpan } from "../src/telescope/world-coverage.ts";
 import { bakedSkyOverviewName, skyOverviewVersion } from "../src/sky/overview.ts";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -54,6 +55,20 @@ if (backend === "gpu") {
   probe.dispose();
 }
 const out = resolve(String(args.out || "optional_data/full-pixel-bake"));
+const baseline = args["patch-from"] ? resolve(String(args["patch-from"])) : null;
+if (!baseline && (args["patch-scope"] || args["patch-slot"])) throw Error("Missing --patch-from");
+let scope, calendarTime;
+if (baseline) {
+  if (!args.seed || !args["patch-scope"] || args.world || args["prepare-only"] || backend !== "cpu")
+    throw Error("A patch needs --seed, --patch-from and --patch-scope with the CPU renderer");
+  if (out === baseline || out.startsWith(baseline + "/") || baseline.startsWith(out + "/"))
+    throw Error("Patch work and archived bake must use separate directories");
+  scope = JSON.parse(args["patch-scope"]);
+  const { calendar } = JSON.parse(await readFile(resolve(baseline, "middle/generation.json"), "utf8"));
+  const fields = ["year", "month", "day", "hour", "minute", "second"];
+  if (!fields.every(k => Number.isInteger(calendar?.[k]))) throw Error("Archive lacks its original generator calendar; use a full bake");
+  calendarTime = new Date(calendar.year, calendar.month - 1, calendar.day, calendar.hour, calendar.minute, calendar.second).getTime();
+}
 let seed = Number(args.seed ?? (mode === "nightmare" ? 786433191 : NaN));
 if (!Number.isInteger(seed))
   seed = Number(
@@ -143,7 +158,7 @@ async function prepare() {
   log(`preparing seed ${seed} once (no browser/GPU)`);
   return new Promise((resolveResult, reject) => {
     const worker = new Worker(workerFile, {
-      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot },
+      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot, calendarTime, patchScope: scope },
     });
     let settled = false;
     const fail = (error) => {
@@ -198,14 +213,14 @@ for (const file of [
   fingerprint.update(await readFile(resolve(root, file)));
 const codeHash = fingerprint.digest("hex").slice(0, 16);
 let prepared;
-if (args.resume) {
+if (args.resume && !baseline) {
   try {
     prepared = JSON.parse(
       await readFile(resolve(out, "prepared.json"), "utf8"),
     );
     if (
       prepared.seed !== seed || (prepared.mode ?? "regular") !== mode ||
-      prepared.codeHash !== codeHash ||
+      prepared.codeHash !== codeHash || prepared.patchSelection ||
       !(await completeFile(snapshot))
     )
       prepared = null;
@@ -238,9 +253,7 @@ const work = resolve(out, ".work", renderId),
   cores = resolve(work, "cores"),
   publish = resolve(work, "publish");
 const height = data.height, top = data.worldTop;
-const worlds = Object.entries({ middle: 0, left: -1, right: 1 }).map(([world, pw]) => ({
-  world, pw, ...bakedWorldSpan(pw, data.width, gameMode, ngPlus > 0),
-}));
+const worlds = bakeWorldSpans(data);
 // Each world spans Heaven through Hell. That height sets the highest level for all three pages.
 const max = maxLevel(Math.max(...worlds.map(world => world.width)), height);
 if (args.world && !worlds.some(({ world }) => world === args.world))
@@ -249,7 +262,7 @@ const selected = args.world ? worlds.filter(({ world }) => world === args.world)
 for (const { world, minX, width } of selected)
   log(world + " output X [" + minX + ", " + (minX + width) + "), " + width + " x " + height);
 let serial = 0;
-if (selected.length === 3) {
+if (!baseline && selected.length === 3) {
   const ready = await Promise.all(
     selected.map(async ({ world }) => {
       try {
@@ -269,7 +282,17 @@ if (selected.length === 3) {
   if (ready.every(Boolean)) {
     for (const { world } of selected) await readBakedWorldMetadata(out, world, seed);
     let verified = 0;
-    for (const { world, width } of selected)
+    for (const { world, width } of selected) {
+      const dir = resolve(out, world), manifestPath = resolve(dir, "manifest.json");
+      const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+      if (manifest.tileIndex?.version !== 1 || manifest.tileIndex.generatedAt !== manifest.generatedAt ||
+        !/^[a-f0-9]{64}$/.test(manifest.tileIndex.sha256) || !await completeFile(resolve(dir, "tile-hashes-" + manifest.tileIndex.sha256 + ".bin"))) {
+        const { tileIndex, tileCount } = await writeBakedTileIndex(dir, width, height, manifest.generatedAt);
+        if (tileCount !== manifest.tileCount) throw Error("Incorrect tile count: " + world);
+        await atomicWrite(manifestPath, JSON.stringify({ ...manifest, tileIndex }));
+        verified += tileCount;
+        continue;
+      }
       for (let level = 0; level <= max; level++) {
         const size = levelSize(width, height, max, level);
         for (let y = 0; y < Math.ceil(size.height / TILE); y++)
@@ -291,6 +314,7 @@ if (selected.length === 3) {
             verified++;
           }
       }
+    }
     log(
       `already complete: ${verified} verified cached tiles, no generation or rendering`,
     );
@@ -298,13 +322,13 @@ if (selected.length === 3) {
   }
 }
 class Pool {
-  constructor(role) {
+  constructor(role, jobs = limit) {
     this.role = role;
     this.workers = [];
     this.waiting = [];
     this.done = 0;
     this.total = 0;
-    this.size = role === "render" && backend === "gpu" ? 1 : limit;
+    this.size = role === "render" && backend === "gpu" ? 1 : Math.min(limit, jobs);
   }
   async start() {
     await Promise.all(
@@ -313,7 +337,7 @@ class Pool {
         () =>
           new Promise((resolveReady, reject) => {
             const worker = new Worker(workerFile, {
-              workerData: { role: this.role, root, bundle, entry, snapshot, backend },
+              workerData: { role: this.role, root, bundle, entry, snapshot, backend, calendarTime },
               stdout: true,
               stderr: true,
             });
@@ -406,6 +430,51 @@ async function pending(jobs) {
   }
   return result;
 }
+if (baseline) {
+  const { checkPatchBaseline, patchWorldPyramid } = await import("./terrain-patch.mjs");
+  const base = await checkPatchBaseline(baseline, data, worlds);
+  const selection = prepared.patchSelection;
+  const scratch = await mkdtemp(resolve(out, ".patch-"));
+  const patchCores = resolve(scratch, "cores"), delta = resolve(scratch, "delta");
+  const jobs = selection.flatMap(({ world, pw, width, minX, leaves }) => leaves.map(([tx, ty]) => ({
+    kind: "render", id: serial++, world, pw, level: max, tx, ty, x: minX + tx * TILE, y: top + ty * TILE,
+    ...coreShape(width, height, tx, ty), path: corePath(patchCores, world, max, tx, ty),
+  })));
+  const renderPool = new Pool("render", jobs.length);
+  try {
+    await renderPool.start();
+    await renderPool.run("selected full-resolution chunks", jobs);
+  } finally {
+    await renderPool.close();
+  }
+  const files = [];
+  let checked = 0;
+  for (const span of selection) {
+    const changes = await patchWorldPyramid({ ...span, height, max, cores: patchCores, baseline, delta });
+    files.push(...changes.files);
+    checked += changes.checked;
+  }
+  files.sort((a, b) => a.path.localeCompare(b.path, "en"));
+  const receipt = { format: "noitamap-terrain-patch-v1", seed, mode, slot: args["patch-slot"], scope, base, codeHash,
+    generatedAt: new Date().toISOString(), rendered: jobs.length, checked, files };
+  await atomicWrite(resolve(delta, "patch.json"), JSON.stringify(receipt, null, 2));
+  const target = resolve(out, "patch"), previous = resolve(scratch, "previous");
+  // A retry can reuse the output directory. Only rotate a completed artifact
+  // after the new receipt and all referenced WebPs are on disk.
+  const hasPrevious = await stat(target).then(() => true, e => { if (e.code === "ENOENT") return false; throw e; });
+  if (hasPrevious) {
+    const prior = JSON.parse(await readFile(resolve(target, "patch.json"), "utf8"));
+    if (prior.format !== receipt.format) throw Error("Patch output directory contains an unrecognized artifact");
+    await rename(target, previous);
+  }
+  try { await rename(delta, target); } catch (e) {
+    if (await completeFile(resolve(previous, "patch.json"))) await rename(previous, target);
+    throw e;
+  }
+  await rm(scratch, { recursive: true, force: true });
+  log(`PATCH READY: ${jobs.length} terrain chunks, ${checked} candidate tiles, ${files.length} changed WebPs`);
+  process.exit(0);
+}
 let pool = new Pool("render");
 try {
   await pool.start();
@@ -487,29 +556,11 @@ try {
     await pool.run(`lossless DZI level ${level}`, await pending(tasks));
   }
   for (const { world, pw, minX, width } of selected) {
-    let verified = 0;
-    for (let level = 0; level <= max; level++) {
-      const size = levelSize(width, height, max, level);
-      for (let ty = 0; ty < Math.ceil(size.height / TILE); ty++)
-        for (let tx = 0; tx < Math.ceil(size.width / TILE); tx++) {
-          if (
-            !(await completeFile(
-              resolve(
-                publish,
-                world,
-                "map_files",
-                String(level),
-                `${tx}_${ty}.webp`,
-              ),
-            ))
-          )
-            throw new Error(`Incomplete ${world} tile ${level}/${tx}/${ty}`);
-          verified++;
-        }
-    }
+    const generatedAt = new Date().toISOString();
+    const { tileCount: verified, tileIndex } = await writeBakedTileIndex(resolve(publish, world), width, height, generatedAt);
     const skyStartedAt = data.metadata.skyStartedAt;
     const includeSky = mode === "regular" && world === "middle";
-    if (verified + 3 + Number(includeSky) > 20000) throw new Error(`${world} exceeds the publication file budget`);
+    if (verified + 4 + Number(includeSky) > 20000) throw new Error(`${world} exceeds the publication file budget`);
     if (includeSky) {
       const { bakeRegularSkyOverview } = await import("./bake-sky-overview.mjs");
       await atomicWrite(resolve(publish, world, bakedSkyOverviewName(seed, skyStartedAt)), await bakeRegularSkyOverview(seed, skyStartedAt));
@@ -540,7 +591,8 @@ try {
       templeCrystalVersion: data.metadata.templeCrystalVersion,
       complete: true,
       tileCount: verified,
-      generatedAt: new Date().toISOString(),
+      generatedAt,
+      tileIndex,
       regions: [
         { pw, dzi: "map.dzi", minX, minY: top, fullW: width, fullH: height },
       ],
@@ -549,7 +601,7 @@ try {
       resolve(publish, world, "map.dzi"),
       JSON.stringify(descriptor),
     );
-    await writeBakedWorldMetadata(publish, world, { ...data.metadata, renderId }, seed);
+    await writeBakedWorldMetadata(publish, world, { ...data.metadata, renderId, generatedAt }, seed);
     await atomicWrite(
       resolve(publish, world, "manifest.json"),
       JSON.stringify(manifest),

@@ -222,8 +222,11 @@ function retowerWands(pois: POI[]): void {
   });
 }
 
-let initialized = false;
-let initPromise: Promise<void> | null = null;
+// Both paths need the scene catalogue. Only a new generation needs the world
+// templates and spawn tables. A later Generate joins the same preparation.
+type TelescopeInputs = { artwork: Promise<void>; loadGenerator: () => Promise<void> };
+let presentationInit: Promise<TelescopeInputs> | null = null;
+let generatorInit: Promise<void> | null = null;
 let backgroundInitialization: AbortController | null = null;
 let biomeAssets: { ng0: Uint32Array | null; ngp: Uint32Array | null; nightmare: Uint32Array | null } = {
   ng0: null,
@@ -247,22 +250,26 @@ export function restoreNGPlusTerrainCells(ngPlus: number, biomeData: GenerationR
  * One-time setup: install DOM shim, fetch interceptor, load base assets.
  * Safe to call multiple times (no-ops after first).
  */
-export async function initTelescope(options: { background?: boolean } = {}): Promise<void> {
+export async function initTelescope(options: { background?: boolean; presentationOnly?: boolean } = {}): Promise<void> {
   // A live-map caller promotes existing work immediately, including any
   // queued idle callback. It joins the same module/asset promise.
   if (!options.background) backgroundInitialization?.abort();
-  if (initialized) return;
-  if (initPromise) return initPromise;
-  const idle = options.background ? new AbortController() : null;
-  backgroundInitialization = idle;
-  initPromise = _doInitTelescope(idle?.signal).catch(error => {
-    initPromise = null;
-    throw error;
-  }).finally(() => { if (backgroundInitialization === idle) backgroundInitialization = null; });
-  await initPromise;
+  if (!presentationInit) {
+    const idle = options.background ? new AbortController() : null;
+    backgroundInitialization = idle;
+    presentationInit = _doInitTelescope(idle?.signal).catch(error => {
+      presentationInit = null;
+      throw error;
+    });
+  }
+  const inputs = await presentationInit;
+  if (options.presentationOnly) return inputs.artwork;
+  generatorInit ??= Promise.all([inputs.artwork, inputs.loadGenerator()]).then(() => {}).catch(error => { generatorInit = null; throw error; })
+    .finally(() => { backgroundInitialization = null; });
+  await generatorInit;
 }
 
-async function _doInitTelescope(background?: AbortSignal): Promise<void> {
+async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInputs> {
   console.log("[Telescope] Initializing...");
   const started = performance.now();
   // Immutable prepared scenes can download/decompress while data.zip and the
@@ -420,19 +427,22 @@ async function _doInitTelescope(background?: AbortSignal): Promise<void> {
     await load();
     measure(name, from);
   };
-  await Promise.all([loadBaseMaps(), loadTimed("translations", loadTranslations), loadWangTemplates(), loadTimed("pixel-scenes", async () => {
+  // Cached pixel scenes still need their materials and artwork. Install the
+  // exact same catalogue before letting a restored map draw or accept clicks.
+  const artwork = loadTimed("pixel-scenes", async () => {
     const { installPreparedScenes } = await preparedScenes;
     await installPreparedScenes(pixelSceneMod, useRenderPerfGeneration());
-    // Injection replaces the module's exported table; retain its new identity.
     PIXEL_SCENE_DATA = pixelSceneMod.PIXEL_SCENE_DATA;
-  })]);
-  measure("assets", assetsStarted);
-
-  await ensureTelescopeCacheVersion();
-
-  initialized = true;
-  measure("total", started);
-  console.log("[Telescope] Initialization complete");
+  });
+  // Failed assets may be retried by a later Generate or restored map.
+  void artwork.catch(() => { presentationInit = null; });
+  return { artwork, loadGenerator: async () => {
+    await Promise.all([loadBaseMaps(), loadTimed("translations", loadTranslations), loadWangTemplates()]);
+    measure("assets", assetsStarted);
+    await ensureTelescopeCacheVersion();
+    measure("total", started);
+    console.log("[Telescope] Initialization complete");
+  } };
 }
 
 // ─── Generation ─────────────────────────────────────────────────────────────

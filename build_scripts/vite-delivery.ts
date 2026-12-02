@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
 import { contentSecurityPolicy } from './security-headers.ts';
@@ -50,7 +50,10 @@ export function deliveryPlugin(): Plugin {
       }
       const hasCachePolicy = /^\s*Cache-Control\s*:/im.test(headers);
       // Pages would otherwise return index.html with status 200 for missing modules.
-      await writeFile(resolve(outDir, 'build/404.html'), '<!doctype html><title>404</title>404\n');
+      for (const dir of ['build', 'game-assets']) {
+        await mkdir(resolve(outDir, dir), { recursive: true });
+        await writeFile(resolve(outDir, dir, '404.html'), '<!doctype html><title>404</title>404\n');
+      }
       if (/^\s*Content-Security-Policy(?:-Report-Only)?\s*:/im.test(headers))
         throw Error('Review the existing CSP before combining it with the generated security policy.');
       const documents = Object.values(bundle).filter(file => file.type === 'asset' && file.fileName.endsWith('.html'))
@@ -65,6 +68,7 @@ export function deliveryPlugin(): Plugin {
         // makes missing files real 404s; Pages sets no-store on those responses.
         headers += '/\n  Cache-Control: no-cache\n/build/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n';
         headers += '/build/404\n  ! Cache-Control\n  Cache-Control: no-store\n';
+        headers += '/game-assets/assets-*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n';
       }
       await writeFile(headersPath, headers.trimStart());
     },

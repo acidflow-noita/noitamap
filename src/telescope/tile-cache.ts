@@ -55,6 +55,8 @@ interface CachedGeneration {
   biomeDataPixels: ArrayBuffer;
   biomeDataW: number;
   biomeDataH: number;
+  // Older cache entries reconstruct these from the NG+ template once on read.
+  ngPlusCells?: { walls?: Uint16Array; surface?: Uint16Array };
   poisByPW: Record<string, any[]>;
   pixelScenesByPW: Record<
     string,
@@ -148,8 +150,10 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       biomeDataPixels: result.biomeData?.pixels
         ? new Uint32Array(result.biomeData.pixels).buffer
         : new ArrayBuffer(0),
-      biomeDataW: result.worldSize,
-      biomeDataH: 48,
+      biomeDataW: result.biomeData?.w || result.worldSize,
+      biomeDataH: result.biomeData?.h || 48,
+      ...(result.ngPlus > 0 && { ngPlusCells: { walls: result.biomeData?.ngPlusWallCells,
+        surface: result.biomeData?.ngPlusSurfaceCells } }),
       poisByPW: result.poisByPW,
       pixelScenesByPW,
     };
@@ -203,7 +207,10 @@ export async function getCachedGeneration(cacheKey: string): Promise<any | null>
         }
       }
 
-      biomeData = { pixels, heavenPixels, hellPixels, w, h };
+      biomeData = { pixels, heavenPixels, hellPixels, w, h, ...(entry.ngPlusCells && {
+        ngPlusWallCells: entry.ngPlusCells.walls ?? new Uint16Array(),
+        ngPlusSurfaceCells: entry.ngPlusCells.surface,
+      }) };
     }
     // Restore pixel scene metadata + imgElement from cached RGBA data
     const pixelScenesByPW: Record<string, any[]> = {};

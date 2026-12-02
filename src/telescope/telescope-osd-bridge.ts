@@ -5504,7 +5504,7 @@ export async function renderGenerationResult(
           fallbackRender = renderGenerationResult(viewer, result, unlocks, isDaily, onFirstPaint, cacheKey,
             null, false, false, true, generationStartedAt);
           void fallbackRender.catch(error => console.error('[OSD Bridge] Terrain fallback failed:', error));
-        }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain);
+        }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey);
     }
     if (currentGenerationId !== generationId) return fallbackRender;
     awaitingTerrainDraw = instant;

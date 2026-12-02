@@ -1,10 +1,12 @@
 import { readFileSync, statSync } from "node:fs";
+import { createHash } from 'node:crypto';
 import { dirname, resolve } from "node:path";
 import type { Plugin } from "vite";
 
 const ATLAS = "\0noitamap-sprite-atlas";
 const PART = "\0noitamap-sprite-atlas-part-";
 const PUBLIC_PART = "virtual:noitamap-sprite-atlas-part-";
+const markerAtlas = 'virtual:noitamap-marker-atlas';
 
 /** Keep every field (including animation metadata) without one giant JS
  * module. These remain dynamic script imports: no new CSP connect-src fetch. */
@@ -34,7 +36,7 @@ export function partitionAtlas(
   return parts;
 }
 
-export function atlasChunksPlugin(root: string): Plugin {
+export function atlasChunksPlugin(root: string) {
   const path = resolve(root, "src/data/atlas.json");
   let stamp = "",
     parts: Record<string, unknown>[] = [];
@@ -50,7 +52,8 @@ export function atlasChunksPlugin(root: string): Plugin {
   return {
     name: "lazy-sprite-atlas-chunks",
     enforce: "pre",
-    resolveId(id, importer) {
+    resolveId(this: void, id: string, importer?: string) {
+      if (id === markerAtlas) return '\0' + markerAtlas;
       if (id.startsWith(PUBLIC_PART))
         return PART + id.slice(PUBLIC_PART.length);
       if (
@@ -61,7 +64,12 @@ export function atlasChunksPlugin(root: string): Plugin {
       )
         return ATLAS;
     },
-    load(id) {
+    load(this: { addWatchFile(file: string): void }, id: string) {
+      if (id === '\0' + markerAtlas) {
+        this.addWatchFile(path);
+        const revision = createHash('sha256').update(readFileSync(path)).digest('hex');
+        return `export {default as url} from ${JSON.stringify(path + '?url&no-inline')}; export const revision = ${JSON.stringify(revision)};`;
+      }
       if (id !== ATLAS && !id.startsWith(PART)) return null;
       this.addWatchFile(path);
       const chunks = readParts();
@@ -73,5 +81,5 @@ export function atlasChunksPlugin(root: string): Plugin {
         throw new Error(`Unknown sprite atlas part: ${id}`);
       return `export default JSON.parse(${JSON.stringify(JSON.stringify(chunks[index]))});`;
     },
-  };
+  } satisfies Plugin;
 }

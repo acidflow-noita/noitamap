@@ -19,8 +19,19 @@ export function installNativeTerrainEnvironment({
   bundle,
   workerScript,
   fullPixels = true,
+  calendarTime,
 }) {
   const nodeProcess = process;
+  const realDate = Date;
+  // Patching an archived run must reproduce its seasonal POIs and loadout in
+  // this generator and its parallel-world workers. Timers still use real time.
+  if (calendarTime !== undefined) {
+    globalThis.Date = new Proxy(realDate, {
+      construct: (target, args) => Reflect.construct(target, args.length ? args : [calendarTime]),
+      apply: () => new realDate(calendarTime).toString(),
+      get: (target, name) => name === "now" ? () => calendarTime : Reflect.get(target, name),
+    });
+  }
   // Fixtures select their fork explicitly (or enable the offline bake flag).
   // Never inherit browser HD defaults when this shim installs window.
   const origin = new URL("http://native-bake.invalid/?terrain=approx");
@@ -134,6 +145,7 @@ export function installNativeTerrainEnvironment({
           bundle,
           entry: path,
           fullPixels,
+          calendarTime,
         },
       });
       children.add(this);
@@ -248,6 +260,7 @@ export function installNativeTerrainEnvironment({
     close() {
       for (const child of children) child.terminate();
       globalThis.process = nodeProcess;
+      if (calendarTime !== undefined) globalThis.Date = realDate;
     },
   };
 }
