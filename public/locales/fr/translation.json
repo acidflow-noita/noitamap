@@ -5,14 +5,16 @@
     "earlier": "Modifications précédentes",
     "upToDate": "Vous avez vu toutes les nouveautés.",
     "sinceLastVisit": "Nouveautés depuis votre dernière visite",
-    "history": "Les nouveautés non lues s’affichent au maximum une fois par jour. Pour rouvrir ces notes, choisissez « $t(changelog.title) » dans le menu « … ».",
-    "orb": "Les piédestaux affichent désormais la bonne icône pour l’orbe brillant.",
-    "exits": "La plateforme en trop sous les sorties de la Montagne sacrée a été retirée.",
+    "history": "Cette liste s’ouvre au plus une fois par jour si vous avez des nouveautés à lire. Pour la rouvrir, choisissez « $t(changelog.title) » dans le menu « … ».",
+    "orb": "Les piédestaux affichent la bonne icône pour l’orbe brillant.",
+    "exits": "Nous avons retiré la plateforme en trop sous les sorties de la Montagne sacrée.",
+    "skyTitle": "Ciel de la carte normale",
+    "sky": "La carte dynamique normale et sa version du jour affichent les montagnes et les nuages dans la lumière du début de partie, selon la graine.",
     "poolsTitle": "Bassins animés",
-    "pools": "Les bassins de la Montagne sacrée sont désormais animés sur les cartes NG+ et Cauchemar.",
-    "mines": "Les bords rocheux à l’entrée des Mines suivent désormais le relief environnant.",
-    "elevator": "Dans la cage d’ascenseur des Hiisi, seul le décor de fond apparaît désormais entre les deux salles situées aux extrémités.",
-    "leaderboardLayout": "La largeur du classement s’adapte désormais à son contenu et la colonne du rang est plus étroite."
+    "pools": "L’eau des bassins de la Montagne sacrée s’anime sur les cartes NG+ et Cauchemar.",
+    "mines": "À l’entrée des Mines, les bords de la roche suivent le relief.",
+    "elevator": "L’ascenseur des Hiisi a du terrain dans les salles aux deux extrémités. Entre elles, seul le décor de fond apparaît.",
+    "leaderboardLayout": "Le tableau s’adapte aux scores et la colonne des rangs prend moins de place."
   },
   "fullPixels": {
     "description": "Afficher le terrain de cette graine à la résolution complète, pixel par pixel. Modifier ce réglage recharge la carte.",

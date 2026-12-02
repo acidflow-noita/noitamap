@@ -5,14 +5,16 @@
     "earlier": "Modifiche precedenti",
     "upToDate": "Hai già visto tutte le novità.",
     "sinceLastVisit": "Novità dalla tua ultima visita",
-    "history": "Le novità non lette compaiono al massimo una volta al giorno. Per riaprire queste note, scegli «$t(changelog.title)» nel menu «…».",
-    "orb": "I piedistalli ora mostrano l’icona corretta dell’orbe scintillante.",
-    "exits": "È stata rimossa la piattaforma di troppo sotto le uscite della Montagna Sacra.",
+    "history": "Questo elenco si apre al massimo una volta al giorno se ci sono novità che non hai ancora letto. Per riaprirlo, scegli «$t(changelog.title)» nel menu «…».",
+    "orb": "Sui piedistalli compare l’icona corretta dell’orbe scintillante.",
+    "exits": "Abbiamo rimosso la piattaforma di troppo sotto le uscite della Montagna Sacra.",
+    "skyTitle": "Cielo della mappa normale",
+    "sky": "Sulla mappa dinamica normale e sulla sua versione giornaliera, montagne e nuvole hanno la luce di inizio partita del seed scelto.",
     "poolsTitle": "Vasche animate",
-    "pools": "Nelle mappe NG+ e Incubo le vasche della Montagna Sacra ora sono animate.",
-    "mines": "I bordi rocciosi all’ingresso delle Miniere ora seguono il profilo del terreno circostante.",
-    "elevator": "Nel vano dell’ascensore degli Hiisi ora si vede solo lo sfondo tra le stanze alle due estremità.",
-    "leaderboardLayout": "La larghezza della classifica ora si adatta al contenuto e la colonna della posizione è più stretta."
+    "pools": "L’acqua delle vasche della Montagna Sacra si muove sulle mappe NG+ e Incubo.",
+    "mines": "I bordi della roccia all’ingresso delle Miniere seguono il profilo del terreno.",
+    "elevator": "L’ascensore degli Hiisi ha terreno nelle stanze alle due estremità. Nel tratto che le unisce si vede solo lo sfondo.",
+    "leaderboardLayout": "La classifica si adatta ai punteggi e la colonna della posizione occupa meno spazio."
   },
   "fullPixels": {
     "description": "Renderizza il terreno di questo seed alla piena risoluzione dei pixel. Modificare questa impostazione ricarica la mappa.",

@@ -5,14 +5,16 @@
     "earlier": "Perubahan sebelumnya",
     "upToDate": "Anda sudah melihat semua pembaruan.",
     "sinceLastVisit": "Pembaruan sejak kunjungan terakhir Anda",
-    "history": "Pembaruan yang belum dibaca muncul paling banyak sekali sehari. Untuk membuka kembali catatan ini, pilih “$t(changelog.title)” di menu “…”.",
-    "orb": "Alas pajangan kini menampilkan ikon bola berkilau yang benar.",
-    "exits": "Pijakan tambahan di bawah pintu keluar Gunung Suci telah dihapus.",
+    "history": "Daftar ini terbuka paling banyak sekali sehari jika ada perubahan yang belum Anda lihat. Untuk membacanya lagi, pilih “$t(changelog.title)” di menu “…”.",
+    "orb": "Bola berkilau di atas alasnya kini memakai ikon yang benar.",
+    "exits": "Kami menghapus pijakan tambahan di bawah pintu keluar Gunung Suci.",
+    "skyTitle": "Langit di peta biasa",
+    "sky": "Pada peta dinamis biasa dan peta hariannya, gunung dan awan terlihat dengan cahaya awal permainan yang sesuai dengan seed Anda.",
     "poolsTitle": "Kolam beranimasi",
-    "pools": "Kolam di Gunung Suci kini menampilkan animasi di peta NG+ dan Mimpi Buruk.",
-    "mines": "Tepi bebatuan di pintu masuk Tambang kini mengikuti bentuk medan di sekitarnya.",
-    "elevator": "Di lorong lift Hiisi, kini hanya latar belakang yang terlihat di antara ruangan di kedua ujungnya.",
-    "leaderboardLayout": "Lebar papan peringkat kini menyesuaikan dengan isinya, dan kolom peringkat menjadi lebih ramping."
+    "pools": "Air di kolam Gunung Suci bergerak pada peta NG+ dan Mimpi Buruk.",
+    "mines": "Tepi batu di pintu masuk Tambang mengikuti bentuk medan.",
+    "elevator": "Medan di lift Hiisi hanya muncul di ruangan pada kedua ujungnya. Di antara kedua ruangan itu, hanya latar belakang yang terlihat.",
+    "leaderboardLayout": "Lebar tabel mengikuti skor, dan kolom peringkat lebih sempit."
   },
   "fullPixels": {
     "description": "Render medan seed ini pada resolusi piksel penuh. Mengubah pengaturan ini akan memuat ulang peta.",

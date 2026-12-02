@@ -3,43 +3,43 @@ import { bindAttribute, bindText } from './i18n';
 export const guessrFeatures = {
   leaderboards: {
     title: 'Leaderboards',
-    note: 'Compare average scores across all channels or within one Twitch channel. Select Game stats for wins, perfect rounds and more.',
+    note: 'Compare average scores across Twitch or in one channel. Open Game stats to see wins, perfect rounds and other results.',
   },
   finalTurn: {
     title: 'Waiting for the streamer',
-    note: 'During the final round, players in chat see the streamer’s name above the scores.',
+    note: 'If the streamer is still playing the final round, chat sees their name above the scores.',
   },
   mapFit: {
     title: 'Guess map',
-    note: 'On small screens you have more room to place a pin. The replay map fills its panel at every zoom level.',
+    note: 'On small screens, there’s more room to place your pin. In replays, the guess map fills its frame at every zoom level.',
   },
   competitiveClues: {
     title: 'Clue map',
-    note: 'In competitive games, each clue image shows only the terrain visible at the current zoom and position.',
+    note: 'In competitive games, each clue image contains only what you can see at your current position and zoom.',
   },
   replays: {
     title: 'Round replays',
-    note: 'Watch the clue and guess map together. On phones, follow the action or choose a map.',
+    note: 'Watch both maps play back together. On a phone, follow the action automatically or pick one map to watch.',
   },
   markers: {
     title: 'Player pins',
-    note: 'Select a player in the round scores to see their guess and the correct location together.',
+    note: 'Select a player in the round scores to see their pin and the correct location on the map.',
   },
   hostReview: {
     title: 'Host-only review',
-    note: 'Only the host can read the moderation details when a game is flagged for review.',
+    note: 'If a game needs review, only the host can see why.',
   },
   limits: {
     title: 'Daily limit countdown',
-    note: 'When a daily limit blocks play, the notice shows a countdown and the reset time in your time zone.',
+    note: 'When the daily limit stops you from playing, the notice shows how long to wait and the reset time in your time zone.',
   },
   clueReset: {
     title: 'Return to start',
-    note: 'Press R to return to the starting point on the clue map at the current zoom level.',
+    note: 'Press R to return to the starting spot on the clue map. Your zoom stays the same.',
   },
   scoreSummary: {
     title: 'Score summary',
-    note: 'Select your score or the streamer’s score to jump to that player in the full table.',
+    note: 'Select your score or the streamer’s to find that row in the full table.',
   },
   roundCount: {
     title: 'Number of rounds',

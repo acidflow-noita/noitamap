@@ -5,14 +5,16 @@
     "earlier": "Earlier changes",
     "upToDate": "You’ve seen all updates.",
     "sinceLastVisit": "Updates since your last visit",
-    "history": "Unread updates appear at most once a day. To reopen these notes, choose “$t(changelog.title)” from the … menu.",
-    "orb": "Pedestals now show the correct Shiny Orb icon.",
-    "exits": "Removed the extra platform below Holy Mountain exits.",
+    "history": "This list opens when there are changes you haven’t seen, at most once a day. To read it again, choose “$t(changelog.title)” in the … menu.",
+    "orb": "Shiny Orbs on pedestals now have the correct icon.",
+    "exits": "We removed the extra platform below Holy Mountain exits.",
+    "skyTitle": "Sky on the regular map",
+    "sky": "The regular Dynamic map and its Daily show mountains and clouds in the starting light for your seed.",
     "poolsTitle": "Animated pools",
-    "pools": "Holy Mountain pools are now animated on NG+ and Nightmare maps.",
-    "mines": "Rock edges at the Mines entrance now follow the surrounding terrain.",
-    "elevator": "The Hiidet elevator shaft now shows only the background between its two end rooms.",
-    "leaderboardLayout": "The leaderboard now fits its contents, with a narrower rank column."
+    "pools": "The water in Holy Mountain pools moves on NG+ and Nightmare maps.",
+    "mines": "Rock edges at the Mines entrance follow the shape of the terrain.",
+    "elevator": "The Hiidet elevator has terrain in its two end rooms. Between them you see only the background.",
+    "leaderboardLayout": "The leaderboard fits the scores, with a narrower column for rank."
   },
   "fullPixels": {
     "description": "Render this seed’s terrain at full pixel resolution. Changing this setting reloads the map.",
