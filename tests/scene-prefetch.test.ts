@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { readFileSync } from 'node:fs';
 import { createScenePrefetch } from "../src/telescope/scene-prefetch";
+import { questMoonEffect } from "../src/telescope/quest-moon";
 
 it('gates the actual bridge prefetch loop before every missing scene and resumes missing work later', async () => {
   // Exercise the production loop without importing the full map UI/generator.
@@ -11,7 +12,9 @@ it('gates the actual bridge prefetch loop before every missing scene and resumes
   const cached = new Set<string>(), close = vi.fn();
   const composite = vi.fn(async () => ({ bitmap: { close }, blob: new Blob(['image']), width: 2, height: 2 }));
   const dependencies = {
-    createScenePrefetch, getAllPixelSceneKeys: () => ['one', 'general/the_end_shop', 'two', 'three'],
+    createScenePrefetch, questMoonEffect,
+    exitCapsuleBackgrounds: new Map([['snowcave/altar_snowcave_capsule', null]]),
+    getAllPixelSceneKeys: () => ['one', 'general/the_end_shop', 'general/moon', 'two', 'snowcave/altar_snowcave_capsule', 'three'],
     carvedRoomBiome: () => null, isWaterCaveLayout: () => false,
     getCachedSceneBitmapKeys: async () => cached, getScenePngIndex: async () => ({}),
     getPixelSceneData: () => ({ width: 2, height: 2 }),

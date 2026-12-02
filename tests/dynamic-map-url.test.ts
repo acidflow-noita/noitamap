@@ -124,7 +124,7 @@ describe('URL seed request ownership', () => {
       expect(result).toMatchObject({ seed, ngPlus: level, isNGP: true, worldSize: 64 });
       expect(generateDynamicMap).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ seed, gameMode: 'normal', ngPlus: level }));
       expect(getCachedGeneration).toHaveBeenCalledWith(expect.stringContaining(`|ng-plus-${level}`));
-      if (slot) expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(slot, seed);
+      if (slot) expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(slot, seed, undefined, expect.any(Function));
       else expect(probeBakedDZIs).not.toHaveBeenCalled();
     } finally { pipeline.clearDynamicMap({}); frame.mockRestore(); }
   });
@@ -140,7 +140,7 @@ describe('URL seed request ownership', () => {
     vi.mocked(fetchBakedGeneration).mockResolvedValue(null);
     try {
       await pipeline.runDynamicMapFromURL({ viewer: {}, ngPlus: parseURL().ngPlus });
-      expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(slot, seed);
+      expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(slot, seed, undefined, expect.any(Function));
       expect(fetchBakedGeneration).toHaveBeenCalledWith(slot, ['left', 'middle', 'right'], seed, 'ng1', true);
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
       expect(sky).not.toHaveBeenCalled();
@@ -166,7 +166,7 @@ describe('URL seed request ownership', () => {
       expect(sky).not.toHaveBeenCalled();
       expect(parseURL()).toMatchObject({ map: 'nightmare-dynamic-main-branch', seed });
       expect(parseURL().dailySeed).toBeUndefined();
-      expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith('nightmare', seed);
+      expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith('nightmare', seed, undefined, expect.any(Function));
       expect(fetchBakedGeneration).toHaveBeenCalledWith('nightmare', ['left', 'middle', 'right'], seed, 'revision', false);
       expect(fetchDailySeed).not.toHaveBeenCalled();
       expect(fetchPreviousDailySeed).not.toHaveBeenCalled();
@@ -277,7 +277,7 @@ describe('URL seed request ownership', () => {
       } else {
         const expectedTime = expected === 'initial' ? cachedTime : publishedTime;
         expect(result?.skyStartedAt).toBe(expectedTime);
-        expect(sky).toHaveBeenCalledWith(viewer, seed, 0, expectedTime);
+        expect(sky).toHaveBeenCalledWith(viewer, seed, 0, expectedTime, undefined);
       }
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
       expect(generateDynamicMap).not.toHaveBeenCalled();
@@ -302,7 +302,7 @@ describe('URL seed request ownership', () => {
       getContainerSize: () => ({ x:1200, y:800 }) }, world: {} };
     try {
       await pipeline.runDynamicMap(today, true, { viewer });
-      expect(sky).toHaveBeenCalledExactlyOnceWith(viewer, today, 0, expect.any(Number));
+      expect(sky).toHaveBeenCalledExactlyOnceWith(viewer, today, 0, expect.any(Number), undefined);
       expect(generateDynamicMap).not.toHaveBeenCalled();
       expect(vi.mocked(renderGenerationResult).mock.calls.at(-1)![6]).toEqual([]);
     } finally { pipeline.clearDynamicMap(viewer); sky.mockRestore(); frame.mockRestore(); }
@@ -811,7 +811,7 @@ describe('dynamic seed URL identity', () => {
         const url = new URL(location.href); url.searchParams.delete('nb');
         history.replaceState(null, '', url);
         expect(await pipeline.runDynamicMapFromURL({ viewer: {} })).toBe(baked);
-        expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(prefix, seed);
+        expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(prefix, seed, undefined, expect.any(Function));
         expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
         expect(fetchBakedGeneration).toHaveBeenCalledWith(prefix, ['left', 'middle', 'right'], seed, String(seed));
         expect(initTelescope).not.toHaveBeenCalled();
@@ -974,7 +974,7 @@ describe('dynamic seed URL identity', () => {
     await startup?.tiles;
     await vi.waitFor(() => expect(fetchDailySeed).toHaveBeenCalledOnce());
     await Promise.resolve(); await Promise.resolve();
-    if (seed === today) expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith('daily', today);
+    if (seed === today) expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith('daily', today, undefined, expect.any(Function));
     else expect(probeBakedDZIs).not.toHaveBeenCalled();
     expect(parseURL().seed).toBe(seed);
   });

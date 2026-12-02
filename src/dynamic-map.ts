@@ -464,7 +464,7 @@ async function runDynamicMapRequest(
     // Baked terrain needs no live renderer or speculative asset preparation.
     const bakedData = await bakedProbePromise;
     if (myToken !== generationToken) return null;
-    if (showRegularSky) {
+    if (showRegularSky && !noBaked) {
       const publication = bakedData?.probe.baked ? bakedData.probe : undefined;
       const stamp = publication?.placements.find(placement => placement.pw === 0)?.bust;
       const clock = skyStartTime(bakedData?.generation ?? publication ?? null, stamp, skySelectedAt);
