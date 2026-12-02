@@ -40,8 +40,17 @@ self.onmessage = async ({ data }) => {
         const [{ createNGPlusSurfaceRaster }, { loadNGPlusSurfaceLandmarkMasks }] = await Promise.all([
           import('./ng-plus-surface-raster'), import('./ng-plus-surface-landmarks'),
         ]);
-        const { seed, pixels, cells } = data.generation;
-        surface = await createNGPlusSurfaceRaster(seed, pixels, cells, await loadNGPlusSurfaceLandmarkMasks());
+        const { seed, pixels, cells, sky } = data.generation;
+        // When a replacement hillside is lower, its generated air erases old
+        // ground. Supply that air with the same panorama as the capture.
+        let paint;
+        if (sky) {
+          const [{ painterFromArchive }, { startingSky }, response] = await Promise.all([
+            import('../sky/art'), import('../sky/start-state'), fetch(new URL('../sky/sky-art.bin', import.meta.url)),
+          ]);
+          if (response.ok) paint = await painterFromArchive(response, startingSky(seed, sky.ngPlus, new Date(sky.startedAt)), [], 'ng-plus');
+        }
+        surface = await createNGPlusSurfaceRaster(seed, pixels, cells, await loadNGPlusSurfaceLandmarkMasks(), paint);
         self.postMessage({ id, type: 'ready' });
         return;
       }

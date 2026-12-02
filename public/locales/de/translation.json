@@ -11,6 +11,8 @@
     "reusableDaily": "Unveränderte Kacheln der Tageskarten werden jetzt aus dem Cache übernommen.",
     "orb": "Symbol für funkelnde Kugeln auf Sockeln korrigiert.",
     "exits": "Zusätzliche Plattform unter den Ausgängen des Heiligen Berges entfernt.",
+    "modeSkiesTitle": "Himmel in NG+ und im Albtraummodus",
+    "modeSkies": "Berge, Wolken und Himmelsbeleuchtung für die Karten von NG+ und dem Albtraummodus hinzugefügt.",
     "skyTitle": "Himmel der normalen Karte",
     "sky": "Berge und Wolken zur normalen dynamischen Karte und ihrer Tageskarte hinzugefügt. Das Licht entspricht dem Spielbeginn mit dem gewählten Seed.",
     "poolsTitle": "Animierte Becken",

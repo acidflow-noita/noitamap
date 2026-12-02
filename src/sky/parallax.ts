@@ -105,7 +105,7 @@ function stormCap(sprite: SkySprite) {
 // 0x888c80 sets the draw order and depth divisors. The panorama extends one
 // set of registered gameplay views across the map. Texture sizes and
 // cloud-to-mountain placement stay fixed when the user moves or zooms.
-export function createSkyPainter(art: SkyArt, state: StartingSky) {
+export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 70 * 512) {
   const colors = sampleSkyPalette(art.palette, state.time);
   // The far cloud's initial height depends on shared game randomness. In
   // open-air captures its ridge sat 30–44 pixels higher than our frozen draw.
@@ -144,7 +144,7 @@ export function createSkyPainter(art: SkyArt, state: StartingSky) {
     const viewHeight = resolution.height / scale;
     const view = camera ?? panoramaCamera;
     const frameLeft = view.x - centerX;
-    const surface = camera ? undefined : surfaceColumns(x, step, width);
+    const surface = camera ? undefined : surfaceColumns(x, step, width, undefined, worldWidth);
     const clouds = clamp(atmosphere.clouds ?? state.clouds, 0, 1);
     const fog = clamp(atmosphere.fog ?? state.fog, 0, 1);
     const stormY = 130 - 90 * clouds;

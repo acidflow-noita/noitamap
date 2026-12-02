@@ -1,6 +1,6 @@
 import type { MatteRect } from './matte';
 
-// All three regular captures share this upper band. Keep it in one bitmap
+// All three capture sets share this upper band. Keep it in one bitmap
 // so the first sky frame cannot split at a parallel-world boundary.
 export const skyOverviewRect = { x: -53760, y: -31744, step: 64, width: 1680, height: 504 } as const;
 
@@ -13,7 +13,7 @@ export function bakedSkyOverviewName(seed: number, startedAt: number) {
 export function paintSkyOverview(capture: Uint8Array, paint: (rect: MatteRect, alpha: Uint8Array) => Uint8ClampedArray) {
   const { width, height } = skyOverviewRect;
   const count = width * height;
-  if (capture.length !== count * 4) throw Error('Invalid regular sky overview');
+  if (capture.length !== count * 4) throw Error('Invalid sky overview');
   const alpha = new Uint8Array(count);
   for (let i = 0; i < count; i++) alpha[i] = capture[i * 4 + 3];
   const rgba = paint(skyOverviewRect, alpha);

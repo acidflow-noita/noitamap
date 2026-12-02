@@ -1,5 +1,5 @@
 import { CAPTURE_X_LIMIT } from "./telescope/world-coverage";
-import { fetchMapVersions, getCachedMapVersions, getTileData, isDynamicMap, MapName } from './data_sources/tile_data';
+import { fetchMapVersions, getCachedMapVersions, getTileData, isDynamicMap, dynamicGameMode, NG_PLUS_MAP, NIGHTMARE_DEFAULT_SEED, MapName } from './data_sources/tile_data';
 import { isLightMode } from './light-mode';
 import { isSimplisticBackground } from './simplistic-background';
 
@@ -10,6 +10,7 @@ import { installTileContinuity } from './osd-tile-continuity';
 import { installTerrainAdmission } from './osd-terrain-admission';
 import { installStaticBackgroundResidency } from './osd-static-background';
 import { installOffscreenRedrawGuard } from './osd-offscreen-redraw';
+import { skyMode } from './sky/modes';
 import { primeSeededSky, showSeededSky } from './sky/layer';
 import { parseURL } from './data_sources/url';
 import { shouldUseBakedTerrain } from './renderer_settings';
@@ -428,11 +429,14 @@ export class AppOSD {
         console.warn('[AppOSD] Simplistic background unavailable, using normal tiles:', e);
       }
     }
-    if (mapName === 'dynamic-main-branch' && !isSimplisticBackground()) {
-      primeSeededSky(this);
+    if (isDynamicMap(mapName) && !isSimplisticBackground()) {
       const route = parseURL();
-      if (route.seed !== undefined && (!route.dailySeed || !shouldUseBakedTerrain(window.location.search)))
-        showSeededSky(this, route.seed, 0, Date.now());
+      const level = mapName === NG_PLUS_MAP ? (route.ngPlus ?? 1) : 0;
+      const mode = skyMode(dynamicGameMode(mapName), level);
+      primeSeededSky(this, mode);
+      const usesFixedBake = mode === 'nightmare' && route.seed === NIGHTMARE_DEFAULT_SEED;
+      if (route.seed !== undefined && (level > 1 || (!usesFixedBake && !route.dailySeed) || !shouldUseBakedTerrain(window.location.search)))
+        showSeededSky(this, route.seed, level, Date.now(), undefined, mode);
     }
     this.open(sources);
     this.clearOverlays();

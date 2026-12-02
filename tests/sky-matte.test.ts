@@ -67,3 +67,16 @@ it("keeps native sky continuous through window frames, grass and captured props"
     expect((await matte.raster({ x, y, width: 1, height: 1, step: 1 }))?.[0] ?? 0, String([x, y])).toBe(0);
   }
 });
+
+it.each(['ng-plus', 'nightmare'])('matches the %s overview across all three captured worlds', async mode => {
+  const { skyOverviewRect: rect } = await import('../src/sky/overview');
+  const packed = new Uint8Array(load(mode + '-sky-overview.bin'));
+  const fine = vi.fn(async () => load(mode + '-matte-fine.bin'));
+  const matte = new SkyMatte(load(mode + '-matte.bin'), fine);
+  const alpha = await matte.raster(rect);
+  expect(alpha).toBeTruthy();
+  expect(packed.length).toBe(rect.width * rect.height * 4);
+  expect(Buffer.from(packed.filter((_, i) => i % 4 === 3)).equals(Buffer.from(alpha!))).toBe(true);
+  expect(fine).not.toHaveBeenCalled();
+  expect(await matte.raster({ x: 0, y: 30000, width: 1, height: 1, step: 1 })).toBeNull();
+});

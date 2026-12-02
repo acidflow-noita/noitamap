@@ -7,24 +7,27 @@ import sharp from 'sharp';
 import { SkyMatte } from '../src/sky/matte.ts';
 import { skyOverviewRect as rect } from '../src/sky/overview.ts';
 
+import { skyCaptureMaps } from '../src/sky/modes.ts';
+
+const [cache, mode = 'regular'] = process.argv.slice(2);
+if (!Object.hasOwn(skyCaptureMaps, mode)) throw Error('Unknown sky mode: ' + mode);
 const assets = new URL('../src/sky/', import.meta.url);
-const matte = new SkyMatte(Uint8Array.from(gunzipSync(await readFile(new URL('regular-matte.bin', assets)))).buffer,
+const matte = new SkyMatte(Uint8Array.from(gunzipSync(await readFile(new URL(mode + '-matte.bin', assets)))).buffer,
   () => { throw Error('The overview must only use the coarse matte'); });
 const alpha = await matte.raster(rect);
-if (!alpha) throw Error('Empty regular sky overview');
+if (!alpha) throw Error('Empty sky overview for ' + mode);
 const definitions = JSON.parse(await readFile(new URL('../src/data/tilesources.json', import.meta.url), 'utf8'));
 const packed = Buffer.alloc(rect.width * rect.height * 4);
-for (const { url, dziContent } of definitions['dynamic-main-branch']) {
+for (const { url, dziContent } of definitions[skyCaptureMaps[mode]]) {
   const { Size, TopLeft, TileSize, Overlap } = JSON.parse(dziContent).Image;
   const width = +Size.Width / rect.step, left = (+TopLeft.X - rect.x) / rect.step;
   const level = Math.ceil(Math.log2(Math.max(+Size.Width, +Size.Height))) - Math.log2(rect.step);
   if (+TopLeft.Y !== rect.y || !Number.isInteger(left) || !Number.isInteger(width)) throw Error('Capture geometry changed');
   for (let tx = 0; tx * TileSize < width; tx++) for (let ty = 0; ty * TileSize < rect.height; ty++) {
     const tileUrl = new URL(url.replace(/\.dzi$/, '_files/') + level + '/' + tx + '_' + ty + '.webp');
-    const cache = process.argv[2];
     let bytes = cache && await readFile(join(cache, tileUrl.hostname, tileUrl.pathname)).catch(() => null);
     if (!bytes) {
-      const response = await fetch(tileUrl, { signal: AbortSignal.timeout(15000) });
+      const response = await fetch(tileUrl, { headers: { Origin: 'https://dynamic-map.noitamap.com', Referer: 'https://dynamic-map.noitamap.com/' }, signal: AbortSignal.timeout(15000) });
       if (!response.ok) throw Error('Cannot read ' + tileUrl);
       bytes = Buffer.from(await response.arrayBuffer());
     }
@@ -41,4 +44,4 @@ for (const { url, dziContent } of definitions['dynamic-main-branch']) {
     }
   }
 }
-await writeFile(new URL('regular-sky-overview.bin', assets), gzipSync(packed, { level: 9 }));
+await writeFile(new URL(mode + '-sky-overview.bin', assets), gzipSync(packed, { level: 9 }));

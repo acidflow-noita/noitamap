@@ -11,6 +11,8 @@
     "reusableDaily": "Lisätty karttapalojen uudelleenkäyttö päiväkartoissa. Uuden kartan kanssa identtiset palat säilyvät välimuistissa.",
     "orb": "Korjattu jalustoilla olevien kiiltävien pallojen kuvake.",
     "exits": "Poistettu ylimääräinen tasanne Pyhän vuoren uloskäyntien alta.",
+    "modeSkiesTitle": "NG+:n ja Painajaisen taivas",
+    "modeSkies": "Lisätty NG+:n ja Painajaisen karttoihin vuoret, pilvet ja taivaan valaistus.",
     "skyTitle": "Tavallisen kartan taivas",
     "sky": "Lisätty tavalliselle dynaamiselle kartalle ja sen päiväkartalle vuoret ja pilvet. Valaistus vastaa pelin alkua valitulla siemenluvulla.",
     "poolsTitle": "Animoidut altaat",

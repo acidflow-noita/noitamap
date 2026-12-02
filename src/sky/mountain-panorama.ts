@@ -5,7 +5,6 @@ export const surfaceViews = [
   { x: 15100, y: -65 },   // eastern desert
 ] as const;
 
-const worldWidth = 70 * 512;
 const viewWidth = 427;
 const leftOffset = 214.5;
 const wrap = (x: number, width: number) => x - Math.floor(x / width) * width;
@@ -13,7 +12,7 @@ const wrap = (x: number, width: number) => x - Math.floor(x / width) * width;
 type View = { x: number; y: number };
 export interface Sightline { left: View; right: View; gapStart: number; gapEnd: number }
 
-function interval(x: number, views: readonly View[]): Sightline {
+function interval(x: number, views: readonly View[], worldWidth: number): Sightline {
   const world = Math.floor((x - (views[0].x - leftOffset)) / worldWidth);
   const localX = x - world * worldWidth;
   let i = views.length - 1;
@@ -24,12 +23,12 @@ function interval(x: number, views: readonly View[]): Sightline {
   return { left, right, gapStart: left.x - leftOffset + viewWidth, gapEnd: right.x - leftOffset };
 }
 
-export function surfaceColumns(x: number, step: number, width: number, views: readonly View[] = surfaceViews) {
+export function surfaceColumns(x: number, step: number, width: number, views: readonly View[] = surfaceViews, worldWidth = 70 * 512) {
   const heights = new Int16Array(width);
   const spans: { first: number; end: number; view: Sightline }[] = [];
   let first = 0;
   while (first < width) {
-    const view = interval(x + (first + 0.5) * step, views);
+    const view = interval(x + (first + 0.5) * step, views, worldWidth);
     const end = Math.min(width, Math.max(first + 1, Math.ceil((view.gapEnd - x) / step - 0.5)));
     for (let i = first; i < end; i++) {
       const wx = x + (i + 0.5) * step;

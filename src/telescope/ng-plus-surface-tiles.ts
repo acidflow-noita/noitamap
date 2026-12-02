@@ -1,4 +1,5 @@
 import { sharedCpuTerrainPool } from './cpu-terrain-client';
+import { selectedSky } from '../sky/layer';
 import { ngPlusSurfaceLayout } from './ng-plus-surface-layout';
 
 declare const OpenSeadragon: any;
@@ -16,7 +17,7 @@ export function addNGPlusSurface(viewer: any, seed: number, pixels: Uint32Array,
   const maxLevel = Math.ceil(Math.log2(Math.max(width, height)));
   const source = new OpenSeadragon.TileSource({ width, height, tileSize: TILE_SIZE, tileOverlap: 0, minLevel: 0, maxLevel });
   const pool = sharedCpuTerrainPool();
-  const generation = pool.context({ kind: 'ng-plus-surface', seed, pixels, cells });
+  const generation = pool.context({ kind: 'ng-plus-surface', seed, pixels, cells, sky: selectedSky(viewer) });
   const serial = ++nextSource;
   function bounds(level: number, column: number, row: number) {
     const step = 2 ** (maxLevel - level);

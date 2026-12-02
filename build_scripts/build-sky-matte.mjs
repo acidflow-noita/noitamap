@@ -1,4 +1,4 @@
-// Build the regular capture's sky alpha once. Uniform chunks occupy just a
+// Build a mode's neutral capture sky alpha once. Uniform chunks occupy just a
 // directory entry. Fine silhouettes are packed separately from their overview
 // levels so a distant camera never has to decode a native-resolution chunk.
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -10,7 +10,9 @@ import { alphaLevels, CHUNK, COARSE_STEP } from "../src/sky/matte.ts";
 import { SkyChunkBoundaries } from "./sky-chunk-boundaries.mjs";
 import { staticSkyOpenings } from "./sky-temple-guides.mjs";
 
-const [cache, mod] = process.argv.slice(2);
+import { skyCaptureMaps } from "../src/sky/modes.ts";
+const [cache, mod, mode = "regular"] = process.argv.slice(2);
+if (!Object.hasOwn(skyCaptureMaps, mode)) throw Error("Unknown sky mode: " + mode);
 if (!cache || !mod)
   throw Error("Pass the capture tile cache and noita_empty_world directory");
 sharp.concurrency(1);
@@ -18,7 +20,7 @@ const guide = new SkyGuide(
   Uint8Array.from(
     gunzipSync(
       await readFile(
-        new URL("../src/sky/sky-mask-regular.bin", import.meta.url),
+        new URL("../src/sky/sky-mask-" + mode + ".bin", import.meta.url),
       ),
     ),
   ).buffer,
@@ -29,7 +31,7 @@ const definitions = JSON.parse(
     "utf8",
   ),
 );
-const captures = definitions["dynamic-main-branch"].map(
+const captures = definitions[skyCaptureMaps[mode]].map(
   ({ url, dziContent }) => {
     const image = JSON.parse(dziContent).Image;
     return {
@@ -56,7 +58,8 @@ const biomes = JSON.parse(
   ),
 ).biomes;
 const byColor = new Map(biomes.map((b) => [parseInt(b.color, 16), b]));
-const layout = await sharp(resolve(mod, "data/biome_impl/biome_map.png"))
+const layoutFile = { regular: "biome_map", nightmare: "biome_map_nightmare", "ng-plus": "biome_map_newgame_plus" }[mode];
+const layout = await sharp(resolve(mod, "data/biome_impl", layoutFile + ".png"))
   .removeAlpha()
   .toColourspace("srgb")
   .raw()
@@ -72,7 +75,7 @@ async function readTile(root, level, x, y) {
   }
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const response = await fetch(url, { headers: { Origin: "https://dynamic-map.noitamap.com", Referer: "https://dynamic-map.noitamap.com/" }, signal: AbortSignal.timeout(15000) });
       if (!response.ok) throw Error(response.status + " " + url);
       const bytes = Buffer.from(await response.arrayBuffer());
       if (bytes.toString("ascii", 8, 12) !== "WEBP")
@@ -222,15 +225,15 @@ const overview = gzipSync(
 );
 const native = gzipSync(Buffer.concat(mixed.map((c) => c.fine)), { level: 9 });
 await writeFile(
-  new URL("../src/sky/regular-matte.bin", import.meta.url),
+  new URL("../src/sky/" + mode + "-matte.bin", import.meta.url),
   overview,
 );
 await writeFile(
-  new URL("../src/sky/regular-matte-fine.bin", import.meta.url),
+  new URL("../src/sky/" + mode + "-matte-fine.bin", import.meta.url),
   native,
 );
 console.log(
-  " regular sky matte",
+  mode + " sky matte",
   mixed.length,
   "mixed chunks,",
   overview.length,

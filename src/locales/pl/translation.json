@@ -11,6 +11,8 @@
     "reusableDaily": "Dodano ponowne wykorzystanie kafelków na mapach dziennych. Kafelki identyczne z tymi na nowej mapie pozostają w pamięci podręcznej.",
     "orb": "Poprawiono ikonę błyszczących kul na piedestałach.",
     "exits": "Usunięto dodatkową platformę pod wyjściami ze Świętej Góry.",
+    "modeSkiesTitle": "Niebo w NG+ i Koszmarze",
+    "modeSkies": "Dodano góry, chmury i oświetlenie nieba na mapach NG+ i Koszmaru.",
     "skyTitle": "Niebo na zwykłej mapie",
     "sky": "Dodano góry i chmury na zwykłej mapie dynamicznej i jej wersji dziennej. Oświetlenie odpowiada początkowi gry z wybranym ziarnem.",
     "poolsTitle": "Animowane sadzawki",

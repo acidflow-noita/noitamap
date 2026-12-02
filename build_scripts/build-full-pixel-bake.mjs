@@ -207,8 +207,8 @@ for (const file of [
   "public/pixel_scenes.zip",
   "lib/noita-telescope-vm/data/material_atlas.bin",
   "lib/noita-telescope-vm/data/material_atlas.json",
-  ...(mode === "regular" ? ["art.ts", "biome-grade.ts", "mountain-panorama.ts", "overview.ts", "parallax.ts", "start-state.ts",
-    "sky-art.bin", "regular-sky-overview.bin"].map(file => "src/sky/" + file) : []),
+  ...["art.ts", "biome-grade.ts", "mountain-panorama.ts", "overview.ts", "parallax.ts", "start-state.ts",
+    "sky-art.bin", mode + "-sky-overview.bin"].map(file => "src/sky/" + file),
 ])
   fingerprint.update(await readFile(resolve(root, file)));
 const codeHash = fingerprint.digest("hex").slice(0, 16);
@@ -271,7 +271,7 @@ if (!baseline && selected.length === 3) {
         );
         if (!m.complete || m.renderId !== renderId || m.reportInventoryVersion !== REPORT_INVENTORY_VERSION || m.moonLayerVersion !== MOON_LAYER_VERSION)
           return false;
-        if (mode === "regular" && world === "middle" &&
+        if (world === "middle" &&
             (m.skyOverviewVersion !== skyOverviewVersion || !await completeFile(resolve(out, world, bakedSkyOverviewName(seed, m.skyStartedAt))))) return false;
         return true;
       } catch {
@@ -559,11 +559,11 @@ try {
     const generatedAt = new Date().toISOString();
     const { tileCount: verified, tileIndex } = await writeBakedTileIndex(resolve(publish, world), width, height, generatedAt);
     const skyStartedAt = data.metadata.skyStartedAt;
-    const includeSky = mode === "regular" && world === "middle";
+    const includeSky = world === "middle";
     if (verified + 4 + Number(includeSky) > 20000) throw new Error(`${world} exceeds the publication file budget`);
     if (includeSky) {
-      const { bakeRegularSkyOverview } = await import("./bake-sky-overview.mjs");
-      await atomicWrite(resolve(publish, world, bakedSkyOverviewName(seed, skyStartedAt)), await bakeRegularSkyOverview(seed, skyStartedAt));
+      const { bakeSkyOverview } = await import("./bake-sky-overview.mjs");
+      await atomicWrite(resolve(publish, world, bakedSkyOverviewName(seed, skyStartedAt)), await bakeSkyOverview(seed, skyStartedAt, mode, ngPlus));
     }
     const descriptor = {
       Image: {
@@ -586,7 +586,7 @@ try {
       renderBackend: backend,
       reportInventoryVersion: REPORT_INVENTORY_VERSION,
       moonLayerVersion: MOON_LAYER_VERSION,
-      ...(mode === "regular" && { skyStartedAt }),
+      skyStartedAt,
       ...(includeSky && { skyOverviewVersion }),
       templeCrystalVersion: data.metadata.templeCrystalVersion,
       complete: true,

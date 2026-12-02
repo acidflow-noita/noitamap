@@ -11,6 +11,8 @@
     "reusableDaily": "Hergebruik van tegels tussen dagkaarten toegevoegd. Tegels die identiek zijn aan die op de nieuwe kaart blijven in de cache.",
     "orb": "Pictogram voor glanzende bollen op voetstukken gecorrigeerd.",
     "exits": "Extra platform onder de uitgangen van de Heilige Berg verwijderd.",
+    "modeSkiesTitle": "Hemel in NG+ en Nachtmerrie",
+    "modeSkies": "Bergen, wolken en hemelverlichting toegevoegd aan de kaarten voor NG+ en Nachtmerrie.",
     "skyTitle": "Lucht op de normale kaart",
     "sky": "Bergen en wolken toegevoegd aan de normale dynamische kaart en de dagkaart, met het licht van het begin van het spel voor de gekozen seed.",
     "poolsTitle": "Bewegend water",

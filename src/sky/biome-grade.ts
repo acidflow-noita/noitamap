@@ -34,7 +34,7 @@ export function createSkyGrading({ width, height, offsetY, targets }: SkyGradeIn
       const { x, y, width: pixels, height: rows, step } = rect;
       const columns = new Float32Array(pixels * 4);
       const base = grades[startingGrade];
-      for (const { first, end, view } of surfaceColumns(x, step, pixels, views).spans) {
+      for (const { first, end, view } of surfaceColumns(x, step, pixels, views, width * chunk).spans) {
         const left = grades[cameraGrade(view.left)], right = grades[cameraGrade(view.right)];
         for (let col = first; col < end; col++) {
           const t = Math.max(0, (x + (col + 0.5) * step - view.gapStart) / (view.gapEnd - view.gapStart));

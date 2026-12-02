@@ -84,3 +84,17 @@ it.each([
   expect(material(2669, 0)).toBeNull(); // Authored force-air keeps the capture.
   expect(material(2560, 0)).toBe(untouched); // Black sentinel leaves ordinary generation.
 });
+
+it('paints the selected sky only into generated air and preserves the occupied landmark pixels', async () => {
+  const pixels = new Uint32Array(width * 48).fill(desert);
+  const x = -301, y = -200;
+  const mask = { x, y, width: 2, height: 1, bits: Uint8Array.of(1) };
+  const paint = vi.fn((_rect, alpha: Uint8Array) => {
+    const out = new Uint8ClampedArray(alpha.length * 4);
+    for (let i = 0; i < alpha.length; i++) if (alpha[i]) out.set([52, 71, 93, 255], i * 4);
+    return out;
+  });
+  const render = await createNGPlusSurfaceRaster(1234, pixels, Uint16Array.of(indexAt(x, y)), [mask], paint);
+  expect(Array.from(render(x, y, 2, 1, 1))).toEqual([0, 0, 0, 0, 52, 71, 93, 255]);
+  expect(paint).toHaveBeenCalledOnce();
+});
