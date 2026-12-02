@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "O menu agora agrupa os mapas por tipo. O UPS fica em Especiais.",
     "weatherTitle": "Chuva e neve",
     "weather": "Adicionado clima para cada seed. Quando chover ou nevar, aproxime o mapa em uma área aberta para ver o vento levar as gotas ou os flocos.",
     "mobileOpening": "Corrigido o zoom inicial em celulares para que o mapa inteiro caiba na tela.",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "Dinâmicos",
+      "classic": "Estáticos (clássicos)",
+      "mods": "Mods",
+      "special": "Especiais"
+    },
     "regular": "Mapa normal",
     "newGamePlus": "Mapa novo jogo+",
     "apotheosis": "Apotheosis",

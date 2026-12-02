@@ -1,6 +1,7 @@
 [
   {
     "key": "dynamic-main-branch",
+    "menuGroup": "dynamic",
     "label": "Dynamic Map",
     "labelKey": "maps.mapDynamic",
     "badges": [
@@ -18,6 +19,7 @@
   },
   {
     "key": "new-game-plus-dynamic-main-branch",
+    "menuGroup": "dynamic",
     "label": "Dynamic NG+",
     "labelKey": "maps.dynamicNewGamePlus",
     "badges": [
@@ -35,6 +37,7 @@
   },
   {
     "key": "nightmare-dynamic-main-branch",
+    "menuGroup": "dynamic",
     "label": "Dynamic Nightmare",
     "labelKey": "maps.dynamicNightmare",
     "badges": [
@@ -52,6 +55,7 @@
   },
   {
     "key": "regular-main-branch",
+    "menuGroup": "classic",
     "label": "Regular map",
     "labelKey": "maps.regular",
     "badges": [
@@ -68,6 +72,7 @@
   },
   {
     "key": "new-game-plus-main-branch",
+    "menuGroup": "classic",
     "label": "New Game+ map",
     "labelKey": "maps.newGamePlus",
     "badges": [
@@ -84,6 +89,7 @@
   },
   {
     "key": "nightmare-main-branch",
+    "menuGroup": "classic",
     "label": "Nightmare map",
     "labelKey": "maps.nightmare",
     "badges": [
@@ -100,6 +106,7 @@
   },
   {
     "key": "apotheosis-beta-branch",
+    "menuGroup": "mods",
     "label": "Apotheosis",
     "labelKey": "maps.apotheosis",
     "badges": [
@@ -115,24 +122,8 @@
     "tileSets": ["middle", "left", "right"]
   },
   {
-    "key": "purgatory",
-    "label": "Purgatory",
-    "labelKey": "maps.purgatory",
-    "badges": [
-      {
-        "label": "Mod",
-        "labelKey": "badges.mod",
-        "class": "theme-secondary",
-        "icon": "bi bi-tools"
-      }
-    ],
-    "patchDate": "2024-08-12",
-    "seed": "78633191",
-    "tileSets": ["middle"],
-    "modUrl": "https://github.com/Priskip/purgatory"
-  },
-  {
     "key": "apotheosis-new-game-plus",
+    "menuGroup": "mods",
     "label": "Apotheosis NG+",
     "labelKey": "maps.apotheosisNewGamePlus",
     "badges": [
@@ -150,6 +141,7 @@
   },
   {
     "key": "apotheosis-tuonela",
+    "menuGroup": "mods",
     "label": "Apotheosis Tuonela",
     "labelKey": "maps.apotheosistuonela",
     "badges": [
@@ -166,7 +158,26 @@
     "modUrl": "https://steamcommunity.com/sharedfiles/filedetails/?id=3032128572"
   },
   {
+    "key": "purgatory",
+    "menuGroup": "mods",
+    "label": "Purgatory",
+    "labelKey": "maps.purgatory",
+    "badges": [
+      {
+        "label": "Mod",
+        "labelKey": "badges.mod",
+        "class": "theme-secondary",
+        "icon": "bi bi-tools"
+      }
+    ],
+    "patchDate": "2024-08-12",
+    "seed": "78633191",
+    "tileSets": ["middle"],
+    "modUrl": "https://github.com/Priskip/purgatory"
+  },
+  {
     "key": "noitavania",
+    "menuGroup": "mods",
     "label": "Noitavania",
     "labelKey": "maps.noitavania",
     "badges": [
@@ -184,6 +195,7 @@
   },
   {
     "key": "noitavania-new-game-plus",
+    "menuGroup": "mods",
     "label": "Noitavania NG+",
     "labelKey": "maps.noitavaniaNewGamePlus",
     "badges": [
@@ -201,6 +213,7 @@
   },
   {
     "key": "alternate-biomes",
+    "menuGroup": "mods",
     "label": "Alternate Biomes",
     "labelKey": "maps.alternateBiomes",
     "badges": [
@@ -218,6 +231,7 @@
   },
   {
     "key": "deepend-main-branch",
+    "menuGroup": "mods",
     "label": "Deep End",
     "labelKey": "maps.deepEnd",
     "badges": [
@@ -235,6 +249,7 @@
   },
   {
     "key": "ups-main",
+    "menuGroup": "special",
     "label": "UPS",
     "badges": [
       {

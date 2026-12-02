@@ -12,6 +12,7 @@ const features = {
 };
 
 export const MAP_RELEASES: readonly Release<keyof typeof features>[] = [
+  { id: '2026-12-03.01', notes: ['changelog.mapGroups'] },
   { id: '2026-12-03', features: ['weather'], notes: ['changelog.mobileOpening', 'changelog.skySwitch'] },
   { id: '2026-12-02.02', features: ['modeSkies'] },
   { id: '2026-12-02.01', features: ['downloads'], notes: ['changelog.reusableDaily'] },

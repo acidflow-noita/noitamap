@@ -2,6 +2,8 @@ import mapDefinitions from '../data/map_definitions.json';
 
 import { assertMapName, MapName } from './tile_data';
 
+export const MAP_MENU_GROUPS = ['dynamic', 'classic', 'mods', 'special'] as const;
+
 export type Badge = {
   icon?: string;
   label: string;
@@ -11,6 +13,7 @@ export type Badge = {
 
 export type MapDefinition = {
   key: MapName;
+  menuGroup: (typeof MAP_MENU_GROUPS)[number];
   label: string;
   labelKey?: string;
   badges: Badge[];

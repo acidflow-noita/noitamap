@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "Il menu raggruppa le mappe per tipo. UPS si trova nella sezione Speciali.",
     "weatherTitle": "Pioggia e neve",
     "weather": "Aggiunto il meteo per ogni seed. Quando piove o nevica, ingrandisci una zona all’aperto per vedere il vento spostare le gocce o i fiocchi.",
     "mobileOpening": "Corretto lo zoom iniziale sui telefoni per mostrare tutta la mappa sullo schermo.",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "Dinamiche",
+      "classic": "Statiche (classiche)",
+      "mods": "Mod",
+      "special": "Speciali"
+    },
     "regular": "Mappa normale",
     "newGamePlus": "Mappa nuova partita+",
     "apotheosis": "Apotheosis",

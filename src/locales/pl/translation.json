@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "Menu map jest teraz podzielone według typu. Mapa UPS znajduje się w sekcji Specjalne.",
     "weatherTitle": "Deszcz i śnieg",
     "weather": "Dodano pogodę zależną od ziarna. Gdy pada deszcz lub śnieg, przybliż mapę na otwartej przestrzeni, aby zobaczyć, jak wiatr niesie krople lub płatki.",
     "mobileOpening": "Poprawiono początkowe powiększenie na telefonach, aby cała mapa mieściła się na ekranie.",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "Dynamiczne",
+      "classic": "Statyczne (klasyczne)",
+      "mods": "Mody",
+      "special": "Specjalne"
+    },
     "regular": "Zwykła mapa",
     "newGamePlus": "Mapa nowej gry+",
     "apotheosis": "Apotheosis",

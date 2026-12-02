@@ -1143,10 +1143,12 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     // Remove "active" class from any nav links that still have it
     document.querySelectorAll("#navLinksList .menu-item.active").forEach((el) => {
       el.classList.remove("active");
+      el.removeAttribute("aria-current");
     });
 
     // Add "active" class to the nav-link identified by `mapName`
     currentMapLink.classList.add("active");
+    currentMapLink.setAttribute("aria-current", "page");
 
     // Update button text to show current map name
     updateMapSelectorText(state.map);
@@ -1193,7 +1195,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   });
 
   // respond to changes of map
-  const mapLinksUL = createMapLinks();
+  const mapLinksUL = createMapLinks(app.getMap());
   mapLinksUL.addEventListener("click", (ev) => {
     if (!(ev.target instanceof HTMLElement)) return;
 
