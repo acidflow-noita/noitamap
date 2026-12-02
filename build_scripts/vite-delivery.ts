@@ -10,7 +10,6 @@ const BUILD_ONLY_PUBLIC_FILES = [
   "translations.csv",
   "assets/atlas.json",
 ];
-const PAGES_HEADER_RULE_LIMIT = 100;
 
 /** Cloudflare Pages already negotiates gzip/Brotli. Keep the deploy small and
  * cache only the separate bucket containing Vite's fingerprinted outputs. */
@@ -62,18 +61,10 @@ export function deliveryPlugin(): Plugin {
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
       headers += `\n/*\n  Cache-Control: no-transform\n  Content-Security-Policy: ${contentSecurityPolicy(documents)}\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n/auth-bootstrap.js\n  Cache-Control: no-cache\n`;
       if (!hasCachePolicy) {
-        headers += '/\n  Cache-Control: no-cache\n/build/*\n  Cache-Control: no-cache\n';
-        // Only grant immutable caching to files this deployment actually has.
-        // Fit Pages' rule limit by prioritizing the entry graph, then the largest assets.
-        const files = Object.values(bundle).filter(file => file.fileName.startsWith('build/') &&
-          /-[\w-]{8}\.[^/]+$/.test(file.fileName));
-        const entryFiles = new Set(files.flatMap(file => file.type === 'chunk' && file.isEntry ? [file.fileName, ...file.imports] : []));
-        const ranked = files.map(file => ({ name: file.fileName, entry: entryFiles.has(file.fileName),
-          size: file.type === 'chunk' ? file.code.length : file.source.length }));
-        ranked.sort((a, b) => Number(b.entry) - Number(a.entry) || b.size - a.size || a.name.localeCompare(b.name));
-        const available = Math.max(0, PAGES_HEADER_RULE_LIMIT - (headers.match(/^(?:\/|https?:\/\/)/gm) ?? []).length);
-        for (const file of ranked.slice(0, available))
-          headers += `/${file.name}\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n`;
+        // Vite fingerprints the entire build directory. The nested 404 above
+        // makes missing files real 404s; Pages sets no-store on those responses.
+        headers += '/\n  Cache-Control: no-cache\n/build/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n';
+        headers += '/build/404\n  ! Cache-Control\n  Cache-Control: no-store\n';
       }
       await writeFile(headersPath, headers.trimStart());
     },
