@@ -1,10 +1,6 @@
 name: Map performance
 
 on:
-  push:
-    branches: [dynamic-map]
-  pull_request:
-    branches: [dynamic-map]
   workflow_dispatch:
 
 # Standard public-repository runners only. No private checkout, publication,

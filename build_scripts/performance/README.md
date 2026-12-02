@@ -1,4 +1,9 @@
-The workflow builds the candidate, its first parent and the fixed reference once
+Pushes and pull requests to `dynamic-map` run **Map checks**. One job builds
+the candidate, runs the regression tests and counts tile and artwork downloads
+in a fresh browser profile. Closing and reopening a tab preserves the profile.
+
+Run **Map performance** manually from Actions for a timing comparison.
+It builds the candidate, its first parent and the fixed reference once
 in isolated local clones. Builds can run in parallel; the candidate type and
 unit checks run once. The six browser jobs still use separate standard runners:
 Chromium and Firefox, three paired trials each. Each runner measures all three
