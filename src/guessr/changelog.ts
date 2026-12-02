@@ -8,7 +8,7 @@ const features = {
   ...guessrFeatures,
   releaseHistory: {
     title: 'changelog.sinceLastVisit',
-    note: 'Unread updates appear at most once a day. Choose "{{whatsNew}}" in the header to read these notes again.',
+    note: 'When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.',
   },
 };
 
@@ -24,18 +24,18 @@ export const GUESSR_RELEASES: readonly Release<keyof typeof features>[] = [
     id: '2026-11-29',
     features: ['leaderboards'],
     notes: [
-      "Player colors refresh when you reopen a saved result.",
-      "Click a replay step to watch it. Submitted pins stay in view.",
-      "New games draw from different location types and skip repetitive water, lava and rock openings.",
+      "Reopen a saved result to see players’ current Twitch colors.",
+      "Click a replay step to watch it. The pin stays visible when the player sends a guess.",
+      "New games mix different types of locations. They skip clues that open on stretches of water, lava or bare rock.",
     ],
   },
   {
     id: '2026-11-28',
     features: ['finalTurn', 'mapFit', 'competitiveClues'],
     notes: [
-      "In the game menu, the Pro badge is now centered vertically beside the mode name.",
-      "The opening clue now appears for chat participants when the countdown ends.",
-      "The game skips starting locations that still show a single color after you zoom out four times.",
+      "The Pro badge lines up with the mode name in the game menu.",
+      "Chat sees the first clue when the countdown ends.",
+      "The game skips a starting spot if you still see only one color after zooming out four times.",
     ],
   },
   {
@@ -45,7 +45,7 @@ export const GUESSR_RELEASES: readonly Release<keyof typeof features>[] = [
   {
     id: '2026-11-23',
     notes: [
-      "Players voted 8 to 2 to exclude hard puzzles. This applies to new games in all four modes.",
+      "Players voted 8 to 2 to leave out hard puzzles. The vote applies to new games in all four modes.",
     ],
   },
   {
@@ -66,10 +66,10 @@ export const GUESSR_RELEASES: readonly Release<keyof typeof features>[] = [
       "The menu puts {{dailyMode}} beside the other game modes. On phones, each mode has a compact card.",
       "The clue appears above its controls. On small screens, a cost of 0 means the move is free.",
       "Round count and duration are together in game setup.",
-      "Round previews open below their row. Share, Save and the standings are closer together.",
+      "Round previews open under their row. The share and save buttons sit closer to the scores.",
       "On shared {{dailyMode}} results, {{share}} and {{answers}} appear above the scores.",
       "The sign-in panel is centered on the {{dailyMode}} page. Twitch sign-in buttons no longer show the Beta badge.",
-      "When a streamer reconnects during an open round, their saved pin is ready to submit.",
+      "If you reconnect as the streamer during a round, you can send your saved pin.",
       "You can now reopen the release notes.",
       "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.",
       "Round progress and sharing controls are aligned with the timer.",
@@ -87,7 +87,7 @@ export const GUESSR_RELEASES: readonly Release<keyof typeof features>[] = [
       "The streamer’s Pro badge stays beside their name in the chatter view.",
       "The button for sharing a game link fits within the header, including longer translations.",
       "The sharing button is now next to {{startGame}} in the lobby. Its status appears underneath.",
-      "Expired lobbies no longer reopen as ready. Leaving an unavailable game returns you to the menu.",
+      "Expired lobbies no longer appear ready to play. Leaving an unavailable game takes you back to the menu.",
       "Account-link confirmation hides account names and IDs until you choose to show them.",
       "Account-link buttons now match the rest of the interface.",
       "Clue navigation buttons show their keyboard shortcuts.",
@@ -108,20 +108,20 @@ export const GUESSR_RELEASES: readonly Release<keyof typeof features>[] = [
   {
     id: '2026-11-15',
     notes: [
-      "Play 1v1 with an invited opponent. The host needs Pro. The opponent can play for free.",
+      "Invite someone to play 1v1. You need Pro to host. Your opponent plays for free.",
       "The \"{{streaming}}\" option lets chat or your opponent play one round ahead. Turn it off to play each round together. It is on by default for {{streamMode}} and off for 1v1.",
       "{{streamMode}} uses the {{dailyMode}} map with a new set of locations for each game.",
       "Fixed an error that stopped you from creating a game in {{streamMode}} mode.",
       "Before you start a {{streamMode}} game, allow NoitaGuessr to post messages in your Twitch chat.",
       "Submitted answers no longer appear in Twitch chat. Hosts can still post invitation and result links in their channel.",
-      "Fixed repeated sign-in requests. Fixed missing changes to a player's submitted answer after a reconnect or page refresh.",
+      "You no longer have to sign in repeatedly. Changes to a submitted guess survive a reconnect or page refresh.",
       "1v1 uses your existing Pro sign-in. The lobby shows both players and whether they are ready.",
       "Waiting and ready panels are centered.",
       "If you give up a 1v1 match, the results page opens.",
       "On phones, game panels use the full width, with more room for the clue and touch controls.",
       "Use W, A, S and D to move the clue image. Q zooms out. E zooms in.",
       "Move the guess map with the arrow keys. Zoom with + and -.",
-      "The \"{{received}}\" button now looks disabled after your guess is confirmed.",
+      "After the game confirms your guess, the “{{received}}” button looks disabled.",
       "In the results for each round, only player names use player colors. A perfect score of 5,000 points appears in gold.",
       "Game history shows each player's rank and score.",
       "The game results page has a smaller title and a narrower rank column.",

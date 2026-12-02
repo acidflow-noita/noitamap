@@ -5,14 +5,16 @@
     "earlier": "Alterações anteriores",
     "upToDate": "Você já viu todas as atualizações.",
     "sinceLastVisit": "Novidades desde a sua última visita",
-    "history": "As novidades que você ainda não viu aparecem no máximo uma vez por dia. Para reabrir estas notas, selecione “$t(changelog.title)” no menu “…”.",
-    "orb": "Os pedestais agora exibem o ícone correto do orbe brilhante.",
-    "exits": "Removemos a plataforma extra abaixo das saídas da Montanha Sagrada.",
+    "history": "Esta lista abre no máximo uma vez por dia quando há mudanças que você ainda não viu. Para ler de novo, escolha “$t(changelog.title)” no menu “…”.",
+    "orb": "Os pedestais mostram o ícone correto do orbe brilhante.",
+    "exits": "Removemos a plataforma extra sob as saídas da Montanha Sagrada.",
+    "skyTitle": "Céu do mapa normal",
+    "sky": "No mapa dinâmico normal e no Diário correspondente, as montanhas e nuvens aparecem com a luz do início da partida para a sua seed.",
     "poolsTitle": "Piscinas animadas",
-    "pools": "As piscinas da Montanha Sagrada agora têm animação nos mapas de NG+ e Pesadelo.",
-    "mines": "As bordas das rochas na entrada das Minas agora acompanham o terreno ao redor.",
-    "elevator": "No poço do elevador dos Hiisi, agora só aparece o cenário de fundo entre as duas salas das extremidades.",
-    "leaderboardLayout": "A largura da tabela de classificação agora se ajusta ao conteúdo, e a coluna de posição ficou mais estreita."
+    "pools": "A água das piscinas da Montanha Sagrada se move nos mapas NG+ e Pesadelo.",
+    "mines": "As bordas das rochas na entrada das Minas acompanham o terreno.",
+    "elevator": "O elevador dos Hiisi tem terreno nas duas salas das extremidades. Entre elas, você vê apenas o fundo.",
+    "leaderboardLayout": "A tabela se ajusta às pontuações e a coluna de posição ficou mais estreita."
   },
   "fullPixels": {
     "description": "Renderizar o terreno desta seed com resolução completa de pixels. Alterar esta opção recarrega o mapa.",

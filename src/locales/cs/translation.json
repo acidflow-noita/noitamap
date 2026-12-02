@@ -5,14 +5,16 @@
     "earlier": "Dřívější změny",
     "upToDate": "Všechny novinky už jste viděli.",
     "sinceLastVisit": "Novinky od vaší poslední návštěvy",
-    "history": "Nepřečtené novinky se zobrazí nejvýše jednou denně. Tento přehled znovu otevřete výběrem položky „$t(changelog.title)“ v nabídce „…“.",
-    "orb": "Na podstavcích se nyní zobrazuje správná ikona zářící koule.",
+    "history": "Pokud jste některé změny ještě neviděli, seznam se otevře nejvýše jednou denně. Znovu ho otevřete přes „$t(changelog.title)“ v nabídce „…“.",
+    "orb": "Na podstavcích se zobrazuje správná ikona zářící koule.",
     "exits": "Odstranili jsme přebytečnou plošinu pod východy ze Svaté hory.",
+    "skyTitle": "Obloha na běžné mapě",
+    "sky": "Na běžné dynamické mapě i její denní verzi uvidíte hory a mraky ve světle, které má váš seed na začátku hry.",
     "poolsTitle": "Animované nádrže",
-    "pools": "Voda v nádržích Svaté hory se nyní pohybuje na mapách NG+ a Noční můra.",
-    "mines": "Okraje skal u vstupu do dolů nyní kopírují okolní terén.",
-    "elevator": "Ve výtahové šachtě Hiisi je mezi oběma krajními místnostmi nyní vidět jen pozadí.",
-    "leaderboardLayout": "Šířka žebříčku se nyní přizpůsobuje jeho obsahu a sloupec s pořadím je užší."
+    "pools": "Na mapách NG+ a Noční můry se voda v nádržích Svaté hory hýbe.",
+    "mines": "Okraje skal u vstupu do Dolů kopírují terén.",
+    "elevator": "Výtah Hiisi má terén v místnostech na obou koncích. Mezi nimi vidíte jen pozadí.",
+    "leaderboardLayout": "Šířka tabulky se řídí počtem bodů. Sloupec s pořadím zabírá méně místa."
   },
   "fullPixels": {
     "description": "Vykreslit terén tohoto seedu v plném rozlišení po jednotlivých pixelech. Změna nastavení znovu načte mapu.",

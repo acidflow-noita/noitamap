@@ -5,14 +5,16 @@
     "earlier": "Aiemmat muutokset",
     "upToDate": "Olet nähnyt kaikki päivitykset.",
     "sinceLastVisit": "Uutta edellisen käyntisi jälkeen",
-    "history": "Lukemattomat päivitykset näytetään enintään kerran päivässä. Voit avata nämä tiedot uudelleen valitsemalla …-valikosta kohdan ”$t(changelog.title)”.",
-    "orb": "Jalustoilla näkyy nyt kiiltävän pallon oikea kuvake.",
-    "exits": "Pyhän vuoren uloskäyntien alta poistettiin ylimääräinen tasanne.",
+    "history": "Jos et ole vielä nähnyt kaikkia muutoksia, tämä luettelo avautuu enintään kerran päivässä. Voit avata sen uudelleen valitsemalla …-valikosta ”$t(changelog.title)”.",
+    "orb": "Jalustoilla näkyy kiiltävän pallon oikea kuvake.",
+    "exits": "Poistimme ylimääräisen tasanteen Pyhän vuoren uloskäyntien alta.",
+    "skyTitle": "Tavallisen kartan taivas",
+    "sky": "Tavallisella dynaamisella kartalla ja sen päiväkartalla vuoret ja pilvet näkyvät siemenluvun mukaisessa pelin alun valossa.",
     "poolsTitle": "Animoidut altaat",
-    "pools": "Pyhän vuoren altaiden vesi liikkuu nyt NG+- ja Painajainen-kartoilla.",
-    "mines": "Kaivosten sisäänkäynnin kallionreunat noudattavat nyt ympäröivän maaston muotoja.",
-    "elevator": "Hiisien hissikuilussa näkyy nyt päätyhuoneiden välissä pelkkä tausta.",
-    "leaderboardLayout": "Tulostaulukon leveys mukautuu nyt sisältöön, ja sijoitussarake on kapeampi."
+    "pools": "Pyhän vuoren altaiden vesi liikkuu NG+- ja Painajainen-kartoilla.",
+    "mines": "Kivireunat seuraavat maaston muotoa Kaivosten sisäänkäynnillä.",
+    "elevator": "Hiisien hissin kummassakin päässä on huone, jossa näkyy maastoa. Niiden välissä näkyy vain tausta.",
+    "leaderboardLayout": "Pistetaulukko mukautuu pisteiden leveyteen. Sijoitussarake vie vähemmän tilaa."
   },
   "fullPixels": {
     "description": "Piirrä tämän siemenen maasto täydellä pikselitarkkuudella. Asetuksen muuttaminen lataa kartan uudelleen.",

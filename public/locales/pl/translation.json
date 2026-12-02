@@ -5,14 +5,16 @@
     "earlier": "Wcześniejsze zmiany",
     "upToDate": "Wszystkie aktualizacje zostały już wyświetlone.",
     "sinceLastVisit": "Zmiany od ostatniej wizyty",
-    "history": "Nieprzeczytane aktualizacje pojawiają się najwyżej raz dziennie. Aby ponownie otworzyć tę listę, wybierz „$t(changelog.title)” w menu „…”.",
-    "orb": "Na piedestałach wyświetla się teraz właściwa ikona błyszczącej kuli.",
-    "exits": "Usunięto dodatkową platformę pod wyjściami ze Świętej Góry.",
+    "history": "Jeśli są nieprzeczytane zmiany, lista otwiera się najwyżej raz dziennie. Aby zajrzeć do niej ponownie, wybierz „$t(changelog.title)” w menu „…”.",
+    "orb": "Na piedestałach widać właściwą ikonę błyszczącej kuli.",
+    "exits": "Usunęliśmy dodatkową platformę pod wyjściami ze Świętej Góry.",
+    "skyTitle": "Niebo na zwykłej mapie",
+    "sky": "Na zwykłej mapie dynamicznej i jej wersji dziennej góry i chmury mają takie oświetlenie jak na początku gry z wybranym ziarnem.",
     "poolsTitle": "Animowane sadzawki",
-    "pools": "Sadzawki w Świętej Górze są teraz animowane na mapach NG+ i Koszmaru.",
-    "mines": "Krawędzie skał u wejścia do Kopalni odpowiadają teraz kształtowi otaczającego terenu.",
-    "elevator": "W szybie windy Hiisi między pomieszczeniami na obu końcach widać teraz tylko tło.",
-    "leaderboardLayout": "Szerokość tabeli wyników dopasowuje się teraz do zawartości, a kolumna z miejscem jest węższa."
+    "pools": "Woda w basenach Świętej Góry porusza się na mapach NG+ i Koszmaru.",
+    "mines": "Krawędzie skał przy wejściu do Kopalni odpowiadają kształtowi terenu.",
+    "elevator": "W windzie Hiisi teren występuje w pomieszczeniach na obu końcach. Między nimi widać tylko tło.",
+    "leaderboardLayout": "Szerokość tabeli dopasowuje się do wyników. Kolumna z miejscem w rankingu jest węższa."
   },
   "fullPixels": {
     "description": "Renderuj teren tego ziarna w pełnej rozdzielczości pikselowej. Zmiana ustawienia powoduje ponowne wczytanie mapy.",

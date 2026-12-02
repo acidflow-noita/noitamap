@@ -5,14 +5,16 @@
     "earlier": "Eerdere wijzigingen",
     "upToDate": "Je hebt alle updates gezien.",
     "sinceLastVisit": "Nieuw sinds je laatste bezoek",
-    "history": "Ongelezen updates verschijnen hoogstens één keer per dag. Kies ‘$t(changelog.title)’ in het menu ‘…’ om deze notities opnieuw te openen.",
-    "orb": "Op voetstukken staat nu het juiste pictogram voor de glanzende bol.",
-    "exits": "Het extra platform onder de uitgangen van de Heilige Berg is verwijderd.",
+    "history": "Deze lijst opent hoogstens één keer per dag als er wijzigingen zijn die je nog niet hebt gezien. Kies ‘$t(changelog.title)’ in het menu ‘…’ om de lijst weer te openen.",
+    "orb": "Op voetstukken zie je het juiste pictogram voor de glanzende bol.",
+    "exits": "Het extra platform onder de uitgangen van de Heilige Berg is weg.",
+    "skyTitle": "Lucht op de normale kaart",
+    "sky": "Op de normale dynamische kaart en de dagkaart zie je bergen en wolken in het licht waarmee jouw seed begint.",
     "poolsTitle": "Bewegend water",
-    "pools": "Het water in de bassins van de Heilige Berg beweegt nu op de kaarten van NG+ en Nachtmerrie.",
-    "mines": "De rotsranden bij de mijningang volgen nu het omringende terrein.",
-    "elevator": "In de liftschacht van de Hiisi zie je tussen de twee eindkamers nu alleen de achtergrond.",
-    "leaderboardLayout": "Het klassement past zich nu aan de inhoud aan. De kolom met de rang is smaller."
+    "pools": "Op NG+- en Nachtmerriekaarten beweegt het water in de bassins van de Heilige Berg.",
+    "mines": "De rotsranden bij de ingang van de Mijnen volgen de vorm van het terrein.",
+    "elevator": "De Hiisi-lift heeft terrein in de kamers aan beide uiteinden. Daartussen zie je alleen de achtergrond.",
+    "leaderboardLayout": "De ranglijst past bij de scores en de kolom voor de plaats is smaller."
   },
   "fullPixels": {
     "description": "Render het terrein van deze seed op volledige pixelresolutie. Als je deze instelling wijzigt, wordt de kaart opnieuw geladen.",
