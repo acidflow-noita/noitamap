@@ -2,6 +2,7 @@ import { painterFromArchive } from './art';
 import { SkyMatte, type MatteRect } from './matte';
 import { paintSkyOverview, skyOverviewRect } from './overview';
 import { startingSky } from './start-state';
+import { SkyTileCache } from './tile-cache';
 
 export interface SkySetup {
   seed: number;
@@ -29,12 +30,12 @@ const artwork = asset(new URL('./sky-art.bin', import.meta.url));
 const resources = Promise.all([matte, artwork]);
 void resources.catch(() => {}); // Report setup errors when the seed arrives.
 
-function bitmap(rgba: Uint8ClampedArray, width: number, height: number) {
+function paintedCanvas(rgba: Uint8ClampedArray, width: number, height: number) {
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw Error('Sky canvas unavailable');
   ctx.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
-  return canvas.transferToImageBitmap();
+  return canvas;
 }
 
 async function bakedOverview(url: string) {
@@ -45,15 +46,19 @@ async function bakedOverview(url: string) {
 }
 
 let paint: Awaited<ReturnType<typeof painterFromArchive>>;
+const cache = import.meta.env.PROD && typeof indexedDB !== 'undefined' ? new SkyTileCache() : undefined;
+let cachePrefix: string;
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
     if (data.type === 'start') {
       const { seed, ngPlus, startedAt } = data.setup;
+      // The built worker URL fingerprints the painter, artwork and matte.
+      cachePrefix = [self.location.pathname, seed, ngPlus, Math.floor(startedAt / 3600000)].join('/');
       const painter = artwork.then(response => painterFromArchive(response, startingSky(seed, ngPlus, new Date(startedAt))));
       const localOverview = async () => {
         const [capture, draw] = await Promise.all([unpack(new URL('./regular-sky-overview.bin', import.meta.url)), painter]);
         const pixels = paintSkyOverview(new Uint8Array(capture), draw);
-        return bitmap(pixels, skyOverviewRect.width, skyOverviewRect.height);
+        return paintedCanvas(pixels, skyOverviewRect.width, skyOverviewRect.height).transferToImageBitmap();
       };
       const overview = data.overviewUrl ? bakedOverview(data.overviewUrl).catch(localOverview) : localOverview();
       await Promise.all([
@@ -62,10 +67,17 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       ]);
       return;
     }
-    const alpha = await (await matte).raster(data.rect);
-    if (!alpha) { self.postMessage({ id: data.id }); return; }
-    const image = bitmap(paint(data.rect, alpha), data.rect.width, data.rect.height);
-    self.postMessage({ id: data.id, bitmap: image }, { transfer: [image] });
+    const { rect, id } = data;
+    const key = [cachePrefix, rect.x, rect.y, rect.step, rect.width, rect.height].join('/');
+    let image = await cache?.read(key);
+    if (image === undefined) {
+      const alpha = await (await matte).raster(rect);
+      const canvas = alpha ? paintedCanvas(paint(rect, alpha), rect.width, rect.height) : undefined;
+      void cache?.remember(key, canvas);
+      image = canvas?.transferToImageBitmap() ?? null;
+    }
+    if (image) self.postMessage({ id, bitmap: image }, { transfer: [image] });
+    else self.postMessage({ id });
   } catch (error) {
     self.postMessage({ id: data.type === 'paint' ? data.id : undefined, error: String(error) });
   }

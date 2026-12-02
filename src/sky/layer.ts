@@ -107,7 +107,7 @@ function createSkySession(viewer: any, previous?: Session): Session | undefined 
     stale: () => boolean;
     done: (bmp?: ImageBitmap) => void;
   };
-  let current: Paint | undefined;
+  const inFlight = new Map<number, Paint>();
   const queue = new Map<number, Paint>();
   let releaseSwap: (() => void) | undefined;
   const swap = displayedOverview.has(viewer)
@@ -128,16 +128,25 @@ function createSkySession(viewer: any, previous?: Session): Session | undefined 
   function dispatch() {
     if (disposed || !ready || !overviewReady) return;
     clearTimeout(startupTimeout);
-    if (current) return;
-    for (const [id, task] of queue) {
-      queue.delete(id);
+    if (inFlight.size >= 4 || !queue.size) return;
+    const view = viewer.viewport?.getBounds(true);
+    function visible(rect: MatteRect) {
+      return !!view && rect.x < view.x + view.width && rect.y < view.y + view.height &&
+        rect.x + rect.width * rect.step > view.x && rect.y + rect.height * rect.step > view.y;
+    }
+    // The capture loader also warms whole-world overviews. Visible detail
+    // goes first, and independent disk-cache hits can decode concurrently.
+    const pending = [...queue.values()].sort((a, b) =>
+      Number(visible(b.rect)) - Number(visible(a.rect)) || a.rect.step - b.rect.step);
+    for (const task of pending) {
+      queue.delete(task.id);
       if (task.stale()) {
         task.done();
         continue;
       }
-      current = task;
-      worker.postMessage({ type: "paint", id, rect: task.rect });
-      break;
+      inFlight.set(task.id, task);
+      worker.postMessage({ type: "paint", id: task.id, rect: task.rect });
+      if (inFlight.size >= 4) break;
     }
   }
   // OSD owns the original WebP and the two-pixel overlap. Add the missing
@@ -202,8 +211,8 @@ function createSkySession(viewer: any, previous?: Session): Session | undefined 
     }
     releaseSwap?.();
     worker.terminate();
-    current?.done();
-    current = undefined;
+    for (const task of inFlight.values()) task.done();
+    inFlight.clear();
     for (const task of queue.values()) task.done();
     queue.clear();
     viewer.removeHandler("map-change-start", dispose);
@@ -241,9 +250,9 @@ function createSkySession(viewer: any, previous?: Session): Session | undefined 
     } else if (data.ready) {
       ready = true;
       dispatch();
-    } else if (current && data.id === current.id) {
-      current.done(data.bitmap);
-      current = undefined;
+    } else if (inFlight.has(data.id)) {
+      inFlight.get(data.id)!.done(data.bitmap);
+      inFlight.delete(data.id);
       dispatch();
     } else data.bitmap?.close();
   };

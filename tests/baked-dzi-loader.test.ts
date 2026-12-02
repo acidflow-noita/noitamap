@@ -317,6 +317,31 @@ describe("baked DZI rendering", () => {
     await source.downloadTileStart({ ...job, src: unversioned, tries: 1 });
     expect(fetch).toHaveBeenLastCalledWith(unversioned, expect.objectContaining({ cache: 'default' }));
   });
+  it('reopens the saved DZI geometry only for the same publication and world', () => {
+    const entries = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => entries.get(k), setItem: (k: string, v: string) => entries.set(k, v) });
+    class DziTileSource {
+      constructor(readonly descriptor: unknown) {}
+      configure(descriptor: unknown) { return descriptor; }
+    }
+    vi.stubGlobal('OpenSeadragon', { DziTileSource });
+    const image = { Size: { Width: 35840, Height: 73728 }, TileSize: 512, Overlap: 2, Format: 'webp' };
+    const inputs: unknown[] = [];
+    const viewer = { addTiledImage(options: any) {
+      inputs.push(options.tileSource);
+      options.success({ item: { source: { Image: image } } });
+    } };
+    const p = { pw: 0, x: 0, y: 0, width: 35840, dziUrl: 'https://daily-middle.acidflow.stream/map.dzi',
+      bust: '2026-12-02T10:51:12.751Z' };
+    addBakedDZIsToOSD(viewer, [p]);
+    addBakedDZIsToOSD(viewer, [p]);
+    addBakedDZIsToOSD(viewer, [{ ...p, bust: '2026-12-02T11:00:00Z' }]);
+    addBakedDZIsToOSD(viewer, [{ ...p, dziUrl: 'https://daily-left.acidflow.stream/map.dzi' }]);
+    expect(inputs[0]).toBe(p.dziUrl + '?v=2026-12-02T10%3A51%3A12.751Z');
+    expect(inputs[1]).toEqual(new DziTileSource({ Image: image }));
+    expect(inputs[2]).toBe(p.dziUrl + '?v=2026-12-02T11%3A00%3A00Z');
+    expect(inputs[3]).toEqual(expect.stringContaining('daily-left.acidflow.stream/map.dzi?v='));
+  });
   it.each(["0", "1"])(
     "uses completed full-pixel bakes with live rendering disabled, ignoring old preference (%s)",
     async (preference) => {

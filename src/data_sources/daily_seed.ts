@@ -89,6 +89,10 @@ function fetchSeed(cache: SeedCache, url: string, force: boolean): Promise<numbe
         cache.at = Date.now();
         cache.seed = seed;
         cache.utcDate = today;
+        if (cache === daily) {
+          try { localStorage.setItem("noitamap-daily-preload", today + "/" + seed); }
+          catch { /* Preloading is optional. */ }
+        }
         notifyDailySeedIdentity();
       }
       return seed;

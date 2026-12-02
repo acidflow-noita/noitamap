@@ -1,6 +1,8 @@
 declare const OpenSeadragon: any;
 
-type Entry = { item: any; tile: any; bytes: number };
+type Entry = { item: any; tile: any; bytes: number; recent?: boolean };
+type Detail = [level: number, x: number, y: number];
+const recentLimit = 8;
 
 /** Keep a small, complete image behind static and baked DZI detail. OSD's
  * immediateRender can finish a close view without ever loading its overview,
@@ -10,6 +12,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   if (!cache || typeof cache._freeOldRecordRoutine !== 'function') return () => {};
   const maxBytes = Math.max(0, options.maxBytes ?? 24 * 1024 * 1024);
   const images = new Map<any, Entry[]>(), pinned = new Set<any>(), active = new Set<any>();
+  const recent = new Map<any, Detail[]>();
   let queue: Entry[] = [], bytes = 0, disposed = false, scheduled = false;
   const originalFree = cache._freeOldRecordRoutine;
   const protectedFree = function(this: any, ...args: any[]) {
@@ -22,12 +25,49 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   };
   cache._freeOldRecordRoutine = protectedFree;
 
+  // Keep coordinates only. OSD owns the decoded images and the browser owns
+  // their versioned HTTP responses. A closed tab loses OSD's decoded cache.
+  const historyKey = (source: any) => 'noitamap-recent-tiles:' + source.tilesUrl;
+  function rememberDetails(): void {
+    for (const item of images.keys()) {
+      const source = item.source;
+      if (!source.queryParams || !source.tilesUrl || !item.getDrawArea()) continue;
+      const tiles = (cache.getLoadedTilesFor(item) as any[])
+        .filter(tile => tile.loaded && tile.level > source.getClosestLevel() + 2)
+        .sort((a, b) => b.level - a.level || b.lastTouchTime - a.lastTouchTime)
+        .slice(0, recentLimit).map(tile => [tile.level, tile.x, tile.y]);
+      if (!tiles.length) continue;
+      try { localStorage.setItem(historyKey(source), JSON.stringify([source.queryParams, tiles])); }
+      catch { /* Storage is optional. */ }
+    }
+  }
+  const onHidden = () => { if (document.hidden) rememberDetails(); };
+  function restoreDetails(): void {
+    for (const [item, details] of recent) {
+      const area = item.getDrawArea();
+      if (!area || !item.getFullyLoaded() || !item.lastDrawn?.length) continue;
+      recent.delete(item);
+      const drawnLevel = Math.max(...item.lastDrawn.map((entry: any) => entry.tile.level));
+      const source = item.source;
+      for (const address of details) {
+        if (!Array.isArray(address) || address.length !== 3 || !address.every(Number.isSafeInteger)) continue;
+        const [level, x, y] = address;
+        if (level <= drawnLevel || level > source.maxLevel || x < 0 || y < 0) continue;
+        const count = source.getNumTiles(level);
+        if (x >= count.x || y >= count.y || !area.intersection(source.getTileBounds(level, x, y))) continue;
+        const tile = item._getTile(x, y, level, OpenSeadragon.now(), count);
+        queue.push({ item, tile, bytes: 0, recent: true });
+      }
+    }
+  }
   function pump(): void {
     scheduled = false;
     if (disposed) return;
+    if (recent.size) restoreDetails();
     while (active.size < 2 && queue.length) {
       const entry = queue.shift()!, { item, tile } = entry;
       if (!images.has(item) || tile.loaded || tile.loading || !tile.exists) continue;
+      if (entry.recent && !item.getDrawArea()?.intersection?.(tile.bounds)) continue;
       // OSD clears its waiting download queue during camera updates without a
       // tile completion event. Keep our work here until it can start directly.
       if (item._imageLoader.canAcceptNewJob?.() === false) {
@@ -50,7 +90,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   }
   function settled({ tile }: any): void {
     active.delete(tile);
-    if (queue.length) schedule();
+    if (queue.length || recent.size) schedule();
   }
   function add({ item }: any): void {
     // AppOSD's later add-item handler identifies static base sources; the baked
@@ -61,6 +101,11 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
         || viewer.world.getIndexOfItem(item) < 0) return;
       const source = item.source, entries: Entry[] = [];
       images.set(item, entries);
+      try {
+        const stored = JSON.parse(localStorage.getItem(historyKey(source)) ?? 'null');
+        if (source.queryParams && stored?.[0] === source.queryParams && Array.isArray(stored[1]))
+          recent.set(item, stored[1].slice(0, recentLimit));
+      } catch { /* A new source opens normally without a saved view. */ }
       const cutoff = source.getClosestLevel();
       // The single-tile level guarantees coverage first. Two levels above it
       // improve the resident overview without retaining a multi-gigabyte map.
@@ -91,6 +136,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       bytes -= entry.bytes; pinned.delete(entry.tile); active.delete(entry.tile);
     }
     images.delete(item);
+    recent.delete(item);
     queue = queue.filter(entry => entry.item !== item);
     schedule();
   }
@@ -113,6 +159,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   viewer.addHandler('update-viewport', schedule);
   viewer.addHandler('map-source-version-change', refresh);
   viewer.addHandler('before-destroy', dispose);
+  window.addEventListener('pagehide', rememberDetails);
+  document.addEventListener('visibilitychange', onHidden);
   for (let i = 0; i < viewer.world.getItemCount(); i++) add({ item: viewer.world.getItemAt(i) });
   function dispose(): void {
     if (disposed) return;
@@ -124,9 +172,11 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     viewer.removeHandler('update-viewport', schedule);
     viewer.removeHandler('map-source-version-change', refresh);
     viewer.removeHandler('before-destroy', dispose);
+    window.removeEventListener('pagehide', rememberDetails);
+    document.removeEventListener('visibilitychange', onHidden);
     if (cache._freeOldRecordRoutine === protectedFree) cache._freeOldRecordRoutine = originalFree;
     if (viewer.staticBackgroundResidency === stats) delete viewer.staticBackgroundResidency;
-    images.clear(); pinned.clear(); active.clear(); queue = []; bytes = 0;
+    images.clear(); recent.clear(); pinned.clear(); active.clear(); queue = []; bytes = 0;
   }
   return dispose;
 }

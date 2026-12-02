@@ -345,12 +345,30 @@ export function addBakedDZIsToOSD(
   // center loads first and the closest parallel worlds follow it outward.
   const ordered = [...placements].sort((a, b) => Math.abs(a.pw) - Math.abs(b.pw));
   for (const p of ordered) {
+    const versionQuery = `?v=${encodeURIComponent(p.bust)}`;
+    const exactBake = /^\d{4}-\d\d-\d\dT/.test(p.bust) && Number.isFinite(Date.parse(p.bust));
+    const descriptorKey = 'noitamap-dzi:' + p.dziUrl;
+    let tileSource: any = exactBake ? p.dziUrl + versionQuery : p.dziUrl;
+    if (exactBake) {
+      try {
+        const stored = JSON.parse(localStorage.getItem(descriptorKey) ?? 'null');
+        if (stored?.revision === p.bust && Number(stored.image?.Size?.Width) === p.width) {
+          const options = OpenSeadragon.DziTileSource.prototype.configure({ Image: stored.image }, p.dziUrl);
+          tileSource = new OpenSeadragon.DziTileSource(options);
+        }
+      } catch { /* A miss or unavailable storage uses the real descriptor. */ }
+    }
     viewer.addTiledImage({
-      tileSource: p.dziUrl,
+      tileSource,
       x: p.x,
       y: p.y,
       width: p.width,
       success: (event: any) => {
+        if (exactBake && typeof tileSource === 'string' && event.item.source.Image) {
+          try {
+            localStorage.setItem(descriptorKey, JSON.stringify({ revision: p.bust, image: event.item.source.Image }));
+          } catch { /* The next visit can fetch the descriptor again. */ }
+        }
         // Tag the source so clearDynamicOverlays / renderGenerationResult can
         // tell baked biome DZIs apart from the static base map's DZIs (both
         // have a string tilesUrl, which is what the base-layer heuristic
@@ -409,11 +427,10 @@ export function addBakedDZIsToOSD(
         // hard refresh. __bakedBust tells that handler to leave us alone.
         try {
           event.item.source.__bakedBust = true;
-          const versionQuery = `?v=${encodeURIComponent(p.bust)}`;
           event.item.source.queryParams = versionQuery;
           // Older archives can supply only a seed. A second bake of that seed
           // can change its pixels without changing its URL, so revalidate it.
-          if (/^\d{4}-\d\d-\d\dT/.test(p.bust) && Number.isFinite(Date.parse(p.bust)))
+          if (exactBake)
             event.item.source.downloadTileStart = (job: ImageJob) => loadVersionedTile(job, versionQuery);
         } catch {}
         try {
