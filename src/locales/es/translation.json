@@ -11,6 +11,8 @@
     "reusableDaily": "Añadida la reutilización de teselas entre mapas diarios. Las que coinciden con la nueva versión permanecen en la caché.",
     "orb": "Corregido el icono de los orbes brillantes sobre pedestales.",
     "exits": "Eliminada la plataforma sobrante bajo las salidas de la Montaña Sagrada.",
+    "modeSkiesTitle": "Cielo de NG+ y Pesadilla",
+    "modeSkies": "Se añadieron montañas, nubes e iluminación del cielo a los mapas de NG+ y Pesadilla.",
     "skyTitle": "Cielo del mapa normal",
     "sky": "Añadidas montañas y nubes al mapa dinámico normal y a su versión diaria, con la luz del inicio de la partida para la semilla elegida.",
     "poolsTitle": "Estanques animados",

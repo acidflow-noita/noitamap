@@ -11,6 +11,8 @@
     "reusableDaily": "Adicionado o reaproveitamento de blocos entre mapas diários. Os blocos idênticos aos da nova versão ficam no cache.",
     "orb": "Corrigido o ícone do orbe brilhante nos pedestais.",
     "exits": "Removida a plataforma extra sob as saídas da Montanha Sagrada.",
+    "modeSkiesTitle": "Céu do NG+ e do Pesadelo",
+    "modeSkies": "Adicionadas montanhas, nuvens e iluminação do céu aos mapas do NG+ e do Pesadelo.",
     "skyTitle": "Céu do mapa normal",
     "sky": "Adicionadas montanhas e nuvens ao mapa dinâmico normal e ao Diário, com a luz do início da partida para a seed escolhida.",
     "poolsTitle": "Piscinas animadas",

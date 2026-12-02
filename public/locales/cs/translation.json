@@ -11,6 +11,8 @@
     "reusableDaily": "Přidáno opětovné použití dlaždic mezi denními mapami. Dlaždice shodné s novou mapou zůstanou v mezipaměti.",
     "orb": "Opravena ikona zářících koulí na podstavcích.",
     "exits": "Odstraněna přebytečná plošina pod východy ze Svaté hory.",
+    "modeSkiesTitle": "Obloha v NG+ a Noční můře",
+    "modeSkies": "Na mapách NG+ a Noční můry přibyly hory, mraky a osvětlení oblohy.",
     "skyTitle": "Obloha na běžné mapě",
     "sky": "Na běžnou dynamickou mapu a její denní verzi přidány hory a mraky s osvětlením ze začátku hry pro zvolený seed.",
     "poolsTitle": "Animované nádrže",

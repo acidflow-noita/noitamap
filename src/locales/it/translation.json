@@ -11,6 +11,8 @@
     "reusableDaily": "Aggiunto il riutilizzo dei riquadri tra le mappe giornaliere. I riquadri identici a quelli della nuova mappa restano nella cache.",
     "orb": "Corretta l’icona degli orbi scintillanti sui piedistalli.",
     "exits": "Rimossa la piattaforma di troppo sotto le uscite della Montagna Sacra.",
+    "modeSkiesTitle": "Cielo in NG+ e Incubo",
+    "modeSkies": "Aggiunti montagne, nuvole e illuminazione del cielo alle mappe NG+ e Incubo.",
     "skyTitle": "Cielo della mappa normale",
     "sky": "Aggiunte montagne e nuvole alla mappa dinamica normale e alla sua versione giornaliera, con la luce di inizio partita del seed scelto.",
     "poolsTitle": "Vasche animate",

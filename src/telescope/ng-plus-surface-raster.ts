@@ -1,3 +1,4 @@
+import type { SkyRect } from '../sky/parallax';
 import { cacheMaterialAt } from './material-cache';
 import type { NGPlusSurfaceLandmarkMask } from './ng-plus-surface-landmarks';
 import { NG_PLUS_SURFACE_TOP } from './ng-plus-surface-layout';
@@ -36,7 +37,7 @@ function preserveLandmarks(data: Uint8ClampedArray, masks: StaticTerrainMask[], 
 
 /** Render only the Hills cells that the NG+ Lua map assigned another surface. */
 export async function createNGPlusSurfaceRaster(seed: number, pixels: Uint32Array, cells: Uint16Array,
-  landmarks: NGPlusSurfaceLandmarkMask[]) {
+  landmarks: NGPlusSurfaceLandmarkMask[], paintSky?: (rect: SkyRect, alpha: Uint8Array) => Uint8ClampedArray) {
   const mapWidth = pixels.length / 48;
   const changed = new Uint8Array(pixels.length);
   for (const index of cells) changed[index] = 1;
@@ -79,6 +80,7 @@ export async function createNGPlusSurfaceRaster(seed: number, pixels: Uint32Arra
     // Only native texels share the edge pass's spatial material cache.
     const sample = step === 1 ? materialAt : surfaceMaterialAt;
     let hasMaterial = false;
+    let sky: Uint8Array | undefined;
     for (let row = 0; row < height; row++) {
       const sy = firstY + row * step;
       for (let col = 0; col < width; col++) {
@@ -90,12 +92,23 @@ export async function createNGPlusSurfaceRaster(seed: number, pixels: Uint32Arra
         if (id < 0) continue;
         const offset = (row * width + col) * 4;
         data[offset + 3] = 255;
-        if (id === 0) continue;
+        if (id === 0) {
+          if (paintSky) (sky ??= new Uint8Array(width * height))[offset / 4] = 255;
+          continue;
+        }
         hasMaterial = true;
         const p = id * 4, entry = colors[p] & 255;
         const rgba = entry ? materialTexelRGBA(atlas, entry, sx, sy)
           : (((colors[p] >>> 8) << 24) | (colors[p + 1] << 16) | (colors[p + 2] << 8) | colors[p + 3]) >>> 0;
         if (rgba !== -1) writeRGBA(data, offset, compositeTerrain(rgba, CAPTURE_SKY));
+      }
+    }
+    if (sky && paintSky) {
+      const rgba = paintSky({ x, y, width, height, step }, sky);
+      const colors = new Uint32Array(rgba.buffer, rgba.byteOffset, sky.length);
+      const output = new Uint32Array(data.buffer);
+      for (let i = 0; i < sky.length; i++) {
+        if (sky[i]) output[i] = colors[i];
       }
     }
     if (step === 1 && hasMaterial) edges.paint(data, x, y, width, height, owns);

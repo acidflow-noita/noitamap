@@ -75,13 +75,24 @@ for (const [tag] of registry.matchAll(/<Biome\b[^>]*>/g)) {
   const base = dry.get(biome) ?? 0;
   codes.set(color, base | ((snow.get(biome) ?? base) << 4));
 }
-const cells = Uint8Array.from({ length: map.width * map.height }, (_, i) => {
-  const p = i * 4;
-  return codes.get(map.data[p] << 16 | map.data[p + 1] << 8 | map.data[p + 2]) ?? 0;
-});
-planes.push(cells);
+function gradeCells(map) {
+  return Uint8Array.from({ length: map.width * map.height }, (_, i) => {
+    const p = i * 4;
+    return codes.get(map.data[p] << 16 | map.data[p + 1] << 8 | map.data[p + 2]) ?? 0;
+  });
+}
+planes.push(gradeCells(map));
 const grading = { width: map.width, height: map.height, offsetY, targets };
-const index = Buffer.from(JSON.stringify({ sprites, biomes, grading }));
+const modeGrades = {};
+const ng = await data.file('data/biome_impl/biome_map_newgame_plus.png').async('arraybuffer');
+const nightmare = await readFile(new URL('../lib/noita-telescope-vm/data/biome_maps/biome_map_nightmare.png', import.meta.url));
+for (const [mode, png] of [['ng-plus', ng], ['nightmare', Uint8Array.from(nightmare).buffer]]) {
+  const layout = decodePngToRgba(png);
+  if (layout.width !== 64 || layout.height !== 48) throw Error('Unexpected sky biome dimensions: ' + mode);
+  modeGrades[mode] = { width: layout.width, height: layout.height };
+  planes.push(gradeCells(layout));
+}
+const index = Buffer.from(JSON.stringify({ sprites, biomes, grading, modeGrades }));
 const length = Buffer.alloc(4);
 length.writeUInt32LE(index.length);
 await writeFile(new URL('../src/sky/sky-art.bin', import.meta.url),

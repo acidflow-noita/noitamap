@@ -142,8 +142,7 @@ export function originFor(prefix: BakedMapPrefix, world: World): string {
   return `https://${prefix}-${world}.acidflow.stream`;
 }
 
-function regularSky(prefix: BakedMapPrefix, middle: PerWorldManifest): BakedSky {
-  if (prefix !== 'daily' && prefix !== 'previous-daily') return {};
+function publishedSky(prefix: BakedMapPrefix, middle: PerWorldManifest): BakedSky {
   const clock = middle.skyStartedAt;
   if (typeof clock !== 'number' || !Number.isSafeInteger(clock)) return {};
   const hasOverview = middle.skyOverviewVersion === skyOverviewVersion;
@@ -185,7 +184,7 @@ export async function probeBakedDZIs(
   prefix: BakedMapPrefix,
   requestedSeed: number | Promise<number>,
   signal?: AbortSignal,
-  onRegularSky?: (seed: number, sky: BakedSky, generatedAt?: string) => void,
+  onSky?: (seed: number, sky: BakedSky, generatedAt?: string) => void,
   manageRetention = true
 ): Promise<BakedDziProbeResult> {
   const checked = Date.now();
@@ -193,12 +192,14 @@ export async function probeBakedDZIs(
   const middleIndex = WORLDS.indexOf('middle');
   const pending = Promise.all(requests);
   const seed = typeof requestedSeed === 'number' ? requestedSeed : await requestedSeed;
-  if (onRegularSky && (prefix === 'daily' || prefix === 'previous-daily')) {
+  if (onSky) {
     // The sky spans the three worlds in a single image. Its identity only
     // depends on this manifest. Terrain still validates all three below.
     void requests[middleIndex].then(m => {
-      if (m?.world === 'middle' && m.seed === seed && !signal?.aborted)
-        onRegularSky(seed, regularSky(prefix, m), m.generatedAt);
+      if (m?.world === 'middle' && m.seed === seed && !signal?.aborted &&
+          (m.gameMode ?? 'normal') === (prefix === 'nightmare' ? 'nightmare' : 'normal') &&
+          (m.ngPlus ?? 0) === (prefix.startsWith('ng-plus-') ? 1 : 0))
+        onSky(seed, publishedSky(prefix, m), m.generatedAt);
     });
   }
   const report = prefix === 'nightmare' || isLocalBakeView() ? undefined : beginDailyBakeCheck(prefix, seed);
@@ -315,7 +316,7 @@ export async function probeBakedDZIs(
   const middle = manifests[middleIndex]!;
   if (manageRetention && !signal?.aborted) confirmBakedPublication(prefix, seed, placements, checked);
   return finish({ baked: true, prefix, placements, decorationsBaked, fullPixelsBaked,
-    ...regularSky(prefix, middle),
+    ...publishedSky(prefix, middle),
     ...(WORLDS.every(world => worldRenderIds[world] === renderId) ? { renderId } : { worldRenderIds }),
     includesNightmareEdges, sceneBasedTempleCrystals });
 }

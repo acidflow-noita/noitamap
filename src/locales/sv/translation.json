@@ -11,6 +11,8 @@
     "reusableDaily": "Lagt till återanvändning av kartrutor mellan dagskartor. Rutor som är identiska med den nya kartans ligger kvar i cachen.",
     "orb": "Rättat ikonen för glänsande klot på piedestaler.",
     "exits": "Tagit bort den extra plattformen under utgångarna från det heliga berget.",
+    "modeSkiesTitle": "Himlen i NG+ och Mardröm",
+    "modeSkies": "Lagt till berg, moln och himmelsljus på kartorna för NG+ och Mardröm.",
     "skyTitle": "Himlen på den vanliga kartan",
     "sky": "Lagt till berg och moln på den vanliga dynamiska kartan och dess dagskarta, med samma ljus som i början av spelet för det valda fröet.",
     "poolsTitle": "Animerade bassänger",

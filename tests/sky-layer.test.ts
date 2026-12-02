@@ -102,6 +102,8 @@ it('holds incoming sky tiles until the whole overview is ready and releases work
     return removeOverview;
   });
   primeSeededSky(viewer);
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: "prime", mode: "regular" });
+  postMessage.mockClear();
   const ctx = { save: vi.fn(), restore: vi.fn(), drawImage: vi.fn(), globalCompositeOperation: '' };
   const event = { tile: { level: 15, x: 3, y: 2 }, tiledImage: capture, outdated: () => false, getData: vi.fn().mockResolvedValue(ctx) };
   const frame = handlers.get('tile-invalidated')(event);

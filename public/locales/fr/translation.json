@@ -11,6 +11,8 @@
     "reusableDaily": "Ajout de la réutilisation des tuiles entre les cartes du jour. Les tuiles identiques à celles de la nouvelle carte restent en cache.",
     "orb": "Correction de l’icône des orbes brillants sur les piédestaux.",
     "exits": "Suppression de la plateforme en trop sous les sorties de la Montagne sacrée.",
+    "modeSkiesTitle": "Ciel en NG+ et en Cauchemar",
+    "modeSkies": "Ajout des montagnes, des nuages et de l’éclairage du ciel sur les cartes NG+ et Cauchemar.",
     "skyTitle": "Ciel de la carte normale",
     "sky": "Ajout de montagnes et de nuages sur la carte dynamique normale et sa version du jour, avec la lumière du début de partie pour la graine choisie.",
     "poolsTitle": "Bassins animés",

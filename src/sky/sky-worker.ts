@@ -5,12 +5,15 @@ import { startingSky } from './start-state';
 import { SkyTileCache } from './tile-cache';
 import { bakedImages } from '../telescope/baked-tile-cache';
 
+import type { SkyMode } from './modes';
+
 export interface SkySetup {
   seed: number;
   ngPlus: number;
   startedAt: number;
 }
 type Request =
+  | { type: 'prime'; mode: SkyMode }
   | { type: 'start'; setup: SkySetup; overviewUrl?: string }
   | { type: 'paint'; rect: MatteRect; id: number };
 
@@ -24,12 +27,19 @@ async function unpack(url: URL) {
   return new Response(response.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
-// Start the two shared downloads while the opener resolves the seed and bake.
-const matte = unpack(new URL('./regular-matte.bin', import.meta.url)).then(bytes =>
-  new SkyMatte(bytes, () => unpack(new URL('./regular-matte-fine.bin', import.meta.url))));
+// Prime only the selected capture while the viewer resolves its seed.
+const assets = {
+  'regular': { matte: new URL('./regular-matte.bin', import.meta.url),
+    fine: new URL('./regular-matte-fine.bin', import.meta.url), overview: new URL('./regular-sky-overview.bin', import.meta.url) },
+  'ng-plus': { matte: new URL('./ng-plus-matte.bin', import.meta.url),
+    fine: new URL('./ng-plus-matte-fine.bin', import.meta.url), overview: new URL('./ng-plus-sky-overview.bin', import.meta.url) },
+  'nightmare': { matte: new URL('./nightmare-matte.bin', import.meta.url),
+    fine: new URL('./nightmare-matte-fine.bin', import.meta.url), overview: new URL('./nightmare-sky-overview.bin', import.meta.url) },
+};
 const artwork = asset(new URL('./sky-art.bin', import.meta.url));
-const resources = Promise.all([matte, artwork]);
-void resources.catch(() => {}); // Report setup errors when the seed arrives.
+void artwork.catch(() => {});
+let mode: SkyMode;
+let matte: Promise<SkyMatte>;
 
 function paintedCanvas(rgba: Uint8ClampedArray, width: number, height: number) {
   const canvas = new OffscreenCanvas(width, height);
@@ -47,8 +57,8 @@ async function decodeOverview(blob: Blob) {
 }
 
 async function bakedOverview(url: string, seed: number) {
-  const key = 'sky/' + new URL(url, self.location.href).pathname.split('/').pop();
-  const owner = 'regular:' + seed;
+  const key = 'sky/' + mode + '/' + new URL(url, self.location.href).pathname.split('/').pop();
+  const owner = mode === 'nightmare' ? 'nightmare' : (mode === 'ng-plus' ? 'ng1:' : 'regular:') + seed;
   const saved = await bakedImages.get(key, owner);
   if (saved) {
     try { return await decodeOverview(saved.blob); } catch { /* Fetch a clean copy. */ }
@@ -64,13 +74,20 @@ const cache = import.meta.env.PROD && typeof indexedDB !== 'undefined' ? new Sky
 let cachePrefix: string;
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
+    if (data.type === 'prime') {
+      mode = data.mode;
+      const files = assets[mode];
+      matte = unpack(files.matte).then(bytes => new SkyMatte(bytes, () => unpack(files.fine)));
+      void matte.catch(() => {}); // Report initialization failures after start.
+      return;
+    }
     if (data.type === 'start') {
       const { seed, ngPlus, startedAt } = data.setup;
       // The built worker URL fingerprints the painter, artwork and matte.
-      cachePrefix = [self.location.pathname, seed, ngPlus, Math.floor(startedAt / 3600000)].join('/');
-      const painter = artwork.then(response => painterFromArchive(response, startingSky(seed, ngPlus, new Date(startedAt))));
+      cachePrefix = [self.location.pathname, mode, seed, ngPlus, Math.floor(startedAt / 3600000)].join('/');
+      const painter = artwork.then(response => painterFromArchive(response, startingSky(seed, ngPlus, new Date(startedAt)), [], mode));
       const localOverview = async () => {
-        const [capture, draw] = await Promise.all([unpack(new URL('./regular-sky-overview.bin', import.meta.url)), painter]);
+        const [capture, draw] = await Promise.all([unpack(assets[mode].overview), painter]);
         const pixels = paintSkyOverview(new Uint8Array(capture), draw);
         return paintedCanvas(pixels, skyOverviewRect.width, skyOverviewRect.height).transferToImageBitmap();
       };

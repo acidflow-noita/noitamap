@@ -98,9 +98,9 @@ describe('URL seed request ownership', () => {
     try {
       const first = pipeline.runDynamicMap(91, false, { viewer });
       await presenting.promise;
-      expect(sky).toHaveBeenCalledExactlyOnceWith(viewer, 91, 0, expect.any(Number));
+      expect(sky).toHaveBeenCalledExactlyOnceWith(viewer, 91, 0, expect.any(Number), undefined, 'regular');
       await pipeline.runDynamicMap(92, false, { viewer });
-      expect(sky).toHaveBeenLastCalledWith(viewer, 92, 0, expect.any(Number));
+      expect(sky).toHaveBeenLastCalledWith(viewer, 92, 0, expect.any(Number), undefined, 'regular');
       resume.resolve();
       expect(await first).toBeNull();
       expect(sky).toHaveBeenCalledTimes(2);
@@ -141,7 +141,7 @@ describe('URL seed request ownership', () => {
       expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(slot, seed, undefined, expect.any(Function));
       expect(fetchBakedGeneration).toHaveBeenCalledWith(slot, ['left', 'middle', 'right'], seed, 'ng1', true);
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
-      expect(sky).not.toHaveBeenCalled();
+      expect(sky).toHaveBeenCalledWith(expect.any(Object), seed, 1, expect.any(Number), undefined, 'ng-plus');
       expect(generateDynamicMap).not.toHaveBeenCalled();
     } finally { pipeline.clearDynamicMap({}); sky.mockRestore(); frame.mockRestore(); }
   });
@@ -161,7 +161,7 @@ describe('URL seed request ownership', () => {
     const sky = vi.spyOn(await import('../src/sky/layer'), 'showSeededSky').mockImplementation(() => {});
     try {
       await pipeline.runDynamicMapFromURL({ viewer: osd, gameMode: 'nightmare' });
-      expect(sky).not.toHaveBeenCalled();
+      expect(sky).toHaveBeenCalledWith(expect.any(Object), seed, 0, expect.any(Number), undefined, 'nightmare');
       expect(parseURL()).toMatchObject({ map: 'nightmare-dynamic-main-branch', seed });
       expect(parseURL().dailySeed).toBeUndefined();
       expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith('nightmare', seed, undefined, expect.any(Function));
@@ -275,7 +275,7 @@ describe('URL seed request ownership', () => {
       } else {
         const expectedTime = expected === 'initial' ? cachedTime : publishedTime;
         expect(result?.skyStartedAt).toBe(expectedTime);
-        expect(sky).toHaveBeenCalledWith(viewer, seed, 0, expectedTime, undefined);
+        expect(sky).toHaveBeenCalledWith(viewer, seed, 0, expectedTime, undefined, 'regular');
       }
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
       expect(generateDynamicMap).not.toHaveBeenCalled();
@@ -300,7 +300,7 @@ describe('URL seed request ownership', () => {
       getContainerSize: () => ({ x:1200, y:800 }) }, world: {} };
     try {
       await pipeline.runDynamicMap(today, true, { viewer });
-      expect(sky).toHaveBeenCalledExactlyOnceWith(viewer, today, 0, expect.any(Number), undefined);
+      expect(sky).toHaveBeenCalledExactlyOnceWith(viewer, today, 0, expect.any(Number), undefined, 'regular');
       expect(generateDynamicMap).not.toHaveBeenCalled();
       expect(vi.mocked(renderGenerationResult).mock.calls.at(-1)![6]).toEqual([]);
     } finally { pipeline.clearDynamicMap(viewer); sky.mockRestore(); frame.mockRestore(); }

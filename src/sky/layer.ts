@@ -3,7 +3,11 @@ import type { MatteRect } from "./matte";
 import type { SkySetup } from "./sky-worker";
 import { attachSkyOverview } from "./overview-layer";
 
+import { skyCaptureMaps, type SkyMode } from './modes';
+
 interface Session {
+  mode: SkyMode;
+  setup?: SkySetup;
   key?: string;
   start(setup: SkySetup, overviewUrl?: string): void;
   dispose(restore?: boolean): void;
@@ -69,15 +73,18 @@ function captureRegion(image: any, tile: any, capture: Capture): MatteRect {
   };
 }
 
-export function primeSeededSky(viewer: any): Session | undefined {
-  return active.get(viewer) ?? createSkySession(viewer);
+export function selectedSky(viewer: object) { return active.get(viewer)?.setup; }
+
+export function primeSeededSky(viewer: any, mode: SkyMode = 'regular'): Session | undefined {
+  const current = active.get(viewer);
+  return current?.mode === mode ? current : createSkySession(viewer, mode, current);
 }
 
-function createSkySession(viewer: any, previous?: Session): Session | undefined {
+function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Session | undefined {
   if (!viewer?.world || typeof Worker !== "function" || typeof OffscreenCanvas !== "function" ||
       typeof DecompressionStream !== "function") return;
   const captures = new Map<string, Capture>();
-  for (const entry of getTileData("dynamic-main-branch")) {
+  for (const entry of getTileData(skyCaptureMaps[mode])) {
     const d = JSON.parse(entry.dziContent).Image;
     captures.set(entry.url.replace(/\.dzi$/, "_files/"), {
       x: +d.TopLeft.X,
@@ -89,6 +96,7 @@ function createSkySession(viewer: any, previous?: Session): Session | undefined 
   let worker: Worker;
   try {
     worker = new Worker(new URL("./sky-worker.ts", import.meta.url), { type: "module" });
+    worker.postMessage({ type: "prime", mode });
   } catch (error) {
     console.warn("[Sky] Worker unavailable", error);
     return;
@@ -257,8 +265,10 @@ function createSkySession(viewer: any, previous?: Session): Session | undefined 
     } else data.bitmap?.close();
   };
   const session: Session = {
+    mode,
     dispose,
     start(setup, overviewUrl) {
+      session.setup = setup;
       clearTimeout(startupTimeout);
       startupTimeout = setTimeout(() => fail("The sky did not finish loading"), 15000);
       worker.postMessage({ type: "start", setup, ...(overviewUrl && { overviewUrl }) });
@@ -280,11 +290,11 @@ function createSkySession(viewer: any, previous?: Session): Session | undefined 
   return session;
 }
 
-export function showSeededSky(viewer: any, seed: number, ngPlus: number, startedAt: number, overviewUrl?: string) {
-  const key = JSON.stringify([seed, ngPlus, Math.floor(startedAt / 3600000)]);
+export function showSeededSky(viewer: any, seed: number, ngPlus: number, startedAt: number, overviewUrl?: string, mode: SkyMode = ngPlus ? "ng-plus" : "regular") {
+  const key = JSON.stringify([mode, seed, ngPlus, Math.floor(startedAt / 3600000)]);
   const previous = active.get(viewer);
   if (previous?.key === key) return;
-  const session = previous?.key ? createSkySession(viewer, previous) : primeSeededSky(viewer);
+  const session = previous?.key ? createSkySession(viewer, mode, previous) : primeSeededSky(viewer, mode);
   if (session) {
     session.key = key;
     session.start({ seed, ngPlus, startedAt }, overviewUrl);

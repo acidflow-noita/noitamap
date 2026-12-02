@@ -11,6 +11,8 @@
     "reusableDaily": "Ditambahkan penggunaan ulang ubin antarpeta harian. Ubin yang sama dengan hasil pembuatan terbaru tetap tersimpan dalam cache.",
     "orb": "Memperbaiki ikon bola berkilau di atas alasnya.",
     "exits": "Menghapus pijakan tambahan di bawah pintu keluar Gunung Suci.",
+    "modeSkiesTitle": "Langit NG+ dan Nightmare",
+    "modeSkies": "Menambahkan pegunungan, awan, dan pencahayaan langit pada peta NG+ dan Nightmare.",
     "skyTitle": "Langit di peta biasa",
     "sky": "Menambahkan gunung dan awan ke peta dinamis biasa dan peta hariannya, dengan pencahayaan awal permainan sesuai seed yang dipilih.",
     "poolsTitle": "Kolam beranimasi",

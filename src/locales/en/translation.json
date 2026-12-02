@@ -11,6 +11,8 @@
     "reusableDaily": "Added tile reuse between Daily maps. Tiles that match the new bake stay in the cache.",
     "orb": "Fixed the icon for Shiny Orbs on pedestals.",
     "exits": "Removed the extra platform below Holy Mountain exits.",
+    "modeSkiesTitle": "NG+ and Nightmare skies",
+    "modeSkies": "Added mountains, clouds and sky lighting to NG+ and Nightmare maps.",
     "skyTitle": "Sky on the regular map",
     "sky": "Added mountains and clouds to the regular Dynamic map and its Daily, with lighting from the start of the selected seed.",
     "poolsTitle": "Animated pools",

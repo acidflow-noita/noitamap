@@ -3,13 +3,16 @@ import type { SkyTempleName, SkyTempleRegion } from './mask';
 import { createSkyPainter, type SkyAtmosphere, type SkySprite } from './parallax.ts';
 import type { StartingSky } from './start-state';
 
+import type { SkyMode } from './modes';
+
 type SkyArtIndex = {
   sprites: { id: number; width: number; height: number; hasColor: boolean }[];
   biomes: Record<SkyTempleName, Required<SkyAtmosphere>>;
   grading: SkyGradeIndex;
+  modeGrades: Record<Exclude<SkyMode, 'regular'>, { width: number; height: number }>;
 };
 
-export async function painterFromArchive(source: ArrayBuffer | Response, state: StartingSky, regions: readonly SkyTempleRegion[] = []) {
+export async function painterFromArchive(source: ArrayBuffer | Response, state: StartingSky, regions: readonly SkyTempleRegion[] = [], mode: SkyMode = "regular") {
   const response = source instanceof Response ? source : new Response(source);
   if (!response.body) throw new Error('Empty sky artwork');
   const buffer = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -28,10 +31,19 @@ export async function painterFromArchive(source: ArrayBuffer | Response, state: 
     const rgba = hasColor ? take(width * height * 4) : undefined;
     sprites.set(id, { width, height, alpha, rgba });
   }
-  const grade = createSkyGrading(index.grading, take(index.grading.width * index.grading.height),
+  let grading = index.grading;
+  let cells = take(grading.width * grading.height);
+  for (const [name, size] of Object.entries(index.modeGrades)) {
+    const field = take(size.width * size.height);
+    if (name === mode) {
+      grading = { ...grading, ...size };
+      cells = field;
+    }
+  }
+  const grade = createSkyGrading(grading, cells,
     state.type === 'snow' || state.type === 'slush', state.frame);
   if (offset !== buffer.byteLength) throw new Error('Invalid sky artwork length');
-  const paint = createSkyPainter({ palette, sprites }, state);
+  const paint = createSkyPainter({ palette, sprites }, state, grading.width * 512);
   const paintObservation: typeof paint = (rect, mask, camera, atmosphere) => {
     // 0xc43037 samples the biome at the camera center, then 0xc43155
     // updates WorldState over time. One startup panorama has one atmosphere.

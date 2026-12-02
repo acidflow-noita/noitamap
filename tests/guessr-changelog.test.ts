@@ -173,11 +173,12 @@ it('keeps separate read histories and applies the same grouping to map releases'
   const g = create(); g.setSafe(true); await flush(); expect(unread()).toEqual([GUESSR_RELEASES[0].id]); g.destroy();
   vi.setSystemTime(localNoon(3));
   const map = createMapChangelog(); controllers.push(map); map.setSafe(true); await flush();
-  expect(unread()).toEqual(['2026-12-02','2026-12-02','2026-12-01']);
+  expect(unread()).toEqual(MAP_RELEASES.slice(0, 3).map(release => release.id.split('.')[0]));
   expect(archive().textContent).toContain('elevator');
   expect(archive().querySelector('.badge')).toBeNull();
   await i18next.changeLanguage('de');
-  expect(dialog()?.textContent).toContain(german.changelog.pools);
+  expect(dialog()?.textContent).toContain(german.changelog.modeSkies);
+  expect(archive().textContent).toContain(german.changelog.pools);
   expect(archive().textContent).toContain(german.changelog.elevator);
 });
 
