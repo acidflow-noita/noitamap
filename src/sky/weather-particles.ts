@@ -1,5 +1,6 @@
 import type { RainSettings } from './start-state';
 import type { MatteRect } from './matte';
+import { writeParticleVertices } from '../portals/runtime/portal-physics.mjs';
 
 export type RainTerrain = {
   pixels: Uint32Array;
@@ -62,7 +63,9 @@ export function rainRoof(view: MatteRect, rect: MatteRect, alpha: Uint8Array | n
 
 export const particleLimit = 768;
 const dt = 1 / 60;
-const maxAge = 12 * 60;
+// Only the cold sample has a work budget. Live particles fall until they
+// hit terrain or leave the simulated area.
+const maxWarmTicks = 720;
 
 /** Noita advances its shared CRT stream when it emits into the loaded area.
  * A map has no game RNG history. Use a repeatable sample of the same stream. */
@@ -71,35 +74,42 @@ export class RainParticles {
   readonly y = new Float32Array(particleLimit);
   readonly vx = new Float32Array(particleLimit);
   readonly vy = new Float32Array(particleLimit);
-  private readonly age = new Uint16Array(particleLimit);
+  readonly prevX = new Float32Array(particleLimit);
+  readonly prevY = new Float32Array(particleLimit);
+  private readonly appearance = new Uint8Array(particleLimit);
+  private readonly vertices = new Float32Array(8);
+  private readonly palette: string[];
   count = 0;
   private random: number;
-  private impactRandom: number;
-  private readonly right: number;
-  private readonly bottom: number;
+  private visualRandom: number;
+  private right: number;
+  private bottom: number;
 
-  constructor(readonly settings: RainSettings, readonly view: MatteRect, private roof: Roof, seed: number) {
+  constructor(readonly settings: RainSettings, public view: MatteRect, private roof: Roof, seed: number, public camera = view) {
     this.random = seed >>> 0;
-    this.impactRandom = 1 + (this.random % 2147483646);
+    this.visualRandom = this.random ^ 0xd1b54a35;
+    this.palette = [settings.color];
+    if (settings.type === 'snow') this.palette.push('#81b0d2');
+    if (settings.type === 'slush') this.palette.push('#678da8');
+    if (settings.type === 'slime') this.palette.push('#95286abf', '#bc3083bf');
     this.right = view.x + view.width * view.step;
     this.bottom = view.y + view.height * view.step;
   }
-  private next() {
+  private nextInt() {
     this.random = (Math.imul(this.random, 214013) + 2531011) >>> 0;
-    return ((this.random >>> 16) & 32767) / 32767;
+    return (this.random >>> 16) & 32767;
+  }
+  private next() {
+    return this.nextInt() / 32767;
   }
   private ceiling(x: number) {
     return this.roof.heights[Math.floor((x - this.roof.left) / this.roof.step)] ?? -Infinity;
   }
-  private impactDraw() {
-    this.impactRandom = (this.impactRandom * 16807) % 2147483647;
-    return this.impactRandom / 2147483647;
-  }
-  private emit(ticksAgo: number, wind: number) {
+  private emit(ticksAgo: number, wind: number, overlap?: MatteRect) {
     // The game distributes attempts across the loaded viewport plus 1024 px
     // on each side. Off-screen attempts never allocate a map particle.
-    let x = this.view.x - 1024 + this.next() * (this.right - this.view.x + 2048);
-    const startY = this.view.y - 512 + Math.min(512, Math.floor(this.next() * 513));
+    let x = Math.trunc(this.camera.x - 1024 + this.next() * (this.camera.width * this.camera.step + 2048));
+    const startY = this.camera.y - 512 + this.nextInt() % 513;
     const vy = this.settings.speedMin + this.next() * (this.settings.speedMax - this.settings.speedMin);
     const vx = (0.8 + this.next() * 0.4) * wind * 100;
     const time = ticksAgo * dt;
@@ -108,6 +118,8 @@ export class RainParticles {
     const y = startY + time * (vy + this.settings.gravity * (time - dt) / 2);
     if (y >= this.bottom || y >= this.ceiling(x) || startY >= this.ceiling(startX) ||
         this.count >= particleLimit) return;
+    if (overlap && x >= overlap.x && x < overlap.x + overlap.width * overlap.step &&
+        y >= overlap.y - 512 && y < overlap.y + overlap.height * overlap.step) return;
     // A stationary first frame can include drops born before opening the map.
     // Check their path across each intervening roof column, including overhangs.
     if (ticksAgo && vx) {
@@ -120,16 +132,45 @@ export class RainParticles {
     }
     const i = this.count++;
     this.x[i] = x; this.y[i] = y; this.vx[i] = vx; this.vy[i] = vy + this.settings.gravity * time;
-    this.age[i] = ticksAgo;
+    this.prevX[i] = x - vx * dt;
+    this.prevY[i] = y - (this.vy[i] - this.settings.gravity * dt) * dt;
+    // The material factory samples the reachable 33x33 texture and separately
+    // chooses whether to snap the particle's drawing position to the grid.
+    this.visualRandom = (Math.imul(this.visualRandom, 1664525) + 1013904223) >>> 0;
+    const sample = (this.visualRandom >>> 8) % 1089;
+    let tint = 0;
+    if (this.palette.length === 2) tint = sample >= 876 ? 1 : 0;
+    if (this.palette.length === 3) tint = sample < 418 ? 0 : sample < 757 ? 1 : 2;
+    this.appearance[i] = tint | ((this.visualRandom >>> 30) === 0 ? 4 : 0);
   }
-  warm(wind: number, ticksSinceStart = maxAge) {
-    // Solve for the slowest drop to cross the visible height. Do not replay
-    // 60Hz frames or draw a blank screen while a new camera fills.
+  warm(wind: number, overlap?: MatteRect) {
+    // An opened map samples weather already in flight. Distribute the bounded
+    // sample across the entire transit time, including the bottom of tall views.
     const { speedMin, gravity, perTick } = this.settings;
-    const seconds = (Math.sqrt(speedMin ** 2 + 2 * gravity * (this.bottom - this.view.y + 514)) - speedMin) / gravity;
-    const ticks = Math.min(maxAge, ticksSinceStart, Math.ceil(seconds * 60));
-    for (let age = ticks; age > 0; age--)
-      for (let i = 0; i < perTick; i++) this.emit(age, wind);
+    const seconds = (Math.sqrt(speedMin ** 2 + 2 * gravity * (this.bottom - this.camera.y + 514)) - speedMin) / gravity;
+    const travel = Math.ceil(seconds * 60), samples = Math.min(maxWarmTicks, travel);
+    for (let t = 0; t < samples && this.count < particleLimit; t++)
+      for (let i = 0; i < perTick; i++) this.emit(Math.round((t + this.next()) * travel / samples), wind, overlap);
+  }
+  private remove(i: number) {
+    const last = --this.count;
+    this.x[i] = this.x[last]; this.y[i] = this.y[last];
+    this.prevX[i] = this.prevX[last]; this.prevY[i] = this.prevY[last];
+    this.vx[i] = this.vx[last]; this.vy[i] = this.vy[last];
+    this.appearance[i] = this.appearance[last];
+  }
+  move(view: MatteRect, roof: Roof, wind: number, camera = view) {
+    const previous = this.view;
+    this.view = view;
+    this.roof = roof;
+    this.camera = camera;
+    this.right = view.x + view.width * view.step;
+    this.bottom = view.y + view.height * view.step;
+    for (let i = this.count - 1; i >= 0; i--) {
+      if (this.y[i] >= this.bottom || this.y[i] >= this.ceiling(this.x[i])) this.remove(i);
+    }
+    if (view.x < previous.x || view.y < previous.y || this.right > previous.x + previous.width * previous.step
+        || this.bottom > previous.y + previous.height * previous.step) this.warm(wind, previous);
   }
   tick(wind: number, emitting = true) {
     if (emitting) for (let n = 0; n < this.settings.perTick; n++) this.emit(0, wind);
@@ -137,22 +178,10 @@ export class RainParticles {
       const x = this.x[i] + this.vx[i] * dt;
       const y = this.y[i] + this.vy[i] * dt;
       const floor = this.ceiling(x);
-      if (this.settings.liquid && y >= floor && floor > this.view.y && floor < this.bottom &&
-          this.y[i] <= floor && this.vy[i] > 0 && this.age[i] < maxAge) {
-        let vx = this.vx[i];
-        if (Math.abs(vx) < 10) vx += this.impactDraw() * 20 - 10;
-        const damping = 0.1 + this.impactDraw() * 0.2;
-        if ((vx * vx + this.vy[i] ** 2) * damping ** 2 >= 100) {
-          this.x[i] = x; this.y[i] = floor - 1; this.vx[i] = vx * damping;
-          this.vy[i] *= -damping; this.age[i]++;
-          continue;
-        }
-      }
-      if (y >= this.bottom || this.age[i]++ >= maxAge || y >= floor) {
-        const last = --this.count;
-        this.x[i] = this.x[last]; this.y[i] = this.y[last]; this.vx[i] = this.vx[last];
-        this.vy[i] = this.vy[last]; this.age[i] = this.age[last];
+      if (y >= this.bottom || y >= floor) {
+        this.remove(i);
       } else {
+        this.prevX[i] = this.x[i]; this.prevY[i] = this.y[i];
         this.x[i] = x; this.y[i] = y;
         this.vy[i] += this.settings.gravity * dt;
       }
@@ -160,16 +189,26 @@ export class RainParticles {
   }
   draw(ctx: OffscreenCanvasRenderingContext2D) {
     const { x, y, width, height, step } = this.view;
-    ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = this.settings.color;
-    for (let i = 0; i < this.count; i++) {
-      if (this.x[i] < x || this.x[i] >= this.right || this.y[i] < y) continue;
-      const px = Math.floor((this.x[i] - x) / step), py = Math.floor((this.y[i] - y) / step);
-      const length = this.settings.long ? Math.max(1, Math.round(this.vy[i] * dt / step)) : 1;
-      // Keep game pixels square, including the tail of a windswept streak.
-      const dx = this.vx[i] / Math.max(1, this.vy[i]);
-      if (length === 1 || Math.abs(dx) * length < 0.5) ctx.fillRect(px, py - length + 1, 1, length);
-      else for (let j = 0; j < length; j++) ctx.fillRect(px - Math.round(j * dx), py - j, 1, 1);
+    ctx.clearRect(0, 0, width * step, height * step);
+    const p = { drawLong: this.settings.long, cellType: 'liquid', alpha: 1, life: 1,
+      onGrid: false, x: 0, y: 0, prevX: 0, prevY: 0 };
+    const v = this.vertices;
+    for (let tint = 0; tint < this.palette.length; tint++) {
+      ctx.fillStyle = this.palette[tint];
+      ctx.beginPath();
+      for (let i = 0; i < this.count; i++) {
+        if ((this.appearance[i] & 3) !== tint || this.x[i] < x || this.x[i] >= this.right || this.y[i] < y) continue;
+        p.x = this.x[i]; p.y = this.y[i];
+        p.prevX = this.prevX[i]; p.prevY = this.prevY[i];
+        p.onGrid = !!(this.appearance[i] & 4);
+        writeParticleVertices(p, false, v);
+        ctx.moveTo(v[0] - x, v[1] - y);
+        ctx.lineTo(v[2] - x, v[3] - y);
+        ctx.lineTo(v[4] - x, v[5] - y);
+        ctx.lineTo(v[6] - x, v[7] - y);
+        ctx.closePath();
+      }
+      ctx.fill();
     }
   }
 }
