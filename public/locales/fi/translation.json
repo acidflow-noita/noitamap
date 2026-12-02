@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "Karttavalikko ryhmittelee kartat nyt tyypin mukaan. UPS löytyy kohdasta Erikoiskartat.",
     "weatherTitle": "Vesi- ja lumisade",
     "weather": "Lisätty siemenen mukainen sää. Kun sataa vettä tai lunta, lähennä ulkoaluetta, niin näet tuulen kuljettavan pisaroita tai hiutaleita.",
     "mobileOpening": "Korjattu puhelimen aloitusnäkymä niin, että koko kartta mahtuu näytölle.",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "Dynaamiset",
+      "classic": "Staattiset (klassiset)",
+      "mods": "Modit",
+      "special": "Erikoiskartat"
+    },
     "regular": "Tavallinen kartta",
     "newGamePlus": "Uusi peli+ kartta",
     "apotheosis": "Apotheosis",

@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "Das Kartenmenü gruppiert die Karten jetzt nach Typ. UPS steht unter Spezialkarten.",
     "weatherTitle": "Regen und Schnee",
     "weather": "Wetter für jeden Seed hinzugefügt. Wenn es regnet oder schneit, zoome draußen heran, um zu sehen, wie der Wind die Tropfen oder Flocken trägt.",
     "mobileOpening": "Die Startansicht auf Smartphones zeigt jetzt die ganze Karte.",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "Dynamisch",
+      "classic": "Statisch (klassisch)",
+      "mods": "Mods",
+      "special": "Spezialkarten"
+    },
     "regular": "Normale Karte",
     "newGamePlus": "Neues Spiel+ Karte",
     "apotheosis": "Apotheosis",

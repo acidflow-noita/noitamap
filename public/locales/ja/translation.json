@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "マップメニューを種類別に整理しました。UPS は「特殊マップ」にあります。",
     "weatherTitle": "雨と雪",
     "weather": "シードに応じた天候を追加。雨や雪の日に屋外を拡大すると、雨粒や雪片が風に流される様子が見えます。",
     "mobileOpening": "スマートフォンで開いたときにマップ全体が画面に収まるよう、初期の表示倍率を修正。",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "動的マップ",
+      "classic": "静的マップ（クラシック）",
+      "mods": "MOD",
+      "special": "特殊マップ"
+    },
     "regular": "通常マップ",
     "newGamePlus": "ニューゲーム+マップ",
     "apotheosis": "Apotheosis",

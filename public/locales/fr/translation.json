@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "Le menu regroupe désormais les cartes par type. UPS figure dans la rubrique Cartes spéciales.",
     "weatherTitle": "Pluie et neige",
     "weather": "Ajout de la météo propre à chaque graine. Quand il pleut ou qu’il neige, zoomez sur une zone à ciel ouvert pour voir le vent emporter les gouttes ou les flocons.",
     "mobileOpening": "Correction du zoom initial sur téléphone pour afficher toute la carte à l’écran.",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "Dynamiques",
+      "classic": "Statiques (classiques)",
+      "mods": "Mods",
+      "special": "Cartes spéciales"
+    },
     "regular": "Carte normale",
     "newGamePlus": "Carte nouvelle partie+",
     "apotheosis": "Apotheosis",

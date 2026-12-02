@@ -76,6 +76,29 @@ describe('map navigation UI during camera movement', () => {
     for (const link of links) expect(link.querySelector('.badge.theme-primary .bi-magic')).not.toBeNull();
   });
 
+  it('keeps every map directly reachable under its translated group heading', () => {
+    const sections: Record<string, string[]> = {};
+    let maps: string[] = [];
+    const menu = createMapLinks('ups-main');
+    for (const child of menu.children) {
+      if (child instanceof HTMLHeadingElement) {
+        const key = child.dataset.i18n!;
+        expect(child.textContent).toBe('en:' + key);
+        maps = sections[key] = [];
+      } else if (child instanceof HTMLAnchorElement) {
+        maps.push(child.dataset.mapKey!);
+      }
+    }
+    expect(Object.keys(sections)).toEqual(['maps.groups.dynamic', 'maps.groups.classic', 'maps.groups.mods', 'maps.groups.special']);
+    expect(sections['maps.groups.dynamic']).toEqual(['dynamic-main-branch', 'new-game-plus-dynamic-main-branch', 'nightmare-dynamic-main-branch']);
+    expect(sections['maps.groups.classic']).toEqual(['regular-main-branch', 'new-game-plus-main-branch', 'nightmare-main-branch']);
+    expect(sections['maps.groups.mods']).toContain('apotheosis-new-game-plus');
+    expect(sections['maps.groups.special']).toContain('ups-main');
+    expect(Object.values(sections).flat().sort()).toEqual(getAllMapDefinitions().map(([key]) => key).sort());
+    translations.language = 'ru'; updateMapLinkTranslations();
+    expect(menu.querySelector('.active[aria-current="page"]')?.getAttribute('data-map-key')).toBe('ups-main');
+  });
+
   it.each(['dynamic-main-branch', 'new-game-plus-dynamic-main-branch', 'nightmare-dynamic-main-branch'])('refreshes the date for %s at UTC midnight without a camera or map event', (map) => {
     vi.setSystemTime(new Date('2026-09-24T23:59:59.950Z'));
     const root = document.getElementById('selector')!, render = createMapSelectorRenderer(root);

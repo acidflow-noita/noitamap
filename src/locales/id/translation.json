@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "Menu peta kini mengelompokkan peta berdasarkan jenis. UPS ada di bagian Khusus.",
     "weatherTitle": "Hujan dan salju",
     "weather": "Menambahkan cuaca sesuai seed. Saat hujan atau turun salju, perbesar tampilan di area terbuka untuk melihat tetes hujan atau kepingan salju terbawa angin.",
     "mobileOpening": "Memperbaiki tingkat zoom awal di ponsel agar seluruh peta muat di layar.",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "Dinamis",
+      "classic": "Statis (klasik)",
+      "mods": "Mod",
+      "special": "Khusus"
+    },
     "regular": "Peta reguler",
     "newGamePlus": "Peta New Game+",
     "nightmare": "Peta Nightmare",

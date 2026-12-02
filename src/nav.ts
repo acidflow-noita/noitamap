@@ -1,4 +1,4 @@
-import { getAllMapDefinitions } from './data_sources/map_definitions';
+import { getAllMapDefinitions, MAP_MENU_GROUPS } from './data_sources/map_definitions';
 import { assertElementById, formatDate } from './util';
 import type { Badge, MapDefinition } from './data_sources/map_definitions';
 import i18next from './i18n';
@@ -162,28 +162,53 @@ export const refreshMapSelectorDate = (render: () => void): (() => void) => {
   };
 };
 
+const fillMenuLink = (link: HTMLAnchorElement, def: MapDefinition): void => {
+  const label = document.createElement('span');
+  label.textContent = getMapLabel(def);
+  const badges = document.createElement('span');
+  badges.className = 'd-inline-flex align-items-center gap-1';
+  renderMapBadges(badges, def, false);
+  link.replaceChildren(label, badges);
+};
+
 const buildMenuLink = (mapName: string, def: MapDefinition): HTMLAnchorElement => {
   const a = document.createElement('a');
-  a.classList.add(NAV_LINK_IDENTIFIER, 'text-nowrap', 'menu-item', 'd-flex', 'align-items-center', 'gap-1');
+  a.classList.add(NAV_LINK_IDENTIFIER, 'menu-item', 'flex-wrap', 'column-gap-3', 'row-gap-1');
   a.href = '#';
   a.dataset.mapKey = mapName;
-
-  const labelSpan = document.createElement('span');
-  labelSpan.className = 'me-3';
-  labelSpan.textContent = getMapLabel(def);
-  a.appendChild(labelSpan);
-
-  renderMapBadges(a, def, false);
+  fillMenuLink(a, def);
   return a;
 };
 
-export const createMapLinks = (): HTMLDivElement => {
+export const createMapLinks = (selectedMap?: string): HTMLDivElement => {
   const navLinks = assertElementById('navLinksList', HTMLDivElement);
   disposeBadgePopovers(navLinks);
   navLinks.replaceChildren();
 
-  for (const [mapName, def] of getAllMapDefinitions()) {
-    navLinks.appendChild(buildMenuLink(mapName, def));
+  const definitions = getAllMapDefinitions();
+  for (const group of MAP_MENU_GROUPS) {
+    const entries = definitions.filter(([, def]) => def.menuGroup === group);
+    if (!entries.length) continue;
+
+    if (navLinks.childElementCount) {
+      const divider = document.createElement('hr');
+      divider.className = 'menu-divider';
+      navLinks.append(divider);
+    }
+    const heading = document.createElement('h2');
+    heading.className = 'menu-header';
+    heading.dataset.i18n = `maps.groups.${group}`;
+    heading.textContent = i18next.t(heading.dataset.i18n);
+    navLinks.append(heading);
+    // Bootstrap's arrow-key navigation looks for direct children of the menu.
+    for (const [key, def] of entries) {
+      const link = buildMenuLink(key, def);
+      if (key === selectedMap) {
+        link.classList.add('active');
+        link.setAttribute('aria-current', 'page');
+      }
+      navLinks.append(link);
+    }
   }
 
   return navLinks;
@@ -195,17 +220,8 @@ export const updateMapLinkTranslations = (): void => {
   for (const [mapName, def] of getAllMapDefinitions()) {
     const link = navLinks.querySelector(`[data-map-key="${mapName}"]`) as HTMLAnchorElement | null;
     if (!link) continue;
-    const wasActive = link.classList.contains('active');
     disposeBadgePopovers(link);
-    link.replaceChildren();
-
-    const labelSpan = document.createElement('span');
-    labelSpan.className = 'me-3';
-    labelSpan.textContent = getMapLabel(def);
-    link.appendChild(labelSpan);
-
-    renderMapBadges(link, def, false);
-    if (wasActive) link.classList.add('active');
+    fillMenuLink(link, def);
   }
   refreshBadgePopovers(navLinks);
 };

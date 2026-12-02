@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "地图菜单现已按类型分组。UPS 位于“特殊地图”中。",
     "weatherTitle": "雨和雪",
     "weather": "添加了随种子变化的天气。下雨或下雪时，放大露天区域就能看到雨滴或雪花随风飘动。",
     "mobileOpening": "修复了手机上的初始缩放比例，打开地图时即可看到全图。",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "动态地图",
+      "classic": "静态地图（经典）",
+      "mods": "模组",
+      "special": "特殊地图"
+    },
     "regular": "常规地图",
     "newGamePlus": "新游戏+地图",
     "apotheosis": "Apotheosis",

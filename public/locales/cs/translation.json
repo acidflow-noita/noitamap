@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mapGroups": "Nabídka map je teď rozdělená podle typu. UPS najdete v části Speciální.",
     "weatherTitle": "Déšť a sníh",
     "weather": "Přidáno počasí podle seedu. Když prší nebo sněží, přibližte si venkovní oblast a uvidíte, jak vítr unáší kapky nebo vločky.",
     "mobileOpening": "Upraveno počáteční přiblížení na telefonech, aby se celá mapa vešla na obrazovku.",
@@ -67,6 +68,12 @@
     }
   },
   "maps": {
+    "groups": {
+      "dynamic": "Dynamické",
+      "classic": "Statické (klasické)",
+      "mods": "Mody",
+      "special": "Speciální"
+    },
     "regular": "Běžná mapa",
     "newGamePlus": "Mapa nové hry+",
     "apotheosis": "Apotheosis",

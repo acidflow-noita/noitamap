@@ -1092,6 +1092,28 @@ body.toggle-hidden div.osOverlayHighlight {
   z-index: 1050;
 }
 
+#navLinksList {
+  inline-size: max-content;
+  --bs-menu-header-color: var(--text);
+  --bs-menu-header-padding-x: var(--bs-menu-item-padding-x);
+  --bs-menu-max-height: calc(100dvh - 5rem);
+  --bs-menu-overflow-y: auto;
+}
+
+#navLinksList > * {
+  flex: none;
+}
+
+#navLinksList .map-nav-link > span:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1023.98px) {
+  /* The picker sits below the title and close button in the mobile drawer. */
+  #navLinksList { --bs-menu-max-height: calc(100dvh - 8rem); }
+}
+
 /* "Nothing found" empty-state message */
 .search-no-results {
   padding: 16px;
