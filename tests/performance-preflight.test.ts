@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inspectDaily, dailyPreflightSummary, performanceExitCode } from '../build_scripts/performance/daily-preflight.mjs';
-import { createDailyReplay, dailyOverviewUrls } from '../build_scripts/performance/daily-fixture.mjs';
+import { captureDailyResponse, createDailyReplay, dailyOverviewUrls } from '../build_scripts/performance/daily-fixture.mjs';
 
 const middle = 'https://daily-middle.acidflow.stream/manifest.json';
 function response(url: string) {
@@ -73,6 +73,27 @@ describe('performance prerequisite reporting', () => {
     expect(() => replay.response('https://daily-left.acidflow.stream/map.dzi')).toThrow('Uncaptured');
     expect(() => replay.capture(url, { status: 200, headers: {}, body: Buffer.from([4]) })).toThrow('changed while capturing');
     expect(() => replay.capture(url, { status: 403, headers: {}, body: Buffer.from('denied') })).toThrow('HTTP 403');
+  });
+  it('recovers the original published bytes when Chromium cannot read a response body', async () => {
+    const replay = createDailyReplay(42, 41);
+    const url = 'https://daily-left.acidflow.stream/map_files/10/0_0.webp?v=release';
+    const bytes = Buffer.from([0, 127, 255]);
+    const recorded = {
+      url: () => url, status: () => 200, allHeaders: async () => ({ etag: '"a"' }),
+      body: async () => { throw Error('Protocol error (Network.loadNetworkResource): Target not supported'); },
+    };
+    const probe = { evaluate: async (_fn: unknown, requested: string) => {
+      expect(requested).toBe(url);
+      return { etag: '"a"', base64: bytes.toString('base64') };
+    } };
+    await captureDailyResponse(replay, recorded, probe);
+    expect(replay.response(url).body).toEqual(bytes);
+    await expect(captureDailyResponse(replay, recorded, {
+      evaluate: async () => ({ etag: '"b"', base64: bytes.toString('base64') }),
+    })).rejects.toThrow('changed while capturing');
+    await expect(captureDailyResponse(replay, { ...recorded, status: () => 403 }, probe)).rejects.toThrow('HTTP 403');
+    await expect(captureDailyResponse(replay, { ...recorded, body: async () => { throw Error('Connection lost'); } }, probe))
+      .rejects.toThrow('Connection lost');
   });
   it('includes the level-10 tiles omitted by the Chromium CI capture in every world', async () => {
     const preflight = await inspectDaily(async (url: string) => response(url));

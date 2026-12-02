@@ -100,7 +100,7 @@ try {
       }
       if (dailyPreflight.status === 'ready') {
         root = resolve(variants.find(variant => variant.label === 'candidate').root);
-        dailyReplay = await captureDailyFixture(browser, origin, dailyPreflight.daily, config);
+        dailyReplay = await captureDailyFixture(browser, origin, dailyPreflight.daily, config, page);
         daily = dailyPreflight.daily;
         await writeFile(join(out, 'daily.json'), JSON.stringify(daily, null, 2));
         await writeFile(join(out, 'daily-fixture.json'), JSON.stringify(dailyReplay.manifest(), null, 2));
