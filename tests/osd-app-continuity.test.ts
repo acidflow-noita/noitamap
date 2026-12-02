@@ -53,6 +53,35 @@ beforeAll(async () => {
   vi.spyOn(OSD, 'cancelAnimationFrame').mockImplementation((id: any) => { frames.delete(id); });
 });
 
+it.each([undefined, { x: 380, y: -57, zoom: 2 ** -8.4 }])('keeps the opening camera through late mobile layout (%o)', async pos => {
+  const mount = document.createElement('div');
+  document.body.appendChild(mount);
+  const app = new AppOSD(mount, false), v = app.viewport;
+  try {
+    const world = new OSD.Rect(-17920, -31744, 36352, 73728);
+    vi.spyOn(app, 'getCombinedItemsRect').mockReturnValue(world);
+    vi.spyOn(app, 'open').mockImplementation(() => app.viewer.raiseEvent('open', {}));
+    v.resize(new OSD.Point(412, 1));
+    await app.openBaseMap('regular-main-branch', pos);
+    v.resize(new OSD.Point(412, 761));
+    // OSD applies the ratio of old and new diagonals after the resize event.
+    v.zoomTo(v.getZoom() * 2.1, null, true);
+    app.viewer.raiseEvent('viewport-change', {});
+    expect(app.getZoomPos()).toMatchObject(pos ?? { x: 256, y: 5120 });
+    expect(v.getZoom()).toBeCloseTo(pos?.zoom ?? 761 / (412 * world.height), 12);
+
+    app.setZoomPos({ x: 100, y: 120, zoom: 0.002 });
+    v.resize(new OSD.Point(761, 412));
+    const navigated = app.getZoomPos();
+    app.viewer.raiseEvent('viewport-change', {});
+    expect(app.getZoomPos()).toEqual(navigated);
+    expect(navigated).toMatchObject({ x: 100, y: 120 });
+  } finally {
+    app.viewer.destroy();
+    mount.remove();
+  }
+});
+
 it.each([false, true])('runs real cold AppOSD frames through a slow renderer (admission=%s)', async admission => {
   const mount = document.createElement('div'); document.body.appendChild(mount);
   const app = new AppOSD(mount, false), viewer = app.viewer;
