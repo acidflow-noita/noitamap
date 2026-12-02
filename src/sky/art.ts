@@ -45,7 +45,7 @@ export async function painterFromArchive(source: ArrayBuffer | Response, state: 
         fog: Math.max(state.fog, t.fog), ...atmosphere };
     }
     const rgba = paint(rect, mask, camera, atmosphere);
-    grade(rgba, camera);
+    grade(rgba, camera, rect);
     return rgba;
   };
   return paintObservation;

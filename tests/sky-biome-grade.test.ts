@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { painterFromArchive } from '../src/sky/art';
+import { surfaceViews } from '../src/sky/mountain-panorama';
 import { createSkyGrading, type SkyGradeIndex } from '../src/sky/biome-grade';
 import { startingSky, type StartingSky } from '../src/sky/start-state';
 
@@ -70,19 +71,35 @@ it('uses the desert and winter targets for native camera observations', async ()
   }
 });
 
-it('keeps the startup sky tint across the full world, parallel worlds, and overview tile edges', async () => {
+it('keeps the high-altitude tint uniform across temples, parallel worlds and zoom levels', async () => {
   // A flat palette isolates biome-shaped bands from the authored mountain silhouettes.
   for (const [weather, expected] of [['rain', hills], ['snow', winter]] as const) {
     const paint = await surface(weather);
     const mask = new Uint8Array(257).fill(255);
     for (const step of [1, 16, 256]) {
-      for (const y of [-16000, -7168, -420, -30]) {
+      for (const y of [-16000, -7168, -2048]) {
         for (const x of [-35840, -5120, 0, 7168, 10046]) {
           const strip = paint({ x, y, step, width: mask.length, height: 1 }, mask);
           for (let ch = 0; ch < 4; ch++)
             expect(strip.filter((_, i) => i % 4 === ch).every(v => v === expected[ch])).toBe(true);
         }
       }
+    }
+  }
+});
+
+it('matches each surface camera grade and never cuts the sky at a biome or tile boundary', async () => {
+  for (const weather of ['rain', 'snow'] as const) {
+    const paint = await surface(weather);
+    for (const origin of surfaceViews) for (const dx of [-35840, 0, 35840]) {
+      const camera = { x: origin.x + dx, y: origin.y };
+      const rect = { ...camera, width: 1, height: 1, step: 1 };
+      expect(paint(rect, Uint8Array.of(255))).toEqual(paint(rect, Uint8Array.of(255), camera));
+    }
+    const mask = Uint8Array.of(255, 255);
+    for (let chunk = -105; chunk < 105; chunk++) {
+      const pixels = paint({ x: chunk * 512 - 1, y: -256, width: 2, height: 1, step: 1 }, mask);
+      for (let c = 0; c < 3; c++) expect(Math.abs(pixels[c] - pixels[4 + c])).toBeLessThanOrEqual(1);
     }
   }
 });

@@ -1,4 +1,4 @@
-import { mountainPanorama } from './mountain-panorama';
+import { sceneryColumns, surfaceColumns } from './mountain-panorama';
 import type { StartingSky } from './start-state';
 
 // Noita/config.xml and data/magic_numbers.xml. The foreground camera includes
@@ -9,7 +9,6 @@ const centerX = gameView.width / 2 + gameView.border + gameView.offsetX;
 const centerY = gameView.height / 2 + gameView.offsetY;
 // Fixed in-game viewpoint in the snowy valley above the High Alchemist.
 const panoramaCamera = { x: -4905, y: -141 };
-const panoramaMountain = mountainPanorama(panoramaCamera.x - centerX, stockResolution.width / gameView.width);
 const parallaxY = 50;
 // The map spans the full world height. Unroll the native atmosphere once
 // between the top of the captured world and the reference horizon.
@@ -104,7 +103,7 @@ function stormCap(sprite: SkySprite) {
 }
 
 // 0x888c80 sets the draw order and depth divisors. The panorama extends one
-// stationary game camera's scenery quads across the map. Texture sizes and
+// set of registered gameplay views across the map. Texture sizes and
 // cloud-to-mountain placement stay fixed when the user moves or zooms.
 export function createSkyPainter(art: SkyArt, state: StartingSky) {
   const colors = sampleSkyPalette(art.palette, state.time);
@@ -114,12 +113,15 @@ export function createSkyPainter(art: SkyArt, state: StartingSky) {
   const stack = [[1, 0, 0], [2, 0, 0], [3, 50, state.cloud1Y], [10, 45, 0],
     [7, 40, 42.74], [4, 30, state.cloud2Y], [9, 35, 0],
     [6, 25, 39.49], [5, 25, 39.49], [8, 20, 0]];
+  const foreground = art.sprites.get(6);
+  const foregroundColumns = foreground && sceneryColumns(6, foreground, stockResolution.width / gameView.width / 25);
   const sprites = stack.flatMap(([id, depth, offsetY]) => {
     const sprite = art.sprites.get(id);
     // 0x889448 inserts a copy of bitmap row zero before the first row.
     // The base and first sprite therefore share row zero at draw time.
     return sprite ? [{ ...sprite, id, depth, offsetY, color: colors[id - 1], rows: classifySpriteRows(sprite),
-      panoramaColumn: panoramaMountain(id, sprite.width),
+      panoramaColumn: foregroundColumns && (id === 5 || id === 6) && foreground?.width === sprite.width
+        ? foregroundColumns : sceneryColumns(id, sprite, depth ? stockResolution.width / gameView.width / depth : 0),
       cap: id >= 8 ? stormCap(sprite) : undefined }] : [];
   });
   const night = clamp((0.55 - Math.abs(state.time - 0.57) - 0.4) * 10, 0, 1);
@@ -137,7 +139,7 @@ export function createSkyPainter(art: SkyArt, state: StartingSky) {
     const viewHeight = resolution.height / scale;
     const view = camera ?? panoramaCamera;
     const frameLeft = view.x - centerX;
-    const frameTop = view.y - centerY;
+    const surface = camera ? undefined : surfaceColumns(x, step, width);
     const clouds = clamp(atmosphere.clouds ?? state.clouds, 0, 1);
     const fog = clamp(atmosphere.fog ?? state.fog, 0, 1);
     const stormY = 130 - 90 * clouds;
@@ -150,92 +152,120 @@ export function createSkyPainter(art: SkyArt, state: StartingSky) {
       // Native sends the vertex color (including alpha) as packed bytes.
       const columns = new Uint32Array(width);
       const rate = layer.depth ? scale / layer.depth : 0;
-      const panoramaColumn = !camera && layer.panoramaColumn;
-      for (let col = 0; col < width; col++) {
-        const wx = x + (col + 0.5) * step;
-        if (panoramaColumn) columns[col] = panoramaColumn(wx);
-        else {
+      if (surface) {
+        for (const { first, end, view } of surface.spans) {
+          const sample = layer.panoramaColumn(view);
+          for (let col = first; col < end; col++) columns[col] = sample(x + (col + 0.5) * step);
+        }
+      } else {
+        for (let col = 0; col < width; col++) {
+          const wx = x + (col + 0.5) * step;
           const tx = Math.floor(wx - frameLeft + frameLeft * rate) % layer.width;
           columns[col] = tx < 0 ? tx + layer.width : tx;
         }
       }
       return [{ ...layer, columns, rate, opacity: Math.trunc(clamp(opacity, 0, 1) * 255) / 255 }];
     });
-    for (let row = 0; row < height; row++) {
-      const wy = y + (row + 0.5) * step;
-      const frameY = wy - frameTop;
-      if (camera && (frameY < 0 || frameY >= viewHeight)) continue;
-      const sy = camera ? frameY : atmosphereRay(wy);
-      // The shader reads the unclamped UV of the 16px white base texture.
-      const mix = state.noGradient ? 1 : clamp(sy / 16 * 0.15, 0, 1.4) - 0.05;
-      const baseR = colors[0][0] * (0.5 + 0.5 * mix);
-      const baseG = colors[0][1] * (0.55 + 0.45 * mix);
-      const baseB = colors[0][2] * (0.7 + 0.3 * mix);
-      const strips = layers.flatMap(layer => {
-        let v = sy;
-        let capAlpha: number | undefined;
-        if (layer.depth) {
-          const storm = layer.id >= 8;
-          const top = -frameTop * layer.rate - (storm ? stormY : layer.offsetY) - parallaxY;
-          // Gameplay clips storm tops to the screen. A fixed atlas can extend
-          // above that screen, where the authored coverage supplies the cap.
-          const quadTop = storm ? Math.min(0, top) : Math.max(viewHeight - layer.height, top);
-          const localY = frameY - quadTop;
-          const extent = storm ? layer.height : viewWidth;
-          // 0x888420 offsets only the top UV by one texel for scenery quads.
-          v = 1 + localY * (1 - 1 / extent);
-          if (!camera && localY < 0 && layer.cap) {
-            capAlpha = layer.cap(1 - localY / layer.depth);
-            v = 1;
-          } else if (localY < 0 || ((camera || storm) && localY >= extent)) return [];
-          else if (!camera && !storm) v = Math.min(v, layer.height - 1);
-        }
-        const texY = !camera && !layer.depth ? Math.max(0, v - 0.5) : v;
-        const ty = Math.floor(texY) % layer.height;
-        const blend = !camera && !layer.depth ? texY - Math.floor(texY) : 0;
-        const next = blend ? Math.min(ty + 1, layer.height - 1) : ty;
-        const kind = Math.max(layer.rows[ty], layer.rows[next]);
-        return kind ? [{ layer, offset: ty * layer.width, nextOffset: next * layer.width,
-          blend, capAlpha, uniform: capAlpha !== undefined || kind === 1 }] : [];
-      });
-      const uniform = strips.every(strip => strip.uniform);
-      let colorReady = false, red = 0, green = 0, blue = 0;
-      for (let col = 0; col < width; col++) {
-        const i = row * width + col;
-        if (!mask[i]) continue;
-        const wx = x + (col + 0.5) * step;
-        const sx = wx - frameLeft;
-        if (camera && (sx < 0 || sx >= viewWidth)) continue;
-        if (!colorReady) {
-          let r = baseR, g = baseG, b = baseB;
-          for (const { layer, offset, nextOffset, blend, capAlpha } of strips) {
-            const column = layer.columns[col], texel = offset + column, next = nextOffset + column;
-            // Interpolate only the atmospheric sheets, in premultiplied
-            // color. The mountain and cloud silhouettes retain their pixels.
-            const a = (capAlpha ?? layer.alpha[texel]) * (1 - blend) * layer.opacity / 255;
-            const bWeight = blend ? layer.alpha[next] * blend * layer.opacity / 255 : 0;
-            const opacity = a + bWeight;
-            if (layer.rgba) {
-              const source = layer.rgba;
-              r = r * (1 - opacity) + layer.color[0] / 255 * (source[texel * 4] * a + source[next * 4] * bWeight);
-              g = g * (1 - opacity) + layer.color[1] / 255 * (source[texel * 4 + 1] * a + source[next * 4 + 1] * bWeight);
-              b = b * (1 - opacity) + layer.color[2] / 255 * (source[texel * 4 + 2] * a + source[next * 4 + 2] * bWeight);
-            } else {
-              r += (layer.color[0] - r) * opacity;
-              g += (layer.color[1] - g) * opacity;
-              b += (layer.color[2] - b) * opacity;
-            }
+    function paintRows(first: number, end: number, elevation: number, from: number, to: number) {
+      for (let row = from; row < to; row++) {
+        const wy = y + (row + 0.5) * step;
+        // Above the registered scenery the whole map shares one atmosphere.
+        const surfaceWeight = camera ? 1 : clamp((wy + 1024) / 512, 0, 1);
+        const frameTop = panoramaCamera.y + (elevation - panoramaCamera.y) * surfaceWeight - centerY;
+        const frameY = wy - frameTop;
+        if (camera && (frameY < 0 || frameY >= viewHeight)) continue;
+        const sy = camera ? frameY : atmosphereRay(wy);
+        // The shader reads the unclamped UV of the 16px white base texture.
+        const mix = state.noGradient ? 1 : clamp(sy / 16 * 0.15, 0, 1.4) - 0.05;
+        const baseR = colors[0][0] * (0.5 + 0.5 * mix);
+        const baseG = colors[0][1] * (0.55 + 0.45 * mix);
+        const baseB = colors[0][2] * (0.7 + 0.3 * mix);
+        const strips = layers.flatMap(layer => {
+          // The sunset is a horizon band in screen space. Keep it at the
+          // registered horizon, even when the underlying gradient spans the sky.
+          let v = sy, opacity = layer.opacity;
+          if (!camera && layer.id === 2) {
+            if (frameY >= 0) v = Math.min(frameY, viewHeight - 0.5);
+            // The authored horizon sheet starts transparent. Blend the upper
+            // atmosphere into its first row over the full height of the world.
+            else opacity *= clamp(-frameY / (frameTop - skyTop), 0, 1);
           }
-          red = r + (fogColor - r) * fog;
-          green = g + (fogColor - g) * fog;
-          blue = b + (fogColor - b) * fog;
-          colorReady = uniform;
+          let capAlpha: number | undefined;
+          if (layer.depth) {
+            const storm = layer.id >= 8;
+            const top = -frameTop * layer.rate - (storm ? stormY : layer.offsetY) - parallaxY;
+            // Gameplay clips storm tops to the screen. A fixed atlas can extend
+            // above that screen, where the authored coverage supplies the cap.
+            const quadTop = storm ? Math.min(0, top) : Math.max(viewHeight - layer.height, top);
+            const localY = frameY - quadTop;
+            const extent = storm ? layer.height : viewWidth;
+            // 0x888420 offsets only the top UV by one texel for scenery quads.
+            v = 1 + localY * (1 - 1 / extent);
+            if (!camera && localY < 0 && layer.cap) {
+              capAlpha = layer.cap(1 - localY / layer.depth);
+              v = 1;
+            } else if (localY < 0 || ((camera || storm) && localY >= extent)) return [];
+            else if (!camera && !storm) v = Math.min(v, layer.height - 1);
+          }
+          const texY = !camera && !layer.depth ? Math.max(0, v - 0.5) : v;
+          const ty = Math.floor(texY) % layer.height;
+          const blend = !camera && !layer.depth ? texY - Math.floor(texY) : 0;
+          const next = blend ? Math.min(ty + 1, layer.height - 1) : ty;
+          const kind = Math.max(layer.rows[ty], layer.rows[next]);
+          return kind ? [{ layer, offset: ty * layer.width, nextOffset: next * layer.width,
+            blend, opacity, capAlpha, uniform: capAlpha !== undefined || kind === 1 }] : [];
+        });
+        const uniform = strips.every(strip => strip.uniform);
+        let colorReady = false, red = 0, green = 0, blue = 0;
+        for (let col = first; col < end; col++) {
+          const i = row * width + col;
+          if (!mask[i]) continue;
+          const wx = x + (col + 0.5) * step;
+          const sx = wx - frameLeft;
+          if (camera && (sx < 0 || sx >= viewWidth)) continue;
+          if (!colorReady) {
+            let r = baseR, g = baseG, b = baseB;
+            for (const { layer, offset, nextOffset, blend, opacity: strength, capAlpha } of strips) {
+              const column = layer.columns[col], texel = offset + column, next = nextOffset + column;
+              // Interpolate only the atmospheric sheets, in premultiplied
+              // color. The mountain and cloud silhouettes retain their pixels.
+              const a = (capAlpha ?? layer.alpha[texel]) * (1 - blend) * strength / 255;
+              const bWeight = blend ? layer.alpha[next] * blend * strength / 255 : 0;
+              const opacity = a + bWeight;
+              if (layer.rgba) {
+                const source = layer.rgba;
+                r = r * (1 - opacity) + layer.color[0] / 255 * (source[texel * 4] * a + source[next * 4] * bWeight);
+                g = g * (1 - opacity) + layer.color[1] / 255 * (source[texel * 4 + 1] * a + source[next * 4 + 1] * bWeight);
+                b = b * (1 - opacity) + layer.color[2] / 255 * (source[texel * 4 + 2] * a + source[next * 4 + 2] * bWeight);
+              } else {
+                r += (layer.color[0] - r) * opacity;
+                g += (layer.color[1] - g) * opacity;
+                b += (layer.color[2] - b) * opacity;
+              }
+            }
+            red = r + (fogColor - r) * fog;
+            green = g + (fogColor - g) * fog;
+            blue = b + (fogColor - b) * fog;
+            colorReady = uniform;
+          }
+          rgba[i * 4] = red;
+          rgba[i * 4 + 1] = green;
+          rgba[i * 4 + 2] = blue;
+          rgba[i * 4 + 3] = mask[i];
         }
-        rgba[i * 4] = red;
-        rgba[i * 4 + 1] = green;
-        rgba[i * 4 + 2] = blue;
-        rgba[i * 4 + 3] = mask[i];
       }
+    }
+    const upperRows = camera ? 0 : clamp(Math.ceil((-1024 - y) / step - 0.5), 0, height);
+    if (upperRows) paintRows(0, width, panoramaCamera.y, 0, upperRows);
+    for (let first = 0; upperRows < height && first < width;) {
+      const elevation = surface ? surface.heights[first] : view.y;
+      let end = width;
+      if (surface) {
+        end = first + 1;
+        while (end < width && surface.heights[end] === elevation) end++;
+      }
+      paintRows(first, end, elevation, upperRows, height);
+      first = end;
     }
     return rgba;
   };
