@@ -1,4 +1,5 @@
 {
+  "Unread updates appear at most once a day. Choose \"{{whatsNew}}\" in the header to read these notes again.": "Pembaruan yang belum dibaca muncul paling banyak sekali sehari. Pilih \"{{whatsNew}}\" di bagian header untuk membaca catatan ini kembali.",
   "Game stats": "Statistik permainan",
   "Wins": "Kemenangan",
   "Perfect rounds": "Ronde sempurna",
@@ -737,7 +738,7 @@
   "The join confirmation appears at the top center in green.": "Konfirmasi bergabung muncul di bagian tengah atas dengan warna hijau.",
   "Game headers use the same round indicator as the main page.": "Header game menggunakan indikator lingkaran yang sama seperti yang ada di halaman utama.",
   "Status messages stay at the bottom without moving the maps. The streamer name and game mode share one line.": "Pesan status tetap berada di bagian bawah tanpa menggeser tampilan peta. Nama streamer dan mode permainan ditampilkan dalam satu baris.",
-  "Choose \"{{whatsNew}}\" in the header to read these notes again.": "Pilih \"{{whatsNew}}\" di bagian header untuk membaca catatan ini kembali.",
+  "You can now reopen the release notes.": "Catatan pembaruan kini bisa dibuka kembali.",
   "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.": "Titik koneksi bersinar dan berkedip perlahan saat terhubung. Gerakan yang minim membuatnya tetap stabil.",
   "Round progress and sharing controls are aligned with the timer.": "Kontrol kemajuan putaran dan berbagi disesuaikan dengan timer.",
   "Game settings": "Pengaturan game",

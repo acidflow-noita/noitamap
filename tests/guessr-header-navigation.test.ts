@@ -21,12 +21,15 @@ it('keeps the original links and keyboard focus when switching header layouts', 
     viewport.dispatchEvent(new Event('change'));
   };
 
+  expect(actions.querySelector<HTMLElement>('.guessr-nav')?.hidden).toBe(true);
+  expect(updates.parentElement).toBe(actions);
   help.focus();
   resize(true);
   const toggle = actions.querySelector<HTMLButtonElement>('.guessr-nav-toggle')!;
   const menu = document.getElementById(toggle.getAttribute('aria-controls')!)!;
   expect([...menu.children]).toEqual([back, scores, help]);
   expect(updates.parentElement).toBe(actions);
+  expect(updates.closest('.menu')).toBeNull();
   expect(document.activeElement).toBe(toggle);
 
   resize(false);

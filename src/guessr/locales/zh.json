@@ -1,4 +1,5 @@
 {
+  "Unread updates appear at most once a day. Choose \"{{whatsNew}}\" in the header to read these notes again.": "未读更新每天最多自动显示一次。请在页眉中选择“{{whatsNew}}”，以再次阅读这些说明。",
   "Game stats": "游戏统计",
   "Wins": "胜场",
   "Perfect rounds": "满分回合",
@@ -737,7 +738,7 @@
   "The join confirmation appears at the top center in green.": "加入确认信息以绿色文字显示在页面顶部中央。",
   "Game headers use the same round indicator as the main page.": "游戏标题栏使用与主页相同的回合指示器。",
   "Status messages stay at the bottom without moving the maps. The streamer name and game mode share one line.": "状态消息会始终显示在底部，且不会移动地图。主播名称和游戏模式共用一行。",
-  "Choose \"{{whatsNew}}\" in the header to read these notes again.": "请在页眉中选择“{{whatsNew}}”，以再次阅读这些说明。",
+  "You can now reopen the release notes.": "现在可以重新打开更新记录了。",
   "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.": "连接时，连接点会发光并缓慢闪烁。减少动作可使其保持稳定。",
   "Round progress and sharing controls are aligned with the timer.": "回合进度和分享控件与计时器对齐。",
   "Game settings": "游戏设置",

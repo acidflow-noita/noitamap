@@ -1,4 +1,19 @@
 {
+  "changelog": {
+    "title": "Co je nového",
+    "new": "Novinky",
+    "earlier": "Dřívější změny",
+    "upToDate": "Všechny novinky už jste viděli.",
+    "sinceLastVisit": "Novinky od vaší poslední návštěvy",
+    "history": "Nepřečtené novinky se zobrazí nejvýše jednou denně. Tento přehled znovu otevřete výběrem položky „$t(changelog.title)“ v nabídce „…“.",
+    "orb": "Na podstavcích se nyní zobrazuje správná ikona zářící koule.",
+    "exits": "Odstranili jsme přebytečnou plošinu pod východy ze Svaté hory.",
+    "poolsTitle": "Animované nádrže",
+    "pools": "Voda v nádržích Svaté hory se nyní pohybuje na mapách NG+ a Noční můra.",
+    "mines": "Okraje skal u vstupu do dolů nyní kopírují okolní terén.",
+    "elevator": "Ve výtahové šachtě Hiisi je mezi oběma krajními místnostmi nyní vidět jen pozadí.",
+    "leaderboardLayout": "Šířka žebříčku se nyní přizpůsobuje jeho obsahu a sloupec s pořadím je užší."
+  },
   "fullPixels": {
     "description": "Vykreslit terén tohoto seedu v plném rozlišení po jednotlivých pixelech. Změna nastavení znovu načte mapu.",
     "baked": "Tato denní mapa je již předem vykreslena v plném rozlišení po jednotlivých pixelech.",

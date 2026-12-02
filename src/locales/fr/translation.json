@@ -1,4 +1,19 @@
 {
+  "changelog": {
+    "title": "Quoi de neuf ?",
+    "new": "Nouveau",
+    "earlier": "Modifications précédentes",
+    "upToDate": "Vous avez vu toutes les nouveautés.",
+    "sinceLastVisit": "Nouveautés depuis votre dernière visite",
+    "history": "Les nouveautés non lues s’affichent au maximum une fois par jour. Pour rouvrir ces notes, choisissez « $t(changelog.title) » dans le menu « … ».",
+    "orb": "Les piédestaux affichent désormais la bonne icône pour l’orbe brillant.",
+    "exits": "La plateforme en trop sous les sorties de la Montagne sacrée a été retirée.",
+    "poolsTitle": "Bassins animés",
+    "pools": "Les bassins de la Montagne sacrée sont désormais animés sur les cartes NG+ et Cauchemar.",
+    "mines": "Les bords rocheux à l’entrée des Mines suivent désormais le relief environnant.",
+    "elevator": "Dans la cage d’ascenseur des Hiisi, seul le décor de fond apparaît désormais entre les deux salles situées aux extrémités.",
+    "leaderboardLayout": "La largeur du classement s’adapte désormais à son contenu et la colonne du rang est plus étroite."
+  },
   "fullPixels": {
     "description": "Afficher le terrain de cette graine à la résolution complète, pixel par pixel. Modifier ce réglage recharge la carte.",
     "baked": "Cette carte quotidienne est déjà précalculée à la résolution complète, pixel par pixel.",

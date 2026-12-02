@@ -1,4 +1,19 @@
 {
+  "changelog": {
+    "title": "Co nowego",
+    "new": "Nowość",
+    "earlier": "Wcześniejsze zmiany",
+    "upToDate": "Wszystkie aktualizacje zostały już wyświetlone.",
+    "sinceLastVisit": "Zmiany od ostatniej wizyty",
+    "history": "Nieprzeczytane aktualizacje pojawiają się najwyżej raz dziennie. Aby ponownie otworzyć tę listę, wybierz „$t(changelog.title)” w menu „…”.",
+    "orb": "Na piedestałach wyświetla się teraz właściwa ikona błyszczącej kuli.",
+    "exits": "Usunięto dodatkową platformę pod wyjściami ze Świętej Góry.",
+    "poolsTitle": "Animowane sadzawki",
+    "pools": "Sadzawki w Świętej Górze są teraz animowane na mapach NG+ i Koszmaru.",
+    "mines": "Krawędzie skał u wejścia do Kopalni odpowiadają teraz kształtowi otaczającego terenu.",
+    "elevator": "W szybie windy Hiisi między pomieszczeniami na obu końcach widać teraz tylko tło.",
+    "leaderboardLayout": "Szerokość tabeli wyników dopasowuje się teraz do zawartości, a kolumna z miejscem jest węższa."
+  },
   "fullPixels": {
     "description": "Renderuj teren tego ziarna w pełnej rozdzielczości pikselowej. Zmiana ustawienia powoduje ponowne wczytanie mapy.",
     "baked": "Ta mapa dzienna jest już wstępnie wyrenderowana w pełnej rozdzielczości pikselowej.",

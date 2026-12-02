@@ -1,4 +1,5 @@
 {
+  "Unread updates appear at most once a day. Choose \"{{whatsNew}}\" in the header to read these notes again.": "Ongelezen updates verschijnen hoogstens één keer per dag. Kies \"{{whatsNew}}\" in de koptekst om deze opmerkingen nog eens te lezen.",
   "Game stats": "Spelstatistieken",
   "Wins": "Overwinningen",
   "Perfect rounds": "Perfecte rondes",
@@ -737,7 +738,7 @@
   "The join confirmation appears at the top center in green.": "De bevestiging van de deelname verschijnt bovenaan in het midden in het groen.",
   "Game headers use the same round indicator as the main page.": "De kopteksten van de spellen maken gebruik van dezelfde ronde indicator als de hoofdpagina.",
   "Status messages stay at the bottom without moving the maps. The streamer name and game mode share one line.": "Statusberichten blijven onderaan staan zonder dat de kaarten verschuiven. De naam van de streamer en de spelmodus staan op één regel.",
-  "Choose \"{{whatsNew}}\" in the header to read these notes again.": "Kies \"{{whatsNew}}\" in de koptekst om deze opmerkingen nog eens te lezen.",
+  "You can now reopen the release notes.": "Je kunt de lijst met wijzigingen nu opnieuw openen.",
   "The connection dot glows and pulses slowly while connected. Reduced motion keeps it steady.": "Het verbindingspunt licht op en knippert langzaam zolang er verbinding is. Door zo min mogelijk te bewegen blijft het licht stabiel.",
   "Round progress and sharing controls are aligned with the timer.": "De bedieningselementen voor de voortgang van de ronde en het delen zijn afgestemd op de timer.",
   "Game settings": "Spelinstellingen",
