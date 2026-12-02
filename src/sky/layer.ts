@@ -1,7 +1,7 @@
 import { getTileData } from "../data_sources/tile_data";
 import type { MatteRect } from "./matte";
 import type { SkySetup } from "./sky-worker";
-import { attachSkyOverview } from "./overview-layer";
+import { attachSkyOverview, type DrawSkyOverview } from "./overview-layer";
 import type { attachWeather } from './weather-layer';
 import { localWeatherOptions } from './weather-options';
 import type { GenerationResult } from '../telescope/telescope-adapter';
@@ -21,6 +21,12 @@ const active = new WeakMap<object, Session>();
 // A replacement session keeps the last complete panorama on screen until
 // OpenSeadragon can publish the new overview and its detail tiles together.
 const displayedOverview = new WeakMap<object, () => void>();
+const lastInvalidation = new WeakMap<object, number>();
+function nextInvalidation(viewer: object) {
+  const stamp = Math.max(Date.now(), (lastInvalidation.get(viewer) ?? 0) + 1);
+  lastInvalidation.set(viewer, stamp);
+  return stamp;
+}
 // Current bakes carry an absolute clock. Earlier CI containers recorded their
 // calendar in UTC. A bake without either field can still supply an ISO manifest time.
 type BakeClock = {
@@ -114,6 +120,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   const hadCapture = Array.from({ length: viewer.world.getItemCount() }, (_, i) => viewer.world.getItemAt(i))
     .some(item => captures.has(item.source?.tilesUrl));
   let nextOverview: (() => void) | undefined;
+  let drawOverview: DrawSkyOverview | undefined;
   let weather: ReturnType<typeof attachWeather>, rain: RainSettings | null = null;
   let terrain: { seed: number; width: number; pixels: Uint32Array; surfaceCells?: Uint16Array } | undefined;
   let attaching = false;
@@ -143,11 +150,12 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   let disposed = false,
     ready = false,
     sequence = 0;
+  type PaintResult = ImageBitmap | 'failed' | undefined;
   type Paint = {
     id: number;
     rect: MatteRect;
     stale: () => boolean;
-    done: (bmp?: ImageBitmap) => void;
+    done: (result?: PaintResult) => void;
   };
   const inFlight = new Map<number, Paint>();
   const queue = new Map<number, Paint>();
@@ -157,6 +165,26 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
     : undefined;
   let refreshing = false;
   let pendingDetails = 0;
+  const failedTiles = new Set<any>();
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = 1000;
+
+  function retryDetail(tile: any) {
+    failedTiles.add(tile);
+    if (retryTimer !== undefined) return;
+    retryTimer = setTimeout(async () => {
+      if (swap) await swap;
+      if (disposed) return;
+      retryTimer = undefined;
+      const tiles = [...failedTiles].filter(tile => tile.loaded || tile.loading);
+      failedTiles.clear();
+      if (tiles.length) {
+        retryDelay = Math.min(30000, retryDelay * 2);
+        await viewer.world.requestTileInvalidateEvent(tiles, nextInvalidation(viewer), true);
+      }
+      if (!failedTiles.size && retryTimer === undefined) retryDelay = 1000;
+    }, retryDelay);
+  }
 
   function presentOverview() {
     if (disposed || !overviewReady || !nextOverview || pendingDetails) return;
@@ -207,17 +235,27 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
     const id = ++sequence;
     let bmp: ImageBitmap | undefined;
     try {
-      bmp = await new Promise<ImageBitmap | undefined>((done) => {
+      const result = await new Promise<PaintResult>((done) => {
         queue.set(id, { id, rect, stale: event.outdated, done });
         dispatch();
       });
-      if (!bmp || disposed || event.outdated()) return;
+      if (result !== 'failed') bmp = result;
+      if (result === undefined || disposed || event.outdated()) return;
+      if (result === 'failed') retryDetail(event.tile);
       const ctx = await event.getData("context2d");
       if (disposed || event.outdated()) return;
       ctx.save();
       try {
-        ctx.globalCompositeOperation = "lighter";
-        ctx.drawImage(bmp, 0, 0);
+        if (result === 'failed') {
+          // This capture is opaque. Keep the same seed's complete panorama
+          // visible in this tile while its detailed silhouette is unavailable.
+          ctx.globalCompositeOperation = "source-over";
+          drawOverview?.(ctx, rect);
+        } else {
+          ctx.globalCompositeOperation = "lighter";
+          ctx.drawImage(result, 0, 0);
+          failedTiles.delete(event.tile);
+        }
       } finally {
         ctx.restore();
       }
@@ -231,11 +269,19 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
       if (waitForSwap) await waitForSwap;
     }
   }
+  // An interrupted first load can fire tile-loaded while OSD is already
+  // painting the replacement seed on the same tile. OSD's processing promise
+  // resolves when that newer cache entry is ready to draw.
+  const finishCaptureLoad = ({ tile, tiledImage }: any) => {
+    if (tile.processing && captures.has(tiledImage.source?.tilesUrl))
+      return tile.processingPromise;
+  };
   const refresh = () => {
+    const stamp = nextInvalidation(viewer);
     for (let i = 0; i < viewer.world.getItemCount(); i++) {
       const item = viewer.world.getItemAt(i);
       if (captures.has(item.source?.tilesUrl))
-        void item.requestInvalidate(true);
+        void item.requestInvalidate(true, false, stamp);
     }
   };
   // A failed seed lookup must release ordinary capture tiles as well.
@@ -245,6 +291,9 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
     disposed = true;
     active.delete(viewer);
     clearTimeout(startupTimeout);
+    clearTimeout(retryTimer);
+    failedTiles.clear();
+    drawOverview = undefined;
     nextOverview?.();
     const displayed = displayedOverview.get(viewer);
     if (restore) {
@@ -260,6 +309,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
     queue.clear();
     viewer.removeHandler("map-change-start", dispose);
     viewer.removeHandler("before-destroy", dispose);
+    viewer.removeHandler("tile-loaded", finishCaptureLoad);
     (viewer.viewer ?? viewer).removeHandler("tile-invalidated", apply);
     if (restore && (ready || displayed) && !(viewer.viewer ?? viewer).isDestroyed?.()) refresh();
   }
@@ -283,8 +333,9 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
       return;
     }
     if (data.overview) {
-      nextOverview = attachSkyOverview(viewer, data.overview, captures, () => {
+      nextOverview = attachSkyOverview(viewer, data.overview, captures, draw => {
         if (disposed) return;
+        drawOverview = draw;
         overviewReady = true;
         presentOverview();
         dispatch();
@@ -298,7 +349,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
       void startWeather();
       dispatch();
     } else if (inFlight.has(data.id)) {
-      inFlight.get(data.id)!.done(data.bitmap);
+      inFlight.get(data.id)!.done(data.error ? 'failed' : data.bitmap);
       inFlight.delete(data.id);
       dispatch();
     } else data.bitmap?.close();
@@ -327,6 +378,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   active.set(viewer, session);
   viewer.addHandler("map-change-start", dispose);
   viewer.addHandler("before-destroy", dispose);
+  viewer.addHandler("tile-loaded", finishCaptureLoad);
   // OSD awaits this hook before marking a newly downloaded tile drawable.
   // Ordinary black capture pixels must never win a race against the sky.
   // Register before async tile handlers so all resident tiles join the batch
