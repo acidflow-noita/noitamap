@@ -49,6 +49,7 @@ export function installFetchInterceptor(
         provenance,
         () =>
           originalFetch.call(window, revisionedAssetUrl(asset, provenance), {
+            cache: "force-cache",
             ...init,
             signal: AbortSignal.timeout(30000),
           }),

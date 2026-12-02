@@ -1,3 +1,5 @@
+import { bakedTileReader, type BakedTileIndex } from './baked-tile-cache';
+import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
 import { MOON_LAYER_VERSION } from "./quest-moon";
 import { bakedWorldSpan } from "./world-coverage";
@@ -53,6 +55,9 @@ export interface BakedDziPlacement {
   /** Per-bake cache-bust token (manifest generatedAt, else seed). Appended as
    *  ?v= so a new daily bake on the same worker origin isn't served stale. */
   bust: string;
+  publication?: string;
+  tileOwner?: string;
+  tileIndex?: BakedTileIndex;
   /** Optional material-derived refraction mask; absent on older bakes. */
   liquidMask?: { url: string; bytes: number; sha256: string; preservesCapturedFluids?: boolean };
 }
@@ -111,6 +116,7 @@ interface PerWorldManifest {
   skyStartedAt?: number;
   skyOverviewVersion?: number;
   world: World;
+  tileIndex?: { version: number; sha256: string; generatedAt: string; tileSize: number };
   /** Set by build-daily-seed-images.cjs when the upscale step blended pixel
    *  scenes + POI sprites into the region fulls before stitch. */
   baked?: boolean;
@@ -179,8 +185,10 @@ export async function probeBakedDZIs(
   prefix: BakedMapPrefix,
   requestedSeed: number | Promise<number>,
   signal?: AbortSignal,
-  onRegularSky?: (seed: number, sky: BakedSky, generatedAt?: string) => void
+  onRegularSky?: (seed: number, sky: BakedSky, generatedAt?: string) => void,
+  manageRetention = true
 ): Promise<BakedDziProbeResult> {
+  const checked = Date.now();
   const requests = WORLDS.map(w => fetchWorldManifest(prefix, w, signal));
   const middleIndex = WORLDS.indexOf('middle');
   const pending = Promise.all(requests);
@@ -279,6 +287,17 @@ export async function probeBakedDZIs(
         y: r.minY,
         width: r.fullW,
         bust,
+        ...(m.complete && m.renderId && m.generatedAt && { tileOwner: prefix === 'nightmare' ? 'nightmare' :
+          (ngPlus ? 'ng1:' : 'regular:') + seed, publication: JSON.stringify(
+          [m.gameMode ?? 'normal', m.ngPlus ?? 0, seed, m.world, r.dzi, m.renderId, bust]),
+          ...(m.tileIndex?.version === 1 && m.tileIndex.generatedAt === bust && m.regions.length === 1 &&
+            Number.isSafeInteger(r.fullW) && r.fullW > 0 && r.fullW <= 262144 &&
+            Number.isSafeInteger(r.fullH) && r.fullH > 0 && r.fullH <= 262144 &&
+            m.tileIndex.tileSize === 512 && /^[a-f0-9]{64}$/.test(m.tileIndex.sha256) && {
+            tileIndex: { url: origin + '/tile-hashes-' + m.tileIndex.sha256 + '.bin',
+              sha256: m.tileIndex.sha256, width: r.fullW, height: r.fullH, tileSize: m.tileIndex.tileSize },
+          }),
+        }),
         ...(!ngPlus && prefix !== 'nightmare' && m.baked && (m.templeCrystalVersion ?? 0) < TEMPLE_CRYSTAL_VERSION && !r.pvt
           ? { legacyCrystalGhosts: legacyFinalCrystalGhosts(r.pw, 70) } : {}),
         ...(liquidMask ? { liquidMask } : {}),
@@ -294,6 +313,7 @@ export async function probeBakedDZIs(
   const worldRenderIds = Object.fromEntries(WORLDS.map((world, i) => [world, manifests[i]?.renderId]));
   const renderId = worldRenderIds.left;
   const middle = manifests[middleIndex]!;
+  if (manageRetention && !signal?.aborted) confirmBakedPublication(prefix, seed, placements, checked);
   return finish({ baked: true, prefix, placements, decorationsBaked, fullPixelsBaked,
     ...regularSky(prefix, middle),
     ...(WORLDS.every(world => worldRenderIds[world] === renderId) ? { renderId } : { worldRenderIds }),
@@ -302,18 +322,21 @@ export async function probeBakedDZIs(
 
 // The public tile endpoint revalidates even when its URL names an exact bake.
 // OSD's normal <img> loader cannot ask the HTTP cache for that stored response.
-async function loadVersionedTile(job: ImageJob, versionQuery: string) {
+async function loadVersionedTile(job: ImageJob, versionQuery: string, reader?: ReturnType<typeof bakedTileReader>) {
   const request = new AbortController();
   // OSD's TileSource.downloadTileAbort calls userData.request.abort().
   job.userData.request = request;
   try {
-    const response = await fetch(job.src, {
-      cache: job.tries > 1 ? 'reload' : job.src.endsWith(versionQuery) ? 'force-cache' : 'default',
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(job.timeout)]),
-    });
-    if (!response.ok) throw Error('Tile HTTP ' + response.status);
-    const blob = await response.blob();
-    if (!blob.size) throw Error('Empty baked tile');
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(job.timeout)]);
+    const mode = job.tries > 1 ? 'reload' : job.src.endsWith(versionQuery) ? 'force-cache' : 'default';
+    let blob: Blob;
+    if (reader) blob = await reader(job.src, mode, signal);
+    else {
+      const response = await fetch(job.src, { cache: mode, signal });
+      if (!response.ok) throw Error('Tile HTTP ' + response.status);
+      blob = await response.blob();
+      if (!blob.size) throw Error('Empty baked tile');
+    }
     if (job.jobId && job.userData.request === request && !request.signal.aborted)
       job.finish(blob, null, 'rasterBlob');
   } catch (error) {
@@ -347,6 +370,7 @@ export function addBakedDZIsToOSD(
   for (const p of ordered) {
     const versionQuery = `?v=${encodeURIComponent(p.bust)}`;
     const exactBake = /^\d{4}-\d\d-\d\dT/.test(p.bust) && Number.isFinite(Date.parse(p.bust));
+    const reader = exactBake && p.publication ? bakedTileReader(p.publication, p.tileIndex, p.tileOwner) : undefined;
     const descriptorKey = 'noitamap-dzi:' + p.dziUrl;
     let tileSource: any = exactBake ? p.dziUrl + versionQuery : p.dziUrl;
     if (exactBake) {
@@ -431,7 +455,7 @@ export function addBakedDZIsToOSD(
           // Older archives can supply only a seed. A second bake of that seed
           // can change its pixels without changing its URL, so revalidate it.
           if (exactBake)
-            event.item.source.downloadTileStart = (job: ImageJob) => loadVersionedTile(job, versionQuery);
+            event.item.source.downloadTileStart = (job: ImageJob) => loadVersionedTile(job, versionQuery, reader);
         } catch {}
         try {
           onAdded?.(event.item, p);

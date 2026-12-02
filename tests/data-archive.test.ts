@@ -84,7 +84,7 @@ it('keeps old and new deployment pages isolated while allowing old tabs to finis
 it('shares an optionally prepared index with a cold worker and lets it fetch missing pages',async()=>{
   vi.stubGlobal('document',undefined);vi.stubGlobal('window',undefined);
   let api=await import('../src/data-archive');
-  await api.prepareDataArchive('main',base);
+  await api.warmAssetPage(manifests.main,base);
   expect(fetcher).toHaveBeenCalledTimes(1);
   vi.resetModules();fetcher.mockClear();api=await import('../src/data-archive');
   expect(await api.readText('stable.txt')).toBe('current pixels');

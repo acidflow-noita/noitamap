@@ -3,6 +3,7 @@ import { SkyMatte, type MatteRect } from './matte';
 import { paintSkyOverview, skyOverviewRect } from './overview';
 import { startingSky } from './start-state';
 import { SkyTileCache } from './tile-cache';
+import { bakedImages } from '../telescope/baked-tile-cache';
 
 export interface SkySetup {
   seed: number;
@@ -38,11 +39,24 @@ function paintedCanvas(rgba: Uint8ClampedArray, width: number, height: number) {
   return canvas;
 }
 
-async function bakedOverview(url: string) {
-  const image = await createImageBitmap(await (await asset(url, 3000, 'force-cache')).blob());
+async function decodeOverview(blob: Blob) {
+  const image = await createImageBitmap(blob);
   if (image.width === skyOverviewRect.width && image.height === skyOverviewRect.height) return image;
   image.close();
   throw Error('Invalid baked sky overview dimensions');
+}
+
+async function bakedOverview(url: string, seed: number) {
+  const key = 'sky/' + new URL(url, self.location.href).pathname.split('/').pop();
+  const owner = 'regular:' + seed;
+  const saved = await bakedImages.get(key, owner);
+  if (saved) {
+    try { return await decodeOverview(saved.blob); } catch { /* Fetch a clean copy. */ }
+  }
+  const blob = await (await asset(url, 3000, 'force-cache')).blob();
+  const image = await decodeOverview(blob);
+  void bakedImages.put(key, blob, null, undefined, owner);
+  return image;
 }
 
 let paint: Awaited<ReturnType<typeof painterFromArchive>>;
@@ -60,7 +74,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
         const pixels = paintSkyOverview(new Uint8Array(capture), draw);
         return paintedCanvas(pixels, skyOverviewRect.width, skyOverviewRect.height).transferToImageBitmap();
       };
-      const overview = data.overviewUrl ? bakedOverview(data.overviewUrl).catch(localOverview) : localOverview();
+      const overview = data.overviewUrl ? bakedOverview(data.overviewUrl, seed).catch(localOverview) : localOverview();
       await Promise.all([
         overview.then(image => self.postMessage({ overview: image }, { transfer: [image] })),
         Promise.all([painter, matte]).then(([draw]) => { paint = draw; self.postMessage({ ready: true }); }),

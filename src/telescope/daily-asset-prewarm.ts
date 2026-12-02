@@ -1,91 +1,102 @@
-import { backgroundAssetYield } from "./background-idle";
-import { reportTerrainStorageUsage } from "./terrain-storage-usage";
-import { useRenderPerfGeneration } from "../renderer_settings";
+import { backgroundAssetYield } from './background-idle';
 import { prepareDailyAssetsOffThread } from './daily-asset-worker-client';
+import { useRenderPerfGeneration } from '../renderer_settings';
 
-export interface DailyAssetWarmupOptions {
-  viewer: any;
-  isCurrent(): boolean;
-  /** Injectable stages keep scheduling/lifecycle tests independent of WebGL. */
-  stages?: (() => Promise<unknown> | void)[];
-  yieldTask?: (signal: AbortSignal) => Promise<void>;
-  onFailure?: (error: unknown) => void;
-}
+const QUIET_MS = 1500;
+type Connection = EventTarget & { saveData?: boolean };
 
-/** Arm before baked DZIs are added. Their first real drawn tile owns startup
- * priority; immutable preparation runs in a dedicated worker after that paint.
- * Cancellation terminates only this optional worker, never a foreground load. */
-export function scheduleDailyAssetWarmup(
-  options: DailyAssetWarmupOptions,
-): () => void {
-  const viewer = options.viewer.viewer ?? options.viewer;
-  const controller = new AbortController();
-  const current = () => !controller.signal.aborted && options.isCurrent();
-  const yieldTask = options.yieldTask ?? backgroundAssetYield;
-  let started = false;
-  let startedAt: number | undefined;
-  let ended = false;
-  let failures = 0;
-  const finish = (state: 'finished' | 'cancelled' | 'failed') => {
-    if (startedAt === undefined || ended) return;
-    ended = true;
-    const finishedAt = performance.now();
-    const elapsedMs = finishedAt - startedAt;
-    console.info(`[Dynamic assets] Daily warmup ${state} in ${(elapsedMs / 1000).toFixed(2)} seconds`, {
-      elapsedMs,
-      sinceNavigationMs: finishedAt,
-      failures,
-      scope: 'Worker asset-index validation and immutable asset prefetch, including idle waits; seed-specific terrain cooking is separate',
-      persistence: 'Optional cache writes settled or unavailable; decoded worlds are not retained',
-    });
-  };
-  const cancel = () => {
-    controller.abort();
-    viewer.removeHandler?.("tile-drawn", drawn);
-    finish('cancelled');
-  };
-  const run = async () => {
-    startedAt = performance.now();
-    console.info('[Dynamic assets] Daily warmup started', { sinceNavigationMs: startedAt });
-    const failure = (error: unknown) => {
-      failures++;
-      if (current()) (options.onFailure ?? ((e) =>
-        console.warn('[Dynamic assets] Optional preparation failed:', e)))(error);
-    };
-    const stages = options.stages ?? [
-      () => prepareDailyAssetsOffThread({
-        baseUrl: new URL('./', document.baseURI || location.href).href,
-        fullPixels: useRenderPerfGeneration(),
-      }, controller.signal, failure),
-    ];
-    for (const stage of stages) {
-      await yieldTask(controller.signal);
-      if (!current()) { finish('cancelled'); return; }
-      try {
-        await stage();
-      } catch (error) {
-        if (current()) failure(error);
-      }
-    }
-    finish(current() ? 'finished' : 'cancelled');
-    if (current()) void reportTerrainStorageUsage(controller.signal);
-  };
-  function drawn(event: any) {
-    if (!current()) {
-      cancel();
-      return;
-    }
-    if (started || !event.tiledImage?.source?.__bakedDzi) return;
-    started = true;
-    viewer.removeHandler?.("tile-drawn", drawn);
-    void run().catch((error) => {
-      if (current()) {
-        failures++;
-        finish('failed');
-        (options.onFailure ?? (e => console.warn('[Dynamic assets] Optional preparation failed:', e)))(error);
-      } else finish('cancelled');
-    });
+/** One visible tab downloads the next missing source file after the map is
+ * quiet. Foreground map requests never acquire or wait for this lock. */
+export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolean) {
+  const osd = viewer.viewer ?? viewer;
+  const connection = (navigator as Navigator & { connection?: Connection }).connection;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let attempt: AbortController | undefined;
+  let finished = false, disposed = false, dragging = false, suspended = false;
+  let retryMs = QUIET_MS;
+  let channel: BroadcastChannel | undefined;
+  try { channel = new BroadcastChannel('noitamap-map-activity'); } catch { /* Optional cross-tab signals. */ }
+  let broadcastAt = -Infinity;
+  function cancel() {
+    clearTimeout(timer);
+    timer = undefined;
+    attempt?.abort();
+    attempt = undefined;
   }
-  viewer.addHandler?.("tile-drawn", drawn);
-  return cancel;
+  function eligible() {
+    return !disposed && !finished && !suspended && !document.hidden && !dragging &&
+      navigator.onLine !== false && !connection?.saveData && !generationBusy();
+  }
+  function busy() {
+    if (osd.isAnimating?.() || osd.imageLoader?.jobsInProgress > 0) return true;
+    for (let i = 0; i < (osd.world?.getItemCount?.() ?? 0); i++)
+      if (osd.world.getItemAt(i)?.source?.isInstantTerrainBusy?.()) return true;
+    return false;
+  }
+  function schedule(delay = QUIET_MS) {
+    if (eligible() && !timer && !attempt) timer = setTimeout(start, delay);
+  }
+  function activity(announce = true) {
+    if (disposed) return;
+    if (announce && !document.hidden && performance.now() - broadcastAt >= 500) {
+      channel?.postMessage('busy');
+      broadcastAt = performance.now();
+    }
+    cancel();
+    schedule();
+  }
+  async function start() {
+    timer = undefined;
+    if (!eligible()) return;
+    if (busy()) { schedule(); return; }
+    const owner = attempt = new AbortController();
+    const signal = owner.signal;
+    try {
+      await backgroundAssetYield(signal);
+      if (signal.aborted || !eligible() || busy()) return;
+      await navigator.locks.request('noitamap-source-download', { signal }, async () => {
+        if (signal.aborted || !eligible() || busy()) return;
+        const result = await prepareDailyAssetsOffThread({
+          baseUrl: new URL('./', document.baseURI).href, fullPixels: useRenderPerfGeneration(),
+        }, signal, error => console.debug('[Map asset cache]', error));
+        if (!signal.aborted) finished = result.failures === 0;
+        if (!finished) retryMs = Math.min(Math.max(15000, retryMs * 2), 300000);
+      });
+    } catch {
+      if (!signal.aborted) retryMs = Math.min(Math.max(15000, retryMs * 2), 300000);
+    } finally {
+      if (attempt === owner) { attempt = undefined; schedule(retryMs); }
+    }
+  }
+  const changed = () => activity();
+  const local = () => activity(false);
+  const press = () => { dragging = true; changed(); };
+  const release = () => { dragging = false; changed(); };
+  const leave = () => { suspended = true; cancel(); };
+  const enter = () => { suspended = false; local(); };
+  const handlers: [string, () => void][] = [
+    ['pan', changed], ['zoom', changed], ['resize', changed], ['animation-start', changed],
+    ['animation-finish', changed], ['map-change-start', changed], ['canvas-press', press],
+    ['canvas-release', release], ['canvas-drag-end', release], ['before-destroy', dispose],
+  ];
+  function dispose() {
+    disposed = true; cancel(); channel?.close();
+    for (const [name, fn] of handlers) osd.removeHandler?.(name, fn);
+    document.removeEventListener('visibilitychange', local);
+    window.removeEventListener('offline', local); window.removeEventListener('online', local);
+    window.removeEventListener('pagehide', leave); window.removeEventListener('pageshow', enter);
+    connection?.removeEventListener('change', local);
+  }
+  if (!navigator.locks || typeof Worker === 'undefined' || typeof caches === 'undefined') {
+    dispose();
+    return { changed: local, dispose };
+  }
+  for (const [name, fn] of handlers) osd.addHandler?.(name, fn);
+  if (channel) channel.onmessage = local;
+  document.addEventListener('visibilitychange', local);
+  window.addEventListener('offline', local); window.addEventListener('online', local);
+  window.addEventListener('pagehide', leave); window.addEventListener('pageshow', enter);
+  connection?.addEventListener('change', local);
+  schedule();
+  return { changed, dispose };
 }

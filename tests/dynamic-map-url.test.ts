@@ -24,7 +24,6 @@ vi.mock('../src/telescope/baked-dzi-loader', async importOriginal => ({
   addBakedDZIsToOSD: vi.fn(), probeBakedDZIs: vi.fn(), isLocalBakeView: () => false,
 }));
 vi.mock('../src/telescope/baked-generation', () => ({ fetchBakedGeneration: vi.fn() }));
-vi.mock('../src/telescope/daily-asset-prewarm', () => ({ scheduleDailyAssetWarmup: vi.fn() }));
 vi.mock('../src/telescope/perk-i18n', () => ({ perkNameKey: vi.fn() }));
 vi.mock('../src/game-translations/translator', () => ({ gameTranslator: {} }));
 
@@ -40,7 +39,6 @@ import { getPillarFlagsFromURL } from '../src/pillars-unlocks';
 import { probeBakedDZIs } from '../src/telescope/baked-dzi-loader';
 import { addBakedDZIsToOSD } from '../src/telescope/baked-dzi-loader';
 import { fetchBakedGeneration } from '../src/telescope/baked-generation';
-import { scheduleDailyAssetWarmup } from '../src/telescope/daily-asset-prewarm';
 import { cacheGeneration, getCachedGeneration } from '../src/telescope/tile-cache';
 import { renderGenerationResult, prefetchAllSceneBitmaps, hasDynamicOverlays, prepareInstantTerrainResources, getAllPOIsFlat, cancelPendingDynamicTerrain, prewarmMapPresentation } from '../src/telescope/telescope-osd-bridge';
 
@@ -794,7 +792,6 @@ describe('dynamic seed URL identity', () => {
       const placements = [{ pw: 0, x: 0, y: 0, width: 100, bust: 'published', dziUrl: `/${prefix}.dzi` }];
       vi.mocked(probeBakedDZIs).mockResolvedValue({ baked: true, prefix, placements,
         decorationsBaked: true, fullPixelsBaked: false });
-      vi.mocked(scheduleDailyAssetWarmup).mockReturnValue(vi.fn());
       const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
       const pipeline = await import('../src/dynamic-map');
       try {
@@ -840,7 +837,6 @@ describe('dynamic seed URL identity', () => {
       tileLayers: metadata ? [] : [{}], biomeData: {}, poisByPW: {}, pixelScenesByPW: {}, parallelWorlds: [0] } as any;
     vi.mocked(fetchBakedGeneration).mockResolvedValue(metadata ? generated : null);
     vi.mocked(probeBakedDZIs).mockResolvedValue({ baked: true, prefix, placements, decorationsBaked: true, fullPixelsBaked: true });
-    vi.mocked(scheduleDailyAssetWarmup).mockReturnValue(vi.fn());
     vi.mocked(initTelescope).mockResolvedValue();
     vi.mocked(getCachedGeneration).mockResolvedValue(null);
     vi.mocked(generateDynamicMap).mockImplementation(async options => {
@@ -864,7 +860,6 @@ describe('dynamic seed URL identity', () => {
       const result = await pipeline.runDynamicMapFromURL({ viewer });
       await flushFrames();
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
-      expect(scheduleDailyAssetWarmup).not.toHaveBeenCalled();
       expect(prewarmInstantTerrain).not.toHaveBeenCalled();
       expect(prewarmMapPresentation).not.toHaveBeenCalled();
       expect(prepareInstantTerrainResources).not.toHaveBeenCalled();

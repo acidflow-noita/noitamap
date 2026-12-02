@@ -72,6 +72,19 @@ function fetchSeed(cache: SeedCache, url: string, force: boolean): Promise<numbe
   // The toolbar, URL resolver and early baked-map probe share one cold read.
   // A manual refresh starts a new read; subsequent normal callers join it.
   if (!force && cache.pending?.utcDate === today) return cache.pending.promise;
+  // The same short validity window also applies across tabs. The server is
+  // still authoritative after a rollover, on expiry, and on explicit refresh.
+  const storageKey = cache === daily ? 'noitamap-current-seed-v1' : 'noitamap-previous-seed-v1';
+  if (!force && cache.seed === null) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      const age = Date.now() - saved?.at;
+      if (age >= 0 && age < CACHE_MS && saved.utcDate === today &&
+        Number.isSafeInteger(saved.seed) && saved.seed > 0 && saved.seed <= 0xffffffff) {
+        cache.seed = saved.seed; cache.at = saved.at; cache.utcDate = today;
+      }
+    } catch { /* Optional disk cache. */ }
+  }
   if (
     !force &&
     cache.seed !== null &&
@@ -89,6 +102,8 @@ function fetchSeed(cache: SeedCache, url: string, force: boolean): Promise<numbe
         cache.at = Date.now();
         cache.seed = seed;
         cache.utcDate = today;
+        try { localStorage.setItem(storageKey, JSON.stringify({ at: cache.at, seed, utcDate: today })); }
+        catch { /* Optional disk cache. */ }
         if (cache === daily) {
           try { localStorage.setItem("noitamap-daily-preload", today + "/" + seed); }
           catch { /* Preloading is optional. */ }
@@ -150,6 +165,10 @@ export async function fetchPreviousDailySeed(
  * Clear the cached seeds (useful if you want to force re-fetch).
  */
 export function clearDailySeedCache(): void {
+  try {
+    localStorage.removeItem('noitamap-current-seed-v1');
+    localStorage.removeItem('noitamap-previous-seed-v1');
+  } catch { /* Optional disk cache. */ }
   for (const cache of [daily, previous]) {
     cache.at = 0;
     cache.seed = null;

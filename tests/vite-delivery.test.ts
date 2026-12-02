@@ -92,6 +92,8 @@ describe("production delivery output", () => {
     const script = html.match(/src="(\/build\/[^"]+\.js)"/)![1];
     expect(script).toMatch(/^\/build\/[^/]+-[\w-]{8}\.js$/);
     expect(headers).toContain("/build/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable");
+    expect(headers).toContain("/game-assets/assets-*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable");
+    expect(await readFile(join(root, "dist/game-assets/404.html"), "utf8")).toContain("<title>404</title>");
     expect(headers).toContain("/build/404\n  ! Cache-Control\n  Cache-Control: no-store");
     expect(await readFile(join(root, "dist/build/404.html"), "utf8")).toContain("<title>404</title>");
     expect(headers).not.toContain("/assets/*");

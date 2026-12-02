@@ -1,4 +1,6 @@
 import * as bootstrap from "./bootstrap";
+import { scheduleMapAssetWarmup } from './telescope/daily-asset-prewarm';
+import { refreshVisitedBakes } from './telescope/baked-retention-client';
 bootstrap.installProBootstrapBridge();
 import { clearCreatureSpawnBiomeFocus, focusCreatureSpawnBiomes, frameCreatureSpawnBiomes, resolveCreatureSpawnBiomes } from "./data_sources/creature-spawn-biomes";
 import { setCreatureSpawnNavigation } from "./creature-spawn-navigation";
@@ -519,6 +521,8 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
 
   let reportHighlights: ReportMapHighlights | null = null;
   let reportMapLoading = false;
+  const assetWarmup = scheduleMapAssetWarmup(osd, () => reportMapLoading);
+  if (!isDynamicMap(openedMap)) setTimeout(refreshVisitedBakes, 4000);
   let poiContextReady = false;
   let initialTargetSeedStarted = false;
   let spawnSharing: ReturnType<typeof createCreatureSpawnSharing> | undefined;
@@ -560,6 +564,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     },
     onLoadingChange: (isLoading: boolean) => {
       reportMapLoading = isLoading;
+      assetWarmup.changed();
       if (isLoading) {
         poiContextReady = false;
         spawnSharing?.setMapReady(false);

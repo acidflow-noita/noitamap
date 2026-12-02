@@ -1,3 +1,4 @@
+import { clearSavedTerrainView, restoreTerrainView } from './telescope/generated-view-cache';
 import { dailyMapPrefix } from "./telescope/daily-bake-status";
 import { NIGHTMARE_DEFAULT_SEED, type DynamicGameMode } from "./data_sources/tile_data";
 import { isInstantTerrainEnabled, shouldUseBakedTerrain } from "./renderer_settings";
@@ -245,6 +246,7 @@ async function runDynamicMapRequest(
   }
   const showRegularSky = gameMode === "normal" && ngPlus === 0 && !isSimplisticBackground();
   if (!showRegularSky) clearSeededSky(viewer);
+  clearSavedTerrainView(viewer);
   beginAltSeed(seed, gameMode, ngPlus);
   opts.onMapReplacementStart?.();
   if (myToken !== generationToken) return null;
@@ -261,13 +263,12 @@ async function runDynamicMapRequest(
   if (noBaked && isInstantTerrainEnabled()) {
     prewarmInstantTerrain();
     prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode);
-    prewarmParallelWorlds(isLightMode() ? [0] : undefined);
   }
   // Explicit live GPU requests need these assets regardless of daily identity.
   // Download/decode them while the daily lookup runs, preserving its unlock rules.
   // Capture rejection immediately; an obsolete request may never await this work.
   const earlyInit = noBaked && isInstantTerrainEnabled()
-    ? initTelescope().then(() => null, error => ({ error }))
+    ? initTelescope({ presentationOnly: true }).then(() => null, error => ({ error }))
     : null;
 
   // Auto-detect daily seed: if not explicitly daily, compare against today's daily.
@@ -334,9 +335,6 @@ async function runDynamicMapRequest(
   // its displayed frames remain attached until the replacement first paints.
   if (!retiredEarly) cancelPendingDynamicTerrain();
 
-  // If unlocks changed for the same seed, we must regenerate (skip cache)
-  const forceRegenerate = !modeChanged && seed === currentSeed && unlockKey !== currentUnlocksKey;
-
   onLoadingChange?.(true);
 
   // Yield so the browser can paint the loading indicator before telescope
@@ -377,8 +375,9 @@ async function runDynamicMapRequest(
       // Start Daily metadata alongside manifests so tile downloads cannot queue it.
       // Every ordinary Daily uses the published all-unlocked POIs.
       const worlds: ("left" | "middle" | "right")[] = lightMode ? ["middle"] : ["left", "middle", "right"];
-      const readDailyMetadata = async (revision: string | WorldRenderIds = String(seed)) => {
+      const readDailyMetadata = async (revision: string | WorldRenderIds = String(seed), times?: WorldRenderIds) => {
         const { fetchBakedGeneration } = await import("./telescope/baked-generation");
+        if (times) return fetchBakedGeneration(prefix, worlds, seed, revision, false, times);
         return fetchBakedGeneration(prefix, worlds, seed, revision);
       };
       const needsRevision = prefix === "nightmare" || ngPlus === 1;
@@ -413,11 +412,20 @@ async function runDynamicMapRequest(
         onLoadingChange?.(false);
       }
       const publishedRevision = probe.worldRenderIds ?? probe.renderId;
+      const namedWorlds = ['left', 'middle', 'right'] as const;
+      const publishedTimes: WorldRenderIds = {};
+      for (const placement of probe.placements) {
+        const world = namedWorlds[placement.pw + 1];
+        if (world && placement.publication) publishedTimes[world] = placement.bust;
+      }
+      const times = Object.keys(publishedTimes).length ? publishedTimes : undefined;
       const matchingMetadata = (data: Awaited<typeof generationPromise>) => {
         for (const world of worlds) {
           const expected = typeof publishedRevision === "string" ? publishedRevision : publishedRevision?.[world];
           const received = data?.worldRenderIds?.[world];
           if (expected && received && expected !== received) return null;
+          const fileTime = data?.worldPublishedAt?.[world];
+          if (fileTime && times?.[world] && fileTime !== times[world]) return null;
         }
         return data;
       };
@@ -427,9 +435,11 @@ async function runDynamicMapRequest(
         // Daily response gets one retry keyed to the publication we just read.
         if (needsRevision) {
           const { fetchBakedGeneration } = await import("./telescope/baked-generation");
-          generation = await fetchBakedGeneration(prefix, worlds, seed, probe.renderId, ngPlus === 1 || probe.includesNightmareEdges === true);
+          const edges = ngPlus === 1 || probe.includesNightmareEdges === true;
+          generation = times ? await fetchBakedGeneration(prefix, worlds, seed, probe.renderId, edges, times) :
+            await fetchBakedGeneration(prefix, worlds, seed, probe.renderId, edges);
         } else {
-          generation = matchingMetadata(await readDailyMetadata(publishedRevision || probe.placements[0]?.bust || String(seed)));
+          generation = matchingMetadata(await readDailyMetadata(publishedRevision || probe.placements[0]?.bust || String(seed), times));
         }
       }
       return { probe, generation };
@@ -511,19 +521,24 @@ async function runDynamicMapRequest(
       // "previous daily" lookups work offline (fire-and-forget).
       cacheGeneration(cacheKey, seed, result).catch(() => {});
     } else {
-    prewarmParallelWorlds(lightMode ? [0] : undefined);
-    // Version validation is a small shared barrier. Reading cached geometry can
-    // then overlap asset initialization instead of waiting for every scene.
-    const cacheReady = forceRegenerate ? Promise.resolve(null) :
-      ensureTelescopeCacheVersion().then(() => getCachedGeneration(cacheKey));
+    if (isInstantTerrainEnabled()) restoreTerrainView(viewer, cacheKey);
+    // The stored result already has terrain, placements and POIs for this
+    // exact seed and save. Only presentation is common to hits and misses.
+    const cacheReady = ensureTelescopeCacheVersion().then(() => getCachedGeneration(cacheKey));
     const assetsReady = earlyInit
       ? earlyInit.then(failure => { if (failure) throw failure.error; })
-      : initTelescope();
+      : initTelescope({ presentationOnly: true });
     [result] = await Promise.all([cacheReady, assetsReady]);
     if (myToken !== generationToken) return null;
-    if (result && (!result.tileLayers?.length || (result.gameMode ?? "normal") !== gameMode || result.ngPlus !== ngPlus)) result = null; // baked metadata cannot render live terrain
+    if (result && (!result.tileLayers?.length || (result.gameMode ?? "normal") !== gameMode || result.ngPlus !== ngPlus)) result = null;
     restoreTerrain = !!result;
-    if (result && ngPlus > 0) restoreNGPlusTerrainCells(ngPlus, result.biomeData);
+    const legacyNG = result && ngPlus > 0 && !result.biomeData.ngPlusWallCells;
+    if (!result) prewarmParallelWorlds(lightMode ? [0] : undefined);
+    if (!result || legacyNG || !isInstantTerrainEnabled()) {
+      await initTelescope();
+      if (myToken !== generationToken) return null;
+      if (legacyNG) restoreNGPlusTerrainCells(ngPlus, result!.biomeData);
+    }
     console.log(`[DynamicMap] Assets + cache: ${((performance.now() - t) / 1000).toFixed(2)}s (${result ? "HIT" : "MISS"})`);
 
     if (!result) {
@@ -609,6 +624,7 @@ async function runDynamicMapRequest(
     const onFirstPaint = () => {
       if (firstPaintFired || myToken !== generationToken) return;
       firstPaintFired = true;
+      clearSavedTerrainView(viewer);
       console.log(`[DynamicMap] First paint, seed ${seed}: ${((performance.now() - runStarted) / 1000).toFixed(2)}s total, ${((performance.now() - t) / 1000).toFixed(2)}s presentation`);
       onLoadingChange?.(false);
     };
@@ -664,7 +680,7 @@ async function runDynamicMapRequest(
     // discard this intent if the user has already changed seeds.
     requestAnimationFrame(() => setTimeout(() => {
       if (myToken !== generationToken) return;
-      void prewarmAlt(seed, isDaily, !bakedData?.probe.baked, gameMode, ngPlus).catch((e) =>
+      void prewarmAlt(seed, isDaily, !restoreTerrain && !bakedData?.probe.baked, gameMode, ngPlus).catch((e) =>
         console.warn("[DynamicMap] alt-unlocks pre-warm failed:", e),
       );
     }, 0));
@@ -683,6 +699,7 @@ async function runDynamicMapRequest(
 
     return result;
   } catch (err) {
+    if (myToken === generationToken) clearSavedTerrainView(viewer);
     if (myToken === generationToken && (err as Error)?.name !== "AbortError")
       console.error("[DynamicMap] Pipeline failed:", err);
     return null;
@@ -720,6 +737,7 @@ export async function runDynamicMapFromURL(opts: DynamicMapOptions, requirePubli
  * Clear all dynamic overlays from the viewer.
  */
 export function clearDynamicMap(viewer: any): void {
+  clearSavedTerrainView(viewer);
   clearSeededSky(viewer);
   scenePrefetchLifetime?.abort();
   scenePrefetchLifetime = undefined;

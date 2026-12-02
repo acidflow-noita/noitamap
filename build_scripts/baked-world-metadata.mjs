@@ -8,10 +8,15 @@ import { LIQUID_MASK_VERSION, CAPTURED_FLUID_VERSION, maskBlock, encodeLiquidMas
 
 export { LIQUID_MASK_VERSION };
 
-import { bakedWorldMembers } from "../src/telescope/world-coverage.ts";
+import { bakedWorldMembers, bakedWorldSpan } from "../src/telescope/world-coverage.ts";
 
 export const REPORT_INVENTORY_VERSION = 3;
 const worlds = { left: -1, middle: 0, right: 1 };
+export function bakeWorldSpans(data) {
+  return ["middle", "left", "right"].map(world => ({
+    world, pw: worlds[world], ...bakedWorldSpan(worlds[world], data.width, data.metadata.gameMode, data.metadata.ngPlus > 0),
+  }));
+}
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 function worldId(world) {
   if (!Object.hasOwn(worlds, world)) throw new Error(`Unknown bake world: ${world}`);

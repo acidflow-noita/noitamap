@@ -8,6 +8,11 @@ interface Asset {
 const CACHE = "noitamap-telescope-assets-v1";
 const REVISION = "X-Noitamap-Asset-Revision";
 
+function cacheRequest(key: string) {
+  return new Request(new URL('/__noitamap_shared_assets__/' + encodeURIComponent(key),
+    globalThis.location?.href ?? 'http://localhost/'));
+}
+
 /** Dev URLs are stable filenames. Carry the content revision through the HTTP
  * cache too, while leaving inline assets' encoded payloads unchanged. */
 export function revisionedAssetUrl(url: string, revision: string): string {
@@ -37,6 +42,17 @@ export class ImmutableTelescopeAssets {
    * before exiting. Foreground asset reads never need to wait for these writes. */
   async flushWrites(): Promise<void> {
     await Promise.all([...this.writes]);
+  }
+
+  /** The idle downloader checks the same receipt as demand reads. A missing
+   * storage API or a failed write stops speculation instead of downloading
+   * the entire catalogue again on every visit. */
+  async isStored(key: string, revision: string): Promise<boolean> {
+    if (this.disabled || typeof caches === 'undefined') throw Error('Asset storage unavailable');
+    this.cache ??= caches.open(CACHE);
+    const cache = await this.optional(this.cache);
+    const stored = await this.optional(cache.match(cacheRequest(key)));
+    return stored?.ok === true && stored.headers.get(REVISION) === revision;
   }
 
   async fetch(
@@ -129,10 +145,7 @@ export class ImmutableTelescopeAssets {
     validate?: (response: Response) => Promise<void>,
   ): Promise<Asset> {
     // This URL is only a CacheStorage key; it is never fetched.
-    const base = globalThis.location?.href ?? "http://localhost/";
-    const request = new Request(
-      new URL(`/__noitamap_shared_assets__/${encodeURIComponent(key)}`, base),
-    );
+    const request = cacheRequest(key);
     let cache: Cache | undefined;
     if (!this.disabled && typeof caches !== "undefined") {
       try {

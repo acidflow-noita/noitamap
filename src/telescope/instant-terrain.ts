@@ -1,3 +1,4 @@
+import { saveTerrainView } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
 import { createInstantClip } from "./instant-terrain-clip";
 import { createInstantTerrainViewport } from "./instant-terrain-viewport";
@@ -565,6 +566,7 @@ export async function addInstantTerrain(
   presentationReady: Promise<void> = Promise.resolve(),
   onDispose?: () => void,
   restoreTerrain = false,
+  generationKey?: string,
 ): Promise<boolean> {
   clearInstantTerrain();
   const lifetime = new AbortController();
@@ -803,6 +805,7 @@ export async function addInstantTerrain(
       });
       let emptyViewReported = false, checkingEmptyView = false;
       viewport = createInstantTerrainViewport({
+        saveRestingFrame: generationKey ? (plan, image) => saveTerrainView(generationKey, plan, image) : undefined,
         viewer: osd, bounds, signal: lifetime.signal, revision: () => viewportRevision, initialOverview: true,
         emptyView() {
           if (emptyViewReported || checkingEmptyView) return;
