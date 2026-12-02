@@ -168,12 +168,12 @@ it('works with blocked storage without repeating in the current page', async () 
 });
 
 it('keeps separate read histories and applies the same grouping to map releases', async () => {
-  const old = createMapChangelog(MAP_RELEASES.slice(2)); controllers.push(old);
+  const old = createMapChangelog(MAP_RELEASES.slice(3)); controllers.push(old);
   old.setSafe(true); await flush(); old.destroy();
   const g = create(); g.setSafe(true); await flush(); expect(unread()).toEqual([GUESSR_RELEASES[0].id]); g.destroy();
   vi.setSystemTime(localNoon(3));
   const map = createMapChangelog(); controllers.push(map); map.setSafe(true); await flush();
-  expect(unread()).toEqual(['2026-12-02','2026-12-01']);
+  expect(unread()).toEqual(['2026-12-02','2026-12-02','2026-12-01']);
   expect(archive().textContent).toContain('elevator');
   expect(archive().querySelector('.badge')).toBeNull();
   await i18next.changeLanguage('de');
@@ -253,9 +253,25 @@ it('keeps every release, including archived content, translated in all supported
   const english = JSON.parse(readFileSync(resolve(root,'src/locales/en/translation.json'),'utf8')).changelog;
   const notes = GUESSR_RELEASES.flatMap(r => r.notes ?? []).filter(key => !key.startsWith('changelog.'));
   const features = Object.values(guessrFeatures).flatMap(f => [f.title, f.note]);
+  const authorWords: Record<string, string> = {
+    en: 'I|we|me|my|ours?|us', br: 'eu|nós|nosso|nossa|corrigimos|atualizamos|removemos',
+    cs: 'jsem|jsme|náš|naše', de: 'ich|wir|unser|unsere',
+    es: 'yo|nosotros|nosotras|hemos|añadimos|corregimos|eliminamos',
+    fi: 'minä|me|lisäsimme|korjasimme|poistimme', fr: 'je|j’|nous|notre|nos',
+    id: 'aku|saya|kami|kita', it: 'io|noi|abbiamo|nostro|nostra',
+    nl: 'ik|wij|we|onze', pl: 'nasz|nasze|dodaliśmy|usunęliśmy|poprawiliśmy',
+    ru: 'я|мы|наш|наша|наши|убрали|исправили|добавили', sv: 'jag|vi|vår|våra',
+    uk: 'ми|наш|наша|наші|додали|виправили|прибрали',
+  };
   for (const lang of Object.keys(SUPPORTED_LANGUAGES)) {
     const map = JSON.parse(readFileSync(resolve(root,`src/locales/${lang}/translation.json`),'utf8')).changelog;
+    const published = JSON.parse(readFileSync(resolve(root,`public/locales/${lang}/translation.json`),'utf8')).changelog;
+    expect(published, lang).toEqual(map);
     const guessr = JSON.parse(readFileSync(resolve(root,`src/guessr/locales/${lang}.json`),'utf8'));
+    const author = lang === 'zh' ? /我们|我們|我方/ : lang === 'ja' ? /私たち|私達|我々/ :
+      new RegExp(`(?<![\\p{L}’'])(?:${authorWords[lang]})(?![\\p{L}’'])`, 'iu');
+    for (const text of [...Object.values(map), ...[...notes, ...features].map(key => guessr[key])])
+      expect(String(text), lang).not.toMatch(author);
     for (const key of Object.keys(english)) {
       expect(map[key], lang + ' ' + key).toBeTruthy();
       if (lang !== 'en') expect(map[key]).not.toBe(english[key]);

@@ -3,12 +3,14 @@ import i18next from './i18n';
 import { createReleaseNotes, type Release } from './release-notes';
 
 const features = {
+  downloads: { title: 'changelog.downloadsTitle', note: 'changelog.downloads' },
   releaseHistory: { title: 'changelog.sinceLastVisit', note: 'changelog.history' },
   regularSky: { title: 'changelog.skyTitle', note: 'changelog.sky' },
   pools: { title: 'changelog.poolsTitle', note: 'changelog.pools' },
 };
 
 export const MAP_RELEASES: readonly Release<keyof typeof features>[] = [
+  { id: '2026-12-02.01', features: ['downloads'], notes: ['changelog.reusableDaily'] },
   { id: '2026-12-02', features: ['releaseHistory', 'regularSky'], notes: ['changelog.orb', 'changelog.exits'] },
   { id: '2026-12-01', features: ['pools'], notes: ['changelog.mines'] },
   { id: '2026-11-30', notes: ['changelog.elevator'] },

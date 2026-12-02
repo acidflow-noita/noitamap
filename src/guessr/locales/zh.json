@@ -687,7 +687,7 @@
   "Result storage is full. A new game cannot be started.": "结果存储空间已满。无法开始新游戏。",
   "The game creation limit resets at {{time}}.": "游戏创建限制将在 {{time}} 时重置。",
   "Invite someone to play 1v1. You need Pro to host. Your opponent plays for free.": "可以邀请一名对手进行 1 对 1 对决。发起对决需要 Pro，对方可以免费参加。",
-  "The \"{{streaming}}\" option lets chat or your opponent play one round ahead. Turn it off to play each round together. It is on by default for {{streamMode}} and off for 1v1.": "“{{streaming}}”选项允许聊天室成员或对手比你领先一轮。关闭该选项即可与他人同步进行每轮对局。在 {{streamMode}} 模式下，该选项默认开启；在 1v1 模式下，该选项默认关闭。",
+  "Added a streaming option that lets chat or an opponent play one round ahead. Turn it off to play each round together. It defaults to on for {{streamMode}} and off for 1v1.": "新增直播选项，允许聊天观众或对手提前玩一轮。关闭后，所有人会一起玩同一轮。{{streamMode}} 默认开启，1 对 1 默认关闭。",
   "{{streamMode}} uses the {{dailyMode}} map with a new set of locations for each game.": "{{streamMode}} 使用 {{dailyMode}} 地图，并在每场比赛中采用一组新的地点。",
   "Submitted answers no longer appear in Twitch chat. Hosts can still post invitation and result links in their channel.": "提交的答案将不再显示在 Twitch 聊天中。主播仍可在自己的频道中发布邀请链接和结果链接。",
   "You no longer have to sign in repeatedly. Changes to a submitted guess survive a reconnect or page refresh.": "游戏不会再反复要求你登录。重新连接或刷新页面后，对已提交答案所作的修改也会保留。",

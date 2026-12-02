@@ -687,7 +687,7 @@
   "Result storage is full. A new game cannot be started.": "結果の保存領域がいっぱいです。新しいゲームを開始できません。",
   "The game creation limit resets at {{time}}.": "ゲーム作成の制限は{{time}}にリセットされます。",
   "Invite someone to play 1v1. You need Pro to host. Your opponent plays for free.": "相手を招待して1対1で遊べます。主催にはProが必要です。招待された人は無料で遊べます。",
-  "The \"{{streaming}}\" option lets chat or your opponent play one round ahead. Turn it off to play each round together. It is on by default for {{streamMode}} and off for 1v1.": "「{{streaming}}」オプションを有効にすると、チャット参加者や対戦相手が1ラウンド先を進むことができます。各ラウンドを同時にプレイするには、このオプションを無効にしてください。{{streamMode}}ではデフォルトで有効になっており、1対1では無効になっています。",
+  "Added a streaming option that lets chat or an opponent play one round ahead. Turn it off to play each round together. It defaults to on for {{streamMode}} and off for 1v1.": "チャット参加者や対戦相手が1ラウンド先に進める配信オプションを追加。無効にすると全員が同じラウンドを一緒にプレイします。初期設定は{{streamMode}}で有効、1対1で無効です。",
   "{{streamMode}} uses the {{dailyMode}} map with a new set of locations for each game.": "{{streamMode}} は、各ゲームごとに新しいロケーションのセットを含む {{dailyMode}} マップを使用します。",
   "Submitted answers no longer appear in Twitch chat. Hosts can still post invitation and result links in their channel.": "投稿された回答は、Twitchのチャットに表示されなくなりました。ホストは引き続き、チャンネル内で招待リンクや結果リンクを投稿することができます。",
   "You no longer have to sign in repeatedly. Changes to a submitted guess survive a reconnect or page refresh.": "何度もサインインを求められる問題を修正しました。再接続や再読み込みの後も、送信済みの回答に加えた変更が残ります。",
