@@ -100,7 +100,37 @@ export function installDailyTransport({ origin, path }) {
   Object.defineProperty(HTMLImageElement.prototype, 'src', { ...src, set(value) { src.set.call(this, remap(value)); } });
 }
 
-export async function captureDailyFixture(browser, origin, daily, config) {
+export async function captureDailyResponse(replay, response, probe) {
+  const url = response.url(), status = response.status();
+  if (status !== 200) throw Error(`Baked fixture HTTP ${status}: ${url}`);
+  const headers = await response.allHeaders();
+  let body;
+  try {
+    body = await response.body();
+  } catch (error) {
+    // Chromium can discard a body before DevTools reads it. Request those
+    // bytes from the same URL in the separate, untimed browser probe.
+    if (!String(error).includes('Network.loadNetworkResource')) throw error;
+    const result = await probe.evaluate(async url => {
+      const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (r.status !== 200) throw Error(`Baked fixture HTTP ${r.status}: ${url}`);
+      const blob = await r.blob();
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      return { base64: data.slice(data.indexOf(',') + 1), etag: r.headers.get('etag') };
+    }, url);
+    if (headers.etag && result.etag && headers.etag !== result.etag) throw Error(`Baked fixture changed while capturing: ${url}`);
+    body = Buffer.from(result.base64, 'base64');
+  }
+  if (!body.length) throw Error(`Empty baked fixture response: ${url}`);
+  replay.capture(url, { status, headers, body });
+}
+
+export async function captureDailyFixture(browser, origin, daily, config, probe) {
   const replay = createDailyReplay(daily.seed, daily.previousSeed), errors = [], pending = [], inFlight = new Set();
   const context = await browser.newContext({ viewport: config.viewport, deviceScaleFactor: 1 });
   try {
@@ -114,9 +144,8 @@ export async function captureDailyFixture(browser, origin, daily, config) {
       if (inFlight.delete(request)) errors.push(`${request.failure()?.errorText}: ${request.url()}`);
     });
     page.on('response', response => {
-      if (!metadataHosts.includes(new URL(response.url()).hostname)) return;
-      pending.push(Promise.all([response.body(), response.allHeaders()]).then(([body, headers]) =>
-        replay.capture(response.url(), { status: response.status(), body, headers })).catch(error => errors.push(String(error))));
+      if (response.request().method() !== 'GET' || !metadataHosts.includes(new URL(response.url()).hostname)) return;
+      pending.push(captureDailyResponse(replay, response, probe).catch(error => errors.push(String(error))));
     });
     const { x, y, z } = config.camera;
     await page.goto(`${origin}/?m=dy&se=${daily.seed}&ds=1&x=${x}&y=${y}&z=${z}&lng=en`, { waitUntil: 'domcontentloaded' });
