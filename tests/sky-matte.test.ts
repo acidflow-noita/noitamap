@@ -13,6 +13,21 @@ function fixture() {
   return { fine, matte: new SkyMatte(load("regular-matte.bin"), fine) };
 }
 
+it("shares a failed silhouette download across tiles and recovers when it is available", async () => {
+  const { matte, fine } = fixture();
+  fine.mockRejectedValueOnce(new Error("offline"));
+  const clock = vi.spyOn(Date, "now").mockReturnValue(100);
+  const rect = { x: -6144, y: -5632, width: 1536, height: 1024, step: 2 };
+  try {
+    await expect(matte.raster(rect)).rejects.toThrow("offline");
+    await expect(matte.raster(rect)).rejects.toThrow("offline");
+    expect(fine).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(1101);
+    expect(await matte.raster(rect)).toBeInstanceOf(Uint8Array);
+    expect(fine).toHaveBeenCalledTimes(2);
+  } finally { clock.mockRestore(); }
+});
+
 it("uses the small overview mask until the first detailed silhouette is visible", async () => {
   const { matte, fine } = fixture();
   const rect = { x: -6144, y: -5632, width: 96, height: 64, step: 16 };
