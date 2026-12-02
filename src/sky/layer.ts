@@ -2,6 +2,10 @@ import { getTileData } from "../data_sources/tile_data";
 import type { MatteRect } from "./matte";
 import type { SkySetup } from "./sky-worker";
 import { attachSkyOverview } from "./overview-layer";
+import type { attachWeather } from './weather-layer';
+import { localWeatherOptions } from './weather-options';
+import type { GenerationResult } from '../telescope/telescope-adapter';
+import type { RainSettings } from './start-state';
 
 import { skyCaptureMaps, type SkyMode } from './modes';
 
@@ -10,6 +14,7 @@ interface Session {
   setup?: SkySetup;
   key?: string;
   start(setup: SkySetup, overviewUrl?: string): void;
+  terrain(generation: GenerationResult): void;
   dispose(restore?: boolean): void;
 }
 const active = new WeakMap<object, Session>();
@@ -75,6 +80,10 @@ function captureRegion(image: any, tile: any, capture: Capture): MatteRect {
 
 export function selectedSky(viewer: object) { return active.get(viewer)?.setup; }
 
+export function setWeatherTerrain(viewer: object, generation: GenerationResult | null) {
+  if (generation) active.get(viewer)?.terrain(generation);
+}
+
 export function primeSeededSky(viewer: any, mode: SkyMode = 'regular'): Session | undefined {
   const current = active.get(viewer);
   return current?.mode === mode ? current : createSkySession(viewer, mode, current);
@@ -105,6 +114,31 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   const hadCapture = Array.from({ length: viewer.world.getItemCount() }, (_, i) => viewer.world.getItemAt(i))
     .some(item => captures.has(item.source?.tilesUrl));
   let nextOverview: (() => void) | undefined;
+  let weather: ReturnType<typeof attachWeather>, rain: RainSettings | null = null;
+  let terrain: { seed: number; width: number; pixels: Uint32Array; surfaceCells?: Uint16Array } | undefined;
+  let attaching = false;
+  const selected = performance.now();
+  async function startWeather() {
+    if (!rain || !overviewReady || !terrain || attaching || weather || disposed || !session.setup ||
+        localWeatherOptions().mode === 'off') return;
+    attaching = true;
+    try {
+      const { surfaceCells: cells, seed } = terrain;
+      // Leave the first draw and map input ahead of optional precipitation.
+      await new Promise<void>(resolve => {
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 750 });
+        else requestAnimationFrame(() => resolve());
+      });
+      if (disposed) return;
+      const [{ attachWeather }, landmarks] = await Promise.all([
+        import('./weather-layer'),
+        cells?.length ? import('../telescope/ng-plus-surface-landmarks').then(m => m.loadNGPlusSurfaceLandmarkMasks()) : undefined,
+      ]);
+      if (disposed) return;
+      weather = attachWeather(viewer, worker, seed, rain, { ...terrain, landmarks }, selected);
+    } catch (error) { console.warn('[Weather] Cannot start precipitation', error); }
+    finally { attaching = false; }
+  }
   let overviewReady = false;
   let disposed = false,
     ready = false,
@@ -218,6 +252,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
       displayedOverview.delete(viewer);
     }
     releaseSwap?.();
+    weather?.dispose();
     worker.terminate();
     for (const task of inFlight.values()) task.done();
     inFlight.clear();
@@ -237,6 +272,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   worker.onerror = (event) => fail(event.message);
   worker.onmessageerror = () => fail("Unreadable tile");
   worker.onmessage = ({ data }) => {
+    if (data.weather) { if (weather) weather.receive(data); else data.bitmap?.close(); return; }
     if (data.error && data.id === undefined) {
       fail(data.error);
       return;
@@ -252,11 +288,14 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
         overviewReady = true;
         presentOverview();
         dispatch();
+        void startWeather();
       });
       // The overview may already be ready when attachSkyOverview returns.
       presentOverview();
     } else if (data.ready) {
       ready = true;
+      rain = data.rain;
+      void startWeather();
       dispatch();
     } else if (inFlight.has(data.id)) {
       inFlight.get(data.id)!.done(data.bitmap);
@@ -267,6 +306,12 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   const session: Session = {
     mode,
     dispose,
+    terrain(generation) {
+      if (generation.seed !== session.setup?.seed || generation.ngPlus !== session.setup.ngPlus) return;
+      terrain = { seed: generation.seed, width: generation.worldSize, pixels: generation.biomeData.pixels,
+        surfaceCells: generation.biomeData.ngPlusSurfaceCells };
+      void startWeather();
+    },
     start(setup, overviewUrl) {
       session.setup = setup;
       clearTimeout(startupTimeout);
@@ -291,6 +336,10 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
 }
 
 export function showSeededSky(viewer: any, seed: number, ngPlus: number, startedAt: number, overviewUrl?: string, mode: SkyMode = ngPlus ? "ng-plus" : "regular") {
+  const clock = localWeatherOptions().stamp;
+  if (clock !== undefined && Math.floor(clock / 3600000) !== Math.floor(startedAt / 3600000)) {
+    startedAt = clock; overviewUrl = undefined;
+  }
   const key = JSON.stringify([mode, seed, ngPlus, Math.floor(startedAt / 3600000)]);
   const previous = active.get(viewer);
   if (previous?.key === key) return;

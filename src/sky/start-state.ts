@@ -91,6 +91,31 @@ const rainTypes = [
 ] as const;
 
 type Precipitation = 'clear' | 'snow' | 'slush' | typeof rainTypes[number][0];
+type WetType = Exclude<Precipitation, 'clear'>;
+// data/scripts/init.lua, expressed in 60 Hz game ticks. Graphics colors
+// below are the materials.xml ARGB colors converted to CSS RGBA.
+const rainSettings = {
+  snow:       { min: 1, max: 4, duration: -1,    color: '#f4f4f3',   material: 'snow' },
+  slush:      { min: 3, max: 5, duration: 14400, color: '#b5ceff90', material: 'slush' },
+  rain:       { min: 4, max: 7, duration: 14400, color: '#376259a0', material: 'water' },
+  rain_heavy: { min: 10, max: 15, duration: 7200, color: '#376259a0', material: 'water' },
+  blood:      { min: 10, max: 15, duration: 7200, color: '#830000aa', material: 'blood' },
+  acid:       { min: 10, max: 15, duration: 7200, color: '#00ed324b', material: 'acid' },
+  slime:      { min: 1, max: 4, duration: 7200, color: '#b8376d88', material: 'slime' },
+} as const satisfies Record<WetType, object>;
+
+export interface RainSettings {
+  type: WetType;
+  material: string;
+  color: string;
+  perTick: number;
+  duration: number;
+  long: boolean;
+  speedMin: number;
+  speedMax: number;
+  gravity: number;
+  liquid: boolean;
+}
 
 // data/scripts/init.lua::weather_init uses two independent procedural streams.
 // Snow is keyed by both the world seed and the real UTC day/hour (even in a Daily).
@@ -105,9 +130,50 @@ function precipitation(seed: number, observedAt: Date) {
   } else if (next() <= 1 / 15) {
     type = rainTypes.find(([, chance]) => next() <= chance)![0];
   }
-  if (type === 'clear') return { type, fog: 0, clouds: 0 };
+  if (type === 'clear') return { type, fog: 0, clouds: 0, rain: null };
   const fog = next(0.3, 0.85);
-  return { type, fog, clouds: Math.max(fog, next()) };
+  const clouds = Math.max(fog, next());
+  const { color, material, duration, min, max } = rainSettings[type];
+  const liquid = type !== 'snow' && type !== 'slush';
+  const long = next() <= (liquid ? 1 : 0.5);
+  // The game's LuaJIT lua_tointeger adds 1.5 * 2^52 and reads the low
+  // word, rounding the positive Lua number to nearest with ties to even.
+  const count = next(min, max);
+  const perTick = (count + 6755399441055744) - 6755399441055744;
+  const rain: RainSettings = { type, color, material, duration, long,
+    perTick, speedMin: liquid ? 200 : 30,
+    speedMax: liquid ? 220 : 60, gravity: liquid ? 200 : 10, liquid };
+  return { type, fog, clouds, rain };
+}
+
+export function startingPrecipitation(seed: number, ngPlus: number, observedAt: Date) {
+  return precipitation((seed + ngPlus) >>> 0, observedAt).rain;
+}
+
+/** WorldState +0x70 is the wind used by GameEmitRainParticles. */
+export function precipitationWind(seed: number) {
+  const noise = weatherNoise(seed);
+  let speed = 2, elapsed = 0, wind = 0, tick = 0;
+  const update = () => {
+    const target = f(noise(0.0111, elapsed) * 60);
+    speed = f(speed + f(f(target - speed) * f(0.01)));
+  };
+  update();
+  return (frame: number) => {
+    // After a long absence the discarded speed contributes less than one
+    // float ULP. Avoid simulating every frame the tab spent zoomed out.
+    if (frame - tick > 2048) {
+      tick = frame - 2048;
+      elapsed = f(tick * clockTick);
+    }
+    while (tick < frame) {
+      wind = f(speed * timestep);
+      elapsed = f(elapsed + clockTick);
+      update();
+      tick++;
+    }
+    return wind;
+  };
 }
 
 // 0xc430d8 checks the local calendar for the Finnish midsummer event.
@@ -160,7 +226,7 @@ export function startingSky(seed: number, ngPlus: number, observedAt: Date, intr
     cloud2Y = f(cloud2Y + f(f(cloudY - cloud2Y) * f(1 / 600)));
   }
   return {
-    time, elapsed, frame, noGradient: clock.noGradient, type: weather.type,
+    time, elapsed, frame, noGradient: clock.noGradient, type: weather.type, precipitation: weather.rain,
     fog, clouds, fogTarget, cloudsTarget,
     ...initialHeights, cloud1Y, cloud2Y,
     cloudLayer1Y: f(f(cloudHeight * 127) - 27),

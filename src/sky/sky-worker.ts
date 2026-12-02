@@ -4,6 +4,7 @@ import { paintSkyOverview, skyOverviewRect } from './overview';
 import { startingSky } from './start-state';
 import { SkyTileCache } from './tile-cache';
 import { bakedImages } from '../telescope/baked-tile-cache';
+import type { weatherRuntime, WeatherRequest } from './weather-runtime';
 
 import type { SkyMode } from './modes';
 
@@ -13,6 +14,7 @@ export interface SkySetup {
   startedAt: number;
 }
 type Request =
+  | WeatherRequest
   | { type: 'prime'; mode: SkyMode }
   | { type: 'start'; setup: SkySetup; overviewUrl?: string }
   | { type: 'paint'; rect: MatteRect; id: number };
@@ -72,8 +74,17 @@ async function bakedOverview(url: string, seed: number) {
 let paint: Awaited<ReturnType<typeof painterFromArchive>>;
 const cache = import.meta.env.PROD && typeof indexedDB !== 'undefined' ? new SkyTileCache() : undefined;
 let cachePrefix: string;
+let weather: Promise<ReturnType<typeof weatherRuntime>> | undefined;
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
+    if (data.type === 'weather-init') {
+      weather = import('./weather-runtime').then(module => module.weatherRuntime(data, matte,
+        reply => self.postMessage(reply, { transfer: reply.bitmap ? [reply.bitmap] : [] })));
+      await weather;
+      return;
+    }
+    if (data.type === 'weather-stop') { (await weather)?.stop(data.id); return; }
+    if (data.type === 'weather-view') { await (await weather)?.setView(data); return; }
     if (data.type === 'prime') {
       mode = data.mode;
       const files = assets[mode];
@@ -85,7 +96,8 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const { seed, ngPlus, startedAt } = data.setup;
       // The built worker URL fingerprints the painter, artwork and matte.
       cachePrefix = [self.location.pathname, mode, seed, ngPlus, Math.floor(startedAt / 3600000)].join('/');
-      const painter = artwork.then(response => painterFromArchive(response, startingSky(seed, ngPlus, new Date(startedAt)), [], mode));
+      const state = startingSky(seed, ngPlus, new Date(startedAt));
+      const painter = artwork.then(response => painterFromArchive(response, state, [], mode));
       const localOverview = async () => {
         const [capture, draw] = await Promise.all([unpack(assets[mode].overview), painter]);
         const pixels = paintSkyOverview(new Uint8Array(capture), draw);
@@ -94,7 +106,10 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const overview = data.overviewUrl ? bakedOverview(data.overviewUrl, seed).catch(localOverview) : localOverview();
       await Promise.all([
         overview.then(image => self.postMessage({ overview: image }, { transfer: [image] })),
-        Promise.all([painter, matte]).then(([draw]) => { paint = draw; self.postMessage({ ready: true }); }),
+        Promise.all([painter, matte]).then(([draw]) => {
+          paint = draw;
+          self.postMessage({ ready: true, rain: state.precipitation });
+        }),
       ]);
       return;
     }
@@ -110,6 +125,10 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
     if (image) self.postMessage({ id, bitmap: image }, { transfer: [image] });
     else self.postMessage({ id });
   } catch (error) {
+    if (data.type === 'weather-init' || data.type === 'weather-view' || data.type === 'weather-stop') {
+      self.postMessage({ weather: 'unavailable', id: 'id' in data ? data.id : 0 });
+      return;
+    }
     self.postMessage({ id: data.type === 'paint' ? data.id : undefined, error: String(error) });
   }
 };

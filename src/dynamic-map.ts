@@ -28,7 +28,7 @@ import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
 import { isLightMode } from "./light-mode";
 import { isSimplisticBackground } from "./simplistic-background";
 import { skyMode } from './sky/modes';
-import { clearSeededSky, showSeededSky, skyStartTime } from "./sky/layer";
+import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "./sky/layer";
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import {
   renderGenerationResult,
@@ -325,6 +325,7 @@ async function runDynamicMapRequest(
       onPOIsReady(dynamicPOIs);
     }
     onLoadingChange?.(false);
+    setWeatherTerrain(viewer, lastResult);
     return lastResult;
   }
 
@@ -651,6 +652,7 @@ async function runDynamicMapRequest(
     if (myToken !== generationToken) return null;
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);
     lastResult = result;
+    setWeatherTerrain(viewer, result);
     dynamicRendered = true;
 
     // Log summary of what was generated
