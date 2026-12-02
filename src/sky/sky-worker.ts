@@ -12,8 +12,8 @@ type Request =
   | { type: 'start'; setup: SkySetup; overviewUrl?: string }
   | { type: 'paint'; rect: MatteRect; id: number };
 
-async function asset(url: URL | string, timeout = 12000) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+async function asset(url: URL | string, timeout = 12000, cache: RequestCache = 'default') {
+  const response = await fetch(url, { cache, signal: AbortSignal.timeout(timeout) });
   if (!response.ok || !response.body) throw Error('Sky asset unavailable: ' + response.status);
   return response;
 }
@@ -38,7 +38,7 @@ function bitmap(rgba: Uint8ClampedArray, width: number, height: number) {
 }
 
 async function bakedOverview(url: string) {
-  const image = await createImageBitmap(await (await asset(url, 3000)).blob());
+  const image = await createImageBitmap(await (await asset(url, 3000, 'force-cache')).blob());
   if (image.width === skyOverviewRect.width && image.height === skyOverviewRect.height) return image;
   image.close();
   throw Error('Invalid baked sky overview dimensions');

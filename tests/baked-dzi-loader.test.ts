@@ -293,6 +293,29 @@ describe("baked DZI rendering", () => {
     expect(source.minLevel).toBe(0);
     expect(source.__bakedDzi).toBe(true);
     expect(source.queryParams).toBe("?v=today");
+    expect(source.downloadTileStart).toBeUndefined();
+  });
+  it("reuses downloaded pixels for an exact bake and requests fresh bytes on retry", async () => {
+    const source: Record<string, any> = {};
+    const base = 'https://daily-middle.acidflow.stream';
+    addBakedDZIsToOSD({ addTiledImage: (options: any) => options.success({ item: { source } }) },
+      [{ pw: 0, dziUrl: base + '/map.dzi', x: 0, y: 0, width: 35840, bust: '2026-12-02T10:51:12.751Z' }]);
+    const src = base + '/map_files/11/0_0.webp' + source.queryParams;
+    const job = { src, jobId: 1, timeout: 30000, tries: 1, userData: {}, finish: vi.fn(), fail: vi.fn() };
+    const fetch = vi.fn(async () => new Response(new Blob(['tile'], { type: 'image/webp' })));
+    vi.stubGlobal('fetch', fetch);
+    await source.downloadTileStart(job);
+    expect(fetch).toHaveBeenCalledWith(src, expect.objectContaining({ cache: 'force-cache' }));
+    expect(job.finish).toHaveBeenCalledWith(expect.any(Blob), null, 'rasterBlob');
+    job.tries++;
+    fetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await source.downloadTileStart(job);
+    expect(fetch).toHaveBeenLastCalledWith(src, expect.objectContaining({ cache: 'reload' }));
+    expect(job.fail).toHaveBeenCalledOnce();
+    expect(job.finish).toHaveBeenCalledTimes(1);
+    const unversioned = src.split('?')[0];
+    await source.downloadTileStart({ ...job, src: unversioned, tries: 1 });
+    expect(fetch).toHaveBeenLastCalledWith(unversioned, expect.objectContaining({ cache: 'default' }));
   });
   it.each(["0", "1"])(
     "uses completed full-pixel bakes with live rendering disabled, ignoring old preference (%s)",

@@ -7,6 +7,7 @@ import { TERRAIN_VERSION } from "./terrain-policy";
 import { beginDailyBakeCheck, type DailyMapPrefix } from './daily-bake-status';
 import { CAPTURED_FLUID_VERSION } from '../liquids/mask-codec';
 import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
+import type { ImageJob } from 'openseadragon';
 /**
  * baked-dzi-loader.ts
  *
@@ -299,6 +300,30 @@ export async function probeBakedDZIs(
     includesNightmareEdges, sceneBasedTempleCrystals });
 }
 
+// The public tile endpoint revalidates even when its URL names an exact bake.
+// OSD's normal <img> loader cannot ask the HTTP cache for that stored response.
+async function loadVersionedTile(job: ImageJob, versionQuery: string) {
+  const request = new AbortController();
+  // OSD's TileSource.downloadTileAbort calls userData.request.abort().
+  job.userData.request = request;
+  try {
+    const response = await fetch(job.src, {
+      cache: job.tries > 1 ? 'reload' : job.src.endsWith(versionQuery) ? 'force-cache' : 'default',
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(job.timeout)]),
+    });
+    if (!response.ok) throw Error('Tile HTTP ' + response.status);
+    const blob = await response.blob();
+    if (!blob.size) throw Error('Empty baked tile');
+    if (job.jobId && job.userData.request === request && !request.signal.aborted)
+      job.finish(blob, null, 'rasterBlob');
+  } catch (error) {
+    if (job.jobId && job.userData.request === request && !request.signal.aborted)
+      job.fail(String(error), null);
+  } finally {
+    if (job.userData.request === request) delete job.userData.request;
+  }
+}
+
 /**
  * Add every baked DZI to the OSD viewer at its recorded (x, y, width). Caller
  * is responsible for first removing any stale dynamic biome composites; this
@@ -384,7 +409,12 @@ export function addBakedDZIsToOSD(
         // hard refresh. __bakedBust tells that handler to leave us alone.
         try {
           event.item.source.__bakedBust = true;
-          event.item.source.queryParams = `?v=${encodeURIComponent(p.bust)}`;
+          const versionQuery = `?v=${encodeURIComponent(p.bust)}`;
+          event.item.source.queryParams = versionQuery;
+          // Older archives can supply only a seed. A second bake of that seed
+          // can change its pixels without changing its URL, so revalidate it.
+          if (/^\d{4}-\d\d-\d\dT/.test(p.bust) && Number.isFinite(Date.parse(p.bust)))
+            event.item.source.downloadTileStart = (job: ImageJob) => loadVersionedTile(job, versionQuery);
         } catch {}
         try {
           onAdded?.(event.item, p);
