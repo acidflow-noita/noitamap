@@ -49,6 +49,7 @@ function dismissOverlayCards(element: HTMLElement): void {
 export class AppOSD {
   public viewer: any; // OpenSeadragon.Viewer
   private mapName: MapName | null = null;
+  private openingCamera?: { requested?: ZoomPos; applied: ZoomPos };
   private listeners: ((isLoading: boolean) => void)[] = [];
 
   private failedItems: Set<any> = new Set();
@@ -102,6 +103,26 @@ export class AppOSD {
     installTerrainAdmission(this.viewer);
     installStaticBackgroundResidency(this.viewer);
     installOffscreenRedrawGuard(this.viewer, () => isDynamicMap(this.mapName));
+
+    // Mobile layout can give OSD a one-pixel container on the opening frame.
+    // Its resize scales that old camera by the screen diagonals. Reframe
+    // after OSD resizes, while the visitor is still at the opening view.
+    let resizedCamera: typeof this.openingCamera;
+    this.addHandler('resize', () => {
+      const camera = this.openingCamera;
+      if (!camera) return;
+      const { x, y, zoom } = this.getZoomPos();
+      const same = Math.abs(zoom / camera.applied.zoom - 1) < 1e-8
+        && Math.abs(x - camera.applied.x) < 1e-5 && Math.abs(y - camera.applied.y) < 1e-5;
+      if (same) resizedCamera = camera;
+      else this.openingCamera = resizedCamera = undefined;
+    });
+    this.addHandler('viewport-change', () => {
+      if (resizedCamera && resizedCamera === this.openingCamera) {
+        this.frameOpening(resizedCamera.requested);
+      }
+      resizedCamera = undefined;
+    });
 
     this.addHandler('canvas-key', (event: any) => {
       // Case-insensitive so Shift+R (key "R") is caught too — OSD binds r/R to
@@ -283,14 +304,23 @@ export class AppOSD {
     cb(this.isLoading());
   }
 
-  private onOpen(): Promise<void> {
+  private openSources(sources: any): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      if (this.isOpen()) return resolve();
-      this.addHandler('open-failed', reject);
-      this.addOnceHandler('open', _event => {
-        this.removeHandler('open-failed', reject);
+      const cleanup = () => {
+        this.removeHandler('open-failed', failed);
+        this.removeHandler('open', opened);
+      };
+      const opened = () => {
+        cleanup();
         resolve();
-      });
+      };
+      const failed = (error: unknown) => {
+        cleanup();
+        reject(error);
+      };
+      this.addHandler('open', opened);
+      this.addHandler('open-failed', failed);
+      try { this.open(sources); } catch (error) { failed(error); }
     });
   }
 
@@ -412,6 +442,7 @@ export class AppOSD {
   async openBaseMap(mapName: MapName, pos?: ZoomPos): Promise<void> {
     if (mapName === this.mapName) return;
     this.cancelNavigation();
+    this.openingCamera = undefined;
     this.viewer.raiseEvent('map-change-start', { mapName });
     this.mapName = mapName;
     this.bindCacheBustHandler();
@@ -438,9 +469,13 @@ export class AppOSD {
       if (route.seed !== undefined && (level > 1 || (!usesFixedBake && !route.dailySeed) || !shouldUseBakedTerrain(window.location.search)))
         showSeededSky(this, route.seed, level, Date.now(), undefined, mode);
     }
-    this.open(sources);
+    const opened = this.openSources(sources);
     this.clearOverlays();
-    await this.onOpen();
+    await opened;
+    if (this.mapName === mapName) this.frameOpening(pos);
+  }
+
+  private frameOpening(pos?: ZoomPos): void {
     const fullSize = this.getCombinedItemsRect();
     this.viewport.fitBounds(fullSize, true);
     const autoPos = this.getZoomPos();
@@ -452,6 +487,7 @@ export class AppOSD {
         zoom: Math.max(pos.zoom, autoPos.zoom),
       });
     }
+    this.openingCamera = { requested: pos, applied: this.getZoomPos() };
   }
 
   /** Fly to a POI with a single camera clock. False means interrupted. */
