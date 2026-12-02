@@ -10,6 +10,9 @@ import { installTileContinuity } from './osd-tile-continuity';
 import { installTerrainAdmission } from './osd-terrain-admission';
 import { installStaticBackgroundResidency } from './osd-static-background';
 import { installOffscreenRedrawGuard } from './osd-offscreen-redraw';
+import { primeSeededSky, showSeededSky } from './sky/layer';
+import { parseURL } from './data_sources/url';
+import { shouldUseBakedTerrain } from './renderer_settings';
 
 declare const OpenSeadragon: any;
 
@@ -424,6 +427,12 @@ export class AppOSD {
       } catch (e) {
         console.warn('[AppOSD] Simplistic background unavailable, using normal tiles:', e);
       }
+    }
+    if (mapName === 'dynamic-main-branch' && !isSimplisticBackground()) {
+      primeSeededSky(this);
+      const route = parseURL();
+      if (route.seed !== undefined && (!route.dailySeed || !shouldUseBakedTerrain(window.location.search)))
+        showSeededSky(this, route.seed, 0, Date.now());
     }
     this.open(sources);
     this.clearOverlays();

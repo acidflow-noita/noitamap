@@ -1,8 +1,14 @@
 import { getTileData } from "../data_sources/tile_data";
 import type { MatteRect } from "./matte";
 import type { SkySetup } from "./sky-worker";
+import { attachSkyOverview } from "./overview-layer";
 
-const active = new WeakMap<object, { key: string; dispose(): void }>();
+interface Session {
+  key?: string;
+  start(setup: SkySetup, overviewUrl?: string): void;
+  dispose(restore?: boolean): void;
+}
+const active = new WeakMap<object, Session>();
 // Current bakes carry an absolute clock. Earlier CI containers recorded their
 // calendar in UTC. A bake without either field can still supply an ISO manifest time.
 type BakeClock = {
@@ -60,22 +66,11 @@ function captureRegion(image: any, tile: any, capture: Capture): MatteRect {
   };
 }
 
-export function showSeededSky(
-  viewer: any,
-  seed: number,
-  ngPlus: number,
-  startedAt: number,
-) {
-  if (
-    !viewer?.world ||
-    typeof Worker !== "function" ||
-    typeof OffscreenCanvas !== "function" ||
-    typeof DecompressionStream !== "function"
-  )
-    return;
-  const key = JSON.stringify([seed, ngPlus, Math.floor(startedAt / 3600000)]);
-  if (active.get(viewer)?.key === key) return;
-  clearSeededSky(viewer);
+export function primeSeededSky(viewer: any): Session | undefined {
+  const existing = active.get(viewer);
+  if (existing) return existing;
+  if (!viewer?.world || typeof Worker !== "function" || typeof OffscreenCanvas !== "function" ||
+      typeof DecompressionStream !== "function") return;
   const captures = new Map<string, Capture>();
   for (const entry of getTileData("dynamic-main-branch")) {
     const d = JSON.parse(entry.dziContent).Image;
@@ -86,9 +81,17 @@ export function showSeededSky(
       height: +d.Size.Height,
     });
   }
-  const worker = new Worker(new URL("./sky-worker.ts", import.meta.url), {
-    type: "module",
-  });
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL("./sky-worker.ts", import.meta.url), { type: "module" });
+  } catch (error) {
+    console.warn("[Sky] Worker unavailable", error);
+    return;
+  }
+  const hadCapture = Array.from({ length: viewer.world.getItemCount() }, (_, i) => viewer.world.getItemAt(i))
+    .some(item => captures.has(item.source?.tilesUrl));
+  let removeOverview: (() => void) | undefined;
+  let overviewReady = false;
   let disposed = false,
     ready = false,
     sequence = 0;
@@ -102,7 +105,9 @@ export function showSeededSky(
   const queue = new Map<number, Paint>();
 
   function dispatch() {
-    if (disposed || current || !ready) return;
+    if (disposed || !ready || !overviewReady) return;
+    clearTimeout(startupTimeout);
+    if (current) return;
     for (const [id, task] of queue) {
       queue.delete(id);
       if (task.stale()) {
@@ -119,7 +124,7 @@ export function showSeededSky(
   // the capture already includes the foreground's weighted contribution.
   async function apply(event: any) {
     const base = captures.get(event.tiledImage?.source?.tilesUrl);
-    if (!ready || !base || event.outdated()) return;
+    if (!base || event.outdated()) return;
     const rect = captureRegion(event.tiledImage, event.tile, base);
     if (rect.y >= 512 || rect.y + rect.height * rect.step <= -31744) return;
     const id = ++sequence;
@@ -150,10 +155,14 @@ export function showSeededSky(
         void item.requestInvalidate(true);
     }
   };
-  function dispose() {
+  // A failed seed lookup must release ordinary capture tiles as well.
+  let startupTimeout = setTimeout(() => fail("The sky seed did not resolve"), 15000);
+  function dispose(restore = true) {
     if (disposed) return;
     disposed = true;
     active.delete(viewer);
+    clearTimeout(startupTimeout);
+    removeOverview?.();
     worker.terminate();
     current?.done();
     current = undefined;
@@ -162,7 +171,7 @@ export function showSeededSky(
     viewer.removeHandler("map-change-start", dispose);
     viewer.removeHandler("before-destroy", dispose);
     viewer.removeHandler("tile-invalidated", apply);
-    if (ready && !viewer.isDestroyed?.()) refresh();
+    if (restore && ready && !(viewer.viewer ?? viewer).isDestroyed?.()) refresh();
   }
   const fail = (error: unknown) => {
     if (!disposed) {
@@ -177,19 +186,52 @@ export function showSeededSky(
       fail(data.error);
       return;
     }
-    if (data.ready && !disposed) {
+    if (disposed) {
+      data.overview?.close();
+      data.bitmap?.close();
+      return;
+    }
+    if (data.overview) {
+      removeOverview = attachSkyOverview(viewer, data.overview, captures, () => {
+        if (disposed) return;
+        overviewReady = true;
+        dispatch();
+      });
+    } else if (data.ready) {
       ready = true;
-      viewer.addHandler("tile-invalidated", apply);
-      refresh();
+      dispatch();
     } else if (current && data.id === current.id) {
       current.done(data.bitmap);
       current = undefined;
       dispatch();
     } else data.bitmap?.close();
   };
-  active.set(viewer, { key, dispose });
+  const session: Session = {
+    dispose,
+    start(setup, overviewUrl) {
+      clearTimeout(startupTimeout);
+      startupTimeout = setTimeout(() => fail("The sky did not finish loading"), 15000);
+      worker.postMessage({ type: "start", setup, ...(overviewUrl && { overviewUrl }) });
+      if (hadCapture) refresh();
+    },
+  };
+  active.set(viewer, session);
   viewer.addHandler("map-change-start", dispose);
   viewer.addHandler("before-destroy", dispose);
-  const setup: SkySetup = { seed, ngPlus, startedAt };
-  worker.postMessage({ type: "start", setup });
+  // OSD awaits this hook before marking a newly downloaded tile drawable.
+  // Ordinary black capture pixels must never win a race against the sky.
+  viewer.addHandler("tile-invalidated", apply);
+  return session;
+}
+
+export function showSeededSky(viewer: any, seed: number, ngPlus: number, startedAt: number, overviewUrl?: string) {
+  const key = JSON.stringify([seed, ngPlus, Math.floor(startedAt / 3600000)]);
+  const previous = active.get(viewer);
+  if (previous?.key === key) return;
+  if (previous?.key) previous.dispose(false);
+  const session = primeSeededSky(viewer);
+  if (session) {
+    session.key = key;
+    session.start({ seed, ngPlus, startedAt }, overviewUrl);
+  }
 }

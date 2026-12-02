@@ -1,6 +1,6 @@
-import { createSkyGrading, type SkyGradeIndex } from './biome-grade';
+import { createSkyGrading, type SkyGradeIndex } from './biome-grade.ts';
 import type { SkyTempleName, SkyTempleRegion } from './mask';
-import { createSkyPainter, type SkyAtmosphere, type SkySprite } from './parallax';
+import { createSkyPainter, type SkyAtmosphere, type SkySprite } from './parallax.ts';
 import type { StartingSky } from './start-state';
 
 type SkyArtIndex = {

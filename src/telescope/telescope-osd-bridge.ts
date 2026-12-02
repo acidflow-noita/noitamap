@@ -459,7 +459,7 @@ export function prewarmMapPresentation(gameMode = "normal"): Promise<PromiseSett
 function isDynamicSeedItem(item: any): boolean {
   const src = item?.source as any;
   if (!src) return false;
-  if (src.__simplisticBase) return false;
+  if (src.__simplisticBase || src.__seededSkyOverview) return false;
   if (src.__bakedDzi) return true;
   const url: unknown = src.tilesUrl;
   if (typeof url !== 'string') {

@@ -15,6 +15,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("baked DZI rendering", () => {
+  it('can paint the middle manifest’s sky while an outer-world manifest is still in flight', async () => {
+    let releaseEast!: () => void;
+    const east = new Promise<void>(done => { releaseEast = done; });
+    const reads = vi.fn(async (url: string) => {
+      const world = new URL(url).hostname.split('.')[0].split('-').at(-1)!;
+      if (world === 'right') await east;
+      const pw = ['left', 'middle', 'right'].indexOf(world) - 1;
+      return { ok: true, json: async () => ({ seed: 212, world, generatedAt: '2026-12-02T12:00:00Z',
+        regions: [{ pw, dzi: 'map.dzi', minX: 0, minY: 0, fullW: 35840, fullH: 73728 }] }) };
+    });
+    vi.stubGlobal('fetch', reads);
+    const sky = vi.fn(), terrain = vi.fn();
+    const publication = probeBakedDZIs('daily', 212, undefined, sky).then(terrain);
+    await vi.waitFor(() => expect(sky).toHaveBeenCalledExactlyOnceWith(212, {}, '2026-12-02T12:00:00Z'));
+    expect(terrain).not.toHaveBeenCalled();
+    releaseEast();
+    await publication;
+    expect(terrain).toHaveBeenCalledWith(expect.objectContaining({ baked: true }));
+    expect(reads).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['daily', 'previous-daily'] as const)('uses one seed-specific overview from the middle %s publication', async prefix => {
+    const startedAt = 1796175745950;
+    let version: number | undefined = 1;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const world = new URL(url).hostname.split('.')[0].split('-').at(-1)!;
+      const pw = ['left', 'middle', 'right'].indexOf(world) - 1;
+      return { ok: true, json: async () => ({ seed: 212, world, skyStartedAt: startedAt,
+        ...(world === 'middle' && { skyOverviewVersion: version }),
+        regions: [{ pw, dzi: 'map.dzi', minX: 0, minY: 0, fullW: 35840, fullH: 73728 }] }) };
+    }));
+    expect(await probeBakedDZIs(prefix, 212)).toMatchObject({ baked: true, skyStartedAt: startedAt,
+      skyOverviewUrl: `https://${prefix}-middle.acidflow.stream/sky-overview-v1-212-${startedAt}.webp` });
+    version = undefined;
+    const legacy = await probeBakedDZIs(prefix, 212);
+    expect(legacy.baked).toBe(true);
+    expect(legacy).not.toHaveProperty('skyOverviewUrl');
+    expect((await probeBakedDZIs(prefix, 213)).baked).toBe(false);
+  });
+
   it('retains each available Regular revision while the three origins roll over', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const world = new URL(url).hostname.split('-')[1].split('.')[0];

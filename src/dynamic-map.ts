@@ -40,7 +40,7 @@ import {
   prepareInstantTerrainResources,
   prewarmMapPresentation,
 } from "./telescope/telescope-osd-bridge";
-import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult, type WorldRenderIds } from "./telescope/baked-dzi-loader";
+import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult, type BakedSky, type WorldRenderIds } from "./telescope/baked-dzi-loader";
 import { perkNameKey } from "./telescope/perk-i18n";
 import { gameTranslator } from "./game-translations/translator";
 
@@ -241,14 +241,16 @@ async function runDynamicMapRequest(
   const ngPlus = gameMode === "nightmare" ? 0 : opts.ngPlus ?? 0;
   const modeChanged = currentGameMode !== gameMode || ngPlus !== currentNGPlus;
   if (modeChanged || seed !== currentSeed || !skySelectedAt) {
-    clearSeededSky(viewer);
     skySelectedAt = Date.now();
   }
+  const showRegularSky = gameMode === "normal" && ngPlus === 0 && !isSimplisticBackground();
+  if (!showRegularSky) clearSeededSky(viewer);
   beginAltSeed(seed, gameMode, ngPlus);
   opts.onMapReplacementStart?.();
   if (myToken !== generationToken) return null;
 
   const noBaked = ngPlus > 1 || !shouldUseBakedTerrain(window.location.search) || (gameMode === "nightmare" && seed !== NIGHTMARE_DEFAULT_SEED);
+  if (showRegularSky && noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt);
   // These changes already require replacement, before Daily detection can
   // await the network. Stop old cooking/late attachments, retain drawn frames.
   const retiredEarly = modeChanged || seed !== currentSeed || currentAllowsBaked !== !noBaked || !dynamicRendered;
@@ -383,9 +385,13 @@ async function runDynamicMapRequest(
       const generationPromise = needsRevision ? null : readDailyMetadata().catch(() => null);
       const initial = prefix === "daily" || prefix === "ng-plus-daily" ? await initialDaily?.tiles : null;
       if (myToken !== generationToken) return null;
-      let probe = initial ?? await probeBakedDZIs(prefix, seed);
+      const startSky = (bakedSeed: number, sky: BakedSky, stamp?: string) => {
+        if (showRegularSky && myToken === generationToken)
+          showSeededSky(viewer, bakedSeed, 0, skyStartTime(sky, stamp, skySelectedAt), sky.skyOverviewUrl);
+      };
+      let probe = initial ?? await probeBakedDZIs(prefix, seed, undefined, startSky);
       if (!probe.baked && !probe.unpublishedNGPlus && myToken === generationToken)
-        probe = await probeBakedDZIs(prefix, seed, AbortSignal.timeout(15000));
+        probe = await probeBakedDZIs(prefix, seed, AbortSignal.timeout(15000), startSky);
       if (myToken !== generationToken) return null;
       if (!probe.baked) {
         // An NG+1 Daily can be opened before the independent baker publishes it.
@@ -458,11 +464,11 @@ async function runDynamicMapRequest(
     // Baked terrain needs no live renderer or speculative asset preparation.
     const bakedData = await bakedProbePromise;
     if (myToken !== generationToken) return null;
-    if (gameMode === "normal" && ngPlus === 0 && !isSimplisticBackground()) {
-      const stamp = bakedData?.probe.baked ? bakedData.probe.placements[0]?.bust : undefined;
-      showSeededSky(viewer, seed, ngPlus, skyStartTime(bakedData?.generation ?? null, stamp, skySelectedAt));
-    } else {
-      clearSeededSky(viewer);
+    if (showRegularSky) {
+      const publication = bakedData?.probe.baked ? bakedData.probe : undefined;
+      const stamp = publication?.placements.find(placement => placement.pw === 0)?.bust;
+      const clock = skyStartTime(bakedData?.generation ?? publication ?? null, stamp, skySelectedAt);
+      showSeededSky(viewer, seed, ngPlus, clock, publication?.skyOverviewUrl);
     }
     if (bakeOnly && !bakedData?.generation) {
       // Valid pyramids were attached above. Keep those tiles usable even if

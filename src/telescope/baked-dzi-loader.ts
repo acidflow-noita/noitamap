@@ -6,6 +6,7 @@ import { isGLTerrainEnabled } from "../renderer_settings";
 import { TERRAIN_VERSION } from "./terrain-policy";
 import { beginDailyBakeCheck, type DailyMapPrefix } from './daily-bake-status';
 import { CAPTURED_FLUID_VERSION } from '../liquids/mask-codec';
+import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
 /**
  * baked-dzi-loader.ts
  *
@@ -55,7 +56,12 @@ export interface BakedDziPlacement {
   liquidMask?: { url: string; bytes: number; sha256: string; preservesCapturedFluids?: boolean };
 }
 
-export interface BakedDziProbeOk {
+export interface BakedSky {
+  skyStartedAt?: number;
+  skyOverviewUrl?: string;
+}
+
+export interface BakedDziProbeOk extends BakedSky {
   baked: true;
   /** "daily" or "previous-daily" — picked by the caller based on which seed
    *  we matched against. Useful for debugging. */
@@ -101,6 +107,8 @@ interface PerWorldManifest {
   gameMode?: string;
   ngPlus?: number;
   generatedAt?: string;
+  skyStartedAt?: number;
+  skyOverviewVersion?: number;
   world: World;
   /** Set by build-daily-seed-images.cjs when the upscale step blended pixel
    *  scenes + POI sprites into the region fulls before stitch. */
@@ -125,6 +133,16 @@ export function isLocalBakeView(): boolean {
 export function originFor(prefix: BakedMapPrefix, world: World): string {
   if (isLocalBakeView()) return `/__local-bake/${world}`;
   return `https://${prefix}-${world}.acidflow.stream`;
+}
+
+function regularSky(prefix: BakedMapPrefix, middle: PerWorldManifest): BakedSky {
+  if (prefix !== 'daily' && prefix !== 'previous-daily') return {};
+  const clock = middle.skyStartedAt;
+  if (typeof clock !== 'number' || !Number.isSafeInteger(clock)) return {};
+  const hasOverview = middle.skyOverviewVersion === skyOverviewVersion;
+  return { skyStartedAt: clock, ...(hasOverview && {
+    skyOverviewUrl: originFor(prefix, 'middle') + '/' + bakedSkyOverviewName(middle.seed, clock),
+  }) };
 }
 
 async function fetchWorldManifest(
@@ -159,10 +177,21 @@ async function fetchWorldManifest(
 export async function probeBakedDZIs(
   prefix: BakedMapPrefix,
   requestedSeed: number | Promise<number>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onRegularSky?: (seed: number, sky: BakedSky, generatedAt?: string) => void
 ): Promise<BakedDziProbeResult> {
-  const pending = Promise.all(WORLDS.map(w => fetchWorldManifest(prefix, w, signal)));
+  const requests = WORLDS.map(w => fetchWorldManifest(prefix, w, signal));
+  const middleIndex = WORLDS.indexOf('middle');
+  const pending = Promise.all(requests);
   const seed = typeof requestedSeed === 'number' ? requestedSeed : await requestedSeed;
+  if (onRegularSky && (prefix === 'daily' || prefix === 'previous-daily')) {
+    // The sky spans the three worlds in a single image. Its identity only
+    // depends on this manifest. Terrain still validates all three below.
+    void requests[middleIndex].then(m => {
+      if (m?.world === 'middle' && m.seed === seed && !signal?.aborted)
+        onRegularSky(seed, regularSky(prefix, m), m.generatedAt);
+    });
+  }
   const report = prefix === 'nightmare' || isLocalBakeView() ? undefined : beginDailyBakeCheck(prefix, seed);
   const finish = (result: BakedDziProbeResult): BakedDziProbeResult => {
     report?.(signal?.aborted ? 'unknown' : result.baked ? 'ready' : 'unavailable');
@@ -263,7 +292,9 @@ export async function probeBakedDZIs(
   }
   const worldRenderIds = Object.fromEntries(WORLDS.map((world, i) => [world, manifests[i]?.renderId]));
   const renderId = worldRenderIds.left;
+  const middle = manifests[middleIndex]!;
   return finish({ baked: true, prefix, placements, decorationsBaked, fullPixelsBaked,
+    ...regularSky(prefix, middle),
     ...(WORLDS.every(world => worldRenderIds[world] === renderId) ? { renderId } : { worldRenderIds }),
     includesNightmareEdges, sceneBasedTempleCrystals });
 }

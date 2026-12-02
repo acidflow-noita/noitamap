@@ -5,7 +5,9 @@ import type { URLState } from './data_sources/url';
 import { fetchDailySeed } from './data_sources/daily_seed';
 import { isLightMode } from './light-mode';
 import { shouldUseBakedTerrain } from './renderer_settings';
-import { addBakedDZIsToOSD, probeBakedDZIs, type BakedDziProbeOk, type BakedDziProbeResult } from './telescope/baked-dzi-loader';
+import { showSeededSky, skyStartTime } from './sky/layer';
+import { isSimplisticBackground } from './simplistic-background';
+import { addBakedDZIsToOSD, probeBakedDZIs, type BakedDziProbeOk, type BakedDziProbeResult, type BakedSky } from './telescope/baked-dzi-loader';
 
 // Opening tiles and the full generation pipeline share ownership of the viewer.
 export let generationToken = 0;
@@ -35,11 +37,17 @@ export function startInitialDaily(route: URLState, opening: Promise<{ osd: AppOS
   const token = beginDynamicRequest();
   const today = fetchDailySeed();
   const prefix = dailyMapPrefix('daily', mapName === NG_PLUS_MAP ? 1 : 0);
+  const startSky = (seed: number, sky: BakedSky, generatedAt?: string) => {
+    void opening.then(({ osd, map }) => {
+      if (token === generationToken && map === 'dynamic-main-branch' && !isSimplisticBackground())
+        showSeededSky(osd, seed, 0, skyStartTime(sky, generatedAt, Date.now()), sky.skyOverviewUrl);
+    }).catch(() => {});
+  };
   // An unpinned URL needs today's three manifests regardless of the seed value.
   // A pinned Daily URL may refer to yesterday. Check its identity first.
   const probe = (route.seed === undefined
-    ? probeBakedDZIs(prefix, today)
-    : today.then(seed => seed === route.seed ? probeBakedDZIs(prefix, seed) : null)
+    ? probeBakedDZIs(prefix, today, undefined, startSky)
+    : today.then(seed => seed === route.seed ? probeBakedDZIs(prefix, seed, undefined, startSky) : null)
   ).catch(() => null);
   const tiles = opening.then(async ({ osd, map }) => {
     if (map !== mapName || token !== generationToken) return null;
