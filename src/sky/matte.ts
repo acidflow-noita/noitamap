@@ -47,6 +47,7 @@ export class SkyMatte {
   private readonly offsets: DataView;
   private readonly coarse: Uint8Array;
   private compressed?: Promise<Uint8Array<ArrayBuffer>>;
+  private retryFineAfter = 0;
   private fine = new Map<number, Promise<Uint8Array[]>>();
 
   constructor(
@@ -78,6 +79,10 @@ export class SkyMatte {
     else {
       const start = this.offsets.getUint32(record * 4, true),
         end = this.offsets.getUint32((record + 1) * 4, true);
+      if (this.retryFineAfter && Date.now() >= this.retryFineAfter) {
+        this.compressed = undefined;
+        this.retryFineAfter = 0;
+      }
       this.compressed ??= this.readFine()
         .then((bytes) => {
           if (
@@ -88,7 +93,9 @@ export class SkyMatte {
           return new Uint8Array(bytes);
         })
         .catch((error) => {
-          this.compressed = undefined;
+          // Every mixed tile reads this same archive. Share a failed download
+          // across the batch until the viewer retries the affected tiles.
+          this.retryFineAfter = Date.now() + 1000;
           throw error;
         });
       result = this.compressed
