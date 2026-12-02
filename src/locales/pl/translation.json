@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Deszcz i śnieg",
+    "weather": "Dodano pogodę zależną od ziarna. Gdy pada deszcz lub śnieg, przybliż mapę na otwartej przestrzeni, aby zobaczyć, jak wiatr niesie krople lub płatki.",
+    "mobileOpening": "Poprawiono początkowe powiększenie na telefonach, aby cała mapa mieściła się na ekranie.",
+    "skySwitch": "Usunięto czarne plamy na niebie pojawiające się przy przełączaniu między mapami dziennymi.",
     "title": "Co nowego",
     "new": "Nowość",
     "earlier": "Wcześniejsze zmiany",

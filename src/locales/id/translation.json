@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Hujan dan salju",
+    "weather": "Menambahkan cuaca sesuai seed. Saat hujan atau turun salju, perbesar tampilan di area terbuka untuk melihat tetes hujan atau kepingan salju terbawa angin.",
+    "mobileOpening": "Memperbaiki tingkat zoom awal di ponsel agar seluruh peta muat di layar.",
+    "skySwitch": "Memperbaiki bercak hitam di langit saat beralih antarpeta harian.",
     "title": "Apa yang baru",
     "new": "Baru",
     "earlier": "Perubahan sebelumnya",

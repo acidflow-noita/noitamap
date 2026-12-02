@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Chuva e neve",
+    "weather": "Adicionado clima para cada seed. Quando chover ou nevar, aproxime o mapa em uma área aberta para ver o vento levar as gotas ou os flocos.",
+    "mobileOpening": "Corrigido o zoom inicial em celulares para que o mapa inteiro caiba na tela.",
+    "skySwitch": "Corrigidas as manchas pretas no céu ao alternar entre os mapas diários.",
     "title": "Novidades",
     "new": "Novo",
     "earlier": "Alterações anteriores",

@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Déšť a sníh",
+    "weather": "Přidáno počasí podle seedu. Když prší nebo sněží, přibližte si venkovní oblast a uvidíte, jak vítr unáší kapky nebo vločky.",
+    "mobileOpening": "Upraveno počáteční přiblížení na telefonech, aby se celá mapa vešla na obrazovku.",
+    "skySwitch": "Opraveny černé skvrny na obloze při přepínání mezi denními mapami.",
     "title": "Co je nového",
     "new": "Novinky",
     "earlier": "Dřívější změny",

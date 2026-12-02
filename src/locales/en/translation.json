@@ -1,5 +1,9 @@
 {
   "changelog": {
+    "weatherTitle": "Rain and snow",
+    "weather": "Added weather for each seed. When it rains or snows, zoom in outdoors to see the drops or flakes drift with the wind.",
+    "mobileOpening": "Fixed the opening zoom on phones so the whole map fits on screen.",
+    "skySwitch": "Fixed black patches in the sky when switching between Daily maps.",
     "title": "What's new",
     "new": "New",
     "earlier": "Earlier changes",
