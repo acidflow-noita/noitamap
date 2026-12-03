@@ -234,6 +234,19 @@ export function correctTerrainShaderBits(source: string): string {
       `const float ${name} = uintBitsToFloat(0x${bits.toString(16)}u);`,
     );
   }
+  // The native coverage lookup rounds (coordinate + 0.5) / 10 once.
+  // Split the integer and fractional parts so a float32 reciprocal cannot
+  // accumulate a world-position-dependent error, including at negative X/Y.
+  source = replaceSurfaceRule(source, 'vec2 engLookupCoord(float scale, ivec2 w) {',
+    `float engTenth(int coord) {
+    int numerator = 2 * coord + 1;
+    int magnitude = abs(numerator);
+    float value = float(magnitude / 20) + float(magnitude % 20) / 20.0;
+    return numerator < 0 ? -value : value;
+}
+vec2 engLookupCoord(float scale, ivec2 w) {`);
+  source = replaceSurfaceRule(source, 'float gx = (X + 0.5) * 0.1;', 'float gx = engTenth(w.x + u_centerPx);');
+  source = replaceSurfaceRule(source, 'float gy = (Y + 0.5) * 0.1;', 'float gy = engTenth(w.y + u_baseY);');
   // Each vertical plane reuses the main Wang lattice, with a broadcast biome
   // map. Translate chunk rows only. The coverage texture wraps its own 2,457
   // sample rows and uses the same absolute coordinates as the CPU resolver.
