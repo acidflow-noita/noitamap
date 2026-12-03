@@ -26,7 +26,7 @@ const UNKNOWN_MATERIAL = 0x7ffe;
 /** Material identity, not display RGB: colors_filename does not change what
  * material a scene creates. Keep force-air, untouched, and unknown distinct so
  * a scene can erase previous terrain stamps without inventing rock edges. */
-export function sceneMaterialGrid(
+export function sceneMaterialAt(
   scene: TerrainScene,
   source: TerrainSceneSource,
 ) {
@@ -52,40 +52,30 @@ export function sceneMaterialGrid(
     )
     .find((name) => name !== undefined);
   const fillId = materialIds.get(fill) ?? UNKNOWN_MATERIAL;
-  const { width, height, data, visualArt } = source;
-  const grid = new Int16Array(width * height).fill(SCENE_UNTOUCHED);
-  const artMask = visualArt
-    ? new Uint8Array(Math.ceil((width * height) / 8))
-    : null;
-  for (let p = 0; p < grid.length; p++) {
+  const { width, data } = source;
+  return (p: number): number => {
     const i = p * 4;
-    if (!data[i + 3]) continue;
+    if (!data[i + 3]) return SCENE_UNTOUCHED;
     let rgb = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
     for (const [from, to] of substitutions) if (rgb === from) rgb = to;
-    if (rgb === 0x000042) grid[p] = 0;
-    else {
-      const r = rgb >>> 16,
-        g = (rgb >>> 8) & 255,
-        b = rgb & 255;
-      grid[p] =
-        r === g && g === b && r > 0
-          ? densityBiome
-            ? Math.max(
-                0,
-                selectComponentForCell(
-                  densityBiome,
-                  scene.x + (p % width),
-                  scene.y + Math.floor(p / width),
-                  computeMaterialNoiseDensity(
-                    scene.x + (p % width),
-                    scene.y + Math.floor(p / width),
-                    1,
-                  ),
-                ),
-              )
-            : fillId
-          : (wangIds.get(rgb) ?? UNKNOWN_MATERIAL);
-    }
+    if (rgb === 0x000042) return 0;
+    const red = rgb >>> 16;
+    if (!red || red !== ((rgb >>> 8) & 255) || red !== (rgb & 255))
+      return wangIds.get(rgb) ?? UNKNOWN_MATERIAL;
+    if (!densityBiome) return fillId;
+    const x = scene.x + p % width, y = scene.y + Math.floor(p / width);
+    return Math.max(0, selectComponentForCell(densityBiome, x, y, computeMaterialNoiseDensity(x, y, 1)));
+  };
+}
+
+export function sceneMaterialGrid(scene: TerrainScene, source: TerrainSceneSource) {
+  const materialAt = sceneMaterialAt(scene, source);
+  const { width, height, visualArt } = source;
+  const grid = new Int16Array(width * height);
+  const artMask = visualArt ? new Uint8Array(Math.ceil(grid.length / 8)) : null;
+  for (let p = 0; p < grid.length; p++) {
+    grid[p] = materialAt(p);
+    if (grid[p] === SCENE_UNTOUCHED) continue;
     const x = p % width,
       y = Math.floor(p / width);
     if (

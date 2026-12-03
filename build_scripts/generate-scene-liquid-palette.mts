@@ -1,0 +1,36 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import JSZip from 'jszip';
+import { liquidMaterialIds } from '../src/liquids/materials.ts';
+import { MATERIAL_NAMES_BY_ID, MATERIAL_FLAT_ALPHA_BY_ID, WANG_COLOR_TO_ID } from '../lib/noita-telescope-vm/js/engine_resolve/engine_data.js';
+
+// A scene opened in the browser needs only this table, not the entire game archive or texture atlas.
+const root = resolve(import.meta.dirname, '..');
+const assets = resolve(root, 'lib/noita-telescope-vm/data');
+const archive = await JSZip.loadAsync(await readFile(resolve(root, 'public/data.zip')));
+const ids = liquidMaterialIds(await archive.file('data/materials.xml')!.async('string'), MATERIAL_NAMES_BY_ID);
+const materials: { name: string; texture?: string }[] = JSON.parse(await readFile(resolve(assets, 'material_data.json'), 'utf8'));
+const textures = new Map(materials.map(m => [m.name, m.texture]));
+const layout = JSON.parse(await readFile(resolve(assets, 'material_atlas.json'), 'utf8'));
+const atlas = await readFile(resolve(assets, 'material_atlas.bin'));
+if (atlas.length !== layout.width * layout.height * 4) throw Error('Invalid material atlas dimensions');
+const flat = [];
+for (const [color, id] of WANG_COLOR_TO_ID) {
+  if (!ids.has(id)) continue;
+  let alpha = MATERIAL_FLAT_ALPHA_BY_ID[id];
+  const texture = textures.get(MATERIAL_NAMES_BY_ID[id]);
+  const rect = texture && layout.textures[texture];
+  if (rect) {
+    const [left, top, width, height] = rect;
+    let sum = 0;
+    for (let y = top; y < top + height; y++)
+      for (let x = left; x < left + width; x++) sum += atlas[(y * layout.width + x) * 4 + 3];
+    alpha = Math.round(sum / (width * height));
+  }
+  if (alpha < 255) flat.push([color, alpha]);
+}
+const output = resolve(root, 'src/telescope/scene-liquid-palette.json');
+const contents = JSON.stringify({ ids: [...ids], flat }) + '\n';
+if (process.argv.includes('--check')) {
+  if (await readFile(output, 'utf8') !== contents) throw Error('Regenerate the scene liquid palette');
+} else await writeFile(output, contents);

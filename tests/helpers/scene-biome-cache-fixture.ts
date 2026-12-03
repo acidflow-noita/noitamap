@@ -9,10 +9,26 @@ import { createTerrainEdges } from '../../src/telescope/terrain-edges';
 import { getDataZip } from '../../src/data-archive';
 import { decodePngToRgba } from '../../src/telescope/png-decode';
 import type { GenerationResult } from '../../src/telescope/telescope-adapter';
-import type { TerrainSceneData } from '../../src/telescope/terrain-scenes';
+import { loadSceneMaterialPainter, type TerrainSceneData } from '../../src/telescope/terrain-scenes';
 import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
 const pixels = (bitmap: any): Uint8ClampedArray => bitmap.getContext('2d').getImageData(0, 0, bitmap.width, bitmap.height).data;
 const digest = async (bitmap: any) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', pixels(bitmap) as any))).map(v => v.toString(16).padStart(2, '0')).join('');
+
+async function checkMountainHallWater() {
+  const zip = (await getDataZip())!;
+  const [raw, art] = await Promise.all(['hall', 'hall_visual'].map(async name =>
+    decodePngToRgba(await zip.file('data/biome_impl/mountain/' + name + '.png')!.async('arraybuffer'))));
+  const x = 160, y = 426;
+  const cell = (image: typeof raw) => {
+    const start = (y * image.width + x) * 4;
+    return { width: 1, height: 1, data: image.data.slice(start, start + 4) };
+  };
+  const paint = await loadSceneMaterialPainter();
+  const scene = { key: 'mountain/hall', name: 'hall', x, y, width: 1, height: 1 };
+  const source = cell(raw), visualArt = cell(art);
+  return { material: paint(scene, source).pixels[3], artwork: visualArt.data[3],
+    composite: paint(scene, { ...source, visualArt }).pixels[3] };
+}
 
 async function checkExitCapsules(generation: GenerationResult, sceneData: TerrainSceneData) {
   const index = await getScenePngIndex();
@@ -150,6 +166,7 @@ export async function run() {
       detail = {main, tileChecks, overviewLoads, viewportMatchesTile};
     } finally { detailLayer.dispose(); }
     return { references, differentPixels, cold, coldComposites, warm, warmComposites, shared, disk, diskComposites,
-      roof, opening, edges, detail, capsules, legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors() };
+      roof, opening, edges, detail, capsules, hallWater: await checkMountainHallWater(),
+      legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors() };
   } finally { for (const lease of leases) lease.release(); releaseParallelWorlds(); }
 }
