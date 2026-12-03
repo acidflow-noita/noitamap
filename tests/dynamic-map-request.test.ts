@@ -104,6 +104,18 @@ describe('independent live-map startup work', () => {
     expect(generateDynamicMap).toHaveBeenCalledTimes(kind === 'live hit' ? 0 : 1);
   });
 
+  it('starts the side worlds on a cache miss while presentation assets are loading', async () => {
+    const artwork = barrier();
+    vi.mocked(initTelescope).mockImplementation(options => options?.presentationOnly ? artwork.promise : Promise.resolve());
+    vi.mocked(getCachedGeneration).mockResolvedValue(null);
+    const pending = runDynamicMap(42, true, { viewer: {} });
+    await vi.waitFor(() => expect(prewarmParallelWorlds).toHaveBeenCalledOnce());
+    expect(generateDynamicMap).not.toHaveBeenCalled();
+    artwork.resolve();
+    await pending;
+    expect(generateDynamicMap).toHaveBeenCalledOnce();
+  });
+
   it('reopens a stored HD map without generating or preparing parallel worlds', async () => {
     vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
     vi.mocked(getCachedGeneration).mockResolvedValue(generated);

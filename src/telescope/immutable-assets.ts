@@ -62,6 +62,26 @@ export class ImmutableTelescopeAssets {
     signal?: AbortSignal | null,
     validate?: (response: Response) => Promise<void>,
   ): Promise<Response> {
+    return this.response(await this.getAsset(key, revision, download, signal, validate));
+  }
+
+  /** Archive entries slice the same verified page without copying its entire body. */
+  async fetchBlob(
+    key: string,
+    revision: string,
+    download: () => Promise<Response>,
+    validate: (response: Response) => Promise<void>,
+  ): Promise<Blob> {
+    return (await this.getAsset(key, revision, download, undefined, validate)).body;
+  }
+
+  private async getAsset(
+    key: string,
+    revision: string,
+    download: () => Promise<Response>,
+    signal?: AbortSignal | null,
+    validate?: (response: Response) => Promise<void>,
+  ): Promise<Asset> {
     signal?.throwIfAborted();
     if (!revision) throw new Error("Immutable asset revision is required");
     const identity = `${revision}/${key}`;
@@ -94,7 +114,7 @@ export class ImmutableTelescopeAssets {
     }
     ready ??= await this.withSignal(pending!, signal);
     signal?.throwIfAborted();
-    return this.response(ready);
+    return ready;
   }
 
   private response(asset: Asset, revision?: string) {
@@ -155,10 +175,11 @@ export class ImmutableTelescopeAssets {
         if (stored?.ok && stored.headers.get(REVISION) === revision) {
           // A matching header alone cannot detect damaged cached bytes. The
           // game-asset loader verifies each page before it enters RAM reuse.
-          let valid = true;
-          try { if (validate) await this.optional(validate(stored.clone())); }
-          catch { valid = false; }
-          if (valid) return await this.optional(this.asset(stored));
+          const asset = await this.optional(this.asset(stored));
+          try {
+            if (validate) await this.optional(validate(this.response(asset)));
+            return asset;
+          } catch { /* Fetch a fresh copy of the damaged page. */ }
         }
       } catch {
         this.disabled = true;
@@ -167,8 +188,8 @@ export class ImmutableTelescopeAssets {
     const response = await download();
     if (response.headers.get("Content-Type")?.includes("text/html"))
       throw new Error(`Immutable Telescope asset returned HTML: ${key}`);
-    await validate?.(response.clone());
     const asset = await this.asset(response);
+    if (validate) await validate(this.response(asset));
     if (cache && !this.disabled && response.ok) {
       // Usable downloaded bytes do not wait for optional quota/storage writes.
       try {

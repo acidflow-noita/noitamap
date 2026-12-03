@@ -6,6 +6,7 @@ import { provenance as terrain } from 'virtual:noitamap-telescope-asset-identity
 import { url as atlas, revision as atlasRevision } from 'virtual:noitamap-marker-atlas';
 import sprites from '../data/spritesheet-revision.json';
 import { fullPixelDataAssets } from './full-pixel-data';
+import { downloadTerrainTexture } from './texture-download';
 import { immutableTelescopeAssets as storage, revisionedAssetUrl } from './immutable-assets';
 import type { DailyAssetReply, DailyAssetRequest } from './daily-asset-worker-protocol';
 
@@ -16,13 +17,15 @@ export async function prepareDailyAssets(request: DailyAssetRequest, report: (re
   let prepared = 0, failures = 0;
   const fork = request.fullPixels ? 'full' : 'approx';
   const jobs: [key: string, revision: string, fetchAndStore: () => Promise<void>][] = [];
-  function asset(key: string, revision: string, source: string, urlIncludesRevision = false) {
+  function asset(key: string, revision: string, source: string, urlIncludesRevision = false, texture?: string) {
     const absolute = new URL(source, request.baseUrl).href;
     const url = urlIncludesRevision ? absolute : revisionedAssetUrl(absolute, revision);
     jobs.push([key, revision, async () => {
-      const result = await storage.fetch(key, revision, () => fetch(url, {
+      const download = (location: string) => fetch(location, {
         cache: 'force-cache', priority: 'low', signal: AbortSignal.timeout(30_000),
-      }));
+      });
+      const result = await storage.fetch(key, revision, () => texture
+        ? downloadTerrainTexture(texture, url, download, request.baseUrl) : download(url));
       if (!result.ok) throw Error('HTTP ' + result.status);
       await storage.flushWrites();
     }]);
@@ -30,7 +33,7 @@ export async function prepareDailyAssets(request: DailyAssetRequest, report: (re
   asset('marker-spritesheet', sprites, './assets/spritesheet.png?v=' + sprites, true);
   asset('marker-atlas', atlasRevision, atlas);
   for (const name of [fork, 'pixels'] as const) asset('prepared-scenes/' + name, scenes, packs[name].url);
-  for (const [name, url] of Object.entries(fullPixelDataAssets)) asset('full-pixel/' + name, terrain, url);
+  for (const [name, url] of Object.entries(fullPixelDataAssets)) asset('full-pixel/' + name, terrain, url, false, name);
   for (const page of warmPages) jobs.push([page.file, page.revision, () => warmAssetPage(page, request.baseUrl)]);
   for (const [name, revision] of Object.entries(biomeBackgroundRevisions))
     asset('biome-background/' + name, revision, './biome_bg/' + name);

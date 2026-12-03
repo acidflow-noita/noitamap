@@ -530,17 +530,23 @@ async function runDynamicMapRequest(
     const assetsReady = earlyInit
       ? earlyInit.then(failure => { if (failure) throw failure.error; })
       : initTelescope({ presentationOnly: true });
-    [result] = await Promise.all([cacheReady, assetsReady]);
-    if (myToken !== generationToken) return null;
-    if (result && (!result.tileLayers?.length || (result.gameMode ?? "normal") !== gameMode || result.ngPlus !== ngPlus)) result = null;
-    restoreTerrain = !!result;
-    const legacyNG = result && ngPlus > 0 && !result.biomeData.ngPlusWallCells;
-    if (!result) prewarmParallelWorlds(lightMode ? [0] : undefined);
-    if (!result || legacyNG || !isInstantTerrainEnabled()) {
-      await initTelescope();
+    // A cache miss can start the generator and side workers while artwork is
+    // loading. A usable stored HD map only needs presentation.
+    const generatorReady = cacheReady.then(async cached => {
       if (myToken !== generationToken) return null;
-      if (legacyNG) restoreNGPlusTerrainCells(ngPlus, result!.biomeData);
-    }
+      const usable = cached?.tileLayers?.length && (cached.gameMode ?? "normal") === gameMode && cached.ngPlus === ngPlus
+        ? cached : null;
+      if (!usable) prewarmParallelWorlds(lightMode ? [0] : undefined);
+      const legacyNG = usable && ngPlus > 0 && !usable.biomeData.ngPlusWallCells;
+      if (!usable || legacyNG || !isInstantTerrainEnabled()) {
+        await initTelescope();
+        if (legacyNG && myToken === generationToken) restoreNGPlusTerrainCells(ngPlus, usable.biomeData);
+      }
+      return usable;
+    });
+    [result] = await Promise.all([generatorReady, assetsReady]);
+    if (myToken !== generationToken) return null;
+    restoreTerrain = !!result;
     console.log(`[DynamicMap] Assets + cache: ${((performance.now() - t) / 1000).toFixed(2)}s (${result ? "HIT" : "MISS"})`);
 
     if (!result) {
