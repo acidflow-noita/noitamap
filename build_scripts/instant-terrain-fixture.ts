@@ -241,32 +241,33 @@ export async function benchmarkInstantTerrain(native: NativeHarness) {
   native.finish();
   const legacyPrepared = performance.now();
   const tileSamples = [];
-  for (const [name, x, y] of [
-    ["mines-left", -512, 512],
-    ["mines-center", 0, 512],
-    ["mines-far-left", -1024, 512],
-    ["mines-right", 512, 512],
-  ] as const) {
-    const before = performance.now(),
-      stats = legacy.stats();
-    const pixels = legacy.render(x, y, 512, 512);
-    native.finish();
-    const elapsedMs = performance.now() - before,
-      after = legacy.stats();
-    const image = imageStats(pixels);
-    if (after.renderedPixels === stats.renderedPixels)
-      throw new Error(`Legacy tile was skipped: ${name}`);
-    tileSamples.push({
-      name,
-      x,
-      y,
-      width: 512,
-      height: 512,
-      elapsedMs,
-      gpuReadbackMs: after.gpuMs - stats.gpuMs,
-      cpuFinishingMs: after.finishingMs - stats.finishingMs,
-      image,
-    });
+  // Measure three adjacent full-resolution chunks in each occupied vertical band.
+  const regions = [
+    { name: "heaven", y: -32, xs: [-8, -7, -6] },
+    { name: "mines", y: 1, xs: [-1, 0, 1] },
+    { name: "hell", y: 55, xs: [-2, -1, 0] },
+  ];
+  for (const world of native.worlds ?? [0]) {
+    for (const region of regions) {
+      native.progress(`Measuring full-resolution ${region.name} tiles in world ${world}`);
+      const countBefore = tileSamples.length;
+      for (const cx of region.xs) {
+        const x = world * worldWidth + cx * 512, y = region.y * 512;
+        const before = performance.now(), stats = legacy.stats();
+        const pixels = legacy.render(x, y, 512, 512);
+        native.finish();
+        const elapsedMs = performance.now() - before, after = legacy.stats();
+        if (after.renderedPixels === stats.renderedPixels) continue;
+        const image = imageStats(pixels);
+        if (!image.visible) continue;
+        tileSamples.push({
+          name: region.name, world, x, y, width: 512, height: 512, elapsedMs,
+          gpuReadbackMs: after.gpuMs - stats.gpuMs,
+          cpuFinishingMs: after.finishingMs - stats.finishingMs, image,
+        });
+      }
+      if (countBefore === tileSamples.length) throw new Error(`No terrain sampled in ${region.name}, world ${world}`);
+    }
   }
   native.progress("Measuring another seed with source assets already loaded");
   const nextSeed = (native.seed + 1) >>> 0,
@@ -309,7 +310,7 @@ export async function benchmarkInstantTerrain(native: NativeHarness) {
       subsequent: fingerprint(warmGen),
     },
     scope:
-      "Seed generation includes the requested worlds; terrain shader samples the main world. Viewport excludes scenes/decals, UI composition, network download, browser, and display latency. Legacy includes existing scene/liquid/edge/static CPU finishing. No claim of pixel parity or full-map bake speedup.",
+      "Seed generation includes the requested worlds; viewport draws sample the main world. Finished 512px tiles sample all three vertical bands in every requested world. Viewport excludes scenes/decals, UI composition, network download, browser, and display latency. Legacy includes existing scene/liquid/edge/static CPU finishing. No claim of pixel parity or full-map bake speedup.",
     timingPolicy:
       "Viewport uses real GLSL draw plus glFinish; no readPixels in measured frames. Legacy includes native readback/flip/canvas transfer plus CPU finish. Validation readback is outside viewport timings.",
     startup: {

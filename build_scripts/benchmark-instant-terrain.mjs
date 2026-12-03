@@ -3,8 +3,9 @@
  * for glFinish and exclude readback. Tile timings include readback and the
  * existing CPU scene/liquid/edge finishing pass. */
 import { build } from "vite";
+import { execFileSync } from "node:child_process";
 import { Worker } from "node:worker_threads";
-import { mkdir, mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { tmpdir, cpus } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -34,24 +35,9 @@ if (!Number.isInteger(iterations) || iterations < 2 || iterations > 100)
   throw new Error("--iterations must be between 2 and 100");
 const bundle = await mkdtemp(resolve(tmpdir(), "noitamap-instant-bench-"));
 const checkout = resolve(root, "lib/noita-telescope-vm");
-const gitPointer = (await readFile(resolve(checkout, ".git"), "utf8")).trim();
-const gitDir = resolve(checkout, gitPointer.replace(/^gitdir:\s*/, ""));
-let telescopeRevision = (
-  await readFile(resolve(gitDir, "HEAD"), "utf8")
-).trim();
-if (telescopeRevision.startsWith("ref: ")) {
-  const ref = telescopeRevision.slice(5);
-  try {
-    telescopeRevision = (await readFile(resolve(gitDir, ref), "utf8")).trim();
-  } catch {
-    const packed = await readFile(resolve(gitDir, "packed-refs"), "utf8");
-    telescopeRevision =
-      packed
-        .split("\n")
-        .find((line) => line.endsWith(" " + ref))
-        ?.split(" ")[0] || ref;
-  }
-}
+const telescopeRevision = execFileSync("git", ["-C", checkout, "rev-parse", "HEAD"], {
+  encoding: "utf8",
+}).trim();
 try {
   await build({
     configFile: resolve(root, "vite.config.ts"),
