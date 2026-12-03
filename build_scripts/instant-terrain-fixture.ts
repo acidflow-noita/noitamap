@@ -263,7 +263,7 @@ export async function benchmarkInstantTerrain(native: NativeHarness) {
         tileSamples.push({
           name: region.name, world, x, y, width: 512, height: 512, elapsedMs,
           gpuReadbackMs: after.gpuMs - stats.gpuMs,
-          cpuFinishingMs: after.finishingMs - stats.finishingMs, image,
+          cpuFinishingMs: after.finishingMs - stats.finishingMs, image, rgbaSha256: native.fingerprint(pixels),
         });
       }
       if (countBefore === tileSamples.length) throw new Error(`No terrain sampled in ${region.name}, world ${world}`);

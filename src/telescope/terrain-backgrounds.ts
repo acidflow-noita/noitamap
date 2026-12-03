@@ -67,3 +67,18 @@ export function textureColor(
     p = texture.data;
   return ((p[o + 3] << 24) | (p[o] << 16) | (p[o + 1] << 8) | p[o + 2]) >>> 0;
 }
+
+/** Copy a wrapped span from one texture row, keeping the original RGBA bytes. */
+export function copyTextureRow(out: Uint8ClampedArray, offset: number, texture: TerrainTexture,
+  x: number, y: number, length: number) {
+  const row = ((y % texture.height + texture.height) % texture.height) * texture.width;
+  let tx = (x % texture.width + texture.width) % texture.width;
+  while (length > 0) {
+    const count = Math.min(length, texture.width - tx);
+    const start = (row + tx) * 4;
+    out.set(texture.data.subarray(start, start + count * 4), offset);
+    offset += count * 4;
+    length -= count;
+    tx = 0;
+  }
+}
