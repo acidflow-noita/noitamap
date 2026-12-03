@@ -1,15 +1,16 @@
-import { localWeatherOptions } from './weather-options';
+import { localWeatherOptions, rainCameraDepth } from './weather-options';
 import { readCameraMatrix, portalZoomActive, type CameraMatrix } from '../portals/geometry';
 import type { MatteRect } from './matte';
 import type { RainSettings } from './start-state';
 import type { RainTerrain } from './weather-particles';
+import { isWeatherForeground, weatherForeground } from './weather-foreground';
 import type { WeatherReply, WeatherRequest } from './weather-runtime';
 
 declare const OpenSeadragon: any;
 
 export function weatherView(x: number, y: number, width: number, height: number): MatteRect | null {
   if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0 ||
-      y >= 512 || y + height <= -31744) return null;
+      y >= rainCameraDepth || y + height <= -31744) return null;
   const step = 2 ** Math.max(0, Math.ceil(Math.log2(Math.max(width / 960, height / 640, Math.sqrt(width * height / 220000)))));
   const left = Math.floor(x / step) * step, top = Math.floor(y / step) * step;
   return { x: left, y: top, width: Math.ceil((x + width - left) / step),
@@ -52,7 +53,9 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
   const canvases = [front, back];
   let canvas = front, initialized = false, disposed = false, busy = false, active = false;
   let id = 0, pending = 0, expiry = 0, requestedStill = false;
+  let reading: AbortController | undefined, retry = 0, retryDelay = 1000;
   let requested: MatteRect | undefined, displayed: MatteRect | undefined, emitter: MatteRect | undefined;
+  let foregroundRegion: MatteRect | undefined;
   let matrix: CameraMatrix | undefined;
   let hiddenAt = document.hidden ? performance.now() : undefined, hiddenTime = 0;
   const activeAge = () => (hiddenAt ?? performance.now()) - selected - hiddenTime;
@@ -61,8 +64,10 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
 
   function pause(state = 'paused') {
     clearTimeout(expiry); expiry = 0;
+    reading?.abort(); reading = undefined;
+    clearTimeout(retry); retry = 0; retryDelay = 1000;
     if (requested) post({ type: 'weather-stop', id: ++id });
-    requested = displayed = emitter = undefined;
+    requested = displayed = emitter = foregroundRegion = undefined;
     busy = false;
     if (canvas.dataset.weatherState !== state) canvas.dataset.weatherState = state;
     if (canvas.style.display !== 'none') canvas.style.display = 'none';
@@ -103,7 +108,7 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
     const gameFrame = Math.floor(activeAge() * 0.06) + 300;
     if (settings.duration > 0 && gameFrame >= settings.duration) { pause('finished'); return; }
     const still = motion.matches || options.mode === 'still';
-    if (busy) return;
+    if (busy && requested && coversWeatherView(requested, camera) && still === requestedStill) return;
     if (requested && coversWeatherView(requested, camera) && still === requestedStill) {
       if (emitter && (Math.abs(emitter.x - camera.x) >= 32 || Math.abs(emitter.y - camera.y) >= 32
           || Math.abs(emitter.width - camera.width) * camera.step >= 32)) {
@@ -117,9 +122,12 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
       catch { dispose(); return; }
     }
     requested = bufferedWeatherView(camera);
+    foregroundRegion = undefined;
     requestedStill = still;
     emitter = camera;
     busy = true;
+    reading?.abort();
+    clearTimeout(retry); retry = 0;
     post({ type: 'weather-view', view: requested, camera, id: ++id, still, gameFrame });
   }
   function schedule() {
@@ -132,11 +140,40 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
   }
   const handlers = { 'viewport-change': update, 'after-resize': schedule, rotate: schedule, flip: schedule };
   for (const [event, handler] of Object.entries(handlers)) viewer.addHandler(event, handler);
+  const world = (viewer.viewer ?? viewer).world;
+  function terrainChanged({ item }: { item: any }) {
+    // OSD adds the item immediately before its success callback tags the source.
+    queueMicrotask(() => {
+      if (disposed || !requested || !isWeatherForeground(item.source)) return;
+      if (foregroundRegion) {
+        const b = item.getBoundsNoRotate(true), r = foregroundRegion;
+        if (b.x >= r.x + r.width * r.step || b.y >= r.y + r.height * r.step ||
+            b.x + b.width <= r.x || b.y + b.height <= r.y) return;
+      }
+      pause();
+      schedule();
+    });
+  }
+  world.addHandler('add-item', terrainChanged);
+  world.addHandler('remove-item', terrainChanged);
   document.addEventListener('visibilitychange', visibility);
   motion.addEventListener('change', schedule);
 
   function receive(data: WeatherReply) {
     if (disposed || data.id !== id || !requested) { data.bitmap?.close(); return; }
+    if (data.weather === 'foreground' && data.rect) {
+      foregroundRegion = data.rect;
+      reading?.abort();
+      const controller = reading = new AbortController();
+      void weatherForeground(viewer, data.rect, controller.signal).then(bitmap => {
+        if (controller.signal.aborted || disposed || id !== data.id) { bitmap?.close(); return; }
+        post({ type: 'weather-foreground', id: data.id, bitmap }, bitmap ? [bitmap] : []);
+      }).catch(() => {
+        if (!controller.signal.aborted && !disposed && id === data.id)
+          post({ type: 'weather-foreground', id: data.id, failed: true });
+      });
+      return;
+    }
     const firstFrame = busy;
     busy = false;
     if (data.weather === 'playing' || data.weather === 'still') {
@@ -160,6 +197,11 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
       canvas.style.display = 'none';
     }
     canvas.dataset.weatherState = data.weather;
+    if (data.weather === 'unavailable') {
+      clearTimeout(retry);
+      retry = window.setTimeout(() => { retry = 0; requested = undefined; schedule(); }, retryDelay);
+      retryDelay = Math.min(30000, retryDelay * 2);
+    } else retryDelay = 1000;
     if (data.metrics) canvas.dataset.weatherMetrics = JSON.stringify(data.metrics);
     if (data.weather === 'still' && settings.duration > 0 && !expiry) {
       expiry = window.setTimeout(() => { expiry = 0; update(); },
@@ -173,6 +215,8 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
     disposed = true;
     cancelAnimationFrame(pending);
     pause(); canvas.remove();
+    world.removeHandler('add-item', terrainChanged);
+    world.removeHandler('remove-item', terrainChanged);
     document.removeEventListener('visibilitychange', visibility);
     motion.removeEventListener('change', schedule);
     for (const [event, handler] of Object.entries(handlers)) viewer.removeHandler(event, handler);

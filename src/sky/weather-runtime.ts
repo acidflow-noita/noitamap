@@ -1,15 +1,17 @@
 import type { MatteRect, SkyMatte } from './matte';
-import { RainParticles, rainRoof, weatherMaskRect, type RainTerrain } from './weather-particles';
+import { addForegroundRoof, RainParticles, rainRoof, weatherMaskRect, type RainTerrain, type Roof } from './weather-particles';
 import { precipitationWind, type RainSettings } from './start-state';
 
 export type WeatherRequest =
   | { type: 'weather-init'; canvas?: OffscreenCanvas; backCanvas?: OffscreenCanvas; settings: RainSettings; terrain: RainTerrain; seed: number; metrics: boolean }
   | { type: 'weather-view'; view: MatteRect; camera?: MatteRect; id: number; still: boolean; gameFrame: number }
   | { type: 'weather-camera'; camera: MatteRect; id: number }
+  | { type: 'weather-foreground'; id: number; bitmap?: ImageBitmap; failed?: boolean }
   | { type: 'weather-stop'; id: number };
 export type WeatherReply = {
-  weather: 'playing' | 'still' | 'sheltered' | 'finished' | 'unavailable';
+  weather: 'playing' | 'still' | 'sheltered' | 'finished' | 'unavailable' | 'foreground';
   id: number;
+  rect?: MatteRect;
   bitmap?: ImageBitmap;
   slot?: number;
   metrics?: { particles: number; frames: number; masks: number; wind: number; p95: number; max: number };
@@ -24,6 +26,8 @@ export function weatherRuntime(init: Extract<WeatherRequest, { type: 'weather-in
   const wind = precipitationWind(init.seed);
   let current = 0, timer: ReturnType<typeof setTimeout> | undefined;
   let active: Extract<WeatherRequest, { type: 'weather-view' }> | undefined;
+  let waiting: { job: NonNullable<typeof active>; rect: MatteRect; roof: Roof } | undefined;
+  let maskCanvas: OffscreenCanvas | undefined;
   let particles: RainParticles | undefined;
   let slot = 0, frame = 0, frames = 0, masks = 0, expensive = 0;
   let clockStart = 0, startFrame = 0, lastPaint = 0;
@@ -66,6 +70,8 @@ export function weatherRuntime(init: Extract<WeatherRequest, { type: 'weather-in
   function stop(id: number) {
     current = id;
     active = undefined;
+    waiting = undefined;
+    particles = undefined;
     clearTimeout(timer);
     timer = undefined;
   }
@@ -109,6 +115,7 @@ export function weatherRuntime(init: Extract<WeatherRequest, { type: 'weather-in
   async function setView(job: Extract<WeatherRequest, { type: 'weather-view' }>) {
     const { view, id } = job;
     current = id;
+    waiting = undefined;
     if (!contexts[0]) { stop(id); report({ weather: 'unavailable', id }); return; }
     if (settings.duration > 0 && job.gameFrame >= settings.duration) { stop(id); report({ weather: 'finished', id }); return; }
     const rect = weatherMaskRect(view);
@@ -119,7 +126,36 @@ export function weatherRuntime(init: Extract<WeatherRequest, { type: 'weather-in
     if (id !== current) return;
     const roof = rainRoof(view, rect, alpha, terrain, surface);
     if (!roof) { stop(id); report({ weather: 'sheltered', id }); return; }
-
+    // Only fetch foreground that can still receive precipitation. Authored
+    // ground often cuts off most of the lower half of this rectangle.
+    let floor = rect.y;
+    for (const height of roof.heights) floor = Math.max(floor, height);
+    const crop = { ...rect, height: Math.ceil((floor - rect.y) / rect.step) };
+    waiting = { job, rect: crop, roof };
+    report({ weather: 'foreground', id, rect: crop });
+  }
+  function setForeground(reply: Extract<WeatherRequest, { type: 'weather-foreground' }>) {
+    const { id, bitmap } = reply;
+    if (current !== id || !waiting) { bitmap?.close(); return; }
+    const { job, rect, roof } = waiting;
+    const { view } = job;
+    waiting = undefined;
+    try {
+      if (reply.failed) { stop(id); report({ weather: 'unavailable', id }); return; }
+      if (bitmap) {
+        maskCanvas ??= new OffscreenCanvas(1, 1);
+        if (maskCanvas.width !== rect.width) maskCanvas.width = rect.width;
+        if (maskCanvas.height !== rect.height) maskCanvas.height = rect.height;
+        const ctx = maskCanvas.getContext('2d', { willReadFrequently: true })!;
+        ctx.globalCompositeOperation = 'copy';
+        ctx.drawImage(bitmap, 0, 0);
+        if (!addForegroundRoof(roof, view, rect, ctx.getImageData(0, 0, rect.width, rect.height).data)) {
+          stop(id); report({ weather: 'sheltered', id }); return;
+        }
+      }
+    } catch {
+      stop(id); report({ weather: 'unavailable', id }); return;
+    } finally { bitmap?.close(); }
     clearTimeout(timer);
     if (!active) {
       frame = startFrame = job.gameFrame;
@@ -149,5 +185,5 @@ export function weatherRuntime(init: Extract<WeatherRequest, { type: 'weather-in
   function setCamera(id: number, camera: MatteRect) {
     if (active?.id === id && particles) particles.camera = camera;
   }
-  return { stop, setView, setCamera };
+  return { stop, setView, setCamera, setForeground };
 }

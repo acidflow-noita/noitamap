@@ -877,6 +877,20 @@ export async function addInstantTerrain(
         ...(mainRenderer.renderViewportSync ? { cooking: { state: 'not-needed', total: 0, complete: 0 } } : {}) });
       viewport.source.instantStats = stats;
       const source = viewport.source;
+      // The direct drawer has no OSD tiles. Reuse its ready, clipped terrain
+      // for the weather worker's small roof query, behind navigation work.
+      source.readWeatherTerrain = (rect: import('../sky/matte').MatteRect, signal: AbortSignal) => {
+        const { x, y, width, height, step } = rect;
+        if (!clip!.hasTerrain({ x, y, width, height, scale: step })) return;
+        const plan = { x, y, width: width * step, height: height * step, scale: step,
+          pixelWidth: width, pixelHeight: height };
+        return scheduleTerrainWork(async () => {
+          lifetime.signal.throwIfAborted();
+          const image = mainRenderer.renderViewportSync
+            ? mainRenderer.renderViewportSync(plan) : await mainRenderer.renderViewport(plan, signal);
+          return image instanceof ImageBitmap ? image : createImageBitmap(image);
+        }, signal, () => 10000, { background: true });
+      };
       viewer.addTiledImage({
         tileSource: source, x: bounds.x, y: bounds.y, width: bounds.width, blendTime: 0,
         success({ item }: any) {

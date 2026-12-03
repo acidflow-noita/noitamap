@@ -1,3 +1,6 @@
+// GameEmitRainParticles tests the top of the loaded camera rectangle.
+export const rainCameraDepth = 1500;
+
 export function localWeatherOptions() {
   if (typeof location === 'undefined' || !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return {};
   const query = new URLSearchParams(location.search);
