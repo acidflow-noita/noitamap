@@ -15,6 +15,36 @@ import {
   textureColor,
 } from "../src/telescope/terrain-backgrounds";
 import { terrainTileKey } from "../src/telescope/terrain-tile-store";
+import { flagWaterShores, SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/water-shore";
+
+it("keeps captured water and resolves temple shores at each world's own coordinates", () => {
+  const width = 64, row = 22, col = 60, index = row * width + col;
+  const temple = 0x006c42, water = 0x0000ff;
+  const pixels = new Uint32Array(width * 48);
+  const validChunks = new Set<string>();
+  for (let y = row - 1; y <= row + 1; y++) {
+    for (let x = col - 1; x <= col + 1; x++) {
+      pixels[y * width + x] = temple;
+      validChunks.add(`${x},${y}`);
+    }
+  }
+  pixels[index] = water;
+  const layers = [{ biomeName: "wandcave", buffer: new Uint8Array(3), validChunks }];
+  const config = { water: { color: water }, wandcave: { color: temple, wangFile: "temple" } };
+  const terrain = createPlaneOwnership(layers, pixels, pixels, config, width);
+  const flags = new Uint16Array(pixels.length);
+  flagWaterShores(flags, terrain);
+  expect(flags[index]).toBe(WATER_SHORE_FLAG);
+  expect(flags[index + 1]).toBe(SHORE_DONOR_FLAG);
+  const samples = (dx: number, dy: number) => [-36, 28, 92].map(cx =>
+    terrain.names[terrain.at(cx * 512 + dx, 8 * 512 + dy)]);
+  expect(samples(256, 256)).toEqual([undefined, undefined, undefined]);
+  expect(samples(510, 377)).toEqual(["wandcave", "wandcave", "wandcave"]);
+  expect(samples(511, 3)).toEqual([undefined, "wandcave", undefined]);
+  const noDonor = createPlaneOwnership([], pixels, pixels, config, width);
+  expect(noDonor.owners[index]).toBe(-1);
+});
+
 it("does not paint winter cave bounding boxes or fill biomes over static brown rock", () => {
   const pixels = new Uint32Array(70 * 48).fill(2);
   pixels[70 * 20 + 15] = 1;

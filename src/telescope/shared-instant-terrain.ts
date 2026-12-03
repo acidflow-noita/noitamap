@@ -53,6 +53,7 @@ import { setTerrainPlane } from "./instant-terrain-plane";
 import type { VerticalPlane } from "./terrain-policy";
 import { createPlaneOwnership } from './terrain-policy';
 import { bottomElevatorColumns, elevatorInteriorCells, ELEVATOR_AIR_FLAG } from './terrain-elevator';
+import { flagWaterShores } from './water-shore';
 import { findLiquidSurfaces, loadLiquidMaterialIds } from './liquid-surfaces';
 import { packLiquidSurfaces } from './gpu-liquid-surfaces';
 
@@ -110,10 +111,11 @@ export async function buildSharedTerrainUpload(layers: any[], biomeData: any, op
       for (let y = 0; y < 48; y++) pixels.set(biomeData.pixels.subarray(row, row + width), y * width);
     }
     return createPlaneOwnership(layers, biomeData.pixels, pixels,
-      opts.generatorConfig ?? {}, width, biomeData.ngPlusWallCells, plane).owners;
+      opts.generatorConfig ?? {}, width, biomeData.ngPlusWallCells, plane);
   });
+  flagWaterShores(engine.chunk, owners[1]);
   const liquids = packLiquidSurfaces(buildEngineTable(opts.seed ?? 0),
-    findLiquidSurfaces(engine.lattice, liquidIds, width), owners, width, limit);
+    findLiquidSurfaces(engine.lattice, liquidIds, width), owners.map(o => o.owners), width, limit);
   // The palette lookup closure is only used while building the atlas above.
   const { indexOf: _lookup, ...palette } = resources.palette;
   return { resources: { ...resources, palette }, engine, elevatorColumns, liquids };

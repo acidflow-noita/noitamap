@@ -36,14 +36,19 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       protectedArt ??= masks().then(createStaticTerrainMask)]);
     const pad = EDGE_DECAL_HALO;
     const scenes = await field.nearby!(x - pad, y - pad, size + 2 * pad, size + 2 * pad, []);
-    const owned = owner.at(x, y - plane * WORLD_HEIGHT) >= 0;
+    const localY = y - plane * WORLD_HEIGHT;
+    const cx = Math.floor((x + owner.width * 256) / 512);
+    const cy = Math.floor((localY - WORLD_TOP) / 512);
+    const coarse = owner.owners[cy * owner.width + (cx % owner.width + owner.width) % owner.width];
+    const owned = coarse >= 0;
     // Tile, biome and vertical-plane boundaries all lie on the 128px grid.
     if ((!owned && !scenes.length) || !wanted()) return null;
     const fieldForTile = { ...field, nearby: undefined, current: () => field.current() && wanted() };
     const image = new ImageData(size, size);
     await paintWorldSceneEdges(image.data, size, 0, x, y, size, size, fieldForTile, scenes, i => {
-      if (owned) return true;
+      if (owned && coarse !== owner.waterShore) return true;
       const wx = x + i % size, wy = y + Math.floor(i / size);
+      if (owned && owner.at(wx, wy - plane * WORLD_HEIGHT) >= 0) return true;
       return scenes.some(s => {
         const dx = wx - s.x, dy = wy - s.y;
         const clip = s.clip;

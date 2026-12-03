@@ -1,4 +1,5 @@
 import { bottomElevatorColumns, elevatorInteriorCells } from "./terrain-elevator";
+import { withWaterShores } from "./water-shore";
 /** Shared by live rendering and the daily baker. Static areas are never
  * procedural fill targets merely because engine_data contains a material. */
 export const STATIC_TERRAIN_BIOMES = new Set([
@@ -129,7 +130,7 @@ export function sceneBiomeNames(scene: { key: string; variantKey?: string }): st
 
 export const TERRAIN_VERSION = "full-pixel-v21-instant-gold-cavern";
 // Local pixel caches include artwork changes even while a compatible older DZI is published.
-export const TERRAIN_PIXEL_REVISION = "world-material-edges-v3-scene-liquid-alpha";
+export const TERRAIN_PIXEL_REVISION = "world-material-edges-v4-water-shores";
 export const WORLD_HEIGHT = 48 * 512;
 export const WORLD_TOP = -14 * 512;
 export const NG_PLUS_WALL_TEXTURE = 'data/materials_gfx/rock_hard_border.png';
@@ -188,6 +189,7 @@ export interface TerrainOwnership {
   width: number;
   owners: Int16Array;
   names: string[];
+  waterShore?: number;
   at: (worldX: number, localY: number) => number;
 }
 
@@ -274,7 +276,7 @@ export function createPlaneOwnership(
       const id = source.names.push('solid_wall') - 1;
       for (const i of ngPlusWallCells) source.owners[i] = id;
     }
-    return source;
+    return plane === 0 ? withWaterShores(source, sourcePixels, config.water?.color) : source;
   }
   const nameByColor = new Map<number, string>();
   for (const [name, cfg] of Object.entries(config))
