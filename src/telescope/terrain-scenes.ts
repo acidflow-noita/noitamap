@@ -1,6 +1,10 @@
 import type { StaticTerrainMask } from "./static-terrain-mask";
 import Flatbush from "flatbush";
 import { compositeTerrain } from "./terrain-backgrounds";
+import liquidPalette from "./scene-liquid-palette.json";
+import { tintSceneCell } from "./scene-liquid-art";
+
+const liquidIds = new Set(liquidPalette.ids);
 
 export interface ScenePixels {
   data: Uint8Array | Uint8ClampedArray;
@@ -67,11 +71,11 @@ export function writeRGBA(
   data[i + 3] = rgba >>> 24;
 }
 
-/** Cell-color art overrides painted cells, including translucent materials.
- * An opaque art pixel supplies the cell's opacity; air still receives no art. */
+/** Colors art paints the cell, while translucent liquid keeps its material opacity. */
 export function applySceneVisualArt(
   pixels: Uint8Array | Uint8ClampedArray,
   source: TerrainSceneSource,
+  isLiquid?: (cell: number) => boolean,
 ): void {
   const art = source.visualArt;
   if (!art) return;
@@ -81,10 +85,9 @@ export function applySceneVisualArt(
       if (pixels[d + 3] === 0) continue;
       const s = (y * art.width + x) * 4,
         a = art.data[s + 3];
-      for (let c = 0; c < 3; c++)
-        pixels[d + c] =
-          ((art.data[s + c] * a + pixels[d + c] * (255 - a) + 127) / 255) | 0;
-      if (a === 255) pixels[d + 3] = 255;
+      if (a === 0) continue;
+      tintSceneCell(pixels, d, art.data, s, a);
+      if (a === 255 && pixels[d + 3] !== 255 && !isLiquid?.(d / 4)) pixels[d + 3] = 255;
     }
 }
 
@@ -246,6 +249,7 @@ export async function loadSceneMaterialPainter(): Promise<ScenePainter> {
     throw new Error(
       "Full-resolution scene material textures could not be loaded",
     );
+  const { sceneMaterialAt } = await import("./scene-material-grid");
   return (scene, source) => {
     let raw: Uint8Array | Uint8ClampedArray = source.data;
     let biome = scene.key.split("/")[0];
@@ -270,7 +274,11 @@ export async function loadSceneMaterialPainter(): Promise<ScenePainter> {
       scene.y,
     );
     applySceneForceAir(raw, p);
-    applySceneVisualArt(p.pixels, source);
+    let materialAt: ReturnType<typeof sceneMaterialAt> | undefined;
+    applySceneVisualArt(p.pixels, source, cell => {
+      materialAt ??= sceneMaterialAt(scene, source);
+      return liquidIds.has(materialAt(cell));
+    });
     return p;
   };
 }

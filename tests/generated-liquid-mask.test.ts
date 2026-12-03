@@ -47,6 +47,11 @@ import { clearStaticLiquidMask } from "../src/telescope/terrain-composition";
 import { liquidMaterialIds, createLiquidSurfacePainter } from "../src/telescope/liquid-surfaces";
 import { MATERIAL_NAMES_BY_ID, WANG_COLOR_TO_ID } from "../lib/noita-telescope-vm/js/engine_resolve/engine_data.js";
 import { GENERATOR_CONFIG } from "../lib/noita-telescope-vm/js/generator_config.js";
+import { applyFlatLiquidArt } from "../src/telescope/scene-liquid-art";
+import { applySceneVisualArt, createSceneTileCompositor } from "../src/telescope/terrain-scenes";
+import { sceneMaterialAt } from "../src/telescope/scene-material-grid";
+import { decodePngToRgba } from "../src/telescope/png-decode";
+import liquidPalette from "../src/telescope/scene-liquid-palette.json";
 
 const id = (name: string) => MATERIAL_NAMES_BY_ID.indexOf(name);
 const water = id("water"), lava = id("lava"), rock = id("rock_static_wet");
@@ -57,12 +62,54 @@ const rgba = (material: number) => {
   return [(color >>> 16) & 255, (color >>> 8) & 255, color & 255, 255];
 };
 let ids: Set<number>;
+let zip: JSZip;
 beforeAll(async () => {
-  const zip = await JSZip.loadAsync(await readFile(new URL("../public/data.zip", import.meta.url)));
+  zip = await JSZip.loadAsync(await readFile(new URL("../public/data.zip", import.meta.url)));
   ids = liquidMaterialIds(await zip.file("data/materials.xml")!.async("string"), MATERIAL_NAMES_BY_ID);
 });
 
 describe("generated liquid masks from actual material composition", () => {
+  it("preserves the water beneath the Mountain Hall artwork at its authored coordinate", async () => {
+    expect(liquidPalette.ids).toEqual([...ids]);
+    const dir = "data/biome_impl/mountain/hall";
+    const [raw, art] = await Promise.all([".png", "_visual.png"].map(async suffix =>
+      decodePngToRgba(await zip.file(dir + suffix)!.async("arraybuffer"))));
+    const p = 426 * raw.width + 160, s = (426 * art.width + 160) * 4;
+    expect([...raw.data.slice(p * 4, p * 4 + 4)]).toEqual(rgba(water));
+    expect(art.data[s + 3]).toBe(255);
+    const flat = new Uint8Array(raw.data);
+    const native = new Uint8Array(raw.data);
+    native[p * 4 + 3] = 160;
+    applySceneVisualArt(native, { ...raw, visualArt: art }, i => i === p);
+    applyFlatLiquidArt(raw, flat, art, undefined);
+    expect(flat.slice(p * 4, p * 4 + 4)).toEqual(native.slice(p * 4, p * 4 + 4));
+    expect(flat[p * 4 + 3]).toBe(160);
+    expect(art.data[s + 3]).toBe(0);
+  });
+  it("keeps water transparent under opaque and partial art in native tiles and flat scene overlays", () => {
+    const color = WANG_COLOR_TO_ID.find(([, value]: number[]) => value === water)![0];
+    const scene = { key: "general/test", name: "test", x: 0, y: 0, width: 4, height: 1,
+      variantKey: `f0bbee=010203&010203=${color.toString(16)}&biome=coalmine` };
+    const source = { width: 4, height: 1, data: new Uint8Array([240,187,238,255, ...rgba(water), ...rgba(rock), 0,0,0,0]),
+      visualArt: { width: 4, height: 1, data: new Uint8Array([255,0,0,255, 255,0,0,128, 90,60,30,255, 10,20,30,255]) } };
+    const classified = sceneMaterialAt(scene, source);
+    expect([0,1,2].map(classified)).toEqual([water, water, rock]);
+    const main = new Uint8ClampedArray([0,0,200,160, 0,0,200,160, 100,100,100,183, 0,0,0,0]);
+    const native = createSceneTileCompositor({ scenes: [scene], sources: { [scene.key]: source } }, () => {
+      const pixels = main.slice();
+      applySceneVisualArt(pixels, source, cell => ids.has(classified(cell)));
+      return { pixels, airMask: null };
+    });
+    const tile = new Uint8ClampedArray(16);
+    native.paint(tile, new Uint8ClampedArray(16), 0, 0, 4, 1);
+    expect([...tile]).toEqual([255,0,0,160, 128,0,100,160, 90,60,30,255, 0,0,0,0]);
+    const overlay = { ...source.visualArt, data: source.visualArt.data.slice() };
+    const flat = main.slice();
+    flat[3] = flat[7] = 255;
+    applyFlatLiquidArt(source, flat, overlay, scene.variantKey);
+    expect(flat.slice(0,8)).toEqual(tile.slice(0,8));
+    expect([3,7,11,15].map(i => overlay.data[i])).toEqual([0,0,255,255]);
+  });
   it("includes opaque/glowing fluids, excludes air, powders, solids and unowned terrain without another sampling pass", async () => {
     const materials = [0, water, id("blood"), lava, rock, id("sand"), id("material_rainbow")];
     let calls = 0;

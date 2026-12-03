@@ -19,6 +19,7 @@ const DB_VERSION = 14; // invalidate scene pixels/geometry derived from raw asse
 const STORE_NAME = "generations";
 const RENDER_STORE_NAME = "biome_renders";
 const SCENE_BITMAP_STORE_NAME = "pixel_scene_bitmaps";
+const SCENE_BITMAP_PREFIX = "liquid-alpha-v1/";
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 
@@ -339,11 +340,11 @@ export async function getCachedSceneBitmap(key: string): Promise<CachedSceneBitm
   try {
     const db = await openDB();
     const tx = db.transaction(SCENE_BITMAP_STORE_NAME, "readonly");
-    const req = tx.objectStore(SCENE_BITMAP_STORE_NAME).get(key);
+    const req = tx.objectStore(SCENE_BITMAP_STORE_NAME).get(SCENE_BITMAP_PREFIX + key);
     const entry: CachedSceneBitmap | undefined = await storage.read(req);
     if (!entry) return null;
     if (Date.now() - entry.timestamp > MAX_AGE_MS) return null;
-    return entry;
+    return { ...entry, key };
   } catch (e) {
     warnCacheFailure("[TileCache] Failed to read scene bitmap cache:", e);
     return null;
@@ -366,8 +367,8 @@ export async function getCachedSceneBitmapsBulk(keys: string[]): Promise<Map<str
     await Promise.all(
       keys.map(
         async (key) => {
-          const entry = await storage.read<CachedSceneBitmap | undefined>(store.get(key));
-          if (entry && now - entry.timestamp <= MAX_AGE_MS) result.set(key, entry);
+          const entry = await storage.read<CachedSceneBitmap | undefined>(store.get(SCENE_BITMAP_PREFIX + key));
+          if (entry && now - entry.timestamp <= MAX_AGE_MS) result.set(key, { ...entry, key });
         },
       ),
     );
@@ -409,7 +410,8 @@ export async function getCachedSceneBitmapKeys(): Promise<Set<string>> {
     const tx = db.transaction(SCENE_BITMAP_STORE_NAME, "readonly");
     const req = tx.objectStore(SCENE_BITMAP_STORE_NAME).getAllKeys();
     const keys: IDBValidKey[] = await storage.read(req);
-    return new Set(keys.map((k) => String(k)));
+    return new Set(keys.filter((key): key is string => typeof key === 'string' && key.startsWith(SCENE_BITMAP_PREFIX))
+      .map(key => key.slice(SCENE_BITMAP_PREFIX.length)));
   } catch (e) {
     warnCacheFailure("[TileCache] Failed to read scene bitmap keys:", e);
     return new Set();
@@ -420,9 +422,11 @@ export async function cacheSceneBitmap(key: string, blob: Blob, width: number, h
   if (typeof indexedDB === "undefined") return;
   try {
     const db = await openDB();
-    const entry: CachedSceneBitmap = { key, blob, width, height, timestamp: Date.now() };
+    const entry: CachedSceneBitmap = { key: SCENE_BITMAP_PREFIX + key, blob, width, height, timestamp: Date.now() };
     const tx = db.transaction(SCENE_BITMAP_STORE_NAME, "readwrite");
-    tx.objectStore(SCENE_BITMAP_STORE_NAME).put(entry);
+    const store = tx.objectStore(SCENE_BITMAP_STORE_NAME);
+    store.put(entry);
+    store.delete(key);
     await storage.complete(tx);
   } catch (e) {
     warnCacheFailure("[TileCache] Failed to cache scene bitmap:", e);

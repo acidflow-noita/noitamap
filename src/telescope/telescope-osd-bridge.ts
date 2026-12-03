@@ -1,4 +1,5 @@
 import { pitPart, pitBackground } from "./nightmare-lava-pit";
+import { applyFlatLiquidArt } from './scene-liquid-art';
 import { MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTile, entranceBackdrop, entranceTileSource, entranceTileKey, minesEntranceScenes, minesEntranceTiles } from './mines-entrance';
 import type { SceneEdgeWorld } from './scene-material-edges';
 import { visibleWorldSpan } from "./world-coverage";
@@ -2254,7 +2255,7 @@ async function compositeSceneBitmap(
       { data: raw.imgElement, width: raw.width, height: raw.height, skipEdgeTextures: raw.skipEdgeTextures }, wantBg, await world?.());
     midBitmap = await imgElementToBitmap(pixels, raw.width, raw.height);
   } else if (wantMid) {
-    await ensurePixelSceneData(scene.key, { art: false });
+    const rawScene = await ensurePixelSceneData(scene.key, { art: false });
     const arr =
       scene.imgElement instanceof Uint8Array || scene.imgElement instanceof Uint8ClampedArray ? scene.imgElement : null;
     const baseImg = arr || getPixelSceneImgElement(scene.key);
@@ -2298,6 +2299,10 @@ async function compositeSceneBitmap(
             // it as a raw teal dot. Scrub it to transparent.
             recolored[i + 3] = 0;
           }
+        }
+        if (rawScene?.imgElement instanceof Uint8Array || rawScene?.imgElement instanceof Uint8ClampedArray) {
+          applyFlatLiquidArt({ data: rawScene.imgElement, width: rawScene.width, height: rawScene.height },
+            recolored, visualData, scene.variantKey);
         }
       } catch (e) {
         recolored = baseImg;

@@ -200,6 +200,7 @@ for (const file of [
   "src/report-inventory.ts",
   "src/liquids/mask-codec.ts",
   "src/liquids/materials.ts",
+  "src/telescope/scene-liquid-palette.json",
   "package-lock.json",
   "public/data.zip",
   "public/assets/full_materials.json",

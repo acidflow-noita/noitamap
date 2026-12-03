@@ -464,6 +464,8 @@ describe("derived terrain cache schema migration", () => {
         clear: () => { throw new Error('Must retire the database without clearing individual stores'); },
         createIndex: vi.fn(),
         get: (key: string) => read(entries.get(key)),
+        getAllKeys: () => read([...entries.keys()]),
+        delete: (key: string) => { entries.delete(key); },
         put: (entry: any) => {
           entries.set(entry.key, entry);
           queueMicrotask(() => tx?.oncomplete?.());
@@ -526,12 +528,18 @@ describe("derived terrain cache schema migration", () => {
     expect(fixture.open).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps valid data when opening an already current database", async () => {
+  it("replaces old scene opacity while keeping cached generations and biome renders", async () => {
     vi.resetModules();
     const fixture = legacyDatabase(14);
     fixture.stale.height = 1139;
-    const { getCachedSceneBitmap } = await import("../src/telescope/tile-cache");
-    expect(await getCachedSceneBitmap(fixture.sceneKey)).toBe(fixture.stale);
+    const { getCachedSceneBitmap, getCachedSceneBitmapKeys, cacheSceneBitmap } = await import("../src/telescope/tile-cache");
+    expect(await getCachedSceneBitmap(fixture.sceneKey)).toBeNull();
+    expect(await getCachedSceneBitmapKeys()).not.toContain(fixture.sceneKey);
+    const corrected = new Blob(["scene with translucent liquids"]);
+    await cacheSceneBitmap(fixture.sceneKey, corrected, 512, 1139);
+    expect(await getCachedSceneBitmap(fixture.sceneKey)).toMatchObject({ key: fixture.sceneKey, blob: corrected });
+    expect(await getCachedSceneBitmapKeys()).toContain(fixture.sceneKey);
+    expect(fixture.records.get("pixel_scene_bitmaps")?.size).toBe(1);
     expect(fixture.records.get("generations")?.size).toBe(1);
     expect(fixture.records.get("biome_renders")?.size).toBe(1);
     expect(fixture.open).toHaveBeenCalledExactlyOnceWith("noitamap-telescope", 14);

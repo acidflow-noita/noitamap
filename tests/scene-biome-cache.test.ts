@@ -39,6 +39,7 @@ it.each([true, false])('preserves shop variants, Holy Mountain exit layers and l
       });
     });
     expect(result.diagnostics).toEqual([]);
+    expect(result.hallWater).toEqual({ material: 160, artwork: 255, composite: 160 });
     expect(result.capsules.map((s: { name: string }) => s.name).sort()).toEqual([
       'altar_snowcastle_capsule', 'altar_snowcave_capsule', 'altar_vault_capsule',
     ]);
