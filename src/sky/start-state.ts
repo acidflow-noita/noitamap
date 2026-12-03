@@ -46,19 +46,12 @@ function weatherNoise(seed: number) {
   };
 }
 
-// The scene constructor (0x8896e0) takes two draws from the shared game RNG.
-// Freeze one reproducible sample per seed. The actual draw position also
-// depends on what happened before the game opened this scene.
-function startingCloudHeights(seed: number) {
-  let state = seed;
-  const next = (min: number, max: number) => {
-    state = (Math.imul(state, 214013) + 2531011) >>> 0;
-    const unit = f(((state >>> 16) & 0x7fff) / 32767);
-    return f(f(min) + f(unit * f(f(max) - f(min))));
-  };
-  // data/global/weather_config.xml, clouds_01/02_offset_y_min/max
-  return { startCloud1Y: next(-5, 74), startCloud2Y: next(36.4, 127) };
-}
+// 0x8896e0 draws two uniform offsets from the shared runtime RNG. Two fresh
+// starts of the same seed at the same camera can have different cloud banks.
+// Freeze the expected opening heights from data/global/weather_config.xml,
+// then advance both with the game’s seed-dependent per-frame target below.
+const startCloud1Y = f((-5 + 74) / 2);
+const startCloud2Y = f((36.4 + 127) / 2);
 
 function worldClock(seed: number, introHasPlayed: boolean) {
   // WorldState initialization at 0xc41ce0 draws four warm-up values.
@@ -209,8 +202,7 @@ export function startingSky(seed: number, ngPlus: number, observedAt: Date, intr
   let time = clock.time;
   const year = Math.max(0, Math.min(midsummerDays.length - 1, observedAt.getUTCFullYear() - 2021));
   const midsummer = observedAt.getUTCMonth() === 5 && observedAt.getUTCDate() === midsummerDays[year];
-  const initialHeights = startingCloudHeights(seed);
-  let cloud1Y = initialHeights.startCloud1Y, cloud2Y = initialHeights.startCloud2Y;
+  let cloud1Y = startCloud1Y, cloud2Y = startCloud2Y;
   const wind = windFromNoise(noise);
   let cloudDrift = 0;
   let cloudHeight = f(noise(0.01, elapsed) + 0.5);
@@ -238,7 +230,7 @@ export function startingSky(seed: number, ngPlus: number, observedAt: Date, intr
   return {
     time, elapsed, frame, noGradient: clock.noGradient, type: weather.type, precipitation: weather.rain,
     fog, clouds, fogTarget, cloudsTarget,
-    ...initialHeights, cloud1Y, cloud2Y, cloudDrift,
+    startCloud1Y, startCloud2Y, cloud1Y, cloud2Y, cloudDrift,
     cloudLayer1Y: f(f(cloudHeight * 127) - 27),
     cloudLayer2Y: f(f(cloudHeight * 285) - 100),
   };

@@ -4,7 +4,7 @@ import type { MatteRect } from './matte';
 // so the first sky frame cannot split at a parallel-world boundary.
 export const skyOverviewRect = { x: -53760, y: -31744, step: 64, width: 1680, height: 504 } as const;
 
-export const skyOverviewVersion = 2;
+export const skyOverviewVersion = 5;
 export function bakedSkyOverviewName(seed: number, startedAt: number) {
   // A delayed request from yesterday's manifest can only load yesterday's sky.
   return `sky-overview-v${skyOverviewVersion}-${seed}-${startedAt}.webp`;

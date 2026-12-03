@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mountainRidges": "Correction des crêtes de montagne étirées et des nuages mal placés. Lors d’un changement de graine, la partie visible du ciel s’actualise en premier.",
     "mapGroups": "Le menu regroupe désormais les cartes par type. UPS figure dans la rubrique Cartes spéciales.",
     "weatherTitle": "Pluie et neige",
     "weather": "Ajout de la météo propre à chaque graine. Quand il pleut ou qu’il neige, zoomez sur une zone à ciel ouvert pour voir le vent emporter les gouttes ou les flocons.",
