@@ -3,6 +3,7 @@ import {
   addBakedDZIsToOSD,
   probeBakedDZIs,
 } from "../src/telescope/baked-dzi-loader";
+import { skyOverviewVersion } from "../src/sky/overview";
 import { TERRAIN_VERSION } from "../src/telescope/terrain-policy";
 import { getDailyBakeStatus } from '../src/telescope/daily-bake-status';
 import {
@@ -38,7 +39,7 @@ describe("baked DZI rendering", () => {
 
   it.each(['daily', 'previous-daily'] as const)('uses one seed-specific overview from the middle %s publication', async prefix => {
     const startedAt = 1796175745950;
-    let version: number | undefined = 1;
+    let version: number | undefined = skyOverviewVersion;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const world = new URL(url).hostname.split('.')[0].split('-').at(-1)!;
       const pw = ['left', 'middle', 'right'].indexOf(world) - 1;
@@ -47,7 +48,9 @@ describe("baked DZI rendering", () => {
         regions: [{ pw, dzi: 'map.dzi', minX: 0, minY: 0, fullW: 35840, fullH: 73728 }] }) };
     }));
     expect(await probeBakedDZIs(prefix, 212)).toMatchObject({ baked: true, skyStartedAt: startedAt,
-      skyOverviewUrl: `https://${prefix}-middle.acidflow.stream/sky-overview-v1-212-${startedAt}.webp` });
+      skyOverviewUrl: `https://${prefix}-middle.acidflow.stream/sky-overview-v${skyOverviewVersion}-212-${startedAt}.webp` });
+    version = skyOverviewVersion - 1;
+    expect(await probeBakedDZIs(prefix, 212)).not.toHaveProperty('skyOverviewUrl');
     version = undefined;
     const legacy = await probeBakedDZIs(prefix, 212);
     expect(legacy.baked).toBe(true);

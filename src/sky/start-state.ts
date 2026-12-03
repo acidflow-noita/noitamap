@@ -152,7 +152,10 @@ export function startingPrecipitation(seed: number, ngPlus: number, observedAt: 
 
 /** WorldState +0x70 is the wind used by GameEmitRainParticles. */
 export function precipitationWind(seed: number) {
-  const noise = weatherNoise(seed);
+  return windFromNoise(weatherNoise(seed));
+}
+
+function windFromNoise(noise: ReturnType<typeof weatherNoise>) {
   let speed = 2, elapsed = 0, wind = 0, tick = 0;
   const update = () => {
     const target = f(noise(0.0111, elapsed) * 60);
@@ -208,8 +211,15 @@ export function startingSky(seed: number, ngPlus: number, observedAt: Date, intr
   const midsummer = observedAt.getUTCMonth() === 5 && observedAt.getUTCDate() === midsummerDays[year];
   const initialHeights = startingCloudHeights(seed);
   let cloud1Y = initialHeights.startCloud1Y, cloud2Y = initialHeights.startCloud2Y;
+  const wind = windFromNoise(noise);
+  let cloudDrift = 0;
   let cloudHeight = f(noise(0.01, elapsed) + 0.5);
   for (let tick = 0; tick < frame; tick++) {
+    // 0x8897e0 integrates WorldState wind. Freeze the midpoint of Noita’s
+    // shared-RNG speed multiplier (1 to 1.5) for this single map snapshot.
+    const w = wind(tick + 1), blend = Math.min(1, Math.max(0, w));
+    const drift = -(0.4 * w + (0.1 * w - 0.4 * w) * blend);
+    cloudDrift = f(cloudDrift + f(drift * 1.25));
     elapsed = f(elapsed + clockTick);
     time = f(time + clockTick);
     if (time >= 1) time = f(time - 1);
@@ -228,7 +238,7 @@ export function startingSky(seed: number, ngPlus: number, observedAt: Date, intr
   return {
     time, elapsed, frame, noGradient: clock.noGradient, type: weather.type, precipitation: weather.rain,
     fog, clouds, fogTarget, cloudsTarget,
-    ...initialHeights, cloud1Y, cloud2Y,
+    ...initialHeights, cloud1Y, cloud2Y, cloudDrift,
     cloudLayer1Y: f(f(cloudHeight * 127) - 27),
     cloudLayer2Y: f(f(cloudHeight * 285) - 100),
   };

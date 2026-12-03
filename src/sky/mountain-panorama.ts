@@ -1,7 +1,9 @@
-// The three ordinary gameplay views used to register the frozen scenery.
+// Surface sightlines at the snowy ridge, Alchemist, spawn, Mountain Lake and desert.
 export const surfaceViews = [
   { x: -12400, y: -324 }, // snowy ridge
   { x: -4905, y: -141 },  // valley above the High Alchemist
+  { x: 227, y: -85 },    // starting clearing
+  { x: 2816, y: -64 },   // centre of the Mountain Lake scene at (2560, 0)
   { x: 15100, y: -65 },   // eastern desert
 ] as const;
 
@@ -41,80 +43,76 @@ export function surfaceColumns(x: number, step: number, width: number, views: re
   return { heights, spans };
 }
 
-// These foothill strips meet at matching heights in the original sheets.
-// The etched foreground and the ridge beneath it must use identical columns.
-type Valley = { center: number; start: number; end: number };
-const near = [{ center: 375, start: 305, end: 426 }, { center: 28, start: -73, end: 97 }];
-const far = [{ center: 278, start: 243, end: 336 }, { center: 132, start: 90, end: 155 }];
-
-// Find a forward strip whose endpoints meet at the same height. If several
-// match, prefer lower ground so filler never introduces another summit.
-function foothill(top: Uint16Array, lo: number, hi: number, min: number, max: number, through?: number): Valley {
-  let best = Infinity, start = lo, end = lo + min;
-  for (let a = lo; a + min <= hi; a++) {
-    if (through !== undefined && a > through) break;
-    for (let b = a + min; b <= Math.min(hi, a + max); b++) {
-      if (through !== undefined && b <= through) continue;
-      const y = top[wrap(a, top.length)], last = top[wrap(b - 1, top.length)];
-      const cost = Math.abs(y - last) * 4096 - Math.min(y, last) - (b - a) / top.length;
-      if (cost < best) { best = cost; start = a; end = b; }
-    }
-  }
-  return { start, end, center: through ?? Math.floor((start + end) / 2) };
-}
-
-function mountainGap(view: Sightline, rate: number, top: Uint16Array, valleys: Valley[]) {
-  const width = top.length;
-  const first = Math.ceil(view.gapStart - 0.5), end = Math.ceil(view.gapEnd - 0.5);
-  const from = Math.floor(first + 0.5 + (view.left.x - leftOffset) * (rate - 1));
-  const to = Math.floor(end + 0.5 + (view.right.x - leftOffset) * (rate - 1));
-  const columns = new Uint16Array(end - first);
-  const cuts: { at: number; valley: Valley }[] = [];
-  for (let cycle = Math.floor(from / width) - 1; cycle <= Math.ceil(to / width) + 1; cycle++) {
-    for (const valley of valleys) {
-      const at = cycle * width + valley.center;
-      if (at >= from && at < to) cuts.push({ at, valley });
-    }
-  }
-  if (!cuts.length) {
-    const valley = foothill(top, from, to, Math.min(16, to - from), Math.min(128, to - from));
-    cuts.push({ at: valley.center, valley });
-  }
-  cuts.sort((a, b) => a.at - b.at);
-  const padding = columns.length - (to - from);
-  let dest = 0, source = from, inserted = 0;
-  for (let i = 0; i < cuts.length; i++) {
-    const { at, valley } = cuts[i];
-    while (source < at) columns[dest++] = wrap(source++, width);
-    const boundary = i + 1 === cuts.length ? to : (at + cuts[i + 1].at) / 2;
-    const total = Math.round(padding * (boundary - from) / (to - from));
-    const length = total - inserted;
-    const period = valley.end - valley.start;
-    const start = at - wrap(at - valley.start, width);
-    const phase = at - start;
-    const remainder = length % period;
-    for (let k = 0; k < length - remainder; k++)
-      columns[dest++] = wrap(start + (phase + k) % period, width);
-    function finishStrip(length: number) {
-      if (!length) return;
-      const short = foothill(top, start, start + period, length, length, at);
-      if (length > 1 && Math.abs(top[wrap(short.start, width)] - top[wrap(short.end - 1, width)]) > 2) {
-        const half = Math.floor(length / 2);
-        finishStrip(half);
-        finishStrip(length - half);
-        return;
-      }
-      for (let k = 0; k < length; k++)
-        columns[dest++] = wrap(short.start + (at - short.start + k) % length, width);
-    }
-    finishStrip(remainder);
-    inserted = total;
-  }
-  while (source < to) columns[dest++] = wrap(source++, width);
-  return (wx: number) => columns[Math.min(columns.length - 1, Math.floor(wx) - first)];
-}
-
 type AlphaSheet = { width: number; height: number; alpha: Uint8Array };
+
+// Read the ridge once. Its upper silhouettes, including the etched church,
+// stay at native scale. The slopes share the extra width between viewpoints.
+function mountainShape(sprite: AlphaSheet) {
+  const { width, height, alpha } = sprite;
+  const tops = new Uint16Array(width).fill(height);
+  for (let x = 0; x < width; x++) {
+    for (let y = 0; y < height; y++) {
+      if (alpha[y * width + x] > 127) { tops[x] = y; break; }
+    }
+  }
+  const high = Math.min(...tops), low = Math.max(...tops);
+  const shoulder = high + (low - high) * 0.45;
+  const slopes = Float64Array.from(tops, y => Math.max(0, y - shoulder));
+  const peaks = new Set<number>();
+  // Match visible summits, ignoring isolated pixel steps on long slopes.
+  const radius = Math.min(24, Math.floor((width - 1) / 2));
+  for (let x = 0; x < width; x++) {
+    const tip = tops[x];
+    let before = tip, after = tip, summit = true;
+    for (let dx = 1; dx <= radius; dx++) {
+      const a = tops[wrap(x - dx, width)], b = tops[wrap(x + dx, width)];
+      if (a <= tip || b < tip) { summit = false; break; }
+      before = Math.max(before, a);
+      after = Math.max(after, b);
+    }
+    if (summit && Math.min(before, after) - tip >= 5) peaks.add(x);
+  }
+  return { slopes, peaks };
+}
+
+function projectGap(view: Sightline, left: number, right: number, rate: number,
+  { slopes, peaks }: ReturnType<typeof mountainShape>) {
+  const first = Math.floor(view.gapStart + left), end = Math.floor(view.gapEnd + right);
+  const length = view.gapEnd - view.gapStart, width = slopes.length;
+  const columns = new Uint16Array(length);
+  if (end <= first) {
+    // Two nearby frozen views can contain the same part of a sheet. Join
+    // across their overlap without inserting another full mountain range.
+    for (let i = 0; i < length; i++) columns[i] = wrap(Math.floor(first + (end - first) * i / length), width);
+    return columns;
+  }
+
+  let start = first, startX = 0;
+  function join(stop: number, stopX: number) {
+    const extra = stopX - startX - (stop - start);
+    let total = 0;
+    for (let u = start; u < stop; u++) total += slopes[wrap(u, width)];
+    let accumulated = 0, x = startX;
+    for (let u = start; u < stop; u++) {
+      const texel = wrap(u, width);
+      accumulated += total ? slopes[texel] / total : 1 / (stop - start);
+      const next = u + 1 === stop ? stopX : startX + u + 1 - start + Math.round(extra * accumulated);
+      columns.fill(texel, x, next);
+      x = next;
+    }
+    start = stop;
+    startX = stopX;
+  }
+  for (let u = first + 1; u < end; u++) {
+    if (!peaks.has(wrap(u, width))) continue;
+    // Invert the game camera's center sample to place the summit in the
+    // same part of the world. Leave room for both neighboring frozen views.
+    const x = Math.round((u - leftOffset) / rate + leftOffset - view.gapStart);
+    if (x - startX >= u - start && length - x >= end - u) join(u, x);
+  }
+  join(end, length);
+  return columns;
+}
 
 // For tiled clouds, switch between the two registered sheets where adjacent
 // columns have the closest coverage. Every column on either side stays 1:1.
@@ -134,32 +132,24 @@ function cloudJoin(sprite: AlphaSheet, view: Sightline, left: number, right: num
   return best;
 }
 
-export function sceneryColumns(id: number, sprite: AlphaSheet, rate: number) {
+export function sceneryColumns(id: number, sprite: AlphaSheet, rate: number, phase = 0) {
   const { width } = sprite;
-  const valleys = (id === 5 || id === 6) && width === 1024 ? near : id === 7 && width === 800 ? far : undefined;
-  let silhouette: Uint16Array | undefined;
+  const mountain = id >= 5 && id <= 7 ? mountainShape(sprite) : undefined;
   const cache = new Map<number, (wx: number) => number>();
   return (view: Sightline) => {
     let sample = cache.get(view.left.x);
-    if (sample) return sample;
-    const left = (view.left.x - leftOffset) * (rate - 1);
-    const right = (view.right.x - leftOffset) * (rate - 1);
-    if (valleys) {
-      if (!silhouette) {
-        silhouette = new Uint16Array(width).fill(sprite.height);
-        for (let x = 0; x < width; x++) {
-          for (let y = 0; y < sprite.height; y++) {
-            if (sprite.alpha[y * width + x] > 127) { silhouette[x] = y; break; }
-          }
-        }
+    if (!sample) {
+      const left = (view.left.x - leftOffset) * (rate - 1) + phase;
+      const right = (view.right.x - leftOffset) * (rate - 1) + phase;
+      if (mountain) {
+        const columns = projectGap(view, left, right, rate, mountain);
+        sample = wx => wx < view.gapStart ? wrap(Math.floor(wx + left), width) : columns[Math.floor(wx - view.gapStart)];
+      } else {
+        const join = cloudJoin(sprite, view, left, right);
+        sample = wx => wrap(Math.floor(wx + (wx < join ? left : right)), width);
       }
-      const gap = mountainGap(view, rate, silhouette, valleys);
-      sample = wx => wx < view.gapStart ? wrap(Math.floor(wx + left), width) : gap(wx);
-    } else {
-      const join = cloudJoin(sprite, view, left, right);
-      sample = wx => wrap(Math.floor(wx + (wx < join ? left : right)), width);
+      cache.set(view.left.x, sample);
     }
-    cache.set(view.left.x, sample);
     return sample;
   };
 }

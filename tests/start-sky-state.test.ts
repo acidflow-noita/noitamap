@@ -62,6 +62,13 @@ describe('Noita starting sky', () => {
     expect(Math.abs(later.cloud2Y - later.cloudLayer1Y)).toBeLessThan(Math.abs(start.cloud2Y - start.cloudLayer1Y));
   });
 
+  it('accumulates the seeded wind displacement from the start of the run', () => {
+    const date = new Date('2026-12-03T12:00:00Z');
+    expect(startingSky(1762272578, 0, date, true, 0).cloudDrift).toBe(0);
+    expect(startingSky(1762272578, 0, date).cloudDrift).toBeCloseTo(10.2748, 3);
+    expect(startingSky(420807399, 0, date).cloudDrift).toBeCloseTo(-30.8969, 3);
+  });
+
   it('freezes each cloud bank inside its own native starting range', () => {
     for (const seed of [0, 4208, 420807399, 0x7fffffff, 0xffffffff]) {
       const { startCloud1Y, startCloud2Y } = startingSky(seed, 0, winter);
