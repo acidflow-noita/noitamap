@@ -109,10 +109,13 @@ export class MapBoard {
     }
     element.append(this.svg);
     element.tabIndex = 0;
-    bindAttribute(element,
-      "aria-label",
-      "Guess map. Arrow keys pan, plus and minus zoom, Home resets the view. Focus the map and press Space to place a pin at the centre.",
-    );
+    const help = "Guess map. Arrow keys pan, plus and minus zoom, Home resets the view. Focus the map and press Space to place a pin at the centre.";
+    bindAttribute(element, "aria-label", help);
+    element.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown ArrowLeft ArrowRight + - Home Space");
+    const keyboardHelp = document.createElement('small');
+    keyboardHelp.className = 'map-keyboard-help';
+    keyboardHelp.setAttribute('aria-hidden', 'true');
+    element.append(bindText(keyboardHelp, help));
     this.updateView();
     element.addEventListener("wheel", this.wheel, { passive: false });
     element.addEventListener("pointerdown", this.start);

@@ -233,6 +233,9 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
 .guessr-join-toast { --bs-toast-bg: var(--bs-theme-bg); --bs-toast-color: var(--bs-theme-contrast); --bs-toast-border-radius: var(--bs-radius-9); position: fixed; inset: max(.75rem,env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); z-index: var(--bs-z-toast,1080); inline-size: max-content; max-inline-size: min(32rem,calc(100vw - 1.5rem)); border-color: var(--bs-theme-bg); }
 .guessr-join-toast .toast-body { display: flex; align-items: center; gap: .5rem; }
 .guessr-join-toast svg { flex: none; color: currentColor; }
+@media (pointer: coarse) {
+  #guess-app .camera-controls .clue-control { min-block-size: 2.75rem; min-inline-size: 2.75rem; }
+}
 /* At small panel widths five columns leave room for each price. Reset sits
    above zoom, opposite the north arrow. The bottom controls share a baseline. */
 @container (max-width: 32rem) {
@@ -278,8 +281,18 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
     font-size: 0.8125rem;
     font-variant-numeric: tabular-nums;
   }
-  #guess-app .clue-control > .hotkey-letter {
-    display: none;
+  @media (any-pointer: fine) {
+    #guess-app .camera-controls .clue-control {
+      display: grid;
+      grid-template-columns: auto auto;
+      grid-template-areas: "icon key" "cost cost";
+      place-content: center;
+      align-items: center;
+      gap: 0 .2rem;
+    }
+    #guess-app .clue-control > svg { grid-area: icon; }
+    #guess-app .clue-control > .hotkey-letter { grid-area: key; display: inline; margin: 0; }
+    #guess-app .clue-control-price { grid-area: cost; }
   }
 }
 #guess-app .stream-share-button {
@@ -732,9 +745,6 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
     font-size: 0.875rem;
     min-block-size: 2.75rem;
     line-height: 1.15;
-  }
-  #guess-app .clue-control > .hotkey-letter {
-    display: none;
   }
   #guess-app .stream-viewer-layout > .stream-picker {
     min-block-size: 0;
