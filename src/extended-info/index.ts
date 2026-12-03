@@ -1245,7 +1245,7 @@ function externalLink(href: string, label: string, role: "reagent" | "product" =
   a.className = "extended-info-link bartender-link";
   const destination = i18next.t("extended.openInBartender", "Open in Bartender");
   a.title = destination;
-  a.setAttribute("aria-label", `${label} · ${destination}`);
+  a.setAttribute("aria-label", `${label}, ${destination}`);
   const text = document.createElement("span");
   text.textContent = label;
   a.appendChild(text);

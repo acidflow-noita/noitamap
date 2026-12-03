@@ -70,9 +70,9 @@ const SOURCE_OVERRIDES = {
   "spider.legend.previousDaily": "Previous daily seed",
   "spider.legend.median": "Median across all seeds",
   "tldr.title": "How this seed compares",
-  "tldr.more": "{{metric}}: more than usual (seed {{value}} · typical {{typical}})",
-  "tldr.fewer": "{{metric}}: fewer than usual (seed {{value}} · typical {{typical}})",
-  "tldr.typical": "{{metric}}: about usual (seed {{value}} · typical {{typical}})",
+  "tldr.more": "{{metric}}: more than usual (seed {{value}}, typical {{typical}})",
+  "tldr.fewer": "{{metric}}: fewer than usual (seed {{value}}, typical {{typical}})",
+  "tldr.typical": "{{metric}}: about usual (seed {{value}}, typical {{typical}})",
   "tldr.foot": "Compared against measured statistics for all {{count}} seeds.",
 };
 

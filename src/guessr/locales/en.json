@@ -6,7 +6,7 @@
   "Beat the streamer": "Beat the streamer",
   "Zero-point rounds": "Zero-point rounds",
   "{{wins}} of {{games}}": "{{wins}} of {{games}}",
-  "{{games}} played · {{ties}} tied": "{{games}} played · {{ties}} tied",
+  "{{games}} played, {{ties}} tied": "{{games}} played, {{ties}} tied",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.",
   "Reopen a saved result to see players’ current Twitch colors.": "Reopen a saved result to see players’ current Twitch colors.",
   "Leaderboards": "Leaderboards",

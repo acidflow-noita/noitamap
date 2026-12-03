@@ -219,7 +219,7 @@ export function validateResponses(plan, responses, unchangedReviewed = []) {
       throw new Error(`Unchanged English for ${entry.id}. Translate it, or explicitly list its ID in unchanged-reviewed.json after review.`);
     }
     // Clipboard translation can trim surrounding layout spaces; keep the source's
-    // intentional spacing (for example the leading space in " · Streamer").
+    // intentional spacing (for example the leading space in " (Streamer)").
     const rendered = entry.source.match(/^\s*/)[0] + value + entry.source.match(/\s*$/)[0];
     Object.defineProperty(catalog, entry.key, { value: rendered, enumerable: true });
   }

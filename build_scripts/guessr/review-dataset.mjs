@@ -184,10 +184,10 @@ for (const [name, level] of [
       top: y + 54,
     });
     labels.push(
-      `<text x="${x + 16}" y="${y + 20}" font-size="15">${escape(p.id + " · " + p.name)}</text>`,
+      `<text x="${x + 16}" y="${y + 20}" font-size="15">${escape(p.id + ", " + p.name)}</text>`,
     );
     labels.push(
-      `<text x="${x + 16}" y="${y + 40}" font-size="12" fill="#94a3b8">${p.x}, ${p.y}${p.hard ? " · hard candidate" : ""}</text>`,
+      `<text x="${x + 16}" y="${y + 40}" font-size="12" fill="#94a3b8">${p.x}, ${p.y}${p.hard ? ", hard candidate" : ""}</text>`,
     );
   }
   layers.push({
@@ -220,7 +220,7 @@ ${travelStyles}
 .camera-frame{position:relative;aspect-ratio:27/12;overflow:hidden;background:#000}.camera-frame canvas{display:block;width:100%;height:100%;image-rendering:pixelated}.context-frame{position:relative}.context-frame svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#error{color:#fca5a5}
 </style>
 <h1>Captured map dataset</h1><p>Actual crops from full_map.png. ${locations.length} candidate locations, seven zoom sizes and overlapping travel views. Each arrow moves 90% of the visible width or height. Exploration stays inside the widest image; movement is disabled when fully zoomed out. This is an offline review page, not the game. Names and difficulty are candidate labels.</p>
-<p><a href="starting-clues.png">Starting-clue contact sheet</a> · <a href="wider-context.png">Wider-context contact sheet</a> · <a href="locations.csv">CSV index</a></p>
+<p><a href="starting-clues.png">Starting-clue contact sheet</a>, <a href="wider-context.png">Wider-context contact sheet</a>, <a href="locations.csv">CSV index</a></p>
 <div class="layout"><nav aria-label="Locations"></nav><main><h2 id="name"></h2><p id="coords"></p><div class="panels"><section class="frame"><p>Selected view</p><div id="camera" class="camera-frame"></div><p class="view-info" id="info"></p><div class="camera-controls"><div class="camera-zoom" role="group" aria-label="Zoom and reset"><button id="zin" aria-label="Zoom in"></button><button id="zout" aria-label="Zoom out"></button><button id="reset" aria-label="Return to start"></button></div><div class="travel-pad" id="travel" role="group" aria-label="Travel"></div></div><p id="error" role="status"></p><div id="original"></div></section><section class="frame"><p>Widest context around the starting point</p><div class="context-frame"><img id="context" alt="Wide context crop"><svg viewBox="-864 -384 1728 768" aria-label="Current view on the wider image"><rect id="camera-box" fill="none" stroke="#93c5fd" stroke-width="2" vector-effect="non-scaling-stroke"/><path d="M -12 0 H 12 M 0 -12 V 12" fill="none" stroke="#e2e8f0" stroke-width="1" vector-effect="non-scaling-stroke"/></svg></div><p>Preview only: the outline shows your current view. This context panel is not part of the game.</p></section></div><footer><small>Review previews use nearest-neighbour scaling. Downloaded source crops are native-size lossless images. No server, login or network connection is needed.</small></footer></main></div>
 <script type="application/json" id="dataset-data">${embedded}</script>
 <script>${viewer.outputFiles[0].text}</script></html>`;

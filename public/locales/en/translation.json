@@ -45,7 +45,7 @@
       "phraseTypical": "About usual for {{metric}}",
       "phraseFarMore": "Far more {{metric}} than usual",
       "phraseFarFewer": "Far fewer {{metric}} than usual",
-      "seedTypical": "seed {{value}} · typical {{typical}}",
+      "seedTypical": "seed {{value}}, typical {{typical}}",
       "footAll": "Totals across all three worlds, compared against measured stats for all {{count}} seeds.",
       "footMain": "Main world only (light mode), compared against measured stats for all {{count}} seeds."
     },
@@ -237,7 +237,7 @@
       "spoilers": "Turn off spoiler-free mode to view the report.",
       "loadingComparison": "Loading comparison data…",
       "comparisonUnavailable": "Comparison data is unavailable. Missing values are not treated as zero.",
-      "comparingSeeds": "This seed: {{current}} · {{kind}}: {{seed}}",
+      "comparingSeeds": "This seed: {{current}}, {{kind}}: {{seed}}",
       "noReference": "No comparison data matches these worlds.",
       "noTraits": "No notable differences. Open Counts and loot details to see every count.",
       "frequencyAtLeast": "Seeds with at least {{value}}: {{frequency}}",
@@ -255,7 +255,7 @@
       "ukkosNote": "Enemies counted: {{names}}. Other enemies are not included.",
       "heartsNote": "Includes health upgrades and pickups that restore full health.",
       "spellsNote": "Counts only the report’s high-value spell categories, not every spell.",
-      "population": "Reference data: {{count}} seeds · Sage",
+      "population": "Reference data: {{count}} seeds, Sage",
       "worldsLocked": "World-by-world details require Pro",
       "traitsFree": "The overview and population comparisons remain available without Pro.",
       "loopTools": "Useful spells",
@@ -360,7 +360,7 @@
       "populationStatMin": "Minimum",
       "populationStatMax": "Maximum",
       "populationStatMean": "Mean",
-      "populationReference": "Sage population · natural spawns",
+      "populationReference": "Sage population, natural spawns",
       "populationThreeWorldsOnly": "Sage publishes these statistics for West + Main + East combined, not individual worlds.",
       "titleForSeed": "Seed report for {{seed}}",
       "threeWorlds": "Three parallel worlds",
@@ -400,12 +400,12 @@
       "recharge200": "≥ 200 $t(seedReport.v2.manaPerSecond)",
       "seedFrequency": "{{count}} / {{total}}",
       "unknownShuffle": "$t(seedReport.v2.shuffle): $t(seedReport.v2.unknown)",
-      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}} · $t(seedReport.v2.alwaysCast): {{always}}",
-      "heartBrief": "$t(gameContent.items.heart): {{upgrades}} · $t(gameContent.items.full_heal): {{heals}}",
+      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}}, $t(seedReport.v2.alwaysCast): {{always}}",
+      "heartBrief": "$t(gameContent.items.heart): {{upgrades}}, $t(gameContent.items.full_heal): {{heals}}",
       "targetDelta": "Δ: $t(seedReport.v2.thisSeed) − {{kind}} ({{seed}})",
-      "populationMean": "$t(seedReport.v2.mean): {{mean}} · $t(seedReport.v2.sageCensus)",
-      "dailyCensusCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.sageCensus): {{value}}",
-      "dailyCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.mapInventory): {{value}}"
+      "populationMean": "$t(seedReport.v2.mean): {{mean}}, $t(seedReport.v2.sageCensus)",
+      "dailyCensusCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.sageCensus): {{value}}",
+      "dailyCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.mapInventory): {{value}}"
     },
     "populationUnavailable": "{{metrics}}: $t(seedReport.v2.invalidPopulationReference)",
     "v3": {
@@ -477,7 +477,7 @@
       "summaryUnusuallyLow": "Unusually low",
       "summaryUnusuallyHigh": "Unusually high",
       "summaryPercentileRange": "5th–95th percentile counts: {{low}}–{{high}}",
-      "summaryScope": "{{worlds}} · Compared with {{count}} seeds.",
+      "summaryScope": "{{worlds}}. Compared with {{count}} seeds.",
       "summaryUnavailable": "Seed comparison unavailable.",
       "factionTotal": "Creatures (all factions)",
       "hordeTotal": "Creatures (all hordes)",
@@ -516,7 +516,10 @@
     "findInTelescope": "find using Telescope",
     "ingredient": "Ingredient",
     "searching": "Searching…",
-    "chunksAway": "~{{count}} chunks away"
+    "chunksAway": "~{{count}} chunks away",
+    "ingredientDistance": "Ingredient ({{recipe}}): {{distance}}",
+    "spellDistance": "Spell: {{spell}}, {{distance}}",
+    "alwaysCastDistance": "Always casts: {{spell}}, {{distance}}"
   },
   "searchFilters": {
     "wands": "Filter results to show only wands",
@@ -625,9 +628,12 @@
     "biomeMap": "Biome Map",
     "biomeMapCaptured": "Biome Map Captured",
     "mapTestPng": "Map Test PNG",
+    "dynamicNewGamePlus": "Dynamic NG+",
+    "dynamicNightmare": "Dynamic Nightmare",
     "mapDynamic": "Dynamic map"
   },
   "dynamicMap": {
+    "ngPlusLevel": "NG+ level",
     "generate": {
       "label": "Generate",
       "alreadyGeneratedTitle": "Seed active",
@@ -666,6 +672,7 @@
     "bakeScheduleDescription": "Daily maps are normally ready around {{time}} (your local time), about 15 minutes after the daily update."
   },
   "badges": {
+    "magic": "Magic",
     "latest": "Latest",
     "mod": "Mod",
     "betaBranch": "β branch",
@@ -5631,6 +5638,7 @@
     "no": "No"
   },
   "poi": {
+    "staticNightmareReference": "Reference position from the static Nightmare map",
     "amount": "Amount",
     "contains": "Contains",
     "drops": "Drops",
@@ -5811,7 +5819,7 @@
   },
   "guessr": {
     "title": "NoitaGuessr",
-    "content": "Game modes: Daily, Demo, Chat vs Streamer"
+    "content": "Game modes: Daily, Demo, Chat vs Streamer, 1v1"
   },
   "attribution": {
     "poweredBy": "Powered by"

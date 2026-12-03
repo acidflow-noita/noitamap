@@ -89,9 +89,12 @@
     "biomeMap": "Mapa biomów",
     "biomeMapCaptured": "Przechwycona Mapa Biomów ",
     "mapTestPng": "Mapa testowa PNG",
+    "dynamicNewGamePlus": "Dynamiczna mapa NG+",
+    "dynamicNightmare": "Dynamiczny koszmar",
     "mapDynamic": "Dynamiczna mapa"
   },
   "badges": {
+    "magic": "Magia",
     "latest": "Najnowsza",
     "mod": "Mod",
     "betaBranch": "gałąź β",
@@ -4845,6 +4848,7 @@
     }
   },
   "dynamicMap": {
+    "ngPlusLevel": "Poziom NG+",
     "generate": {
       "0": "G",
       "1": "e",
@@ -4985,7 +4989,10 @@
     "notFoundAllWorlds": "Nie występuje w trzech światach",
     "notFoundMainWorld": "Nie występuje w głównym świecie",
     "findInTelescope": "znaleźć za pomocą teleskopu",
-    "searching": "Badawczy…"
+    "searching": "Badawczy…",
+    "ingredientDistance": "Składnik ({{recipe}}): {{distance}}",
+    "spellDistance": "Zaklęcie: {{spell}}, {{distance}}",
+    "alwaysCastDistance": "Zawsze rzuca: {{spell}}, {{distance}}"
   },
   "highValueFilter": {
     "title": "High-value items",
@@ -5170,6 +5177,7 @@
     "no": "NIE"
   },
   "poi": {
+    "staticNightmareReference": "Pozycja odniesienia ze statycznej mapy Koszmaru",
     "amount": "Kwota",
     "contains": "Zawiera",
     "drops": "Łup",
@@ -5351,7 +5359,7 @@
       "phraseTypical": "{{metric}}: mniej więcej jak zwykle",
       "phraseFarMore": "{{metric}}: znacznie więcej niż zwykle",
       "phraseFarFewer": "{{metric}}: znacznie mniej niż zwykle",
-      "seedTypical": "ziarno {{value}} · typowo {{typical}}",
+      "seedTypical": "ziarno {{value}}, typowo {{typical}}",
       "footAll": "Sumy ze wszystkich trzech światów, porównane ze zmierzonymi statystykami wszystkich {{count}} ziaren.",
       "footMain": "Tylko główny świat (tryb lekki), porównany ze zmierzonymi statystykami wszystkich {{count}} ziaren."
     },
@@ -5448,7 +5456,7 @@
       "spoilers": "Wyłącz tryb bez spoilerów, aby zobaczyć raport.",
       "loadingComparison": "Wczytywanie danych porównawczych…",
       "comparisonUnavailable": "Dane porównawcze są niedostępne. Brakujące wartości nie są traktowane jak zero.",
-      "comparingSeeds": "To ziarno: {{current}} · {{kind}}: {{seed}}",
+      "comparingSeeds": "To ziarno: {{current}}, {{kind}}: {{seed}}",
       "noReference": "Brak danych porównawczych dla tych światów.",
       "noTraits": "Brak istotnych różnic. Wszystkie liczby są w sekcji „Liczby i szczegóły łupów”.",
       "frequencyAtLeast": "Ziarna z co najmniej {{value}}: {{frequency}}",
@@ -5466,7 +5474,7 @@
       "ukkosNote": "Liczeni wrogowie: {{names}}. Inni wrogowie nie są uwzględnieni.",
       "heartsNote": "Obejmuje ulepszenia zdrowia i przedmioty przywracające pełne zdrowie.",
       "spellsNote": "Liczy tylko kategorie cennych zaklęć z raportu, nie wszystkie zaklęcia.",
-      "population": "Dane odniesienia: {{count}} ziaren · Sage",
+      "population": "Dane odniesienia: {{count}} ziaren, Sage",
       "worldsLocked": "Szczegóły według świata wymagają Pro",
       "traitsFree": "Przegląd i porównania ze wszystkimi ziarnami pozostają dostępne bez Pro.",
       "loopTools": "Przydatne zaklęcia",
@@ -5571,7 +5579,7 @@
       "populationStatMin": "Minimum",
       "populationStatMax": "Maksimum",
       "populationStatMean": "Średnia",
-      "populationReference": "Statystyki Sage · naturalne występowanie",
+      "populationReference": "Statystyki Sage, naturalne występowanie",
       "populationThreeWorldsOnly": "Sage publikuje te wartości referencyjne tylko dla sumy Zachód + Główny + Wschód.",
       "titleForSeed": "Raport ziarna {{seed}}",
       "threeWorlds": "Trzy światy równoległe",
@@ -5611,12 +5619,12 @@
       "recharge200": "≥ 200 $t(seedReport.v2.manaPerSecond)",
       "seedFrequency": "{{count}} / {{total}}",
       "unknownShuffle": "$t(seedReport.v2.shuffle): $t(seedReport.v2.unknown)",
-      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}} · $t(seedReport.v2.alwaysCast): {{always}}",
-      "heartBrief": "$t(gameContent.items.heart): {{upgrades}} · $t(gameContent.items.full_heal): {{heals}}",
+      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}}, $t(seedReport.v2.alwaysCast): {{always}}",
+      "heartBrief": "$t(gameContent.items.heart): {{upgrades}}, $t(gameContent.items.full_heal): {{heals}}",
       "targetDelta": "Δ: $t(seedReport.v2.thisSeed) − {{kind}} ({{seed}})",
-      "populationMean": "$t(seedReport.v2.mean): {{mean}} · $t(seedReport.v2.sageCensus)",
-      "dailyCensusCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.sageCensus): {{value}}",
-      "dailyCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.mapInventory): {{value}}"
+      "populationMean": "$t(seedReport.v2.mean): {{mean}}, $t(seedReport.v2.sageCensus)",
+      "dailyCensusCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.sageCensus): {{value}}",
+      "dailyCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.mapInventory): {{value}}"
     },
     "populationUnavailable": "{{metrics}}: $t(seedReport.v2.invalidPopulationReference)",
     "v3": {
@@ -5688,7 +5696,7 @@
       "summaryUnusuallyLow": "Nietypowo mało",
       "summaryUnusuallyHigh": "Nietypowo dużo",
       "summaryPercentileRange": "Liczby w 5. i 95. percentylu: {{low}}–{{high}}",
-      "summaryScope": "{{worlds}} · Porównanie z {{count}} ziarnami.",
+      "summaryScope": "{{worlds}}. Porównanie z {{count}} ziarnami.",
       "summaryUnavailable": "Porównanie ziarna niedostępne.",
       "factionTotal": "Stworzenia (wszystkie frakcje)",
       "hordeTotal": "Stworzenia (wszystkie hordy)",
@@ -5866,7 +5874,7 @@
   },
   "guessr": {
     "title": "NoitaGuessr",
-    "content": "Tryby gry: Dzienny, Demo, Czat kontra streamer"
+    "content": "Tryby gry: Dzienny, Demo, Czat kontra streamer, 1 na 1"
   },
   "attribution": {
     "poweredBy": "Działa dzięki"

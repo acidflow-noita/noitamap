@@ -89,9 +89,12 @@
     "biomeMap": "Карта біомів",
     "biomeMapCaptured": "Карта біомів захоплена",
     "mapTestPng": "Тестова карта PNG",
+    "dynamicNewGamePlus": "Динамічна карта NG+",
+    "dynamicNightmare": "Динамічний кошмар",
     "mapDynamic": "Динамічна карта"
   },
   "badges": {
+    "magic": "Магія",
     "latest": "Остання",
     "mod": "Мод",
     "betaBranch": "β гілка",
@@ -4845,6 +4848,7 @@
     }
   },
   "dynamicMap": {
+    "ngPlusLevel": "Рівень NG+",
     "generate": {
       "0": "G",
       "1": "e",
@@ -4985,7 +4989,10 @@
     "notFoundAllWorlds": "Не знайдено в трьох світах",
     "notFoundMainWorld": "Не знайдено в основному світі",
     "findInTelescope": "знайти за допомогою телескопа",
-    "searching": "Пошук…"
+    "searching": "Пошук…",
+    "ingredientDistance": "Інгредієнт ({{recipe}}): {{distance}}",
+    "spellDistance": "Заклинання: {{spell}}, {{distance}}",
+    "alwaysCastDistance": "Завжди використовує: {{spell}}, {{distance}}"
   },
   "highValueFilter": {
     "title": "High-value items",
@@ -5170,6 +5177,7 @@
     "no": "немає"
   },
   "poi": {
+    "staticNightmareReference": "Орієнтир зі статичної карти режиму «Кошмар»",
     "amount": "Сума",
     "contains": "Містить",
     "drops": "Здобич",
@@ -5351,7 +5359,7 @@
       "phraseTypical": "{{metric}}: приблизно як завжди",
       "phraseFarMore": "{{metric}}: набагато більше звичайного",
       "phraseFarFewer": "{{metric}}: набагато менше звичайного",
-      "seedTypical": "сід {{value}} · зазвичай {{typical}}",
+      "seedTypical": "сід {{value}}, зазвичай {{typical}}",
       "footAll": "Суми за всі три світи, у порівнянні з виміряною статистикою всіх {{count}} сідів.",
       "footMain": "Лише основний світ (полегшений режим), у порівнянні з виміряною статистикою всіх {{count}} сідів."
     },
@@ -5448,7 +5456,7 @@
       "spoilers": "Вимкніть режим без спойлерів, щоб переглянути звіт.",
       "loadingComparison": "Завантаження даних для порівняння…",
       "comparisonUnavailable": "Дані для порівняння недоступні. Відсутні значення не вважаються нульовими.",
-      "comparingSeeds": "Цей сід: {{current}} · {{kind}}: {{seed}}",
+      "comparingSeeds": "Цей сід: {{current}}, {{kind}}: {{seed}}",
       "noReference": "Для вибраних світів немає відповідних даних порівняння.",
       "noTraits": "Помітних відмінностей немає. Усі числа доступні в розділі «Кількість і подробиці здобичі».",
       "frequencyAtLeast": "Сідів зі значенням не менше {{value}}: {{frequency}}",
@@ -5466,7 +5474,7 @@
       "ukkosNote": "Враховуються: {{names}}. Інших ворогів не включено.",
       "heartsNote": "Включає збільшення здоров’я та предмети повного відновлення здоров’я.",
       "spellsNote": "Враховує лише категорії цінних заклинань зі звіту, а не всі заклинання.",
-      "population": "Еталонні дані: {{count}} сідів · Sage",
+      "population": "Еталонні дані: {{count}} сідів, Sage",
       "worldsLocked": "Подробиці за світами доступні в Pro",
       "traitsFree": "Огляд і порівняння з усіма сідами доступні без Pro.",
       "loopTools": "Корисні заклинання",
@@ -5571,7 +5579,7 @@
       "populationStatMin": "Мінімум",
       "populationStatMax": "Максимум",
       "populationStatMean": "Середнє",
-      "populationReference": "Статистика Sage · природна поява",
+      "populationReference": "Статистика Sage, природна поява",
       "populationThreeWorldsOnly": "Ці дані Sage доступні лише для суми західного, основного та східного світів.",
       "titleForSeed": "Звіт про сід {{seed}}",
       "threeWorlds": "Три паралельні світи",
@@ -5611,12 +5619,12 @@
       "recharge200": "≥ 200 $t(seedReport.v2.manaPerSecond)",
       "seedFrequency": "{{count}} / {{total}}",
       "unknownShuffle": "$t(seedReport.v2.shuffle): $t(seedReport.v2.unknown)",
-      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}} · $t(seedReport.v2.alwaysCast): {{always}}",
-      "heartBrief": "$t(gameContent.items.heart): {{upgrades}} · $t(gameContent.items.full_heal): {{heals}}",
+      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}}, $t(seedReport.v2.alwaysCast): {{always}}",
+      "heartBrief": "$t(gameContent.items.heart): {{upgrades}}, $t(gameContent.items.full_heal): {{heals}}",
       "targetDelta": "Δ: $t(seedReport.v2.thisSeed) − {{kind}} ({{seed}})",
-      "populationMean": "$t(seedReport.v2.mean): {{mean}} · $t(seedReport.v2.sageCensus)",
-      "dailyCensusCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.sageCensus): {{value}}",
-      "dailyCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.mapInventory): {{value}}"
+      "populationMean": "$t(seedReport.v2.mean): {{mean}}, $t(seedReport.v2.sageCensus)",
+      "dailyCensusCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.sageCensus): {{value}}",
+      "dailyCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.mapInventory): {{value}}"
     },
     "populationUnavailable": "{{metrics}}: $t(seedReport.v2.invalidPopulationReference)",
     "v3": {
@@ -5688,7 +5696,7 @@
       "summaryUnusuallyLow": "Незвично мало",
       "summaryUnusuallyHigh": "Незвично багато",
       "summaryPercentileRange": "Кількість на 5-му й 95-му процентилях: {{low}}–{{high}}",
-      "summaryScope": "{{worlds}} · Порівняння з {{count}} сідами.",
+      "summaryScope": "{{worlds}}. Порівняння з {{count}} сідами.",
       "summaryUnavailable": "Порівняння сіда недоступне.",
       "factionTotal": "Істоти (усі фракції)",
       "hordeTotal": "Істоти (усі орди)",
@@ -5866,7 +5874,7 @@
   },
   "guessr": {
     "title": "NoitaGuessr",
-    "content": "Режими гри: Щоденний, Демо, Чат проти стримера"
+    "content": "Режими гри: Щоденний, Демо, Чат проти стримера, 1 на 1"
   },
   "attribution": {
     "poweredBy": "Працює на"

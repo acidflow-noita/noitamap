@@ -190,10 +190,10 @@ IMAGE = {
  'img_hourglass': ('Hourglass image animation',None), 'img_heart_fullhp': ('Full-health heart','heart_fullhp_effect'),
  'img_chest_bad': ('Bad chest','chest_effect_bad'), 'img_acid_gas': ('Acid gas cloud','acid_gas'),
  'img_altar_curse': ('Altar curse symbol','altar_tablet_curse_symbol'),
- 'img_magical_symbol': ('Magical symbol','magical_symbol'), 'img_magical_symbol_fast': ('Magical symbol · fast','magical_symbol_fast'),
+ 'img_magical_symbol': ('Magical symbol','magical_symbol'), 'img_magical_symbol_fast': ('Magical symbol (fast)','magical_symbol_fast'),
  'img_perk_effect': ('Perk pickup','perk_effect'), 'img_perk_pacifist': ('Pacifist perk','perk_effect_pacifist'),
- 'img_player_disappear_right': ('Player disappear · right','player_disappear_effect_right'),
- 'img_player_disappear_left': ('Player disappear · left','player_disappear_effect_left'),
+ 'img_player_disappear_right': ('Player disappear (right)','player_disappear_effect_right'),
+ 'img_player_disappear_left': ('Player disappear (left)','player_disappear_effect_left'),
  'img_safe_haven': ('Safe haven','safe_haven_buildup'), 'img_shop_effect': ('Shop item effect','shop_effect'),
  'img_transmutation': ('Transmutation','transmutation_effect'), 'img_image_explosion': ('Image explosion','image_explosion'),
 }

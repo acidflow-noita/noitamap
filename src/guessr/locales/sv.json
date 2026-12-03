@@ -6,7 +6,7 @@
   "Beat the streamer": "Slog streamern",
   "Zero-point rounds": "Rundor utan poäng",
   "{{wins}} of {{games}}": "{{wins}} av {{games}}",
-  "{{games}} played · {{ties}} tied": "{{games}} spelade · {{ties}} oavgjorda",
+  "{{games}} played, {{ties}} tied": "{{games}} spelade, {{ties}} oavgjorda",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "Delade förstaplatser räknas som vinster i spel där minst två spelare gissade. En perfekt runda ger 5 000 poäng.",
   "Reopen a saved result to see players’ current Twitch colors.": "När du öppnar ett sparat resultat igen visas spelarnas aktuella Twitch-färger.",
   "Leaderboards": "Topplistor",

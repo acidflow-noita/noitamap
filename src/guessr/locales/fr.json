@@ -6,7 +6,7 @@
   "Beat the streamer": "Streamer battu",
   "Zero-point rounds": "Manches sans points",
   "{{wins}} of {{games}}": "{{wins}} sur {{games}}",
-  "{{games}} played · {{ties}} tied": "{{games}} parties · {{ties}} égalités",
+  "{{games}} played, {{ties}} tied": "{{games}} parties, {{ties}} égalités",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "Les premières places ex æquo comptent comme des victoires si au moins deux joueurs ont proposé une réponse. Une manche parfaite rapporte 5 000 points.",
   "Reopen a saved result to see players’ current Twitch colors.": "Quand vous rouvrez un résultat enregistré, les noms affichent les couleurs Twitch actuelles des joueurs.",
   "Leaderboards": "Classements",
