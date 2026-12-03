@@ -82,6 +82,36 @@ describe('authenticated provider connections', () => {
     expect(auth.getToken()).toBe('new-access');
     expect(localStorage.getItem('noitamap_refresh_jwt')).toBe('new-refresh');
   });
+
+  it.each(['check', 'refresh'])('ignores a delayed %s body after a different account signs in', async path => {
+    let finish!: (value: unknown) => void;
+    if (path === 'refresh') localStorage.removeItem('noitamap_jwt');
+    fetcher.mockResolvedValueOnce({ ok: true, json: () => new Promise(resolve => { finish = resolve; }) });
+    const previous = auth.checkAuth();
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    localStorage.setItem('noitamap_refresh_jwt', 'second-refresh');
+    localStorage.setItem('noitamap_jwt', 'second-access');
+    fetcher.mockResolvedValueOnce(Response.json({ authenticated: true, provider: 'twitch', accountId: 'second', isSubscriber: false }));
+    await auth.checkAuth();
+    finish({ authenticated: true, accountId: 'account-1', isSubscriber: true, token: 'first-token', refresh_token: 'first-refresh' });
+    await previous;
+    expect(auth.getState()).toMatchObject({ accountId: 'second', isSubscriber: false });
+    expect(auth.getToken()).toBe('second-access');
+    expect(localStorage.getItem('noitamap_refresh_jwt')).toBe('second-refresh');
+  });
+
+  it('can verify a new account’s membership during the previous account’s cooldown', async () => {
+    fetcher.mockResolvedValueOnce(Response.json({ authenticated: true, accountId: 'account-1', isSubscriber: true, token: 'first-access' }));
+    await auth.refreshMembership();
+    localStorage.setItem('noitamap_jwt', 'second-access');
+    fetcher.mockResolvedValueOnce(Response.json({ authenticated: true, provider: 'twitch', accountId: 'second', isSubscriber: false }));
+    await auth.checkAuth();
+    expect(auth.isSubscriber()).toBe(false);
+    fetcher.mockResolvedValueOnce(Response.json({ authenticated: true, provider: 'twitch', accountId: 'second', isSubscriber: true, token: 'second-upgraded' }));
+    await auth.refreshMembership();
+    expect(auth.isSubscriber()).toBe(true);
+    expect(auth.getToken()).toBe('second-upgraded');
+  });
   it('requires a new login when the server rejects both the participant request and the saved session', async () => {
     fetcher.mockImplementation(async () => Response.json({ error: 'Sign in to continue.' }, { status: 401 }));
     await expect(auth.getPlayerTicket(true)).rejects.toMatchObject({ status: 401 });
