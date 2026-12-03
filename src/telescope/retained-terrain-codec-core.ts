@@ -26,13 +26,18 @@ export function encodeTerrainPages(pages: StoredTerrain[]): EncodedTerrain[] {
     dimensions(page);
     if (page.pixels.length !== page.width * page.height * 4)
       throw new Error("Invalid retained terrain pixels");
-    let constant = true;
-    for (let i = 4; i < page.pixels.length; i++)
-      if (page.pixels[i] !== page.pixels[i & 3]) {
-        constant = false;
-        break;
-      }
     const { pixels, ...metadata } = page;
+    let constant = true;
+    if (pixels.byteOffset % 4 === 0) {
+      const colors = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4);
+      for (let i = 1; i < colors.length; i++) {
+        if (colors[i] !== colors[0]) { constant = false; break; }
+      }
+    } else {
+      for (let i = 4; i < pixels.length; i++) {
+        if (pixels[i] !== pixels[i & 3]) { constant = false; break; }
+      }
+    }
     return {
       ...metadata,
       encoding: constant ? "constant-rgba-v1" : "png-rgba-v1",
@@ -59,7 +64,9 @@ export function decodeTerrainPage(page: EncodedTerrain): StoredTerrain {
     if (page.data.length !== 4)
       throw new Error("Invalid constant retained terrain");
     pixels = new Uint8ClampedArray(page.width * page.height * 4);
-    for (let i = 0; i < pixels.length; i += 4) pixels.set(page.data, i);
+    pixels.set(page.data);
+    const colors = new Uint32Array(pixels.buffer);
+    if (colors[0]) colors.fill(colors[0], 1);
   } else if (page.encoding === "png-rgba-v1") {
     // Verify encoded dimensions before the PNG decoder can allocate them.
     if (page.data.length < 24) throw new Error("Invalid retained terrain PNG");

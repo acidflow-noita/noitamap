@@ -1032,6 +1032,10 @@ export class RetainedTerrainRegion {
   ): Promise<void> {
     await this.captureWork(x, y, source);
   }
+  /** A block owned entirely by the capture contributes transparent pixels at every level. */
+  async captureEmpty(x: number, y: number, width: number, height: number): Promise<void> {
+    await this.captureWork(x, y, { width, height });
+  }
   /** Compatibility operation for callers requiring all disk merges settled. */
   async record(
     x: number,
@@ -1044,13 +1048,16 @@ export class RetainedTerrainRegion {
   private async captureWork(
     x: number,
     y: number,
-    source: CanvasRenderingContext2D,
+    source: CanvasRenderingContext2D | { width: number; height: number },
   ): Promise<{ merged: Promise<void> }> {
+    const image = "canvas" in source ? source.canvas : undefined;
+    const { width, height } = "canvas" in source ? source.canvas : source;
     if (
       x % SIZE ||
       y % SIZE ||
-      source.canvas.width > 512 ||
-      source.canvas.height > 512
+      !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
+      width > 512 ||
+      height > 512
     )
       throw new Error(
         "Native retention requires aligned samples of at most 512 pixels",
@@ -1059,8 +1066,8 @@ export class RetainedTerrainRegion {
       string,
       { tile: RetainedTile; shape: ReturnType<RetainedTerrainRegion["shape"]> }
     >();
-    for (let sy = 0; sy < source.canvas.height; sy += SIZE)
-      for (let sx = 0; sx < source.canvas.width; sx += SIZE)
+    for (let sy = 0; sy < height; sy += SIZE)
+      for (let sx = 0; sx < width; sx += SIZE)
         for (let level = this.maxLevel; level >= this.minLevel; level--) {
           const scale = 2 ** (this.maxLevel - level);
           const tile = {
@@ -1122,26 +1129,16 @@ export class RetainedTerrainRegion {
         pinned.add(page);
       }
       this.owner.reduceNative((scratch) => {
-        for (let sy = 0; sy < source.canvas.height; sy += SIZE)
-          for (let sx = 0; sx < source.canvas.width; sx += SIZE) {
+        for (let sy = 0; sy < height; sy += SIZE)
+          for (let sx = 0; sx < width; sx += SIZE) {
             const leafX = (x + sx) / SIZE,
               leafY = (y + sy) / SIZE;
-            let reduced = scratch(
-              0,
-              Math.min(SIZE, source.canvas.width - sx),
-              Math.min(SIZE, source.canvas.height - sy),
-            );
-            reduced.drawImage(
-              source.canvas,
-              sx,
-              sy,
-              reduced.canvas.width,
-              reduced.canvas.height,
-              0,
-              0,
-              reduced.canvas.width,
-              reduced.canvas.height,
-            );
+            let reduced: CanvasRenderingContext2D | undefined;
+            if (image) {
+              const w = Math.min(SIZE, width - sx), h = Math.min(SIZE, height - sy);
+              reduced = scratch(0, w, h);
+              reduced.drawImage(image, sx, sy, w, h, 0, 0, w, h);
+            }
             for (let level = this.maxLevel; level >= this.minLevel; level--) {
               const scale = 2 ** (this.maxLevel - level);
               const tile = {
@@ -1155,11 +1152,11 @@ export class RetainedTerrainRegion {
                 cy = leafY % scale,
                 cell = SIZE / scale;
               page.context.clearRect(cx * cell, cy * cell, cell, cell);
-              page.context.drawImage(reduced.canvas, cx * cell, cy * cell);
+              if (reduced) page.context.drawImage(reduced.canvas, cx * cell, cy * cell);
               const bit = cy * page.columns + cx;
               page.coverage[bit >> 3] |= 1 << (bit & 7);
               this.owner.changed(key, page);
-              if (level > this.minLevel) {
+              if (reduced && level > this.minLevel) {
                 const next = scratch(
                   this.maxLevel - level + 1,
                   Math.ceil(reduced.canvas.width / 2),
