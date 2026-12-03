@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "Added both game links to the message shared with a score image.",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.",
   "Game stats": "Game stats",
   "Wins": "Wins",
@@ -97,6 +98,7 @@
   "Continue demo": "Continue demo",
   "Copied": "Copied",
   "Copy Chatterino filter": "Copy Chatterino filter",
+  "Copy game links": "Copy game links",
   "Copy game link": "Copy game link",
   "Copy result link": "Copy result link",
   "Costs {{points}} points": "Costs {{points}} points",

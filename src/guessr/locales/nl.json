@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "Links naar beide spelmodi toegevoegd aan het bericht bij de gedeelde scoreafbeelding.",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "Als er wijzigingen zijn die je nog niet hebt gezien, opent deze lijst hoogstens één keer per dag. Kies bovenaan ‘{{whatsNew}}’ om de lijst weer te openen.",
   "Game stats": "Spelstatistieken",
   "Wins": "Overwinningen",
@@ -97,6 +98,7 @@
   "Continue demo": "Demo hervatten",
   "Copied": "Gekopieerd",
   "Copy Chatterino filter": "Chatterino-filter kopiëren",
+  "Copy game links": "Spellinks kopiëren",
   "Copy game link": "Spellink kopiëren",
   "Copy result link": "Resultaatlink kopiëren",
   "Costs {{points}} points": "Kost {{points}} punten",

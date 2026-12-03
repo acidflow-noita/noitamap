@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "スコア画像と一緒に共有するメッセージに、両方のゲームモードへのリンクを追加。",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "未読の変更があると、この一覧が1日に1回だけ自動で開きます。もう一度読むには、画面上部の「{{whatsNew}}」を選んでください。",
   "Game stats": "ゲーム統計",
   "Wins": "勝利数",
@@ -97,6 +98,7 @@
   "Continue demo": "デモを続ける",
   "Copied": "コピーしました",
   "Copy Chatterino filter": "Chatterino フィルターをコピー",
+  "Copy game links": "ゲームのリンクをコピー",
   "Copy game link": "ゲームのリンクをコピーする",
   "Copy result link": "結果のリンクをコピー",
   "Costs {{points}} points": "{{points}}ポイントを差し引きます",

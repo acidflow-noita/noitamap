@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "Tuloskuvan mukana jaettavaan viestiin lisättiin linkit molempiin pelitiloihin.",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "Jos et ole nähnyt kaikkia muutoksia, tämä luettelo avautuu enintään kerran päivässä. Voit avata sen uudelleen valitsemalla ylhäältä ”{{whatsNew}}”.",
   "Game stats": "Pelitilastot",
   "Wins": "Voitot",
@@ -97,6 +98,7 @@
   "Continue demo": "Jatka demoa",
   "Copied": "Kopioitu",
   "Copy Chatterino filter": "Kopioi Chatterino-suodatin",
+  "Copy game links": "Kopioi pelilinkit",
   "Copy game link": "Kopioi pelilinkki",
   "Copy result link": "Kopioi tuloslinkki",
   "Costs {{points}} points": "Pistekustannus: {{points}}",

@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "В сообщение с изображением результата добавлены ссылки на оба режима игры.",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "Если есть изменения, которых вы ещё не видели, список откроется сам, но не чаще раза в день. Чтобы перечитать его, нажмите «{{whatsNew}}» вверху страницы.",
   "Game stats": "Статистика игр",
   "Wins": "Победы",
@@ -97,6 +98,7 @@
   "Continue demo": "Продолжить демо",
   "Copied": "Скопировано",
   "Copy Chatterino filter": "Копировать фильтр Chatterino",
+  "Copy game links": "Скопировать ссылки на игру",
   "Copy game link": "Копировать ссылку на игру",
   "Copy result link": "Копировать ссылку на результат",
   "Costs {{points}} points": "Стоимость: {{points}} очков",

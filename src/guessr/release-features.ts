@@ -1,6 +1,10 @@
 import { bindAttribute, bindText } from './i18n';
 
 export const guessrFeatures = {
+  gameLinks: {
+    title: 'Copy game links',
+    note: 'Added both game links to the message shared with a score image.',
+  },
   leaderboards: {
     title: 'Leaderboards',
     note: 'Compare average scores across Twitch or in one channel. Open Game stats to see wins, perfect rounds and other results.',
@@ -48,7 +52,7 @@ export const guessrFeatures = {
 } as const;
 
 type Feature = keyof typeof guessrFeatures;
-export const latestFeatures: readonly Feature[] = ['leaderboards'];
+export const latestFeatures: readonly Feature[] = ['gameLinks', 'leaderboards'];
 
 export function newFeatureBadge(feature: Feature) {
   const badge = document.createElement('span');

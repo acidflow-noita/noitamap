@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "Lade till länkar till båda spellägena i meddelandet som delas med poängbilden.",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "Listan öppnas högst en gång om dagen om det finns ändringar som du inte har sett. Välj ”{{whatsNew}}” högst upp för att öppna den igen.",
   "Game stats": "Spelstatistik",
   "Wins": "Vinster",
@@ -97,6 +98,7 @@
   "Continue demo": "Fortsätt demon",
   "Copied": "Kopierat",
   "Copy Chatterino filter": "Kopiera Chatterino-filter",
+  "Copy game links": "Kopiera spellänkar",
   "Copy game link": "Kopiera spellänk",
   "Copy result link": "Kopiera resultatlänk",
   "Costs {{points}} points": "Kostar {{points}} poäng",
