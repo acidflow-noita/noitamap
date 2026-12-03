@@ -1,6 +1,6 @@
 # NoitaGuessr API
 
-This Worker runs in the secondary Cloudflare account, ACID HELPER. The primary authentication Worker is a separate deployment. See [deployment instructions and current resources](DEPLOYMENT.md).
+This Worker serves the NoitaGuessr game API. The authentication Worker handles sign-in separately.
 
 ## Multiplayer connection
 
