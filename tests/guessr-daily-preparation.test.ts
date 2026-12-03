@@ -12,6 +12,8 @@ import { generatedStreamSource } from '../workers/noitamap-guessr/src/generated-
 import { signGameTicket, testGameKeys } from './helpers/game-ticket-keys';
 import { streamRoute } from '../workers/noitamap-guessr/src/streams';
 import type { ParallelInitialization } from '../src/guessr/parallel-types';
+import { advanceStreamRound, closeStreamRound, newStreamGame, revealStreamRound, streamResult } from '../src/guessr/stream-state';
+import { resultMapConfig } from '../src/guessr/result-review-data';
 
 let directory: string;
 beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'guessr-daily-')); vi.spyOn(console, 'log').mockImplementation(() => {}); });
@@ -120,6 +122,18 @@ it('prepares a reusable whole-world image set and publishes its matching private
     expect(JSON.stringify(session)).not.toContain(JSON.parse(saved.source_json as string).preparedSource.key);
     expect(initialized[0].reveals).toHaveLength(3);
     await expect(generatedStreamSource(env, Date.UTC(2026, 9, 26, 12))).rejects.toThrow('still being prepared');
+    const afterMidnight = Date.UTC(2026, 9, 26, 0, 1);
+    let game = newStreamGame(initialized[0].session);
+    for (const reveal of initialized[0].reveals) {
+      game = JSON.parse(JSON.stringify(game));
+      closeStreamRound(game, null, afterMidnight);
+      revealStreamRound(game, reveal, afterMidnight);
+      advanceStreamRound(game, afterMidnight);
+    }
+    const savedResult = JSON.parse(JSON.stringify(streamResult(game)));
+    expect(savedResult.dataset).toEqual(session.dataset);
+    const nextMap = { ...session.config, map: { ...session.config.map, tiles: 'https://next-day.test/map_files/' } };
+    expect(resultMapConfig(savedResult, nextMap)?.map.tiles).toBe(published.referenceDeployment + '/map_files/');
   } finally { database.close(); }
 });
 
