@@ -82,6 +82,7 @@ function fetchSeed(cache: SeedCache, url: string, force: boolean): Promise<numbe
       if (age >= 0 && age < CACHE_MS && saved.utcDate === today &&
         Number.isSafeInteger(saved.seed) && saved.seed > 0 && saved.seed <= 0xffffffff) {
         cache.seed = saved.seed; cache.at = saved.at; cache.utcDate = today;
+        notifyDailySeedIdentity();
       }
     } catch { /* Optional disk cache. */ }
   }

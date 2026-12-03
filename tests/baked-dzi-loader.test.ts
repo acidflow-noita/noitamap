@@ -317,6 +317,26 @@ describe("baked DZI rendering", () => {
     await source.downloadTileStart({ ...job, src: unversioned, tries: 1 });
     expect(fetch).toHaveBeenLastCalledWith(unversioned, expect.objectContaining({ cache: 'default' }));
   });
+  it('retries a failed cached tile once within its first OSD job', async () => {
+    const source: Record<string, any> = {};
+    const origin = 'https://previous-daily-middle.acidflow.stream';
+    addBakedDZIsToOSD({ addTiledImage: (options: any) => options.success({ item: { source } }) },
+      [{ pw: 0, dziUrl: origin + '/map.dzi', x: -17920, y: -31744, width: 35840, bust: '2026-12-02T10:51:12.751Z' }]);
+    const src = origin + '/map_files/17/35_61.webp' + source.queryParams;
+    const job = { src, jobId: 1, timeout: 30000, tries: 1, userData: {}, finish: vi.fn(), fail: vi.fn() };
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response('<html>', { headers: { 'Content-Type': 'text/html' } }))
+      .mockResolvedValueOnce(new Response(new Blob(['tile'], { type: 'image/webp' })));
+    vi.stubGlobal('fetch', fetcher);
+    await source.downloadTileStart(job);
+    expect(fetcher.mock.calls.map(([url, options]) => [url, options.cache])).toEqual([[src, 'force-cache'], [src, 'reload']]);
+    expect(job.finish).toHaveBeenCalledOnce();
+    expect(job.fail).not.toHaveBeenCalled();
+
+    fetcher.mockClear().mockResolvedValue(new Response(null, { status: 503 }));
+    await source.downloadTileStart(job);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(job.fail).toHaveBeenCalledOnce();
+  });
   it('reopens the saved DZI geometry only for the same publication and world', () => {
     const entries = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => entries.get(k), setItem: (k: string, v: string) => entries.set(k, v) });
