@@ -1,9 +1,13 @@
-// Surface sightlines at the snowy ridge, Alchemist, spawn, Mountain Lake and desert.
+// DESIGN_PLAYER_START_POS_X/Y in data/magic_numbers.xml.
+export const startingClearing = { x: 227, y: -85 } as const;
+
+// Fixed gameplay cameras used to register the surface panorama.
 export const surfaceViews = [
   { x: -12400, y: -324 }, // snowy ridge
   { x: -4905, y: -141 },  // valley above the High Alchemist
-  { x: 227, y: -85 },    // starting clearing
+  startingClearing,
   { x: 2816, y: -64 },   // centre of the Mountain Lake scene at (2560, 0)
+  { x: 6189, y: -26 },   // desert ruins hillside, measured with GameGetCameraPos
   { x: 15100, y: -65 },   // eastern desert
 ] as const;
 
@@ -45,19 +49,15 @@ export function surfaceColumns(x: number, step: number, width: number, views: re
 
 type AlphaSheet = { width: number; height: number; alpha: Uint8Array };
 
-// Read the ridge once. Its upper silhouettes, including the etched church,
-// stay at native scale. The slopes share the extra width between viewpoints.
-function mountainShape(sprite: AlphaSheet) {
+// Locate the crests and the saddles separating them in the original sheet.
+function silhouette(sprite: AlphaSheet, threshold: number) {
   const { width, height, alpha } = sprite;
   const tops = new Uint16Array(width).fill(height);
   for (let x = 0; x < width; x++) {
     for (let y = 0; y < height; y++) {
-      if (alpha[y * width + x] > 127) { tops[x] = y; break; }
+      if (alpha[y * width + x] > threshold) { tops[x] = y; break; }
     }
   }
-  const high = Math.min(...tops), low = Math.max(...tops);
-  const shoulder = high + (low - high) * 0.45;
-  const slopes = Float64Array.from(tops, y => Math.max(0, y - shoulder));
   const peaks = new Set<number>();
   // Match visible summits, ignoring isolated pixel steps on long slopes.
   const radius = Math.min(24, Math.floor((width - 1) / 2));
@@ -72,49 +72,107 @@ function mountainShape(sprite: AlphaSheet) {
     }
     if (summit && Math.min(before, after) - tip >= 5) peaks.add(x);
   }
-  return { slopes, peaks };
+  // Disconnected silhouettes have entire columns of clear sky between objects.
+  const empty = tops.some(t => t === height) ? Uint8Array.from(tops, (t, x) => {
+    if (t !== height) return 0;
+    for (let y = 0; y < height; y++) if (alpha[y * width + x]) return 0;
+    return 1;
+  }) : undefined;
+  return { tops, peaks, empty };
 }
 
-function projectGap(view: Sightline, left: number, right: number, rate: number,
-  { slopes, peaks }: ReturnType<typeof mountainShape>) {
-  const first = Math.floor(view.gapStart + left), end = Math.floor(view.gapEnd + right);
-  const length = view.gapEnd - view.gapStart, width = slopes.length;
-  const columns = new Uint16Array(length);
-  if (end <= first) {
-    // Two nearby frozen views can contain the same part of a sheet. Join
-    // across their overlap without inserting another full mountain range.
-    for (let i = 0; i < length; i++) columns[i] = wrap(Math.floor(first + (end - first) * i / length), width);
-    return columns;
+// Find low shoulders on either side of the tallest crest. Between registered
+// observations, reflect the lower contours at those shoulders. Noita’s clouds
+// and mountain feet then retain the original pixel scale and opacity.
+function walkLowerSilhouette(tops: Uint16Array) {
+  const width = tops.length;
+  let summit = 0;
+  for (let i = 1; i < width; i++) if (tops[i] < tops[summit]) summit = i;
+  const reach = Math.floor(width / 4);
+  function shoulder(direction: number) {
+    let best = summit;
+    for (let d = 1; d <= reach; d++) {
+      const u = summit + d * direction;
+      if (tops[wrap(u, width)] > tops[wrap(best, width)]) best = u;
+    }
+    return best;
   }
+  const west = shoulder(-1), east = shoulder(1), span = width - (east - west);
+  function walk(from: number, direction: number) {
+    const stop = direction > 0 ? west : east;
+    const available = wrap((stop - from) * direction, width);
+    const turn = from + available * direction;
+    return (distance: number) => {
+      if (distance <= available) return from + distance * direction;
+      const excursion = wrap(distance - available, 2 * span);
+      return turn - direction * Math.min(excursion, 2 * span - excursion);
+    };
+  }
+  return walk;
+}
 
+// Preserve each registered view and each summit at its camera longitude. Where
+// adjacent observations overlap, join complete source strips at their closest
+// matching slopes. All samples come from the original row of the artwork.
+function projectGap(view: Sightline, left: number, right: number, rate: number, phase: number,
+  { tops, peaks, empty }: ReturnType<typeof silhouette>, cloud?: AlphaSheet) {
+  const first = Math.floor(view.gapStart + left), end = Math.floor(view.gapEnd + right);
+  const length = view.gapEnd - view.gapStart, width = tops.length;
+  const columns = new Int32Array(length);
+  const walk = walkLowerSilhouette(tops);
   let start = first, startX = 0;
   function join(stop: number, stopX: number) {
-    const extra = stopX - startX - (stop - start);
-    let total = 0;
-    for (let u = start; u < stop; u++) total += slopes[wrap(u, width)];
-    let accumulated = 0, x = startX;
-    for (let u = start; u < stop; u++) {
-      const texel = wrap(u, width);
-      accumulated += total ? slopes[texel] / total : 1 / (stop - start);
-      const next = u + 1 === stop ? stopX : startX + u + 1 - start + Math.round(extra * accumulated);
-      columns.fill(texel, x, next);
-      x = next;
+    const distance = stopX - startX;
+    if (!distance) return;
+    if (empty) {
+      let a = 0, b = 0;
+      while (a < width && !empty[wrap(start + a, width)]) a++;
+      while (b < width && !empty[wrap(stop - b, width)]) b++;
+      if (a + b <= distance && a < width && b < width) {
+        const clear = start + a;
+        columns.fill(clear, startX, stopX);
+        for (let i = 0; i < a; i++) columns[startX + i] = start + i;
+        for (let i = 1; i <= b; i++) columns[stopX - i] = stop - i;
+        start = stop;
+        startX = stopX;
+        return;
+      }
     }
+    const outgoing = walk(start, 1), incoming = walk(stop, -1);
+    const middle = distance / 2;
+    let cut = Math.floor(middle), minimum = Infinity;
+    const margin = Math.min(Math.floor(distance / 3), Math.ceil(viewWidth / 2));
+    const reach = Math.min(width / 2, middle - margin);
+    for (let x = Math.ceil(middle - reach); x <= Math.floor(middle + reach); x++) {
+      let cost = Math.abs(x - middle) / Math.max(1, distance);
+      for (const dx of [-8, -2, 0, 2, 8]) {
+        if (x + dx < 0 || x + dx > distance) continue;
+        cost += Math.abs(tops[wrap(outgoing(x + dx), width)] - tops[wrap(incoming(distance - x - dx), width)]);
+      }
+      // Match the puffs inside a cloud as well as its outline. Their authored
+      // alpha bands can differ even where adjacent outer contours are level.
+      if (cloud && cost < minimum) {
+        const a = wrap(outgoing(x), width), b = wrap(incoming(distance - x), width);
+        for (let y = Math.min(tops[a], tops[b]); y < cloud.height && cost < minimum; y += 8)
+          cost += Math.abs(cloud.alpha[y * width + a] - cloud.alpha[y * width + b]) / 32;
+      }
+      if (cost < minimum) { minimum = cost; cut = x; }
+    }
+    for (let x = 0; x < distance; x++)
+      columns[startX + x] = x < cut ? outgoing(x) : incoming(distance - x);
     start = stop;
     startX = stopX;
   }
   for (let u = first + 1; u < end; u++) {
     if (!peaks.has(wrap(u, width))) continue;
-    // Invert the game camera's center sample to place the summit in the
-    // same part of the world. Leave room for both neighboring frozen views.
-    const x = Math.round((u - leftOffset) / rate + leftOffset - view.gapStart);
+    const x = Math.round((u - leftOffset - phase) / rate + leftOffset - view.gapStart);
     if (x - startX >= u - start && length - x >= end - u) join(u, x);
   }
   join(end, length);
   return columns;
 }
 
-// For tiled clouds, switch between the two registered sheets where adjacent
+// For the storm ceiling, switch between registered sheets where adjacent
 // columns have the closest coverage. Every column on either side stays 1:1.
 function cloudJoin(sprite: AlphaSheet, view: Sightline, left: number, right: number) {
   const { width, height, alpha } = sprite;
@@ -132,24 +190,115 @@ function cloudJoin(sprite: AlphaSheet, view: Sightline, left: number, right: num
   return best;
 }
 
-export function sceneryColumns(id: number, sprite: AlphaSheet, rate: number, phase = 0) {
-  const { width } = sprite;
-  const mountain = id >= 5 && id <= 7 ? mountainShape(sprite) : undefined;
+// Keep the unwrapped source coordinate until we recover its camera. Wrapping
+// the ridge first would lose which repeat of the cloud sheets was visible.
+export function sceneryCamera(id: number, sprite: AlphaSheet, rate: number, phase = 0) {
+  const ordinaryCloud = id === 3 || id === 4;
+  const shape = ordinaryCloud || (id >= 5 && id <= 7)
+    ? silhouette(sprite, ordinaryCloud ? 0 : 127) : undefined;
   const cache = new Map<number, (wx: number) => number>();
   return (view: Sightline) => {
     let sample = cache.get(view.left.x);
     if (!sample) {
       const left = (view.left.x - leftOffset) * (rate - 1) + phase;
       const right = (view.right.x - leftOffset) * (rate - 1) + phase;
-      if (mountain) {
-        const columns = projectGap(view, left, right, rate, mountain);
-        sample = wx => wx < view.gapStart ? wrap(Math.floor(wx + left), width) : columns[Math.floor(wx - view.gapStart)];
+      if (shape) {
+        const columns = projectGap(view, left, right, rate, phase, shape, ordinaryCloud ? sprite : undefined);
+        sample = wx => wx < view.gapStart ? view.left.x - leftOffset :
+          (columns[Math.floor(wx - view.gapStart)] + 0.5 - wx - phase) / (rate - 1);
       } else {
         const join = cloudJoin(sprite, view, left, right);
-        sample = wx => wrap(Math.floor(wx + (wx < join ? left : right)), width);
+        sample = wx => (wx < join ? view.left.x : view.right.x) - leftOffset;
       }
       cache.set(view.left.x, sample);
     }
     return sample;
+  };
+}
+
+export function sceneryColumns(id: number, sprite: AlphaSheet, rate: number, phase = 0,
+  cameraForView = sceneryCamera(id, sprite, rate, phase)) {
+  return (view: Sightline) => {
+    const cameraLeft = cameraForView(view);
+    return (wx: number) => wrap(Math.floor(wx + cameraLeft(wx) * (rate - 1) + phase), sprite.width);
+  };
+}
+
+// A ridge can join two observations where its opaque slopes already agree.
+// If the translucent bank has a different outline there, carry its outgoing
+// or incoming artwork to the nearest matching column at the original scale.
+export function ridgeCloudColumns(sprite: AlphaSheet, rate: number, phase: number,
+  ridgeCamera: ReturnType<typeof sceneryCamera>) {
+  const { width, height, alpha } = sprite;
+  const cache = new Map<number, Int32Array>();
+  const at = (wx: number, origin: number) => wrap(Math.floor(wx + origin * (rate - 1) + phase), width);
+  function distance(a: number, b: number, limit = Infinity) {
+    let total = 0;
+    for (let y = 0; y < height && total < limit; y++)
+      total += Math.abs(alpha[y * width + a] - alpha[y * width + b]);
+    return total;
+  }
+  let nativeStep = 0;
+  for (let u = 0; u < width; u++) nativeStep = Math.max(nativeStep, distance(u, (u + 1) % width));
+  const signedStep = (a: number, b: number) => wrap(b - a + width / 2, width) - width / 2;
+  function join(view: Sightline) {
+    const camera = ridgeCamera(view);
+    const start = view.gapStart, n = view.gapEnd - start;
+    // Include one column of each protected gameplay view at the two ends.
+    const source = new Int32Array(n + 2);
+    source[0] = at(start - 1, view.left.x - leftOffset);
+    for (let i = 1; i <= n; i++) source[i] = at(start + i - 1, camera(start + i - 1));
+    source[n + 1] = at(view.gapEnd, view.right.x - leftOffset);
+    const cuts = [];
+    for (let i = 1; i < source.length; i++)
+      if (Math.abs(signedStep(source[i - 1], source[i])) > 2) cuts.push(i);
+    const columns = source.slice();
+    for (let j = 0; j < cuts.length; j++) {
+      const cut = cuts[j];
+      let best = cut, cost = distance(source[cut - 1], source[cut]);
+      if (cost <= nativeStep) continue;
+      const lo = j ? Math.ceil((cuts[j - 1] + cut) / 2) : 1;
+      const hi = j + 1 < cuts.length ? Math.floor((cut + cuts[j + 1]) / 2) : n + 1;
+      const outgoing = Math.sign(signedStep(source[Math.max(lo - 1, cut - 4)], source[cut - 1])) || 1;
+      const incoming = Math.sign(signedStep(source[cut], source[Math.min(hi, cut + 3)])) || 1;
+      const west = (i: number) => wrap(source[cut - 1] + (i - cut + 1) * outgoing, width);
+      const east = (i: number) => wrap(source[cut] + (i - cut) * incoming, width);
+      const reach = Math.min(width, Math.max(hi - cut, cut - lo));
+      for (let d = 1; d <= reach && cost > nativeStep; d++) {
+        for (const i of [cut - d, cut + d]) {
+          if (i < lo || i > hi) continue;
+          const delta = i < cut ? distance(source[i - 1], east(i), cost) : distance(west(i - 1), source[i], cost);
+          if (delta < cost) { cost = delta; best = i; }
+        }
+      }
+      for (let i = best; i < cut; i++) columns[i] = east(i);
+      for (let i = cut; i < best; i++) columns[i] = west(i);
+      if (cost > nativeStep) {
+        // If the profiles never meet, traverse the intervening real texels.
+        // Grow only as far as needed, staying outside the registered views.
+        let a = best - 1, b = best;
+        let delta = signedStep(columns[a], columns[b]);
+        while (Math.abs(delta) > b - a && (a > lo - 1 || b < hi)) {
+          if (a > lo - 1) a--;
+          if (b < hi) b++;
+          delta = signedStep(columns[a], columns[b]);
+        }
+        const spare = b - a - Math.abs(delta);
+        if (spare >= 0) {
+          const turn = Math.floor(spare / 2), direction = Math.sign(delta) || outgoing;
+          for (let k = 1; k < b - a; k++) {
+            const step = k <= turn ? -k : k - 2 * turn - spare % 2;
+            columns[a + k] = wrap(columns[a] + direction * step, width);
+          }
+        }
+      }
+    }
+    return columns;
+  }
+  return (view: Sightline) => {
+    let columns = cache.get(view.left.x);
+    if (!columns) { columns = join(view); cache.set(view.left.x, columns); }
+    return (wx: number) => wx < view.gapStart ? at(wx, view.left.x - leftOffset) :
+      columns[1 + Math.floor(wx - view.gapStart)];
   };
 }

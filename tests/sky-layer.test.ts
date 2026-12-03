@@ -95,7 +95,7 @@ it('holds incoming sky tiles until the whole overview is ready and releases work
     constructor() { deliver = data => this.onmessage({ data }); }
   });
   vi.stubGlobal('OffscreenCanvas', class {});
-  let overviewLoaded!: () => void;
+  let overviewLoaded!: (draw?: overview.DrawSkyOverview) => void;
   const removeOverview = vi.fn();
   vi.spyOn(overview, 'attachSkyOverview').mockImplementation((_v, _bitmap, _captures, loaded) => {
     overviewLoaded = loaded;
@@ -117,7 +117,8 @@ it('holds incoming sky tiles until the whole overview is ready and releases work
   expect(event.getData).not.toHaveBeenCalled();
   expect(capture.requestInvalidate).toHaveBeenCalledOnce();
   expect(terrain.requestInvalidate).not.toHaveBeenCalled();
-  overviewLoaded();
+  const drawOverview = vi.fn();
+  overviewLoaded(drawOverview);
   expect(postMessage).toHaveBeenLastCalledWith({ type: 'paint', id: 1,
     rect: { x: +image.TopLeft.X + (3 * tileSize - +image.Overlap) * 2,
       y: +image.TopLeft.Y + (2 * tileSize - +image.Overlap) * 2, width: 516, height: 516, step: 2 } });
@@ -126,6 +127,11 @@ it('holds incoming sky tiles until the whole overview is ready and releases work
   expect(ctx.drawImage).toHaveBeenCalledWith(bitmap, 0, 0);
   expect(ctx.globalCompositeOperation).toBe('lighter');
   expect(bitmap.close).toHaveBeenCalledOnce();
+  const coarse = { ...event, tile: { level: 10, x: 0, y: 0 } };
+  const paints = postMessage.mock.calls.length;
+  await handlers.get('tile-invalidated')(coarse);
+  expect(drawOverview).toHaveBeenCalledWith(ctx, expect.objectContaining({ step: skyOverviewRect.step }));
+  expect(postMessage).toHaveBeenCalledTimes(paints);
   const queued = handlers.get('tile-invalidated')(event);
   clearSeededSky(viewer); await queued;
   expect(terminate).toHaveBeenCalledOnce();
@@ -142,8 +148,13 @@ it('switches resident sky tiles and the overview together, even if another seed 
   const frames: Promise<void>[] = [];
   const ctx = { save() {}, restore() {}, drawImage() {} };
   let selection = '';
+  const cachedTile = (y: number) => ({ level: 16, x: 0, y, loaded: true, processing: false, unload: vi.fn() });
+  const visibleTile = cachedTile(0), hiddenTile = cachedTile(2), undergroundTile = cachedTile(180);
+  const inProgressTile = { ...cachedTile(4), processing: true };
   const captures = getTileData('dynamic-main-branch').map((entry, i) => {
     const item = {
+      lastDrawn: [{ tile: visibleTile }],
+      viewer: { tileCache: { getLoadedTilesFor: () => i ? [] : [visibleTile, hiddenTile, undergroundTile, inProgressTile] } },
       source: { tilesUrl: entry.url.replace(/\.dzi$/, '_files/'), maxLevel: 16, tileOverlap: 0,
         getTileWidth: () => 256, getTileHeight: () => 256, getTileBounds: () => ({ width: 256, height: 256 }) },
       requestInvalidate(_restore?: boolean, _viewportOnly?: boolean, stamp?: number) {
@@ -185,6 +196,8 @@ it('switches resident sky tiles and the overview together, even if another seed 
   await Promise.all(frames);
 
   select('yesterday', 2);
+  expect(hiddenTile.unload).toHaveBeenCalledExactlyOnceWith(true);
+  for (const tile of [visibleTile, undergroundTile, inProgressTile]) expect(tile.unload).not.toHaveBeenCalled();
   const loading = handlers.get('tile-loaded')!;
   // OSD can finish the first download while a newer invalidation is pending.
   // Its load handler must wait for the new pixels before admitting this tile.

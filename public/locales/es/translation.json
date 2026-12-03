@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mountainRidges": "Se corrigieron las crestas montañosas estiradas y las nubes mal colocadas. Al cambiar de semilla, primero se actualiza el cielo visible.",
     "mapGroups": "El menú ahora agrupa los mapas por tipo. UPS está en Especiales.",
     "weatherTitle": "Lluvia y nieve",
     "weather": "Se añadió el tiempo de cada semilla. Cuando llueva o nieve, acerca el mapa en una zona al aire libre para ver cómo el viento arrastra las gotas o los copos.",

@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mountainRidges": "Corrette le creste montuose deformate e la posizione delle nuvole. Cambiando seed, la parte visibile del cielo si aggiorna per prima.",
     "mapGroups": "Il menu raggruppa le mappe per tipo. UPS si trova nella sezione Speciali.",
     "weatherTitle": "Pioggia e neve",
     "weather": "Aggiunto il meteo per ogni seed. Quando piove o nevica, ingrandisci una zona all’aperto per vedere il vento spostare le gocce o i fiocchi.",

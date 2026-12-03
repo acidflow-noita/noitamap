@@ -1,4 +1,4 @@
-import { surfaceColumns, surfaceViews } from './mountain-panorama.ts';
+import { startingClearing, surfaceColumns, surfaceViews } from './mountain-panorama.ts';
 import type { SkyCamera, SkyRect } from './parallax';
 
 type Grade = [red: number, green: number, blue: number, grayscale: number];
@@ -6,8 +6,6 @@ export interface SkyGradeIndex { width: number; height: number; offsetY: number;
 
 const neutral: Grade = [1, 1, 1, 0];
 const chunk = 512;
-// DESIGN_PLAYER_START_POS_X/Y in data/magic_numbers.xml.
-const startCamera = { x: 227, y: -85 };
 
 export function createSkyGrading({ width, height, offsetY, targets }: SkyGradeIndex,
   encoded: Uint8Array, snowy: boolean, frame: number) {
@@ -27,14 +25,13 @@ export function createSkyGrading({ width, height, offsetY, targets }: SkyGradeIn
 
   // The game applies the camera's biome grade to the whole frame. Blend the
   // registered surface views in world space, including the player's start.
-  const startingGrade = cameraGrade(startCamera);
-  const views = [surfaceViews[0], surfaceViews[1], startCamera, surfaceViews[2]];
+  const startingGrade = cameraGrade(startingClearing);
   return (rgba: Uint8ClampedArray, camera?: SkyCamera, rect?: SkyRect) => {
     if (!camera && rect && rect.y + rect.height * rect.step > -1024) {
       const { x, y, width: pixels, height: rows, step } = rect;
       const columns = new Float32Array(pixels * 4);
       const base = grades[startingGrade];
-      for (const { first, end, view } of surfaceColumns(x, step, pixels, views, width * chunk).spans) {
+      for (const { first, end, view } of surfaceColumns(x, step, pixels, surfaceViews, width * chunk).spans) {
         const left = grades[cameraGrade(view.left)], right = grades[cameraGrade(view.right)];
         for (let col = first; col < end; col++) {
           const t = Math.max(0, (x + (col + 0.5) * step - view.gapStart) / (view.gapEnd - view.gapStart));

@@ -1,4 +1,4 @@
-import { sceneryColumns, surfaceColumns } from './mountain-panorama.ts';
+import { ridgeCloudColumns, sceneryCamera, sceneryColumns, surfaceColumns } from './mountain-panorama.ts';
 import type { StartingSky } from './start-state';
 
 // Noita/config.xml and data/magic_numbers.xml. The foreground camera includes
@@ -115,15 +115,25 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
     [6, 25, 39.49], [5, 25, 39.49], [8, 20, 0]];
   const foreground = art.sprites.get(6);
   const foregroundColumns = foreground && sceneryColumns(6, foreground, stockResolution.width / gameView.width / 25);
+  // The distant ridge lies between the two ordinary cloud banks. Freeze their
+  // common camera before applying each sheet's own parallax rate and drift.
+  const ridge = art.sprites.get(7);
+  const ridgeCamera = ridge && sceneryCamera(7, ridge, stockResolution.width / gameView.width / 40);
   const sprites = stack.flatMap(([id, depth, offsetY]) => {
     const sprite = art.sprites.get(id);
+    if (!sprite) return [];
     const phase = (id === 3 || id === 4 || id >= 8) ? state.cloudDrift * 50 / depth : 0;
+    const rate = depth ? stockResolution.width / gameView.width / depth : 0;
+    let panoramaColumn;
+    if (foregroundColumns && (id === 5 || id === 6) && foreground?.width === sprite.width)
+      panoramaColumn = foregroundColumns;
+    else if (ridgeCamera && (id === 3 || id === 4))
+      panoramaColumn = ridgeCloudColumns(sprite, rate, phase, ridgeCamera);
+    else panoramaColumn = sceneryColumns(id, sprite, rate, phase, id === 7 ? ridgeCamera : undefined);
     // 0x889448 inserts a copy of bitmap row zero before the first row.
     // The base and first sprite therefore share row zero at draw time.
-    return sprite ? [{ ...sprite, id, depth, offsetY, phase, color: colors[id - 1], rows: classifySpriteRows(sprite),
-      panoramaColumn: foregroundColumns && (id === 5 || id === 6) && foreground?.width === sprite.width
-        ? foregroundColumns : sceneryColumns(id, sprite, depth ? stockResolution.width / gameView.width / depth : 0, phase),
-      cap: id >= 8 ? stormCap(sprite) : undefined }] : [];
+    return [{ ...sprite, id, depth, offsetY, phase, color: colors[id - 1], rows: classifySpriteRows(sprite),
+      panoramaColumn, cap: id >= 8 ? stormCap(sprite) : undefined }];
   });
   const night = clamp((0.55 - Math.abs(state.time - 0.57) - 0.4) * 10, 0, 1);
   const fogColor = 255 * (0.7 - 0.5 * night); // post_final.frag background fog
@@ -151,7 +161,7 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
       if (layer.id >= 8) opacity = clouds * 0.6;
       if (opacity < 1 / 255) return [];
       // Native sends the vertex color (including alpha) as packed bytes.
-      const columns = new Uint32Array(width);
+      const columns = new Int32Array(width);
       const rate = layer.depth ? scale / layer.depth : 0;
       if (surface) {
         for (const { first, end, view } of surface.spans) {

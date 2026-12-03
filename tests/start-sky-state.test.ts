@@ -24,7 +24,7 @@ describe('Noita starting sky', () => {
     expect(returning).toMatchObject({
       time: 0.1648452877998352, noGradient: true, type: 'rain',
       fog: 0.28658485412597656, clouds: 0, elapsed: 0,
-      startCloud1Y: -3.324381113052368, startCloud2Y: 54.31428527832031,
+      startCloud1Y: 34.5, startCloud2Y: Math.fround(81.7),
       cloudLayer1Y: 6.182781219482422, cloudLayer2Y: -25.534706115722656,
     });
     expect(startingSky(786433191, 0, november, false, 0)).toEqual({
@@ -69,15 +69,14 @@ describe('Noita starting sky', () => {
     expect(startingSky(420807399, 0, date).cloudDrift).toBeCloseTo(-30.8969, 3);
   });
 
-  it('freezes each cloud bank inside its own native starting range', () => {
+  it('uses the native mean for unseeded starting heights and seeded targets as the sky settles', () => {
     for (const seed of [0, 4208, 420807399, 0x7fffffff, 0xffffffff]) {
       const { startCloud1Y, startCloud2Y } = startingSky(seed, 0, winter);
-      expect(startCloud1Y).toBeGreaterThanOrEqual(-5);
-      expect(startCloud1Y).toBeLessThanOrEqual(74);
-      expect(startCloud2Y).toBeGreaterThanOrEqual(Math.fround(36.4));
-      expect(startCloud2Y).toBeLessThanOrEqual(127);
+      expect(startCloud1Y).toBe(34.5);
+      expect(startCloud2Y).toBe(Math.fround(81.7));
       expect(startingSky(seed, 0, november)).toMatchObject({ startCloud1Y, startCloud2Y });
     }
+    expect(startingSky(4208, 0, winter).cloud1Y).not.toBe(startingSky(420807399, 0, winter).cloud1Y);
   });
 
   it('preserves native atmospheric fog on a seed with no precipitation', () => {

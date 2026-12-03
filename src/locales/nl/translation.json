@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mountainRidges": "Uitgerekte bergkammen en verkeerd geplaatste wolken gecorrigeerd. Bij het wisselen van seed wordt eerst de zichtbare lucht bijgewerkt.",
     "mapGroups": "Het kaartmenu groepeert de kaarten nu op type. UPS staat onder Speciale kaarten.",
     "weatherTitle": "Regen en sneeuw",
     "weather": "Weer per seed toegevoegd. Zoom bij regen of sneeuw in op een plek in de openlucht om te zien hoe de wind de druppels of vlokken meevoert.",

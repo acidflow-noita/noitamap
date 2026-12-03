@@ -4,7 +4,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { painterFromArchive } from '../src/sky/art';
 import { createSkyPainter, spriteFiles, type SkySprite } from '../src/sky/parallax';
-import { sceneryColumns, surfaceColumns, surfaceViews } from '../src/sky/mountain-panorama';
+import { ridgeCloudColumns, sceneryCamera, sceneryColumns, surfaceColumns, surfaceViews } from '../src/sky/mountain-panorama';
 import { startingSky } from '../src/sky/start-state';
 
 const state = { ...startingSky(786433191, 0, new Date('2026-12-01T12:00:00Z')),
@@ -171,7 +171,68 @@ it('renders one copy of each foreground summit per 8,540 world pixels, including
   expect([...overview]).toEqual([...detail].filter((_, i) => i % 4 === 0));
 });
 
-it('places the far summit near the desert ruins once, at its native camera longitude', () => {
+it('advances mountain artwork one source column per world pixel between the lake and desert', () => {
+  const width = 800, height = 40;
+  const alpha = new Uint8Array(width * height);
+  for (let x = 0; x < width; x++)
+    for (let y = Math.min(height - 1, Math.floor(Math.abs(x - 400) / 8)); y < height; y++) alpha[y * width + x] = 255;
+  const sample = sceneryColumns(7, { width, height, alpha }, 1280 / 427 / 40);
+  const from = 2500, count = 12000;
+  let previous: number | undefined, longest = 0, run = 0;
+  for (const { first, end, view } of surfaceColumns(from, 1, count).spans) {
+    const column = sample(view);
+    for (let x = first; x < end; x++) {
+      const tx = ((column(from + x + 0.5) % width) + width) % width;
+      run = previous === tx ? run + 1 : 1;
+      longest = Math.max(longest, run);
+      previous = tx;
+    }
+  }
+  expect(longest).toBeLessThanOrEqual(2); // A registered strip can meet another at the same texel.
+});
+
+it('places an isolated translucent cloud once at its seed-shifted longitude between registered views', () => {
+  const width = 1140, height = 300, crest = 820, phase = 18;
+  const alpha = new Uint8Array(width * height);
+  for (let x = 0; x < width; x++) {
+    const top = 210 - Math.max(0, 150 - Math.abs(x - crest));
+    for (let y = top; y < height; y++) alpha[y * width + x] = 102;
+  }
+  const rate = 1280 / 427 / 30;
+  const sample = sceneryColumns(4, { width, height, alpha }, rate, phase);
+  const from = 4800, count = 3100, matches: number[] = [];
+  const views = [{ x: 2816, y: -64 }, { x: 15100, y: -65 }];
+  for (const { first, end, view } of surfaceColumns(from, 1, count, views).spans) {
+    const at = sample(view);
+    for (let x = first; x < end; x++) if (at(from + x + 0.5) === crest) matches.push(from + x);
+  }
+  expect(matches).toHaveLength(1);
+  expect(Math.abs(matches[0] - ((crest - 214.5 - phase) / rate + 214.5))).toBeLessThanOrEqual(1);
+});
+
+it('keeps the full mountain foot behind translucent clouds between registered views', () => {
+  const width = 800, height = 512;
+  const alpha = new Uint8Array(width * height);
+  for (let x = 0; x < width; x++) {
+    const top = 100 + Math.round(70 * Math.cos(x * 2 * Math.PI / width));
+    for (let y = top; y < height; y++) alpha[y * width + x] = 255;
+  }
+  const sample = sceneryColumns(7, { width, height, alpha }, 1280 / 427 / 40);
+  for (const offset of [-35840, 0, 35840]) {
+    const from = 2816 + offset, count = 15100 - 2816;
+    const valid = surfaceColumns(from, 1, count).spans.every(({ first, end, view }) => {
+      const column = sample(view);
+      for (let x = first; x < end; x++) {
+        const u = column(from + x + 0.5);
+        if (u < 0 || u >= width || alpha[170 * width + u] !== 255) return false;
+      }
+      return true;
+    });
+    expect(valid).toBe(true);
+  }
+});
+
+function sourceSheet(id: number): SkySprite {
   const data = gunzipSync(readFileSync(new URL('../src/sky/sky-art.bin', import.meta.url)));
   const header = data.readUInt32LE(0);
   const { sprites } = JSON.parse(data.subarray(4, 4 + header).toString()) as {
@@ -180,21 +241,81 @@ it('places the far summit near the desert ruins once, at its native camera longi
   let offset = 4 + header + 11 * 512 * 3;
   for (const sprite of sprites) {
     const area = sprite.width * sprite.height;
-    if (sprite.id !== 7) { offset += area * (sprite.hasColor ? 5 : 1); continue; }
-    const rate = 1280 / 427 / 40;
-    const getColumn = sceneryColumns(7, { ...sprite, alpha: data.subarray(offset, offset + area) }, rate);
-    const from = 5200, width = 1800, marked: number[] = [];
-    for (const { first, end, view } of surfaceColumns(from, 1, width).spans) {
-      const at = getColumn(view);
-      for (let i = first; i < end; i++) if (at(from + i + 0.5) === 644) marked.push(from + i);
-    }
-    // This peak is the highest point of Noita's far sheet. The old 93-pixel
-    // loop repeated foothills throughout this stretch and omitted the summit.
-    expect(marked).toHaveLength(1);
-    expect(Math.abs(marked[0] - 5946)).toBeLessThanOrEqual(1);
-    return;
+    if (sprite.id === id) return { ...sprite, alpha: data.subarray(offset, offset + area) };
+    offset += area * (sprite.hasColor ? 5 : 1);
   }
-  throw Error('Far mountain artwork missing');
+  throw Error('Missing artwork for sky layer ' + id);
+}
+
+it('preserves the far ridge measured in the desert ruins gameplay capture', () => {
+  const rate = 1280 / 427 / 40, ridge = sourceSheet(7);
+  const getColumn = sceneryColumns(7, ridge, rate);
+  const from = 5200, width = 1800, marked: number[] = [];
+  for (const { first, end, view } of surfaceColumns(from, 1, width).spans) {
+    const at = getColumn(view);
+    for (let i = first; i < end; i++) if (at(from + i + 0.5) === 644) marked.push(from + i);
+  }
+  expect(marked).toEqual([6171]);
+  // Stock 1280 × 720 F2 screenshot, seed 1762272578, camera (6189,-26).
+  // Left and right edges of the solid mountain at three screen heights,
+  // measured at gameplay texel centres, away from foreground terrain and UI.
+  const paint = createSkyPainter(fixture(7, ridge), state);
+  const mask = new Uint8Array(427).fill(255);
+  for (const [sy, left, right] of [[15, 164, 221], [25, 153, 227], [35, 145, 233]]) {
+    const row = paint({ x: 5975, y: -146 + sy, width: 427, height: 1, step: 1 }, mask);
+    const edge = Array.from({ length: 160 }, (_, i) => 90 + i).filter(x => row[x * 4] === 255);
+    expect([edge[0], edge.at(-1)]).toEqual([left, right]);
+  }
+});
+
+it('joins the shipped cloud banks within their native column-to-column alpha change', () => {
+  const scale = 1280 / 427;
+  const camera = sceneryCamera(7, sourceSheet(7), scale / 40);
+  const { cloudDrift } = startingSky(1762272578, 0, new Date('2026-12-02T20:00:00Z'));
+  for (const [id, depth] of [[3, 50], [4, 30]]) {
+    const { width, height, alpha } = sourceSheet(id);
+    const sample = ridgeCloudColumns({ width, height, alpha }, scale / depth, cloudDrift * 50 / depth, camera);
+    const difference = (a: number, b: number) => {
+      let sum = 0;
+      for (let y = 0; y < height; y++) sum += Math.abs(alpha[y * width + a] - alpha[y * width + b]);
+      return sum;
+    };
+    const nativeMax = Math.max(...Array.from({ length: width }, (_, x) => difference(x, (x + 1) % width)));
+    const start = -53760, count = 107520;
+    let last: number | undefined, maxJoin = 0;
+    for (const { first, end, view } of surfaceColumns(start, 1, count).spans) {
+      const column = sample(view);
+      for (let i = first; i < end; i++) {
+        const u = column(start + i + 0.5);
+        if (last !== undefined) {
+          const step = Math.abs(u - last);
+          if (Math.min(step, width - step) > 2) maxJoin = Math.max(maxJoin, difference(u, last));
+        }
+        last = u;
+      }
+    }
+    expect(maxJoin).toBeLessThanOrEqual(nativeMax);
+  }
+});
+
+it('samples the ordinary cloud in front of the far ridge from the same frozen camera between landmarks', () => {
+  const ridge = { width: 800, height: 512, alpha: new Uint8Array(800 * 512) };
+  for (let x = 0; x < ridge.width; x++) {
+    const top = 90 + Math.round(65 * Math.cos(x * 2 * Math.PI / ridge.width));
+    for (let y = top; y < ridge.height; y++) ridge.alpha[y * ridge.width + x] = 255;
+  }
+  const width = 211;
+  const cloud = { width, height: 512, alpha: Uint8Array.from({ length: width * 512 }, (_, i) => i % width) };
+  const art = fixture(4, cloud);
+  art.sprites.set(7, ridge);
+  const drift = 17, paint = createSkyPainter(art, { ...state, cloudDrift: drift });
+  const scale = 1280 / 427, observation = sceneryCamera(7, ridge, scale / 40);
+  for (const wx of [-8000, 4200, 8300, 19000, 44400]) {
+    const { view } = surfaceColumns(wx, 1, 1).spans[0];
+    const origin = observation(view)(wx + 0.5);
+    const texel = Math.floor(wx + 0.5 + origin * (scale / 30 - 1) + drift * 50 / 30);
+    expect(paint(pixel(wx, -20), opaque)[0]).toBe((texel % width + width) % width);
+  }
 });
 
 it('keeps the high sky graded and places the sunset band at each fixed horizon', () => {

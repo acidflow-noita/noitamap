@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mountainRidges": "Korjattu venyneet vuorenharjanteet ja pilvien sijainti. Siemenen vaihtuessa näkyvä taivas päivittyy ensin.",
     "mapGroups": "Karttavalikko ryhmittelee kartat nyt tyypin mukaan. UPS löytyy kohdasta Erikoiskartat.",
     "weatherTitle": "Vesi- ja lumisade",
     "weather": "Lisätty siemenen mukainen sää. Kun sataa vettä tai lunta, lähennä ulkoaluetta, niin näet tuulen kuljettavan pisaroita tai hiutaleita.",

@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mountainRidges": "Poprawiono rozciągnięte grzbiety górskie i położenie chmur. Po zmianie ziarna najpierw aktualizuje się widoczna część nieba.",
     "mapGroups": "Menu map jest teraz podzielone według typu. Mapa UPS znajduje się w sekcji Specjalne.",
     "weatherTitle": "Deszcz i śnieg",
     "weather": "Dodano pogodę zależną od ziarna. Gdy pada deszcz lub śnieg, przybliż mapę na otwartej przestrzeni, aby zobaczyć, jak wiatr niesie krople lub płatki.",

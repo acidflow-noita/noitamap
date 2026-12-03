@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "mountainRidges": "Verzerrte Bergkämme und falsch platzierte Wolken korrigiert. Beim Seedwechsel aktualisiert sich zuerst der sichtbare Himmel.",
     "mapGroups": "Das Kartenmenü gruppiert die Karten jetzt nach Typ. UPS steht unter Spezialkarten.",
     "weatherTitle": "Regen und Schnee",
     "weather": "Wetter für jeden Seed hinzugefügt. Wenn es regnet oder schneit, zoome draußen heran, um zu sehen, wie der Wind die Tropfen oder Flocken trägt.",

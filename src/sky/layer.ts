@@ -1,6 +1,7 @@
 import { getTileData } from "../data_sources/tile_data";
 import type { MatteRect } from "./matte";
 import type { SkySetup } from "./sky-worker";
+import { skyOverviewRect } from "./overview";
 import { attachSkyOverview, type DrawSkyOverview } from "./overview-layer";
 import type { attachWeather } from './weather-layer';
 import { localWeatherOptions } from './weather-options';
@@ -150,7 +151,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   let disposed = false,
     ready = false,
     sequence = 0;
-  type PaintResult = ImageBitmap | 'failed' | undefined;
+  type PaintResult = ImageBitmap | 'overview' | 'failed' | undefined;
   type Paint = {
     id: number;
     rect: MatteRect;
@@ -196,7 +197,15 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   }
 
   function dispatch() {
-    if (disposed || !ready || !overviewReady) return;
+    if (disposed || !overviewReady) return;
+    // At the overview's own resolution the bitmap already contains the
+    // complete sky and capture. Drawing its crop avoids a second worker pass.
+    if (drawOverview) for (const task of queue.values()) {
+      if (task.rect.step < skyOverviewRect.step) continue;
+      queue.delete(task.id);
+      task.done(task.stale() ? undefined : 'overview');
+    }
+    if (!ready) return;
     clearTimeout(startupTimeout);
     if (inFlight.size >= 4 || !queue.size) return;
     const view = viewer.viewport?.getBounds(true);
@@ -239,14 +248,14 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
         queue.set(id, { id, rect, stale: event.outdated, done });
         dispatch();
       });
-      if (result !== 'failed') bmp = result;
+      if (typeof result !== 'string') bmp = result;
       if (result === undefined || disposed || event.outdated()) return;
       if (result === 'failed') retryDetail(event.tile);
       const ctx = await event.getData("context2d");
       if (disposed || event.outdated()) return;
       ctx.save();
       try {
-        if (result === 'failed') {
+        if (typeof result === 'string') {
           // This capture is opaque. Keep the same seed's complete panorama
           // visible in this tile while its detailed silhouette is unavailable.
           ctx.globalCompositeOperation = "source-over";
@@ -276,12 +285,24 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
     if (tile.processing && captures.has(tiledImage.source?.tilesUrl))
       return tile.processingPromise;
   };
-  const refresh = () => {
+  const refresh = (switching = false) => {
     const stamp = nextInvalidation(viewer);
     for (let i = 0; i < viewer.world.getItemCount(); i++) {
       const item = viewer.world.getItemAt(i);
-      if (captures.has(item.source?.tilesUrl))
-        void item.requestInvalidate(true, false, stamp);
+      const region = captures.get(item.source?.tilesUrl);
+      if (!region) continue;
+      if (switching && item.lastDrawn && item.viewer?.tileCache) {
+        const drawn = new Set(item.lastDrawn.map(({ tile }: any) => tile));
+        // Off-screen composites belong to the outgoing seed. Release only
+        // these in-memory sky tiles. OSD reloads the cached original WebP
+        // through the ordinary paint hook if the user pans back.
+        for (const tile of item.viewer.tileCache.getLoadedTilesFor(item)) {
+          if (!tile.loaded || tile.processing || drawn.has(tile)) continue;
+          const rect = captureRegion(item, tile, region);
+          if (rect.y < 512 && rect.y + rect.height * rect.step > skyOverviewRect.y) tile.unload(true);
+        }
+      }
+      void item.requestInvalidate(true, false, stamp);
     }
   };
   // A failed seed lookup must release ordinary capture tiles as well.
@@ -370,7 +391,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
       worker.postMessage({ type: "start", setup, ...(overviewUrl && { overviewUrl }) });
       if (hadCapture) {
         refreshing = true;
-        try { refresh(); }
+        try { refresh(!!swap); }
         finally { refreshing = false; }
       }
     },
