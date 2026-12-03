@@ -593,23 +593,27 @@ describe('pending map replacement ownership', () => {
     } finally { lookup.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
-  it('overlaps presentation startup with initialization for an ordinary custom seed after excluding baked data', async () => {
-    const f = fixture(), initialization = barrier();
+  it('starts presentation before the cache check and adds generator inputs on a custom seed miss', async () => {
+    const f = fixture(), presentation = barrier(), cacheLookup = barrier();
     vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
     vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
-    vi.mocked(initTelescope).mockImplementationOnce(() => initialization.promise);
+    vi.mocked(getCachedGeneration).mockImplementationOnce(async () => { await cacheLookup.promise; return null; });
+    vi.mocked(initTelescope).mockImplementationOnce(() => presentation.promise);
     const pipeline = await import('../src/dynamic-map');
     try {
       const pending = pipeline.runDynamicMap(72, false, f);
-      await vi.waitFor(() => expect(initTelescope).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(initTelescope).toHaveBeenCalledExactlyOnceWith({ presentationOnly: true }));
       expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
       expect(prewarmMapPresentation).toHaveBeenCalledOnce();
       expect(vi.mocked(prewarmInstantTerrain).mock.invocationCallOrder[0])
         .toBeLessThan(vi.mocked(initTelescope).mock.invocationCallOrder[0]);
       expect(generateDynamicMap).not.toHaveBeenCalled();
-      initialization.resolve();
+      cacheLookup.resolve();
+      await vi.waitFor(() => expect(vi.mocked(initTelescope).mock.calls).toEqual([[{ presentationOnly: true }], []]));
+      expect(generateDynamicMap).not.toHaveBeenCalled();
+      presentation.resolve();
       expect(await pending).toMatchObject({ seed: 72 });
-    } finally { initialization.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
+    } finally { cacheLookup.resolve(); presentation.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
   it('keeps the completed renderer alive while confirming the same seed is redundant', async () => {
