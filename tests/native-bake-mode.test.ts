@@ -58,4 +58,18 @@ describe("native bake explicitly selects final pixels, independently of the publ
     await expect(openBakeRenderer({})).rejects.toBe(stop);
     expect(getDataZip).toHaveBeenCalledOnce();
   });
+
+  it("keeps the archived sky clock when the generator calendar was recorded earlier", async () => {
+    const stop = new Error("generation boundary");
+    const skyStartedAt = Date.UTC(2026, 11, 2, 10, 41, 53, 100);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 2, 10, 41, 52));
+      generateDynamicMap.mockRejectedValue(stop);
+      await expect(prepareBake(1042209067, "regular", skyStartedAt)).rejects.toBe(stop);
+      expect(generateDynamicMap).toHaveBeenCalledWith(expect.objectContaining({ skyStartedAt }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

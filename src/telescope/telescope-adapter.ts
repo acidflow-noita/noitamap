@@ -182,6 +182,8 @@ export interface GenerationResult {
 
 export interface GenerateOptions {
   seed: number;
+  /** A terrain patch retains the original sky clock independently of the game calendar. */
+  skyStartedAt?: number;
   /** Obsolete background work stops at the existing task/checkpoint boundaries. */
   signal?: AbortSignal;
   ngPlus?: number;
@@ -489,7 +491,7 @@ export async function generateDynamicMap(opts: GenerateOptions): Promise<Generat
 
 async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWorldWorkerPool): Promise<GenerationResult> {
   opts.signal?.throwIfAborted(); // A request can be cancelled while queued.
-  const skyStartedAt = Date.now();
+  const skyStartedAt = opts.skyStartedAt ?? Date.now();
   const seed = opts.seed;
   const ngPlus = opts.ngPlus ?? 0;
   const dailySeed = opts.dailySeed ?? false;
