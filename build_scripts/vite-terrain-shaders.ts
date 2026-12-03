@@ -226,8 +226,8 @@ export function correctTerrainShaderBits(source: string): string {
     );
   }
   // Each vertical plane reuses the main Wang lattice, with a broadcast biome
-  // map. Its noise uses absolute world coordinates; only chunk/lattice storage
-  // is translated. Native bake consumers leave the new uniform at zero.
+  // map. Translate chunk rows only. The coverage texture wraps its own 2,457
+  // sample rows and uses the same absolute coordinates as the CPU resolver.
   if (!source.includes("uniform int u_verticalPlane;")) {
     const replaceOnce = (before: string, after: string) => {
       if (source.split(before).length !== 2)
@@ -243,24 +243,6 @@ export function correctTerrainShaderBits(source: string): string {
     replaceOnce(
       "clamp(cy, 0, u_maxRow)), 0).r;",
       "clamp(cy - u_verticalPlane * 48, 0, u_maxRow)), 0).r;",
-    );
-    replaceOnce(
-      "vec2 engLookupCoord(float scale, ivec2 w)",
-      "vec2 engLookupCoordAbsolute(float scale, ivec2 w)",
-    );
-    replaceOnce(
-      "float sstep2(float t)",
-      `// Subtract plane * 2457.6 after noise, as createPlaneMaterialField does.
-// Splitting the offset avoids rounding it before the subtract: 2457.6 cannot
-// be represented exactly in float32, while the game's subtraction is double.
-vec2 engLookupCoord(float scale, ivec2 w) {
-    vec2 c = engLookupCoordAbsolute(scale, w);
-    float plane = float(u_verticalPlane);
-    c.y = (c.y - plane * 2457.60009765625) + plane * 0.00009765625;
-    return c;
-}
-
-float sstep2(float t)`,
     );
   }
   // Share the physical-cell fetch with edge-noise resolution.

@@ -102,7 +102,6 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
           engine.lattice,
           gen.biomeData.pixels,
           mapWidth,
-          offsetY,
         );
   if (plane === 1) {
     const source = gen.sourceBiomeData ?? gen.biomeData;
@@ -166,17 +165,22 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
     engine.lattice,
   );
   const ownership = composition.ownership;
+  const hellRims = ownership.hellRims?.length ? new Set(ownership.hellRims) : undefined;
   function rawMaterialAt(x: number, worldY: number): number {
     const y = worldY - offsetY;
     if (y < -7168 || y >= 17408) return 0;
+    let physicalCell = -1;
     if (plane === 1) {
       const cx = mod(Math.floor((x + centerPx) / 512), mapWidth);
-      if (engine.chunk[Math.floor((y + 7168) / 512) * mapWidth + cx] & ELEVATOR_AIR_FLAG) return 0;
+      physicalCell = Math.floor((y + 7168) / 512) * mapWidth + cx;
+      if (engine.chunk[physicalCell] & ELEVATOR_AIR_FLAG) return 0;
     }
     resolveCellFull(bmap, x, plane === 0 ? y : worldY, noiseEnabled, cell);
     const info = engine.chunk[cell.cy * mapWidth + cell.cx];
     if (info & 2048) return 0;
-    if (((info >> 8) & 3) === 2) return -1;
+    // An unclaimed altar has no chunk of its own. Its Hell rim still samples
+    // the neighboring Wang grid, including when the broadcast cell is fallback.
+    if (((info >> 8) & 3) === 2 && !hellRims?.has(physicalCell)) return -1;
     return planeMaterialAt
       ? planeMaterialAt(x, worldY)
       : field.materialAt(x, y);

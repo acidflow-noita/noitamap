@@ -130,7 +130,7 @@ export function sceneBiomeNames(scene: { key: string; variantKey?: string }): st
 
 export const TERRAIN_VERSION = "full-pixel-v21-instant-gold-cavern";
 // Local pixel caches include artwork changes even while a compatible older DZI is published.
-export const TERRAIN_PIXEL_REVISION = "world-material-edges-v4-water-shores";
+export const TERRAIN_PIXEL_REVISION = "world-material-edges-v4-water-shores-and-hell-rims";
 export const WORLD_HEIGHT = 48 * 512;
 export const WORLD_TOP = -14 * 512;
 export const NG_PLUS_WALL_TEXTURE = 'data/materials_gfx/rock_hard_border.png';
@@ -190,6 +190,7 @@ export interface TerrainOwnership {
   owners: Int16Array;
   names: string[];
   waterShore?: number;
+  hellRims?: number[];
   at: (worldX: number, localY: number) => number;
 }
 
@@ -299,7 +300,23 @@ export function createPlaneOwnership(
     }
     source.owners[i] = id;
   }
-  return { ...source, names };
+  // A Holy Mountain is prepainted in the main world. In Hell its empty source
+  // cell can receive the upper edge of the Wang region directly below it.
+  const hellRims: number[] = [];
+  if (plane === 1 && ids.has("the_end")) {
+    const altarColors = new Set(Object.entries(config).filter(([name]) =>
+      name === "temple_altar" || name.startsWith("temple_altar_")).map(([, cfg]) => cfg.color & 0xffffff));
+    const end = ids.get("the_end")!;
+    for (let i = 0; i < source.owners.length - width; i++) {
+      if (source.owners[i] < 0 && source.owners[i + width] === end &&
+          (paintPixels[i] & 0xffffff) === (config.the_end.color & 0xffffff) &&
+          altarColors.has(sourcePixels[i] & 0xffffff)) {
+        source.owners[i] = end;
+        hellRims.push(i);
+      }
+    }
+  }
+  return { ...source, names, hellRims };
 }
 
 /** Terrain geometry and background sprites have different footprints in the
