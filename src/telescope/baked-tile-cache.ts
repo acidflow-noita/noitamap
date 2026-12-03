@@ -3,24 +3,38 @@ import { bakedTileLayout, hexDigest, tileDigest } from './baked-tile-index';
 
 export interface BakedTileIndex { sha256: string; url: string; width: number; height: number; tileSize: number }
 export const bakedImages = new MapImageCache<null>('noitamap-baked-tiles-v1', 128 * 1024 * 1024, true);
-const contentHash = async (blob: Blob) => hexDigest(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())));
+const bufferHash = async (bytes: ArrayBuffer) => hexDigest(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+const contentHash = async (blob: Blob) => bufferHash(await blob.arrayBuffer());
+
+async function verifiedIndex(blob: Blob, count: number, expected: string) {
+  if (blob.size !== count * 32) return;
+  const bytes = await blob.arrayBuffer();
+  if (await bufferHash(bytes) === expected) return new Uint8Array(bytes);
+}
 
 export async function downloadBakedIndex(index: BakedTileIndex, count: number, owner?: string, background = false) {
   const r = await fetch(index.url, { cache: 'force-cache', priority: background ? 'low' : 'auto',
     signal: AbortSignal.timeout(background ? 15000 : 3000) });
   if (!r.ok) return;
   const blob = await r.blob();
-  if (blob.size !== count * 32 || await contentHash(blob) !== index.sha256) return;
+  const bytes = await verifiedIndex(blob, count, index.sha256);
+  if (!bytes) return;
   void bakedImages.put('index/' + index.sha256, blob, null, undefined, owner);
-  return new Uint8Array(await blob.arrayBuffer());
+  return bytes;
 }
 
-async function fetchTile(url: string, cacheMode: RequestCache, signal: AbortSignal): Promise<Blob> {
+export async function fetchBakedTile(url: string, cacheMode: RequestCache, signal: AbortSignal): Promise<Blob> {
   const r = await fetch(url, { cache: cacheMode, signal });
   if (!r.ok) throw Error('Tile HTTP ' + r.status);
   const blob = await r.blob();
   if (!blob.size || blob.type.includes('text/html')) throw Error('Invalid baked tile');
   return blob;
+}
+
+async function hasWebpHeader(blob: Blob) {
+  const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  return head.length === 12 && String.fromCharCode(...head.slice(0, 4)) === 'RIFF' &&
+    String.fromCharCode(...head.slice(8, 12)) === 'WEBP';
 }
 
 /** Daily and Yesterday serve the same archive on different hostnames.
@@ -35,15 +49,17 @@ export function bakedTileReader(publication: string, index?: BakedTileIndex, own
   async function readIndex(): Promise<Uint8Array | undefined> {
     if (!index || !layout) return;
     const key = 'index/' + index.sha256;
-    fromDisk = bakedImages.get(key, owner).then(async entry => entry && entry.blob.size === layout.count * 32
-      ? new Uint8Array(await entry.blob.arrayBuffer()) : undefined);
+    // An unreadable or damaged IndexedDB blob must not reject every tile in its world.
+    fromDisk = bakedImages.get(key, owner)
+      .then(entry => entry && verifiedIndex(entry.blob, layout.count, index.sha256))
+      .catch(() => undefined);
     const stored = await fromDisk;
     if (stored) return stored;
     return downloadBakedIndex(index, layout.count, owner);
   }
   return async (src: string, cacheMode: RequestCache, signal: AbortSignal): Promise<Blob> => {
     const tile = /\/(\d+)\/(\d+)_(\d+)\.webp(?:\?|$)/.exec(src);
-    if (!tile || cacheMode === 'default') return fetchTile(src, cacheMode, signal);
+    if (!tile || cacheMode === 'default') return fetchBakedTile(src, cacheMode, signal);
     const revisionKey = [publication, tile[1], tile[2], tile[3]].join('/');
     // Start the index while OSD requests the first visible tile. Previously
     // released archives keep their fast path and incur no index requests.
@@ -56,14 +72,16 @@ export function bakedTileReader(publication: string, index?: BakedTileIndex, own
     if (cacheMode === 'force-cache') {
       const saved = await bakedImages.get(key, owner);
       signal.throwIfAborted();
-      if (saved) return saved.blob;
+      if (saved) {
+        try {
+          if (await hasWebpHeader(saved.blob)) return saved.blob;
+        } catch { /* Firefox can return a Blob whose backing file is missing. */ }
+      }
     }
-    const blob = await fetchTile(src, cacheMode, signal);
+    const blob = await fetchBakedTile(src, cacheMode, signal);
     if (digest && await contentHash(blob) !== digest) throw Error('Tile does not match the published bake');
     // Never retain HTML, truncated downloads or a different image format.
-    const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
-    if (head.length !== 12 || String.fromCharCode(...head.slice(0, 4)) !== 'RIFF' ||
-      String.fromCharCode(...head.slice(8, 12)) !== 'WEBP') throw Error('Invalid baked WebP');
+    if (!await hasWebpHeader(blob)) throw Error('Invalid baked WebP');
     if (!digest && loading) {
       // If the tile wins the race against a new index, seed the same content
       // key for later visits as soon as its checksum becomes available.

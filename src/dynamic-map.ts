@@ -351,8 +351,8 @@ async function runDynamicMapRequest(
   // ?nb=1 disables the baked fast path entirely. The bake page uses it so a
   // re-bake of an already-deployed seed still runs a real local generation
   // (the export hooks need live tileLayers, which the baked path never has).
-  // A published bake owns both terrain and POIs. A fetch failure must not turn
-  // navigation or a returning visitor's saved mod settings into a world build.
+  // Once a verified bake supplies terrain, a failed POI read can leave its
+  // tiles on screen. A Regular Daily without usable tiles can render its seed.
   let bakeOnly = gameMode === "nightmare" && !noBaked;
   const bakedProbePromise: Promise<{ probe: BakedDziProbeResult; generation: GenerationResult | null } | null> = (async () => {
     try {
@@ -369,12 +369,10 @@ async function runDynamicMapRequest(
       } else if (!prefix) {
         const prevDaily = await fetchPreviousDailySeed().catch(() => null);
         if (prevDaily !== null && seed === prevDaily) prefix = dailyMapPrefix("previous-daily", ngPlus);
-        // An explicit historical seed may need generation after both bakes rotate.
-        // If identity lookups failed, the browser cannot establish that it rotated.
-        if (!prefix && isDaily && (todayDaily === null || prevDaily === null)) bakeOnly = true;
+        if (!prefix && isDaily && ngPlus === 1 && (todayDaily === null || prevDaily === null)) bakeOnly = true;
       }
       if (!prefix || myToken !== generationToken) return null;
-      bakeOnly = true;
+      bakeOnly = gameMode === "nightmare" || ngPlus === 1 || isLocalBakeView();
       // Start Daily metadata alongside manifests so tile downloads cannot queue it.
       // Every ordinary Daily uses the published all-unlocked POIs.
       const worlds: ("left" | "middle" | "right")[] = lightMode ? ["middle"] : ["left", "middle", "right"];
@@ -401,6 +399,7 @@ async function runDynamicMapRequest(
         if (ngPlus === 1 && probe.unpublishedNGPlus) bakeOnly = false;
         return { probe, generation: null };
       }
+      bakeOnly = true;
       if (myToken === generationToken) {
         if (!initial?.baked) {
           clearDynamicOverlays(viewer);

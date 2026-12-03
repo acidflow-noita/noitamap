@@ -23,6 +23,8 @@ class Popover {
 const TODAY = 239365546;
 const PREVIOUS = 1318860803;
 
+beforeEach(() => { localStorage.clear(); });
+
 function pendingResponse() {
   let resolve!: (response: Response) => void;
   const promise = new Promise<Response>(done => { resolve = done; });
@@ -189,6 +191,20 @@ describe('seed colours follow asynchronously published daily identity', () => {
     await pending;
     expect(input.value).toBe(String(PREVIOUS));
     expectKind(input, 'previous');
+  });
+
+  it('identifies the shared previous Daily when a second tab already cached the pointer', async () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const now = new Date();
+    localStorage.setItem('noitamap-previous-seed-v1', JSON.stringify({
+      seed: PREVIOUS, at: now.getTime(), utcDate: now.toISOString().slice(0, 10),
+    }));
+    const { input, setDynamicUISeed, fetchPreviousDailySeed } = await createToolbar();
+    setDynamicUISeed(PREVIOUS, true);
+    await fetchPreviousDailySeed();
+    expectKind(input, 'previous');
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it.each([42, TODAY])('does not overwrite or recolour a manually edited input (%s)', async edited => {

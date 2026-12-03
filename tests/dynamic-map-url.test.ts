@@ -362,16 +362,37 @@ describe('URL seed request ownership', () => {
       expect(addBakedDZIsToOSD).toHaveBeenCalledTimes(hit ? 1 : 0);
       expect(renderGenerationResult).not.toHaveBeenCalled();
       const result = await pipeline.runDynamicMapFromURL({ viewer: osd }, false, initial);
-      if (hit) expect(result).toMatchObject({ seed: today });
-      else expect(result).toBeNull();
+      expect(result).toMatchObject({ seed: today });
       expect(fetchDailySeed).toHaveBeenCalledOnce();
       expect(fetchPreviousDailySeed).not.toHaveBeenCalled();
       expect(probeBakedDZIs).toHaveBeenCalledTimes(hit ? 1 : 2);
       expect(addBakedDZIsToOSD).toHaveBeenCalledTimes(hit ? 1 : 0);
-      expect(generateDynamicMap).not.toHaveBeenCalled();
+      expect(generateDynamicMap).toHaveBeenCalledTimes(hit ? 0 : 1);
       if (hit) expect(vi.mocked(renderGenerationResult).mock.calls[0].slice(6, 8)).toEqual([placements, true]);
-      else expect(renderGenerationResult).not.toHaveBeenCalled();
+      else expect(vi.mocked(renderGenerationResult).mock.calls[0].slice(6, 8)).toEqual([null, false]);
     } finally { pipeline.clearDynamicMap(osd); frame.mockRestore(); }
+  });
+
+  it.each(['manifest', 'identity'])('renders the shared Regular Daily seed when its %s cannot be read', async failure => {
+    const shared = '/?x=95&y=-96&z=1050&m=dy&se=1042209067&ds=1';
+    history.replaceState(null, '', shared);
+    const frame = livePipeline(), pipeline = await import('../src/dynamic-map');
+    vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
+    vi.mocked(fetchDailySeed).mockResolvedValue(1762272578);
+    vi.mocked(fetchPreviousDailySeed).mockResolvedValue(failure === 'identity' ? null : 1042209067);
+    vi.mocked(probeBakedDZIs).mockResolvedValue({ baked: false, reason: 'west manifest unavailable' });
+    vi.mocked(fetchBakedGeneration).mockResolvedValue(null);
+    try {
+      const result = await pipeline.runDynamicMapFromURL({ viewer: {} });
+      expect(result).toMatchObject({ seed: 1042209067, tileLayers: [{}] });
+      expect(generateDynamicMap).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        seed: 1042209067, dailySeed: true, gameMode: 'normal', unlocks: null,
+      }));
+      expect(probeBakedDZIs).toHaveBeenCalledTimes(failure === 'manifest' ? 2 : 0);
+      expect(addBakedDZIsToOSD).not.toHaveBeenCalled();
+      expect(renderGenerationResult).toHaveBeenCalledOnce();
+      expect(location.pathname + location.search).toBe(shared);
+    } finally { pipeline.clearDynamicMap({}); frame.mockRestore(); }
   });
 
   it.each(['manifest', 'DZI'])('drops a late initial %s after navigation', async delayed => {

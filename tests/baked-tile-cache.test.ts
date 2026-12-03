@@ -19,6 +19,23 @@ const url = (host: string) => 'https://' + host + '/map_files/0/0_0.webp?v=publi
 beforeEach(() => images.clear());
 afterEach(() => vi.unstubAllGlobals());
 
+it.each(['unreadable', 'damaged'])('repairs a %s stored index while serving visible tiles', async failure => {
+  const bytes = hash(old);
+  const index = { width: 1, height: 1, tileSize: 512, sha256: hash(bytes).toString('hex'), url: '/index.bin' };
+  const cached = new Blob([failure === 'damaged' ? Buffer.alloc(bytes.length, 42) : bytes]);
+  if (failure === 'unreadable')
+    vi.spyOn(cached, 'arrayBuffer').mockRejectedValue(new DOMException('File unavailable', 'NotReadableError'));
+  const key = 'index/' + index.sha256;
+  images.set(key, { blob: cached });
+  const fetcher = vi.fn(async (src: string) => new Response(src === index.url ? bytes : old));
+  vi.stubGlobal('fetch', fetcher);
+  const read = bakedTileReader('previous/middle/seed', index);
+  expect(Buffer.from(await (await read(url('previous-daily'), 'force-cache', signal)).arrayBuffer())).toEqual(old);
+  expect(fetcher).toHaveBeenCalledWith(index.url, expect.any(Object));
+  await vi.waitFor(() => expect(images.get(key)?.blob).not.toBe(cached));
+  expect(Buffer.from(await images.get(key)!.blob.arrayBuffer())).toEqual(bytes);
+});
+
 it('carries a promoted archive across hostnames and fetches a different publication at the same coordinate', async () => {
   const fetcher = vi.fn(async (src: string) => new Response(src.includes('third') ? fresh : old));
   vi.stubGlobal('fetch', fetcher);
@@ -27,6 +44,23 @@ it('carries a promoted archive across hostnames and fetches a different publicat
   const changed = await bakedTileReader('seed-c/left/rev2')(url('third'), 'force-cache', signal);
   expect(Buffer.from(await changed.arrayBuffer())).toEqual(fresh);
   expect(fetcher.mock.calls.map(([src]) => src)).toEqual([url('daily'), url('third')]);
+});
+
+it('replaces an unreadable cached WebP without making the next visit download it again', async () => {
+  const missing = new Blob([old]);
+  vi.spyOn(missing, 'slice').mockImplementation(() => {
+    throw new DOMException('File unavailable', 'NotReadableError');
+  });
+  images.set('previous/middle/0/0/0', { blob: missing });
+  const fetcher = vi.fn(async () => new Response(old));
+  vi.stubGlobal('fetch', fetcher);
+  const tile = url('previous-daily');
+  for (let visit = 0; visit < 2; ++visit) {
+    const read = bakedTileReader('previous/middle');
+    const blob = await read(tile, 'force-cache', signal);
+    expect(Buffer.from(await blob.arrayBuffer())).toEqual(old);
+  }
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(tile, expect.any(Object));
 });
 
 it('reuses identical bytes from another seed, fetches changed pixels and rejects stale bytes during a retry', async () => {

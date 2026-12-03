@@ -1,4 +1,4 @@
-import { bakedTileReader, type BakedTileIndex } from './baked-tile-cache';
+import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
 import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
 import { MOON_LAYER_VERSION } from "./quest-moon";
@@ -323,7 +323,7 @@ export async function probeBakedDZIs(
 
 // The public tile endpoint revalidates even when its URL names an exact bake.
 // OSD's normal <img> loader cannot ask the HTTP cache for that stored response.
-async function loadVersionedTile(job: ImageJob, versionQuery: string, reader?: ReturnType<typeof bakedTileReader>) {
+async function loadVersionedTile(job: ImageJob, versionQuery: string, read = fetchBakedTile) {
   const request = new AbortController();
   // OSD's TileSource.downloadTileAbort calls userData.request.abort().
   job.userData.request = request;
@@ -331,12 +331,12 @@ async function loadVersionedTile(job: ImageJob, versionQuery: string, reader?: R
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(job.timeout)]);
     const mode = job.tries > 1 ? 'reload' : job.src.endsWith(versionQuery) ? 'force-cache' : 'default';
     let blob: Blob;
-    if (reader) blob = await reader(job.src, mode, signal);
-    else {
-      const response = await fetch(job.src, { cache: mode, signal });
-      if (!response.ok) throw Error('Tile HTTP ' + response.status);
-      blob = await response.blob();
-      if (!blob.size) throw Error('Empty baked tile');
+    try { blob = await read(job.src, mode, signal); }
+    catch (error) {
+      if (mode !== 'force-cache' || signal.aborted) throw error;
+      // OSD normally gives a failed tile zero retries. A stale response can
+      // be repaired within the same job and the same publication deadline.
+      blob = await read(job.src, 'reload', signal);
     }
     if (job.jobId && job.userData.request === request && !request.signal.aborted)
       job.finish(blob, null, 'rasterBlob');
@@ -374,7 +374,17 @@ export function addBakedDZIsToOSD(
     const reader = exactBake && p.publication ? bakedTileReader(p.publication, p.tileIndex, p.tileOwner) : undefined;
     const descriptorKey = 'noitamap-dzi:' + p.dziUrl;
     let tileSource: any = exactBake ? p.dziUrl + versionQuery : p.dziUrl;
-    if (exactBake) {
+    if (exactBake && p.tileIndex) {
+      // Indexed bakes pass the publisher's 512px WebP / two-pixel overlap
+      // checks. The manifest already supplies the full size and position.
+      const { width, height, tileSize } = p.tileIndex;
+      const descriptor = { Image: {
+        xmlns: 'http://schemas.microsoft.com/deepzoom/2008', Format: 'webp', TileSize: tileSize, Overlap: 2,
+        Size: { Width: width, Height: height }, TopLeft: { X: p.x, Y: p.y },
+      } };
+      const options = OpenSeadragon.DziTileSource.prototype.configure(descriptor, p.dziUrl);
+      tileSource = new OpenSeadragon.DziTileSource(options);
+    } else if (exactBake) {
       try {
         const stored = JSON.parse(localStorage.getItem(descriptorKey) ?? 'null');
         if (stored?.revision === p.bust && Number(stored.image?.Size?.Width) === p.width) {

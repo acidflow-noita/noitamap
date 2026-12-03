@@ -6,6 +6,7 @@ import { prepareInstantTerrain } from '../src/telescope/instant-terrain-backend'
 import { createInstantTerrainCooker } from '../src/telescope/instant-terrain-cooker';
 import { RetainedTerrain, type StoredTerrain } from '../src/telescope/retained-terrain';
 import { installTerrainAdmission } from '../src/osd-terrain-admission';
+import { addBakedDZIsToOSD } from '../src/telescope/baked-dzi-loader';
 vi.mock('../src/data_sources/overlays', () => ({ createOverlays: () => [] }));
 vi.mock('../src/telescope/instant-terrain-backend', () => ({ usesDirectTerrainGPU: () => false, prepareInstantTerrain: vi.fn() }));
 vi.mock('../src/telescope/instant-terrain-plane', () => ({ setTerrainPlane: vi.fn() }));
@@ -172,6 +173,39 @@ it.each([false, true])('runs real cold AppOSD frames through a slow renderer (ad
 afterAll(() => {
   for (const [key, descriptor] of descriptors) Object.defineProperty(HTMLCanvasElement.prototype, key, descriptor);
   vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+it('opens an indexed previous Daily at its published world coordinates on a cold visit', async () => {
+  const mount = document.createElement('div');
+  document.body.appendChild(mount);
+  const app = new AppOSD(mount, false);
+  const descriptors = vi.spyOn(OSD.TileSource.prototype, 'getImageInfo');
+  vi.spyOn(app.viewer.imageLoader, 'addJob').mockImplementation(() => true);
+  const bust = '2026-12-02T10:51:12.751Z';
+  const placements = ['left', 'middle', 'right'].map((world, i) => {
+    const origin = 'https://previous-daily-' + world + '.acidflow.stream';
+    return { pw: i - 1, x: -17920 + (i - 1) * 35840, y: -31744, width: 35840,
+      dziUrl: origin + '/map.dzi', bust, publication: world + '/' + bust,
+      tileIndex: { width: 35840, height: 73728, tileSize: 512, url: origin + '/index.bin', sha256: 'a'.repeat(64) } };
+  });
+  try {
+    const added = vi.fn();
+    addBakedDZIsToOSD(app, placements, added);
+    await vi.waitFor(() => expect(added).toHaveBeenCalledTimes(3));
+    expect(descriptors).not.toHaveBeenCalled();
+    expect(app.world.getItemCount()).toBe(3);
+    for (const [item, region] of added.mock.calls) {
+      expect(item.getBounds(true)).toMatchObject({ x: region.x, y: region.y, width: 35840, height: 73728 });
+      expect(item.source).toBeInstanceOf(OSD.DziTileSource);
+      expect(item.source.tileOverlap).toBe(2);
+      expect(item.source.getTileUrl(17, 35, 61)).toBe(
+        region.dziUrl.replace('/map.dzi', '/map_files/17/35_61.webp?v=') + encodeURIComponent(bust));
+    }
+    expect(added.mock.calls[0][1].pw).toBe(0);
+  } finally {
+    descriptors.mockRestore();
+    app.viewer.destroy(); mount.remove(); frames.clear();
+  }
 });
 
 function runFrame() {
