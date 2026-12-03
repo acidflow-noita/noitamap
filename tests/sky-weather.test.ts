@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { precipitationWind, startingPrecipitation } from '../src/sky/start-state';
-import { particleLimit, rainRoof, RainParticles, weatherMaskRect } from '../src/sky/weather-particles';
+import { addForegroundRoof, particleLimit, rainRoof, RainParticles, weatherMaskRect } from '../src/sky/weather-particles';
 import { bufferedWeatherView, coversWeatherView, weatherView } from '../src/sky/weather-layer';
+import { weatherForeground } from '../src/sky/weather-foreground';
 import type { MatteRect } from '../src/sky/matte';
 
 const date = new Date('2026-12-01T18:00:00Z');
@@ -33,8 +34,11 @@ describe('seeded precipitation', () => {
     [4294967295, .0376485027372837]])('uses native frame-300 wind for %i', (seed, value) => {
     expect(precipitationWind(seed)(300)).toBeCloseTo(value, 7);
   });
-  it('rejects underground and out-of-range sky, keeps an ultrawide frame bounded', () => {
-    expect(weatherView(0, 512, 900, 600)).toBeNull();
+  it('uses the native camera-top depth gate and keeps the sampled area bounded', () => {
+    expect(weatherView(0, -20736, 900, 600)).not.toBeNull();
+    expect(weatherView(0, 1499, 900, 600)).not.toBeNull();
+    expect(weatherView(0, 1500, 900, 600)).toBeNull();
+    expect(weatherView(0, 22000, 900, 600)).toBeNull();
     expect(weatherView(0, -36000, 900, 600)).toBeNull();
     const huge = weatherView(-3000, -241, 5200, 1440)!;
     expect(huge.width * huge.height).toBeLessThan(221000);
@@ -59,6 +63,37 @@ describe('seeded precipitation', () => {
     const real = rainRoof(view, area, null, map, (_x, y) => y >= -65 ? 1 : 0)!;
     expect(Math.abs(real.heights[30] + 65)).toBeLessThanOrEqual(area.step);
   });
+  it('extends dry top-row biomes into Heaven and wraps them into parallel worlds', () => {
+    const pixels = map.pixels.slice();
+    pixels[map.width / 2] = 0xff3d3d3d;
+    for (const x of [-35840, 0, 35840]) {
+      const rect = { x, y: -20736, step: 2, width: 512, height: 2 };
+      const roof = rainRoof(rect, rect, new Uint8Array(1024).fill(255), { width: map.width, pixels })!;
+      expect(roof.heights[255]).toBe(rect.y);
+      expect(roof.heights[256]).toBe(rect.y + 4);
+    }
+  });
+  it('stops at translucent generated cloud and snow while keeping open shafts and captured roofs', () => {
+    const rect = { x: -1536, y: -20992, step: 2, width: 4, height: 4 };
+    const roof = { left: rect.x, step: 2, heights: Float32Array.of(-20984, -20984, -20984, -20990) };
+    const rgba = new Uint8ClampedArray(4 * 4 * 4);
+    rgba[(4 + 0) * 4 + 3] = 127;
+    rgba[(8 + 1) * 4 + 3] = 1;
+    rgba[(12 + 3) * 4 + 3] = 255;
+    expect(addForegroundRoof(roof, rect, rect, rgba)).toBe(true);
+    expect(Array.from(roof.heights)).toEqual([-20990, -20988, -20984, -20990]);
+    expect(addForegroundRoof(roof, { ...rect, y: -20984 }, rect, rgba)).toBe(false);
+  });
+  it.each([8, 63])('blocks a windblown particle crossing a one-column ledge on seed %i', seed => {
+    const ledge = { left: 0, step: 2, heights: Float32Array.of(100, 0, 100) };
+    const drops = new RainParticles(startingPrecipitation(seed, 0, date)!, view, ledge, seed);
+    for (const [x, vx] of [[1, 240], [5, -240]]) {
+      drops.count = 1;
+      drops.x[0] = x; drops.y[0] = 1; drops.vx[0] = vx; drops.vy[0] = 0;
+      drops.tick(0, false);
+      expect(drops.count).toBe(0);
+    }
+  });
   it('warms with visible particles, stays bounded and never crosses a roof', () => {
     const drops = new RainParticles(startingPrecipitation(93, 0, date)!, view, roof, 93);
     drops.warm(0.12);
@@ -70,9 +105,29 @@ describe('seeded precipitation', () => {
     for (let i = 0; i < 780; i++) drops.tick(.12, false);
     expect(drops.count).toBe(0);
   });
+  it('stops a drop when its stored position rounds onto a Heaven roof', () => {
+    const floor = -20736;
+    const localView = { x: 0, y: floor - 32, width: 10, height: 64, step: 1 };
+    const drops = new RainParticles(startingPrecipitation(63, 0, date)!, localView,
+      { left: 0, step: 1, heights: Float32Array.of(floor) }, 63);
+    drops.count = 1;
+    drops.y[0] = floor - 1 / 512;
+    drops.vy[0] = 0.09;
+    drops.tick(0, false);
+    expect(drops.count).toBe(0);
+  });
 });
 
 describe('weather during navigation', () => {
+  it('waits for seed terrain and accepts confirmed empty terrain', async () => {
+    const source = { __seededSkyOverview: true };
+    const item = { source, getBoundsNoRotate: () => ({ ...view, width: 2048, height: 2048 }) };
+    const viewer = { world: { getItemCount: () => 1, getItemAt: () => item } };
+    const signal = new AbortController().signal;
+    await expect(weatherForeground(viewer, view, signal)).rejects.toThrow('Waiting for seed terrain');
+    Object.assign(source, { readWeatherTerrain: vi.fn(() => undefined) });
+    await expect(weatherForeground(viewer, view, signal)).resolves.toBeUndefined();
+  });
   it('keeps world positions, velocities and previous positions across a pan and zoom', () => {
     const drops = new RainParticles(startingPrecipitation(63, 0, date)!, view, roof, 63);
     drops.warm(-0.25);
@@ -131,7 +186,8 @@ describe('worker camera lifecycle', () => {
       Promise.resolve({ raster } as any), r => replies.push(r));
     try {
       await run.setView({ type: 'weather-view', view, id: 1, still: false, gameFrame: 300 });
-      const visible = [a, b][replies[0].slot!];
+      run.setForeground({ type: 'weather-foreground', id: 1 });
+      const visible = [a, b][replies.at(-1)!.slot!];
       raster.mockImplementationOnce(r => new Promise(resolve => {
         finishRoof = () => resolve(new Uint8Array(r.width * r.height).fill(255));
       }));
@@ -141,6 +197,7 @@ describe('worker camera lifecycle', () => {
       expect(visible.draw.mock.calls.length).toBeGreaterThan(4);
       expect(replies.every(r => r.id === 1)).toBe(true);
       finishRoof(); await prepare;
+      run.setForeground({ type: 'weather-foreground', id: 2 });
       expect(replies.at(-1)?.id).toBe(2);
       expect(replies.at(-1)?.slot).not.toBe(replies[0].slot);
       expect(replies.at(-1)?.metrics?.frames).toBeGreaterThan(4);
@@ -184,8 +241,9 @@ describe('worker camera lifecycle', () => {
         settings: startingPrecipitation(63, 0, date)!, terrain: map, seed: 63, metrics: false },
         Promise.resolve({ raster: async () => sky } as any), r => replies.push(r));
       await runtime.setView({ type: 'weather-view', view, id: 10, still: false, gameFrame: 300 });
+      runtime.setForeground({ type: 'weather-foreground', id: 10 });
       for (let i = 0; i < 4; i++) { ms += 66; vi.advanceTimersToNextTimer(); }
-      expect(replies.map(r => r.weather)).toEqual(['playing', 'still']);
+      expect(replies.map(r => r.weather)).toEqual(['foreground', 'playing', 'still']);
       runtime.stop(11);
     } finally { clock.mockRestore(); vi.useRealTimers(); }
   });

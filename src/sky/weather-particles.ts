@@ -19,8 +19,8 @@ const dryBiomes = new Set([0x775ddb, 0x3d3d3d, 0x684c4c, 0x42244d, 0xcc9944,
 
 function allowsRain(map: RainTerrain, x: number, y: number) {
   const col = Math.floor(x / 512) + map.width / 2;
-  const row = Math.floor(y / 512) + 14;
-  if (row < 0 || row >= map.pixels.length / map.width) return true;
+  // Noita extends the edge biome rows into Heaven and Hell.
+  const row = Math.max(0, Math.min(map.pixels.length / map.width - 1, Math.floor(y / 512) + 14));
   const i = row * map.width + ((col % map.width) + map.width) % map.width;
   return !dryBiomes.has(map.pixels[i] & 0xffffff);
 }
@@ -30,7 +30,8 @@ export function weatherMaskRect(view: MatteRect): MatteRect {
   // up to another 512 px above that point. Keep this work
   // bounded even on ultrawide monitors and aligned with the sky matte's mips.
   const margin = 256;
-  const step = Math.max(2, view.step, 2 ** Math.ceil(Math.log2((view.width * view.step + 2 * margin) / 512)));
+  const step = Math.max(2, view.step, 2 ** Math.ceil(Math.log2(Math.max(
+    (view.width * view.step + 2 * margin) / 512, (view.height * view.step + 1024) / 1024))));
   const x = Math.floor((view.x - margin) / step) * step, y = Math.floor((view.y - 1024) / step) * step;
   return { x, y, step, width: Math.ceil((view.x + view.width * view.step + margin - x) / step),
     height: Math.ceil((view.y + view.height * view.step - y) / step) };
@@ -59,6 +60,25 @@ export function rainRoof(view: MatteRect, rect: MatteRect, alpha: Uint8Array | n
     if (floor > view.y && x >= view.x && x < view.x + view.width * view.step) exposed = true;
   }
   return exposed ? { left: rect.x, step: rect.step, heights } : null;
+}
+
+/** Seed terrain is drawn over the emptied capture. Even translucent cloud
+ * material occupies a cell. Air in this layer preserves the captured roof. */
+export function addForegroundRoof(roof: Roof, view: MatteRect, rect: MatteRect, rgba: Uint8ClampedArray): boolean {
+  let exposed = false;
+  const right = view.x + view.width * view.step;
+  for (let x = 0; x < rect.width; x++) {
+    const end = Math.min(rect.height, Math.ceil((roof.heights[x] - rect.y) / rect.step));
+    for (let y = 0; y < end; y++) {
+      if (rgba[(y * rect.width + x) * 4 + 3] > 0) {
+        roof.heights[x] = rect.y + y * rect.step;
+        break;
+      }
+    }
+    const worldX = rect.x + (x + 0.5) * rect.step;
+    if (worldX >= view.x && worldX < right && roof.heights[x] > view.y) exposed = true;
+  }
+  return exposed;
 }
 
 export const particleLimit = 768;
@@ -105,6 +125,20 @@ export class RainParticles {
   private ceiling(x: number) {
     return this.roof.heights[Math.floor((x - this.roof.left) / this.roof.step)] ?? -Infinity;
   }
+  private hitsRoof(x0: number, y0: number, x: number, y: number, curve = 0) {
+    const { left, step, heights } = this.roof;
+    const last = Math.floor((x - left) / step);
+    if (y >= (heights[last] ?? -Infinity)) return true;
+    const direction = x > x0 ? 1 : -1;
+    // Falling Y is monotone. Check each column where the drop exits it,
+    // including a thin ledge crossed between two ticks.
+    for (let col = Math.floor((x0 - left) / step); col !== last; col += direction) {
+      const edge = left + (col + (direction > 0 ? 1 : 0)) * step;
+      const fraction = (edge - x0) / (x - x0);
+      if (y0 + fraction * (y - y0 - curve * (1 - fraction)) >= (heights[col] ?? -Infinity)) return true;
+    }
+    return false;
+  }
   private emit(ticksAgo: number, wind: number, overlap?: MatteRect) {
     // The game distributes attempts across the loaded viewport plus 1024 px
     // on each side. Off-screen attempts never allocate a map particle.
@@ -114,22 +148,16 @@ export class RainParticles {
     const vx = (0.8 + this.next() * 0.4) * wind * 100;
     const time = ticksAgo * dt;
     const startX = x;
-    x += vx * time;
-    const y = startY + time * (vy + this.settings.gravity * (time - dt) / 2);
-    if (y >= this.bottom || y >= this.ceiling(x) || startY >= this.ceiling(startX) ||
-        this.count >= particleLimit) return;
+    // Test the same coordinates that the float32 particle buffers will draw.
+    // At Heaven altitudes rounding can otherwise put a surviving drop on a roof.
+    x = Math.fround(x + vx * time);
+    const y = Math.fround(startY + time * (vy + this.settings.gravity * (time - dt) / 2));
+    if (y >= this.bottom || this.count >= particleLimit) return;
     if (overlap && x >= overlap.x && x < overlap.x + overlap.width * overlap.step &&
         y >= overlap.y - 512 && y < overlap.y + overlap.height * overlap.step) return;
     // A stationary first frame can include drops born before opening the map.
     // Check their path across each intervening roof column, including overhangs.
-    if (ticksAgo && vx) {
-      const n = Math.ceil(Math.abs(x - startX) / this.roof.step);
-      for (let i = 1; i < n; i++) {
-        const t = time * i / n;
-        if (startY + t * (vy + this.settings.gravity * (t - dt) / 2) >=
-            this.ceiling(startX + vx * t)) return;
-      }
-    }
+    if (this.hitsRoof(startX, startY, x, y, this.settings.gravity * time * time / 2)) return;
     const i = this.count++;
     this.x[i] = x; this.y[i] = y; this.vx[i] = vx; this.vy[i] = vy + this.settings.gravity * time;
     this.prevX[i] = x - vx * dt;
@@ -175,10 +203,9 @@ export class RainParticles {
   tick(wind: number, emitting = true) {
     if (emitting) for (let n = 0; n < this.settings.perTick; n++) this.emit(0, wind);
     for (let i = this.count - 1; i >= 0; i--) {
-      const x = this.x[i] + this.vx[i] * dt;
-      const y = this.y[i] + this.vy[i] * dt;
-      const floor = this.ceiling(x);
-      if (y >= this.bottom || y >= floor) {
+      const x = Math.fround(this.x[i] + this.vx[i] * dt);
+      const y = Math.fround(this.y[i] + this.vy[i] * dt);
+      if (y >= this.bottom || this.hitsRoof(this.x[i], this.y[i], x, y)) {
         this.remove(i);
       } else {
         this.prevX[i] = this.x[i]; this.prevY[i] = this.y[i];
