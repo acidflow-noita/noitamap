@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { takeInitialDailyResponse } from '../src/data_sources/daily_seed';
 import { finishNavbarStartup, showStartupFailure, startWhenReady, STARTUP_REQUEST_TIMEOUT_MS } from '../src/startup';
 
@@ -45,6 +46,27 @@ describe('navbar startup', () => {
 });
 
 describe('document readiness', () => {
+  it('reuses fresh identities on a pinned custom route and never preloads a forced-live or classic route', async () => {
+    const html = readFileSync('index.html', 'utf8');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const script = [...doc.scripts].find(s => s.textContent.includes('__noitamapInitialDaily'))!.textContent;
+    async function requests(search: string, current?: number, previous?: number) {
+      const fetch = vi.fn(async (_url: string) => ({ ok: true, clone: () => ({ text: async () => '7' }) }));
+      const storage = new Map<string, string>();
+      for (const [slot, seed] of [['current', current], ['previous', previous]]) if (seed)
+        storage.set('noitamap-' + slot + '-seed-v1', JSON.stringify({ utcDate: new Date().toISOString().slice(0, 10), at: Date.now(), seed }));
+      runInNewContext(script, { location: { search }, URLSearchParams, Date, fetch, AbortSignal, window: {},
+        localStorage: { getItem: (key: string) => storage.get(key) ?? null } });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return fetch.mock.calls.map(([url]) => url.split('/').pop());
+    }
+    expect(await requests('?m=dy&se=22', 7, 8)).toEqual([]);
+    expect(await requests('?m=dy&se=7', 7)).toEqual([]);
+    expect(await requests('?m=dy&se=22', 7)).toEqual(['previous_seed.txt']);
+    expect(await requests('?m=dy&se=22')).toEqual(['current_seed.txt', 'previous_seed.txt']);
+    expect(await requests('?m=dy&se=22&nb=1')).toEqual([]);
+    expect(await requests('?m=r&se=22')).toEqual([]);
+  });
   it('adopts each parser response once and expires it across a suspended tab or UTC midnight', async () => {
     const now = Date.UTC(2026, 10, 20, 0, 0, 1);
     vi.spyOn(Date, 'now').mockReturnValue(now);

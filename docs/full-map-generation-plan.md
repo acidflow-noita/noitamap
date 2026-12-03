@@ -6,11 +6,34 @@ The target is **less than one second from a cold site navigation to the complete
 
 Completion means every generated native-resolution pixel in that extent has its final material, scene artwork, FORCE AIR behavior, liquid surface, edge decals, background and static-art protection, **including the map's displayed POI sprites at their deterministic placements**, with completed overview reductions. Moving anywhere or changing zoom must not trigger further procedural generation for that completed map. Encoding completed pixels losslessly can reduce storage; retaining only a seed and a procedural resolver does not count as completion. Any extra requirement to persist the entire result to disk must also have its own measured completion point.
 
-**The current implementation does not achieve this.** The upstream update and retained live tile caches are useful groundwork. The requested network baseline is **100Mb/s with 30ms latency**; hardware should span phones/integrated GPUs through large desktop GPUs, including 96GB devices. This is a device family to validate, not evidence that every member can meet one second. Browser/OS and concrete representative devices remain measurement inputs. No hardware GPU is exposed in this development VM; its native renderer is llvmpipe.
+**The all-nine cold target remains open.** The network target is **100 Mbps with 30 ms latency**. Hardware coverage includes phones, integrated GPUs and desktop GPUs. Earlier VM measurements used llvmpipe. The December desktop measurements used a hardware GPU in Chromium.
 
 Graceful degradation is under discussion. Until explicitly accepted, progressive completion on constrained devices is not a replacement for the all-nine cold target. If accepted, report “complete” only after the whole extent is final; retain completed quality through all pan/zoom changes and show remaining generation separately. Do not use missing thin features, discarded completed pixels or unbounded memory as the fallback.
 
 The [deployed Telescope measurement](deployed-telescope-measurement.md), with Render Everything enabled, verifies viewport-sized terrain shading and deferred scene work. Its status text, first frame and pending-zero samples do not establish complete nine-region generation. That implementation is a source of reusable optimizations, not the performance target.
+
+## December 3 startup measurements
+
+The table gives the median time to first map paint over three runs, before and after the change. Each cold session started in a fresh browser profile at 1024 × 720. Reloads reused that profile. The two local production builds used the same Daily fixture (1762272578), custom seeds (195331 and 195332), four CPU cores and disabled service workers. Chromium used an RTX 3090 through ANGLE/Vulkan with 100 Mbps and 30 ms of simulated latency. Firefox used the local connection without throttling. Compare each browser with its own baseline.
+
+| Map action | Chromium before | Chromium after | Firefox before | Firefox after |
+| --- | ---: | ---: | ---: | ---: |
+| Open custom seed | 5.57 s | 4.61 s | 2.79 s | 2.65 s |
+| Reload custom seed | 1.08 s | 1.00 s | 1.19 s | 1.16 s |
+| Switch between custom seeds | 1.65 s | 1.68 s | 1.51 s | 1.47 s |
+| Open baked Daily | 1.33 s | 1.35 s | 0.77 s | 0.81 s |
+| Reload baked Daily | 0.25 s | 0.25 s | 0.35 s | 0.35 s |
+| Switch from Daily to custom | 4.63 s | 3.73 s | 2.46 s | 2.44 s |
+
+On the sampled custom seed, opening a small scene image used to pull in unrelated files from the same bundle. The image and material inputs used in the trace now require 6.28 MB of bundles, down from 17.60 MB. Chromium reported 21.43 MB transferred by first paint across all resources, down from 33.91 MB. That total includes scripts and artwork. All 15,196 source entries kept their bytes and catalog order.
+
+On Chromium's cold custom route, the asset catalog took 523 ms, Telescope's module imports took 825 ms and loading Wang templates took 471 ms. Some of these operations overlap. Median GPU shader warmup was 14 ms and preparing rendering resources took 100 ms. On reload, shader warmup was 2 ms.
+
+In a separate Chromium storage trace, saving the generated metadata took 104 ms. The browser spent 89 ms inside the 49 IndexedDB write calls. On reload, reading the metadata took 242 ms across 25 requests, including 40 ms to materialize their results in JavaScript.
+
+A single Chromium run with SwiftShader and 4× CPU throttling put cold custom first paint at 14.91 s, down from 15.72 s. Its custom reload took 4.81 s, up from 4.61 s, and Daily-to-custom took 12.91 s, up from 12.52 s. Physical phone timings and all-nine completion times still need measurement.
+
+Restoring 16 constant 256 × 256 RGBA pages took 0.41 ms, down from 9.54 ms, in a separate Node benchmark. Encoding took 0.43 ms, down from 2.07 ms. The test compared every decoded byte, including RGB under fully transparent pixels.
 
 ## POI imagery is part of the result
 
@@ -40,7 +63,7 @@ For NG0, one region is 70 × 48 chunks of 512² pixels. The nine-region bounding
 
 The source currently defines **466 materials**; a global 8-bit material ID is insufficient. A local palette needs a wider fallback when its cardinality exceeds 256. Material IDs also omit visual-art colors, alpha, edge stamp results and backgrounds, so they are an intermediate, not the complete final image. A coverage bit cannot encode the other 465 materials or the artwork.
 
-There are 30,240 native 512² tiles, or 120,960 native 256² tiles. A bounded background sweep now generates them independently of viewport requests and publishes retained reductions to OSD. This removes zoom as the generation trigger, but its individual draws, CPU reductions and optional compressed persistence do not meet the one-second target. A bulk GPU interface is still needed for that target.
+There are 30,240 native 512² tiles, or 120,960 native 256² tiles. The tiled renderer can generate them in a bounded background sweep and publish retained reductions to OSD. The default GPU viewport draws on demand. The December measurements exercised that viewport and recorded first paint.
 
 Writing dense native RGBA alone requires 31.71GB of output in the one-second budget. A simple pipeline that writes R16 material IDs, reads them while writing RGBA, then reads child pixels and writes all mip levels moves approximately **116GB**, before noise/lattice reads, masks, scene overdraw and decals. This is traffic accounting, not a prediction of hardware runtime. At 100GB/s effective throughput that traffic alone takes about 1.16s; at 500GB/s about 0.23s, before all remaining work. Both effective throughput and memory capacity need measurement on the target device.
 
@@ -48,7 +71,7 @@ The existing [footprint policy](../src/telescope/terrain-footprint.ts) safely sk
 
 ## Download and initialization redesign
 
-The current [adapter](../src/telescope/telescope-adapter.ts) waits for `data.zip` before importing Telescope, because imported modules immediately fetch their inputs. The [archive loader](../src/data-archive.ts) performs HEAD validation followed by GET on a cold miss, then parses the ZIP. Prepared scene inputs overlap this work, but much of module initialization, image decoding, seed generation and resource upload follows it.
+The build extracts the source ZIPs into content-addressed bundles. The browser starts the asset catalog and Telescope module imports together. It fetches the bundles needed for the selected map. The two archives that contain identical Wang textures now share a download URL. [Adapter](../src/telescope/telescope-adapter.ts) and [game asset loader](../src/data-archive.ts).
 
 Current source asset sizes:
 

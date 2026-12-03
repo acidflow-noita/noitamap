@@ -62,6 +62,24 @@ it('preserves each original byte and path across page boundaries, including PNGs
   expect(await readFile(resolve(root, 'public/data.zip'))).toEqual(bytes);
 });
 
+it('shares identical Wang pages across archives and isolates scene art from unrelated downloads', async () => {
+  const root = await fixture();
+  const layer = 'data/biome_impl/crypt/beam_visual.png';
+  const filler = 'data/biome_impl/crypt/chamber.png';
+  const wang = 'data/wang_tiles/crypt.png';
+  await archive(root, 'main', { [layer]: 'decoration', [filler]: 'material', [wang]: 'terrain' });
+  await archive(root, 'wang_tiles', { 'crypt.png': 'terrain', 'static/watchtower_fg.png': 'foreground' });
+  const result = await buildRuntimeAssets(root);
+  const catalog = (key: keyof typeof archiveFiles): RuntimeAssetIndex =>
+    JSON.parse(result.assets.get(result.manifests[key].file)!.toString());
+  const main = catalog('main'), tiles = catalog('wang_tiles');
+  const page = (index: RuntimeAssetIndex, name: string) => index.pages[index.entries[name][0]].file;
+  expect(Object.keys(main.entries)).toEqual([layer, filler, wang].sort());
+  expect(page(main, layer)).not.toBe(page(main, filler));
+  expect(page(main, wang)).toBe(page(tiles, 'crypt.png'));
+  expect(page(tiles, 'static/watchtower_fg.png')).not.toBe(page(tiles, 'crypt.png'));
+});
+
 it('shares concurrent builds, ignores ZIP metadata for page identity and detects changed source bytes', async () => {
   const root = await fixture();
   const entries = { 'b.txt': 'second', 'a.txt': 'first' };
