@@ -9,6 +9,7 @@
   "routes": [{ "pattern": "guessr-api.sage-data.xyz", "custom_domain": true }],
   "vars": {
     "GAME_ENABLED": "true",
+    "GAME_CAPACITY_GUARD": "account",
     "SOLO_ENABLED": "true",
     "STREAM_ENABLED": "true",
     "TWITCH_PLAYER_CLIENT_ID": "9wmgerb87z6v5i8yb1q5ggy2ya2khj",
