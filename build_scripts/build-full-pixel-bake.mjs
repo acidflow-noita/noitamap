@@ -459,8 +459,19 @@ if (baseline) {
     checked += changes.checked;
   }
   files.sort((a, b) => a.path.localeCompare(b.path, "en"));
+  const middle = JSON.parse(await readFile(resolve(baseline, "middle/manifest.json"), "utf8"));
+  let skyOverview;
+  if (Number.isSafeInteger(archivedSkyStartedAt) && (middle.skyOverviewVersion ?? 0) < skyOverviewVersion) {
+    if (middle.skyStartedAt !== archivedSkyStartedAt) throw Error("Archived sky clocks disagree");
+    const { bakeSkyOverview } = await import("./bake-sky-overview.mjs");
+    const image = await bakeSkyOverview(seed, archivedSkyStartedAt, mode, ngPlus);
+    const path = "middle/" + bakedSkyOverviewName(seed, archivedSkyStartedAt);
+    await atomicWrite(resolve(delta, path), image);
+    skyOverview = { version: skyOverviewVersion, startedAt: archivedSkyStartedAt, path,
+      sha256: createHash("sha256").update(image).digest("hex") };
+  }
   const receipt = { format: "noitamap-terrain-patch-v1", seed, mode, slot: args["patch-slot"], scope, base, codeHash,
-    generatedAt: new Date().toISOString(), rendered: jobs.length, checked, files };
+    generatedAt: new Date().toISOString(), rendered: jobs.length, checked, files, skyOverview };
   await atomicWrite(resolve(delta, "patch.json"), JSON.stringify(receipt, null, 2));
   const target = resolve(out, "patch"), previous = resolve(scratch, "previous");
   // A retry can reuse the output directory. Only rotate a completed artifact
