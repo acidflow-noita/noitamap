@@ -1,11 +1,13 @@
+import { createPixelTerrainOwnership } from './mountain-terrain-ownership';
 import type { GenerationResult } from './telescope-adapter';
-import { WORLD_HEIGHT, WORLD_TOP, createPlaneOwnership, type VerticalPlane } from './terrain-policy';
+import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from './terrain-policy';
 import { prepareTerrainPlane, planeAtWorldY } from './terrain-planes';
 import { createStaticTerrainMask, type StaticTerrainMask } from './static-terrain-mask';
 import { SCENE_UNTOUCHED } from './scene-material-grid';
 import { paintWorldSceneEdges, type SceneEdgeWorld } from './scene-material-edges';
 import { EDGE_DECAL_HALO } from 'noita-telescope-full-pixels/edge_decals.js';
 import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
+import { createMountainTerrainBorders } from './mountain-terrain-border';
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
 const size = 128;
@@ -21,7 +23,12 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   let disposed = false, visible: Bounds | undefined;
   let cacheLimit = 512;
   let protectedArt: Promise<ReturnType<typeof createStaticTerrainMask>> | undefined;
-  const planes = new Map<VerticalPlane, Promise<ReturnType<typeof createPlaneOwnership>>>();
+  const protect = () => protectedArt ??= masks().then(createStaticTerrainMask);
+  const planes = new Map<VerticalPlane, Promise<ReturnType<typeof createPixelTerrainOwnership>>>();
+  const main = createPixelTerrainOwnership(result.tileLayers, result.biomeData.pixels, result.biomeData.pixels,
+    GENERATOR_CONFIG, result.worldSize, result.biomeData.ngPlusWallCells);
+  planes.set(0, Promise.resolve(main));
+  const borders = createMountainTerrainBorders(main, result.parallelWorlds, load, protect, redraw);
   const cached = new Map<string, ImageBitmap | null>();
   type Request = { promise: Promise<ImageBitmap | null>; callers: Set<() => boolean>; retired: boolean };
   const pending = new Map<string, Request>();
@@ -30,25 +37,23 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     const plane = planeAtWorldY(y);
     if (plane === null || !wanted()) return null;
     if (!planes.has(plane)) planes.set(plane, prepareTerrainPlane(result, plane).then(gen =>
-      createPlaneOwnership(gen.tileLayers, result.biomeData.pixels, gen.biomeData.pixels, GENERATOR_CONFIG,
+      createPixelTerrainOwnership(gen.tileLayers, result.biomeData.pixels, gen.biomeData.pixels, GENERATOR_CONFIG,
         result.worldSize, result.biomeData.ngPlusWallCells, plane)));
-    const [field, owner, protect] = await Promise.all([load(), planes.get(plane)!,
-      protectedArt ??= masks().then(createStaticTerrainMask)]);
+    const [field, owner, mask] = await Promise.all([load(), planes.get(plane)!, protect()]);
     const pad = EDGE_DECAL_HALO;
     const scenes = await field.nearby!(x - pad, y - pad, size + 2 * pad, size + 2 * pad, []);
     const localY = y - plane * WORLD_HEIGHT;
     const cx = Math.floor((x + owner.width * 256) / 512);
     const cy = Math.floor((localY - WORLD_TOP) / 512);
-    const coarse = owner.owners[cy * owner.width + (cx % owner.width + owner.width) % owner.width];
-    const owned = coarse >= 0;
-    // Tile, biome and vertical-plane boundaries all lie on the 128px grid.
-    if ((!owned && !scenes.length) || !wanted()) return null;
+    const cell = cy * owner.width + (cx % owner.width + owner.width) % owner.width;
+    const coarse = owner.owners[cell], owned = coarse >= 0, stub = owner.mountainStubs?.has(cell);
+    if ((!owned && !stub && !scenes.length) || !wanted()) return null;
     const fieldForTile = { ...field, nearby: undefined, current: () => field.current() && wanted() };
     const image = new ImageData(size, size);
     await paintWorldSceneEdges(image.data, size, 0, x, y, size, size, fieldForTile, scenes, i => {
       if (owned && coarse !== owner.waterShore) return true;
       const wx = x + i % size, wy = y + Math.floor(i / size);
-      if (owned && owner.at(wx, wy - plane * WORLD_HEIGHT) >= 0) return true;
+      if ((owned || stub) && owner.at(wx, wy - plane * WORLD_HEIGHT) >= 0) return true;
       return scenes.some(s => {
         const dx = wx - s.x, dy = wy - s.y;
         const clip = s.clip;
@@ -57,8 +62,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       });
     });
     if (!wanted()) return null;
-    protect.clear(image.data, x, y, size, size, true);
-    protect.clear(image.data, x, y, size, size);
+    mask.clear(image.data, x, y, size, size, true);
+    mask.clear(image.data, x, y, size, size);
     for (let i = 3; i < image.data.length; i += 4) if (image.data[i]) return createImageBitmap(image);
     return null;
   }
@@ -103,6 +108,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   }
   return {
     bounds,
+    borders,
     viewport(ctx: CanvasRenderingContext2D, area: Bounds, scale: number, ox: number, oy: number) {
       visible = scale >= 1 ? area : undefined;
       if (!visible || disposed) return;
@@ -137,6 +143,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       }
     },
     dispose() {
+      borders.dispose();
       disposed = true; visible = undefined;
       for (const bitmap of cached.values()) bitmap?.close();
       cached.clear();

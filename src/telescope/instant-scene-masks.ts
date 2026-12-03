@@ -18,6 +18,7 @@ type MaskPixels = Omit<StaticTerrainMask, "x" | "y">;
 // reload. Key by that immutable view, not by a scene name or seed. Weak keys
 // let old masks go when their decoded source pixels are no longer retained.
 const preparedMasks = new WeakMap<ArrayBufferView, { byteLength: number; mask: MaskPixels }>();
+const mountainMasks = new WeakMap<ArrayBufferView, { byteLength: number; mask: MaskPixels }>();
 
 /** Decode each selected material image once, with bounded concurrency. Output
  * stays in placement order; rooms and later seeds share immutable bit masks. */
@@ -38,16 +39,18 @@ export async function loadInstantSceneMasks(
     )
       return;
     const pixels = raw.imgElement as Uint8Array;
-    const cached = preparedMasks.get(pixels);
+    const mountain = key.startsWith('mountain/');
+    const cache = mountain ? mountainMasks : preparedMasks;
+    const cached = cache.get(pixels);
     let mask = cached?.mask;
     if (!mask || mask.width !== raw.width || mask.height !== raw.height || cached?.byteLength !== pixels.byteLength) {
       mask = {
         width: raw.width,
         height: raw.height,
-        bits: staticSceneBits(pixels),
+        bits: staticSceneBits(pixels, false, mountain ? (await import('./mountain-stamp-materials')).mountainStampWrites : undefined),
         airBits: staticSceneBits(pixels, true),
       };
-      preparedMasks.set(pixels, { byteLength: pixels.byteLength, mask });
+      cache.set(pixels, { byteLength: pixels.byteLength, mask });
     }
     byKey.set(key, mask);
   });

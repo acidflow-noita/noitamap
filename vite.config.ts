@@ -53,7 +53,7 @@ const browserTelescopePlugin = () => withFilter(
 );
 const terrainBitsPlugin = () => withFilter(
   terrainShaderBitsPlugin(resolve(import.meta.dirname, "lib/noita-telescope-vm/js")),
-  { transform: { id: /\/(?:gl\/shaders|engine_resolve\/(?:topo0_resolve|engine_data|edge_data))\.js$/ } },
+  { transform: { id: /\/(?:gl\/shaders|engine_resolve\/(?:topo0_resolve|material_field|engine_data|edge_data))\.js$/ } },
 );
 
 const shimTelescopePlugin = {

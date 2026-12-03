@@ -72,6 +72,9 @@ export function createPixelSceneTileSource(options: {
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (destroyed) return true;
     return drawViewportArt(context, item, viewport, width, height, bounds => {
+      const area = { left: originX + bounds.left, top: originY + bounds.top,
+        right: originX + bounds.right, bottom: originY + bounds.bottom };
+      edges?.borders.viewport(context, area, originX, originY);
       // Query full scene rectangles; no padding or coarse tile rounding is
       // needed when original artwork is drawn at its exact world placement.
       const hits = index?.search(bounds.left, bounds.top, bounds.right, bounds.bottom).sort((a, b) => a - b) ?? [];
@@ -92,8 +95,7 @@ export function createPixelSceneTileSource(options: {
         if (bitmap) context.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height,
           scene.osdX - originX, scene.osdY - originY, scene.w, scene.h);
       }
-      edges?.viewport(context, { left: originX + bounds.left, top: originY + bounds.top,
-        right: originX + bounds.right, bottom: originY + bounds.bottom }, bounds.scale, originX, originY);
+      edges?.viewport(context, area, bounds.scale, originX, originY);
     });
   };
 
@@ -102,14 +104,19 @@ export function createPixelSceneTileSource(options: {
     const bx = x * span, by = y * span;
     // Exact scene rectangles are sufficient: artwork is clipped by the tile
     // canvas, never enlarged to manufacture overlap at the edges.
-    return { bx, by, span,
-      hits: index?.search(bx, by, Math.min(width, bx + span), Math.min(height, by + span)) ?? [] };
+    const right = Math.min(width, bx + span), bottom = Math.min(height, by + span);
+    const area = { left: originX + bx, top: originY + by, right: originX + right, bottom: originY + bottom };
+    return { bx, by, span, area, hits: index?.search(bx, by, right, bottom) ?? [] };
   }
   const withinBounds = source.tileExists.bind(source);
   const validTile = (level: number, x: number, y: number) =>
     [level, x, y].every(Number.isInteger) && withinBounds(level, x, y);
-  source.tileExists = (level: number, x: number, y: number) =>
-    !destroyed && validTile(level, x, y) && (!!edges && level === maxLevel || query(level, x, y).hits.length > 0);
+  source.tileExists = (level: number, x: number, y: number) => {
+    if (destroyed || !validTile(level, x, y)) return false;
+    if (edges && level === maxLevel) return true;
+    const { area, hits } = query(level, x, y);
+    return hits.length > 0 || !!edges?.borders.contains(area);
+  };
 
   function render(key: string, level: number, x: number, y: number): Work {
     const work: Work = { aborted: false, subscribers: 0, promise: null! };
@@ -119,7 +126,7 @@ export function createPixelSceneTileSource(options: {
     work.promise = Promise.resolve().then(async () => {
       cancelled();
       if (!validTile(level, x, y)) throw new Error('Invalid scene tile coordinates');
-      const { bx, by, span, hits } = query(level, x, y);
+      const { bx, by, span, area, hits } = query(level, x, y);
       // Match direct artwork drawing, including overlapping transparent scenes.
       hits.sort((a, b) => a - b);
       // Several coarse OSD jobs may begin in one frame. Start their long draws
@@ -145,6 +152,7 @@ export function createPixelSceneTileSource(options: {
         chunks++;
       };
       try {
+        if (edges) await edges.borders.tile(context, area, originX, originY, () => !work.aborted && !destroyed);
         for (let n = 0; n < hits.length; n++) {
           const item = items[hits[n]];
           let bitmap = bitmapByKey.get(item.sceneKey);
@@ -171,10 +179,7 @@ export function createPixelSceneTileSource(options: {
           }
         }
         if (count) finishChunk();
-        if (edges && level === maxLevel) await edges.tile(context, {
-          left: originX + bx, top: originY + by, right: originX + Math.min(width, bx + span),
-          bottom: originY + Math.min(height, by + span),
-        }, originX, originY, () => !work.aborted && !destroyed);
+        if (edges && level === maxLevel) await edges.tile(context, area, originX, originY, () => !work.aborted && !destroyed);
         cancelled();
         cache.set(key, context, level >= cutoff && level <= baseEnd);
         rendered++;

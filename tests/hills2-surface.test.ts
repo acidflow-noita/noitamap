@@ -3,20 +3,25 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
 import {
-  correctSurfaceResolver, correctTerrainShaderBits, enableHills2MaterialField,
+  correctSurfaceMaterialField, correctSurfaceResolver, correctTerrainShaderBits, enableHills2MaterialField,
 } from '../build_scripts/vite-terrain-shaders';
 import { BIOME_ENGINE } from '../lib/noita-telescope-vm/js/engine_resolve/engine_data.js';
 
 const directory = resolve(import.meta.dirname, '../lib/noita-telescope-vm/js');
 
-it('reproduces the Hills2 height band from Noita’s surface-line instructions', async () => {
-  const path = resolve(directory, 'engine_resolve/topo0_resolve.js');
-  const source = correctSurfaceResolver(readFileSync(path, 'utf8')).replace(
+function loadSurfaceModule(file: string, transform: (source: string) => string) {
+  const path = resolve(directory, 'engine_resolve', file);
+  const source = transform(readFileSync(path, 'utf8')).replace(
     /from '(\.[^']+)'/g, (_, relative) => `from '${new URL(relative, pathToFileURL(path)).href}'`,
   );
-  const { surfaceLine, topo0Config, surfaceNoisePhase } = await import(
+  return import(
     /* @vite-ignore */ 'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
   );
+}
+
+it('reproduces the Hills2 height band from Noita’s surface-line instructions', async () => {
+  const { surfaceLine, topo0Config, surfaceNoisePhase } =
+    await loadSurfaceModule('topo0_resolve.js', correctSurfaceResolver);
   const params = topo0Config(BIOME_ENGINE.find(entry => entry.color === 0x33e311));
   const phase = surfaceNoisePhase(1244794027);
   expect(phase).toBe(67557.578125);
@@ -30,6 +35,25 @@ it('reproduces the Hills2 height band from Noita’s surface-line instructions',
   ]) {
     expect(surfaceLine(params, phase, x)).toEqual([top, bottom]);
   }
+});
+
+it('matches the captured rock and sand where the shallow mountain wall blends with the Mines', async () => {
+  const { createMaterialField } = await loadSurfaceModule('material_field.js', correctSurfaceMaterialField);
+  const width = 70;
+  const pixels = new Uint32Array(width * 48).fill(0xe08080);
+  pixels[14 * width + 37] = 0xd57917;
+  const lattice = { GW: 1, GH: 1, cov: new Float32Array(1), mat: new Int16Array(1),
+    chunkCovered: new Uint8Array(pixels.length) };
+  const field = createMaterialField([], { pixels }, {}, width, 786433191, { lattice });
+  // Native-resolution Regular capture. Rock = 8, sand = 5.
+  expect(field.materialAt(1542, 312)).toBe(8);
+  expect(field.materialAt(1571, 307)).toBe(5);
+  expect(field.materialAt(-34273, 250)).toBe(5);
+  expect(field.materialAt(-34274, 250)).toBe(8);
+  expect(field.materialAt(37401, 311)).toBe(5);
+  const shader = correctTerrainShaderBits(readFileSync(resolve(directory, 'gl/shaders.js'), 'utf8'));
+  expect(shader).toContain('pmod(engSurfacePixel(w.x + u_centerPx), CHUNK)');
+  expect(shader).toContain('fdiv(engSurfacePixel(w.x + u_centerPx), CHUNK)');
 });
 
 it('enables only Hills2 in the full-pixel table and gives its top the existing four-octave shader', () => {

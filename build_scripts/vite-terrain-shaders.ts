@@ -34,7 +34,7 @@ export const TOPOLOGY_WARP_FLOAT_BITS = {
 
 function replaceSurfaceRule(source: string, before: string, after: string) {
   if (source.includes(after)) return source;
-  if (source.split(before).length !== 2) throw new Error('Review changed Telescope Hills2 surface rule');
+  if (source.split(before).length !== 2) throw new Error('Review changed Telescope surface rule: ' + before);
   return source.replace(before, after);
 }
 
@@ -55,6 +55,15 @@ export function enableHills2MaterialField(source: string) {
   // The missing edge-2 height rule was the reason its table entry was disabled.
   const prefix = '{"color":3400465,"topo":0,"supported":';
   return replaceSurfaceRule(source, prefix + 'false,', prefix + 'true,');
+}
+
+/** CellNoise_EvaluateCaveBoundary (0x87e949) truncates the shifted pixel
+ * center before its physical chunk and surface-blend lookups. At negative
+ * coordinates this differs by one pixel from the biome wobble's lookup. */
+export function correctSurfaceMaterialField(source: string) {
+  source = replaceSurfaceRule(source, 'const sx = x + mapWidth * 256;',
+    'const sx = Math.trunc(x + centerPx + 0.5);');
+  return replaceSurfaceRule(source, '(y + 7168) >> 9', 'Math.trunc(y + 7168 + 0.5) >> 9');
 }
 
 type EdgeMaterial = {
@@ -262,12 +271,24 @@ export function correctTerrainShaderBits(source: string): string {
             return;
         }`);
   }
-  return levelTerrainLiquids(shareTerrainMaterialResolve(source));
+  source = shareTerrainMaterialResolve(source);
+  source = replaceSurfaceRule(source, 'float engDepthRatio(', `int engSurfacePixel(int shifted) {
+    return shifted + int(shifted < 0);
+}
+float engDepthRatio(`);
+  source = replaceSurfaceRule(source, 'float subX = float(pmod(w.x + u_centerPx, CHUNK));',
+    'float subX = float(pmod(engSurfacePixel(w.x + u_centerPx), CHUNK));');
+  source = replaceSurfaceRule(source, 'int pcx = fdiv(w.x + u_centerPx, CHUNK);',
+    'int pcx = fdiv(engSurfacePixel(w.x + u_centerPx), CHUNK);');
+  source = replaceSurfaceRule(source, 'int pcy = fdiv(w.y + u_baseY, CHUNK);',
+    'int pcy = fdiv(engSurfacePixel(w.y + u_baseY), CHUNK);');
+  return levelTerrainLiquids(source);
 }
 
 export function terrainShaderBitsPlugin(directory: string): Plugin {
   const path = resolve(directory, "gl/shaders.js").replace(/\\/g, "/");
   const resolver = resolve(directory, "engine_resolve/topo0_resolve.js").replace(/\\/g, "/");
+  const materialField = resolve(directory, "engine_resolve/material_field.js").replace(/\\/g, "/");
   const table = resolve(directory, "engine_resolve/engine_data.js").replace(/\\/g, "/");
   const edges = resolve(directory, "engine_resolve/edge_data.js").replace(/\\/g, "/");
   const materials = resolve(directory, "../../../public/assets/full_materials.json");
@@ -290,6 +311,7 @@ export function terrainShaderBitsPlugin(directory: string): Plugin {
         return { code: correctEdgeMaterialTypes(source, JSON.parse(readFileSync(materials, 'utf8'))), map: null };
       }
       if (id === resolver) return { code: correctSurfaceResolver(source), map: null };
+      if (id === materialField) return { code: correctSurfaceMaterialField(source), map: null };
       if (id === table) return { code: enableHills2MaterialField(source), map: null };
       if (id !== path) return null;
       return { code: correctTerrainShaderBits(source), map: null };

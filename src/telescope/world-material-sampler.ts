@@ -55,10 +55,8 @@ function latticeChunk(layers: WangLayer[], cx: number, cy: number) {
     covered: !!lattice.chunkCovered[row * (col + 1) + col] };
 }
 
-/** Resolve the native material underneath placed scenes without allocating
- * the full world lattice. Parallel worlds retain their absolute noise phase. */
-export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, seed }: SeedTerrain) {
-  const height = biomeData.pixels.length / worldSize;
+/** Build Wang samples on demand, retaining the phase of the full world lattice. */
+export function createWorldWangGrid(tileLayers: TileLayer[], worldSize: number, height: number) {
   const widthSamples = gridStart(worldSize), heightSamples = gridStart(height);
   const layers = tileLayers.filter(layer => layer.buffer) as WangLayer[];
   const chunks = new Map<number, ReturnType<typeof latticeChunk>>();
@@ -78,6 +76,14 @@ export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, s
     return page[plane][(j - page.originY) * page.width + i - page.originX];
   }
   const grid = { cval: (x: number, y: number) => sample(x, y, 'cov'), mval: (x: number, y: number) => sample(x, y, 'mat') };
+  return { grid, chunk };
+}
+
+/** Resolve the native material underneath placed scenes without allocating
+ * the full world lattice. Parallel worlds retain their absolute noise phase. */
+export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, seed }: SeedTerrain) {
+  const height = biomeData.pixels.length / worldSize;
+  const { grid, chunk } = createWorldWangGrid(tileLayers, worldSize, height);
   const map = { w: worldSize, colorAt: (x: number, y: number) => biomeData.pixels[y * worldSize + x] & 0xffffff };
   const cell = { cx: 0, cy: 0, color: 0 };
   // Procedural mountain/surface cells do not use Wang coverage.

@@ -69,7 +69,7 @@ export async function openGpuBakeRenderer(snapshot: any) {
         gpuMs += performance.now() - start;
         const finishStart = performance.now();
         finisher.finish(pixels, x, top, w, bottom - top,
-          mask?.subarray((top - y) * w, (bottom - y) * w));
+          mask?.subarray((top - y) * w, (bottom - y) * w), finisher.colorAt);
         finishingMs += performance.now() - finishStart;
         renderedPixels += w * (bottom - top);
         out.set(pixels, (top - y) * w * 4);

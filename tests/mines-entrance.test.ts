@@ -47,3 +47,18 @@ it('clips by the actual destination biome and preserves the phase of a stamp spa
     [512, 512, 58, 250, 'biome=coalmine', { x: 320, y: 512 }],
   ]);
 });
+
+it('restores the Mines-sampled tail inside the captured stub and reapplies just its overlapping foreground', () => {
+  const { set, result } = grid();
+  set(2, -1, 0xff408080); // right_bottom from the mountain above
+  set(2, 0, 0xffd57917);
+  set(3, 0, 0xffe08080); // right_stub in the retained neighbor
+  const scenes = minesEntranceScenes(result);
+  for (const pw of result.parallelWorlds) {
+    const offset = pw * result.worldSize * 512;
+    expect(scenes.filter(s => s.x === 1536 + offset).map(s => [s.name, s.width, s.height, s.entranceOrigin!.x - offset]))
+      .toEqual([['right_bottom', 58, 250, 1344], ['right_stub', 58, 240, 1498]]);
+  }
+  set(2, 0, 0xff438080);
+  expect(minesEntranceScenes(result)).toEqual([]);
+});

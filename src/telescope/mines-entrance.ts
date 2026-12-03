@@ -7,6 +7,16 @@ import type { SceneEdgeWorld } from './scene-material-edges';
 export const MINE_ENTRANCE_SUFFIX = '#mine-entrance';
 type Grid = Pick<GenerationResult, 'worldSize' | 'worldCenter' | 'biomeData' | 'parallelWorlds'>;
 type Stamp = readonly [name: string, dx: number, dy: number, width: number, height: number];
+type StampCrop = {
+  name: string;
+  x: number;
+  y: number;
+  right: number;
+  bottom: number;
+  origin: { x: number; y: number };
+  biome?: string;
+  cell: number;
+};
 const leftBottom: Stamp = ['left_bottom', 0, 512, 192, 192];
 const rightBottom: Stamp = ['right_bottom', 320, 512, 250, 250];
 // The parts of data/scripts/biomes/mountain/*.lua that extend outside their
@@ -28,15 +38,17 @@ const backgrounds = new Map<number, Stamp[]>([
   [0xe08080, [['right_stub_background', -38, 0, 550, 512]]],
 ]);
 const mineBiomes = new Map([[0xd57917, 'coalmine'], [0xd56517, 'coalmine_alt']]);
+const mountainStubs = new Set([0x608080, 0xe08080]);
 const empty = new Uint8Array(0);
 
-/** The capture retains the mountain but clears its stamps in adjacent Mines
- * cells. Resolve both owners from the actual grid, even with legacy metadata. */
+/** Restore mountain stamps affected by clearing the Mines in the capture.
+ * Keep the original placement and drawing order on both sides of the border. */
 export function minesEntranceScenes({ biomeData, worldSize, worldCenter, parallelWorlds }: Grid, backdrop = false): PixelScene[] {
   const pixels = biomeData?.pixels;
   if (!pixels?.length || !worldSize) return [];
   const stamps = backdrop ? backgrounds : materials;
-  const pieces: PixelScene[] = [];
+  const crops: StampCrop[] = [];
+  const overhangs = new Map<number, StampCrop>();
   for (let col = 0; col < worldSize; col++) for (let row = 0; row < pixels.length / worldSize; row++) {
     const parts = stamps.get(pixels[row * worldSize + col] & 0xffffff);
     if (!parts) continue;
@@ -49,17 +61,40 @@ export function minesEntranceScenes({ biomeData, worldSize, worldCenter, paralle
           const cx = Math.floor(x / 512);
           const right = Math.min(left + width, (cx + 1) * 512);
           const dest = ((cx + worldCenter) % worldSize + worldSize) % worldSize;
-          const biome = mineBiomes.get(pixels[cy * worldSize + dest] & 0xffffff);
-          if (biome) for (const pw of parallelWorlds) {
-            const offset = pw * worldSize * 512;
-            pieces.push({ name, key: 'mountain/' + name + (backdrop ? '' : MINE_ENTRANCE_SUFFIX),
-              variantKey: 'biome=' + biome, imgElement: empty, x: x + offset, y,
-              width: right - x, height: bottom - y, entranceOrigin: { x: left + offset, y: top } });
+          const cell = cy * worldSize + dest, color = pixels[cell] & 0xffffff;
+          const biome = mineBiomes.get(color);
+          if (biome || (!backdrop && mountainStubs.has(color))) {
+            const crop = { name, x, y, right, bottom, origin: { x: left, y: top }, biome, cell };
+            crops.push(crop);
+            // This template samples the Mines at its center even where its tail
+            // extends into a captured stub. The empty capture lacks that biome.
+            if (!biome && name === rightBottom[0]) {
+              const centerX = Math.floor((left + width / 2) / 512) + worldCenter;
+              const centerY = Math.floor((top + height / 2 - WORLD_TOP) / 512);
+              const mine = mineBiomes.get(pixels[centerY * worldSize + (centerX + worldSize) % worldSize] & 0xffffff);
+              if (mine) overhangs.set(cell, { ...crop, biome: mine });
+            }
           }
           x = right;
         }
         y = bottom;
       }
+    }
+  }
+  const pieces: PixelScene[] = [];
+  for (const crop of crops) {
+    // Replay any later foreground (notably right_stub) over exactly the tail
+    // that was restored. Its transparent cells must retain the earlier stamp.
+    const area = crop.biome ? crop : overhangs.get(crop.cell);
+    if (!area) continue;
+    const x = Math.max(crop.x, area.x), y = Math.max(crop.y, area.y);
+    const width = Math.min(crop.right, area.right) - x, height = Math.min(crop.bottom, area.bottom) - y;
+    if (width <= 0 || height <= 0) continue;
+    for (const pw of parallelWorlds) {
+      const offset = pw * worldSize * 512;
+      pieces.push({ name: crop.name, key: 'mountain/' + crop.name + (backdrop ? '' : MINE_ENTRANCE_SUFFIX),
+        variantKey: 'biome=' + area.biome, imgElement: empty, x: x + offset, y, width, height,
+        entranceOrigin: { x: crop.origin.x + offset, y: crop.origin.y } });
     }
   }
   return pieces;
@@ -145,21 +180,13 @@ export function entranceMaterialSource(name: string): Promise<TerrainSceneSource
   return ready;
 }
 
-// The native scene painter stamps the full source rectangle at its Lua origin.
-// Mask the writes outside the destination chunk, preserving the original
-// dimensions and world coordinates used by texture and edge sampling.
-export async function entranceTileSource(scene: Pick<PixelScene, 'name' | 'x' | 'y' | 'width' | 'height' | 'entranceOrigin'>, visual: boolean): Promise<TerrainSceneSource> {
-  const raw = await entranceMaterialSource(scene.name);
-  const { x, y } = scene.entranceOrigin!;
-  const dx = scene.x - x, dy = scene.y - y;
-  const visualArt = visual ? raw.visualArt : null;
-  if (dx === 0 && dy === 0 && scene.width === raw.width && scene.height === raw.height) return { ...raw, visualArt };
-  const data = new Uint8ClampedArray(raw.data.length);
-  for (let row = dy; row < dy + scene.height; row++) {
-    const start = (row * raw.width + dx) * 4;
-    data.set(raw.data.subarray(start, start + scene.width * 4), start);
-  }
-  return { ...raw, data, visualArt };
+// Keep original dimensions and the Lua origin when resolving a partial stamp.
+export async function entranceTileSource(scene: Pick<PixelScene, 'name' | 'x' | 'y' | 'width' | 'height' | 'entranceOrigin'>, visual: boolean, result: GenerationResult): Promise<TerrainSceneSource> {
+  const [raw, { resolveMountainStamp }] = await Promise.all([
+    entranceMaterialSource(scene.name), import('./mountain-stamp-materials'),
+  ]);
+  const data = resolveMountainStamp(result, raw, scene.entranceOrigin!, scene);
+  return { ...raw, data, visualArt: visual ? raw.visualArt : null };
 }
 
 type Layers = (part: PixelScene) => { mid: boolean; visual: boolean };
@@ -169,10 +196,10 @@ export function entranceTileKey(parts: PixelScene[], tile: { variantKey?: string
     const style = layers(part);
     return [part.name, part.entranceOrigin!.x, part.entranceOrigin!.y, part.variantKey, +style.mid, +style.visual].join(',');
   });
-  return ['mountain/entrance-world-edges-v1', seed, tile.variantKey, tile.x, tile.y, ...draws].join('|');
+  return ['mountain/entrance-materials-v2', seed, tile.variantKey, tile.x, tile.y, ...draws].join('|');
 }
 
-export async function renderEntranceTile(tile: PixelScene, layers: Layers, world?: SceneEdgeWorld) {
+export async function renderEntranceTile(tile: PixelScene, layers: Layers, result: GenerationResult, world?: SceneEdgeWorld) {
   const [{ loadSceneMaterialPainter, readRGBA, writeRGBA }, { sceneMaterialGrid }, { paintWorldSceneEdges }, { EDGE_DECAL_HALO: pad }] = await Promise.all([
     import('./terrain-scenes'), import('./scene-material-grid'), import('./scene-material-edges'),
     import('noita-telescope-full-pixels/edge_decals.js'),
@@ -185,7 +212,7 @@ export async function renderEntranceTile(tile: PixelScene, layers: Layers, world
   for (const part of tile.entranceParts!) {
     const style = layers(part);
     if (!style.mid) continue;
-    const source = await entranceTileSource(part, style.visual);
+    const source = await entranceTileSource(part, style.visual, result);
     const placed = { ...part, ...part.entranceOrigin!, key: 'mountain/' + part.name, width: source.width, height: source.height };
     const painted = paint(placed, source);
     if (world) grids.push({ ...sceneMaterialGrid(placed, source), clip: part });
