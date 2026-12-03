@@ -60,7 +60,7 @@ import { confirmQuitGame } from './quit-game';
 import { instructionSteps } from './stepper';
 import { pageBack, pageHeading } from './page-heading';
 import { restoreDailyView, saveDailyView } from './daily-progress';
-import { dailyResultsTable, dailyScoreTable } from './daily-results';
+import { dailyResultsTable, dailyScoreTable, demoResultsTable } from './daily-results';
 import { dailyResultShare } from './daily-share';
 import { hasViewedDailyAnswers, rememberDailyAnswers, ANSWERS_VIEWED_MESSAGE, VIEW_ANSWERS_WARNING } from './daily-answer-view';
 import { hoverHelp } from './hover-help';
@@ -966,57 +966,23 @@ function finishImageGame(): void {
     button(msg("Play again"), startPractice, "primary"),
   );
   main.append(actions);
-  const wrap = node("div", "table-wrap"),
-    table = node("table"),
-    head = node("tr");
-  for (const [index, name] of [
-    "Round",
-    "Location",
-    "Distance",
-    "Area",
-    "Proximity",
-    "Points",
-    "",
-  ].entries())
-    head.append(node("th", index >= 3 && index <= 5 ? "numeric" : "", name ? msg(name) : ''));
-  const thead = node("thead");
-  thead.append(head);
-  table.append(thead);
-  const tbody = node("tbody");
-  for (const result of imageSession.results) {
-    const row = node("tr");
-    for (const [index, value] of [
-      String(result.ordinal + 1),
-      msg(() => guessrGameTerm(result.name)),
-      msg(() => localizedDistance(result.distance)),
-      msg(() => result.areaScore.toLocaleString(guessrLocale())),
-      msg(() => result.positionScore.toLocaleString(guessrLocale())),
-      msg(() => result.score.toLocaleString(guessrLocale())),
-    ].entries())
-      row.append(node("td", index >= 3 ? "numeric" : "", value));
-    const action = node("td");
-    action.append(
-      button(msg("Review"), () => void reviewImageGame(result.ordinal), "small"),
-    );
-    row.append(action);
-    tbody.append(row);
-  }
-  table.append(tbody);
-  wrap.append(table);
-  main.append(wrap);
+  const results = demoResultsTable(imageSession, pack, reviewImageGame);
+  main.append(results.element);
+  clearClue = results.destroy;
 }
 
 async function reviewImageGame(ordinal: number): Promise<void> {
   if (!imageSession || busy) return;
+  const page = generation;
   busy = true;
   try {
     const review = await imageGameRequest<{
       result: ImageRoundResult;
       clue: ClueSource;
     }>(`/sessions/${imageSession.id}/reviews/${ordinal}`);
-    renderImageGame(review);
+    if (generation === page) renderImageGame(review);
   } catch (error) {
-    toast(msg(() => localizedError(error)));
+    if (generation === page) toast(msg(() => localizedError(error)));
   } finally {
     busy = false;
   }
@@ -1671,9 +1637,10 @@ if (!isGuessrAvailable(location.hostname, import.meta.env.DEV)) {
         );
         const c = saved.clue;
         if (
-          saved.roundId === imageSession.current?.id &&
+          imageSession.current &&
+          saved.roundId === imageSession.current.id &&
           c &&
-          supportedCamera(imageSession.current!.clue, c) &&
+          supportedCamera(imageSession.current.clue, c) &&
           Number.isInteger(c.widest) &&
           c.widest >= c.level &&
           c.widest <= 6 &&
