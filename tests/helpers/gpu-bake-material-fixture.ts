@@ -53,16 +53,18 @@ export async function verifyVerticalGpuMaterials() {
     const { gl } = renderer;
     for (const [x, localY] of regions) {
       const y = localY + plane * 24576;
-      const draw = (selected: -1 | 0 | 1) => {
+      const draw = (sampleY: number, selected: -1 | 0 | 1) => {
         setTerrainPlane(renderer, selected);
         const canvas = renderer.render({ width:64, height:64, camX:x+32+17920,
-          camY:y+32+7168, camZ:1, pw:0, pwVertical:0, edgeNoise:true,
+          camY:sampleY+32+7168, camZ:1, pw:0, pwVertical:0, edgeNoise:true,
           materialTextures:true, engineTerrain:true });
         gl.uniform1i(renderer.uniforms.u_materialIdOut, 1);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         return canvas.__nativeGlesPixels as Uint8ClampedArray;
       };
-      const before = draw(0), after = draw(plane);
+      // Translating the camera into the central plane exercises the old
+      // 24,576-pixel coverage period. The reference uses absolute world Y.
+      const before = draw(localY, 0), after = draw(y, plane);
       let mismatches = 0, geometryMismatches = 0, baselineMismatches = 0, nonAir = 0;
       for (let py=0; py<64; py++) for (let px=0; px<64; px++) {
         const i=(py*64+px)*4, reference=cpu.materialAt(x+px,y+py);
