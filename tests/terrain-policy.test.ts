@@ -45,6 +45,25 @@ it("keeps captured water and resolves temple shores at each world's own coordina
   expect(noDonor.owners[index]).toBe(-1);
 });
 
+it("lets Hell's terrain extend into the altar above it without claiming adjoining rooms", () => {
+  const width = 64, col = 31, row = 21, altar = row * width + col;
+  const source = new Uint32Array(48 * width);
+  source[altar] = source[altar - width] = 1;
+  source[altar + 1] = 2;
+  source[altar + width] = source[altar + width + 1] = 3;
+  const paint = new Uint32Array(source.length).fill(4);
+  const config = { temple_altar: { color: 1 }, dragoncave: { color: 2 },
+    snowcastle: { color: 3, wangFile: "snowcastle" }, the_end: { color: 4, wangFile: "hell" } };
+  const layers = [{ biomeName: "snowcastle", buffer: new Uint8Array(3),
+    validChunks: new Set([`${col},${row + 1}`, `${col + 1},${row + 1}`]) }];
+  const hell = createPlaneOwnership(layers, source, paint, config, width, undefined, 1);
+  expect(hell.hellRims).toEqual([altar]);
+  expect(hell.names[hell.owners[altar]]).toBe("the_end");
+  expect(hell.owners[altar + 1]).toBe(-1);
+  expect(hell.owners[altar - width]).toBe(-1);
+  expect(createPlaneOwnership(layers, source, source, config, width).owners[altar]).toBe(-1);
+  expect(createPlaneOwnership(layers, source, paint, config, width, undefined, -1).owners[altar]).toBe(-1);
+});
 it("does not paint winter cave bounding boxes or fill biomes over static brown rock", () => {
   const pixels = new Uint32Array(70 * 48).fill(2);
   pixels[70 * 20 + 15] = 1;

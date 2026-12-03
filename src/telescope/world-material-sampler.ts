@@ -97,7 +97,7 @@ export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, s
       if (!resolve) {
         const row = plane < 0 ? 0 : height - 1;
         resolve = verticalMaterialSampler(grid, (cx: number) => biomeData.pixels[row * worldSize + cx] & 0xffffff,
-          worldSize, plane * WORLD_HEIGHT);
+          worldSize);
         vertical.set(plane, resolve);
       }
       return resolve(x, y);

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { GENERATOR_CONFIG } from '../lib/noita-telescope-vm/js/generator_config.js';
 import { createMaterialField } from '../lib/noita-telescope-vm/js/engine_resolve/material_field.js';
-import { createPlaneMaterialField } from '../src/telescope/plane-material-field';
+import { createPlaneMaterialField, verticalMaterialSampler } from '../src/telescope/plane-material-field';
 import { WORLD_HEIGHT } from '../src/telescope/terrain-policy';
 import type { TileLayer } from '../src/telescope/telescope-adapter';
 import { createWorldMaterialSampler } from '../src/telescope/world-material-sampler';
@@ -25,6 +25,20 @@ function region(minX: number, colors: number[], explicitClaims: boolean) {
     validChunks: explicitClaims ? new Set([minX + ',14', (minX + 2) + ',14']) : undefined };
 }
 
+it("samples the same Wang row 24,570 pixels apart across vertical worlds", () => {
+  const rows: number[] = [];
+  const grid = { cval: () => 0, mval: (_x: number, y: number) => {
+    rows.push(((y % 2457) + 2457) % 2457);
+    return 0;
+  } };
+  const materialAt = verticalMaterialSampler(grid, () => GENERATOR_CONFIG.the_end.color & 0xffffff, 64);
+  for (const y of [4100, 28670, -20470]) {
+    rows.length = 0;
+    materialAt(-200, y);
+    expect(rows[0]).toBe(1127);
+  }
+});
+
 it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world boundaries on a %i-column map', worldSize => {
   const layers = [region(3, [0x000042, 0x103344, 0, 0x909090], false), region(4, [0xebcd01, 0, 0x36311e], true)];
   const biomeData = { pixels: new Uint32Array(worldSize * 48).fill(GENERATOR_CONFIG.coalmine.color) };
@@ -45,7 +59,7 @@ it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world
     const row = plane < 0 ? 0 : 47;
     const repeated = new Uint32Array(worldSize * 48);
     for (let y = 0; y < 48; y++) repeated.set(biomeData.pixels.subarray(row * worldSize, (row + 1) * worldSize), y * worldSize);
-    const native = createPlaneMaterialField(expected.lattice, repeated, worldSize, plane * WORLD_HEIGHT);
+    const native = createPlaneMaterialField(expected.lattice, repeated, worldSize);
     for (const x of [-worldSize * 512, -513, 10, 511, worldSize * 512 + 90]) for (const dy of [0, 12, 130, 513]) {
       const y = plane * WORLD_HEIGHT + dy;
       expect(sample(x, y), `plane ${plane}, x ${x}, y ${y}`).toBe(native(x, y));

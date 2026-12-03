@@ -118,7 +118,7 @@ export async function buildSharedTerrainUpload(layers: any[], biomeData: any, op
     findLiquidSurfaces(engine.lattice, liquidIds, width), owners.map(o => o.owners), width, limit);
   // The palette lookup closure is only used while building the atlas above.
   const { indexOf: _lookup, ...palette } = resources.palette;
-  return { resources: { ...resources, palette }, engine, elevatorColumns, liquids };
+  return { resources: { ...resources, palette }, engine, elevatorColumns, hellRims: owners[2].hellRims, liquids };
 }
 
 type PlaneResources = { textures: Record<string, any>; chunks: Uint16Array };
@@ -209,7 +209,7 @@ export class SharedInstantTerrainResources {
       const isNGP = opts.isNGP ?? false,
         gameMode = opts.gameMode ?? "normal";
       const width = getWorldSize(isNGP, gameMode);
-      const { resources, engine, elevatorColumns, liquids } = opts.upload ?? await buildSharedTerrainUpload(layers, biomeData, opts, maxTextureSize(gl));
+      const { resources, engine, elevatorColumns, hellRims, liquids } = opts.upload ?? await buildSharedTerrainUpload(layers, biomeData, opts, maxTextureSize(gl));
       current();
       this.liquidUniform = gl.getUniformLocation(renderer.program, 'u_liquidRow');
       if (this.liquidUniform === null || this.liquidUniform === -1)
@@ -262,10 +262,15 @@ export class SharedInstantTerrainResources {
             );
           map = { pixels };
         }
+        let covered = engine.lattice.chunkCovered;
+        if (plane === 1 && hellRims?.length) {
+          covered = covered.slice();
+          for (const i of hellRims) covered[i] = 1;
+        }
         const chunks =
           plane === 0
             ? engine.chunk
-            : buildPlaneEngineChunks(map.pixels, engine.lattice.chunkCovered);
+            : buildPlaneEngineChunks(map.pixels, covered);
         if (plane === 1)
           for (const i of elevatorInteriorCells(elevatorColumns, width)) chunks[i] |= ELEVATOR_AIR_FLAG;
         const legacy = buildChunkTextures(map, width);

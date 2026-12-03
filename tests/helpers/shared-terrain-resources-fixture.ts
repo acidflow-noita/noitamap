@@ -57,7 +57,7 @@ export async function verifySharedTerrainResources() {
   for (const plane of [-1, 0, 1] as const) {
     const data = await prepareTerrainPlane(generation, plane);
     islandOwnership.set(plane, createPlaneOwnership(data.tileLayers,
-      generation.biomeData.pixels, data.biomeData.pixels, GENERATOR_CONFIG, 70));
+      generation.biomeData.pixels, data.biomeData.pixels, GENERATOR_CONFIG, 70, undefined, plane));
   }
   for (const biomeName of ["biome_potion_mimics", "biome_darkness"]) {
     const layer = generation.tileLayers.find(layer => layer.biomeName === biomeName) as
@@ -133,7 +133,12 @@ export async function verifySharedTerrainResources() {
       tableCellsCompared++;
       if (factored[i] !== table[i]) tableMismatches++;
     }
-    if (plane === 0) flagWaterShores(table, islandOwnership.get(plane)!);
+    // The upstream reference has no host map. The main map protects captured
+    // water, and the Hell altar takes its covered neighbor's native mode.
+    const ownership = islandOwnership.get(plane)!;
+    if (plane === 0) flagWaterShores(table, ownership);
+    for (const i of ownership.hellRims ?? [])
+      table[i] = (table[i] & ~(3 << 8)) | (table[i + 70] & (3 << 8));
     if (plane === 0 && ((renderer.engineChunkModes[temple] >> 8) & 3) !== 2)
       throw new Error("Temple sample no longer exercises the legacy fallback");
     setTerrainPlane(renderer, plane);
@@ -308,7 +313,7 @@ export async function verifySharedTerrainResources() {
   const columns = bottomElevatorColumns(generation.tileLayers, generation.biomeData.pixels, 70);
   if (columns.length !== 1) throw new Error("Expected one Hiidet elevator column");
   setTopo2WorldOffX(17920);
-  const materialAt = createPlaneMaterialField(oracle.lattice, lower.biomeData.pixels, 70, 24576);
+  const materialAt = createPlaneMaterialField(oracle.lattice, lower.biomeData.pixels, 70);
   // The shaft's edge wobble can select the neighboring solid-rock biome.
   // That topology-0 material uses the ordinary resolver, not shaft coverage.
   const neighboringMaterials = createMaterialField(generation.tileLayers, lower.biomeData,
