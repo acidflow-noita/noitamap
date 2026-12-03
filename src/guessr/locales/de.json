@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "Die Nachricht zum geteilten Punktebild enthält jetzt Links zu beiden Spielmodi.",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "Bei ungelesenen Änderungen öffnet sich diese Liste höchstens einmal am Tag. Über „{{whatsNew}}“ oben kannst du sie wieder öffnen.",
   "Game stats": "Spielstatistik",
   "Wins": "Siege",
@@ -97,6 +98,7 @@
   "Continue demo": "Demo fortsetzen",
   "Copied": "Kopiert",
   "Copy Chatterino filter": "Chatterino-Filter kopieren",
+  "Copy game links": "Spiellinks kopieren",
   "Copy game link": "Spiellink kopieren",
   "Copy result link": "Ergebnislink kopieren",
   "Costs {{points}} points": "Kostet {{points}} Punkte",

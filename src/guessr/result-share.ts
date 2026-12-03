@@ -1,7 +1,9 @@
 import Dialog from 'bootstrap/js/dist/dialog.js';
 import { downloadBlob } from '../image-export';
 import { bindAttribute, bindText, onGuessrLanguageChanged, tr } from './i18n';
+import { guessRouteUrl } from './routes';
 import { buttonNotice } from './button-notice';
+import { newFeatureBadge } from './release-features';
 
 export interface ResultShareOptions {
   render: () => Promise<{ blob: Blob; filename: string; title: string; alt: string }>;
@@ -24,9 +26,24 @@ function canCopyImage(): boolean {
   return !!navigator.clipboard?.write && typeof ClipboardItem !== 'undefined'
     && (typeof ClipboardItem.supports !== 'function' || ClipboardItem.supports('image/png'));
 }
-function canShareFile(file: File): boolean {
-  try { return !!navigator.share && !!navigator.canShare?.({ files: [file] }); }
+function shareLinks() {
+  // A shared image can be prepared on localhost or on a saved result URL.
+  // Always link to the public modes, independently of the current account or game.
+  const site = 'https://dynamic-map.noitamap.com';
+  return [tr('Daily') + ' ' + guessRouteUrl('ranked', site).href,
+    tr('Chat vs Streamer') + ' ' + guessRouteUrl('stream', site).href].join('\n');
+}
+
+function canShare(data: ShareData): boolean {
+  try { return !!navigator.share && !!navigator.canShare?.(data); }
   catch { return false; }
+}
+
+function nativeShareData(file: File, title: string): ShareData | undefined {
+  const image = { files: [file], title };
+  const withLinks = { ...image, text: shareLinks() };
+  if (canShare(withLinks)) return withLinks;
+  if (canShare(image)) return image;
 }
 
 function showShareDialog(options: ResultShareOptions, trigger: HTMLElement): () => void {
@@ -54,13 +71,21 @@ function showShareDialog(options: ResultShareOptions, trigger: HTMLElement): () 
   const copy = action('Copy image', 'clipboard');
   const download = action('Download PNG', 'download');
   const share = action('Share image', 'share');
+  const links = action('Copy game links', 'link-45deg');
+  links.append(newFeatureBadge('gameLinks'));
+  bindAttribute(links, 'aria-label', 'Copy game links');
+  const linkText = document.createElement('textarea');
+  linkText.readOnly = true; linkText.hidden = true; linkText.rows = 2; linkText.className = 'form-control';
+  bindAttribute(linkText, 'aria-label', 'Text to copy');
+  body.append(linkText);
   copy.hidden = !canCopyImage();
   share.hidden = true;
-  footer.append(copy, download, share);
+  footer.append(copy, download, share, links);
   dialog.append(header, body, footer); document.body.append(dialog);
   const instance = new Dialog(dialog);
   // Popovers must live in the dialog's top layer to remain visible.
   const notice = buttonNotice(copy, dialog);
+  const linkNotice = buttonNotice(links, dialog);
   let closed = false, revision = 0, objectUrl: string | undefined, file: File | undefined;
   let busy = false, shareTitle = 'NoitaGuessr';
   const buttons = () => { copy.disabled = download.disabled = share.disabled = !file || busy; };
@@ -73,7 +98,7 @@ function showShareDialog(options: ResultShareOptions, trigger: HTMLElement): () 
   };
   const render = async () => {
     const current = ++revision;
-    clearImage(); notice.dispose(); buttons();
+    clearImage(); notice.dispose(); linkNotice.dispose(); linkText.hidden = true; buttons();
     retry.hidden = true; placeholder.hidden = false; frame.setAttribute('aria-busy', 'true');
     bindText(feedback, 'Preparing image…');
     try {
@@ -85,7 +110,7 @@ function showShareDialog(options: ResultShareOptions, trigger: HTMLElement): () 
       preview.src = objectUrl;
       preview.alt = image.alt; shareTitle = image.title;
       preview.hidden = false; placeholder.hidden = true;
-      share.hidden = !canShareFile(file);
+      share.hidden = !nativeShareData(file, shareTitle);
       bindText(feedback, () => '');
     } catch {
       if (closed || current !== revision) return;
@@ -110,13 +135,26 @@ function showShareDialog(options: ResultShareOptions, trigger: HTMLElement): () 
   download.addEventListener('click', () => {
     if (file && !busy) downloadBlob(file, file.name);
   });
+  links.addEventListener('click', async () => {
+    const value = shareLinks();
+    try {
+      await navigator.clipboard.writeText(value);
+      if (!closed) linkNotice.show(tr('Copied'));
+    } catch {
+      if (closed) return;
+      linkText.value = value; linkText.hidden = false; linkText.focus(); linkText.select();
+      bindText(feedback, 'Select and copy the highlighted text.');
+    }
+  });
   share.addEventListener('click', async () => {
     if (!file || busy) return;
+    const data = nativeShareData(file, shareTitle);
+    if (!data) return;
     const current = revision;
     busy = true; buttons(); bindText(feedback, () => '');
     try {
       // No attempt URL, credentials or page query string enters the share sheet.
-      await navigator.share({ files: [file], title: shareTitle });
+      await navigator.share(data);
     } catch (error) {
       if (!closed && revision === current && (error as { name?: string })?.name !== 'AbortError')
         bindText(feedback, 'Could not share the image. Download the PNG instead.');
@@ -127,7 +165,7 @@ function showShareDialog(options: ResultShareOptions, trigger: HTMLElement): () 
   const destroy = () => {
     if (closed) return;
     closed = true; ++revision;
-    unsubscribe(); controls?.destroy?.(); notice.dispose(); clearImage(); instance.dispose(); dialog.remove();
+    unsubscribe(); controls?.destroy?.(); notice.dispose(); linkNotice.dispose(); clearImage(); instance.dispose(); dialog.remove();
     if (trigger.isConnected) trigger.focus({ preventScroll: true });
   };
   dialog.addEventListener('hidden.bs.dialog', destroy, { once: true });

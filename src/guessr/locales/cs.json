@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "Zpráva sdílená s obrázkem výsledku nyní obsahuje odkazy na oba herní režimy.",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "Pokud jste některé změny ještě neviděli, seznam se otevře nejvýše jednou denně. Kdykoli ho znovu otevřete přes „{{whatsNew}}“ nahoře na stránce.",
   "Game stats": "Herní statistiky",
   "Wins": "Výhry",
@@ -97,6 +98,7 @@
   "Continue demo": "Pokračovat v demu",
   "Copied": "Zkopírováno",
   "Copy Chatterino filter": "Kopírovat filtr Chatterino",
+  "Copy game links": "Zkopírovat odkazy na hru",
   "Copy game link": "Kopírovat odkaz na hru",
   "Copy result link": "Kopírovat odkaz na výsledky",
   "Costs {{points}} points": "Cena: {{points}} bodů",

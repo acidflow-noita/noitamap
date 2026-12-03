@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "在分享分数图片时附带的消息中添加了两个游戏模式的链接。",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "有未读更新时，这个列表每天最多自动打开一次。想再看一遍，可以选择页面顶部的「{{whatsNew}}」。",
   "Game stats": "游戏统计",
   "Wins": "胜场",
@@ -97,6 +98,7 @@
   "Continue demo": "继续演示",
   "Copied": "已复制",
   "Copy Chatterino filter": "复制 Chatterino 过滤器",
+  "Copy game links": "复制游戏链接",
   "Copy game link": "复制游戏链接",
   "Copy result link": "复制结果链接",
   "Costs {{points}} points": "扣除 {{points}} 分",

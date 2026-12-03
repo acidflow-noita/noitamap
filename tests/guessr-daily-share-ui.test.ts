@@ -25,7 +25,7 @@ function open() {
   control = dailyResultShare(result())!;
   document.body.append(control.element); control.element.click();
 }
-const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === text)!;
+const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === text)!;
 async function ready() { await vi.waitFor(() => expect(button('Download PNG').disabled).toBe(false)); }
 
 beforeEach(async () => {
@@ -61,9 +61,11 @@ it('prepares on demand and copies, downloads or shares only a ready PNG, without
   button('Share image').click();
   expect(mocks.share).toHaveBeenCalledOnce();
   const payload = mocks.share.mock.calls[0][0];
-  expect(Object.keys(payload).sort()).toEqual(['files', 'title']);
+  expect(Object.keys(payload).sort()).toEqual(['files', 'text', 'title']);
   expect(payload.files[0].type).toBe('image/png');
-  expect(JSON.stringify(payload)).not.toMatch(/private-attempt|private-token|https:/);
+  expect(JSON.stringify(payload)).not.toMatch(/private-attempt|private-token/);
+  expect(mocks.share.mock.calls[0][0].text).toBe(
+    'Daily https://dynamic-map.noitamap.com/guess/daily/\nChat vs Streamer https://dynamic-map.noitamap.com/guess/stream/');
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -79,6 +81,24 @@ it('keeps download available when native copy/share are unsupported or copying i
   control!.destroy();
   vi.stubGlobal('ClipboardItem', undefined);
   open(); await ready(); expect(button('Copy image').hidden).toBe(true);
+});
+
+it('can still share the PNG when the platform only accepts an image', async () => {
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: (data: ShareData) => !!data.files?.length && !data.text });
+  open(); await ready();
+  expect(button('Share image').hidden).toBe(false);
+  button('Share image').click();
+  expect(mocks.share).toHaveBeenCalledWith({ files: [expect.any(File)], title: expect.any(String) });
+  expect(button('Copy game links').hidden).toBe(false);
+});
+
+it('selects both public mode links for copying when clipboard access is unavailable', async () => {
+  open(); await ready();
+  button('Copy game links').click();
+  const text = document.querySelector<HTMLTextAreaElement>('dialog textarea')!;
+  await vi.waitFor(() => expect(text.hidden).toBe(false));
+  expect(text.value).toContain('https://dynamic-map.noitamap.com/guess/stream/');
+  expect(text.selectionEnd - text.selectionStart).toBe(text.value.length);
 });
 
 it('treats native share cancellation as cancellation and permits trying again', async () => {

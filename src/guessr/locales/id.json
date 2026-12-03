@@ -1,4 +1,5 @@
 {
+  "Added both game links to the message shared with a score image.": "Menambahkan tautan ke kedua mode permainan pada pesan yang menyertai gambar skor.",
   "When there are changes you haven’t seen, this list opens at most once a day. Select “{{whatsNew}}” at the top to read it again.": "Jika ada perubahan yang belum Anda lihat, daftar ini terbuka paling banyak sekali sehari. Pilih “{{whatsNew}}” di bagian atas untuk membacanya lagi.",
   "Game stats": "Statistik permainan",
   "Wins": "Kemenangan",
@@ -97,6 +98,7 @@
   "Continue demo": "Lanjutkan demo",
   "Copied": "Disalin",
   "Copy Chatterino filter": "Salin filter Chatterino",
+  "Copy game links": "Salin tautan permainan",
   "Copy game link": "Salin tautan permainan",
   "Copy result link": "Salin tautan hasil",
   "Costs {{points}} points": "Menghabiskan {{points}} poin",

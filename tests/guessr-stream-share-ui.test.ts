@@ -59,8 +59,10 @@ it('opens a personal comparison on demand, then exports only the PNG without fet
   button('Download PNG').click();
   expect(mocks.download).toHaveBeenCalledWith(expect.any(File), 'noitaguessr-streamer-chatter-2026-11-11.png');
   button('Share image').click();
-  expect(Object.keys(mocks.share.mock.calls[0][0]).sort()).toEqual(['files', 'title']);
-  expect(JSON.stringify(mocks.share.mock.calls[0][0])).not.toMatch(/token|saved-game|http|Hidden/);
+  expect(Object.keys(mocks.share.mock.calls[0][0]).sort()).toEqual(['files', 'text', 'title']);
+  expect(JSON.stringify(mocks.share.mock.calls[0][0])).not.toMatch(/token|saved-game|Hidden/);
+  expect(mocks.share.mock.calls[0][0].text).toBe(
+    'Daily https://dynamic-map.noitamap.com/guess/daily/\nChat vs Streamer https://dynamic-map.noitamap.com/guess/stream/');
   expect(fetch).not.toHaveBeenCalled();
 });
 it('lets a signed-out result reader choose a chatter and switch back to the streamer summary locally', async () => {

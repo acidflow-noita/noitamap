@@ -13,6 +13,7 @@ const features = {
 };
 
 export const GUESSR_RELEASES: readonly Release<keyof typeof features>[] = [
+  { id: '2026-12-03', features: ['gameLinks'] },
   {
     id: '2026-12-02',
     features: ['releaseHistory'],
