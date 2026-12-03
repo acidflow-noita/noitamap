@@ -14,6 +14,7 @@ import {
 } from "../src/telescope/terrain-planes";
 import {
   compositeTerrain,
+  copyTextureRow,
   textureColor,
 } from "../src/telescope/terrain-backgrounds";
 import { terrainTileKey } from "../src/telescope/terrain-tile-store";
@@ -161,6 +162,18 @@ it("keeps background texture world anchoring at native resolution", () => {
   expect(compositeTerrain(0, 0xff010203)).toBe(0xff010203);
   expect(compositeTerrain(0x800000ff, 0xffff0000)).toBe(0xff7f0080);
 });
+it("copies a wrapped background row at a negative offset without modifying adjacent pixels", () => {
+  const texture = { width: 3, height: 2, data: Uint8ClampedArray.from({ length: 24 }, (_, i) => i) };
+  const result = new Uint8ClampedArray(36).fill(255);
+  copyTextureRow(result, 4, texture, -1, -1, 7);
+  const expected = new Uint8ClampedArray(36).fill(255);
+  for (let col = 0; col < 7; col++) {
+    const color = textureColor(texture, col - 1, -1);
+    expected.set([color >>> 16 & 255, color >>> 8 & 255, color & 255, color >>> 24], 4 + col * 4);
+  }
+  expect(result).toEqual(expected);
+});
+
 it("never confuses cached terrain between seed, plane, world or geometry", () => {
   const key = terrainTileKey(1, "normal", 0, 0, "bounds", 4, 0, 0);
   expect(key).not.toBe(terrainTileKey(1, "normal", 1, 0, "bounds", 4, 0, 0));

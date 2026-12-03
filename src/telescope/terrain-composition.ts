@@ -19,6 +19,7 @@ import {
 } from "./terrain-policy";
 import {
   compositeTerrain,
+  copyTextureRow,
   loadTerrainBackgrounds,
   textureColor,
 } from "./terrain-backgrounds";
@@ -74,6 +75,7 @@ export async function createTerrainComposition(
       .filter((name): name is string => !!name),
   ]);
   const offsetY = (gen.plane ?? 0) * WORLD_HEIGHT;
+  const backgroundTextures = backgroundOwnership.names.map(name => backgrounds.get(name));
   const scenes = gen.sceneData
     ? await createTerrainScenes(gen.sceneData, (scene, x, y) => {
         const name = sceneBackgroundName(scene);
@@ -158,17 +160,36 @@ export async function createTerrainComposition(
       mask?.fill(0);
       const surfaceChanges = mask ? new Map<number, number>() : undefined;
       const background = new Uint8ClampedArray(pixels.length);
-      for (let row = 0; row < h; row++)
-        for (let col = 0; col < w; col++) {
-          const i = (row * w + col) * 4;
-          const owner = ownership.at(x + col, y + row - offsetY);
-          if (owner < 0) pixels.fill(0, i, i + 4);
-          // GLSL's float noise can cross a different rock/sand threshold.
-          // Use the double-precision field for the small restored mountain strip.
-          else if (exactSurfaceColorAt && mountainSurface[owner])
-            writeRGBA(pixels, i, exactSurfaceColorAt(x + col, y + row));
-          writeRGBA(background, i, backgroundAt(x + col, y + row));
+      for (let row = 0; row < h; row++) {
+        const wy = y + row, localY = wy - offsetY, sy = localY + 7168;
+        const cy = Math.floor(sy / 512);
+        for (let col = 0; col < w;) {
+          const sx = x + col + width * 256;
+          const cx = Math.floor(sx / 512);
+          const end = Math.min(w, col + (cx + 1) * 512 - sx);
+          const cell = cy * width + ((cx % width + width) % width);
+          const owner = ownership.owners[cell] ?? -1;
+          const start = (row * w + col) * 4;
+          if (owner === ownership.waterShore || ownership.mountainStubs?.has(cell) ||
+              (exactSurfaceColorAt && mountainSurface[owner])) {
+            // Water shores and mountain stubs can change ownership within a row.
+            for (; col < end; col++) {
+              const wx = x + col, i = (row * w + col) * 4;
+              const pixelOwner = ownership.at(wx, localY);
+              if (pixelOwner < 0) pixels.fill(0, i, i + 4);
+              else if (exactSurfaceColorAt && mountainSurface[pixelOwner])
+                writeRGBA(pixels, i, exactSurfaceColorAt(wx, wy));
+              writeRGBA(background, i, backgroundAt(wx, wy));
+            }
+          } else {
+            const length = end - col;
+            if (owner < 0) pixels.fill(0, start, start + length * 4);
+            const texture = backgroundTextures[backgroundOwnership.owners[cell]];
+            if (texture) copyTextureRow(background, start, texture, sx, sy, length);
+            col = end;
+          }
         }
+      }
       water(pixels, x, y, w, h,
         (wx, wy) => ownership.at(wx, wy - offsetY) < 0 ? -1 : edges.sample(wx, wy),
         liquidColor, surfaceChanges ? (pixel, id) => surfaceChanges.set(pixel, id) : undefined);
@@ -189,12 +210,10 @@ export async function createTerrainComposition(
       // generated mask. Their independent fixed-art masks are supplied later.
       if (mask) clearStaticLiquidMask(mask, x, y, w, h, gen.sceneData?.staticMasks);
       staticMask.clear(pixels, x, y, w, h, true);
-      for (let i = 0; i < pixels.length; i += 4)
-        writeRGBA(
-          pixels,
-          i,
-          compositeTerrain(readRGBA(pixels, i), readRGBA(background, i)),
-        );
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] === 255 || background[i + 3] === 0) continue;
+        writeRGBA(pixels, i, compositeTerrain(readRGBA(pixels, i), readRGBA(background, i)));
+      }
       staticMask.clear(pixels, x, y, w, h);
       return pixels;
     },

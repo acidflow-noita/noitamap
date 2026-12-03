@@ -175,14 +175,26 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
       physicalCell = Math.floor((y + 7168) / 512) * mapWidth + cx;
       if (engine.chunk[physicalCell] & ELEVATOR_AIR_FLAG) return 0;
     }
-    resolveCellFull(bmap, x, plane === 0 ? y : worldY, noiseEnabled, cell);
-    const info = engine.chunk[cell.cy * mapWidth + cell.cx];
+    // The biome wobble can leave its physical cell only within 42 px of a
+    // boundary. In the interior the material resolver already has the cell.
+    const shiftedX = x + mapWidth * 256, shiftedY = worldY + 7168;
+    const innerX = shiftedX & 511, innerY = shiftedY & 511;
+    const interior = innerX >= 42 && innerX <= 470 && innerY >= 42 && innerY <= 470;
+    let cellIndex: number;
+    if (interior) {
+      const col = mod(shiftedX >> 9, mapWidth);
+      cellIndex = Math.min(47, Math.max(0, shiftedY >> 9)) * mapWidth + col;
+    } else {
+      resolveCellFull(bmap, x, worldY, noiseEnabled, cell);
+      cellIndex = cell.cy * mapWidth + cell.cx;
+    }
+    const info = engine.chunk[cellIndex];
     if (info & 2048) return 0;
     // An unclaimed altar has no chunk of its own. Its Hell rim still samples
     // the neighboring Wang grid, including when the broadcast cell is fallback.
     if (((info >> 8) & 3) === 2 && !hellRims?.has(physicalCell)) return -1;
     return planeMaterialAt
-      ? planeMaterialAt(x, worldY)
+      ? planeMaterialAt(x, worldY, interior ? gen.biomeData.pixels[cellIndex] & 0xffffff : undefined)
       : field.materialAt(x, y);
   }
 

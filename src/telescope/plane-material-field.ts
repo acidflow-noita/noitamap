@@ -35,11 +35,11 @@ export function verticalMaterialSampler(
   const cell: any = {};
   const noise = (color: number) => table.get(color)?.noiseBiomeEdges !== false;
   const materialParams = (id: number) => params[id];
-  return (x: number, y: number): number => {
+  return (x: number, y: number, interiorColor?: number): number => {
     // Each vertical map broadcasts a row, so clamping its physical row does
     // not change the biome; the horizontal wobble still needs absolute Y.
-    resolveCellFull(map, x, y, noise, cell);
-    const biome = table.get(cell.color);
+    if (interiorColor === undefined) resolveCellFull(map, x, y, noise, cell);
+    const biome = table.get(interiorColor ?? cell.color);
     if (!biome?.supported || biome.topo !== 2) return -1;
     const hit = resolvePixel(grid, x, y, materialParams);
     if (hit.status === 1) return 0;
