@@ -12,13 +12,14 @@ import {
 
 /** Exactly one seed/POI generation. Main and vertical terrain data are exported
  * read-only to all native renderer workers rather than regenerated per tile. */
-export async function prepareBake(seed: number, mode: "regular" | "nightmare" | "ng-plus" = "regular") {
+export async function prepareBake(seed: number, mode: "regular" | "nightmare" | "ng-plus" = "regular", skyStartedAt?: number) {
   // Offline baking must select the full generation fork explicitly. Browser
   // preferences (including old saved opt-ins) no longer control this mode.
   setFullPixelTerrainForBake(true);
   const { generateDynamicMap } = await import("./telescope-adapter");
   const generation = await generateDynamicMap({
     seed,
+    skyStartedAt,
     gameMode: mode === "nightmare" ? "nightmare" : "normal",
     ngPlus: mode === "ng-plus" ? 1 : 0,
     dailySeed: mode !== "nightmare",

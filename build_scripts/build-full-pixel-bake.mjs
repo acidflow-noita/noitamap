@@ -57,17 +57,20 @@ if (backend === "gpu") {
 const out = resolve(String(args.out || "optional_data/full-pixel-bake"));
 const baseline = args["patch-from"] ? resolve(String(args["patch-from"])) : null;
 if (!baseline && (args["patch-scope"] || args["patch-slot"])) throw Error("Missing --patch-from");
-let scope, calendarTime;
+let scope, calendarTime, archivedSkyStartedAt;
 if (baseline) {
   if (!args.seed || !args["patch-scope"] || args.world || args["prepare-only"] || backend !== "cpu")
     throw Error("A patch needs --seed, --patch-from and --patch-scope with the CPU renderer");
   if (out === baseline || out.startsWith(baseline + "/") || baseline.startsWith(out + "/"))
     throw Error("Patch work and archived bake must use separate directories");
   scope = JSON.parse(args["patch-scope"]);
-  const { calendar } = JSON.parse(await readFile(resolve(baseline, "middle/generation.json"), "utf8"));
+  const { calendar, skyStartedAt } = JSON.parse(await readFile(resolve(baseline, "middle/generation.json"), "utf8"));
   const fields = ["year", "month", "day", "hour", "minute", "second"];
   if (!fields.every(k => Number.isInteger(calendar?.[k]))) throw Error("Archive lacks its original generator calendar; use a full bake");
   calendarTime = new Date(calendar.year, calendar.month - 1, calendar.day, calendar.hour, calendar.minute, calendar.second).getTime();
+  if (skyStartedAt !== undefined && !Number.isSafeInteger(skyStartedAt))
+    throw Error("Invalid sky timestamp in the archived generation");
+  archivedSkyStartedAt = skyStartedAt;
 }
 let seed = Number(args.seed ?? (mode === "nightmare" ? 786433191 : NaN));
 if (!Number.isInteger(seed))
@@ -158,7 +161,7 @@ async function prepare() {
   log(`preparing seed ${seed} once (no browser/GPU)`);
   return new Promise((resolveResult, reject) => {
     const worker = new Worker(workerFile, {
-      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot, calendarTime, patchScope: scope },
+      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot, calendarTime, archivedSkyStartedAt, patchScope: scope },
     });
     let settled = false;
     const fail = (error) => {
