@@ -41,7 +41,7 @@ async function collect(directory: string): Promise<void> {
 for (const directory of ['src', 'test', 'migrations']) await collect(join(worker, directory));
 const configuration = await readFile(join(target, 'workers/noitamap-guessr/wrangler.jsonc'), 'utf8');
 if (!configuration.includes('"directory": "../../private-assets"')) throw Error('Review the private asset binding before synchronizing.');
-for (const name of ['ops/capacity-observer.mjs', 'ops/cloudflare-api.mjs', 'ops/backfill-result-colors.mjs', 'CAPACITY.md', 'package.json', 'package-lock.json', 'tsconfig.json', 'vitest.config.ts', 'worker-configuration.d.ts', 'README.md']) files.add(join(worker, name));
+for (const name of ['ops/capacity-observer.mjs', 'ops/capacity-core.mjs', 'ops/cloudflare-api.mjs', 'ops/backfill-result-colors.mjs', 'CAPACITY.md', 'package.json', 'package-lock.json', 'tsconfig.json', 'vitest.config.ts', 'worker-configuration.d.ts', 'README.md']) files.add(join(worker, name));
 // Retire tracked managed source that was deleted upstream; never prune assets,
 // local credentials, recovery data, or arbitrary untracked work.
 const expected = new Set([...files].map(file => relative(root, file)));

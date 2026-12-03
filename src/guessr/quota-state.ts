@@ -34,7 +34,10 @@ export function newStartsPaused(): boolean {
 }
 let nextStatusRead = 0,
   statusPending: Promise<void> | undefined;
-const staticStatusUrl = () => import.meta.env.VITE_GUESSR_AVAILABILITY_URL || '';
+const staticStatusUrl = () => import.meta.env.VITE_GUESSR_AVAILABILITY_URL ||
+  (import.meta.env.PROD && typeof location !== 'undefined' && location.hostname === 'dynamic-map.noitamap.com' &&
+    gameApiOrigin() === 'https://guessr-api.sage-data.xyz'
+    ? 'https://noitamap-guessr-status.wuote.workers.dev/availability.json' : '');
 /** Read an independently served, public availability file. Avoid spending a game Worker request to show the closed sign. */
 export function refreshStartAvailability(): Promise<void> {
   const url = staticStatusUrl();
