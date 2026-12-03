@@ -112,8 +112,11 @@ class AuthService {
     });
     let storageRefresh: ReturnType<typeof setTimeout> | undefined;
     window.addEventListener('storage', event => {
-      if (event.key !== JWT_KEY && event.key !== REFRESH_KEY) return;
+      if (event.key !== null && event.key !== JWT_KEY && event.key !== REFRESH_KEY) return;
+      this.sessionGeneration++;
       this.playerTicket = undefined;
+      this.playerTicketPending = undefined;
+      this.membershipPending = undefined;
       clearTimeout(storageRefresh);
       storageRefresh = setTimeout(() => { void this.checkAuth(); }, 50);
     });
@@ -181,11 +184,10 @@ class AuthService {
       const response = await fetch(`${AUTH_WORKER_URL}/auth/check`, {
         headers: { Authorization: `Bearer ${storedToken}` },
       });
+      const data = response.ok ? await response.json() : null;
       if (this.sessionGeneration !== generation) return this.getState();
       if (localStorage.getItem(JWT_KEY) !== storedToken) return retryChangedSession ? this.checkAuth(false) : this.getState();
-
       if (response.ok) {
-        const data = await response.json();
         if (data.authenticated) {
           if (data.token) this.storeSession(data);
           else this.applyAuthData(data);
@@ -193,12 +195,12 @@ class AuthService {
         }
         // Access token rejected (expired) — attempt silent renewal.
         if (localStorage.getItem(JWT_KEY) === storedToken) localStorage.removeItem(JWT_KEY);
-        if (await this.tryRefresh()) return this.state;
+        if (await this.tryRefresh() || this.sessionGeneration !== generation) return this.getState();
         return this.setUnauthenticated();
       }
 
       // Worker error on /auth/check — try refresh as a fallback, else drop.
-      if (await this.tryRefresh()) return this.state;
+      if (await this.tryRefresh() || this.sessionGeneration !== generation) return this.getState();
       if (response.status === 401 && localStorage.getItem(JWT_KEY) === storedToken) localStorage.removeItem(JWT_KEY);
       return this.setUnauthenticated();
     } catch (error) {
@@ -215,15 +217,16 @@ class AuthService {
     if (this.membershipPending) return this.membershipPending;
     if (Date.now() - this.membershipCheckedAt < 30000) return Promise.resolve(this.getState());
     const owner = this.state.accountId, generation = this.sessionGeneration;
-    this.membershipPending = (async () => {
+    const pending = (async () => {
       const response = await this.accountRequest('/auth/membership/refresh', {});
       if (!response.ok) throw new Error('Could not refresh Pro status. Try again shortly.');
       const data = await response.json();
       if (!this.state.authenticated || this.state.accountId !== owner || this.sessionGeneration !== generation) throw new Error('Sign in to continue.');
-      if (!data.authenticated || typeof data.token !== 'string') throw new Error('Could not refresh Pro status. Try again shortly.');
+      if (!data.authenticated || data.accountId !== owner || typeof data.token !== 'string') throw new Error('Could not refresh Pro status. Try again shortly.');
       this.storeSession(data); this.membershipCheckedAt = Date.now(); return this.getState();
-    })().finally(() => { this.membershipPending = undefined; });
-    return this.membershipPending;
+    })().finally(() => { if (this.membershipPending === pending) this.membershipPending = undefined; });
+    this.membershipPending = pending;
+    return pending;
   }
 
   /** Participant tickets stay in memory and never authorize Pro/host actions. */
@@ -267,17 +270,16 @@ class AuthService {
         method: "POST",
         headers: { Authorization: `Bearer ${refreshToken}` },
       });
+      const data = res.ok ? await res.json() : null;
       if (this.sessionGeneration !== generation) return this.state.authenticated;
       if (localStorage.getItem(REFRESH_KEY) !== refreshToken)
         return retry && localStorage.getItem(REFRESH_KEY) ? this.refreshSession(false) : this.state.authenticated;
-      if (res.status === 409 && retry && localStorage.getItem(REFRESH_KEY) !== refreshToken) return this.refreshSession(false);
       if (!res.ok) {
         if (res.status === 401 && localStorage.getItem(REFRESH_KEY) === refreshToken) {
           localStorage.removeItem(JWT_KEY); localStorage.removeItem(REFRESH_KEY);
         }
         return false;
       }
-      const data = await res.json();
       if (!data.authenticated || !data.token) {
         // Refresh token is dead (revoked/expired) — clear it so we stop trying.
         localStorage.removeItem(REFRESH_KEY);
@@ -308,6 +310,8 @@ class AuthService {
       this.sessionGeneration++;
       this.playerTicket = undefined;
       this.playerTicketPending = undefined;
+      this.membershipPending = undefined;
+      this.membershipCheckedAt = 0;
     }
     this.state = {
       authenticated: true,
@@ -325,7 +329,8 @@ class AuthService {
 
   private setUnauthenticated(): AuthState {
     this.sessionGeneration++;
-    this.playerTicket = undefined; this.playerTicketPending = undefined; this.membershipCheckedAt = 0;
+    this.playerTicket = undefined; this.playerTicketPending = undefined;
+    this.membershipPending = undefined; this.membershipCheckedAt = 0;
     this.state = {
       authenticated: false,
       username: null,
