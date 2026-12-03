@@ -4,7 +4,8 @@ import type { OptionalCacheDatabase } from './cache-storage';
 // the same object store/schema so clearing and expiry also cover these pages.
 const FORMAT = 'generation-pages-v1';
 const PAGE_ITEMS = 1024;
-const REQUEST_BATCH = 2;
+const WRITE_BATCH = 2;
+const READ_BATCH = 4;
 const sections = ['poisByPW', 'pixelScenesByPW'] as const;
 type Section = typeof sections[number];
 interface GenerationEntry {
@@ -68,7 +69,7 @@ export async function writeGenerationCache<T extends GenerationEntry>(
       // A later synchronous clone failure also aborts already queued pages.
       void request.catch(() => {});
       pending.push(request);
-      if (pending.length === REQUEST_BATCH) { await Promise.all(pending); pending = []; }
+      if (pending.length === WRITE_BATCH) { await Promise.all(pending); pending = []; }
     }
     await Promise.all(pending);
     // Older builds safely miss this generation instead of reading a manifest
@@ -127,7 +128,7 @@ export async function readGenerationCache<T extends GenerationEntry>(
       || value[section][world].length || seen.has(`${section}/${world}`)) return;
     seen.add(`${section}/${world}`);
     for (let offset = 0; offset < length;) {
-      const count = Math.min(REQUEST_BATCH, Math.ceil((length - offset) / header.pageItems));
+      const count = Math.min(READ_BATCH, Math.ceil((length - offset) / header.pageItems));
       const records = await storage.read<Page[]>(store.getAll(range(cacheKey, page, page + count - 1)));
       if (records.length !== count) return;
       for (const record of records) {

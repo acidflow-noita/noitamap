@@ -1,6 +1,7 @@
 import { deliveryPlugin } from "./build_scripts/vite-delivery.ts";
 import { guessrAssetsPlugin } from "./build_scripts/vite-guessr-assets.ts";
 import { localeAssetsPlugin } from "./build_scripts/vite-locales.ts";
+import { packedTerrainTexturesPlugin } from "./build_scripts/vite-terrain-textures.ts";
 import { terrainShaderBitsPlugin } from "./build_scripts/vite-terrain-shaders.ts";
 import { defineConfig, withFilter, type Plugin } from "vite";
 import { telescopeBrowserPlugin } from "./build_scripts/vite-telescope-browser.ts";
@@ -103,7 +104,7 @@ function workerOutputNames(): Plugin {
 export default defineConfig({
   worker: {
     format: "es",
-    plugins: () => [workerOutputNames(), shimTelescopePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs), telescopeScenesPlugin(import.meta.dirname, sceneInputs), browserTelescopePlugin(), terrainBitsPlugin(), atlasChunksPlugin(import.meta.dirname)],
+    plugins: () => [workerOutputNames(), shimTelescopePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs), telescopeScenesPlugin(import.meta.dirname, sceneInputs), browserTelescopePlugin(), terrainBitsPlugin(), packedTerrainTexturesPlugin(import.meta.dirname), atlasChunksPlugin(import.meta.dirname)],
   },
   server: {
     watch: {
@@ -133,6 +134,7 @@ export default defineConfig({
       },
     },
     browserTelescopePlugin(), terrainBitsPlugin(),
+    packedTerrainTexturesPlugin(import.meta.dirname),
     atlasChunksPlugin(import.meta.dirname),
     {
       name: "og-meta-rewrite",

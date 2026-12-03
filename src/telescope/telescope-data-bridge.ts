@@ -1,4 +1,5 @@
-import { fullPixelDataUrl } from "./full-pixel-data";
+import { fullPixelDataAssets, fullPixelDataName } from "./full-pixel-data";
+import { downloadTerrainTexture } from './texture-download';
 import { useRenderPerfGeneration } from "../renderer_settings";
 import { decodePngToRgba, rgbaToPngBlobUrl } from "./png-decode";
 import {
@@ -14,7 +15,22 @@ import {
 export { telescopePathToZipPath } from "./telescope-asset-paths";
 
 // Install once per fetch function; rebuilding a view must not stack wrappers.
-const interceptedFetch = new WeakMap<typeof fetch, { fullPixels: boolean }>();
+const interceptedFetch = new WeakMap<typeof fetch, { fullPixels: boolean; originalFetch: typeof fetch }>();
+
+function fetchFullPixelAsset(name: string, asset: string, download: typeof fetch,
+  signal?: AbortSignal | null, init?: RequestInit) {
+  return immutableTelescopeAssets.fetch(`full-pixel/${name}`, provenance,
+    () => downloadTerrainTexture(name, revisionedAssetUrl(asset, provenance), url => download.call(window, url, {
+      cache: 'force-cache', ...init, signal: AbortSignal.timeout(30000),
+    })), signal);
+}
+
+/** Start the direct renderer's texture download while Telescope builds the seed. */
+export function prefetchMaterialAtlas() {
+  const download = interceptedFetch.get(window.fetch)?.originalFetch ?? window.fetch;
+  return Promise.all(['material_atlas.bin', 'material_atlas.json'].map(name =>
+    fetchFullPixelAsset(name, fullPixelDataAssets[name], download)));
+}
 
 export function installFetchInterceptor(
   fullPixels = useRenderPerfGeneration(),
@@ -25,7 +41,7 @@ export function installFetchInterceptor(
     installed.fullPixels = fullPixels;
     return;
   }
-  const mode = { fullPixels };
+  const mode = { fullPixels, originalFetch };
   const wrapped: typeof fetch = async (input, init) => {
     const url =
       typeof input === "string"
@@ -41,20 +57,11 @@ export function installFetchInterceptor(
     if (method !== "GET" && method !== "HEAD")
       return originalFetch.call(window, input, init);
     signal?.throwIfAborted();
-    const asset = fullPixelDataUrl(url, mode.fullPixels);
-    if (asset) {
+    const name = fullPixelDataName(url, mode.fullPixels);
+    if (name) {
+      const asset = fullPixelDataAssets[name];
       if (method === "HEAD") return originalFetch.call(window, asset, init);
-      return immutableTelescopeAssets.fetch(
-        `full-pixel/${url.match(/(?:^|\/)data\/([^/?#]+)/)![1]}`,
-        provenance,
-        () =>
-          originalFetch.call(window, revisionedAssetUrl(asset, provenance), {
-            cache: "force-cache",
-            ...init,
-            signal: AbortSignal.timeout(30000),
-          }),
-        signal,
-      );
+      return fetchFullPixelAsset(name, asset, originalFetch, signal, init);
     }
     if (!isPackagedTelescopeAsset(url) && normalizeTelescopePath(url)) {
       const blob = await readTelescopeAsset(url);

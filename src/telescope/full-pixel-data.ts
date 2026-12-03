@@ -19,8 +19,23 @@ export const fullPixelDataAssets: Record<string, string> = {
   "pixel_scene_meta.json": sceneMetadata,
 };
 
-export function fullPixelDataUrl(url: string, fullPixels = true): string | undefined {
-  const name = url.match(/(?:^|\/)data\/([^/?#]+)(?:[?#].*)?$/)?.[1];
+// Vite rewrites new URL('../data/…', import.meta.url) to a hashed asset.
+// Either spelling must share the original texture's cache entry.
+const emitted = new Map(Object.entries(fullPixelDataAssets)
+  .filter(([, url]) => !url.startsWith('data:'))
+  .map(([name, url]) => [new URL(url, import.meta.url).href.split(/[?#]/, 1)[0], name]));
+
+export function fullPixelDataName(url: string, fullPixels = true): string | undefined {
+  let name = url.match(/(?:^|\/)data\/([^/?#]+)(?:[?#].*)?$/)?.[1];
+  if (!name && !url.startsWith('data:')) {
+    const path = url.split(/[?#]/, 1)[0];
+    name = emitted.get(path.startsWith('/') ? new URL(path, import.meta.url).href : path);
+  }
   const assets = fullPixels ? fullPixelDataAssets : sceneAtlases;
-  return name && Object.hasOwn(assets, name) ? assets[name] : undefined;
+  return name && Object.hasOwn(assets, name) ? name : undefined;
+}
+
+export function fullPixelDataUrl(url: string, fullPixels = true): string | undefined {
+  const name = fullPixelDataName(url, fullPixels);
+  return name && fullPixelDataAssets[name];
 }

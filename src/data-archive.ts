@@ -34,9 +34,9 @@ function validPage(page: AssetPage): boolean {
 async function readPage(page: AssetPage, base: string, priority: RequestPriority = 'auto'): Promise<Blob> {
   if (!validPage(page)) throw new Error('Invalid game asset descriptor');
   const url = new URL(page.file, base).href;
-  const response = await assets.fetch(page.file, page.revision, () => fetch(url, {
+  return assets.fetchBlob(page.file, page.revision, () => fetch(url, {
     cache: 'force-cache', priority, signal: AbortSignal.timeout(30_000),
-  }), undefined, async response => {
+  }), async response => {
     if (!response.ok) throw new Error(`Game asset unavailable: ${page.file} (HTTP ${response.status})`);
     const bytes = await response.arrayBuffer();
     if (bytes.byteLength !== page.bytes) throw new Error(`Truncated game asset: ${page.file}`);
@@ -46,7 +46,6 @@ async function readPage(page: AssetPage, base: string, priority: RequestPriority
       if (digest !== page.revision) throw new Error(`Game asset content mismatch: ${page.file}`);
     }
   });
-  return response.blob();
 }
 
 class AssetEntry {

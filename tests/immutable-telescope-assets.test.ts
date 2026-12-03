@@ -70,6 +70,20 @@ it("reuses exact immutable bytes across callers, seeds, and fresh module owners"
   expect(records.size).toBe(1);
 });
 
+it('shares one verified Blob among simultaneous and subsequent reads of an archive page', async () => {
+  disk();
+  const assets = new ImmutableTelescopeAssets();
+  const download = vi.fn(async () => new Response('two files'));
+  const verify = vi.fn(async (response: Response) => { expect(await response.text()).toBe('two files'); });
+  const read = () => assets.fetchBlob('page', 'revision', download, verify);
+  const [first, second] = await Promise.all([read(), read()]);
+  expect(second).toBe(first);
+  expect(await read()).toBe(first);
+  expect(await second.slice(4).text()).toBe('files');
+  expect(verify).toHaveBeenCalledOnce();
+  expect(download).toHaveBeenCalledOnce();
+});
+
 it('allows a temporary worker to await writes without delaying foreground asset delivery', async () => {
   const { cache } = disk();
   let finish!: () => void;

@@ -194,6 +194,7 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
       const probe = probeDirectTerrainContext();
       if (probe) {
         try {
+          void import('./telescope-data-bridge').then(module => module.prefetchMaterialAtlas()).catch(() => {});
           const { prewarmTerrainShader } = await import('./terrain-shader-prewarm');
           await prewarmTerrainShader(probe);
           if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
