@@ -89,9 +89,12 @@
     "biomeMap": "Карта биомов",
     "biomeMapCaptured": "Карта биомов (захват)",
     "mapTestPng": "Тестовая карта PNG",
+    "dynamicNewGamePlus": "Динамическая карта NG+",
+    "dynamicNightmare": "Динамический кошмар",
     "mapDynamic": "Динамическая карта"
   },
   "badges": {
+    "magic": "Магия",
     "latest": "Последняя",
     "mod": "Мод",
     "betaBranch": "β-билд",
@@ -4845,6 +4848,7 @@
     }
   },
   "dynamicMap": {
+    "ngPlusLevel": "Уровень NG+",
     "generate": {
       "0": "G",
       "1": "e",
@@ -4985,7 +4989,10 @@
     "notFoundAllWorlds": "Не встречается в трёх мирах",
     "notFoundMainWorld": "Не встречается в основном мире",
     "findInTelescope": "найти с помощью телескопа",
-    "searching": "Идет поиск…"
+    "searching": "Идет поиск…",
+    "ingredientDistance": "Ингредиент ({{recipe}}): {{distance}}",
+    "spellDistance": "Заклинание: {{spell}}, {{distance}}",
+    "alwaysCastDistance": "Всегда накладывает: {{spell}}, {{distance}}"
   },
   "highValueFilter": {
     "title": "High-value items",
@@ -5170,6 +5177,7 @@
     "no": "Нет"
   },
   "poi": {
+    "staticNightmareReference": "Ориентир со статической карты режима «Кошмар»",
     "amount": "Количество",
     "contains": "Содержит",
     "drops": "Добыча",
@@ -5351,7 +5359,7 @@
       "phraseTypical": "{{metric}}: примерно как обычно",
       "phraseFarMore": "{{metric}}: гораздо больше, чем обычно",
       "phraseFarFewer": "{{metric}}: гораздо меньше, чем обычно",
-      "seedTypical": "сид {{value}} · обычно {{typical}}",
+      "seedTypical": "сид {{value}}, обычно {{typical}}",
       "footAll": "Суммы по всем трём мирам, в сравнении с измеренной статистикой всех {{count}} сидов.",
       "footMain": "Только основной мир (лёгкий режим), в сравнении с измеренной статистикой всех {{count}} сидов."
     },
@@ -5448,7 +5456,7 @@
       "spoilers": "Отключите режим без спойлеров, чтобы увидеть отчёт.",
       "loadingComparison": "Загрузка данных для сравнения…",
       "comparisonUnavailable": "Данные для сравнения недоступны. Отсутствующие значения не считаются нулевыми.",
-      "comparingSeeds": "Этот сид: {{current}} · {{kind}}: {{seed}}",
+      "comparingSeeds": "Этот сид: {{current}}, {{kind}}: {{seed}}",
       "noReference": "Для выбранных миров нет подходящих данных сравнения.",
       "noTraits": "Заметных отличий нет. Все числа доступны в разделе «Количество и подробности добычи».",
       "frequencyAtLeast": "Сидов со значением не меньше {{value}}: {{frequency}}",
@@ -5466,7 +5474,7 @@
       "ukkosNote": "Учитываются: {{names}}. Другие враги не включены.",
       "heartsNote": "Включает увеличение здоровья и предметы полного восстановления здоровья.",
       "spellsNote": "Учитывает только категории ценных заклинаний из отчёта, а не все заклинания.",
-      "population": "Эталонные данные: {{count}} сидов · Sage",
+      "population": "Эталонные данные: {{count}} сидов, Sage",
       "worldsLocked": "Подробности по мирам доступны в Pro",
       "traitsFree": "Обзор и сравнение со всеми сидами доступны без Pro.",
       "loopTools": "Полезные заклинания",
@@ -5571,7 +5579,7 @@
       "populationStatMin": "Минимум",
       "populationStatMax": "Максимум",
       "populationStatMean": "Среднее",
-      "populationReference": "Статистика Sage · естественное появление",
+      "populationReference": "Статистика Sage, естественное появление",
       "populationThreeWorldsOnly": "Эти данные Sage доступны только для суммы западного, основного и восточного миров.",
       "titleForSeed": "Отчёт по сиду {{seed}}",
       "threeWorlds": "Три параллельных мира",
@@ -5611,12 +5619,12 @@
       "recharge200": "≥ 200 $t(seedReport.v2.manaPerSecond)",
       "seedFrequency": "{{count}} / {{total}}",
       "unknownShuffle": "$t(seedReport.v2.shuffle): $t(seedReport.v2.unknown)",
-      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}} · $t(seedReport.v2.alwaysCast): {{always}}",
-      "heartBrief": "$t(gameContent.items.heart): {{upgrades}} · $t(gameContent.items.full_heal): {{heals}}",
+      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}}, $t(seedReport.v2.alwaysCast): {{always}}",
+      "heartBrief": "$t(gameContent.items.heart): {{upgrades}}, $t(gameContent.items.full_heal): {{heals}}",
       "targetDelta": "Δ: $t(seedReport.v2.thisSeed) − {{kind}} ({{seed}})",
-      "populationMean": "$t(seedReport.v2.mean): {{mean}} · $t(seedReport.v2.sageCensus)",
-      "dailyCensusCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.sageCensus): {{value}}",
-      "dailyCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.mapInventory): {{value}}"
+      "populationMean": "$t(seedReport.v2.mean): {{mean}}, $t(seedReport.v2.sageCensus)",
+      "dailyCensusCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.sageCensus): {{value}}",
+      "dailyCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.mapInventory): {{value}}"
     },
     "populationUnavailable": "{{metrics}}: $t(seedReport.v2.invalidPopulationReference)",
     "v3": {
@@ -5688,7 +5696,7 @@
       "summaryUnusuallyLow": "Необычно мало",
       "summaryUnusuallyHigh": "Необычно много",
       "summaryPercentileRange": "Количество на 5-м и 95-м процентилях: {{low}}–{{high}}",
-      "summaryScope": "{{worlds}} · Сравнение с {{count}} сидами.",
+      "summaryScope": "{{worlds}}. Сравнение с {{count}} сидами.",
       "summaryUnavailable": "Сравнение сида недоступно.",
       "factionTotal": "Существа (все фракции)",
       "hordeTotal": "Существа (все орды)",
@@ -5866,7 +5874,7 @@
   },
   "guessr": {
     "title": "NoitaGuessr",
-    "content": "Режимы игры: Дейли, Демо, Чат против стримера"
+    "content": "Режимы игры: Дейли, Демо, Чат против стримера, 1 на 1"
   },
   "attribution": {
     "poweredBy": "Работает на"

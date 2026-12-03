@@ -6,7 +6,7 @@
   "Beat the streamer": "战胜主播",
   "Zero-point rounds": "零分回合",
   "{{wins}} of {{games}}": "{{games}} 场中胜 {{wins}} 场",
-  "{{games}} played · {{ties}} tied": "共 {{games}} 场 · 平局 {{ties}} 场",
+  "{{games}} played, {{ties}} tied": "共 {{games}} 场，平局 {{ties}} 场",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "至少有两名玩家提交猜测时，并列第一也算获胜。回合满分为 5,000 分。",
   "Reopen a saved result to see players’ current Twitch colors.": "重新打开保存的成绩时，玩家名字会显示各自当前的 Twitch 颜色。",
   "Leaderboards": "排行榜",

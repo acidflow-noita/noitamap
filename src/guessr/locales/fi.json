@@ -6,7 +6,7 @@
   "Beat the streamer": "Voitti striimaajan",
   "Zero-point rounds": "Nollapistekierrokset",
   "{{wins}} of {{games}}": "{{wins}} / {{games}}",
-  "{{games}} played · {{ties}} tied": "{{games}} peliä · {{ties}} tasapeliä",
+  "{{games}} played, {{ties}} tied": "{{games}} peliä, {{ties}} tasapeliä",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "Jaettu ykkössija lasketaan voitoksi peleissä, joissa vähintään kaksi pelaajaa arvasi. Täydestä kierroksesta saa 5 000 pistettä.",
   "Reopen a saved result to see players’ current Twitch colors.": "Kun avaat tallennetun tuloksen uudelleen, pelaajien nimet näkyvät heidän nykyisissä Twitch-väreissään.",
   "Leaderboards": "Tulostaulukot",

@@ -6,7 +6,7 @@
   "Beat the streamer": "Перемоги над стримером",
   "Zero-point rounds": "Раунди без очок",
   "{{wins}} of {{games}}": "{{wins}} із {{games}}",
-  "{{games}} played · {{ties}} tied": "Ігор: {{games}} · нічиїх: {{ties}}",
+  "{{games}} played, {{ties}} tied": "Ігор: {{games}}, нічиїх: {{ties}}",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "Якщо відповіли щонайменше двоє гравців, перемогу зараховують усім, хто посів перше місце. За ідеальний раунд нараховують 5 000 очок.",
   "Reopen a saved result to see players’ current Twitch colors.": "Коли ви відкриваєте збережений результат, імена гравців мають їхні поточні кольори Twitch.",
   "Leaderboards": "Таблиці лідерів",

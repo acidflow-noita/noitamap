@@ -89,9 +89,12 @@
     "biomeMap": "Bioom kaart",
     "biomeMapCaptured": "Bioom kaart vastgelegd",
     "mapTestPng": "Kaart test PNG",
+    "dynamicNewGamePlus": "Dynamische NG+-kaart",
+    "dynamicNightmare": "Dynamische nachtmerrie",
     "mapDynamic": "Dynamische kaart"
   },
   "badges": {
+    "magic": "Magie",
     "latest": "Nieuwste",
     "mod": "Mod",
     "betaBranch": "β tak",
@@ -4845,6 +4848,7 @@
     }
   },
   "dynamicMap": {
+    "ngPlusLevel": "NG+-niveau",
     "generate": {
       "0": "G",
       "1": "e",
@@ -4985,7 +4989,10 @@
     "notFoundAllWorlds": "Niet te vinden in drie werelden",
     "notFoundMainWorld": "Niet gevonden in de hoofdwereld",
     "findInTelescope": "vinden met behulp van een telescoop",
-    "searching": "Zoeken…"
+    "searching": "Zoeken…",
+    "ingredientDistance": "Ingrediënt ({{recipe}}): {{distance}}",
+    "spellDistance": "Spreuk: {{spell}}, {{distance}}",
+    "alwaysCastDistance": "Automatische spreuk: {{spell}}, {{distance}}"
   },
   "highValueFilter": {
     "title": "High-value items",
@@ -5170,6 +5177,7 @@
     "no": "Nee"
   },
   "poi": {
+    "staticNightmareReference": "Referentiepositie op de statische Nachtmerriekaart",
     "amount": "Hoeveelheid",
     "contains": "Bevat",
     "drops": "Buit",
@@ -5351,7 +5359,7 @@
       "phraseTypical": "{{metric}}: ongeveer gebruikelijk",
       "phraseFarMore": "{{metric}}: veel meer dan gebruikelijk",
       "phraseFarFewer": "{{metric}}: veel minder dan gebruikelijk",
-      "seedTypical": "seed {{value}} · typisch {{typical}}",
+      "seedTypical": "seed {{value}}, typisch {{typical}}",
       "footAll": "Totalen over alle drie de werelden, vergeleken met gemeten statistieken van alle {{count}} seeds.",
       "footMain": "Alleen de hoofdwereld (lichte modus), vergeleken met gemeten statistieken van alle {{count}} seeds."
     },
@@ -5448,7 +5456,7 @@
       "spoilers": "Schakel de spoilervrije modus uit om het rapport te zien.",
       "loadingComparison": "Vergelijkingsgegevens laden…",
       "comparisonUnavailable": "Vergelijkingsgegevens ontbreken. Ontbrekende waarden worden niet als nul beschouwd.",
-      "comparingSeeds": "Deze seed: {{current}} · {{kind}}: {{seed}}",
+      "comparingSeeds": "Deze seed: {{current}}, {{kind}}: {{seed}}",
       "noReference": "Geen vergelijkingsgegevens voor deze werelden.",
       "noTraits": "Geen opvallende verschillen. Bekijk alle aantallen onder ‘Aantallen en buitdetails’.",
       "frequencyAtLeast": "Seeds met minstens {{value}}: {{frequency}}",
@@ -5466,7 +5474,7 @@
       "ukkosNote": "Getelde vijanden: {{names}}. Andere vijanden tellen niet mee.",
       "heartsNote": "Bevat gezondheidsverbeteringen en voorwerpen die alle gezondheid herstellen.",
       "spellsNote": "Telt alleen de waardevolle spreukcategorieën van het rapport, niet alle spreuken.",
-      "population": "Referentiegegevens: {{count}} seeds · Sage",
+      "population": "Referentiegegevens: {{count}} seeds, Sage",
       "worldsLocked": "Details per wereld vereisen Pro",
       "traitsFree": "Het overzicht en de algemene vergelijkingen blijven zonder Pro beschikbaar.",
       "loopTools": "Nuttige spreuken",
@@ -5571,7 +5579,7 @@
       "populationStatMin": "Minimum",
       "populationStatMax": "Maximum",
       "populationStatMean": "Gemiddelde",
-      "populationReference": "Sage-populatie · natuurlijke verschijningen",
+      "populationReference": "Sage-populatie, natuurlijke verschijningen",
       "populationThreeWorldsOnly": "Sage publiceert deze referentiewaarden alleen voor West + Hoofdwereld + Oost samen.",
       "titleForSeed": "Rapport voor seed {{seed}}",
       "threeWorlds": "Drie parallelle werelden",
@@ -5611,12 +5619,12 @@
       "recharge200": "≥ 200 $t(seedReport.v2.manaPerSecond)",
       "seedFrequency": "{{count}} / {{total}}",
       "unknownShuffle": "$t(seedReport.v2.shuffle): $t(seedReport.v2.unknown)",
-      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}} · $t(seedReport.v2.alwaysCast): {{always}}",
-      "heartBrief": "$t(gameContent.items.heart): {{upgrades}} · $t(gameContent.items.full_heal): {{heals}}",
+      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}}, $t(seedReport.v2.alwaysCast): {{always}}",
+      "heartBrief": "$t(gameContent.items.heart): {{upgrades}}, $t(gameContent.items.full_heal): {{heals}}",
       "targetDelta": "Δ: $t(seedReport.v2.thisSeed) − {{kind}} ({{seed}})",
-      "populationMean": "$t(seedReport.v2.mean): {{mean}} · $t(seedReport.v2.sageCensus)",
-      "dailyCensusCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.sageCensus): {{value}}",
-      "dailyCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.mapInventory): {{value}}"
+      "populationMean": "$t(seedReport.v2.mean): {{mean}}, $t(seedReport.v2.sageCensus)",
+      "dailyCensusCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.sageCensus): {{value}}",
+      "dailyCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.mapInventory): {{value}}"
     },
     "populationUnavailable": "{{metrics}}: $t(seedReport.v2.invalidPopulationReference)",
     "v3": {
@@ -5688,7 +5696,7 @@
       "summaryUnusuallyLow": "Ongewoon weinig",
       "summaryUnusuallyHigh": "Ongewoon veel",
       "summaryPercentileRange": "Aantallen op het 5e en 95e percentiel: {{low}}–{{high}}",
-      "summaryScope": "{{worlds}} · Vergeleken met {{count}} seeds.",
+      "summaryScope": "{{worlds}}. Vergeleken met {{count}} seeds.",
       "summaryUnavailable": "Seedvergelijking niet beschikbaar.",
       "factionTotal": "Wezens (alle facties)",
       "hordeTotal": "Wezens (alle hordes)",
@@ -5866,7 +5874,7 @@
   },
   "guessr": {
     "title": "NoitaGuessr",
-    "content": "Spelmodi: Dagelijks, Demo, Chat tegen streamer"
+    "content": "Spelmodi: Dagelijks, Demo, Chat tegen streamer, 1 tegen 1"
   },
   "attribution": {
     "poweredBy": "Mogelijk gemaakt door"

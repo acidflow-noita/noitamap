@@ -89,9 +89,12 @@
     "biomeMap": "Biome Map",
     "biomeMapCaptured": "Biome Map Captured",
     "mapTestPng": "Map Test PNG",
+    "dynamicNewGamePlus": "NG+ dinamis",
+    "dynamicNightmare": "Nightmare dinamis",
     "mapDynamic": "Peta dinamis"
   },
   "badges": {
+    "magic": "Sihir",
     "latest": "Terbaru",
     "mod": "Mod",
     "betaBranch": "Cabang β",
@@ -4845,6 +4848,7 @@
     }
   },
   "dynamicMap": {
+    "ngPlusLevel": "Level NG+",
     "generate": {
       "0": "G",
       "1": "e",
@@ -4985,7 +4989,10 @@
     "notFoundAllWorlds": "Tidak ditemukan di tiga dunia",
     "notFoundMainWorld": "Tidak ditemukan di dunia utama",
     "findInTelescope": "temukan menggunakan Teleskop",
-    "searching": "Mencari…"
+    "searching": "Mencari…",
+    "ingredientDistance": "Bahan ({{recipe}}): {{distance}}",
+    "spellDistance": "Mantra: {{spell}}, {{distance}}",
+    "alwaysCastDistance": "Mantra otomatis: {{spell}}, {{distance}}"
   },
   "highValueFilter": {
     "title": "High-value items",
@@ -5170,6 +5177,7 @@
     "no": "TIDAK"
   },
   "poi": {
+    "staticNightmareReference": "Posisi acuan dari peta statis mode Mimpi Buruk",
     "amount": "Jumlah",
     "contains": "Berisi",
     "drops": "Jatuhan",
@@ -5351,7 +5359,7 @@
       "phraseTypical": "{{metric}}: seperti biasa",
       "phraseFarMore": "{{metric}}: jauh lebih banyak dari biasanya",
       "phraseFarFewer": "{{metric}}: jauh lebih sedikit dari biasanya",
-      "seedTypical": "benih {{value}} · biasanya {{typical}}",
+      "seedTypical": "benih {{value}}, biasanya {{typical}}",
       "footAll": "Total gabungan ketiga dunia, dibandingkan dengan statistik terukur seluruh {{count}} benih.",
       "footMain": "Hanya dunia utama (mode ringan), dibandingkan dengan statistik terukur seluruh {{count}} benih."
     },
@@ -5448,7 +5456,7 @@
       "spoilers": "Nonaktifkan mode bebas spoiler untuk melihat laporan.",
       "loadingComparison": "Memuat data pembanding…",
       "comparisonUnavailable": "Data pembanding tidak tersedia. Nilai yang hilang tidak dianggap nol.",
-      "comparingSeeds": "Seed ini: {{current}} · {{kind}}: {{seed}}",
+      "comparingSeeds": "Seed ini: {{current}}, {{kind}}: {{seed}}",
       "noReference": "Tidak ada data pembanding yang cocok untuk dunia ini.",
       "noTraits": "Tidak ada perbedaan mencolok. Lihat semua jumlah di “Jumlah dan rincian rampasan”.",
       "frequencyAtLeast": "Seed dengan setidaknya {{value}}: {{frequency}}",
@@ -5466,7 +5474,7 @@
       "ukkosNote": "Musuh yang dihitung: {{names}}. Musuh lain tidak disertakan.",
       "heartsNote": "Mencakup peningkatan kesehatan dan benda yang memulihkan kesehatan penuh.",
       "spellsNote": "Hanya menghitung kategori mantra bernilai tinggi dalam laporan, bukan semua mantra.",
-      "population": "Data acuan: {{count}} seed · Sage",
+      "population": "Data acuan: {{count}} seed, Sage",
       "worldsLocked": "Rincian per dunia memerlukan Pro",
       "traitsFree": "Ringkasan dan perbandingan dengan semua seed tetap tersedia tanpa Pro.",
       "loopTools": "Mantra berguna",
@@ -5571,7 +5579,7 @@
       "populationStatMin": "Minimum",
       "populationStatMax": "Maksimum",
       "populationStatMean": "Rata-rata",
-      "populationReference": "Populasi Sage · kemunculan alami",
+      "populationReference": "Populasi Sage, kemunculan alami",
       "populationThreeWorldsOnly": "Sage hanya menerbitkan referensi populasi ini untuk gabungan Barat + Utama + Timur.",
       "titleForSeed": "Laporan seed {{seed}}",
       "threeWorlds": "Tiga dunia paralel",
@@ -5611,12 +5619,12 @@
       "recharge200": "≥ 200 $t(seedReport.v2.manaPerSecond)",
       "seedFrequency": "{{count}} / {{total}}",
       "unknownShuffle": "$t(seedReport.v2.shuffle): $t(seedReport.v2.unknown)",
-      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}} · $t(seedReport.v2.alwaysCast): {{always}}",
-      "heartBrief": "$t(gameContent.items.heart): {{upgrades}} · $t(gameContent.items.full_heal): {{heals}}",
+      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}}, $t(seedReport.v2.alwaysCast): {{always}}",
+      "heartBrief": "$t(gameContent.items.heart): {{upgrades}}, $t(gameContent.items.full_heal): {{heals}}",
       "targetDelta": "Δ: $t(seedReport.v2.thisSeed) − {{kind}} ({{seed}})",
-      "populationMean": "$t(seedReport.v2.mean): {{mean}} · $t(seedReport.v2.sageCensus)",
-      "dailyCensusCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.sageCensus): {{value}}",
-      "dailyCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.mapInventory): {{value}}"
+      "populationMean": "$t(seedReport.v2.mean): {{mean}}, $t(seedReport.v2.sageCensus)",
+      "dailyCensusCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.sageCensus): {{value}}",
+      "dailyCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.mapInventory): {{value}}"
     },
     "populationUnavailable": "{{metrics}}: $t(seedReport.v2.invalidPopulationReference)",
     "v3": {
@@ -5688,7 +5696,7 @@
       "summaryUnusuallyLow": "Jumlah sangat sedikit",
       "summaryUnusuallyHigh": "Jumlah sangat banyak",
       "summaryPercentileRange": "Jumlah pada persentil ke-5 dan ke-95: {{low}}–{{high}}",
-      "summaryScope": "{{worlds}} · Dibandingkan dengan {{count}} seed.",
+      "summaryScope": "{{worlds}}. Dibandingkan dengan {{count}} seed.",
       "summaryUnavailable": "Perbandingan seed tidak tersedia.",
       "factionTotal": "Makhluk (semua faksi)",
       "hordeTotal": "Makhluk (semua gerombolan)",
@@ -5866,7 +5874,7 @@
   },
   "guessr": {
     "title": "NoitaGuessr",
-    "content": "Mode permainan: Harian, Demo, Chat melawan streamer"
+    "content": "Mode permainan: Harian, Demo, Chat melawan streamer, 1 lawan 1"
   },
   "attribution": {
     "poweredBy": "Didukung oleh"

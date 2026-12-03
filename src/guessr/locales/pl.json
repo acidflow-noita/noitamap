@@ -6,7 +6,7 @@
   "Beat the streamer": "Pokonanie streamera",
   "Zero-point rounds": "Rundy bez punktów",
   "{{wins}} of {{games}}": "{{wins}} z {{games}}",
-  "{{games}} played · {{ties}} tied": "Rozegrane: {{games}} · remisy: {{ties}}",
+  "{{games}} played, {{ties}} tied": "Rozegrane: {{games}}, remisy: {{ties}}",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "Pierwsze miejsca ex aequo liczą się jako wygrane, jeśli co najmniej dwóch graczy oddało typ. Perfekcyjna runda daje 5000 punktów.",
   "Reopen a saved result to see players’ current Twitch colors.": "Po ponownym otwarciu zapisanego wyniku nazwy graczy mają ich aktualne kolory z Twitcha.",
   "Leaderboards": "Rankingi",

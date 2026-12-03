@@ -161,7 +161,7 @@ export async function showScoreBoard(
           } else if (key === 'zeroRate' || key === 'beatStreamer') {
             cell.append(bindText(document.createElement('span'), () => formatGuessrNumber(value / 100, { style: 'percent', maximumFractionDigits: 1 })));
             if (key === 'beatStreamer' && row.comparisons) {
-              const detail = bindText(document.createElement('small'), () => tr('{{games}} played · {{ties}} tied', {
+              const detail = bindText(document.createElement('small'), () => tr('{{games}} played, {{ties}} tied', {
                 games:formatGuessrNumber(row.comparisons!), ties:formatGuessrNumber(row.streamerTies ?? 0),
               }));
               detail.className = 'leaderboard-detail muted';

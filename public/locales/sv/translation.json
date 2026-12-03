@@ -89,9 +89,12 @@
     "biomeMap": "Biomkarta",
     "biomeMapCaptured": "Biomkarta fångad",
     "mapTestPng": "Karttest PNG",
+    "dynamicNewGamePlus": "Dynamisk NG+-karta",
+    "dynamicNightmare": "Dynamisk mardröm",
     "mapDynamic": "Dynamisk karta"
   },
   "badges": {
+    "magic": "Magi",
     "latest": "Senaste",
     "mod": "Mod",
     "betaBranch": "β gren",
@@ -4845,6 +4848,7 @@
     }
   },
   "dynamicMap": {
+    "ngPlusLevel": "NG+-nivå",
     "generate": {
       "0": "G",
       "1": "e",
@@ -4985,7 +4989,10 @@
     "notFoundAllWorlds": "Finns inte i tre världar",
     "notFoundMainWorld": "Finns inte i huvudvärlden",
     "findInTelescope": "hitta med hjälp av teleskop",
-    "searching": "Sökande…"
+    "searching": "Sökande…",
+    "ingredientDistance": "Ingrediens ({{recipe}}): {{distance}}",
+    "spellDistance": "Trollformel: {{spell}}, {{distance}}",
+    "alwaysCastDistance": "Automatisk besvärjelse: {{spell}}, {{distance}}"
   },
   "highValueFilter": {
     "title": "High-value items",
@@ -5170,6 +5177,7 @@
     "no": "Inga"
   },
   "poi": {
+    "staticNightmareReference": "Referensposition från den statiska mardrömskartan",
     "amount": "Belopp",
     "contains": "Innehåller",
     "drops": "Byte",
@@ -5351,7 +5359,7 @@
       "phraseTypical": "{{metric}}: ungefär som vanligt",
       "phraseFarMore": "{{metric}}: mycket mer än vanligt",
       "phraseFarFewer": "{{metric}}: mycket mindre än vanligt",
-      "seedTypical": "frö {{value}} · typiskt {{typical}}",
+      "seedTypical": "frö {{value}}, typiskt {{typical}}",
       "footAll": "Summor över alla tre världar, jämfört med uppmätt statistik för alla {{count}} frön.",
       "footMain": "Endast huvudvärlden (lätt läge), jämfört med uppmätt statistik för alla {{count}} frön."
     },
@@ -5448,7 +5456,7 @@
       "spoilers": "Stäng av spoilerfritt läge för att visa rapporten.",
       "loadingComparison": "Läser in jämförelsedata…",
       "comparisonUnavailable": "Jämförelsedata saknas. Saknade värden räknas inte som noll.",
-      "comparingSeeds": "Detta frö: {{current}} · {{kind}}: {{seed}}",
+      "comparingSeeds": "Detta frö: {{current}}, {{kind}}: {{seed}}",
       "noReference": "Inga jämförelsedata matchar dessa världar.",
       "noTraits": "Inga tydliga skillnader. Alla antal finns under ”Antal och bytesdetaljer”.",
       "frequencyAtLeast": "Frön med minst {{value}}: {{frequency}}",
@@ -5466,7 +5474,7 @@
       "ukkosNote": "Räknade fiender: {{names}}. Andra fiender ingår inte.",
       "heartsNote": "Omfattar hälsoförbättringar och föremål som återställer full hälsa.",
       "spellsNote": "Räknar bara rapportens värdefulla besvärjelsekategorier, inte alla besvärjelser.",
-      "population": "Referensdata: {{count}} frön · Sage",
+      "population": "Referensdata: {{count}} frön, Sage",
       "worldsLocked": "Detaljer per värld kräver Pro",
       "traitsFree": "Översikten och jämförelser med alla frön finns kvar utan Pro.",
       "loopTools": "Användbara besvärjelser",
@@ -5571,7 +5579,7 @@
       "populationStatMin": "Minimum",
       "populationStatMax": "Maximum",
       "populationStatMean": "Medelvärde",
-      "populationReference": "Sage-population · naturlig förekomst",
+      "populationReference": "Sage-population, naturlig förekomst",
       "populationThreeWorldsOnly": "Sage publicerar dessa referensvärden endast för Väst + Huvudvärld + Öst tillsammans.",
       "titleForSeed": "Rapport för frö {{seed}}",
       "threeWorlds": "Tre parallella världar",
@@ -5611,12 +5619,12 @@
       "recharge200": "≥ 200 $t(seedReport.v2.manaPerSecond)",
       "seedFrequency": "{{count}} / {{total}}",
       "unknownShuffle": "$t(seedReport.v2.shuffle): $t(seedReport.v2.unknown)",
-      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}} · $t(seedReport.v2.alwaysCast): {{always}}",
-      "heartBrief": "$t(gameContent.items.heart): {{upgrades}} · $t(gameContent.items.full_heal): {{heals}}",
+      "wandBrief": "$t(seedReport.v2.nonShuffle): {{nonShuffle}}, $t(seedReport.v2.alwaysCast): {{always}}",
+      "heartBrief": "$t(gameContent.items.heart): {{upgrades}}, $t(gameContent.items.full_heal): {{heals}}",
       "targetDelta": "Δ: $t(seedReport.v2.thisSeed) − {{kind}} ({{seed}})",
-      "populationMean": "$t(seedReport.v2.mean): {{mean}} · $t(seedReport.v2.sageCensus)",
-      "dailyCensusCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.sageCensus): {{value}}",
-      "dailyCount": "$t(seedReport.v2.comparisonReference) · $t(seedReport.v2.mapInventory): {{value}}"
+      "populationMean": "$t(seedReport.v2.mean): {{mean}}, $t(seedReport.v2.sageCensus)",
+      "dailyCensusCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.sageCensus): {{value}}",
+      "dailyCount": "$t(seedReport.v2.comparisonReference), $t(seedReport.v2.mapInventory): {{value}}"
     },
     "populationUnavailable": "{{metrics}}: $t(seedReport.v2.invalidPopulationReference)",
     "v3": {
@@ -5688,7 +5696,7 @@
       "summaryUnusuallyLow": "Ovanligt få",
       "summaryUnusuallyHigh": "Ovanligt många",
       "summaryPercentileRange": "Antal vid 5:e och 95:e percentilen: {{low}}–{{high}}",
-      "summaryScope": "{{worlds}} · Jämförelse med {{count}} frön.",
+      "summaryScope": "{{worlds}}. Jämförelse med {{count}} frön.",
       "summaryUnavailable": "Jämförelse av fröet är inte tillgänglig.",
       "factionTotal": "Varelser (alla fraktioner)",
       "hordeTotal": "Varelser (alla horder)",
@@ -5866,7 +5874,7 @@
   },
   "guessr": {
     "title": "NoitaGuessr",
-    "content": "Spellägen: Daglig, Demo, Chatten mot streamaren"
+    "content": "Spellägen: Daglig, Demo, Chatten mot streamaren, 1 mot 1"
   },
   "attribution": {
     "poweredBy": "Drivs av"

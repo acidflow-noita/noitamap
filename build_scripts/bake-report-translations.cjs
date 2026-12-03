@@ -103,7 +103,9 @@ function makeReport(locale, existing, ui, terms, csv) {
     if (typeof ref !== "string") throw new Error(`Unknown report alias ${key}`);
     resolving.add(key);
     const value =
-      ref.includes("$t(") || ref.includes("{{") ? ref : reference(ref);
+      ref.includes("$t(") || ref.includes("{{")
+        ? ref.replaceAll(", ", locale === "ja" ? "、" : locale === "zh" ? "，" : ", ")
+        : reference(ref);
     assign(key, value);
     resolving.delete(key);
     return value;
