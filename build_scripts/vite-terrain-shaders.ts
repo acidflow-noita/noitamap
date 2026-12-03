@@ -1,4 +1,5 @@
 import { ELEVATOR_AIR_FLAG } from "../src/telescope/terrain-elevator";
+import { SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/water-shore";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -185,7 +186,7 @@ void main() {
         int mat = -1;
         for (int pass = 0; pass < 2; pass++) {
             if (pass != 0) {
-                cell = engResolveCell(w);
+                cell = engResolveCell(w, physicalInfo);
                 info = engInfoAt(cell.x, cell.y);
                 mode = (info >> 8) & 3u;
             }
@@ -262,18 +263,22 @@ vec2 engLookupCoord(float scale, ivec2 w) {
 float sstep2(float t)`,
     );
   }
-  // Test the physical chunk before edge wobble can bring a neighboring solid into the shaft.
+  // Share the physical-cell fetch with edge-noise resolution.
   if (!source.includes("bool elevatorAir")) {
-    const lookup = "if (u_engineTerrain) {\n        ivec2 cell = engResolveCell(w);";
+    source = source.replace("ivec2 engResolveCell(ivec2 w) {", "ivec2 engResolveCell(ivec2 w, out uint physicalInfo) {")
+      .replace("if ((engInfoAt(cx, cy) & 1024u)", "physicalInfo = engInfoAt(cx, cy);\n    if ((physicalInfo & 1024u)");
+    const lookup = "if (u_engineTerrain) {\n        ivec2 cell = engResolveCell(w);\n        uint info = engInfoAt(cell.x, cell.y);";
     if (source.split(lookup).length !== 2) throw new Error("Review changed terrain chunk lookup");
     source = source.replace(lookup, `if (u_engineTerrain) {
-        bool elevatorAir = u_verticalPlane == 1 &&
-            (engInfoAt(fdiv(w.x + u_centerPx, CHUNK), fdiv(w.y + u_baseY, CHUNK)) & ${ELEVATOR_AIR_FLAG}u) != 0u;
-        if (elevatorAir) {
+        uint physicalInfo;
+        ivec2 cell = engResolveCell(w, physicalInfo);
+        uint info = engInfoAt(cell.x, cell.y);
+        bool elevatorAir = u_verticalPlane == 1 && (physicalInfo & ${ELEVATOR_AIR_FLAG}u) != 0u;
+        bool protectedWater = (physicalInfo & ${WATER_SHORE_FLAG}u) != 0u && (info & ${SHORE_DONOR_FLAG}u) == 0u;
+        if (elevatorAir || protectedWater) {
             if (u_materialIdOut) outColor = vec4(1.0 / 255.0, 0.0, 0.0, 1.0);
             return;
-        }
-        ivec2 cell = engResolveCell(w);`);
+        }`);
   }
   return levelTerrainLiquids(shareTerrainMaterialResolve(source));
 }

@@ -131,20 +131,20 @@ export async function createTerrainComposition(
     contains(x: number, y: number, w: number, h: number) {
       if (scenes?.contains(x, y, w, h)) return true;
       for (
-        let cy = Math.floor((y - offsetY + 7168) / 512);
-        cy <= Math.floor((y + h - 1 - offsetY + 7168) / 512);
+        let cy = Math.max(0, Math.floor((y - offsetY + 7168) / 512));
+        cy <= Math.min(47, Math.floor((y + h - 1 - offsetY + 7168) / 512));
         cy++
       )
         for (
           let cx = Math.floor((x + width * 256) / 512);
           cx <= Math.floor((x + w - 1 + width * 256) / 512);
           cx++
-        )
-          if (
-            ownership.at(cx * 512 - width * 256, cy * 512 - 7168) >= 0 ||
-            backgroundOwnership.at(cx * 512 - width * 256, cy * 512 - 7168) >= 0
-          )
-            return true;
+        ) {
+          // A Water cell can contain temple brick only along its far edge.
+          // A single sample at the top left cannot reject the whole cell.
+          const i = cy * width + ((cx % width + width) % width);
+          if (ownership.owners[i] >= 0 || backgroundOwnership.owners[i] >= 0) return true;
+        }
       return false;
     },
     finish(

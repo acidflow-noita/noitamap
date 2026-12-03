@@ -16,6 +16,7 @@ import { createMaterialField } from "noita-telescope-full-pixels/engine_resolve/
 import { encodeTerrainPages, decodeTerrainPage } from "../../src/telescope/retained-terrain-codec-core";
 
 import { createPlaneOwnership } from "../../src/telescope/terrain-policy";
+import { flagWaterShores } from "../../src/telescope/water-shore";
 import { TERRAIN_FS as REFERENCE_FS } from 'virtual:terrain-shader-reference';
 import { TERRAIN_FS } from 'virtual:instant-terrain-shaders';
 
@@ -132,6 +133,7 @@ export async function verifySharedTerrainResources() {
       tableCellsCompared++;
       if (factored[i] !== table[i]) tableMismatches++;
     }
+    if (plane === 0) flagWaterShores(table, islandOwnership.get(plane)!);
     if (plane === 0 && ((renderer.engineChunkModes[temple] >> 8) & 3) !== 2)
       throw new Error("Temple sample no longer exercises the legacy fallback");
     setTerrainPlane(renderer, plane);
