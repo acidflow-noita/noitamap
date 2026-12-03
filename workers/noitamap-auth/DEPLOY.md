@@ -40,6 +40,21 @@ Keep the legacy provider key until migration is confirmed complete. Do not run
 secret deletion commands while either deployment check is false.
 
 For a build check without uploading, run `npm run deploy -- --dry-run`.
+
+## Legacy credential inventory, December 3, 2026
+
+The production audit covered every Worker version receiving traffic and both production and preview configurations for each Pages project.
+
+| Account | Live Workers | Pages projects | Direct references to `JWT_SECRET_PROD` or the old `CF_API_TOKEN` store entry |
+| --- | ---: | ---: | ---: |
+| MAIN | 36 | 54 | 0 |
+| ACID HELPER | 2 | 7 | 0 |
+
+Both legacy entries still exist in MAIN Secrets Store and have the Workers scope. The production auth Worker reads its dedicated session-signing, credential-encryption and game-ticket keys. The Daily updater binds the local name `CF_API_TOKEN` to the store entry `NOITAMAP_SEED_DEPLOY_TOKEN`. Match the destination store and secret name when repeating this check.
+
+GitLab's baker uses a protected `CLOUDFLARE_API_TOKEN` for publication. Guessr's publish step selects its own credentials. GitHub reported no deployment environments and no repository Actions secret with either legacy name in the map, Pro and Guessr repositories. The map repository inherits zero organization secrets. A personal account owns the other two repositories. A separate CI credential can still hold the same token value under a different name.
+
+**Retirement decision.** No live Worker directly uses either legacy store entry. Keep the underlying Cloudflare deploy token active until its token ID has been compared with the credential used by the baker. Removing a store entry and revoking the API token inside it are separate operations. This inventory used binding metadata and CI source only.
 Keep `.env` and `.dev.vars` files, plus the `.wrangler` and `node_modules`
 directories, out of the transfer archive. Production secrets remain in Cloudflare.
 
