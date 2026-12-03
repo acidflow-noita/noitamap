@@ -250,14 +250,20 @@ export function createInstantTileSource(options: {
         if (sampled.scale === 1) await retention.owner.capacity();
         controller.signal.throwIfAborted();
         const started = performance.now();
+        if (empty) {
+          await retention.captureEmpty(sampled.x - region.x, sampled.y - region.y, sampled.width, sampled.height);
+          controller.signal.throwIfAborted();
+          // A foreground subscriber can join this background job. Give it an
+          // ordinary display-sized blank tile without allocating a native raster.
+          const canvas = document.createElement("canvas");
+          canvas.width = view.width;
+          canvas.height = view.height;
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Terrain tile canvas unavailable");
+          if (!isBackground()) cache.set(key, context, tile.level >= overviewLevel && tile.level <= coverageMaxLevel);
+          return context;
+        }
         const captured = native ?? await scheduleTerrainWork(() => {
-          if (empty) {
-            const canvas = document.createElement('canvas');
-            canvas.width = sampled.width; canvas.height = sampled.height;
-            const context = canvas.getContext('2d');
-            if (!context) throw new Error('Terrain tile canvas unavailable');
-            return context;
-          }
           if (options.plane !== undefined) setTerrainPlane(renderer, options.plane);
           const workerClipping = options.workerClipping && renderer.backend === 'worker'
             && typeof renderer.renderViewport === 'function';
@@ -292,7 +298,7 @@ export function createInstantTileSource(options: {
           if (sampled.scale === 1)
             await retention.capture(sampled.x - region.x, sampled.y - region.y, captured);
           controller.signal.throwIfAborted();
-          if (!empty && !native) options.onTile?.(sampled.width * sampled.height, performance.now() - started);
+          if (!native) options.onTile?.(sampled.width * sampled.height, performance.now() - started);
           const result = reduceInstantTile(captured.canvas, view.width, view.height);
           // The cache owns a separate copy: OSD destroys its canvas on eviction.
           // Background work publishes through retention, preserving the active
@@ -534,8 +540,18 @@ export function instantTilePriority(
   region: InstantRegion,
   viewport: any,
 ): number {
-  const bounds = viewport.getBounds?.(false);
-  const center = viewport.getCenter(false);
+  return priorityAtCamera(view, region, priorityCamera(viewport));
+}
+
+function priorityCamera(viewport: any) {
+  const density = (typeof OpenSeadragon !== 'undefined' && OpenSeadragon.pixelDensityRatio)
+    || globalThis.devicePixelRatio || 1;
+  return { bounds: viewport.getBounds?.(false), center: viewport.getCenter(false),
+    screenPixels: (viewport.getContainerSize?.().x ?? 1024) * density };
+}
+
+function priorityAtCamera(view: NonNullable<ReturnType<typeof instantTileView>>,
+  region: InstantRegion, { bounds, center, screenPixels }: ReturnType<typeof priorityCamera>): number {
   const width = view.width * view.scale, height = view.height * view.scale;
   const distance = Math.hypot(view.x + width / 2 - center.x, view.y + height / 2 - center.y);
   if (!bounds || !Number.isFinite(bounds.width) || bounds.width <= 0) return distance;
@@ -543,10 +559,7 @@ export function instantTilePriority(
     && view.y < bounds.y + bounds.height && view.y + height > bounds.y;
   const overview = width >= region.width && height >= region.height;
   if (overview) return (visible ? -1e9 : 1e9) + distance;
-  const screenWidth = viewport.getContainerSize?.().x ?? 1024;
-  const density = (typeof OpenSeadragon !== 'undefined' && OpenSeadragon.pixelDensityRatio)
-    || globalThis.devicePixelRatio || 1;
-  const ratio = view.scale * screenWidth * density / bounds.width;
+  const ratio = view.scale * screenPixels / bounds.width;
   const levelDistance = Number.isFinite(ratio) && ratio > 0 ? Math.abs(Math.log2(ratio)) : 0;
   return (visible ? 0 : 2e9) + levelDistance * 1e6 + distance;
 }
@@ -603,6 +616,7 @@ export async function addInstantTerrain(
   const start = performance.now();
   const osd = viewer.viewer || viewer;
   const coverage = createInstantCoverage(osd, lifetime.signal);
+  let cookCamera: ReturnType<typeof priorityCamera>;
   const cooker = createInstantTerrainCooker({
     startedAt: generationStartedAt,
     seed: gen.seed,
@@ -611,15 +625,15 @@ export async function addInstantTerrain(
     flush: () => retained.flush(),
     foregroundBusy: () => !!viewport && (viewport.isBusy() || !!osd.isAnimating?.()),
     viewKey: () => {
-      const b = osd.viewport.getBounds?.(false);
-      const c = osd.viewport.getCenter(false);
+      cookCamera = priorityCamera(osd.viewport);
+      const { bounds: b, center: c } = cookCamera;
       // Avoid sorting the entire remaining map for sub-chunk camera changes.
       return [c.x, c.y, b?.width ?? 0, b?.height ?? 0].map(n => Math.floor(n / 512)).join('/');
     },
     priority: (source: any, x, y) => {
       const view = instantTileView(source.instantRegion,
         { level: Math.max(0, source.maxLevel - 1), x, y }, 0, width);
-      return view ? instantTilePriority(view, source.instantRegion, osd.viewport) : Infinity;
+      return view ? priorityAtCamera(view, source.instantRegion, cookCamera) : Infinity;
     },
     // A background failure must not remove already usable terrain layers.
     onFailure: error => console.warn('[Instant terrain] Background detail unavailable:', error),

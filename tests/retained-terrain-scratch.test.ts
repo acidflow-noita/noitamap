@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
-import { RetainedTerrain, type TerrainRetentionStore } from '../src/telescope/retained-terrain';
+import { RetainedTerrain, type StoredTerrain, type TerrainRetentionStore } from '../src/telescope/retained-terrain';
 
 const owners: RetainedTerrain[] = [];
 let scratchAllocations: object[];
@@ -76,6 +76,33 @@ it('shares nine scratch canvases across concurrent regions without mixing their 
     expect(scratchAllocations).toHaveLength(9);
     expect(owner.stats.reductionBytes).toBe(349524);
   } finally { release(); }
+});
+
+it('persists known empty cells at every mip, leaving neighboring cells intact after reopening', async () => {
+  const pages = new Map<string, StoredTerrain>();
+  const store: TerrainRetentionStore = {
+    read: async key => pages.get(key),
+    write: async entries => { for (const { key, value } of entries) pages.set(key, value); },
+  };
+  const first = retention(store);
+  const region = first.region('empty-edge', 513, 256);
+  await region.record(0, 0, context(512, 256, '#ff0000'));
+  const scratchCount = scratchAllocations.length;
+  await region.captureEmpty(256, 0, 257, 256);
+  await first.flush();
+  first.dispose();
+  const reopened = retention(store).region('empty-edge', 513, 256);
+  for (let level = reopened.maxLevel; level >= reopened.minLevel; level--) {
+    const scale = 2 ** (reopened.maxLevel - level);
+    for (const worldX of [0, 256, 512]) {
+      const pixel = Math.floor(worldX / scale), x = Math.floor(pixel / 256);
+      const dest = context(Math.min(256, Math.ceil(513 / scale) - x * 256), 1, '#ff00ff');
+      await reopened.apply({ level, x, y: 0 }, dest);
+      expect([...dest.getImageData(pixel % 256, 0, 1, 1).data], `level ${level}, x ${worldX}`)
+        .toEqual(worldX ? [0, 0, 0, 0] : [255, 0, 0, 255]);
+    }
+  }
+  expect(scratchAllocations).toHaveLength(scratchCount);
 });
 
 it('preserves odd-sized boundary filtering when scratch canvases change dimensions and are reused', async () => {

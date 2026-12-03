@@ -43,6 +43,17 @@ it("round-trips every RGBA byte, including fractional alpha and hidden RGB, with
   expect(decodeTerrainPage(encoded)).toEqual(input);
 });
 
+it('recognizes constant and varying pixels in an unaligned RGBA view', () => {
+  const input = page(3, 2);
+  input.pixels = new Uint8ClampedArray(new ArrayBuffer(25), 1, 24);
+  input.pixels.fill(93);
+  expect(encodeTerrainPages([input])[0].encoding).toBe('constant-rgba-v1');
+  input.pixels[23] = 0;
+  const encoded = encodeTerrainPages([input])[0];
+  expect(encoded.encoding).toBe('png-rgba-v1');
+  expect(decodeTerrainPage(encoded)).toEqual(input);
+});
+
 it.each([
   [0, 0, 0, 0],
   [17, 23, 89, 0],
