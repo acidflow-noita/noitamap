@@ -5,6 +5,8 @@ import { createPlaneMaterialField, verticalMaterialSampler } from '../src/telesc
 import { WORLD_HEIGHT } from '../src/telescope/terrain-policy';
 import type { TileLayer } from '../src/telescope/telescope-adapter';
 import { createWorldMaterialSampler } from '../src/telescope/world-material-sampler';
+import { resolveMountainStamp, mountainStampWrites } from '../src/telescope/mountain-stamp-materials';
+import { loadInstantSceneMasks } from '../src/telescope/instant-scene-masks';
 
 vi.mock('noita-telescope-full-pixels/generator_config.js', () => import('../lib/noita-telescope-vm/js/generator_config.js'));
 vi.mock('noita-telescope-full-pixels/engine_resolve/lattice_builder.js', () => import('../lib/noita-telescope-vm/js/engine_resolve/lattice_builder.js'));
@@ -37,6 +39,41 @@ it("samples the same Wang row 24,570 pixels apart across vertical worlds", () =>
     materialAt(-200, y);
     expect(rows[0]).toBe(1127);
   }
+});
+
+it('reads mountain density from color channels, preserving exact materials, forced air and unwritten cells', () => {
+  const world = { worldSize: 70, tileLayers: [], biomeData: { pixels: new Uint32Array(70 * 48).fill(0xffd57917) } };
+  const source = { width: 6, height: 1, data: Uint8Array.of(
+    198, 198, 197, 255, 99, 99, 99, 255, 254, 254, 255, 255,
+    0, 0, 66, 255, 255, 255, 255, 1, 255, 255, 255, 0,
+  ) };
+  const origin = { x: 1505, y: 45 }, clip = { ...origin, width: 6, height: 1 };
+  const resolved = resolveMountainStamp(world, source, origin, clip);
+  expect([...resolved.slice(0, 16)]).toEqual([
+    82, 79, 45, 255, 0, 0, 0, 0, 254, 254, 255, 255, 0, 0, 66, 255,
+  ]);
+  expect([resolved[19], resolved[23]]).toEqual([255, 0]);
+  expect(mountainStampWrites(0x636363)).toBe(false);
+  expect(mountainStampWrites(0xff807f)).toBe(false);
+  expect(mountainStampWrites(0xff7f80)).toBe(true);
+  expect(mountainStampWrites(0x36311e)).toBe(true);
+});
+
+it('samples the seeded Wang material for density pixels only and clips at the original stamp position', () => {
+  const world = { worldSize: 8, tileLayers: [region(3, [0xebcd01], false)] as unknown as TileLayer[],
+    biomeData: { pixels: new Uint32Array(8 * 48).fill(0xffd57917) } };
+  const data = Uint8Array.of(210, 209, 210, 255, 210, 209, 210, 255, 82, 79, 45, 255);
+  const origin = { x: 28, y: 40 };
+  const pixels = resolveMountainStamp(world, { data, width: 3, height: 1 }, origin, { x: 29, y: 40, width: 2, height: 1 });
+  expect([...pixels]).toEqual([0, 0, 0, 0, 235, 205, 1, 255, 82, 79, 45, 255]);
+});
+
+it('leaves dark template cells open when reserving the captured part of the mountain', async () => {
+  const imgElement = Uint8Array.of(99, 99, 99, 255, 254, 254, 255, 255, 0, 0, 66, 255, 0, 0, 0, 0);
+  const [mask] = await loadInstantSceneMasks([{ key: 'mountain/right_stub', x: 0, y: 0 }],
+    async () => ({ width: 2, height: 2, imgElement }));
+  expect([...mask.bits]).toEqual([2]);
+  expect([...mask.airBits!]).toEqual([4]);
 });
 
 it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world boundaries on a %i-column map', worldSize => {

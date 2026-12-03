@@ -1,8 +1,10 @@
+import { createPixelTerrainOwnership } from '../src/telescope/mountain-terrain-ownership';
 import { describe, it, expect } from "vitest";
 import {
   createTerrainOwnership,
   createPlaneOwnership,
   createBackgroundOwnership,
+  BIOME_BACKGROUND_MAP,
   isRepeatedTempleTemplate,
   sceneBiomeNames,
 } from "../src/telescope/terrain-policy";
@@ -63,6 +65,37 @@ it("lets Hell's terrain extend into the altar above it without claiming adjoinin
   expect(hell.owners[altar - width]).toBe(-1);
   expect(createPlaneOwnership(layers, source, source, config, width).owners[altar]).toBe(-1);
   expect(createPlaneOwnership(layers, source, paint, config, width, undefined, -1).owners[altar]).toBe(-1);
+});
+
+it("keeps the Mines' wobbled terrain and cave background inside the physical mountain stub", () => {
+  const pixels = new Uint32Array(70 * 48).fill(0x36d517);
+  pixels[14 * 70 + 37] = 0xd57917;
+  pixels[14 * 70 + 38] = 0xe08080;
+  pixels[13 * 70 + 37] = 0x408080; // Mountain artwork above the Mines
+  const layers = [{ biomeName: "coalmine", buffer: new Uint8Array(3), validChunks: new Set(["37,14"]) }];
+  const config = { coalmine: { color: 0xd57917, wangFile: "mines" } };
+  const terrain = createPixelTerrainOwnership(layers, pixels, pixels, config, 70);
+  const background = createBackgroundOwnership(terrain, pixels, config, 0, true);
+  for (const owner of [terrain, background]) {
+    expect(owner.at(1540, 288)).toBe(0);
+    const wall = owner.at(1542, 312);
+    expect(owner.names[wall]).toBe('mountain_right_stub');
+    expect(BIOME_BACKGROUND_MAP[owner.names[wall]]).toBeUndefined();
+    expect(owner.at(1576, 288)).toBe(wall);
+    expect(owner.at(1577, 288)).toBe(-1); // no left-neighbour weight at subX 41
+    expect(owner.at(1576 - 35840, 288)).toBe(-1); // truncated center is already at 41
+    expect(owner.at(1571, 379)).toBe(wall);
+    expect(owner.at(1571, 380)).toBe(-1);
+    expect(owner.at(1578, 288)).toBe(-1);
+    expect(owner.at(1536, 401)).toBe(0);
+    expect(owner.at(1536 - 35840, 401)).toBe(-1);
+    expect(owner.at(1536 + 35840, 401)).toBe(0);
+    expect(owner.at(1430, -5)).toBe(-1);
+  }
+  expect(createPixelTerrainOwnership([], pixels, pixels, config, 70).at(1540, 288)).toBe(-1);
+  expect(createPixelTerrainOwnership(layers, pixels, pixels, config, 70, undefined, 1).at(1540, 288)).toBe(-1);
+  pixels[14 * 70 + 37] = 0xe08080;
+  expect(createPixelTerrainOwnership(layers, pixels, pixels, config, 70).at(1542, 312)).toBe(-1);
 });
 it("does not paint winter cave bounding boxes or fill biomes over static brown rock", () => {
   const pixels = new Uint32Array(70 * 48).fill(2);

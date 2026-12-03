@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createHash } from "node:crypto";
 import { createPixelSceneTileSource, type SceneTileItem } from "../src/telescope/pixel-scene-tile-source";
+import type { WorldEdgeDetail } from "../src/telescope/world-edge-detail";
 
 let OSD: any;
 beforeAll(async () => {
@@ -43,8 +44,8 @@ function fixture(maxCacheBytes?: number, dense = false, timeout = 3000) {
   return tileFixture(items, bitmapByKey, maxCacheBytes, timeout);
 }
 
-function tileFixture(items: SceneTileItem[], bitmapByKey: Map<string, ImageBitmap>, maxCacheBytes?: number, timeout = 3000) {
-  const tiling = createPixelSceneTileSource({ items, bitmapByKey, generationId: 42, maxCacheBytes });
+function tileFixture(items: SceneTileItem[], bitmapByKey: Map<string, ImageBitmap>, maxCacheBytes?: number, timeout = 3000, edges?: WorldEdgeDetail) {
+  const tiling = createPixelSceneTileSource({ items, bitmapByKey, generationId: 42, maxCacheBytes, edges });
   const { source } = tiling;
   const loader = new OSD.ImageLoader({ jobLimit: 8, timeout });
   let lastJob: any;
@@ -82,6 +83,39 @@ function referenceTile(f: ReturnType<typeof fixture>, level: number, x: number, 
 }
 
 describe("scene artwork tiles through native canvas and installed OSD loader", () => {
+  it("schedules a border-only tile below native zoom and keeps authored scenes above the border", async () => {
+    const edge = { x: 1540, y: 288 };
+    const edges: WorldEdgeDetail = {
+      bounds: { left: 0, top: 0, right: 3000, bottom: 1000 },
+      borders: {
+        contains: b => edge.x >= b.left && edge.x < b.right && edge.y >= b.top && edge.y < b.bottom,
+        viewport() {}, dispose() {},
+        async tile(ctx, bounds, ox, oy) {
+          if (!this.contains(bounds)) return;
+          ctx.fillStyle = "#0d0e12";
+          ctx.fillRect(edge.x - ox, edge.y - oy, 8, 8);
+        },
+      },
+      viewport() {}, async tile() {}, dispose() {},
+    };
+    const scene = createCanvas(4, 4);
+    const ctx = scene.getContext("2d");
+    ctx.fillStyle = "#aa3300";
+    ctx.fillRect(0, 0, 4, 4);
+    for (const withScene of [false, true]) {
+      const f = tileFixture(withScene ? [{ osdX: edge.x, osdY: edge.y, w: 4, h: 4, sceneKey: "a" }] : [],
+        new Map([["a", scene as unknown as ImageBitmap]]), undefined, 3000, edges);
+      try {
+        const level = f.source.maxLevel - 1;
+        expect(f.source.tileExists(level, 1, 0)).toBe(true);
+        expect(f.source.tileExists(level, 0, 0)).toBe(false);
+        const pixels = await f.read(level, 1, 0);
+        const x = (edge.x - f.originX) / 2 - 512, y = (edge.y - f.originY) / 2;
+        expect(Array.from(pixels.getImageData(x, y, 1, 1).data)).toEqual(withScene ? [170, 51, 0, 255] : [13, 14, 18, 255]);
+      } finally { f.source.destroy(); }
+    }
+  });
+
   it("draws the authored preview while loading a visible placement once, then redraws its textured floor", async () => {
     const image = (color: string) => {
       const canvas = createCanvas(8, 8), ctx = canvas.getContext('2d');

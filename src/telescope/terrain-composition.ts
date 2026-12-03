@@ -1,3 +1,4 @@
+import { createPixelTerrainOwnership } from './mountain-terrain-ownership';
 import {
   createLiquidSurfacePainter,
   findLiquidSurfaces,
@@ -11,7 +12,6 @@ import { buildMatColorTable } from "noita-telescope-full-pixels/gl/engine_resour
 import { createStaticTerrainMask } from "./static-terrain-mask";
 import { createTerrainEdges, type TerrainMaterialAt } from "./terrain-edges";
 import {
-  createPlaneOwnership,
   createBackgroundOwnership,
   sceneBiomeNames,
   BIOME_BACKGROUND_MAP,
@@ -25,6 +25,19 @@ import {
 import { createTerrainScenes, readRGBA, writeRGBA } from "./terrain-scenes";
 import type { GLTerrainGeneration } from "./gl-terrain-tile-source";
 
+/** Sample a native material, including materials with a flat color or partial opacity. */
+export function terrainMaterialColors(atlas: NonNullable<ReturnType<typeof getMaterialAtlas>>) {
+  const colors = buildMatColorTable(atlas).data;
+  return (id: number, x: number, y: number) => {
+    const i = id * 4, entry = colors[i] & 255;
+    if (entry) {
+      const rgba = materialTexelRGBA(atlas, entry, x, y);
+      return rgba === -1 ? 0 : rgba;
+    }
+    return (((colors[i] >> 8) << 24) | (colors[i + 1] << 16) | (colors[i + 2] << 8) | colors[i + 3]) >>> 0;
+  };
+}
+
 /** One pixel pipeline for GPU tiles, CPU tiles and the native bake. The source
  * terrain stays separate from the background until scene air masks have erased
  * cells. The resulting image is then reduced, never regenerated at lower zoom. */
@@ -35,7 +48,7 @@ export async function createTerrainComposition(
   materialAt?: TerrainMaterialAt,
   lattice?: any,
 ) {
-  const ownership = createPlaneOwnership(
+  const ownership = createPixelTerrainOwnership(
     gen.tileLayers,
     (gen.sourceBiomeData ?? gen.biomeData).pixels,
     gen.biomeData.pixels,
@@ -51,6 +64,7 @@ export async function createTerrainComposition(
     gen.plane ?? 0,
     gen.isNGP,
   );
+  const mountainSurface = ownership.names.map(name => name === 'mountain_left_stub' || name === 'mountain_right_stub');
   const sceneBackgroundName = (scene: { key: string; variantKey?: string }) =>
     sceneBiomeNames(scene).find((name) => BIOME_BACKGROUND_MAP[name]);
   const backgrounds = await loadTerrainBackgrounds([
@@ -81,23 +95,7 @@ export async function createTerrainComposition(
     ),
     width * 512,
   );
-  const atlas = getMaterialAtlas(),
-    materialColors = buildMatColorTable(atlas).data;
-  const liquidColor = (id: number, x: number, y: number) => {
-    const i = id * 4,
-      entry = materialColors[i] & 255;
-    if (entry) {
-      const c = materialTexelRGBA(atlas, entry, x, y);
-      return c === -1 ? 0 : c;
-    }
-    return (
-      (((materialColors[i] >> 8) << 24) |
-        (materialColors[i + 1] << 16) |
-        (materialColors[i + 2] << 8) |
-        materialColors[i + 3]) >>>
-      0
-    );
-  };
+  const liquidColor = terrainMaterialColors(getMaterialAtlas()!);
   const backgroundAt = (x: number, y: number) => {
     const owner = backgroundOwnership.at(x, y - offsetY);
     const texture =
@@ -140,10 +138,9 @@ export async function createTerrainComposition(
           cx <= Math.floor((x + w - 1 + width * 256) / 512);
           cx++
         ) {
-          // A Water cell can contain temple brick only along its far edge.
-          // A single sample at the top left cannot reject the whole cell.
-          const i = cy * width + ((cx % width + width) % width);
-          if (ownership.owners[i] >= 0 || backgroundOwnership.owners[i] >= 0) return true;
+          const i = cy * width + (((cx % width) + width) % width);
+          if (ownership.owners[i] >= 0 || backgroundOwnership.owners[i] >= 0 || ownership.mountainStubs?.has(i))
+            return true;
         }
       return false;
     },
@@ -154,6 +151,7 @@ export async function createTerrainComposition(
       w: number,
       h: number,
       mask?: Uint8Array,
+      exactSurfaceColorAt?: (x: number, y: number) => number,
     ) {
       if (mask && mask.length !== w * h)
         throw new Error("Invalid terrain liquid mask dimensions");
@@ -163,8 +161,12 @@ export async function createTerrainComposition(
       for (let row = 0; row < h; row++)
         for (let col = 0; col < w; col++) {
           const i = (row * w + col) * 4;
-          if (ownership.at(x + col, y + row - offsetY) < 0)
-            pixels.fill(0, i, i + 4);
+          const owner = ownership.at(x + col, y + row - offsetY);
+          if (owner < 0) pixels.fill(0, i, i + 4);
+          // GLSL's float noise can cross a different rock/sand threshold.
+          // Use the double-precision field for the small restored mountain strip.
+          else if (exactSurfaceColorAt && mountainSurface[owner])
+            writeRGBA(pixels, i, exactSurfaceColorAt(x + col, y + row));
           writeRGBA(background, i, backgroundAt(x + col, y + row));
         }
       water(pixels, x, y, w, h,

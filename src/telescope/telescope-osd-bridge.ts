@@ -2058,7 +2058,7 @@ async function worldEdgesFor(result: GenerationResult, current: () => boolean) {
     if (scene.entranceOrigin) {
       const layers = entranceLayers(scene as PixelScene);
       if (!layers.mid) return;
-      const source = await entranceTileSource(scene, layers.visual);
+      const source = await entranceTileSource(scene, layers.visual, result);
       const placed = { ...scene, ...scene.entranceOrigin, key: scene.key.split('#')[0] };
       return { ...sceneMaterialGrid(placed, source), clip: scene };
     }
@@ -2527,8 +2527,8 @@ export async function prepareTerrainSceneData(result: GenerationResult): Promise
   // each boundary see the final neighboring cells, including across tiles.
   for (const part of entrance) {
     const layers = entranceLayers(part);
-    const key = backdropCropKey(part) + '/visual=' + Number(layers.visual);
-    const source = sources[key] ??= await entranceTileSource(part, layers.visual);
+    const key = backdropCropKey(part) + '/visual=' + Number(layers.visual) + '/at=' + part.x + ',' + part.y;
+    const source = sources[key] ??= await entranceTileSource(part, layers.visual, result);
     placements.push({ key, name: part.name, variantKey: part.variantKey, ...part.entranceOrigin!,
       width: source.width, height: source.height });
   }
@@ -2667,7 +2667,7 @@ async function buildSceneBitmaps(
       }
 
       if (!current()) return;
-      const composited = scene.entranceParts ? await renderEntranceTile(scene, entranceLayers, detailOnTop ? undefined : await edgeWorld())
+      const composited = scene.entranceParts ? await renderEntranceTile(scene, entranceLayers, worldResult, detailOnTop ? undefined : await edgeWorld())
         : await compositeSceneBitmap(scene.key, scene, idx!, result.seed, detailOnTop ? undefined : edgeWorld);
       if (!composited) {
         missingCount++;

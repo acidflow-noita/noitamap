@@ -14,6 +14,7 @@ export interface StaticTerrainMask {
 export function staticSceneBits(
   data: Uint8Array | Uint8ClampedArray,
   forceAir = false,
+  writesMaterial?: (rgb: number) => boolean,
 ): Uint8Array {
   const bits = new Uint8Array(Math.ceil(data.length / 4 / 8));
   for (let p = 0; p < data.length / 4; p++) {
@@ -22,7 +23,8 @@ export function staticSceneBits(
     if (
       data[i + 3] &&
       (data[i] || data[i + 1] || data[i + 2]) &&
-      air === forceAir
+      air === forceAir &&
+      (!writesMaterial || writesMaterial(data[i] << 16 | data[i + 1] << 8 | data[i + 2]))
     )
       bits[p >> 3] |= 1 << (p & 7);
   }
