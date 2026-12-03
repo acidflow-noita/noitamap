@@ -11,6 +11,21 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const pageBytes = 2 * 1024 * 1024;
 const builds = new Map();
 
+// Files opened together by biome generation and scene composition. Keeping
+// Wang textures in the same order in both source archives gives them one URL.
+function renderGroup(archive, path) {
+  if (archive === 'wang_tiles') return path.startsWith('static/') ? 'foreground' : 'wang';
+  if (archive !== 'main') return;
+  if (path.startsWith('data/wang_tiles/') && path.endsWith('.png')) return 'wang';
+  if (path === 'data/materials.xml') return 'materials';
+  if (path.startsWith('data/weather_gfx/background_cave')) return 'cave-backgrounds';
+  if (!path.startsWith('data/biome_impl/') || !path.endsWith('.png')) return;
+  if (path.startsWith('data/biome_impl/mountain/')) return 'mountain';
+  if (/^data\/biome_impl\/biome_map[^/]*\.png$/.test(path)) return 'biome-maps';
+  if (/^data\/biome_impl\/[^/]+\.png$/.test(path)) return 'biome-scenes';
+  if (path.endsWith('_visual.png') || path.endsWith('_background.png')) return 'scene-art';
+}
+
 /** Build-only extraction. Pages contain the original file bytes, including PNGs;
  * no decoding, recolouring, atlas packing or extra compression takes place. */
 export async function buildRuntimeAssets(root) {
@@ -47,26 +62,45 @@ async function prepare(sources) {
     archiveRevisions[key] = revision;
     const zip = await JSZip.loadAsync(bytes);
     const index = { version: 1, pages: [], entries: Object.create(null) };
-    let chunks = [], length = 0;
-    let entries = [];
-    const flush = () => {
-      if (!entries.length) return;
+    const groupPages = new Map();
+    let remaining = [], originalLength = 0;
+    const flush = files => {
+      if (!files.length) return;
       const page = index.pages.length;
-      index.pages.push(add(Buffer.concat(chunks, length), 'bin'));
-      for (const [name, offset, size] of entries) index.entries[name] = [page, offset, size];
-      chunks = []; entries = []; length = 0;
+      let offset = 0;
+      for (const [name, content] of files) {
+        index.entries[name] = [page, offset, content.length];
+        offset += content.length;
+      }
+      index.pages.push(add(Buffer.concat(files.map(([, bytes]) => bytes), offset), 'bin'));
     };
-    // Stable path ordering keeps page identities independent of ZIP metadata.
+    // Retain each original 2 MiB boundary for unrelated files. A page with
+    // no render inputs then keeps its URL and existing browser cache entry.
     for (const name of Object.keys(zip.files).sort()) {
       const entry = zip.files[name];
       if (entry.dir) continue;
       const content = await entry.async('nodebuffer');
-      if (length && length + content.length > pageBytes) flush();
-      entries.push([name, length, content.length]); chunks.push(content); length += content.length;
-      // A file larger than the target gets its own page without splitting it.
-      if (length >= pageBytes) flush();
+      if (originalLength >= pageBytes || (originalLength && originalLength + content.length > pageBytes)) {
+        flush(remaining); remaining = []; originalLength = 0;
+      }
+      // Preserve the alphabetic catalog order even when pages flush out of order.
+      index.entries[name] = null;
+      const group = renderGroup(key, name);
+      if (group) {
+        let bucket = groupPages.get(group);
+        const limit = group === 'wang' ? pageBytes : 512 * 1024;
+        if (!bucket || (bucket.bytes && bucket.bytes + content.length > limit)) {
+          if (bucket) flush(bucket.files);
+          bucket = { files: [], bytes: 0 };
+          groupPages.set(group, bucket);
+        }
+        bucket.files.push([name, content]);
+        bucket.bytes += content.length;
+      } else remaining.push([name, content]);
+      originalLength += content.length;
     }
-    flush();
+    flush(remaining);
+    for (const bucket of groupPages.values()) flush(bucket.files);
     manifests[key] = add(Buffer.from(JSON.stringify(index)), 'json');
   }
   return { assets, manifests, archiveRevisions };

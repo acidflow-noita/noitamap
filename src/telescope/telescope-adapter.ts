@@ -291,22 +291,20 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
     fixHolyMountainEdgeNoise: true,
   });
 
-  // 2. Ensure the game asset index is available
-  const zip = await getDataZip();
-  if (!zip) throw new Error("[Telescope] Game asset index failed to load");
-  measure("archive", started);
-
-  // 3. Install fetch interceptor so telescope's fetch('./data/...') goes to zip
+  // Module evaluation requests game files through the interceptors. Each
+  // file reader joins the same in-flight catalog, so imports can start now.
   installFetchInterceptor();
-
-  // 3b. Install Image src interceptor so telescope's new Image().src = './data/...' goes to zip
   installImageSrcInterceptor();
-
-  // 4. Dynamically import telescope modules (must happen AFTER interceptors are installed,
-  //    because image_processing.js has top-level await that loads PNGs via new Image())
+  const archive = getDataZip().then(zip => {
+    if (!zip) throw new Error("[Telescope] Game asset index failed to load");
+    measure("archive", started);
+  });
   const modulesStarted = performance.now();
-  const telescope = await loadTelescopeModules();
-  measure("modules", modulesStarted);
+  const modules = loadTelescopeModules().then(value => {
+    measure("modules", modulesStarted);
+    return value;
+  });
+  const [telescope] = await Promise.all([modules, archive]);
   const biomeGenMod = telescope.biomeGenMod;
   const tileGenMod = telescope.tileGenMod;
   const poiScannerMod = telescope.poiScannerMod;

@@ -92,28 +92,49 @@
     <link rel="preconnect" href="https://daily-middle.acidflow.stream" crossorigin />
     <link rel="preconnect" href="https://daily-right.acidflow.stream" crossorigin />
     <script data-cfasync="false">
-      // A shared Daily link needs the seed check just like the bare route.
-      // Start it during HTML parsing, so reopening a tile view doesn't wait for JS.
+      // Resolve published seed identities during parsing. Only a Daily route needs manifests.
       (() => {
         const params = new URLSearchParams(location.search);
         const map = params.get("m");
         const daily = !location.search || (["1", "true"].includes(params.get("ds")) &&
           [null, "dy", "dynamic-main-branch"].includes(map) && !params.has("nb"));
-        if (!daily) return;
+        const pinned = params.get("se") ?? params.get("seed");
+        const regularSeed = ["dy", "dynamic-main-branch"].includes(map) && !params.has("nb") && /^\d+$/.test(pinned ?? "");
+        if (!daily && !regularSeed) return;
         const responses = new Map();
-        window.__noitamapInitialDaily = { started: Date.now(), responses };
+        const started = Date.now(), day = new Date(started).toISOString().slice(0, 10);
+        const cachedSeed = slot => {
+          try {
+            const saved = JSON.parse(localStorage.getItem("noitamap-" + slot + "-seed-v1"));
+            if (saved && saved.utcDate === day && started >= saved.at && started - saved.at < 60000 &&
+              Number.isSafeInteger(saved.seed) && saved.seed > 0 && saved.seed <= 0xffffffff) return String(saved.seed);
+          } catch { /* Storage can be disabled. */ }
+        };
         const read = (url, cache) => {
+          window.__noitamapInitialDaily = { started, responses };
           const pending = fetch(url, { cache, signal: AbortSignal.timeout(15000) });
           pending.catch(() => {}); // The consumer handles failure, including a missing bake.
           responses.set(url, pending);
+          return pending;
         };
         const identity = "https://daily-seed.acidflow.stream/current_seed.txt";
-        read(identity, "no-store");
+        const cached = cachedSeed("current");
+        if (!daily) {
+          const previous = value => {
+            if (value.trim() !== pinned && !cachedSeed("previous"))
+              read("https://daily-seed.acidflow.stream/previous_seed.txt", "no-store");
+          };
+          if (cached) previous(cached);
+          else void read(identity, "no-store").then(response => response.ok ? response.clone().text() : null).then(value => {
+            if (value !== null && window.__noitamapInitialDaily?.responses === responses) previous(value);
+          }).catch(() => {});
+          return;
+        }
+        if (!cached) read(identity, "no-store");
         const manifests = () => {
           for (const world of ["middle", "left", "right"])
             read("https://daily-" + world + ".acidflow.stream/manifest.json", "default");
         };
-        const pinned = params.get("se") ?? params.get("seed");
         if (pinned) {
           // A previous visit can start the right requests early. The viewer
           // always checks the live seed and all three manifests before use.

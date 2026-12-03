@@ -679,26 +679,23 @@ async function runDynamicMapRequest(
     }
     console.log(`[DynamicMap] POI export + index: ${((performance.now() - t) / 1000).toFixed(2)}s`);
 
-    // Alternate unlock data is background work. Never compete with the first
-    // map paint/compositing. Yield a frame and a task before starting it, and
-    // discard this intent if the user has already changed seeds.
-    requestAnimationFrame(() => setTimeout(() => {
-      if (myToken !== generationToken) return;
-      void prewarmAlt(seed, isDaily, !restoreTerrain && !bakedData?.probe.baked, gameMode, ngPlus).catch((e) =>
-        console.warn("[DynamicMap] alt-unlocks pre-warm failed:", e),
-      );
-    }, 0));
-
-    // Only live maps need scene preparation for future generations. A baked
-    // daily (including yesterday's seed) already contains its rendered pixels.
+    const warmAlternate = async (generate: boolean) => {
+      try { await prewarmAlt(seed, isDaily, generate, gameMode, ngPlus); }
+      catch (e) { console.warn("[DynamicMap] alt-unlocks pre-warm failed:", e); }
+    };
+    if (restoreTerrain || bakedData?.probe.baked) void warmAlternate(false);
     if (!bakedData?.probe.baked) {
       const lifetime = scenePrefetchLifetime = new AbortController();
       const gate = createScenePrefetchGate(viewer, lifetime.signal);
-      void prefetchAllSceneBitmaps(() => myToken === generationToken, gate.wait)
-        .catch(() => {}).finally(() => {
-          gate.dispose();
-          if (scenePrefetchLifetime === lifetime) scenePrefetchLifetime = undefined;
-        });
+      // An initial paint can precede a zoom or pan. Give visible tiles first
+      // use of the renderer before generating the alternate unlock state.
+      const alternate = !restoreTerrain && gate.wait().then(ready => {
+        if (ready && myToken === generationToken) return warmAlternate(true);
+      });
+      void Promise.allSettled([alternate, prefetchAllSceneBitmaps(() => myToken === generationToken, gate.wait)]).then(() => {
+        gate.dispose();
+        if (scenePrefetchLifetime === lifetime) scenePrefetchLifetime = undefined;
+      });
     }
 
     return result;
