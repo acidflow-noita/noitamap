@@ -43,6 +43,7 @@
 /optional_data/full-pixel-bake/
 
 /task/
+/workers/noitamap-guessr/DEPLOYMENT.md
 /build_data/telescope-scenes/
 
 # Private key output and local diagnostic logs.
