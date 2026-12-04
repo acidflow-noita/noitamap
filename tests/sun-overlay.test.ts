@@ -5,6 +5,8 @@ import { SunOverlay } from '../src/portals/suns/overlay';
 import { SUNS, type SunEffect } from '../src/portals/suns/placements';
 import { sunVisibility } from '../src/portals/suns/visibility';
 import { SunFramePacing } from '../src/portals/suns/frame-pacing';
+import { attachWeather } from '../src/sky/weather-layer';
+import { startingPrecipitation } from '../src/sky/start-state';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { SunResponse, SunRequest, SunWorker } from '../src/portals/suns/protocol';
@@ -57,6 +59,32 @@ function setup(initialScale = 1, visible = true, enabled = true, effects: readon
   } };
 }
 describe('Sun transitions and resource lifetime', () => {
+  it.each(['Sun first', 'weather first'])('paints snow below the Sun in either load order (%s)', order => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }));
+    const { canvas, viewer, factory } = setup(1, true, false, ['sun']);
+    if (order === 'weather first') overlay!.destroy();
+    const overlaysContainer = document.createElement('div');
+    canvas.prepend(overlaysContainer);
+    const bounds = new OpenSeadragon.Rect(SUNS[0].x - 400, SUNS[0].y - 300, 800, 600);
+    const map = { ...viewer, viewer: { ...viewer, overlaysContainer },
+      viewport: { ...viewer.viewport, getZoom: () => 1 / bounds.width, getBounds: () => bounds } };
+    const snow = startingPrecipitation(531092, 0, new Date('2026-12-05T03:00Z'))!;
+    const weather = attachWeather(map, { postMessage: vi.fn() } as unknown as Worker,
+      531092, snow, { width: 1, pixels: new Uint32Array(1) }, performance.now())!;
+    try {
+      tick(1);
+      if (order === 'weather first') overlay = new SunOverlay(viewer, 531092, factory, false, ['sun']);
+      const sun = canvas.querySelector('.noitamap-suns');
+      const front = canvas.querySelector('[data-weather-type="snow"]');
+      expect(front).toBeInstanceOf(HTMLCanvasElement);
+      expect([...canvas.children]).toEqual([front, overlaysContainer, sun]);
+      weather.receive({ weather: 'playing', id: 1, slot: 1 });
+      const back = canvas.querySelector('[data-weather-state="playing"]');
+      expect(back).toBeInstanceOf(HTMLCanvasElement);
+      expect(back).not.toBe(front);
+      expect([...canvas.children]).toEqual([back, overlaysContainer, sun]);
+    } finally { weather.dispose(); }
+  });
   it.each([
     { effects: [], art: ['moon.png', 'dark-moon.png'] },
     { effects: ['sun'], art: ['dark-moon.png'] },

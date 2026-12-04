@@ -40,6 +40,7 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
   terrain: RainTerrain, selected: number) {
   const options = localWeatherOptions();
   if (options.mode === 'off' || !viewer.canvas) return;
+  const osd = viewer.viewer ?? viewer;
   function createCanvas() {
     const c = document.createElement('canvas');
     c.setAttribute('aria-hidden', 'true');
@@ -88,7 +89,7 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
     }
     post({ type: 'weather-init', canvas: target, backCanvas: spare, settings, terrain, seed,
       metrics: !!options.metrics }, target ? (spare ? [target, spare] : [target]) : []);
-    viewer.canvas.insertBefore(front, viewer.canvas.querySelector(':scope > .openseadragon-overlaycontainer'));
+    osd.canvas.insertBefore(front, osd.overlaysContainer);
     initialized = true;
   }
 
@@ -140,7 +141,7 @@ export function attachWeather(viewer: any, worker: Worker, seed: number, setting
   }
   const handlers = { 'viewport-change': update, 'after-resize': schedule, rotate: schedule, flip: schedule };
   for (const [event, handler] of Object.entries(handlers)) viewer.addHandler(event, handler);
-  const world = (viewer.viewer ?? viewer).world;
+  const world = osd.world;
   function terrainChanged({ item }: { item: any }) {
     // OSD adds the item immediately before its success callback tags the source.
     queueMicrotask(() => {
