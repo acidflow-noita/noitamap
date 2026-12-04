@@ -95,14 +95,7 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
     gen.seed,
     { lattice: engine.lattice },
   );
-  const planeMaterialAt =
-    plane === 0
-      ? null
-      : createPlaneMaterialField(
-          engine.lattice,
-          gen.biomeData.pixels,
-          mapWidth,
-        );
+  const planeMaterialAt = createPlaneMaterialField(engine.lattice, gen.biomeData.pixels, mapWidth);
   if (plane === 1) {
     const source = gen.sourceBiomeData ?? gen.biomeData;
     for (const i of elevatorInteriorCells(bottomElevatorColumns(gen.tileLayers, source.pixels, mapWidth), mapWidth))
@@ -193,9 +186,12 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
     // An unclaimed altar has no chunk of its own. Its Hell rim still samples
     // the neighboring Wang grid, including when the broadcast cell is fallback.
     if (((info >> 8) & 3) === 2 && !hellRims?.has(physicalCell)) return -1;
-    return planeMaterialAt
-      ? planeMaterialAt(x, worldY, interior ? gen.biomeData.pixels[cellIndex] & 0xffffff : undefined)
-      : field.materialAt(x, y);
+    // Mode 1 means the central Wang cell is covered. Its interior has the
+    // same biome in both resolvers. Keep their respective wobble rules at
+    // boundaries and the reference surface calculation for topology zero.
+    if (plane !== 0 || (interior && ((info >> 8) & 3) === 1))
+      return planeMaterialAt(x, worldY, interior ? gen.biomeData.pixels[cellIndex] & 0xffffff : undefined);
+    return field.materialAt(x, y);
   }
 
   function rawColorAt(x: number, y: number, worldY: number): number {
