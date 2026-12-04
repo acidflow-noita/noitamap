@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { GENERATOR_CONFIG } from '../lib/noita-telescope-vm/js/generator_config.js';
 import { createMaterialField } from '../lib/noita-telescope-vm/js/engine_resolve/material_field.js';
+import { CoverGrid, K, setTopo2WorldOffX } from '../lib/noita-telescope-vm/js/engine_resolve/topo2_resolve.js';
 import { createPlaneMaterialField, verticalMaterialSampler } from '../src/telescope/plane-material-field';
 import { WORLD_HEIGHT } from '../src/telescope/terrain-policy';
 import type { TileLayer } from '../src/telescope/telescope-adapter';
@@ -39,6 +40,26 @@ it("samples the same Wang row 24,570 pixels apart across vertical worlds", () =>
     materialAt(-200, y);
     expect(rows[0]).toBe(1127);
   }
+});
+
+it('preserves native materials through uniform interiors, their borders and wrapped lattice cells', () => {
+  const width = 64, GW = 97, GH = 47;
+  const cov = new Float32Array(GW * GH), mat = new Uint16Array(GW * GH);
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    cov[y * GW + x] = x < 34 ? 0 : x === 34 ? 0.5 : 1;
+    mat[y * GW + x] = x > 66 && y < 34 ? 5 : 0;
+  }
+  const color = GENERATOR_CONFIG.the_end.color & 0xffffff;
+  const grid = new CoverGrid(GW, GH, cov, mat);
+  const reference = verticalMaterialSampler(grid, () => color, width);
+  const optimized = createPlaneMaterialField({GW, GH, cov, mat}, new Uint32Array(width * 48).fill(color), width);
+  const previous = K.worldOffX;
+  setTopo2WorldOffX(width * 256);
+  try {
+    for (const y of [-30000, -7169, -7168, -7001, -6831, -6800, 24640])
+      for (let x = -width * 256 - 50; x < -width * 256 + 1040; x += 3)
+        expect(optimized(x, y, color)).toBe(reference(x, y, color));
+  } finally { setTopo2WorldOffX(previous); }
 });
 
 it('reads mountain density from color channels, preserving exact materials, forced air and unwritten cells', () => {
