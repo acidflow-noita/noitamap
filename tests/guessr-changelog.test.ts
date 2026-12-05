@@ -9,6 +9,7 @@ import { guessrFeatures } from '../src/guessr/release-features';
 import { initializeGuessrTranslations } from '../src/guessr/i18n';
 import i18next, { SUPPORTED_LANGUAGES } from '../src/i18n';
 import german from '../src/locales/de/translation.json';
+import germanGuessr from '../src/guessr/locales/de.json';
 
 vi.mock('bootstrap/js/dist/dialog.js', () => ({ default: class {
   constructor(private element: HTMLDialogElement) {}
@@ -88,31 +89,31 @@ it('opens with just the latest announcement for a first visitor, then stays quie
 });
 
 it('honors the daily limit across tabs and browser restarts without consuming new releases', async () => {
-  const first = create(GUESSR_RELEASES.filter(r => r.id <= '2026-11-27'));
+  const first = create(GUESSR_RELEASES.filter(r => r.id <= '2026-11-15'));
   first.setSafe(true); await flush(); first.destroy(); sessionStorage.clear();
   const newerBuild = create(); newerBuild.setSafe(true); await flush(); expect(dialog()).toBeNull();
   vi.setSystemTime(localNoon(3));
   window.dispatchEvent(new Event('pageshow')); await flush();
-  expect(unread()).toEqual(['2026-12-03', '2026-12-02', '2026-11-29', '2026-11-28']);
-  expect(archive().textContent).toContain('Round replays');
-  expect(archive().textContent).not.toContain('Waiting for the streamer');
+  expect(unread()).toEqual(['2026-11-29', '2026-11-27']);
+  expect(archive().textContent).toContain('Invite someone to play 1v1');
+  expect(archive().textContent).not.toContain('Round replays');
 });
 
 it('recalls the highlights when reopened and can show new changes manually on the same day', async () => {
-  legacy('2026-11-23-hard-puzzle-vote');
-  const first = create(GUESSR_RELEASES.filter(r => r.id <= '2026-11-28'));
+  legacy('2026-11-14');
+  const first = create(GUESSR_RELEASES.filter(r => r.id <= '2026-11-27'));
   first.setSafe(true); await flush();
-  expect(unread()).toEqual(['2026-11-28','2026-11-27']);
+  expect(unread()).toEqual(['2026-11-27', '2026-11-15']);
   first.setSafe(false); await first.show();
-  expect(unread()).toEqual(['2026-11-28','2026-11-27']);
+  expect(unread()).toEqual(['2026-11-27', '2026-11-15']);
   first.destroy();
   const next = create(); next.setSafe(true); await flush(); expect(dialog()).toBeNull();
   await next.show();
-  expect(unread()).toEqual(['2026-12-03','2026-12-02','2026-11-29']);
+  expect(unread()).toEqual(['2026-11-29']);
 });
 
 it('distinguishes two announcements on the same release date and ignores old deployed bundles', async () => {
-  const newer = [{ id: '2026-12-03.01', notes: ['changelog.leaderboardLayout'] }, ...GUESSR_RELEASES];
+  const newer = [{ id: '2026-11-29.01', features: ['replays'] }, ...GUESSR_RELEASES] satisfies typeof GUESSR_RELEASES;
   const first = create(); first.setSafe(true); await flush(); first.destroy();
   const next = create(newer); next.setSafe(true); await flush(); expect(dialog()).toBeNull();
   vi.setSystemTime(localNoon(3)); document.dispatchEvent(new Event('visibilitychange')); await flush();
@@ -127,7 +128,7 @@ it('migrates the old tab guard once and resumes the next day, including in a lon
   legacy('2026-11-28-round-maps'); sessionStorage.setItem('noitamap-guessr-changelog-shown', '1');
   const current = create(); current.setSafe(true); await flush(); expect(dialog()).toBeNull();
   vi.setSystemTime(localNoon(3)); document.dispatchEvent(new Event('visibilitychange')); await flush();
-  expect(unread()).toEqual(['2026-12-03', '2026-12-02', '2026-11-29']);
+  expect(unread()).toEqual(['2026-11-29']);
 });
 
 it.each(['/guess/stream/wuote/', '/guess/stream/', '/guess/daily/', '/guess/pvp/', '/guess/wuote/', '/guess/results/2e7f4b1a-8698-40de-839f-f420a945939e/'])('keeps %s available for play and permits a manual opening', async path => {
@@ -174,12 +175,30 @@ it('keeps separate read histories and applies the same grouping to map releases'
   vi.setSystemTime(localNoon(3));
   const map = createMapChangelog(); controllers.push(map); map.setSafe(true); await flush();
   expect(unread()).toEqual(MAP_RELEASES.slice(0, 3).map(release => release.id.split('.')[0]));
-  expect(archive().textContent).toContain('elevator');
+  expect(archive().textContent).toContain('Map downloads');
   expect(archive().querySelector('.badge')).toBeNull();
   await i18next.changeLanguage('de');
   expect(dialog()?.textContent).toContain(german.changelog.modeSkies);
-  expect(archive().textContent).toContain(german.changelog.pools);
-  expect(archive().textContent).toContain(german.changelog.elevator);
+  expect(dialog()?.textContent).toContain(german.changelog.weatherBuildup);
+  expect(archive().textContent).toContain(german.changelog.sky);
+});
+
+it.each([
+  ['map', '2026-12-05.01', createMapChangelog, 'Snow buildup and rain puddles'],
+  ['guessr', '2026-12-03', createGuessrChangelog, 'Leaderboards'],
+] as const)('preserves the %s read history when a minor update is removed', async (name, through, make, feature) => {
+  const key = 'noitamap-' + name + '-changelog-history';
+  const saved = JSON.stringify({ through, day: '2026-12-05', before: '2026-11-15' });
+  localStorage.setItem(key, saved);
+  vi.setSystemTime(localNoon(6));
+  const controller = make(); controllers.push(controller);
+  controller.setSafe(true); await flush();
+  expect(dialog()).toBeNull();
+  await controller.show();
+  expect(unread()).toEqual([]);
+  expect(archive().textContent).toContain(feature);
+  expect(archive().textContent).not.toMatch(/close button|rounded corners|rank column/i);
+  expect(localStorage.getItem(key)).toBe(saved);
 });
 
 it('opens from the map’s mobile overflow menu after the navbar closes and returns focus to its toggle', async () => {
@@ -222,13 +241,12 @@ it('badges unread features, translates dates and text in place, and restores foc
   expect(archive().querySelector('.badge')).toBeNull();
   await i18next.changeLanguage('de');
   expect(dialog()).toBe(element); expect(element.querySelector('h1')?.textContent).toBe(german.changelog.title);
-  expect(element.querySelector('time')?.textContent).toMatch(/Dezember/);
+  expect(element.querySelector('time')?.textContent).toMatch(/November/);
   expect(element.querySelector('.btn-close')?.getAttribute('aria-label')).toBe('Schließen');
   expect(badges.every(b => b.textContent === 'Neu')).toBe(true);
-  const directions = element.querySelector('[data-new-feature="releaseHistory"]')?.closest('.release-feature')?.querySelector('p')?.textContent;
-  expect(directions).toContain(german.changelog.title);
-  expect(directions).not.toContain('…');
-  expect(directions).not.toContain('$t(');
+  const leaderboard = element.querySelector('[data-new-feature="leaderboards"]')?.closest('.release-feature');
+  expect(leaderboard?.querySelector('p')?.textContent).toBe(germanGuessr[guessrFeatures.leaderboards.note]);
+  expect(archive().textContent).toContain(germanGuessr['Chat vs Streamer']);
   expect(element.textContent).not.toContain('{{');
   c.setSafe(false); await flush(); expect(document.activeElement).toBe(trigger);
 });

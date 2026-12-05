@@ -1,6 +1,7 @@
 import Dialog from 'bootstrap/js/dist/dialog.js';
 import i18next, { languageLocale } from './i18n';
 
+// Announce major features on their original release dates. Omit routine fixes and UI polish.
 export interface Release<F extends string> {
   /** ISO date in descending order. Append .01, .02 for separate announcements on the same day. */
   id: string;
