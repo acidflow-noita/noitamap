@@ -5,6 +5,7 @@ import { accountDatabase } from './helpers/auth-account-db';
 import { verifyGameTicket } from '../workers/noitamap-guessr/src/tickets';
 
 let worker: { fetch(request: Request, env: unknown): Promise<Response>; scheduled(event: unknown, env: unknown): Promise<void> };
+let createWorker: () => typeof worker;
 const secret = (value: string) => ({ get: async () => value });
 const signingKey = 'local-only-account-link-test-secret-long-enough';
 const gameKey = 'local-only-separate-game-ticket-secret-long-enough';
@@ -18,9 +19,10 @@ let validation: Record<string, unknown> | null;
 beforeAll(async () => {
   const result = await build({ entryPoints: ['workers/noitamap-auth/src/index.ts'], bundle: true, write: false,
     format: 'iife', globalName: 'AuthTest', platform: 'neutral', target: 'es2022' });
-  worker = new Function(result.outputFiles[0].text + '\nreturn AuthTest.default;')();
+  createWorker = new Function(result.outputFiles[0].text + '\nreturn AuthTest.default;') as () => typeof worker;
 });
 beforeEach(async () => {
+  worker = createWorker();
   db = accountDatabase();
   vi.spyOn(console, 'log').mockImplementation(() => {});
   env = { SESSION_SIGNING_SECRET: secret(signingKey), CREDENTIAL_ENCRYPTION_SECRET: secret('local-only-separate-provider-credential-key'), ACCOUNT_DB: db.binding, GAME_TICKET_PRIVATE_KEY: (await testGameKeys(gameKey)).privateKey,
@@ -63,6 +65,10 @@ beforeEach(async () => {
       }, relationships: { campaign: { data: { id: person.campaign || 'campaign', type: 'campaign' } } } }],
     });
     if (url.pathname === '/helix/users') return Response.json({ data: [{ id: person.id, login: person.login, display_name: person.displayName ?? person.login }] });
+    if (url.pathname === '/helix/chat/color') {
+      expect(url.searchParams.getAll('user_id')).toEqual([person.id]);
+      return Response.json({ data: [{ user_id: person.id, color: '#008080' }] });
+    }
     if (url.pathname === '/oauth2/validate') return Response.json(validation || {
       client_id: 'twitch-client', user_id: person.id, login: person.login, scopes: person.scope, expires_in: 3500,
     });
@@ -250,9 +256,9 @@ describe('durable linked Pro accounts', () => {
     await check(linked.token); await check(linked.token);
     const ticket = await (await request('/auth/game-ticket', linked.token, {})).json() as any;
     expect(await verifyGameTicket(ticket.token, (await testGameKeys(gameKey)).publicKey)).toMatchObject({
-      sub: `account:${before.accountId}`, name: 'mychannel', twitchUserId: '12345', twitchLogin: 'mychannel', pro: true,
+      sub: `account:${before.accountId}`, name: 'mychannel', twitchUserId: '12345', twitchLogin: 'mychannel', twitchColor: '#008080', pro: true,
     });
-    expect(providerFetch).toHaveBeenCalledTimes(calls);
+    expect(providerFetch.mock.calls.slice(calls).map(([input]) => new URL(input).pathname)).toEqual(['/helix/chat/color']);
     const decoded = JSON.parse(Buffer.from(linked.token.split('.')[1], 'base64url').toString());
     expect(decoded.is_subscriber).toBe(true); // Existing Pro asset Worker contract.
     const credentials = db.sqlite.prepare('SELECT credentials FROM auth_identities').all();
@@ -273,9 +279,9 @@ describe('durable linked Pro accounts', () => {
     const calls = providerFetch.mock.calls.length;
     const ticket = await (await request('/auth/game-ticket', linked.token, {})).json() as { token: string };
     expect(await verifyGameTicket(ticket.token, (await testGameKeys(gameKey)).publicKey)).toMatchObject({
-      sub: `account:${linked.accountId}`, name: 'MyChannel', twitchUserId: '12345', twitchLogin: 'mychannel', pro: true,
+      sub: `account:${linked.accountId}`, name: 'MyChannel', twitchUserId: '12345', twitchLogin: 'mychannel', twitchColor: '#008080', pro: true,
     });
-    expect(providerFetch).toHaveBeenCalledTimes(calls);
+    expect(providerFetch.mock.calls.slice(calls).map(([input]) => new URL(input).pathname)).toEqual(['/helix/chat/color']);
     expect(await check(linked.token)).toMatchObject({ provider: 'patreon', isSubscriber: true });
   });
 
