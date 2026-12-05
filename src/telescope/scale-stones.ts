@@ -22,28 +22,20 @@ export function scaleStones(scenes: readonly Pick<PixelScene, 'key' | 'x' | 'y'>
   }));
 }
 
-// Pixel-edge contours preserve the surrounding artwork when an old, burned-in
-// sprite is clipped out of a DZI. Trace the left edge down and the right edge up.
-function pixelOutline(left: number[], right: number[]) {
-  const edge = (rows: number[]) => rows.flatMap((x, y) => [
-    ...(x !== rows[y - 1] ? [{ x, y }] : []),
-    ...(x !== rows[y + 1] ? [{ x, y: y + 1 }] : []),
-  ]);
-  return [...edge(left), ...edge(right).reverse()];
-}
-
-export function legacyScaleStoneOutlines() {
-  const top = [17, 14, 11, 9, 8, 7, 6, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0];
-  const rows = [...top, ...top.slice().reverse()];
-  const outline = pixelOutline(rows, rows.map(x => 40 - x));
-  return STONES.map(stone => outline.map(p => ({ x: stone.legacyX - 20 + p.x, y: 8 - 20 + p.y })));
-}
+// Opaque pixel runs in the two original game PNGs. All coordinates are world
+// pixels. The right end of each run is exclusive.
+export type LegacyPhysicsShape = { x: number; y: number; w: number; left: number[]; right: number[] };
+const orbTop = [17, 14, 11, 9, 8, 7, 6, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0];
+const orbLeft = [...orbTop, ...orbTop.slice().reverse()];
+export const legacyScaleShapes: LegacyPhysicsShape[] = STONES.map(stone => ({
+  x: stone.legacyX - 20, y: 8 - 20, w: 40, left: orbLeft, right: orbLeft.map(x => 40 - x),
+}));
 
 // A commented-out image_file made the two statue pickups use goldnugget_12px.png.
-export const legacyStatueNuggetOutline = pixelOutline(
-  [6, 4, 2, 1, 0, 0, 0, 0, 1, 1, 2, 4],
-  [9, 10, 11, 12, 12, 12, 12, 12, 11, 10, 9, 8],
-);
+export function legacyStatueShape(center: { x: number; y: number }): LegacyPhysicsShape {
+  return { x: center.x - 6, y: center.y - 6, w: 12,
+    left: [6, 4, 2, 1, 0, 0, 0, 0, 1, 1, 2, 4], right: [9, 10, 11, 12, 12, 12, 12, 12, 11, 10, 9, 8] };
+}
 
 type ScaleWorld = Pick<GenerationResult, 'poisByPW' | 'pixelScenesByPW'>;
 

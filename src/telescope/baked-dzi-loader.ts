@@ -1,7 +1,7 @@
 import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
 import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
-import { legacyScaleStoneOutlines, legacyStatueNuggetOutline, PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from "./scale-stones";
+import { legacyScaleShapes, legacyStatueShape, PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from "./scale-stones";
 import { MOON_LAYER_VERSION } from "./quest-moon";
 import { bakedWorldSpan } from "./world-coverage";
 import { takeInitialDailyResponse } from '../data_sources/daily_seed';
@@ -10,7 +10,8 @@ import { TERRAIN_VERSION } from "./terrain-policy";
 import { beginDailyBakeCheck, type DailyMapPrefix } from './daily-bake-status';
 import { CAPTURED_FLUID_VERSION } from '../liquids/mask-codec';
 import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
-import type { ImageJob } from 'openseadragon';
+import type { ImageJob, TiledImage, TileInvalidatedEvent, Viewer } from 'openseadragon';
+import { bakedPhysicsRegionReader, createPhysicsTileRepair } from './legacy-physics-tiles';
 import type { MarkerItem } from './poi-spatial-index';
 /**
  * baked-dzi-loader.ts
@@ -338,21 +339,22 @@ export async function probeBakedDZIs(
 
 // The public tile endpoint revalidates even when its URL names an exact bake.
 // OSD's normal <img> loader cannot ask the HTTP cache for that stored response.
+async function readVersionedTile(src: string, query: string | undefined, read: typeof fetchBakedTile, signal: AbortSignal, retry = false) {
+  const mode = retry ? 'reload' : query && src.endsWith(query) ? 'force-cache' : 'default';
+  try { return await read(src, mode, signal); }
+  catch (error) {
+    if (mode !== 'force-cache' || signal.aborted) throw error;
+    return read(src, 'reload', signal);
+  }
+}
+
 async function loadVersionedTile(job: ImageJob, versionQuery: string, read = fetchBakedTile) {
   const request = new AbortController();
   // OSD's TileSource.downloadTileAbort calls userData.request.abort().
   job.userData.request = request;
   try {
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(job.timeout)]);
-    const mode = job.tries > 1 ? 'reload' : job.src.endsWith(versionQuery) ? 'force-cache' : 'default';
-    let blob: Blob;
-    try { blob = await read(job.src, mode, signal); }
-    catch (error) {
-      if (mode !== 'force-cache' || signal.aborted) throw error;
-      // OSD normally gives a failed tile zero retries. A stale response can
-      // be repaired within the same job and the same publication deadline.
-      blob = await read(job.src, 'reload', signal);
-    }
+    const blob = await readVersionedTile(job.src, versionQuery, read, signal, job.tries > 1);
     if (job.jobId && job.userData.request === request && !request.signal.aborted)
       job.finish(blob, null, 'rasterBlob');
   } catch (error) {
@@ -364,7 +366,44 @@ async function loadVersionedTile(job: ImageJob, versionQuery: string, read = fet
 }
 
 // The first Daily tiles can paint before the marker index is ready, or vice versa.
-const legacyDziImages = new WeakMap<BakedDziPlacement, CroppableDzi>();
+const updateStatueTiles = new WeakMap<BakedDziPlacement, () => void>();
+const tileRepairs = new WeakMap<TiledImage, ReturnType<typeof createPhysicsTileRepair>>();
+const repairViewers = new WeakSet<Viewer>();
+
+async function repairLoadedTile(event: TileInvalidatedEvent) {
+  const { tile, tiledImage } = event;
+  let repair = tileRepairs.get(tiledImage);
+  if (!repair?.affected(tile.level, tile.x, tile.y)) return;
+  const ctx = await event.getData('context2d');
+  do {
+    await repair.apply(tile.level, tile.x, tile.y, ctx);
+    if (await event.outdated()) return;
+    const latest = tileRepairs.get(tiledImage);
+    if (latest === repair) break;
+    repair = latest;
+  } while (repair);
+  await event.setData(ctx, 'context2d');
+}
+
+function installPhysicsRepair(osd: Viewer, item: TiledImage, p: BakedDziPlacement, query: string | undefined, read = fetchBakedTile) {
+  const reader = bakedPhysicsRegionReader(item.source, url => readVersionedTile(url, query, read, AbortSignal.timeout(30000)));
+  const refresh = (invalidate: boolean) => {
+    const shapes = [...(p.legacyScaleStones ? legacyScaleShapes : []), ...(p.legacyStatueCenters ?? []).map(legacyStatueShape)];
+    if (!shapes.length) return;
+    const repair = createPhysicsTileRepair(item.source, p, shapes, reader);
+    tileRepairs.set(item, repair);
+    if (!repairViewers.has(osd)) {
+      osd.addHandler('tile-invalidated', repairLoadedTile);
+      repairViewers.add(osd);
+    }
+    if (invalidate) {
+      const tiles = osd.tileCache.getLoadedTilesFor(item).filter(t => repair.affected(t.level, t.x, t.y));
+      if (tiles.length) void osd.world.requestTileInvalidateEvent(tiles, Date.now(), true);
+    }
+  };
+  if (p.legacyStatueCenters) updateStatueTiles.set(p, () => refresh(true));
+  refresh(false);
+}
 
 export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers: MarkerItem[]): void {
   const statues = markers.filter(marker => marker.spriteKey === 'enemy:goldnugget_x' || marker.spriteKey === 'enemy:bloodmoney_x');
@@ -376,13 +415,12 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
       if (pw === p.pw) centers.set(`${x},${y}`, { x, y });
     }
     p.legacyStatueCenters = [...centers.values()];
-    const image = legacyDziImages.get(p);
-    if (image && centers.size) cropLegacySprites(image, p);
+    if (centers.size) updateStatueTiles.get(p)?.();
   }
 }
 
-function cropLegacySprites(image: CroppableDzi, p: BakedDziPlacement): void {
-  if (!p.legacyCrystalGhosts?.length && !p.legacyScaleStones && !p.legacyStatueCenters?.length) return;
+function cropLegacyCrystals(image: CroppableDzi, p: BakedDziPlacement): void {
+  if (!p.legacyCrystalGhosts?.length) return;
   const size = image.getContentSize(), scale = size.x / p.width;
   const polygons = [[{ x: 0, y: 0 }, { x: size.x, y: 0 }, { x: size.x, y: size.y }, { x: 0, y: size.y }]];
   for (const { x, y } of p.legacyCrystalGhosts ?? []) {
@@ -391,16 +429,6 @@ function cropLegacySprites(image: CroppableDzi, p: BakedDziPlacement): void {
     // Opposite winding cuts just the 8 x 14 burned-in sprite out of this DZI.
     if (left >= 0 && top >= 0 && right <= size.x && bottom <= size.y)
       polygons.push([{ x: left, y: top }, { x: left, y: bottom }, { x: right, y: bottom }, { x: right, y: top }]);
-  }
-  if (p.legacyScaleStones) {
-    for (const outline of legacyScaleStoneOutlines()) {
-      polygons.push(outline.map(pt => ({ x: (pt.x - p.x) * scale, y: (pt.y - p.y) * scale })));
-    }
-  }
-  for (const center of p.legacyStatueCenters ?? []) {
-    const left = (center.x - 6 - p.x) * scale, top = (center.y - 6 - p.y) * scale;
-    if (left + 12 * scale <= 0 || left >= size.x || top + 12 * scale <= 0 || top >= size.y) continue;
-    polygons.push(legacyStatueNuggetOutline.map(pt => ({ x: left + pt.x * scale, y: top + pt.y * scale })));
   }
   if (polygons.length > 1) image.setCroppingPolygons(polygons);
 }
@@ -490,8 +518,9 @@ export function addBakedDZIsToOSD(
         try {
           event.item.source.hasTransparency = () => true;
         } catch {}
-        if (p.legacyStatueCenters) legacyDziImages.set(p, event.item);
-        cropLegacySprites(event.item, p);
+        if (p.legacyScaleStones || p.legacyStatueCenters)
+          installPhysicsRepair(viewer.viewer ?? viewer, event.item, p, exactBake ? versionQuery : undefined, reader);
+        cropLegacyCrystals(event.item, p);
         // The clear above happens at the tile's exact (fractional) screen
         // position. Chrome anti-aliases both the clearRect and the drawImage
         // edge, so the boundary pixel column ends up ~80% covered, and the

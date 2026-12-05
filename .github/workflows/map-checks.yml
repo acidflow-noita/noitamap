@@ -40,7 +40,8 @@ jobs:
           tests/telescope-osd-lifetime.test.ts tests/instant-terrain-viewport.test.ts tests/cache-storage.test.ts
           tests/generation-cache-records.test.ts tests/telescope-search-link.test.ts tests/search-inventory.test.ts
           tests/search-index-scheduling.test.ts tests/vite-delivery.test.ts tests/baked-tile-cache.test.ts
-          tests/baked-dzi-loader.test.ts tests/data-archive.test.ts tests/daily-asset-prewarm.test.ts
+          tests/baked-dzi-loader.test.ts tests/legacy-physics-tiles.test.ts tests/physics-material-sprites.test.ts
+          tests/data-archive.test.ts tests/daily-asset-prewarm.test.ts
           tests/daily-seed-cache.test.ts
           tests/guessr-rules.test.ts tests/guessr-camera.test.ts tests/guessr-command.test.ts
           tests/guessr-worker.test.ts tests/guessr-auth-ticket.test.ts tests/guessr-pack.test.ts
