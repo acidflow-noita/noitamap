@@ -76,7 +76,7 @@ describe('URL seed request ownership', () => {
     vi.mocked(initTelescope).mockResolvedValue();
     vi.mocked(getCachedGeneration).mockResolvedValue(null);
     vi.mocked(cacheGeneration).mockResolvedValue();
-    vi.mocked(generateDynamicMap).mockImplementation(async ({ seed, ngPlus = 0 }) => ({ seed, ngPlus,
+    vi.mocked(generateDynamicMap).mockImplementation(async ({ seed, ngPlus = 0, gameMode = 'normal' }) => ({ seed, ngPlus, gameMode,
       isNGP: ngPlus > 0, worldSize: ngPlus ? 64 : 70, worldCenter: ngPlus ? 32 : 35, tileLayers: [{}], biomeData: {},
       poisByPW: {}, pixelScenesByPW: {}, parallelWorlds: [0] } as any));
     vi.mocked(renderGenerationResult).mockResolvedValue();
@@ -435,6 +435,22 @@ describe('URL seed request ownership', () => {
     expect(daily).toBe(pipeline.dailyCacheKey(304782898));
     expect(generateDynamicMap).toHaveBeenLastCalledWith(expect.objectContaining({ seed: 304782898, dailySeed: true }));
     frame.mockRestore();
+  });
+  it('reopens the cached Regular map after NG+ and Nightmare on the same seed', async () => {
+    const frame = livePipeline(), pipeline = await import('../src/dynamic-map');
+    const entries = new Map<string, Awaited<ReturnType<typeof generateDynamicMap>>>();
+    vi.mocked(getCachedGeneration).mockImplementation(async key => entries.get(key) ?? null);
+    vi.mocked(cacheGeneration).mockImplementation(async (key, _seed, result) => { entries.set(key, result); });
+    const viewer = {}, seed = 195331;
+    try {
+      const regular = await pipeline.runDynamicMap(seed, false, { viewer });
+      expect(regular).toMatchObject({ gameMode: 'normal', ngPlus: 0 });
+      expect(await pipeline.runDynamicMap(seed, false, { viewer, ngPlus: 1 })).toMatchObject({ gameMode: 'normal', ngPlus: 1 });
+      expect(await pipeline.runDynamicMap(seed, false, { viewer, gameMode: 'nightmare' })).toMatchObject({ gameMode: 'nightmare', ngPlus: 0 });
+      expect(await pipeline.runDynamicMap(seed, false, { viewer })).toBe(regular);
+      expect(entries.size).toBe(3);
+      expect(generateDynamicMap).toHaveBeenCalledTimes(3);
+    } finally { pipeline.clearDynamicMap(viewer); frame.mockRestore(); }
   });
   it('keeps concurrent background normal/daily comparisons and their cache entries separate', async () => {
     const frame = livePipeline();
