@@ -132,11 +132,21 @@ describe("baked DZI rendering", () => {
     expect(await probeBakedDZIs('ng-plus-daily', seed + 1)).toMatchObject({ baked: false, unpublishedNGPlus: true });
   });
 
+  it.each([0, 1])('clips the old scale footprints only in the central world of a legacy bake (physics revision %i)', async version => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const pw = ['left', 'middle', 'right'].indexOf(new URL(url).hostname.split('-')[1].split('.')[0]) - 1;
+      return { ok: true, json: async () => ({ seed: 1607074962, baked: true, physicsSpritesVersion: version,
+        regions: [{ pw, dzi: 'map.dzi', minX: pw * 35840 - 17920, minY: -31744, fullW: 35840 }] }) };
+    }));
+    const result = await probeBakedDZIs('daily', 1607074962);
+    expect(result.baked && result.placements.filter(p => p.legacyScaleStones).map(p => p.pw)).toEqual(version ? [] : [0]);
+  });
+
   it.each([0, 1])('clips only obsolete final crystals in a regular bake with crystal version %i', async version => {
     const worlds = ['left','middle','right'];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const pw = worlds.indexOf(new URL(url).hostname.split('-')[1].split('.')[0]) - 1;
-      return { ok: true, json: async () => ({ seed: 499625176, baked: true, templeCrystalVersion: version,
+      return { ok: true, json: async () => ({ seed: 499625176, baked: true, templeCrystalVersion: version, physicsSpritesVersion: 1,
         regions: [{ pw, dzi: 'map.dzi', minX: pw * 35840 - 17920, minY: -31744, fullW: 35840 }] }) };
     }));
     const result = await probeBakedDZIs('daily', 499625176);

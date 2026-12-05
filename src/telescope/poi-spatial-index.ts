@@ -227,7 +227,7 @@ function getSpriteKey(poi: POI, atlas?: Record<string, AtlasEntry>): string | st
       return "item:pouch";
     }
     if (item === "powder_stash") return "item:powder_stash";
-    if (item === "gold" || item === "goldnugget") return "item:goldnugget_01";
+    if (item === "gold") return "item:goldnugget";
     if (item === "heart") return "item:heart_extrahp";
     if (item === "heart_bigger" || item === "heart_extra") return "item:heart_extrahp";
     if (item === "full_heal") return "item:heart";

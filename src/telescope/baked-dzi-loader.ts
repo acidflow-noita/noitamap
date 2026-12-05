@@ -1,6 +1,7 @@
 import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
 import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
+import { legacyScaleStoneOutlines, PHYSICS_SPRITES_VERSION } from "./scale-stones";
 import { MOON_LAYER_VERSION } from "./quest-moon";
 import { bakedWorldSpan } from "./world-coverage";
 import { takeInitialDailyResponse } from '../data_sources/daily_seed';
@@ -47,6 +48,7 @@ export interface BakedDziPlacement {
   /** Both quest sites are empty in the terrain. Their foreground follows the current save. */
   neutralMoons?: true;
   legacyCrystalGhosts?: CrystalPoint[];
+  legacyScaleStones?: true;
   /** Top-left in OSD coords (seed-anchored world coords). */
   x: number;
   y: number;
@@ -123,6 +125,7 @@ interface PerWorldManifest {
   complete?: boolean;
   terrainVersion?: string;
   templeCrystalVersion?: number;
+  physicsSpritesVersion?: number;
   moonLayerVersion?: number;
   renderId?: string;
   liquidMask?: { version: number; capturedVersion?: number; path: string; bytes: number; sha256: string; seed: number; renderId: string };
@@ -301,6 +304,8 @@ export async function probeBakedDZIs(
         }),
         ...(!ngPlus && prefix !== 'nightmare' && m.baked && (m.templeCrystalVersion ?? 0) < TEMPLE_CRYSTAL_VERSION && !r.pvt
           ? { legacyCrystalGhosts: legacyFinalCrystalGhosts(r.pw, 70) } : {}),
+        ...(!ngPlus && prefix !== 'nightmare' && m.baked && !r.pw && !r.pvt && (m.physicsSpritesVersion ?? 0) < PHYSICS_SPRITES_VERSION
+          ? { legacyScaleStones: true as const } : {}),
         ...(liquidMask ? { liquidMask } : {}),
       });
     }
@@ -433,15 +438,20 @@ export function addBakedDZIsToOSD(
         try {
           event.item.source.hasTransparency = () => true;
         } catch {}
-        if (p.legacyCrystalGhosts?.length) {
+        if (p.legacyCrystalGhosts?.length || p.legacyScaleStones) {
           const size = event.item.getContentSize(), scale = size.x / p.width;
           const polygons = [[{ x: 0, y: 0 }, { x: size.x, y: 0 }, { x: size.x, y: size.y }, { x: 0, y: size.y }]];
-          for (const { x, y } of p.legacyCrystalGhosts) {
+          for (const { x, y } of p.legacyCrystalGhosts ?? []) {
             const left = (x - p.x - 4) * scale, top = (y - p.y - 7) * scale;
             const right = left + 8 * scale, bottom = top + 14 * scale;
             // Opposite winding cuts just the 8 x 14 burned-in sprite out of this DZI.
             if (left >= 0 && top >= 0 && right <= size.x && bottom <= size.y)
               polygons.push([{ x: left, y: top }, { x: left, y: bottom }, { x: right, y: bottom }, { x: right, y: top }]);
+          }
+          if (p.legacyScaleStones) {
+            for (const outline of legacyScaleStoneOutlines()) {
+              polygons.push(outline.map(pt => ({ x: (pt.x - p.x) * scale, y: (pt.y - p.y) * scale })));
+            }
           }
           if (polygons.length > 1) event.item.setCroppingPolygons(polygons);
         }

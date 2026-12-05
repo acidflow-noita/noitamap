@@ -772,6 +772,9 @@ async function main() {
       await page.evaluate(() => window.noitamap.releaseDecorationExport && window.noitamap.releaseDecorationExport());
       // Older saved metadata must never be upgraded by serialization alone.
       // This revision comes from the renderer that produced these new cells.
+      if (nRendered > 0 && Number.isSafeInteger(decorInfo.physicsSpritesVersion)) {
+        generationData.physicsSpritesVersion = decorInfo.physicsSpritesVersion;
+      }
       if (nRendered > 0 && Number.isSafeInteger(decorInfo.mimicSpritesVersion)) {
         generationData.mimicSpritesVersion = decorInfo.mimicSpritesVersion;
       }
@@ -845,6 +848,7 @@ async function main() {
     biomeIndex: biomeIndex || {},
     decor: decorCellSize ? { cellSize: decorCellSize, cells: decorCellsForManifest } : null,
     baked: decorCellSize > 0,
+    physicsSpritesVersion: generationData?.physicsSpritesVersion,
     regions: regions.map((r) => {
       const s = scaleOverride || r.scale;
       return {

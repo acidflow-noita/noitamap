@@ -439,6 +439,7 @@ async function main() {
       // + POI sprites are alpha-blended into the DZI pixels and the live map
       // can skip addPixelScenes() / marker tile source entirely.
       baked: !!manifest.baked,
+      physicsSpritesVersion: manifest.physicsSpritesVersion,
       regions,
     };
     fs.writeFileSync(path.join(outDir, world, "manifest.json"), JSON.stringify(m, null, 2));

@@ -57259,6 +57259,48 @@
     "w": 10,
     "h": 1
   },
+  "enemy:physics_sun_rock": {
+    "x": 659,
+    "y": 726,
+    "w": 40,
+    "h": 40
+  },
+  "enemy:physics_darksun_rock": {
+    "x": 700,
+    "y": 726,
+    "w": 40,
+    "h": 40
+  },
+  "enemy:goldnugget": {
+    "x": 741,
+    "y": 726,
+    "w": 6,
+    "h": 6
+  },
+  "enemy:goldnugget_10": {
+    "x": 748,
+    "y": 726,
+    "w": 6,
+    "h": 6
+  },
+  "enemy:goldnugget_50": {
+    "x": 755,
+    "y": 726,
+    "w": 9,
+    "h": 9
+  },
+  "enemy:goldnugget_200": {
+    "x": 765,
+    "y": 726,
+    "w": 12,
+    "h": 12
+  },
+  "enemy:goldnugget_1000": {
+    "x": 778,
+    "y": 726,
+    "w": 20,
+    "h": 20
+  },
   "item:chest_random": {
     "x": 423,
     "y": 698,
@@ -57270,6 +57312,36 @@
     "y": 698,
     "w": 18,
     "h": 13
+  },
+  "item:goldnugget": {
+    "x": 741,
+    "y": 726,
+    "w": 6,
+    "h": 6
+  },
+  "item:goldnugget_10": {
+    "x": 748,
+    "y": 726,
+    "w": 6,
+    "h": 6
+  },
+  "item:goldnugget_50": {
+    "x": 755,
+    "y": 726,
+    "w": 9,
+    "h": 9
+  },
+  "item:goldnugget_200": {
+    "x": 765,
+    "y": 726,
+    "w": 12,
+    "h": 12
+  },
+  "item:goldnugget_1000": {
+    "x": 778,
+    "y": 726,
+    "w": 20,
+    "h": 20
   },
   "enemy:boss_alchemist": {
     "x": 920,
@@ -66992,47 +67064,17 @@
     "w": 11,
     "h": 11
   },
-  "enemy:goldnugget": {
-    "x": 26,
-    "y": 726,
-    "w": 6,
-    "h": 6
-  },
-  "enemy:goldnugget_10": {
-    "x": 33,
-    "y": 726,
-    "w": 6,
-    "h": 6
-  },
-  "enemy:goldnugget_1000": {
-    "x": 399,
-    "y": 511,
-    "w": 20,
-    "h": 20
-  },
   "enemy:goldnugget_10000": {
     "x": 2905,
     "y": 681,
     "w": 12,
     "h": 15
   },
-  "enemy:goldnugget_200": {
-    "x": 1762,
-    "y": 698,
-    "w": 12,
-    "h": 12
-  },
   "enemy:goldnugget_200000": {
     "x": 3546,
     "y": 407,
     "w": 24,
     "h": 30
-  },
-  "enemy:goldnugget_50": {
-    "x": 2116,
-    "y": 713,
-    "w": 9,
-    "h": 9
   },
   "enemy:goldnugget_x": {
     "x": 1762,
@@ -78182,12 +78224,6 @@
     "w": 24,
     "h": 24
   },
-  "enemy:physics_darksun_rock": {
-    "x": 1392,
-    "y": 407,
-    "w": 40,
-    "h": 40
-  },
   "enemy:physics_electricity_source": {
     "x": 173,
     "y": 726,
@@ -78472,12 +78508,6 @@
     "y": 698,
     "w": 12,
     "h": 12
-  },
-  "enemy:physics_sun_rock": {
-    "x": 1392,
-    "y": 407,
-    "w": 40,
-    "h": 40
   },
   "enemy:physics_table": {
     "x": 3405,

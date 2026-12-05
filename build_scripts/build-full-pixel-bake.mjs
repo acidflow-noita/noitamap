@@ -604,6 +604,7 @@ try {
       skyStartedAt,
       ...(includeSky && { skyOverviewVersion }),
       templeCrystalVersion: data.metadata.templeCrystalVersion,
+      physicsSpritesVersion: data.metadata.physicsSpritesVersion,
       complete: true,
       tileCount: verified,
       generatedAt,

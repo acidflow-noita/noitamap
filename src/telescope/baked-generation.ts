@@ -3,6 +3,7 @@ import { bakedWorldMembers } from "./world-coverage";
 import { reconcileTempleCrystals } from "./temple-crystals";
 import { finalizeGeneration } from "./finalize-generation";
 import { getAllPOIsFlat } from "./poi-inventory";
+import { PHYSICS_SPRITES_VERSION, reconcileScaleStones } from './scale-stones';
 import { MIMIC_SPRITES_VERSION } from './poi-mimics';
 import { createReportInventorySnapshot, readReportInventorySnapshot, sliceReportInventorySnapshot, type ReportInventorySnapshot } from "../report-inventory";
 import { getStartingLoadout } from "./starting-equipment/loadout.js";
@@ -37,6 +38,7 @@ export interface BakedGenerationFile {
   version: number;
   /** Absent in legacy bakes whose decoration pixels omitted some mimics. */
   mimicSpritesVersion?: number;
+  physicsSpritesVersion?: number;
   templeCrystalVersion?: number;
   /** Optional validated-by-consumer report snapshot; older bakes omit it. */
   sage?: unknown;
@@ -86,12 +88,16 @@ function b64ToBuf(b64: string): ArrayBuffer {
 export function serializeGenerationForBake(result: GenerationResult): BakedGenerationFile | null {
   if (!result || !result.biomeData?.pixels) return null;
   const completed = finalizeGeneration(result);
-  result = result.gameMode === "nightmare" ? completed : reconcileTempleCrystals(result);
+  result = result.gameMode === "nightmare" ? completed : reconcileScaleStones(reconcileTempleCrystals(result));
   // Serializing old cached POIs is not evidence that their DZI pixels were
   // rebaked. Only preserve a revision already known for every included world.
   const knownMimicSprites = (result.parallelWorlds || [-1, 0, 1]).every(pw => {
     const version = result.bakedMimicSpritesVersionByPW?.[pw];
     return Number.isSafeInteger(version) && version! >= MIMIC_SPRITES_VERSION;
+  });
+  const knownPhysicsSprites = (result.parallelWorlds || [-1, 0, 1]).every(pw => {
+    const version = result.bakedPhysicsSpritesVersionByPW?.[pw];
+    return Number.isSafeInteger(version) && version! >= PHYSICS_SPRITES_VERSION;
   });
   const pixelScenesByPW: Record<string, any[]> = {};
   for (const [pw, scenes] of Object.entries(result.pixelScenesByPW || {})) {
@@ -109,6 +115,7 @@ export function serializeGenerationForBake(result: GenerationResult): BakedGener
   return {
     version: BAKED_GENERATION_VERSION,
     mimicSpritesVersion: knownMimicSprites ? MIMIC_SPRITES_VERSION : undefined,
+    physicsSpritesVersion: knownPhysicsSprites ? PHYSICS_SPRITES_VERSION : undefined,
     reportInventory: createReportInventorySnapshot(result.seed,
       getAllPOIsFlat(completed), result.parallelWorlds),
     seed: result.seed,
@@ -137,6 +144,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
   const pixelScenesByPW: Record<string, any[]> = {};
   const pws = new Set<number>();
   const bakedMimicSpritesVersionByPW: Record<number, number> = {};
+  const bakedPhysicsSpritesVersionByPW: Record<number, number> = {};
   const reportInventory: ReportInventorySnapshot = { version: 3, seed: base.seed, worlds: {} };
   let inventoryComplete = true;
   let repairedLoadout = false;
@@ -161,6 +169,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
     }
     for (const pw of f.parallelWorlds || []) {
       pws.add(pw);
+      bakedPhysicsSpritesVersionByPW[pw] = Number.isSafeInteger(f.physicsSpritesVersion) ? f.physicsSpritesVersion! : 0;
       bakedMimicSpritesVersionByPW[pw] = Number.isSafeInteger(f.mimicSpritesVersion) ? f.mimicSpritesVersion! : 0;
     }
     const inventory = readReportInventorySnapshot(f.reportInventory, base.seed, f.parallelWorlds || []);
@@ -190,6 +199,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
     sage: files.find(file => (file.sage as any)?.seed === base.seed)?.sage,
     reportInventory: inventoryComplete ? reportInventory : undefined,
     bakedMimicSpritesVersionByPW,
+    bakedPhysicsSpritesVersionByPW,
     ngPlus: base.ngPlus,
     gameMode: base.gameMode ?? "normal",
     isNGP: base.isNGP,
