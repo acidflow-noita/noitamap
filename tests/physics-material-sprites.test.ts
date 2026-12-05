@@ -147,29 +147,29 @@ it('reconciles old stone positions to the settled centers while keeping shared l
   expect(reconcileScaleStones(result)).toBe(result);
 });
 
-function croppedTerrain(width: number, height: number) {
+function legacyTile(width: number, height: number) {
   const ctx = createCanvas(width, height).getContext('2d');
-  ctx.fillRect(0, 0, width, height);
-  const item = { source: {}, getContentSize: () => ({ x: width, y: height }),
-    setCroppingPolygons(polygons: { x: number; y: number }[][]) {
-      ctx.clearRect(0, 0, width, height);
-      ctx.save();
-      ctx.beginPath();
-      for (const [first, ...rest] of polygons) {
-        ctx.moveTo(first.x, first.y);
-        for (const p of rest) ctx.lineTo(p.x, p.y);
-        ctx.closePath();
-      }
-      ctx.clip();
-      ctx.fillRect(0, 0, width, height);
-      ctx.restore();
-    } };
-  return { viewer: { addTiledImage: (options: any) => options.success({ item }) },
-    alpha: () => Buffer.from(ctx.getImageData(0, 0, width, height).data.filter((_, i) => i % 4 === 3)) };
+  const item = { source: { dimensions: { x: width, y: height }, maxLevel: 0, tileOverlap: 2,
+    getLevelScale: () => 1, getTileWidth: () => 512, getTileHeight: () => 512 } };
+  const tile = { level: 0, x: 0, y: 0 };
+  let invalidate: ((event: any) => Promise<void>) | undefined;
+  let pending: Promise<void>;
+  async function paint() {
+    ctx.fillRect(0, 0, width, height);
+    await invalidate?.({ tile, tiledImage: item, getData: async () => ctx, setData: async () => {}, outdated: () => false });
+  }
+  return { viewer: {
+    addTiledImage: (options: any) => options.success({ item }),
+    addHandler: (name: string, callback: typeof invalidate) => { expect(name).toBe('tile-invalidated'); invalidate = callback; },
+    tileCache: { getLoadedTilesFor: () => [tile] }, world: { requestTileInvalidateEvent: () => (pending = paint()) },
+  }, paint, alpha: async () => {
+    await pending;
+    return Buffer.from(ctx.getImageData(0, 0, width, height).data.filter((_, i) => i % 4 === 3));
+  } };
 }
 
 it.each(['tiles first', 'markers first'])('clears the old 12px nugget under the 20px statue (%s)', async order => {
-  const terrain = croppedTerrain(40, 25);
+  const terrain = legacyTile(40, 25);
   const placement: BakedDziPlacement = { pw: 1, x: 100, y: 100, width: 40, dziUrl: 'old.dzi', bust: 'old', legacyStatueCenters: [] };
   const marker = (spriteKey: string, pw: number, x: number): MarkerItem => ({
     spriteKey, pw, poi: { type: 'entity', x, y: 112 }, osdX: x, osdY: 112, w: 20, h: 20 });
@@ -177,29 +177,32 @@ it.each(['tiles first', 'markers first'])('clears the old 12px nugget under the 
     marker('enemy:bloodmoney_x', 0, 108), marker('item:goldnugget_x', 1, 133)];
   if (order === 'markers first') clipLegacyStatueNuggets([placement], markers);
   addBakedDZIsToOSD(terrain.viewer, [placement]);
+  await terrain.paint();
   if (order === 'tiles first') clipLegacyStatueNuggets([placement], markers);
   const expected = Buffer.alloc(40 * 25, 255);
   const old = await source('data/items_gfx/goldnugget_12px.png');
   for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) {
     if (pixel(old, x, y)[3]) expected[(6 + y) * 40 + 14 + x] = 0;
   }
-  expect(terrain.alpha()).toEqual(expected);
-  const current = croppedTerrain(40, 25);
+  expect(await terrain.alpha()).toEqual(expected);
+  const current = legacyTile(40, 25);
   const newPlacement = { ...placement, legacyStatueCenters: undefined };
   addBakedDZIsToOSD(current.viewer, [newPlacement]);
   clipLegacyStatueNuggets([newPlacement], markers);
-  expect(current.alpha()).toEqual(Buffer.alloc(40 * 25, 255));
+  await current.paint();
+  expect(await current.alpha()).toEqual(Buffer.alloc(40 * 25, 255));
 });
 
 it('cuts exactly the two stale alpha masks from a legacy DZI, preserving every neighboring pixel', async () => {
   const mask = await source('data/items_gfx/normals_orb_40_noise.png');
-  const terrain = croppedTerrain(150, 52);
+  const terrain = legacyTile(150, 52);
   const worldX = 12986, worldY = -18;
   addBakedDZIsToOSD(terrain.viewer,
     [{ pw: 0, x: worldX, y: worldY, width: 150, dziUrl: 'https://example.com/map.dzi', bust: 'old', legacyScaleStones: true }]);
+  await terrain.paint();
   const expected = Buffer.alloc(150 * 52, 255);
   for (const anchor of [13030, 13090]) for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) {
     if (pixel(mask, x, y)[3]) expected[(8 - 20 - worldY + y) * 150 + anchor - 20 - worldX + x] = 0;
   }
-  expect(terrain.alpha()).toEqual(expected);
+  expect(await terrain.alpha()).toEqual(expected);
 });
