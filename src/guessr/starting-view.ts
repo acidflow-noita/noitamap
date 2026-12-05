@@ -293,11 +293,13 @@ export function areaStartVariants(index: PrivateImageSet, area: AreaDefinition, 
   if (!featurelessKind(area)) return [{ definition: area, sampler: playable(starts.rectangles) }];
   const mask = evidence.areas[area.id];
   if (!mask) return [];
-  if (mask.some(r => ![r.x, r.y, r.width, r.height].every(Number.isSafeInteger) || r.width <= 0 || r.height <= 0))
+  const openings = evidence.openingLandmarks?.[area.id] ?? [];
+  if ([mask, openings].some(rectangles => rectangles.some(r =>
+    ![r.x, r.y, r.width, r.height].every(Number.isSafeInteger) || r.width <= 0 || r.height <= 0)))
     throw new Error('Invalid view-difficulty mask.');
   const { inside, outside } = partitionStarts(starts.rectangles, mask);
   return [
-    { definition: area, sampler: playable(outside) },
+    { definition: area, sampler: playable(partitionStarts(outside, openings).inside) },
     { definition: featurelessDifficulty(area), sampler: startSampler(inside) },
   ].filter(variant => variant.sampler.pixels > 0);
 }

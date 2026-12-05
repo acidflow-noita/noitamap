@@ -135,17 +135,21 @@ describe("prepared private Worker rounds", () => {
   it('draws split areas once and freezes the selected point’s tier without mutating the catalog', async () => {
     const f = await fixture(['terrain/edr', 'biome/other'], () => 0);
     const starts = prepareAreaStarts(f.index, f.areas[0]);
-    const target = { x: starts.rectangles[0].x + Math.floor(starts.rectangles[0].width / 2), y: 0 };
+    const first = starts.rectangles[0];
+    const target = { x: first.x + Math.floor(first.width / 2), y: 0 };
+    const opening = { x: first.x, y: first.y, width: 8, height: 4 };
     f.index.viewDifficulty = { schemaVersion: 1, imageVersion: f.index.version, cellSize: 32,
-      areas: { 'terrain/edr': [{ x: target.x, y: 0, width: 2048, height: 1024 }] } };
+      areas: { 'terrain/edr': [{ x: target.x, y: 0, width: 2048, height: 1024 }] },
+      openingLandmarks: { 'terrain/edr': [opening] } };
     await writeFile(f.options.indexPath, JSON.stringify(f.index));
     const report = await prepareWorkerData(f.options);
     expect(report.areas).toBe(2); expect(report.featurelessVariants).toBe(1);
-    expect(report.positions + report.featurelessPositions).toBe(f.report.positions);
+    expect(report.positions).toBe(prepareAreaStarts(f.index, f.areas[1]).pixels + opening.width * opening.height);
+    expect(report.featurelessPositions + opening.width * opening.height).toBeLessThan(starts.pixels);
     const rounds = await f.source.sampleRounds(2);
     expect(rounds.map(r => r.area.id)).toEqual(['terrain/edr', 'biome/other']);
     expect(rounds[0].area.difficultyTier).toBe('normal');
-    expect(rounds[0].answer.x).toBeLessThan(target.x);
+    expect(rounds[0].answer).toEqual({ x: opening.x, y: opening.y });
     expect(f.areas[0].difficultyTier).toBe('normal');
   });
 

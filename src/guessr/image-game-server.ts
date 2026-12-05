@@ -39,6 +39,7 @@ export interface PrivateImageSet {
     imageVersion: string;
     cellSize: number;
     materialOnly?: readonly Bounds[];
+    openingLandmarks?: Record<string, readonly Bounds[]>;
     areas: Record<string, readonly Bounds[]>;
   };
   solidViews?: { imageVersion: string; level: number; rectangles: readonly Bounds[] };
