@@ -158,12 +158,15 @@
 @media (min-width: 1280px) {
   :where(#seed-report-v3, #seed-report-loading) { --seed-report-inset: var(--bs-spacer-9); }
 }
-/* Extend the hit area into the header padding, keeping the Bootstrap icon at the inset. */
-:where(.poi-card-controls, .sr3-header, #seed-report-loading header) > .btn-close {
-  inline-size: calc(var(--bs-btn-close-size) + 2 * var(--bs-spacer-4));
-  block-size: calc(var(--bs-btn-close-size) + 2 * var(--bs-spacer-4));
-  margin-block: calc(-1 * var(--bs-spacer-4));
-  margin-inline-end: calc(-1 * var(--bs-spacer-4));
+/* Keep Bootstrap's icon size independent of the larger panel close target. */
+:where(.poi-card-controls, .sr3-header, #seed-report-loading header,
+  .drawing-sidebar .sidebar-header, #collapsibleMapMenu .drawer-header) > .btn-close {
+  --panel-close-margin: calc((var(--bs-btn-close-size) - var(--bs-spacer-12)) / 2);
+  flex: none;
+  inline-size: var(--bs-spacer-12);
+  block-size: var(--bs-spacer-12);
+  margin-block: var(--panel-close-margin);
+  margin-inline-end: var(--panel-close-margin);
   mask-size: var(--bs-btn-close-size);
 }
 #seed-report-v3 .form-check-input {
