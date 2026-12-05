@@ -49,10 +49,10 @@ describe('streaming setup controls the actual schedule', () => {
         expect(game.finishedAt).toBe(deadline + 5000);
         expect(game.timing!.resultsUntil).toBeUndefined();
       } else {
-        expect(game.timing!.resultsUntil).toBe(deadline + 13000);
-        tickParallel(record, deadline + 12999);
+        expect(game.timing!.resultsUntil).toBe(deadline + 35_000);
+        tickParallel(record, deadline + 34_999);
         expect(game.stage).toBe('reveal');
-        tickParallel(record, deadline + 13000);
+        tickParallel(record, deadline + 35_000);
       }
     }
     expect(game.stage).toBe('complete');
@@ -67,11 +67,23 @@ describe('streaming setup controls the actual schedule', () => {
     record = JSON.parse(JSON.stringify(record));
     expect(record.game.session.streaming).toBe(false);
     expect(nextParallelAlarm(record, start + 2)).toBe(deadline + 5000);
+    const latePlayer = { id: '5678', login: 'lateplayer', name: 'Late player' };
+    joinParallelPlayer(record, latePlayer);
     expect(acceptParallelGuess(record, guess(record, start + 1000), start + 1000).status).toBe('accepted');
+    expect(record.game.timing!.deadline).toBe(start + 6000);
+    expect(acceptParallelGuess(record, guess(record, start + 2000, 2), start + 2000).status).toBe('accepted');
     expect(record.game.timing!.deadline).toBe(start + 6000);
     expect(nextParallelAlarm(record, start + 1000)).toBe(start + 11000);
     tickParallel(record, start + 10999); expect(record.game.reveals).toHaveLength(0);
     tickParallel(record, start + 11000); expect(record.game.reveals).toHaveLength(1);
+    const nextRoundAt = start + 11_000 + 30_000;
+    record = JSON.parse(JSON.stringify(record));
+    expect(nextParallelAlarm(record, nextRoundAt - 1)).toBe(nextRoundAt);
+    tickParallel(record, nextRoundAt - 1);
+    expect(record.game.stage).toBe('reveal');
+    tickParallel(record, nextRoundAt);
+    expect(record.game.round).toBe(1);
+    expect(record.game.timing!.waitingFor).toEqual(expect.arrayContaining([player.id, latePlayer.id]));
   });
 
   it('closes untimed shared rounds explicitly and accepts their in-flight guesses before revealing', async () => {
