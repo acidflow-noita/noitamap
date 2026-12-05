@@ -572,9 +572,9 @@ it('keeps the between-round countdown and table visible while the coordinator re
   Object.assign(ui, { parallel: { connected: () => connected, state: () => connected ? 'connected' : 'retrying', now: () => Date.now(), dispose() {} } });
   ui.render(); const main = document.querySelector('main'), deadline = game.timing!.resultsUntil;
   const logo = gameLogo(() => {}); document.body.prepend(logo.element);
-  expect(document.getElementById('stream-round-timer')!.textContent).toBe('00:30');
+  expect(document.getElementById('stream-round-timer')!.textContent).toBe('00:15');
   expect(document.getElementById('stream-round-timer')!.dataset.clock).toBe('true');
-  connected = false; vi.setSystemTime(streamNow + 29_000);
+  connected = false; vi.setSystemTime(streamNow + 14_000);
   (ui as unknown as { updateStatus(): void }).updateStatus();
   (ui as unknown as { updateTimer(): void }).updateTimer();
   expect(document.getElementById('stream-round-timer')!.textContent).toBe('00:01');
