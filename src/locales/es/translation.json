@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "reportSpacing": "Se amplió el espacio entre los elementos del informe de semilla y el área del botón de cierre en las fichas del mapa.",
     "weatherBuildup": "Se añadieron charcos de lluvia, suelo mojado y acumulación de nieve. En el estanque cerca del punto de partida, la nieve se hunde y el aguanieve flota.",
     "mountainRidges": "Se corrigieron las crestas montañosas estiradas y las nubes mal colocadas. Al cambiar de semilla, primero se actualiza el cielo visible.",
     "mapGroups": "El menú ahora agrupa los mapas por tipo. UPS está en Especiales.",

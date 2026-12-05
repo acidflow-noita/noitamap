@@ -148,6 +148,24 @@
   outline-offset: var(--bs-focus-ring-offset);
 }
 .drawing-sidebar .form-label { display: inline-block; }
+:where(#seed-report-v3, #seed-report-loading) {
+  --bs-dialog-header-padding: var(--bs-spacer-5);
+  --seed-report-inset: var(--bs-spacer-5);
+}
+@media (min-width: 768px) {
+  :where(#seed-report-v3, #seed-report-loading) { --seed-report-inset: var(--bs-spacer-7); }
+}
+@media (min-width: 1280px) {
+  :where(#seed-report-v3, #seed-report-loading) { --seed-report-inset: var(--bs-spacer-9); }
+}
+/* Extend the hit area into the header padding, keeping the Bootstrap icon at the inset. */
+:where(.poi-card-controls, .sr3-header, #seed-report-loading header) > .btn-close {
+  inline-size: calc(var(--bs-btn-close-size) + 2 * var(--bs-spacer-4));
+  block-size: calc(var(--bs-btn-close-size) + 2 * var(--bs-spacer-4));
+  margin-block: calc(-1 * var(--bs-spacer-4));
+  margin-inline-end: calc(-1 * var(--bs-spacer-4));
+  mask-size: var(--bs-btn-close-size);
+}
 #seed-report-v3 .form-check-input {
   width: 1rem;
   height: 1rem;

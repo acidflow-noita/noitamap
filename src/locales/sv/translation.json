@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "reportSpacing": "Ökat avståndet mellan delarna i frörapporten. Stängningsknappen på kartans faktakort har fått en större klickyta.",
     "weatherBuildup": "Lagt till regnpölar, våt mark och snö som samlas på marken. I dammen vid startplatsen sjunker snön och snöslasket flyter.",
     "mountainRidges": "Rättade till utdragna bergskammar och felplacerade moln. Vid fröbyte uppdateras den synliga delen av himlen först.",
     "mapGroups": "Kartmenyn grupperar nu kartorna efter typ. UPS finns under Specialkartor.",

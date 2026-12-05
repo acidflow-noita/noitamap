@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "reportSpacing": "Espacement augmenté dans le rapport de graine. Zone de clic du bouton de fermeture agrandie sur les fiches de la carte.",
     "weatherBuildup": "Ajout des flaques de pluie, du sol mouillé et de l’accumulation de neige. Dans la mare près du point de départ, la neige coule et la neige fondue flotte.",
     "mountainRidges": "Correction des crêtes de montagne étirées et des nuages mal placés. Lors d’un changement de graine, la partie visible du ciel s’actualise en premier.",
     "mapGroups": "Le menu regroupe désormais les cartes par type. UPS figure dans la rubrique Cartes spéciales.",

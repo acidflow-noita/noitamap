@@ -3164,27 +3164,29 @@ function wrapWithWikiLink(el: HTMLElement, poi: any): HTMLElement {
 }
 
 function mountMarkerCard(card: HTMLElement, viewer: any, anchor: CardAnchor, request: POICardRequest,
-  controls = document.createElement('div')): void {
+  actions = document.createElement('div')): void {
   const closeCard = () => {
     if (tooltipEl === card && request.isCurrent()) hideMarkerTooltip();
   };
   (card as HTMLElement & { __close?: () => void }).__close = closeCard;
   const dismiss = (event: MouseEvent) => { event.stopPropagation(); closeCard(); };
 
+  const controls = document.createElement('div');
   controls.className = 'poi-card-controls';
+  actions.className = 'poi-card-actions';
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'btn-close';
   close.setAttribute('aria-label', i18next.t('seedReport.close', 'Close'));
   close.onclick = dismiss;
-  controls.append(close);
+  controls.append(actions, close);
   if (reportCardReturn) {
     const back = document.createElement('button');
     back.type = 'button';
     back.className = 'btn btn-sm btn-outline theme-secondary poi-card-back';
     back.textContent = i18next.t('seedReport.v3.backToReport', reportCardReturn.label);
     back.onclick = dismiss;
-    controls.prepend(back);
+    actions.prepend(back);
   }
   const body = document.createElement('div');
   body.className = 'poi-card-body';

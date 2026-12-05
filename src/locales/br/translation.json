@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "reportSpacing": "Aumentado o espaçamento no relatório da semente e a área de clique do botão de fechar nos cartões do mapa.",
     "weatherBuildup": "Adicionadas poças de chuva, solo molhado e acúmulo de neve. Na lagoa perto do ponto inicial, a neve afunda e a papa flutua.",
     "mountainRidges": "Corrigidos o relevo esticado das montanhas e a posição das nuvens. Ao trocar de semente, o céu visível é atualizado primeiro.",
     "mapGroups": "O menu agora agrupa os mapas por tipo. O UPS fica em Especiais.",
