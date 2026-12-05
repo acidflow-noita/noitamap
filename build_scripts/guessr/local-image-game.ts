@@ -18,7 +18,7 @@ import {
   type StreamPublishWireInput,
   type StreamPublishedResult,
 } from "../../src/guessr/stream-types.ts";
-import { boardPage, boardPageSize, rankedScoresQuery, readBoardOrder, type BoardRow } from '../../src/guessr/scoreboard-query.ts';
+import { boardPage, boardPageSize, leaderboardSince, rankedScoresQuery, readBoardOrder, type BoardRow } from '../../src/guessr/scoreboard-query.ts';
 import { LocalLiveRooms } from './local-live-room.ts';
 import { liveRoomGame } from '../../src/guessr/live-room-game.ts';
 import { liveRoomErrorMessage, liveRoomErrorStatus } from '../../src/guessr/live-room-core.ts';
@@ -191,11 +191,12 @@ export function localImageGameMiddleware(root: string, rooms = new LocalLiveRoom
           try {
             db.exec('CREATE TABLE scores_local(id, name, points, eligible, won, perfect, zeroes, against, color, rounds, at, game)');
             const add = db.prepare('INSERT INTO scores_local VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+            const since = leaderboardSince(Date.now());
             await mkdir(streamDirectory, { recursive: true });
             for (const file of await readdir(streamDirectory)) {
               if (!/^[a-f0-9-]{36}\.json$/.test(file)) continue;
               const result: StreamPublishedResult = JSON.parse(await readFile(resolve(streamDirectory, file), 'utf8'));
-              if (channel && result.host.login !== channel) continue;
+              if (result.finishedAt < since || (channel && result.host.login !== channel)) continue;
               const metrics = gameMetrics(result);
               metrics.players.forEach((player, index) => add.run(...player, result.players[index].color ?? null,
                 metrics.rounds, result.finishedAt, result.id));

@@ -1,4 +1,5 @@
 import { indexGameStats } from './result-stats';
+import { leaderboardSince } from '../../../src/guessr/scoreboard-query';
 import { rememberResultColors } from './result-colors';
 import { ImageGameError } from '../../../src/guessr/image-game-server';
 import type { StreamPublishedResult } from '../../../src/guessr/stream-types';
@@ -91,7 +92,9 @@ export async function persistStreamResult(env: Env, owner: string, result: Strea
       'Result storage is full. Download your result to keep a copy.',
     );
   }
-  try { await indexGameStats(env.DB, result); } catch { /* The leaderboard can index this finished game on its next read. */ }
+  if (result.finishedAt >= leaderboardSince(now)) {
+    try { await indexGameStats(env.DB, result); } catch { /* The leaderboard can index this finished game on its next read. */ }
+  }
   try { await rememberResultColors(env.DB, result); } catch { /* The scheduled backfill retries optional color indexing. */ }
   return json({ id: result.id, published: true }, 201);
 }

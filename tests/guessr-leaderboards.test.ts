@@ -6,6 +6,42 @@ import type { BoardPage } from '../src/guessr/scoreboard-query';
 import { playerColor } from '../src/guessr/player-color';
 import { gameDatabase } from './helpers/guessr-database';
 
+it('starts fresh across scopes and keeps early finishes and delayed uploads out of a warm board', async () => {
+  const reset = Date.parse('2026-12-05T02:55:00Z');
+  const { db, sqlite, close } = gameDatabase();
+  try {
+    for (const name of ['0002_stream_results','0005_stream_history','0006_stream_storage','0007_result_ownership',
+      '0008_result_history_summaries','0012_player_colors','0014_stream_result_stats'])
+      sqlite.exec(readFileSync('workers/noitamap-guessr/migrations/'+name+'.sql','utf8'));
+    const insert = sqlite.prepare('INSERT INTO stream_results(id,owner,day,created_at,bytes,digest,result_json,host_id,host_verified_at) VALUES (?,?,?,?,?,?,?,?,?)');
+    function result(id: string, completed: number, published: number) {
+      const body = { id, finishedAt: completed, host:{id:'12',login:'host'}, scheduledRounds:3,
+        players:[{id,name:id,score:9000,rank:1,rounds:[]}], rounds:[] };
+      insert.run(id,'owner','2026-12-05',published,500,'digest',JSON.stringify(body),'12',published);
+      sqlite.prepare('INSERT INTO stream_result_stats VALUES (?,3,?)').run(id, JSON.stringify([[id,id,9000,1,1,0,0,1]]));
+    }
+    const board = async (query: string, now: number, daily = false) => {
+      const reply = await scoreBoard(db,new URL('https://test/board?' + query),daily,now);
+      expect(reply.status).toBe(200);
+      return (await reply.json() as BoardPage).rows.map(r => r.name);
+    };
+    result('old',reset-2,reset-2);
+    expect(await board('',reset-1)).toEqual(['old']);
+    expect(await board('',reset)).toEqual([]);
+    result('late',reset-1,reset+1);
+    result('new',reset,reset+1);
+    for (const q of ['', 'channel=host', 'view=stats', 'channel=host&view=stats'])
+      expect(await board(q,reset+61000)).toEqual(['new']);
+    expect(sqlite.prepare('SELECT count(*) n FROM stream_results').get()?.n).toBe(3);
+
+    sqlite.prepare("INSERT INTO challenges(id,day,title,opens_at,closes_at,reveal_at,bounds_json,round_seconds,enabled) VALUES ('d','2026-12-05','Daily',0,1,?,'{}',60,1)").run(reset);
+    const attempt = sqlite.prepare("INSERT INTO attempts(id,user_id,challenge_id,display_name,started_at,round_started_at,next_round,score,completed_at) VALUES (?,?,'d',?,0,0,5,1000,?)");
+    attempt.run('x','a','Old',reset-1); attempt.run('y','b','New',reset);
+    for (const q of ['', 'view=stats']) expect(await board(q,reset+61001,true)).toEqual(['New']);
+    expect(sqlite.prepare('SELECT count(*) n FROM attempts').get()?.n).toBe(2);
+  } finally { close(); }
+});
+
 it('ranks published players by their whole round history across channels, including zeroes and renamed accounts', async () => {
   const { db, sqlite, close, calls } = gameDatabase();
   try {

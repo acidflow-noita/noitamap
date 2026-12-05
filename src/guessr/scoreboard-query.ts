@@ -1,5 +1,11 @@
 /** Each input row is one player's published total for one game. */
 export const boardPageSize = 100;
+const resetAt = Date.parse('2026-12-05T02:55:00Z');
+
+/** Switch every board at the same instant, including already-warm workers. */
+export function leaderboardSince(now: number): number {
+  return now >= resetAt ? resetAt : 0;
+}
 export type BoardRow = {
   name: string;
   games: number;

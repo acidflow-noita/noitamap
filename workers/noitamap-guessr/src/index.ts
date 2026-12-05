@@ -1,4 +1,5 @@
 import { scoreBoard } from './scoreboards';
+import { leaderboardSince } from '../../../src/guessr/scoreboard-query';
 import { CapacityError, capacityResponse, gameAvailability, gameRequests, reserveFinish, releaseFinish, noteRoundsLeft, cancelFinish } from './capacity';
 import { indexPendingColors } from './result-publication';
 import {
@@ -657,20 +658,21 @@ async function route(
       cache = new Map();
       boardCaches.set(env.DB, cache);
     }
-    const cacheKey = `${period}:${day}`,
+    const since = leaderboardSince(now);
+    const cacheKey = `${since}:${period}:${day}`,
       cached = cache.get(cacheKey);
     if (cached && now - cached.at < 60000) return json(cached.value);
     const sql =
       period === "daily"
-        ? "SELECT display_name AS name,score,elapsed_ms AS elapsedMs,1 AS games FROM attempts WHERE challenge_id=? AND completed_at IS NOT NULL ORDER BY score DESC,elapsed_ms,completed_at LIMIT 100"
-        : "SELECT MAX(a.display_name) AS name,SUM(a.score) AS score,SUM(a.elapsed_ms) AS elapsedMs,COUNT(*) AS games FROM attempts a JOIN challenges c ON c.id=a.challenge_id WHERE c.day>=? AND c.day<=? AND c.reveal_at<=? AND a.completed_at IS NOT NULL GROUP BY a.user_id ORDER BY score DESC,elapsedMs LIMIT 100";
+        ? "SELECT display_name AS name,score,elapsed_ms AS elapsedMs,1 AS games FROM attempts WHERE challenge_id=? AND completed_at>=? ORDER BY score DESC,elapsed_ms,completed_at LIMIT 100"
+        : "SELECT MAX(a.display_name) AS name,SUM(a.score) AS score,SUM(a.elapsed_ms) AS elapsedMs,COUNT(*) AS games FROM attempts a JOIN challenges c ON c.id=a.challenge_id WHERE c.day>=? AND c.day<=? AND c.reveal_at<=? AND a.completed_at>=? GROUP BY a.user_id ORDER BY score DESC,elapsedMs LIMIT 100";
     const start = new Date(Date.parse(day + "T00:00:00Z") - 6 * 86400000)
       .toISOString()
       .slice(0, 10);
     const stmt = env.DB.prepare(sql);
     const rows = (
       await (
-        period === "daily" ? stmt.bind(c.id) : stmt.bind(start, day, now)
+        period === "daily" ? stmt.bind(c.id, since) : stmt.bind(start, day, now, since)
       ).all()
     ).results;
     const value = { period, day, rows, pending: false };
