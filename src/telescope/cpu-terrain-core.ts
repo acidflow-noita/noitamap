@@ -122,10 +122,10 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
     materialAtlas,
     resources.palette,
   );
-  const hasNoise = new Map<number, boolean>(
+  const hasNoise = new Map<number, boolean | undefined>(
     BIOME_ENGINE.map((biome: any) => [
       biome.color & 0xffffff,
-      !!biome.noiseBiomeEdges,
+      biome.noiseBiomeEdges,
     ]),
   );
   const bmap = {
@@ -134,7 +134,24 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
       (gen.biomeData.pixels[y * mapWidth + x] ?? 0) & 0xffffff,
   };
   const cell: any = {};
-  const noiseEnabled = (color: number) => hasNoise.get(color) ?? false;
+  const noiseEnabled = (color: number) => !!hasNoise.get(color);
+  // The material field enables edge noise for unknown colours, while the
+  // chunk flag lookup disables it. On a fully known map both resolve the
+  // same wobbled cell, even at chunk corners and parallel-world seams.
+  const sharedEdgeRules = gen.biomeData.pixels.every((pixel: number) =>
+    typeof hasNoise.get(pixel & 0xffffff) === 'boolean');
+  // A wobble needs a distinct, noise-enabled neighbour. Check once per chunk
+  // so that a border inside a solid biome never probes the map per pixel.
+  const canWobble = Uint8Array.from(gen.biomeData.pixels, (pixel, index) => {
+    const color = pixel & 0xffffff;
+    if (!noiseEnabled(color)) return 0;
+    const col = index % mapWidth, row = Math.floor(index / mapWidth);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const neighbour = bmap.colorAt(mod(col + dx, mapWidth), Math.min(47, Math.max(0, row + dy)));
+      if (neighbour !== color && noiseEnabled(neighbour)) return 1;
+    }
+    return 0;
+  });
   const texture = (entry: number, x: number, y: number) => {
     const rgba = materialTexelRGBA(materialAtlas, entry, x, y);
     return rgba === -1 ? 0 : rgba;
@@ -174,11 +191,9 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
     const shiftedX = x + mapWidth * 256, shiftedY = worldY + 7168;
     const innerX = shiftedX & 511, innerY = shiftedY & 511;
     const interior = innerX >= 42 && innerX <= 470 && innerY >= 42 && innerY <= 470;
-    let cellIndex: number;
-    if (interior) {
-      const col = mod(shiftedX >> 9, mapWidth);
-      cellIndex = Math.min(47, Math.max(0, shiftedY >> 9)) * mapWidth + col;
-    } else {
+    const col = mod(shiftedX >> 9, mapWidth);
+    let cellIndex = Math.min(47, Math.max(0, shiftedY >> 9)) * mapWidth + col;
+    if (!interior && canWobble[cellIndex]) {
       resolveCellFull(bmap, x, worldY, noiseEnabled, cell);
       cellIndex = cell.cy * mapWidth + cell.cx;
     }
@@ -187,11 +202,11 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
     // An unclaimed altar has no chunk of its own. Its Hell rim still samples
     // the neighboring Wang grid, including when the broadcast cell is fallback.
     if (((info >> 8) & 3) === 2 && !hellRims?.has(physicalCell)) return -1;
-    // Mode 1 means the central Wang cell is covered. Its interior has the
-    // same biome in both resolvers. Keep their respective wobble rules at
-    // boundaries and the reference surface calculation for topology zero.
-    if (plane !== 0 || (interior && ((info >> 8) & 3) === 1))
-      return planeMaterialAt(x, worldY, interior ? gen.biomeData.pixels[cellIndex] & 0xffffff : undefined);
+    const reuseCell = interior || sharedEdgeRules;
+    // Mode 1 is a covered Wang cell. Its material sampler can reuse the
+    // resolved biome and the uniform-lattice shortcut on either side of an edge.
+    if (plane !== 0 || (reuseCell && ((info >> 8) & 3) === 1))
+      return planeMaterialAt(x, worldY, reuseCell ? gen.biomeData.pixels[cellIndex] & 0xffffff : undefined);
     return field.materialAt(x, y);
   }
 
