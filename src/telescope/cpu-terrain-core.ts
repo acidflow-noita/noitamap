@@ -156,6 +156,7 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
     mapWidth,
     materialCache.materialAt,
     engine.lattice,
+    materialCache.writeRow,
   );
   const ownership = composition.ownership;
   const hellRims = ownership.hellRims?.length ? new Set(ownership.hellRims) : undefined;
