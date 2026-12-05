@@ -39,9 +39,7 @@
   min-inline-size: 0;
 }
 .poi-card-controls > .btn-close {
-  --bs-btn-close-size: var(--bs-spacer-7);
-  flex: none;
-  margin-block-start: calc(-1 * var(--bs-spacer-3));
+  margin-block-start: calc(var(--panel-close-margin) + var(--bs-spacer-1));
 }
 .poi-card-body {
   display: grid;

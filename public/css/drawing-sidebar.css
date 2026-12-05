@@ -67,11 +67,8 @@
   --bs-btn-disabled-opacity: 0.5;
 }
 
-/* Soften sidebar header border */
 .drawing-sidebar .sidebar-header {
-  padding: var(--section-gap) !important;
-}
-.drawing-sidebar .sidebar-header {
+  padding: var(--bs-spacer-5) !important;
   border-color: var(--border-strong) !important;
 }
 
