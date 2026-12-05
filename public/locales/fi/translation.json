@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "weatherBuildup": "Lisätty sadevesilätäköt, maan kastuminen ja lumen kertyminen. Aloituspaikan lähellä olevassa lammessa lumi vajoaa pohjaan ja loska kelluu pinnalla.",
     "mountainRidges": "Korjattu venyneet vuorenharjanteet ja pilvien sijainti. Siemenen vaihtuessa näkyvä taivas päivittyy ensin.",
     "mapGroups": "Karttavalikko ryhmittelee kartat nyt tyypin mukaan. UPS löytyy kohdasta Erikoiskartat.",
     "weatherTitle": "Vesi- ja lumisade",

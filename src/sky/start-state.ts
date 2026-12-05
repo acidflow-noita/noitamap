@@ -85,13 +85,14 @@ const rainTypes = [
 
 type Precipitation = 'clear' | 'snow' | 'slush' | typeof rainTypes[number][0];
 type WetType = Exclude<Precipitation, 'clear'>;
+export const waterParticleColor = '#376259a0';
 // data/scripts/init.lua, expressed in 60 Hz game ticks. Colors come from the
 // material graphics and, for textured particles, their source textures.
 const rainSettings = {
   snow:       { min: 1, max: 4, duration: -1,    color: '#a6c2d8',   material: 'snow' },
   slush:      { min: 3, max: 5, duration: 14400, color: '#859bad',   material: 'slush' },
-  rain:       { min: 4, max: 7, duration: 14400, color: '#376259a0', material: 'water' },
-  rain_heavy: { min: 10, max: 15, duration: 7200, color: '#376259a0', material: 'water' },
+  rain:       { min: 4, max: 7, duration: 14400, color: waterParticleColor, material: 'water' },
+  rain_heavy: { min: 10, max: 15, duration: 7200, color: waterParticleColor, material: 'water' },
   blood:      { min: 10, max: 15, duration: 7200, color: '#830000aa', material: 'blood' },
   acid:       { min: 10, max: 15, duration: 7200, color: '#00ed324b', material: 'acid' },
   slime:      { min: 1, max: 4, duration: 7200, color: '#a22a73bf', material: 'slime' },

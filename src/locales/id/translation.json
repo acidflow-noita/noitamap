@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "weatherBuildup": "Menambahkan genangan air hujan, tanah basah, dan tumpukan salju. Di kolam dekat titik awal, salju tenggelam dan salju setengah cair mengapung.",
     "mountainRidges": "Memperbaiki punggung gunung yang tampak melar dan posisi awan yang keliru. Saat berganti seed, bagian langit yang terlihat diperbarui lebih dulu.",
     "mapGroups": "Menu peta kini mengelompokkan peta berdasarkan jenis. UPS ada di bagian Khusus.",
     "weatherTitle": "Hujan dan salju",
