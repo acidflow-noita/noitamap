@@ -6,7 +6,7 @@ import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { featurelessKind, reviewsMaterialStarts, type AreaDefinition, type ViewDifficulty } from '../../src/guessr/area-rules.ts';
-import { viewSize } from '../../src/guessr/clue-camera.ts';
+import { cameraRect, viewSize } from '../../src/guessr/clue-camera.ts';
 import type { PrivateImageSet } from '../../src/guessr/image-game-server.ts';
 import type { Bounds } from '../../src/guessr/rules.ts';
 import { privateOutput } from './private-output.mjs';
@@ -16,6 +16,67 @@ import { prepareSolidViews } from './solid-views.mts';
 export const FEATURELESS_CELL = 32;
 export interface Texture { data: Uint8Array; width: number; height: number }
 const mod = (n: number, size: number) => (n % size + size) % size;
+
+// All centres in this small block see the same foreground feature at zoom zero.
+// Test the intersection of their camera rectangles, including the asymmetric
+// rounding of the 27-pixel opening. No neighbouring tile or wider zoom is used.
+const centreWidth = 8, centreHeight = 4;
+const firstView = cameraRect({ dx: 0, dy: 0, level: 0 });
+const lastView = cameraRect({ dx: centreWidth - 1, dy: centreHeight - 1, level: 0 });
+const commonWidth = firstView.x + firstView.width - lastView.x;
+const commonHeight = firstView.y + firstView.height - lastView.y;
+
+function foregroundPixel(r: number, g: number, b: number) {
+  // Pale masonry, bright metals and cool-coloured objects stand out from
+  // both rock palettes. Flat lava, deep water and dark Hell artwork do not.
+  return Math.min(r, g, b) >= 120 || (r >= 180 && g >= 165 && r >= g && b < g - 45)
+    || (g >= 110 && g > r + 18) || (b >= 115 && b > r + 18);
+}
+
+function cellHasForeground(image: Texture, left: number, top: number) {
+  // Any 3x3 landmark inside this cell contains a probe. Missing a landmark
+  // just outside the cell can only drop a possible start.
+  for (let y = top; y < Math.min(top + FEATURELESS_CELL, image.height); y += 3) {
+    for (let x = left; x < Math.min(left + FEATURELESS_CELL, image.width); x += 3) {
+      const i = (y * image.width + x) * 4, d = image.data;
+      if (d[i + 3] === 255 && foregroundPixel(d[i], d[i + 1], d[i + 2])) return true;
+    }
+  }
+  return false;
+}
+
+export function landmarkOpening(image: Texture, x: number, y: number): Bounds | undefined {
+  const left = x + lastView.x, top = y + lastView.y;
+  if (left < 0 || top < 0 || left + commonWidth > image.width || top + commonHeight > image.height) return;
+  const rows: number[] = [];
+  let backdrop = 0;
+  for (let row = 0; row < commonHeight; row++) {
+    let foreground = 0;
+    for (let col = 0; col < commonWidth; col++) {
+      const i = ((top + row) * image.width + left + col) * 4;
+      const r = image.data[i], g = image.data[i + 1], b = image.data[i + 2];
+      if (image.data[i + 3] !== 255) continue;
+      if (foregroundPixel(r, g, b)) foreground |= 1 << col;
+      else if (Math.max(r, g, b) < 110 && (r | g | b) !== 0) backdrop++;
+    }
+    rows.push(foreground);
+  }
+  if (backdrop < commonWidth) return;
+  // Require a connected 3x3 detail with two exposed sides. Flat boundaries
+  // and isolated bright pixels are common even in otherwise plain material.
+  for (let row = 1; row + 3 < commonHeight; row++) {
+    const solid = rows[row] & rows[row + 1] & rows[row + 2];
+    if (!(solid & (solid >> 1) & (solid >> 2))) continue;
+    const occupied = rows[row] | rows[row + 1] | rows[row + 2];
+    for (let col = 1; col + 3 < commonWidth; col++) {
+      const span = 7 << col;
+      if ((solid & span) !== span) continue;
+      if ((rows[row - 1] & span) && (rows[row + 3] & span)) continue;
+      if ((occupied & (1 << (col - 1))) && (occupied & (1 << (col + 3)))) continue;
+      return { x, y, width: centreWidth, height: centreHeight };
+    }
+  }
+}
 
 /** Capture-aware EDR appearance envelope, restricted to reviewed solid-wall
  * ownership. It includes rock_hard_border/rock_hard texture and edge-stamp
@@ -138,6 +199,7 @@ export async function classifyFeaturelessViews(index: PrivateImageSet, areas: re
     }
   }
   const plain = new Uint8Array(owners.length), material = new Uint8Array(owners.length), tiles = [...jobs];
+  const openingLandmarks: Record<string, Bounds[]> = { 'terrain/edr': [], 'biome/the-work-hell': [] };
   let cursor = 0;
   await withProgress('Checking rock, water and lava clues', tiles.length, async progress => Promise.all(Array.from({ length: 4 }, async () => {
     while (cursor < tiles.length) {
@@ -156,6 +218,13 @@ export async function classifyFeaturelessViews(index: PrivateImageSet, areas: re
         const left = bx * size + (column ? c.overlap : 0), top = by * size + (row ? c.overlap : 0);
         if (materialOnlyCell(image, left, top, owner === 1)) material[p] = 1;
         if (owner !== 1 && owner !== 2) continue;
+        if (cellHasForeground(image, left, top)) {
+          const openings = openingLandmarks[owner === 1 ? 'terrain/edr' : 'biome/the-work-hell'];
+          for (let dy = 0; dy < size; dy += centreHeight) for (let dx = 0; dx < size; dx += centreWidth) {
+            const opening = landmarkOpening(image, left + dx, top + dy);
+            if (opening) openings.push({ ...opening, x: c.originX + x * size + dx, y: c.originY + y * size + dy });
+          }
+        }
         if (plainCell(image, left, top,
           c.originX + x * size, c.originY + y * size, owner === 1 ? 'featureless-edr' : 'hell-background-only', hell)) { plain[p] = owner; material[p] = 1; }
       }
@@ -166,7 +235,8 @@ export async function classifyFeaturelessViews(index: PrivateImageSet, areas: re
   for (const area of relevant.filter(a => featurelessKind(a))) classified[area.id] = featurelessCentres(plain, columns, rows,
     featurelessKind(area) === 'featureless-edr' ? 1 : 2, c.originX, c.originY);
   const materialOnly = featurelessCentres(material, columns, rows, 1, c.originX, c.originY, 2);
-  return { schemaVersion: 1 as const, imageVersion: index.version, cellSize: size, areas: classified, materialOnly };
+  for (const openings of Object.values(openingLandmarks)) openings.sort((a, b) => a.y - b.y || a.x - b.x);
+  return { schemaVersion: 1 as const, imageVersion: index.version, cellSize: size, areas: classified, materialOnly, openingLandmarks };
 }
 
 export async function prepareFeaturelessViews(options: { indexPath?: string; inventoryPath?: string; imageDirectory?: string } = {}) {
@@ -182,7 +252,7 @@ export async function prepareFeaturelessViews(options: { indexPath?: string; inv
   await prepareSolidViews(index, imageDirectory);
   const evidence = await classifyFeaturelessViews(index, inventory.puzzleAreas,
     id => readFile(resolve(imageDirectory, id + '.webp')), { data, width: info.width, height: info.height });
-  const policy = createHash('sha256').update('featureless-view-v2').update(textureBytes).digest('hex');
+  const policy = createHash('sha256').update('featureless-view-v3').update(textureBytes).digest('hex');
   const updated = { ...index, viewDifficulty: { ...evidence, policy } }, temporary = indexPath + '.' + randomUUID() + '.tmp';
   try { await writeFile(temporary, JSON.stringify(updated), { mode: 0o600, flag: 'wx' }); await rename(temporary, indexPath); }
   finally { await rm(temporary, { force: true }); }
