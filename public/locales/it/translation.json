@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "reportSpacing": "Aumentata la spaziatura nel rapporto del seme. Ampliata l’area cliccabile del pulsante di chiusura nelle schede della mappa.",
     "weatherBuildup": "Aggiunti pozzanghere, terreno bagnato e accumuli di neve. Nello stagno vicino al punto di partenza, la neve affonda e la poltiglia galleggia.",
     "mountainRidges": "Corrette le creste montuose deformate e la posizione delle nuvole. Cambiando seed, la parte visibile del cielo si aggiorna per prima.",
     "mapGroups": "Il menu raggruppa le mappe per tipo. UPS si trova nella sezione Speciali.",

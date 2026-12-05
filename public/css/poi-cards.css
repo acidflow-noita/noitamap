@@ -24,12 +24,24 @@
 .poi-card-controls {
   flex: none;
   display: flex;
+  align-items: flex-start;
+  gap: var(--bs-spacer-3);
+  padding-block: var(--bs-spacer-4);
+  padding-inline: var(--bs-spacer-6) var(--bs-spacer-5);
+}
+.poi-card-actions {
+  display: flex;
+  flex: 1;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--control-gap);
-  padding-block: var(--panel-padding);
-  padding-inline: var(--bs-spacer-6) var(--panel-padding);
+  gap: inherit;
+  min-inline-size: 0;
+}
+.poi-card-controls > .btn-close {
+  --bs-btn-close-size: var(--bs-spacer-7);
+  flex: none;
+  margin-block-start: calc(-1 * var(--bs-spacer-3));
 }
 .poi-card-body {
   display: grid;
@@ -71,8 +83,8 @@
 .poi-loot-wand { flex: 1 1 100%; }
 .poi-wand-deck { flex: 1 1 0; min-inline-size: 0; }
 .poi-card-body > :is(.extended-info-section, .poi-spawn-section) { margin-block-start: 0; }
-.poi-card-controls > * { flex-shrink: 0; }
-.poi-card-controls .btn-group { flex-shrink: 1; }
+.poi-card-actions > * { flex-shrink: 0; max-inline-size: 100%; }
+.poi-card-actions .btn-group { flex-shrink: 1; }
 .poi-card-icon-button { width: var(--control-height); padding-inline: 0; }
 .poi-card-pillar-button { margin-right: auto; }
 .poi-card-stats {

@@ -15,7 +15,7 @@ export function createSeedReportLoading(
       #${ID}{position:fixed;top:4.5rem;right:1.25rem;width:48vw;max-width:calc(100vw - 2rem);max-height:calc(100dvh - 6rem);display:flex;flex-direction:column;overflow:hidden;z-index:991;background:var(--surface-1);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-panel);box-shadow:var(--shadow-panel);font:inherit;font-size:var(--control-font-size);line-height:1.5}
       #${ID},#${ID} *{box-sizing:border-box}
       #${ID} [hidden]{display:none!important}
-      #${ID} header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:1rem;border-bottom:1px solid var(--border-strong)}
+      #${ID} header{align-items:flex-start;gap:var(--bs-spacer-5);padding-inline-start:var(--seed-report-inset);border-bottom:1px solid var(--border-strong)}
       #${ID} h2{font-size:var(--panel-heading-size);font-weight:500;margin:0}
       #${ID} .sr-loading-close{flex-shrink:0}
       #${ID} .sr-loading-content {
@@ -27,13 +27,13 @@ export function createSeedReportLoading(
         overflow: auto;
         overscroll-behavior: contain;
         scrollbar-gutter: stable;
-        padding: var(--bs-spacer-5, 1rem);
+        padding: var(--seed-report-inset, 1.5rem);
       }
       #${ID} .sr-loading-content > p { margin: 0; }
       #${ID} .sr-loading-hint{color:var(--text-muted);font-size:var(--control-font-size)}
       #${ID} .sr-loading-actions{display:flex;flex-wrap:wrap;gap:var(--bs-spacer-3, .5rem)}
       #${ID} .sr-loading-sheet-handle{display:none}
-      @media(max-width:900px){#${ID}{top:auto;right:0;bottom:0;width:100vw;max-width:none;height:45dvh;max-height:45dvh;border-radius:var(--radius-panel) var(--radius-panel) 0 0}#${ID} header{padding-top:0}#${ID} .sr-loading-content{flex:1}#${ID} .sr-loading-sheet-handle{display:flex;align-items:center;justify-content:center;height:24px;flex-shrink:0}#${ID} .sr-loading-sheet-handle span{width:36px;height:4px;border-radius:4px;background:var(--text-muted)}}
+      @media(max-width:900px){#${ID}{top:auto;right:0;bottom:0;width:100vw;max-width:none;height:45dvh;max-height:45dvh;border-radius:var(--radius-panel) var(--radius-panel) 0 0}#${ID} header{padding-block:0 .5rem;align-items:center}#${ID} .sr-loading-content{flex:1}#${ID} .sr-loading-sheet-handle{display:flex;align-items:center;justify-content:center;height:24px;flex-shrink:0}#${ID} .sr-loading-sheet-handle span{width:36px;height:4px;border-radius:4px;background:var(--text-muted)}}
     `;
     document.head.appendChild(style);
   }
@@ -45,6 +45,7 @@ export function createSeedReportLoading(
     i18next.t("seedReport.title", "Seed report"),
   );
   const header = document.createElement("header");
+  header.className = "dialog-header";
   const title = document.createElement("h2");
   title.textContent = i18next.t("seedReport.title", "Seed report");
   const close = document.createElement("button");

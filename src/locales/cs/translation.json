@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "reportSpacing": "Zvětšeny mezery v přehledu seedu i plocha pro kliknutí na zavírací tlačítko na kartách mapy.",
     "weatherBuildup": "Přidány kaluže po dešti, mokrá půda a hromadění sněhu. V jezírku u startu sníh klesá ke dnu a sněhová břečka plave na hladině.",
     "mountainRidges": "Opraveny protažené horské hřebeny a nesprávně umístěné mraky. Po změně seedu se nejdřív aktualizuje viditelná obloha.",
     "mapGroups": "Nabídka map je teď rozdělená podle typu. UPS najdete v části Speciální.",

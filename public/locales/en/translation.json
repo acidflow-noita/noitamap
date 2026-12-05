@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "reportSpacing": "Increased spacing in the seed report. Made the close button on map cards easier to click.",
     "weatherBuildup": "Added rain puddles, wet ground and snow buildup. In the pond near spawn, snow sinks and slush floats.",
     "mountainRidges": "Fixed stretched mountain ridges and misplaced clouds. Switching seeds now updates the visible sky first.",
     "mapGroups": "Grouped maps by type in the map menu. UPS is under Special.",

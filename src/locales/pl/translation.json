@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "reportSpacing": "Zwiększono odstępy w raporcie ziarna i obszar kliknięcia przycisku zamykania kart na mapie.",
     "weatherBuildup": "Dodano kałuże po deszczu, mokrą ziemię i gromadzenie się śniegu. W stawie przy punkcie startowym śnieg opada na dno, a breja unosi się na powierzchni.",
     "mountainRidges": "Poprawiono rozciągnięte grzbiety górskie i położenie chmur. Po zmianie ziarna najpierw aktualizuje się widoczna część nieba.",
     "mapGroups": "Menu map jest teraz podzielone według typu. Mapa UPS znajduje się w sekcji Specjalne.",

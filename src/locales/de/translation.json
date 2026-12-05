@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "reportSpacing": "Abstände im Seed-Bericht und die Klickfläche der Schließen-Schaltfläche in den Infokarten vergrößert.",
     "weatherBuildup": "Regenpfützen, nasser Boden und liegen bleibender Schnee hinzugefügt. Im Teich beim Startpunkt sinkt Schnee zu Boden. Schneematsch schwimmt an der Oberfläche.",
     "mountainRidges": "Verzerrte Bergkämme und falsch platzierte Wolken korrigiert. Beim Seedwechsel aktualisiert sich zuerst der sichtbare Himmel.",
     "mapGroups": "Das Kartenmenü gruppiert die Karten jetzt nach Typ. UPS steht unter Spezialkarten.",
