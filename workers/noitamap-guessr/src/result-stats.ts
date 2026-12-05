@@ -14,10 +14,8 @@ export async function indexGameStats(db: Database, game: StreamPublishedResult) 
 }
 
 /** Only called for the extended board. Older compressed games are read in bounded batches. */
-export async function prepareGameStats(db: Database, channel: string) {
-  const scope = channel ? 'AND s.host_id=(SELECT twitch_id FROM stream_channels WHERE login=?)' : '';
-  const values = channel ? [channel] : [];
-  const missing = `FROM stream_results s LEFT JOIN stream_result_stats m ON m.result_id=s.id WHERE m.result_id IS NULL ${scope}`;
+export async function prepareGameStats(db: Database, scope: string, values: (number | string)[]) {
+  const missing = `FROM stream_results s LEFT JOIN stream_result_stats m ON m.result_id=s.id ${scope} AND m.result_id IS NULL`;
   const { results } = await db.prepare('SELECT s.id ' + missing + ' ORDER BY s.created_at DESC LIMIT 3').bind(...values).all<{id:string}>();
   for (const { id } of results.slice(0, 2)) {
     const row = await db.prepare('SELECT result_json,result_gzip FROM stream_results WHERE id=?').bind(id).first<StoredResultBody>();

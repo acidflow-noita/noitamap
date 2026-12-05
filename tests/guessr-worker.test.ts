@@ -457,6 +457,12 @@ describe("ranked game authority", () => {
     expect(board.rows).toHaveLength(1);
     expect(board.rows[0]).toMatchObject({ name: "Explorer", score: 50000 });
     expect(JSON.stringify(board)).not.toContain("twitch:one");
+    const afterReset = Date.parse('2026-12-05T03:00:00Z');
+    const afterTicket = (await signGameTicket("twitch:one", "Explorer", secret, afterReset)).token;
+    for (const period of ['daily','weekly']) {
+      const reply = await f.call('/api/leaderboard?day=2026-10-12&period='+period, undefined, afterReset, afterTicket);
+      expect(await reply.json()).toMatchObject({ pending: false, rows: [] });
+    }
   });
   it("rejects disallowed origins and limits repeated requests", async () => {
     const f = await fixture();
