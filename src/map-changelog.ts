@@ -3,25 +3,19 @@ import i18next from './i18n';
 import { createReleaseNotes, type Release } from './release-notes';
 
 const features = {
+  weatherBuildup: { title: 'changelog.weatherBuildupTitle', note: 'changelog.weatherBuildup' },
   weather: { title: 'changelog.weatherTitle', note: 'changelog.weather' },
   modeSkies: { title: 'changelog.modeSkiesTitle', note: 'changelog.modeSkies' },
   downloads: { title: 'changelog.downloadsTitle', note: 'changelog.downloads' },
-  releaseHistory: { title: 'changelog.sinceLastVisit', note: 'changelog.history' },
   regularSky: { title: 'changelog.skyTitle', note: 'changelog.sky' },
-  pools: { title: 'changelog.poolsTitle', note: 'changelog.pools' },
 };
 
 export const MAP_RELEASES: readonly Release<keyof typeof features>[] = [
-  { id: '2026-12-05.01', notes: ['changelog.reportSpacing'] },
-  { id: '2026-12-05', notes: ['changelog.weatherBuildup'] },
-  { id: '2026-12-03.02', notes: ['changelog.mountainRidges'] },
-  { id: '2026-12-03.01', notes: ['changelog.mapGroups'] },
-  { id: '2026-12-03', features: ['weather'], notes: ['changelog.mobileOpening', 'changelog.skySwitch'] },
+  { id: '2026-12-05', features: ['weatherBuildup'] },
+  { id: '2026-12-03', features: ['weather'] },
   { id: '2026-12-02.02', features: ['modeSkies'] },
-  { id: '2026-12-02.01', features: ['downloads'], notes: ['changelog.reusableDaily'] },
-  { id: '2026-12-02', features: ['releaseHistory', 'regularSky'], notes: ['changelog.orb', 'changelog.exits'] },
-  { id: '2026-12-01', features: ['pools'], notes: ['changelog.mines'] },
-  { id: '2026-11-30', notes: ['changelog.elevator'] },
+  { id: '2026-12-02.01', features: ['downloads'] },
+  { id: '2026-12-02', features: ['regularSky'] },
 ];
 
 export function createMapChangelog(releases = MAP_RELEASES) {
