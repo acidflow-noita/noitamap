@@ -26,6 +26,8 @@ export interface AtlasEntry {
   y: number;
   w: number;
   h: number;
+  /** Original atlas pixels and the physics material declared by the entity. */
+  physics?: { source: string; material: string; normalMapped: boolean };
   /** Sprite offset X (hotspot X from left edge) */
   ox?: number;
   /** Sprite offset Y (hotspot Y from top edge) */

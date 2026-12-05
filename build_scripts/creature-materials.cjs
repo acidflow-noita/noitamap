@@ -1,5 +1,5 @@
 const JSZip = require('jszip');
-const { parseGameXml } = require('./game-xml.cjs');
+const { parseGameXml, createComponentResolver } = require('./game-xml.cjs');
 
 // Extracted game component defaults, not material-name guesses:
 // https://raw.githubusercontent.com/noita-player/noitadumps/master/noitabeta/component_documentation.txt
@@ -25,34 +25,7 @@ async function createCreatureMaterialResolver(archiveBytes, materialIds) {
     if (!byBasename.has(id)) byBasename.set(id, []);
     byBasename.get(id).push(file);
   }));
-  const cache = new Map();
-  function components(file, visiting = new Set()) {
-    if (cache.has(file)) return cache.get(file);
-    if (visiting.has(file)) throw new Error(`Cyclic creature entity inheritance: ${file}`);
-    const root = trees.get(file);
-    if (!root) throw new Error(`Missing creature base entity: ${file}`);
-    const active = new Set(visiting).add(file);
-    const models = [];
-    for (const node of root.children) {
-      if (COMPONENTS.has(node.name)) {
-        models.push({ type: node.name, ...(node.name === 'DamageModelComponent' ? DAMAGE_DEFAULTS : {}), ...node.attrs,
-          materialAttributes: node.materialAttributes });
-      } else if (node.name === 'Base' && node.attrs.file) {
-        let inherited = components(node.attrs.file, active).map(model => ({ ...model }));
-        for (const override of node.children.filter(child => COMPONENTS.has(child.name))) {
-          const matches = model => model.type === override.name
-            && (!override.attrs._tags || model._tags === override.attrs._tags);
-          if (override.attrs._remove_from_base === '1') inherited = inherited.filter(model => !matches(model));
-          else inherited = inherited.map(model => matches(model) ? { ...model, ...override.attrs,
-            materialAttributes: { ...model.materialAttributes, ...override.materialAttributes } } : model);
-        }
-        models.push(...inherited);
-      }
-      // Nested <Entity> nodes are child objects, never the creature's stats.
-    }
-    cache.set(file, models);
-    return models;
-  }
+  const components = createComponentResolver(trees, COMPONENTS, { DamageModelComponent: DAMAGE_DEFAULTS });
   function pathsFor(id) {
     for (const path of [`data/entities/animals/${id}.xml`, `data/entities/animals/${id}/${id}.xml`, `data/entities/${id}.xml`]) {
       if (trees.has(path)) return [path];

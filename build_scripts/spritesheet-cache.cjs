@@ -7,6 +7,7 @@ const INPUTS = [
   "build_scripts/build-spritesheet.cjs",
   "build_scripts/game-xml.cjs",
   "build_scripts/physics-material-sprites.cjs",
+  "src/telescope/physics-shape.js",
   "build_scripts/spell-card-sprites.cjs",
   "build_scripts/spritesheet-cache.cjs",
   "package-lock.json",

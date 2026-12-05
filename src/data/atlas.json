@@ -7393,10 +7393,15 @@
     ]
   },
   "item:easter/golden_idol_big": {
-    "x": 3546,
-    "y": 407,
+    "x": 1172,
+    "y": 726,
     "w": 24,
-    "h": 30
+    "h": 30,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol_big",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
   },
   "projectile:orb_expanding_glow": {
     "x": 3571,
@@ -19703,10 +19708,15 @@
     "oy": -10
   },
   "item:goldnugget_20px": {
-    "x": 399,
-    "y": 511,
+    "x": 1138,
+    "y": 726,
     "w": 20,
-    "h": 20
+    "h": 20,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_20px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
   },
   "item:heart": {
     "x": 420,
@@ -47410,7 +47420,12 @@
     "x": 2905,
     "y": 681,
     "w": 12,
-    "h": 15
+    "h": 15,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
   },
   "item:erect_wand": {
     "x": 2918,
@@ -49823,10 +49838,15 @@
     "h": 12
   },
   "item:goldnugget_12px": {
-    "x": 1762,
-    "y": 698,
+    "x": 1159,
+    "y": 726,
     "w": 12,
-    "h": 12
+    "h": 12,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_12px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
   },
   "item:health": {
     "x": 1775,
@@ -53676,10 +53696,15 @@
     "h": 9
   },
   "item:goldnugget_9px": {
-    "x": 2116,
-    "y": 713,
+    "x": 1197,
+    "y": 726,
     "w": 9,
-    "h": 9
+    "h": 9,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_9px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
   },
   "item:lightninggun": {
     "x": 2126,
@@ -56218,16 +56243,26 @@
     ]
   },
   "item:goldnugget_01": {
-    "x": 26,
+    "x": 1124,
     "y": 726,
     "w": 6,
-    "h": 6
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_01",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
   },
   "item:goldnugget_6px": {
-    "x": 33,
+    "x": 1131,
     "y": 726,
     "w": 6,
-    "h": 6
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_6px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
   },
   "item:goldnugget_icon": {
     "x": 40,
@@ -57263,43 +57298,980 @@
     "x": 659,
     "y": 726,
     "w": 40,
-    "h": 40
+    "h": 40,
+    "physics": {
+      "source": "physics-source:items_gfx/normals_orb_40_noise",
+      "material": "gem_box2d_yellow_sun_gravity",
+      "normalMapped": true
+    }
   },
   "enemy:physics_darksun_rock": {
     "x": 700,
     "y": 726,
     "w": 40,
-    "h": 40
+    "h": 40,
+    "physics": {
+      "source": "physics-source:items_gfx/normals_orb_40_noise",
+      "material": "gem_box2d_darksun",
+      "normalMapped": true
+    }
   },
-  "enemy:goldnugget": {
+  "enemy:sunseed": {
     "x": 741,
     "y": 726,
     "w": 6,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_01",
+      "material": "gem_box2d_white",
+      "normalMapped": true
+    }
+  },
+  "enemy:sunstone": {
+    "x": 748,
+    "y": 726,
+    "w": 9,
+    "h": 9,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_9px",
+      "material": "gem_box2d_red_float",
+      "normalMapped": true
+    }
+  },
+  "enemy:wandstone": {
+    "x": 758,
+    "y": 726,
+    "w": 6,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_01",
+      "material": "gem_box2d_turquoise",
+      "normalMapped": true
+    }
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/giant_dollar": {
+    "x": 765,
+    "y": 726,
+    "w": 41,
+    "h": 75
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/gold_reward_sprite": {
+    "x": 807,
+    "y": 726,
+    "w": 20,
+    "h": 20
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_almostpacifist": {
+    "x": 828,
+    "y": 726,
+    "w": 22,
+    "h": 55
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_clock": {
+    "x": 851,
+    "y": 726,
+    "w": 13,
+    "h": 22
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_crown": {
+    "x": 865,
+    "y": 726,
+    "w": 9,
     "h": 6
   },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_dollar": {
+    "x": 875,
+    "y": 726,
+    "w": 13,
+    "h": 25
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_kicksonly": {
+    "x": 889,
+    "y": 726,
+    "w": 20,
+    "h": 15
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_minit": {
+    "x": 910,
+    "y": 726,
+    "w": 10,
+    "h": 9
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_nohit": {
+    "x": 921,
+    "y": 726,
+    "w": 17,
+    "h": 16
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_nolla": {
+    "x": 939,
+    "y": 726,
+    "w": 18,
+    "h": 22
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_notinkeringofwands": {
+    "x": 958,
+    "y": 726,
+    "w": 7,
+    "h": 13
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_nowands": {
+    "x": 966,
+    "y": 726,
+    "w": 5,
+    "h": 12
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_peace": {
+    "x": 972,
+    "y": 726,
+    "w": 22,
+    "h": 23
+  },
+  "physics-source:entities/animals/boss_centipede/rewards/reward_sun": {
+    "x": 995,
+    "y": 726,
+    "w": 18,
+    "h": 22
+  },
+  "enemy:bloodmoney_10": {
+    "x": 1014,
+    "y": 726,
+    "w": 6,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_6px",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:bloodmoney_1000": {
+    "x": 1021,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_20px",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:bloodmoney_10000": {
+    "x": 1042,
+    "y": 726,
+    "w": 12,
+    "h": 15,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:bloodmoney_200": {
+    "x": 1055,
+    "y": 726,
+    "w": 12,
+    "h": 12,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_12px",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:bloodmoney_200000": {
+    "x": 1068,
+    "y": 726,
+    "w": 24,
+    "h": 30,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol_big",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:bloodmoney_50": {
+    "x": 1093,
+    "y": 726,
+    "w": 9,
+    "h": 9,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_9px",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:bloodmoney_x": {
+    "x": 1103,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/gold_reward_sprite",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:goldnugget": {
+    "x": 1124,
+    "y": 726,
+    "w": 6,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_01",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
   "enemy:goldnugget_10": {
-    "x": 748,
+    "x": 1131,
+    "y": 726,
+    "w": 6,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_6px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:goldnugget_1000": {
+    "x": 1138,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_20px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:goldnugget_200": {
+    "x": 1159,
+    "y": 726,
+    "w": 12,
+    "h": 12,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_12px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:goldnugget_200000": {
+    "x": 1172,
+    "y": 726,
+    "w": 24,
+    "h": 30,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol_big",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:goldnugget_50": {
+    "x": 1197,
+    "y": 726,
+    "w": 9,
+    "h": 9,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_9px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:goldnugget_x": {
+    "x": 1207,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/gold_reward_sprite",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "physics-source:items_gfx/normals_orb_40_noise": {
+    "x": 1392,
+    "y": 407,
+    "w": 40,
+    "h": 40
+  },
+  "physics-source:items_gfx/goldnugget_01": {
+    "x": 26,
     "y": 726,
     "w": 6,
     "h": 6
   },
-  "enemy:goldnugget_50": {
-    "x": 755,
-    "y": 726,
+  "physics-source:items_gfx/goldnugget_9px": {
+    "x": 2116,
+    "y": 713,
     "w": 9,
     "h": 9
   },
-  "enemy:goldnugget_200": {
+  "enemy:giant_dollar": {
     "x": 765,
     "y": 726,
+    "w": 41,
+    "h": 75,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/giant_dollar",
+      "material": "gold_b2",
+      "normalMapped": false
+    }
+  },
+  "item:giant_dollar": {
+    "x": 765,
+    "y": 726,
+    "w": 41,
+    "h": 75,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/giant_dollar",
+      "material": "gold_b2",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_giant_dollar": {
+    "x": 765,
+    "y": 726,
+    "w": 41,
+    "h": 75,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/giant_dollar",
+      "material": "gold_b2",
+      "normalMapped": false
+    }
+  },
+  "enemy:gold_reward": {
+    "x": 807,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/gold_reward_sprite",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:gold_reward": {
+    "x": 807,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/gold_reward_sprite",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_gold_reward_sprite": {
+    "x": 807,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/gold_reward_sprite",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_almostpacifist": {
+    "x": 828,
+    "y": 726,
+    "w": 22,
+    "h": 55,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_almostpacifist",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_almostpacifist": {
+    "x": 828,
+    "y": 726,
+    "w": 22,
+    "h": 55,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_almostpacifist",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_almostpacifist": {
+    "x": 828,
+    "y": 726,
+    "w": 22,
+    "h": 55,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_almostpacifist",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_clock": {
+    "x": 851,
+    "y": 726,
+    "w": 13,
+    "h": 22,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_clock",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_clock": {
+    "x": 851,
+    "y": 726,
+    "w": 13,
+    "h": 22,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_clock",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_clock": {
+    "x": 851,
+    "y": 726,
+    "w": 13,
+    "h": 22,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_clock",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_crown": {
+    "x": 865,
+    "y": 726,
+    "w": 9,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_crown",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_crown": {
+    "x": 865,
+    "y": 726,
+    "w": 9,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_crown",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_crown": {
+    "x": 865,
+    "y": 726,
+    "w": 9,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_crown",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_dollar": {
+    "x": 875,
+    "y": 726,
+    "w": 13,
+    "h": 25,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_dollar",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_dollar": {
+    "x": 875,
+    "y": 726,
+    "w": 13,
+    "h": 25,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_dollar",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_dollar": {
+    "x": 875,
+    "y": 726,
+    "w": 13,
+    "h": 25,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_dollar",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_kicksonly": {
+    "x": 889,
+    "y": 726,
+    "w": 20,
+    "h": 15,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_kicksonly",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_kicksonly": {
+    "x": 889,
+    "y": 726,
+    "w": 20,
+    "h": 15,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_kicksonly",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_kicksonly": {
+    "x": 889,
+    "y": 726,
+    "w": 20,
+    "h": 15,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_kicksonly",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_minit": {
+    "x": 910,
+    "y": 726,
+    "w": 10,
+    "h": 9,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_minit",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_minit": {
+    "x": 910,
+    "y": 726,
+    "w": 10,
+    "h": 9,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_minit",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_minit": {
+    "x": 910,
+    "y": 726,
+    "w": 10,
+    "h": 9,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_minit",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_nohit": {
+    "x": 921,
+    "y": 726,
+    "w": 17,
+    "h": 16,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_nohit",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_nohit": {
+    "x": 921,
+    "y": 726,
+    "w": 17,
+    "h": 16,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_nohit",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_nohit": {
+    "x": 921,
+    "y": 726,
+    "w": 17,
+    "h": 16,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_nohit",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_nolla": {
+    "x": 939,
+    "y": 726,
+    "w": 18,
+    "h": 22,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_nolla",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_nolla": {
+    "x": 939,
+    "y": 726,
+    "w": 18,
+    "h": 22,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_nolla",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_nolla": {
+    "x": 939,
+    "y": 726,
+    "w": 18,
+    "h": 22,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_nolla",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_notinkeringofwands": {
+    "x": 958,
+    "y": 726,
+    "w": 7,
+    "h": 13,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_notinkeringofwands",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_notinkeringofwands": {
+    "x": 958,
+    "y": 726,
+    "w": 7,
+    "h": 13,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_notinkeringofwands",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_notinkeringofwands": {
+    "x": 958,
+    "y": 726,
+    "w": 7,
+    "h": 13,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_notinkeringofwands",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_nowands": {
+    "x": 966,
+    "y": 726,
+    "w": 5,
+    "h": 12,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_nowands",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_nowands": {
+    "x": 966,
+    "y": 726,
+    "w": 5,
+    "h": 12,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_nowands",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_nowands": {
+    "x": 966,
+    "y": 726,
+    "w": 5,
+    "h": 12,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_nowands",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_peace": {
+    "x": 972,
+    "y": 726,
+    "w": 22,
+    "h": 23,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_peace",
+      "material": "gold_b2",
+      "normalMapped": false
+    }
+  },
+  "item:reward_peace": {
+    "x": 972,
+    "y": 726,
+    "w": 22,
+    "h": 23,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_peace",
+      "material": "gold_b2",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_peace": {
+    "x": 972,
+    "y": 726,
+    "w": 22,
+    "h": 23,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_peace",
+      "material": "gold_b2",
+      "normalMapped": false
+    }
+  },
+  "enemy:reward_sun": {
+    "x": 995,
+    "y": 726,
+    "w": 18,
+    "h": 22,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_sun",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:reward_sun": {
+    "x": 995,
+    "y": 726,
+    "w": 18,
+    "h": 22,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_sun",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "enemy:boss_centipede_rewards_reward_sun": {
+    "x": 995,
+    "y": 726,
+    "w": 18,
+    "h": 22,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/reward_sun",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "physics-source:items_gfx/goldnugget_6px": {
+    "x": 33,
+    "y": 726,
+    "w": 6,
+    "h": 6
+  },
+  "item:bloodmoney_10": {
+    "x": 1014,
+    "y": 726,
+    "w": 6,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_6px",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "physics-source:items_gfx/goldnugget_20px": {
+    "x": 399,
+    "y": 511,
+    "w": 20,
+    "h": 20
+  },
+  "item:bloodmoney_1000": {
+    "x": 1021,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_20px",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "physics-source:items_gfx/easter/golden_idol": {
+    "x": 2905,
+    "y": 681,
+    "w": 12,
+    "h": 15
+  },
+  "item:bloodmoney_10000": {
+    "x": 1042,
+    "y": 726,
+    "w": 12,
+    "h": 15,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "physics-source:items_gfx/goldnugget_12px": {
+    "x": 1762,
+    "y": 698,
     "w": 12,
     "h": 12
   },
-  "enemy:goldnugget_1000": {
-    "x": 778,
+  "item:bloodmoney_200": {
+    "x": 1055,
+    "y": 726,
+    "w": 12,
+    "h": 12,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_12px",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "physics-source:items_gfx/easter/golden_idol_big": {
+    "x": 3546,
+    "y": 407,
+    "w": 24,
+    "h": 30
+  },
+  "item:bloodmoney_200000": {
+    "x": 1068,
+    "y": 726,
+    "w": 24,
+    "h": 30,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol_big",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "item:bloodmoney_50": {
+    "x": 1093,
+    "y": 726,
+    "w": 9,
+    "h": 9,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_9px",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "item:bloodmoney_x": {
+    "x": 1103,
     "y": 726,
     "w": 20,
-    "h": 20
+    "h": 20,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/gold_reward_sprite",
+      "material": "bloodgold_box2d",
+      "normalMapped": true
+    }
+  },
+  "item:goldnugget": {
+    "x": 1124,
+    "y": 726,
+    "w": 6,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_01",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "item:goldnugget_10": {
+    "x": 1131,
+    "y": 726,
+    "w": 6,
+    "h": 6,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_6px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "item:goldnugget_1000": {
+    "x": 1138,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_20px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "enemy:goldnugget_10000": {
+    "x": 2905,
+    "y": 681,
+    "w": 12,
+    "h": 15,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:goldnugget_10000": {
+    "x": 2905,
+    "y": 681,
+    "w": 12,
+    "h": 15,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol",
+      "material": "metal_prop",
+      "normalMapped": false
+    }
+  },
+  "item:goldnugget_200": {
+    "x": 1159,
+    "y": 726,
+    "w": 12,
+    "h": 12,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_12px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "item:goldnugget_200000": {
+    "x": 1172,
+    "y": 726,
+    "w": 24,
+    "h": 30,
+    "physics": {
+      "source": "physics-source:items_gfx/easter/golden_idol_big",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "item:goldnugget_50": {
+    "x": 1197,
+    "y": 726,
+    "w": 9,
+    "h": 9,
+    "physics": {
+      "source": "physics-source:items_gfx/goldnugget_9px",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
+  },
+  "item:goldnugget_x": {
+    "x": 1207,
+    "y": 726,
+    "w": 20,
+    "h": 20,
+    "physics": {
+      "source": "physics-source:entities/animals/boss_centipede/rewards/gold_reward_sprite",
+      "material": "gold_box2d",
+      "normalMapped": true
+    }
   },
   "item:chest_random": {
     "x": 423,
@@ -57312,36 +58284,6 @@
     "y": 698,
     "w": 18,
     "h": 13
-  },
-  "item:goldnugget": {
-    "x": 741,
-    "y": 726,
-    "w": 6,
-    "h": 6
-  },
-  "item:goldnugget_10": {
-    "x": 748,
-    "y": 726,
-    "w": 6,
-    "h": 6
-  },
-  "item:goldnugget_50": {
-    "x": 755,
-    "y": 726,
-    "w": 9,
-    "h": 9
-  },
-  "item:goldnugget_200": {
-    "x": 765,
-    "y": 726,
-    "w": 12,
-    "h": 12
-  },
-  "item:goldnugget_1000": {
-    "x": 778,
-    "y": 726,
-    "w": 20,
-    "h": 20
   },
   "enemy:boss_alchemist": {
     "x": 920,
@@ -66888,48 +67830,6 @@
     "w": 10,
     "h": 10
   },
-  "enemy:bloodmoney_10": {
-    "x": 33,
-    "y": 726,
-    "w": 6,
-    "h": 6
-  },
-  "enemy:bloodmoney_1000": {
-    "x": 399,
-    "y": 511,
-    "w": 20,
-    "h": 20
-  },
-  "enemy:bloodmoney_10000": {
-    "x": 2905,
-    "y": 681,
-    "w": 12,
-    "h": 15
-  },
-  "enemy:bloodmoney_200": {
-    "x": 1762,
-    "y": 698,
-    "w": 12,
-    "h": 12
-  },
-  "enemy:bloodmoney_200000": {
-    "x": 3546,
-    "y": 407,
-    "w": 24,
-    "h": 30
-  },
-  "enemy:bloodmoney_50": {
-    "x": 2116,
-    "y": 713,
-    "w": 9,
-    "h": 9
-  },
-  "enemy:bloodmoney_x": {
-    "x": 1762,
-    "y": 698,
-    "w": 12,
-    "h": 12
-  },
   "enemy:brimstone": {
     "x": 2885,
     "y": 713,
@@ -67063,24 +67963,6 @@
     "y": 713,
     "w": 11,
     "h": 11
-  },
-  "enemy:goldnugget_10000": {
-    "x": 2905,
-    "y": 681,
-    "w": 12,
-    "h": 15
-  },
-  "enemy:goldnugget_200000": {
-    "x": 3546,
-    "y": 407,
-    "w": 24,
-    "h": 30
-  },
-  "enemy:goldnugget_x": {
-    "x": 1762,
-    "y": 698,
-    "w": 12,
-    "h": 12
   },
   "enemy:gourd": {
     "x": 1046,
@@ -67376,18 +68258,6 @@
     "w": 56,
     "h": 56
   },
-  "enemy:sunseed": {
-    "x": 26,
-    "y": 726,
-    "w": 6,
-    "h": 6
-  },
-  "enemy:sunstone": {
-    "x": 2116,
-    "y": 713,
-    "w": 9,
-    "h": 9
-  },
   "enemy:thunderstone": {
     "x": 3028,
     "y": 713,
@@ -67401,12 +68271,6 @@
     "h": 10,
     "ox": 8,
     "oy": 5
-  },
-  "enemy:wandstone": {
-    "x": 26,
-    "y": 726,
-    "w": 6,
-    "h": 6
   },
   "enemy:waterstone": {
     "x": 3118,

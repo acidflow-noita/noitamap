@@ -136,7 +136,7 @@ import { legacyBakedMarkerData } from './legacy-baked-markers';
 import { PHYSICS_SPRITES_VERSION } from './scale-stones';
 import { poiNavigationOffsets } from './poi-navigation-offsets';
 import { cameraPixelDelta, readCameraMatrix } from '../portals/geometry';
-import { addBakedDZIsToOSD, type BakedDziPlacement } from './baked-dzi-loader';
+import { addBakedDZIsToOSD, clipLegacyStatueNuggets, type BakedDziPlacement } from './baked-dzi-loader';
 import { gameTranslator } from '../game-translations/translator';
 import { isSpoilerFree, getSpoilerCategory, getSpoilerLabel, applySpoilerFree } from '../spoiler-free';
 import { isLightMode } from '../light-mode';
@@ -5591,6 +5591,7 @@ export async function renderGenerationResult(
         emitItemsDone();
       } else {
         // 2. Add as a custom OSD tiled layer
+        if (bakedDecorations && bakedDZIs) clipLegacyStatueNuggets(bakedDZIs, visibleMarkerData.items);
         const markerTileSource = createMarkerTileSource(visibleMarkerData);
         viewer.addTiledImage({
           tileSource: markerTileSource,
