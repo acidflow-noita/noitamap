@@ -1,5 +1,6 @@
 {
   "changelog": {
+    "weatherBuildup": "Regenplassen, natte grond en ophopende sneeuw toegevoegd. In de vijver bij het startpunt zinkt sneeuw naar de bodem en blijft smeltende sneeuw drijven.",
     "mountainRidges": "Uitgerekte bergkammen en verkeerd geplaatste wolken gecorrigeerd. Bij het wisselen van seed wordt eerst de zichtbare lucht bijgewerkt.",
     "mapGroups": "Het kaartmenu groepeert de kaarten nu op type. UPS staat onder Speciale kaarten.",
     "weatherTitle": "Regen en sneeuw",

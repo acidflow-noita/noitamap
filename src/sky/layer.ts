@@ -143,7 +143,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
         cells?.length ? import('../telescope/ng-plus-surface-landmarks').then(m => m.loadNGPlusSurfaceLandmarkMasks()) : undefined,
       ]);
       if (disposed) return;
-      weather = attachWeather(viewer, worker, seed, rain, { ...terrain, landmarks }, selected);
+      weather = attachWeather(viewer, worker, seed, rain, { ...terrain, landmarks, capture: mode }, selected);
     } catch (error) { console.warn('[Weather] Cannot start precipitation', error); }
     finally { attaching = false; }
   }

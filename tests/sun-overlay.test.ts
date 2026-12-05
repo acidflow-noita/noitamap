@@ -59,6 +59,30 @@ function setup(initialScale = 1, visible = true, enabled = true, effects: readon
   } };
 }
 describe('Sun transitions and resource lifetime', () => {
+  it('skips projection on overview pans and resumes weather when zooming back in', () => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }));
+    const { viewer, handlers } = setup(1, true, false, ['sun']);
+    const overlaysContainer = document.createElement('div');
+    viewer.canvas.prepend(overlaysContainer);
+    const bounds = new OpenSeadragon.Rect(-400, -300, 800, 600);
+    const zoom = vi.fn(() => 2 ** -15), project = vi.fn(viewer.viewport.pixelFromPoint);
+    const map = { ...viewer, viewer: { ...viewer, overlaysContainer }, viewport: {
+      pixelFromPoint: project, getZoom: zoom, getBounds: () => bounds
+    } };
+    const worker = { postMessage: vi.fn() };
+    const weather = attachWeather(map, worker as unknown as Worker, 8,
+      startingPrecipitation(8, 0, new Date('2026-12-01T18:00:00Z'))!, {width: 70, pixels: new Uint32Array(70 * 48)}, 0)!;
+    try {
+      tick(1);
+      handlers.get('viewport-change')!();
+      expect(project).not.toHaveBeenCalled();
+      expect(worker.postMessage).not.toHaveBeenCalled();
+      zoom.mockReturnValue(1 / bounds.width);
+      handlers.get('viewport-change')!();
+      expect(project).toHaveBeenCalledTimes(3);
+      expect(worker.postMessage.mock.calls.some(([request]) => request.type === 'weather-view')).toBe(true);
+    } finally { weather.dispose(); }
+  });
   it.each(['Sun first', 'weather first'])('paints snow below the Sun in either load order (%s)', order => {
     vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }));
     const { canvas, viewer, factory } = setup(1, true, false, ['sun']);
@@ -78,11 +102,12 @@ describe('Sun transitions and resource lifetime', () => {
       const front = canvas.querySelector('[data-weather-type="snow"]');
       expect(front).toBeInstanceOf(HTMLCanvasElement);
       expect([...canvas.children]).toEqual([front, overlaysContainer, sun]);
-      weather.receive({ weather: 'playing', id: 1, slot: 1 });
-      const back = canvas.querySelector('[data-weather-state="playing"]');
-      expect(back).toBeInstanceOf(HTMLCanvasElement);
-      expect(back).not.toBe(front);
-      expect([...canvas.children]).toEqual([back, overlaysContainer, sun]);
+      const bitmap = { width: 400, height: 300, close: vi.fn() } as unknown as ImageBitmap;
+      weather.receive({ weather: 'playing', id: 1, frame: 1, bitmap,
+        rect: { x: bounds.x, y: bounds.y, width: 400, height: 300, step: 2 } });
+      expect(context.transferFromImageBitmap).toHaveBeenCalledWith(bitmap);
+      expect(canvas.querySelector('[data-weather-state="playing"]')).toBe(front);
+      expect([...canvas.children]).toEqual([front, overlaysContainer, sun]);
     } finally { weather.dispose(); }
   });
   it.each([

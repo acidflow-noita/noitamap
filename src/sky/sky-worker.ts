@@ -83,9 +83,10 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       await weather;
       return;
     }
-    if (data.type === 'weather-stop') { (await weather)?.stop(data.id); return; }
-    if (data.type === 'weather-camera') { (await weather)?.setCamera(data.id, data.camera); return; }
-    if (data.type === 'weather-foreground') { (await weather)?.setForeground(data); return; }
+    if (data.type === 'weather-stop') { (await weather)?.stop(data.id, data.keepView); return; }
+    if (data.type === 'weather-presented') { (await weather)?.presented(data.frame); return; }
+    if (data.type === 'weather-camera') { (await weather)?.setCamera(data.id, data.camera, data.fading); return; }
+    if (data.type === 'weather-foreground') { await (await weather)?.setForeground(data); return; }
     if (data.type === 'weather-view') { await (await weather)?.setView(data); return; }
     if (data.type === 'prime') {
       mode = data.mode;
@@ -128,7 +129,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
     else self.postMessage({ id });
   } catch (error) {
     if (data.type === 'weather-init' || data.type === 'weather-view' || data.type === 'weather-camera' ||
-        data.type === 'weather-foreground' || data.type === 'weather-stop') {
+        data.type === 'weather-foreground' || data.type === 'weather-stop' || data.type === 'weather-presented') {
       self.postMessage({ weather: 'unavailable', id: 'id' in data ? data.id : 0 });
       return;
     }

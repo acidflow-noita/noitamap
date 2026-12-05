@@ -3,6 +3,9 @@ import { precipitationWind, startingPrecipitation } from '../src/sky/start-state
 import { addForegroundRoof, particleLimit, rainRoof, RainParticles, weatherMaskRect } from '../src/sky/weather-particles';
 import { bufferedWeatherView, coversWeatherView, weatherView } from '../src/sky/weather-layer';
 import { weatherForeground } from '../src/sky/weather-foreground';
+import { WeatherDeposits } from '../src/sky/weather-deposits';
+import { WeatherSurface } from '../src/sky/weather-surface';
+import { weatherCaptureAir } from '../src/sky/weather-backdrops';
 import type { MatteRect } from '../src/sky/matte';
 
 const date = new Date('2026-12-01T18:00:00Z');
@@ -152,6 +155,18 @@ describe('weather during navigation', () => {
     expect(startX - endX).toBeGreaterThan(.45);
     expect(endY - startY).toBeGreaterThan(4.9);
   });
+  it('keeps the native far corners when drawing short unsnapped slush in one rectangle', () => {
+    const settings = startingPrecipitation(33, 0, date)!;
+    const local = { x: -10, y: -10, width: 20, height: 20, step: 1 };
+    const particles = new RainParticles(settings, local, roof, 33);
+    particles.count = 1;
+    particles.x[0] = -0.12345; particles.y[0] = -0.67891;
+    const ctx = { clearRect() {}, beginPath() {}, fill() {}, rect: vi.fn() };
+    particles.draw(ctx as any);
+    const left = Math.fround(particles.x[0] - 1), top = Math.fround(particles.y[0] - 1);
+    expect(ctx.rect).toHaveBeenCalledExactlyOnceWith(left - local.x, top - local.y,
+      Math.fround(left + 1) - left, Math.fround(top + 1) - top);
+  });
   it('opens with falling snow in every exposed quarter of a tall view', () => {
     const camera = { x: -500, y: -1400, width: 300, height: 800, step: 1 };
     const settings = startingPrecipitation(1042209067, 0, new Date('2026-12-01T11:00Z'))!;
@@ -168,39 +183,449 @@ describe('weather during navigation', () => {
   });
 });
 
+describe('surface weather material', () => {
+  const settings = startingPrecipitation(33, 0, date)!; // slush
+  const patch = { x: -8, y: -32, width: 16, height: 64, step: 1 };
+  const ground = { left: -8, step: 1, heights: new Float32Array(16).fill(0), solid: new Uint8Array(16).fill(1) };
+
+  it('only deposits during live contact, in the first column that a moving drop hits', () => {
+    const ledge = { ...ground, heights: Float32Array.from(ground.heights, (_, i) => i === 8 ? -3 : 4) };
+    const snow = startingPrecipitation(8, 0, date)!;
+    const field = new WeatherDeposits(snow);
+    const sim = new RainParticles(snow, patch, ledge, 8, patch, field);
+    sim.warm(.25);
+    sim.move({ ...patch, x: -7 }, ledge, .25);
+    expect(field.hasDeposits).toBe(false);
+    sim.count = 1;
+    sim.x[0] = -1; sim.y[0] = -4; sim.vx[0] = 180; sim.vy[0] = 180;
+    sim.tick(0, false);
+    expect(field.impacts).toBe(1);
+    expect(sim.count).toBe(0);
+    // Contact keeps the grain at the impact. It falls off the seven-pixel
+    // ledge over subsequent ticks, leaving the lower shelf empty at first.
+    expect(field.collisionRoof!.heights[8]).toBe(-4);
+    let airborne = false;
+    for (let i = 0; i < 40; i++) {
+      field.tick();
+      if (field.collisionRoof!.heights.every((y, col) => y === ledge.heights[col])) airborne = true;
+    }
+    expect(airborne).toBe(true);
+    expect(field.collisionRoof!.heights[8]).toBe(-3);
+    // After the viscosity gate the game's granular material tries down-left first.
+    expect(field.collisionRoof!.heights[7]).toBe(3);
+    sim.count = 1;
+    sim.x[0] = -1; sim.y[0] = 2; sim.vx[0] = 180; sim.vy[0] = 0;
+    sim.tick(0, false);
+    expect(field.impacts).toBe(2);
+    expect(field.collisionRoof!.heights[8]).toBe(-3); // the side hit did not land on top
+  });
+
+  it('fills the hollow, intercepts the next drop on the pile, and preserves its world position when panning', () => {
+    const bowl = { ...ground, heights: Float32Array.from(ground.heights, (_, i) => 4 - Math.min(4, Math.abs(i - 8))) };
+    const field = new WeatherDeposits(settings);
+    field.bind(bowl);
+    field.land(5, 0, patch);
+    expect(field.collisionRoof!.heights[8]).toBe(4);
+    for (let n = 0; n < 24; n++) field.tick();
+    expect(field.collisionRoof!.heights[8]).toBe(3);
+    const sim = new RainParticles(settings, patch, bowl, 33, patch, field);
+    sim.count = 1;
+    sim.x[0] = 0; sim.y[0] = 2.8; sim.vy[0] = 18;
+    sim.tick(0, false);
+    expect(sim.count).toBe(0);
+    expect(field.impacts).toBe(2);
+    const original = field.collisionRoof!.heights.slice();
+    field.bind({ ...bowl, left: 1000 });
+    expect(field.collisionRoof!.heights).toEqual(bowl.heights);
+    field.bind(bowl);
+    expect(field.collisionRoof!.heights).toEqual(original);
+    const nextSeed = new WeatherDeposits(settings);
+    nextSeed.bind(bowl);
+    expect(nextSeed.collisionRoof!.heights).toEqual(bowl.heights);
+  });
+
+  it('pools liquid in a basin but keeps only a film on an open flat', () => {
+    const field = new WeatherDeposits(startingPrecipitation(93, 0, date)!);
+    const view = { x: 0, y: -4, width: 200, height: 16, step: 1 };
+    const heights = new Float32Array(200);
+    heights.fill(4, 40, 45);
+    field.bind({ left: 0, step: 1, heights, solid: new Uint8Array(200).fill(1) });
+    for (let n = 0; n < 100; n++) {
+      field.land(42, field.collisionRoof!.heights[42] - 1, view);
+      field.land(130, field.collisionRoof!.heights[130] - 1, view);
+      for (let j = 0; j < 4; j++) field.tick();
+    }
+    for (let j = 0; j < 2000 && field.moving; j++) field.tick();
+    expect(Math.max(...field.collisionRoof!.heights.slice(40, 45))).toBeLessThanOrEqual(0);
+    // A hundred cells make a shallow puddle that spreads out. Its depth
+    // differs by at most one pixel between adjacent columns on the flat.
+    const flat = field.collisionRoof!.heights.slice(100,160);
+    expect(flat.filter(y => y < 0).length).toBeGreaterThan(35);
+    expect(Math.max(...flat.slice(1).map((y,i) => Math.abs(y-flat[i])))).toBeLessThanOrEqual(1);
+    expect(field.moving).toBe(false);
+  });
+
+  it('does not stain open air, the bottom of a view or a dry biome boundary', () => {
+    const rect = { x: -2, y: -2, width: 4, height: 8, step: 1 };
+    const pixels = map.pixels.slice();
+    pixels[14 * map.width + map.width / 2] = 0xffcc9944;
+    const mask = new Uint8Array(32).fill(255);
+    mask[4 * 4] = 0; // only the first column actually contains terrain
+    const roof = rainRoof(rect, rect, mask, { ...map, pixels })!;
+    expect([...roof.solid!]).toEqual([1, 0, 0, 0]);
+    const field = new WeatherDeposits(settings);
+    field.bind(roof);
+    for (const i of [1, 2, 3]) field.land(i, -1, rect);
+    expect(field.hasDeposits).toBe(false);
+    const foreground = new Uint8ClampedArray(rect.width * rect.height * 4);
+    foreground[(rect.width + 1) * 4 + 3] = 127;
+    addForegroundRoof(roof, rect, rect, foreground);
+    expect([...roof.solid!]).toEqual([1, 1, 0, 0]);
+  });
+
+  it('carries water downhill under its own momentum and settles it at the foot of the slope', () => {
+    const heights = Float32Array.of(0,1,2,3,4,5,5,3,2,1,0);
+    const roof = { left: 0, step: 1, heights, solid: new Uint8Array(heights.length).fill(1) };
+    const box = { x: 0, y: -8, width: heights.length, height: 24, step: 1 };
+    const field = new WeatherDeposits(startingPrecipitation(93, 0, date)!);
+    field.bind(roof,box);
+    field.land(0,-1,box,1);
+    field.tick();
+    expect(field.collisionRoof!.heights[0]).toBe(heights[0]);
+    expect(field.collisionRoof!.heights[1]).toBe(heights[1]-1);
+    for (let i = 0; i < 100; i++) field.tick();
+    expect(field.moving).toBe(false);
+    expect(Math.min(...field.collisionRoof!.heights.slice(5,7))).toBe(4);
+    expect(heights.reduce((sum,y,i) => sum+y-field.collisionRoof!.heights[i],0)).toBe(1);
+  });
+
+  it('levels a wide, enclosed pool fed by one drip without losing water', () => {
+    const width = 179, heights = new Float32Array(width);
+    heights[0] = heights[width-1] = -90;
+    const box = { x: -99, y: -100, width, height: 120, step: 1 };
+    const field = new WeatherDeposits(startingPrecipitation(93,0,date)!);
+    field.bind({ left:box.x, step:1, heights, solid:new Uint8Array(width).fill(1) },box);
+    for (let t = 0; t < 4700; t++) {
+      if (t < 4000) field.land(45,field.collisionRoof!.heights[45]-1,box,0);
+      field.tick(); field.tick();
+    }
+    const waterline = field.collisionRoof!.heights.slice(1,-1);
+    expect(field.impacts).toBe(4000);
+    expect(waterline.reduce((a,b) => a-b,0)).toBe(4000);
+    expect(Math.max(...waterline) - Math.min(...waterline)).toBeLessThanOrEqual(1);
+    expect(field.moving).toBe(false);
+  });
+
+  it('intercepts both physical drops and their visible streaks at the top of deep water', () => {
+    const settings = startingPrecipitation(93,0,date)!;
+    const heights=Float32Array.of(-90,12,12,-90), box={x:0,y:-100,width:4,height:120,step:1};
+    const roof={left:0,step:1,heights,solid:new Uint8Array(4).fill(1)};
+    const field = new WeatherDeposits(settings), drops = new RainParticles(settings,box,roof,93,box,field);
+    for(let i=0;i<100;i++) { field.land(1,field.collisionRoof!.heights[1]-1,box);field.tick(); }
+    for(let i=0;i<50;i++)field.tick();
+    const surface = field.collisionRoof!.heights[1];
+    expect(surface).toBe(-38);
+    drops.count=1; drops.x[0]=drops.prevX[0]=1.9; drops.y[0]=surface-1.1; drops.prevY[0]=surface-5;
+    drops.vy[0]=180;
+    vi.spyOn(field,'draw').mockImplementation(()=>{});
+    const vertices:number[]=[];
+    const point=(_x:number,y:number)=>vertices.push(y+box.y);
+    drops.draw({ clearRect(){},beginPath(){},moveTo:point,lineTo:point,closePath(){},fill(){} } as any);
+    expect(Math.max(...vertices)).toBeLessThanOrEqual(surface);
+    drops.tick(0,false);
+    expect(drops.count).toBe(0);
+    expect(field.impacts).toBe(101);
+  });
+
+  it('reads the open basin floor under a roof across native tile boundaries', () => {
+    const box = {x:-192,y:0,width:320,height:256,step:1};
+    const cells = (x:number,y:number) => (x >= -128 && y >= 12 && y < 28) || y >= 205;
+    const readable = {left:box.x,step:4,heights:Float32Array.from({length:80},(_,i) => i < 16 ? 204 : 12),
+      solid:new Uint8Array(80).fill(1),terrainAt:cells};
+    const surface=new WeatherSurface(); const plan=surface.plan(readable,box);
+    for(const r of plan.rects)surface.store(r,null,undefined,(x,y)=>Number(cells(x,y)));
+    const result=surface.refine(readable,plan.positions);
+    for (const x of [-127,-65,-64,-1,0,64]) {
+      expect(result.terrainAt!(x,204)).toBe(false);
+      expect(result.terrainAt!(x,205)).toBe(true);
+      expect(result.heights[x-box.x]).toBe(12);
+    }
+    expect(surface.plan(readable,{...box,width:80,height:64,step:4}).rects).toEqual([]);
+  });
+
+  it('forms a stable snowbank while the same volume of water spreads across the flat', () => {
+    const heights = new Float32Array(65);
+    const roof = { left: 0, step: 1, heights, solid: new Uint8Array(65).fill(1) };
+    const box = { x: 0, y: -32, width: 65, height: 64, step: 1 };
+    function settle(seed: number) {
+      const field = new WeatherDeposits(startingPrecipitation(seed,0,date)!);
+      field.bind(roof,box);
+      for (let n = 0; n < 15; n++) {
+        field.land(32,field.collisionRoof!.heights[32]-1,box);
+        for (let j = 0; j < 5; j++) field.tick();
+      }
+      for (let j=0; j<100; j++) field.tick();
+      expect(field.moving).toBe(false);
+      return field.collisionRoof!.heights;
+    }
+    const snow = settle(8), water = settle(93);
+    expect(snow.reduce((a,b) => a-b,0)).toBe(15);
+    expect(water.reduce((a,b) => a-b,0)).toBe(15);
+    expect(Math.min(...snow)).toBeLessThan(Math.min(...water));
+    expect(snow.filter(n => n<0).length).toBeLessThan(water.filter(n => n<0).length);
+  });
+
+  it('lets weather pass in front of the tutorial stones wherever the game places their biome', () => {
+    const width = 70, pixels = new Uint32Array(width*48);
+    const terrain = { width, pixels };
+    // The tablet is painted in left_entrance_background.png. The material
+    // image explicitly places air here, with real ground below it.
+    for (const cx of [-70,0,70]) {
+      pixels[13*width+width/2] = 0xff208080;
+      const r = {x:cx*512+164, y:-172, width:4, height:160, step:1};
+      const a = weatherCaptureAir(new Uint8Array(r.width*r.height),r,terrain)!;
+      expect(a[4]).toBe(255);
+      expect(a.at(-1)).toBe(0);
+      const coarse = weatherCaptureAir(null,{...r,width:1,height:1,step:4},terrain)!;
+      expect(coarse[0]).toBe(255);
+      const roof = rainRoof(r,r,a,terrain)!;
+      const fg = new Uint8ClampedArray(4*r.width*r.height);
+      fg[3] = 255;
+      addForegroundRoof(roof,r,r,fg);
+      expect(roof.heights[0]).toBe(r.y);
+    }
+  });
+
+  it('keeps exact contact pixels on a slope through zoom changes and reuses the native tiles', () => {
+    const surface = new WeatherSurface();
+    const floor = (x: number) => 10 - Math.floor(x/3);
+    const view = { x: 0, y: -64, width: 64, height: 128, step: 1 };
+    function read(step: number) {
+      const heights = Float32Array.from({length: 64/step}, (_,i) => step*Math.floor(floor(i*step)/step));
+      const broad = { left: 0, step, heights, solid: new Uint8Array(heights.length).fill(1) };
+      const { positions, rects } = surface.plan(broad,view);
+      for (const r of rects) surface.store(r, null, undefined, (x,y) => Number(y >= floor(x)));
+      return { roof: surface.refine(broad,positions), count: rects.length };
+    }
+    const a = read(4), b = read(2), c = read(8);
+    for (const result of [a,b,c]) {
+      expect([...result.roof.heights]).toEqual(Array.from({length:64},(_,i) => floor(i)));
+      expect([...result.roof.solid!].every(Boolean)).toBe(true);
+    }
+    expect(a.count).toBeGreaterThan(0);
+    expect(b.count + c.count).toBe(0);
+    const field = new WeatherDeposits(settings);
+    field.bind(a.roof); field.land(34,floor(34)-1,view);
+    const before = [...field.collisionRoof!.heights];
+    field.bind(c.roof);
+    expect([...field.collisionRoof!.heights]).toEqual(before);
+  });
+  it('resolves each pixel at a cliff edge and lets uncovered columns reach the basin', () => {
+    const surface = new WeatherSurface();
+    const view = { x: 0, y: -32, width: 128, height: 320, step: 1 };
+    const heights = Float32Array.from({ length: 32 }, (_, i) => i < 16 ? 20 : 225);
+    const broad = { left: 0, step: 4, heights, solid: new Uint8Array(32).fill(1) };
+    const { positions, rects } = surface.plan(broad, view);
+    for (const r of rects) surface.store(r, null, undefined,
+      (x,y) => Number(x < 61 && y === 21 || y >= 227));
+    const open = surface.refine(broad, positions);
+    expect([...open.heights.slice(59,66)]).toEqual([21,21,227,227,227,227,227]);
+    expect(open.solid?.[61]).toBe(1);
+    const dry = surface.refine(broad, positions, (_x,y) => y < 128);
+    expect(dry.heights[61]).toBe(128);
+    expect(dry.solid?.[61]).toBe(0);
+  });
+  it('keeps snow contacts across a wide zoom and reads missing contacts in bounded batches while idle', () => {
+    const view = { x: -1536, y: -128, width: 384, height: 32, step: 8 };
+    const broad = { left: view.x, step: 16, heights: new Float32Array(192),
+      solid: new Uint8Array(192).fill(1) };
+    const surface = new WeatherSurface();
+    expect(surface.plan(broad, view).rects).toEqual([]);
+    let tiles = 0;
+    for (;;) {
+      const batch = surface.plan(broad, view, true);
+      const count = batch.rects.reduce((n, r) => n + r.width / 64, 0);
+      expect(count).toBeLessThanOrEqual(12);
+      for (const r of batch.rects) surface.store(r, null, undefined, (_x, y) => Number(y >= 3));
+      tiles += count;
+      if (!batch.more) break;
+      expect(count).toBeGreaterThan(0);
+      expect(tiles).toBeLessThan(192);
+    }
+    expect(tiles).toBeGreaterThan(12);
+    const warmed = surface.plan(broad, view);
+    expect(warmed.rects).toEqual([]);
+    expect([...surface.refine(broad, warmed.positions).heights].every(y => y === 3)).toBe(true);
+  });
+  it('bounds the amount remembered while exploring', () => {
+    const field = new WeatherDeposits(startingPrecipitation(8, 0, date)!);
+    const visit = (x: number) => {
+      field.bind({ ...ground, left: x });
+      field.land(1, -1, { ...patch, x });
+    };
+    for (let i = 0; i < 96; i++) visit(64 * i);
+    field.bind({ ...ground, left: 0 });
+    visit(64 * 96);
+    expect(field.intersects({ ...patch, x: 0 })).toBe(true);
+    expect(field.intersects({ ...patch, x: 64 })).toBe(false);
+    expect(field.intersects({ ...patch, x: 64 * 96 })).toBe(true);
+  });
+
+  it('draws stains on verified terrain and keeps the grain directly above the contact pixel', () => {
+    const put = vi.fn();
+    class Raster {
+      pixels?: { data: Uint8ClampedArray };
+      getContext() { return { createImageData: (w: number,h: number) => this.pixels = { data: new Uint8ClampedArray(4*w*h) }, putImageData: put }; }
+    }
+    vi.stubGlobal('OffscreenCanvas', Raster);
+    try {
+      for (const [type, known] of [[settings, true], [settings, false], [startingPrecipitation(8, 0, date)!, true]] as const) {
+        const field = new WeatherDeposits(type);
+        // 5 is the native material ID for sand_static. Air has no substrate.
+        field.bind({ ...ground, materialAt: (_x, y) => known && y >= 0 ? 5 : undefined });
+        field.land(9, -1, patch);
+        for (let i = 0; i < 80; i++) field.tick();
+        const pixels: number[] = [];
+        const ctx = { drawImage(image: Raster, dx: number, dy: number) {
+          const bytes = image.pixels!.data;
+          for (let i = 0; i < bytes.length / 4; i++) {
+            if (bytes[4*i+3] && (i%64)+dx+patch.x === 1) pixels.push(Math.floor(i/64)+dy+patch.y);
+          }
+        } };
+        field.draw(ctx as any, patch);
+        expect(pixels.sort((a,b) => a-b)).toEqual(known && type.type === 'slush' ? [-1,0] : [-1]);
+        const calls = put.mock.calls.length;
+        field.draw(ctx as any, patch);
+        expect(put).toHaveBeenCalledTimes(calls);
+      }
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('continues wetting an already wet captured texel from its displayed color', async () => {
+    const { weatherStainColor } = await import('../src/sky/weather-native-stains');
+    const dry = 0xffb28e61;
+    let captured = dry;
+    for (let i = 0; i < 4; i++) captured = weatherStainColor(1, dry, captured);
+    const allowed = new Set<number>();
+    let next = captured;
+    for (let i = 0; i < 60; i++) {
+      next = weatherStainColor(1, dry, next);
+      allowed.add(next);
+    }
+    class Raster {
+      data?: Uint8ClampedArray;
+      getContext() { return { createImageData: (w: number, h: number) => ({data: this.data = new Uint8ClampedArray(w*h*4)}),
+        putImageData() {} }; }
+    }
+    vi.stubGlobal('OffscreenCanvas', Raster);
+    try {
+      const field = new WeatherDeposits(startingPrecipitation(93, 0, date)!);
+      field.bind({ ...ground, materialAt: (_x, y) => y >= 0 ? 5 : undefined,
+        stainBaseAt: () => ({original: dry, current: captured}) });
+      field.land(9, -1, patch);
+      for (let i = 0; i < 61; i++) field.tick();
+      let drawn = 0;
+      field.draw({ drawImage(image: Raster, dx: number, dy: number) {
+        const x = 1 - dx - patch.x, y = -dy - patch.y;
+        if (x < 0 || y < 0 || x >= 64 || y >= 64) return;
+        const k = (y * 64 + x) * 4, b = image.data!;
+        drawn = ((b[k+3]<<24) | (b[k]<<16) | (b[k+1]<<8) | b[k+2]) >>> 0;
+      } } as any, patch);
+      expect(allowed.has(drawn)).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
+
 describe('worker camera lifecycle', () => {
-  it('keeps the visible buffer moving until the next camera has a roof and a painted frame', async () => {
+  it('pauses all work in the overview and resumes the same weather view without rebuilding its roof', async () => {
+    const { weatherRuntime } = await import('../src/sky/weather-runtime');
+    vi.useFakeTimers();
+    const bind = vi.spyOn(WeatherDeposits.prototype, 'bind');
+    const noop = () => {};
+    const ctx = {clearRect: noop, drawImage: noop, beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
+      fill: noop, setTransform: noop};
+    const raster = vi.fn(async () => sky);
+    const frames: string[] = [];
+    const rt = weatherRuntime({ type: 'weather-init', canvas: { getContext: () => ctx, transferToImageBitmap: () => ({}) } as unknown as OffscreenCanvas,
+      settings: startingPrecipitation(93, 0, date)!, terrain: map, seed: 93, metrics: false },
+      Promise.resolve({raster} as any), m => {frames.push(m.weather); if (m.frame) rt.presented(m.frame);});
+    try {
+      const job = { type: 'weather-view', view, id: 1, still: false, gameFrame: 300, terrainRevision: 1 } as const;
+      await rt.setView(job);
+      await rt.setForeground({type: 'weather-foreground', id: 1});
+      expect(frames.at(-1)).toBe('playing');
+      const samples = raster.mock.calls.length;
+      const bindings = bind.mock.calls.length;
+      rt.stop(2, true);
+      expect(vi.getTimerCount()).toBe(0);
+      await rt.setView({...job, id: 3, gameFrame: 500});
+      expect(frames.at(-1)).toBe('playing');
+      expect(raster).toHaveBeenCalledTimes(samples);
+      expect(bind).toHaveBeenCalledTimes(bindings);
+      rt.stop(4, true);
+      await rt.setView({...job, id: 5, terrainRevision: 2});
+      expect(raster).toHaveBeenCalledTimes(samples + 1);
+      expect(frames.at(-1)).toBe('foreground');
+    } finally { rt.stop(6); bind.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it('blocks deposition below an off-screen generated roof before requesting native contact tiles', async () => {
+    const { weatherRuntime } = await import('../src/sky/weather-runtime');
+    const ctx = { drawImage: vi.fn(), getImageData: (_x: number, _y: number, w: number, h: number) => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let x = 0; x < w; x++) data[4 * x + 3] = 127;
+      return { data };
+    } };
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return ctx; } });
+    const replies: import('../src/sky/weather-runtime').WeatherReply[] = [];
+    const rt = weatherRuntime({ type: 'weather-init', canvas: { getContext: () => ctx } as unknown as OffscreenCanvas,
+      settings: startingPrecipitation(93, 0, date)!, terrain: map, seed: 93, metrics: true },
+      Promise.resolve({ raster: async (r: MatteRect) => new Uint8Array(r.width * r.height).fill(255) } as any), r => replies.push(r));
+    const bitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    try {
+      await rt.setView({ type: 'weather-view', view, id: 1, still: false, gameFrame: 300 });
+      expect(replies.at(-1)?.rect?.step).toBeGreaterThan(1);
+      await rt.setForeground({ type: 'weather-foreground', id: 1, bitmap });
+      expect(replies.at(-1)?.weather).toBe('sheltered');
+      expect(bitmap.close).toHaveBeenCalledTimes(1);
+    } finally { rt.stop(2); vi.unstubAllGlobals(); }
+  });
+  it('pairs every painted bitmap with its world rectangle and bounds unpresented frames during a zoom', async () => {
     const { weatherRuntime } = await import('../src/sky/weather-runtime');
     vi.useFakeTimers();
     const makeCanvas = () => {
       const draw = vi.fn(), noop = () => {};
       const ctx = { clearRect: draw, beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop, fill: noop, setTransform: noop };
-      return { draw, canvas: { getContext: () => ctx } as unknown as OffscreenCanvas };
+      return { draw, canvas: { getContext: () => ctx, transferToImageBitmap: () => ({close(){}}) } as unknown as OffscreenCanvas };
     };
-    const a = makeCanvas(), b = makeCanvas();
+    const a = makeCanvas();
     let finishRoof!: () => void;
     const raster = vi.fn((r: MatteRect) => Promise.resolve(new Uint8Array(r.width * r.height).fill(255)));
-    const replies: { id: number; slot?: number; metrics?: { frames: number } }[] = [];
-    const run = weatherRuntime({ type: 'weather-init', canvas: a.canvas, backCanvas: b.canvas,
+    const replies: import('../src/sky/weather-runtime').WeatherReply[] = [];
+    const run = weatherRuntime({ type: 'weather-init', canvas: a.canvas,
       settings: startingPrecipitation(63, 0, date)!, terrain: map, seed: 63, metrics: true },
       Promise.resolve({ raster } as any), r => replies.push(r));
     try {
       await run.setView({ type: 'weather-view', view, id: 1, still: false, gameFrame: 300 });
       run.setForeground({ type: 'weather-foreground', id: 1 });
-      const visible = [a, b][replies.at(-1)!.slot!];
+      const first = replies.at(-1)!;
+      expect(first.rect).toEqual(view);
+      expect(first.bitmap).toBeDefined();
       raster.mockImplementationOnce(r => new Promise(resolve => {
         finishRoof = () => resolve(new Uint8Array(r.width * r.height).fill(255));
       }));
       const prepare = run.setView({ type: 'weather-view', view: { ...view, x: 96 }, id: 2, still: false, gameFrame: 300 });
       await Promise.resolve();
       vi.advanceTimersByTime(200);
-      expect(visible.draw.mock.calls.length).toBeGreaterThan(4);
+      expect(a.draw).toHaveBeenCalledTimes(1); // never overwrite the outstanding frame
       expect(replies.every(r => r.id === 1)).toBe(true);
       finishRoof(); await prepare;
-      run.setForeground({ type: 'weather-foreground', id: 2 });
+      await run.setForeground({ type: 'weather-foreground', id: 2 });
+      run.presented(first.frame!);
       expect(replies.at(-1)?.id).toBe(2);
-      expect(replies.at(-1)?.slot).not.toBe(replies[0].slot);
-      expect(replies.at(-1)?.metrics?.frames).toBeGreaterThan(4);
+      expect(replies.at(-1)?.frame).toBeGreaterThan(first.frame!);
+      expect(replies.at(-1)?.rect).toEqual({...view,x:96});
+      expect(replies.at(-1)?.bitmap).not.toBe(first.bitmap);
     } finally { run.stop(3); vi.useRealTimers(); }
   });
   it('never presents a late roof from a camera that has already moved', async () => {
@@ -227,23 +652,60 @@ describe('worker camera lifecycle', () => {
     await runtime.setView({ type: 'weather-view', view, id: 9, still: false, gameFrame: settings.duration });
     expect(replies).toEqual([{ weather: 'finished', id: 9 }]);
   });
-  it('continues after one slow frame and keeps a still sample after sustained over-budget drawing', async () => {
+  it('keeps a settled surface when rain ends and paints it again after zooming back in, with no running timer', async () => {
     const { weatherRuntime } = await import('../src/sky/weather-runtime');
     vi.useFakeTimers();
-    let ms = 100;
+    const noop = () => {};
+    const ctx = { clearRect: noop, createImageData: (w: number,h: number) => ({data:new Uint8ClampedArray(w*h*4)}), putImageData: noop, drawImage: vi.fn(), beginPath: noop, moveTo: noop,
+      lineTo: noop, closePath: noop, fill: noop, setTransform: noop };
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return ctx; } });
+    const settings = { ...startingPrecipitation(93, 0, date)!, duration: 400 };
+    const raster = vi.fn(async (r: MatteRect) => {
+      const alpha = new Uint8Array(r.width * r.height);
+      alpha.fill(255, 0, r.width * Math.ceil(-r.y / r.step));
+      return alpha;
+    });
+    const replies: string[] = [];
+    const rt = weatherRuntime({ type: 'weather-init', canvas: { getContext: () => ctx, transferToImageBitmap: () => ({}) } as unknown as OffscreenCanvas,
+      settings, terrain: map, seed: 93, metrics: false }, Promise.resolve({ raster } as any), r => { replies.push(r.weather); if(r.frame) rt.presented(r.frame); });
+    try {
+      const job = { type: 'weather-view', view, id: 1, still: false, gameFrame: 300 } as const;
+      await rt.setView(job);
+      await rt.setForeground({ type: 'weather-foreground', id: 1 });
+      await rt.setForeground({ type: 'weather-foreground', id: 1, contacts: [] });
+      vi.advanceTimersByTime(11000);
+      expect(replies.at(-1)).toBe('settled');
+      expect(vi.getTimerCount()).toBe(0);
+      rt.stop(2); ctx.drawImage.mockClear();
+      await rt.setView({ ...job, gameFrame: 1000, id: 3 });
+      rt.setForeground({ type: 'weather-foreground', id: 3 });
+      expect(replies.at(-1)).toBe('settled');
+      expect(ctx.drawImage).toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { rt.stop(4); vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+  it('keeps rain moving through sustained 3 ms paints and freezes only after repeated over-budget paints', async () => {
+    const { weatherRuntime } = await import('../src/sky/weather-runtime');
+    vi.useFakeTimers();
+    let ms = 100, paintMs = 3;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => ms);
     const noop = () => {};
-    const ctx = { clearRect: () => { ms += 12; }, beginPath: noop, moveTo: noop, lineTo: noop,
+    const ctx = { clearRect: () => { ms += paintMs; }, beginPath: noop, moveTo: noop, lineTo: noop,
       closePath: noop, fill: noop, setTransform: noop };
     const replies: { weather: string }[] = [];
     try {
-      const runtime = weatherRuntime({ type: 'weather-init', canvas: { getContext: () => ctx } as unknown as OffscreenCanvas,
+      const runtime = weatherRuntime({ type: 'weather-init', canvas: { getContext: () => ctx, transferToImageBitmap: () => ({}) } as unknown as OffscreenCanvas,
         settings: startingPrecipitation(63, 0, date)!, terrain: map, seed: 63, metrics: false },
-        Promise.resolve({ raster: async () => sky } as any), r => replies.push(r));
+        Promise.resolve({ raster: async () => sky } as any), r => { replies.push(r); if(r.frame) runtime.presented(r.frame); });
       await runtime.setView({ type: 'weather-view', view, id: 10, still: false, gameFrame: 300 });
       runtime.setForeground({ type: 'weather-foreground', id: 10 });
-      for (let i = 0; i < 4; i++) { ms += 66; vi.advanceTimersToNextTimer(); }
-      expect(replies.map(r => r.weather)).toEqual(['foreground', 'playing', 'still']);
+      for (let i = 0; i < 12; i++) { ms += 66; vi.advanceTimersToNextTimer(); }
+      expect(replies.at(-1)!.weather).toBe('playing');
+      paintMs = 12;
+      for (let i = 0; i < 5; i++) { ms += 66; vi.advanceTimersToNextTimer(); }
+      expect(replies[0].weather).toBe('foreground');
+      expect(replies.slice(1,-1).every(r => r.weather === 'playing')).toBe(true);
+      expect(replies.at(-1)!.weather).toBe('still');
       runtime.stop(11);
     } finally { clock.mockRestore(); vi.useRealTimers(); }
   });
