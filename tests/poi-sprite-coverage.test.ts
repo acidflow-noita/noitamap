@@ -107,6 +107,19 @@ const POI_TYPES = [
 ];
 
 describe("POI sprite coverage", () => {
+  it("resolves gold pickups and ending rewards under both item IDs and full game entity paths", () => {
+    const gold = Object.keys(atlasMap).filter(key => /^enemy:(?:goldnugget(?:_\d+|_x)?|bloodmoney_\w+|gold_reward|reward_\w+|giant_dollar)$/.test(key)
+      && (atlasMap[key] as { physics?: unknown }).physics);
+    expect(gold).toHaveLength(29);
+    for (const key of gold) {
+      const id = key.slice('enemy:'.length);
+      const dir = /^(goldnugget|bloodmoney)/.test(id) ? 'items/pickup' : 'animals/boss_centipede/rewards';
+      expect(getSpriteKey({ type: 'item', item: id }, atlasMap)).toBe('item:' + id);
+      expect(getSpriteKey({ type: 'entity', entity: `data/entities/${dir}/${id}.xml` }, atlasMap)).toBe(key);
+      expect(atlasMap['item:' + id]).toEqual(atlasMap[key]);
+    }
+  });
+
   it.each(['noita-telescope', 'noita-telescope-vm'])("every %s perk resolves to its own local icon", fork => {
     const source = readFileSync(resolve(process.cwd(), 'lib', fork, 'js/perks.js'), 'utf8');
     const list = source.match(/export const PERKS = (\[[\s\S]*?\n\]);/);

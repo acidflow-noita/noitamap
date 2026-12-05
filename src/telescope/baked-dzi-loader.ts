@@ -1,7 +1,7 @@
 import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
 import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
-import { legacyScaleStoneOutlines, PHYSICS_SPRITES_VERSION } from "./scale-stones";
+import { legacyScaleStoneOutlines, legacyStatueNuggetOutline, PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from "./scale-stones";
 import { MOON_LAYER_VERSION } from "./quest-moon";
 import { bakedWorldSpan } from "./world-coverage";
 import { takeInitialDailyResponse } from '../data_sources/daily_seed';
@@ -11,6 +11,7 @@ import { beginDailyBakeCheck, type DailyMapPrefix } from './daily-bake-status';
 import { CAPTURED_FLUID_VERSION } from '../liquids/mask-codec';
 import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
 import type { ImageJob } from 'openseadragon';
+import type { MarkerItem } from './poi-spatial-index';
 /**
  * baked-dzi-loader.ts
  *
@@ -33,6 +34,12 @@ const publishedNGPlus = new Map<BakedMapPrefix, number>();
 
 declare const OpenSeadragon: any;
 
+type PixelPoint = { x: number; y: number };
+type CroppableDzi = {
+  getContentSize(): PixelPoint;
+  setCroppingPolygons(polygons: PixelPoint[][]): void;
+};
+
 /**
  * Per-PW DZI placement read out of a world's manifest. Coordinates match the
  * OSD-coord output of build-daily-seed-images.cjs (1:1 with live render).
@@ -49,6 +56,8 @@ export interface BakedDziPlacement {
   neutralMoons?: true;
   legacyCrystalGhosts?: CrystalPoint[];
   legacyScaleStones?: true;
+  /** Older decorations can contain a 12px nugget at a statue entity's center. */
+  legacyStatueCenters?: PixelPoint[];
   /** Top-left in OSD coords (seed-anchored world coords). */
   x: number;
   y: number;
@@ -304,8 +313,9 @@ export async function probeBakedDZIs(
         }),
         ...(!ngPlus && prefix !== 'nightmare' && m.baked && (m.templeCrystalVersion ?? 0) < TEMPLE_CRYSTAL_VERSION && !r.pvt
           ? { legacyCrystalGhosts: legacyFinalCrystalGhosts(r.pw, 70) } : {}),
-        ...(!ngPlus && prefix !== 'nightmare' && m.baked && !r.pw && !r.pvt && (m.physicsSpritesVersion ?? 0) < PHYSICS_SPRITES_VERSION
+        ...(!ngPlus && prefix !== 'nightmare' && m.baked && !r.pw && !r.pvt && (m.physicsSpritesVersion ?? 0) < SCALE_STONES_VERSION
           ? { legacyScaleStones: true as const } : {}),
+        ...(m.baked && (m.physicsSpritesVersion ?? 0) < PHYSICS_SPRITES_VERSION ? { legacyStatueCenters: [] } : {}),
         ...(liquidMask ? { liquidMask } : {}),
       });
     }
@@ -351,6 +361,48 @@ async function loadVersionedTile(job: ImageJob, versionQuery: string, read = fet
   } finally {
     if (job.userData.request === request) delete job.userData.request;
   }
+}
+
+// The first Daily tiles can paint before the marker index is ready, or vice versa.
+const legacyDziImages = new WeakMap<BakedDziPlacement, CroppableDzi>();
+
+export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers: MarkerItem[]): void {
+  const statues = markers.filter(marker => marker.spriteKey === 'enemy:goldnugget_x' || marker.spriteKey === 'enemy:bloodmoney_x');
+  if (!statues.length) return;
+  for (const p of placements) {
+    if (!p.legacyStatueCenters) continue;
+    const centers = new Map<string, PixelPoint>();
+    for (const { pw, osdX: x, osdY: y } of statues) {
+      if (pw === p.pw) centers.set(`${x},${y}`, { x, y });
+    }
+    p.legacyStatueCenters = [...centers.values()];
+    const image = legacyDziImages.get(p);
+    if (image && centers.size) cropLegacySprites(image, p);
+  }
+}
+
+function cropLegacySprites(image: CroppableDzi, p: BakedDziPlacement): void {
+  if (!p.legacyCrystalGhosts?.length && !p.legacyScaleStones && !p.legacyStatueCenters?.length) return;
+  const size = image.getContentSize(), scale = size.x / p.width;
+  const polygons = [[{ x: 0, y: 0 }, { x: size.x, y: 0 }, { x: size.x, y: size.y }, { x: 0, y: size.y }]];
+  for (const { x, y } of p.legacyCrystalGhosts ?? []) {
+    const left = (x - p.x - 4) * scale, top = (y - p.y - 7) * scale;
+    const right = left + 8 * scale, bottom = top + 14 * scale;
+    // Opposite winding cuts just the 8 x 14 burned-in sprite out of this DZI.
+    if (left >= 0 && top >= 0 && right <= size.x && bottom <= size.y)
+      polygons.push([{ x: left, y: top }, { x: left, y: bottom }, { x: right, y: bottom }, { x: right, y: top }]);
+  }
+  if (p.legacyScaleStones) {
+    for (const outline of legacyScaleStoneOutlines()) {
+      polygons.push(outline.map(pt => ({ x: (pt.x - p.x) * scale, y: (pt.y - p.y) * scale })));
+    }
+  }
+  for (const center of p.legacyStatueCenters ?? []) {
+    const left = (center.x - 6 - p.x) * scale, top = (center.y - 6 - p.y) * scale;
+    if (left + 12 * scale <= 0 || left >= size.x || top + 12 * scale <= 0 || top >= size.y) continue;
+    polygons.push(legacyStatueNuggetOutline.map(pt => ({ x: left + pt.x * scale, y: top + pt.y * scale })));
+  }
+  if (polygons.length > 1) image.setCroppingPolygons(polygons);
 }
 
 /**
@@ -438,23 +490,8 @@ export function addBakedDZIsToOSD(
         try {
           event.item.source.hasTransparency = () => true;
         } catch {}
-        if (p.legacyCrystalGhosts?.length || p.legacyScaleStones) {
-          const size = event.item.getContentSize(), scale = size.x / p.width;
-          const polygons = [[{ x: 0, y: 0 }, { x: size.x, y: 0 }, { x: size.x, y: size.y }, { x: 0, y: size.y }]];
-          for (const { x, y } of p.legacyCrystalGhosts ?? []) {
-            const left = (x - p.x - 4) * scale, top = (y - p.y - 7) * scale;
-            const right = left + 8 * scale, bottom = top + 14 * scale;
-            // Opposite winding cuts just the 8 x 14 burned-in sprite out of this DZI.
-            if (left >= 0 && top >= 0 && right <= size.x && bottom <= size.y)
-              polygons.push([{ x: left, y: top }, { x: left, y: bottom }, { x: right, y: bottom }, { x: right, y: top }]);
-          }
-          if (p.legacyScaleStones) {
-            for (const outline of legacyScaleStoneOutlines()) {
-              polygons.push(outline.map(pt => ({ x: (pt.x - p.x) * scale, y: (pt.y - p.y) * scale })));
-            }
-          }
-          if (polygons.length > 1) event.item.setCroppingPolygons(polygons);
-        }
+        if (p.legacyStatueCenters) legacyDziImages.set(p, event.item);
+        cropLegacySprites(event.item, p);
         // The clear above happens at the tile's exact (fractional) screen
         // position. Chrome anti-aliases both the clearRect and the drawImage
         // edge, so the boundary pixel column ends up ~80% covered, and the

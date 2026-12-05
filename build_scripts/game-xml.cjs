@@ -30,4 +30,37 @@ function parseGameXml(xml, rootName) {
   return document.children.find(node => node.name === rootName) ?? document;
 }
 
-module.exports = { parseGameXml };
+/** Resolve root entity components with their game XML Base overrides. */
+function createComponentResolver(trees, types, defaults = {}) {
+  const cache = new Map();
+  function components(file, visiting = new Set()) {
+    if (cache.has(file)) return cache.get(file);
+    if (visiting.has(file)) throw new Error(`Cyclic entity inheritance: ${file}`);
+    const root = trees.get(file);
+    if (!root) throw new Error(`Missing base entity: ${file}`);
+    const active = new Set(visiting).add(file);
+    const models = [];
+    for (const node of root.children) {
+      if (types.has(node.name)) {
+        models.push({ type: node.name, ...defaults[node.name], ...node.attrs,
+          materialAttributes: node.materialAttributes });
+      } else if (node.name === 'Base' && node.attrs.file) {
+        let inherited = components(node.attrs.file, active).map(model => ({ ...model }));
+        for (const override of node.children.filter(child => types.has(child.name))) {
+          const matches = model => model.type === override.name
+            && (!override.attrs._tags || model._tags === override.attrs._tags);
+          if (override.attrs._remove_from_base === '1') inherited = inherited.filter(model => !matches(model));
+          else inherited = inherited.map(model => matches(model) ? { ...model, ...override.attrs,
+            materialAttributes: { ...model.materialAttributes, ...override.materialAttributes } } : model);
+        }
+        models.push(...inherited);
+      }
+      // Nested <Entity> nodes describe separate objects.
+    }
+    cache.set(file, models);
+    return models;
+  }
+  return components;
+}
+
+module.exports = { parseGameXml, createComponentResolver };

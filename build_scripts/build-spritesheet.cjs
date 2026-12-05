@@ -28,7 +28,7 @@ const JSZip = require("jszip");
 const { PNG } = require("pngjs");
 const { createHash } = require("node:crypto");
 const { buildSpellCards } = require("./spell-card-sprites.cjs");
-const { buildPhysicsMaterialSprites } = require("./physics-material-sprites.cjs");
+const { appendPhysicsMaterialSprites } = require("./physics-material-sprites.cjs");
 const { spritesheetInputFingerprint, hasCurrentSpritesheet, saveSpritesheetCache } = require("./spritesheet-cache.cjs");
 
 const DATA_ZIP = path.resolve(__dirname, "..", "public", "data.zip");
@@ -788,12 +788,7 @@ async function main() {
 
   // Keep existing atlas rectangles stable. Add these entity-specific material
   // variants at the end because multiple entities share one normal image.
-  for (const sprite of await buildPhysicsMaterialSprites(zip)) {
-    sprites.push(sprite);
-    if (sprite.key.startsWith("enemy:goldnugget")) {
-      aliases.push({ from: sprite.key, to: sprite.key.replace("enemy:", "item:") });
-    }
-  }
+  const physicsAliases = await appendPhysicsMaterialSprites(zip, sprites, getAtlasKey);
   console.log(`[build-spritesheet] Total sprites: ${sprites.length}`);
 
   let curX = 0;
@@ -821,11 +816,17 @@ async function main() {
       if (s.xmlData.animations) atlasEntry.anims = s.xmlData.animations;
     }
 
+    if (s.physics) atlasEntry.physics = s.physics;
     atlas[s.key] = atlasEntry;
     s._px = curX;
     s._py = curY;
     curX += s.width + 1;
     rowHeight = Math.max(rowHeight, s.height);
+  }
+
+  for (const { from, to, physics } of physicsAliases) {
+    atlas[to] = { ...atlas[from] };
+    if (physics) atlas[to].physics = physics;
   }
 
   // Add backward-compatible aliases

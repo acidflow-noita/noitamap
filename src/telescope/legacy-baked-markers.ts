@@ -1,21 +1,23 @@
 import Flatbush from 'flatbush';
 import type { MarkerData } from './poi-spatial-index';
 import { getMimicEntityId, MIMIC_SPRITES_VERSION } from './poi-mimics';
-import { PHYSICS_SPRITES_VERSION } from './scale-stones';
+import { PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from './scale-stones';
 
-const physicsKeys = new Set(['enemy:physics_sun_rock', 'enemy:physics_darksun_rock',
+const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_darksun_rock',
   ...['goldnugget', 'goldnugget_10', 'goldnugget_50', 'goldnugget_200', 'goldnugget_1000']
     .flatMap(id => ['item:' + id, 'enemy:' + id])]);
 
 /** Old bakes omitted some mimics and drew the RGB normal maps of physics
- * pickups. The corrected physics sprites have exactly the same alpha masks. */
+ * pickups. Later bakes also include the idols and ending rewards. */
 export function legacyBakedMarkerData(data: MarkerData, mimicVersions?: Record<number, number>,
   physicsVersions?: Record<number, number>): MarkerData | null {
   const items = data.items.filter(({ poi, pw, spriteKey }) => {
     const root = Array.isArray(spriteKey) ? spriteKey[0] : spriteKey;
-    if (physicsKeys.has(root)) {
+    const required = firstPhysicsSprites.has(root) ? SCALE_STONES_VERSION
+      : data.atlas[root]?.physics ? PHYSICS_SPRITES_VERSION : 0;
+    if (required) {
       const version = physicsVersions?.[pw];
-      return !Number.isSafeInteger(version) || version! < PHYSICS_SPRITES_VERSION;
+      return !Number.isSafeInteger(version) || version! < required;
     }
     if (Number.isSafeInteger(mimicVersions?.[pw]) && mimicVersions![pw] >= MIMIC_SPRITES_VERSION) return false;
     if (poi.type === 'item') return ['mimic', 'chest_leggy', 'refresh_mimic'].includes(String(poi.item));

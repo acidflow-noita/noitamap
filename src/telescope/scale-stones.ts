@@ -1,7 +1,9 @@
 import type { GenerationResult, PixelScene, POI } from './telescope-adapter';
 
-/** Bakes with this revision shade physics pickups and place the stones on the pans. */
-export const PHYSICS_SPRITES_VERSION = 1;
+/** The first material-aware bake also moved the two stones onto the pans. */
+export const SCALE_STONES_VERSION = 1;
+/** Includes inherited pickup and ending-reward materials. */
+export const PHYSICS_SPRITES_VERSION = 2;
 
 // scale.lua spawns the bodies at (64,109) and (255,108) in scale.png. They
 // drop and settle on the pans. The native Regular capture puts their 40px
@@ -20,18 +22,28 @@ export function scaleStones(scenes: readonly Pick<PixelScene, 'key' | 'x' | 'y'>
   }));
 }
 
-// Row insets of the legacy normals_orb_40_noise.png alpha mask. A tight
-// contour preserves neighboring scene pixels on every DZI zoom level.
-export function legacyScaleStoneOutlines() {
-  const top = [17, 14, 11, 9, 8, 7, 6, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0];
-  const rows = [...top, ...top.slice().reverse()];
-  const left = rows.flatMap((x, y) => [
+// Pixel-edge contours preserve the surrounding artwork when an old, burned-in
+// sprite is clipped out of a DZI. Trace the left edge down and the right edge up.
+function pixelOutline(left: number[], right: number[]) {
+  const edge = (rows: number[]) => rows.flatMap((x, y) => [
     ...(x !== rows[y - 1] ? [{ x, y }] : []),
     ...(x !== rows[y + 1] ? [{ x, y: y + 1 }] : []),
   ]);
-  const outline = [...left, ...left.slice().reverse().map(({ x, y }) => ({ x: 40 - x, y }))];
+  return [...edge(left), ...edge(right).reverse()];
+}
+
+export function legacyScaleStoneOutlines() {
+  const top = [17, 14, 11, 9, 8, 7, 6, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0, 0];
+  const rows = [...top, ...top.slice().reverse()];
+  const outline = pixelOutline(rows, rows.map(x => 40 - x));
   return STONES.map(stone => outline.map(p => ({ x: stone.legacyX - 20 + p.x, y: 8 - 20 + p.y })));
 }
+
+// A commented-out image_file made the two statue pickups use goldnugget_12px.png.
+export const legacyStatueNuggetOutline = pixelOutline(
+  [6, 4, 2, 1, 0, 0, 0, 0, 1, 1, 2, 4],
+  [9, 10, 11, 12, 12, 12, 12, 12, 11, 10, 9, 8],
+);
 
 type ScaleWorld = Pick<GenerationResult, 'poisByPW' | 'pixelScenesByPW'>;
 

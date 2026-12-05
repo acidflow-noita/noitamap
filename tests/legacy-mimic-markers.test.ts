@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import Flatbush from 'flatbush';
+import atlas from '../src/data/atlas.json';
 import { legacyBakedMarkerData } from '../src/telescope/legacy-baked-markers';
 import { serializeGenerationForBake, hydrateBakedGeneration } from '../src/telescope/baked-generation';
 import { createBakedWorldMetadata } from '../build_scripts/baked-world-metadata.mjs';
@@ -56,6 +57,14 @@ describe('legacy daily mimic artwork compatibility', () => {
     expect(legacyBakedMarkerData(data, current, current)).toBeNull();
   });
 
+  it('repairs expanded physics sprites on first-revision bakes without redrawing settled stones', () => {
+    const data = { ...fixture(), atlas };
+    data.items = ['enemy:physics_sun_rock', 'item:goldnugget_200000', 'item:bloodmoney_x', 'enemy:gold_reward', 'item:goldnugget_50']
+      .map((spriteKey, i) => ({ ...data.items[i], pw: 0, spriteKey }));
+    expect(legacyBakedMarkerData(data, { 0: 1 }, { 0: 1 })!.items).toEqual(data.items.slice(1, 4));
+    expect(legacyBakedMarkerData(data, { 0: 1 }, { 0: 2 })).toBeNull();
+  });
+
   it('preserves a new decoration revision through publication and hydration without upgrading legacy serialization', () => {
     const generation: GenerationResult = {
       seed: 1344443116, ngPlus: 0, isNGP: false, worldSize: 70, worldCenter: 35, parallelWorlds: [-1, 0, 1],
@@ -76,11 +85,14 @@ describe('legacy daily mimic artwork compatibility', () => {
     expect(hydrateBakedGeneration(slices).bakedMimicSpritesVersionByPW).toEqual({ '-1': 1, '0': 1, '1': 1 });
     expect(serializeGenerationForBake(hydrateBakedGeneration(slices))!.mimicSpritesVersion).toBe(1);
     expect(serializeGenerationForBake(hydrateBakedGeneration(slices))!.physicsSpritesVersion).toBe(1);
+    slices[0].physicsSpritesVersion = 2;
+    expect(serializeGenerationForBake(hydrateBakedGeneration(slices))!.physicsSpritesVersion).toBe(1);
+    expect(serializeGenerationForBake(hydrateBakedGeneration([slices[0]]))!.physicsSpritesVersion).toBe(2);
     delete slices[1].mimicSpritesVersion;
     delete slices[1].physicsSpritesVersion;
     const legacy = hydrateBakedGeneration(slices);
     expect(legacy.bakedMimicSpritesVersionByPW).toEqual({ '-1': 1, '0': 0, '1': 1 });
-    expect(legacy.bakedPhysicsSpritesVersionByPW).toEqual({ '-1': 1, '0': 0, '1': 1 });
+    expect(legacy.bakedPhysicsSpritesVersionByPW).toEqual({ '-1': 2, '0': 0, '1': 1 });
     expect(serializeGenerationForBake(legacy)!.physicsSpritesVersion).toBeUndefined();
     expect(serializeGenerationForBake(legacy)!.mimicSpritesVersion).toBeUndefined();
     expect(serializeGenerationForBake(hydrateBakedGeneration([slices[1]]))!.mimicSpritesVersion).toBeUndefined();

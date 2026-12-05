@@ -95,10 +95,11 @@ export function serializeGenerationForBake(result: GenerationResult): BakedGener
     const version = result.bakedMimicSpritesVersionByPW?.[pw];
     return Number.isSafeInteger(version) && version! >= MIMIC_SPRITES_VERSION;
   });
-  const knownPhysicsSprites = (result.parallelWorlds || [-1, 0, 1]).every(pw => {
+  const physicsVersions = (result.parallelWorlds || [-1, 0, 1]).map(pw => {
     const version = result.bakedPhysicsSpritesVersionByPW?.[pw];
-    return Number.isSafeInteger(version) && version! >= PHYSICS_SPRITES_VERSION;
+    return Number.isSafeInteger(version) ? version! : 0;
   });
+  const physicsVersion = Math.min(PHYSICS_SPRITES_VERSION, ...physicsVersions);
   const pixelScenesByPW: Record<string, any[]> = {};
   for (const [pw, scenes] of Object.entries(result.pixelScenesByPW || {})) {
     pixelScenesByPW[pw] = (scenes as any[]).map((s) => ({
@@ -115,7 +116,7 @@ export function serializeGenerationForBake(result: GenerationResult): BakedGener
   return {
     version: BAKED_GENERATION_VERSION,
     mimicSpritesVersion: knownMimicSprites ? MIMIC_SPRITES_VERSION : undefined,
-    physicsSpritesVersion: knownPhysicsSprites ? PHYSICS_SPRITES_VERSION : undefined,
+    physicsSpritesVersion: physicsVersions.length && physicsVersion > 0 ? physicsVersion : undefined,
     reportInventory: createReportInventorySnapshot(result.seed,
       getAllPOIsFlat(completed), result.parallelWorlds),
     seed: result.seed,
