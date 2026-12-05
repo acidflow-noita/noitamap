@@ -42,17 +42,19 @@ describe('streaming setup controls the actual schedule', () => {
       expect(game.stage).toBe('closing'); expect(game.reveals).toHaveLength(i);
       expect(streamSnapshot(game, '/images').phase).toBe('guess');
       expect(acceptParallelGuess(record, guess(record, deadline - 1), deadline + 4000).status).toBe('accepted');
-      tickParallel(record, deadline + 4999); expect(game.reveals).toHaveLength(i);
-      tickParallel(record, deadline + 5000); expect(game.reveals).toHaveLength(i + 1);
+      const revealAt = deadline + 5000;
+      tickParallel(record, revealAt - 1); expect(game.reveals).toHaveLength(i);
+      tickParallel(record, revealAt); expect(game.reveals).toHaveLength(i + 1);
       if (i + 1 === count) {
         expect(game.stage).toBe('complete');
-        expect(game.finishedAt).toBe(deadline + 5000);
+        expect(game.finishedAt).toBe(revealAt);
         expect(game.timing!.resultsUntil).toBeUndefined();
       } else {
-        expect(game.timing!.resultsUntil).toBe(deadline + 35_000);
-        tickParallel(record, deadline + 34_999);
+        const nextRoundAt = revealAt + 15_000;
+        expect(game.timing!.resultsUntil).toBe(nextRoundAt);
+        tickParallel(record, nextRoundAt - 1);
         expect(game.stage).toBe('reveal');
-        tickParallel(record, deadline + 35_000);
+        tickParallel(record, nextRoundAt);
       }
     }
     expect(game.stage).toBe('complete');
@@ -76,7 +78,7 @@ describe('streaming setup controls the actual schedule', () => {
     expect(nextParallelAlarm(record, start + 1000)).toBe(start + 11000);
     tickParallel(record, start + 10999); expect(record.game.reveals).toHaveLength(0);
     tickParallel(record, start + 11000); expect(record.game.reveals).toHaveLength(1);
-    const nextRoundAt = start + 11_000 + 30_000;
+    const nextRoundAt = start + 11_000 + 15_000;
     record = JSON.parse(JSON.stringify(record));
     expect(nextParallelAlarm(record, nextRoundAt - 1)).toBe(nextRoundAt);
     tickParallel(record, nextRoundAt - 1);

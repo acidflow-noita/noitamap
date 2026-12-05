@@ -60,12 +60,14 @@ describe('chat first, timed streamer rounds', () => {
     expect(f.game.round).toBe(0); expect(f.game.timing!.chatRound).toBe(1);
     expect(f.guess(1, streamNow + 13000)).toBe('accepted');
     expect(shortenFinishedWindow(f.game, streamNow + 13000)).toBe(false);
-    closeStreamRound(f.game, streamAnswer, streamNow + 14000);
-    revealStreamRound(f.game, await f.service.reveal(f.session.rounds[0].token, streamHost, streamNow + 14000), streamNow + 14000);
-    expect(shortenFinishedWindow(f.game, streamNow + 14000)).toBe(true);
-    expect(f.game.timing!.deadline).toBe(streamNow + 44_000);
-    expect(streamTick(f.game, streamNow + 44_000)).toBe('advance');
-    advanceStreamRound(f.game, streamNow + 44_000);
+    const revealAt = streamNow + 14_000;
+    closeStreamRound(f.game, streamAnswer, revealAt);
+    revealStreamRound(f.game, await f.service.reveal(f.session.rounds[0].token, streamHost, revealAt), revealAt);
+    expect(shortenFinishedWindow(f.game, revealAt)).toBe(true);
+    const nextRoundAt = revealAt + 15_000;
+    expect(f.game.timing!.deadline).toBe(nextRoundAt);
+    expect(streamTick(f.game, nextRoundAt)).toBe('advance');
+    advanceStreamRound(f.game, nextRoundAt);
     expect(f.game.round).toBe(1); expect(f.game.timing!.chatRound).toBe(2);
   });
 
@@ -137,17 +139,19 @@ describe('chat first, timed streamer rounds', () => {
     expect(streamTick(f.game, f.game.timing!.deadline!)).toBe('advance');
   });
 
-  it('closes chat on its deadline even when the streamer has a 30-second results period', async () => {
+  it('closes chat on its deadline during the 15-second results period', async () => {
     const f = await fixture(); startHostWindow(f.game, streamNow + 93000);
     const deadline = f.game.timing!.deadline!;
     closeStreamRound(f.game, streamAnswer, deadline - 1000);
-    revealStreamRound(f.game, await f.service.reveal(f.session.rounds[0].token, streamHost, deadline - 500), deadline - 500);
+    const revealAt = deadline - 500;
+    revealStreamRound(f.game, await f.service.reveal(f.session.rounds[0].token, streamHost, revealAt), revealAt);
     expect(streamTick(f.game, deadline)).toBeNull();
     expect(f.game.timing!.windows[1]!.closed).toBe(true);
-    expect(f.game.timing!.resultsUntil).toBe(deadline + 29_500);
+    const nextRoundAt = revealAt + 15_000;
+    expect(f.game.timing!.resultsUntil).toBe(nextRoundAt);
     expect(f.guess(1, deadline + STREAM_SUBMISSION_GRACE_MS + 1)).toBe('closed');
-    expect(streamTick(f.game, deadline + 29_499)).toBeNull();
-    expect(streamTick(f.game, deadline + 29_500)).toBe('advance');
+    expect(streamTick(f.game, nextRoundAt - 1)).toBeNull();
+    expect(streamTick(f.game, nextRoundAt)).toBe('advance');
   });
 
   it('supports explicit manual closure without a deadline', async () => {
@@ -184,12 +188,14 @@ describe('chat first, timed streamer rounds', () => {
       expect(streamTick(f.game, end)).toBe('submit');
       closeStreamRound(f.game, i === 3 ? null : streamAnswer, end);
       // Start the review when scoring finishes, including after a slow reveal.
-      revealStreamRound(f.game, await f.service.reveal(f.session.rounds[i].token, streamHost, end + 10000), end + 10000);
+      const revealAt = end + 10_000;
+      revealStreamRound(f.game, await f.service.reveal(f.session.rounds[i].token, streamHost, revealAt), revealAt);
       if (i < 9) {
-        expect(streamTick(f.game, end + 39_999)).toBeNull();
-        expect(streamTick(f.game, end + 40_000)).toBe('advance');
-        advanceStreamRound(f.game, end + 40_000);
-      } else expect(f.game.finishedAt).toBe(end + 10000);
+        const nextRoundAt = revealAt + 15_000;
+        expect(streamTick(f.game, nextRoundAt - 1)).toBeNull();
+        expect(streamTick(f.game, nextRoundAt)).toBe('advance');
+        advanceStreamRound(f.game, nextRoundAt);
+      } else expect(f.game.finishedAt).toBe(revealAt);
     }
     expect(f.game.stage).toBe('complete');
     expect(f.game.timing!.windows.filter(Boolean)).toHaveLength(10);
