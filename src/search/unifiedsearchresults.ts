@@ -847,13 +847,23 @@ export class UnifiedSearchResults extends EventEmitter2 {
                   itemImg.classList.add("pixelated-image");
                   itemImg.style.backgroundColor = "#1a1a1a";
                   itemImg.style.borderRadius = "2px";
-                  itemImg.style.padding = "1px";
                   itemImg.style.border = "1px solid #333";
-                  itemImg.onload = () => {
-                    itemImg.style.width = `${itemImg.naturalWidth * 2}px`;
-                    itemImg.style.height = `${itemImg.naturalHeight * 2}px`;
-                  };
                   const itemName = item.item || item.type || "";
+                  if ((result as any).type === "starting_loadout" &&
+                      ["potion", "potion_normal", "potion_empty"].includes(itemName)) {
+                    // Match the 40px spell frame and the padding around each starting wand.
+                    itemImg.style.boxSizing = "content-box";
+                    itemImg.style.width = "40px";
+                    itemImg.style.height = "40px";
+                    itemImg.style.padding = "2px";
+                    itemImg.style.objectFit = "contain";
+                  } else {
+                    itemImg.style.padding = "1px";
+                    itemImg.onload = () => {
+                      itemImg.style.width = `${itemImg.naturalWidth * 2}px`;
+                      itemImg.style.height = `${itemImg.naturalHeight * 2}px`;
+                    };
+                  }
                   itemImg.title = itemName;
                   getPOISpriteFirstFrame(item).then((url) => {
                     if (url) itemImg.src = url;
