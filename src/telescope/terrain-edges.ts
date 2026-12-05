@@ -9,6 +9,7 @@ import { stampWorldMaterialTile } from "./scene-material-edges";
 import { compositeTerrain } from "./terrain-backgrounds";
 import { readRGBA, writeRGBA } from "./terrain-scenes";
 import type { GLTerrainGeneration } from "./gl-terrain-tile-source";
+import type { WriteMaterialRow } from "./material-cache";
 export type TerrainMaterialAt = (x: number, worldY: number) => number;
 export interface TerrainLiquidMask {
   pixels: Uint8Array;
@@ -27,6 +28,7 @@ export async function createTerrainEdges(
   config: Record<string, any>,
   width: number,
   materialAt?: TerrainMaterialAt,
+  writeRow?: WriteMaterialRow,
 ) {
   await initEdgeDecalAtlas();
   const field = materialAt
@@ -68,9 +70,13 @@ export async function createTerrainEdges(
       const left = x - pad,
         top = y - pad;
       const materials = new Int16Array(pw * ph);
-      for (let py = 0; py < ph; py++)
-        for (let px = 0; px < pw; px++)
-          materials[py * pw + px] = sample(left + px, top + py);
+      for (let py = 0; py < ph; py++) {
+        if (writeRow) {
+          writeRow(left, top + py, materials, py * pw, pw);
+        } else {
+          for (let px = 0; px < pw; px++) materials[py * pw + px] = sample(left + px, top + py);
+        }
+      }
       const sceneGrids = (index?.search(left, top, left + pw, top + ph) ?? [])
         .sort((a, b) => a - b)
         .map((id) => {

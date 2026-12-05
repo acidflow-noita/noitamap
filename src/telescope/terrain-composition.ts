@@ -11,6 +11,7 @@ import {
 import { buildMatColorTable } from "noita-telescope-full-pixels/gl/engine_resources.js";
 import { createStaticTerrainMask } from "./static-terrain-mask";
 import { createTerrainEdges, type TerrainMaterialAt } from "./terrain-edges";
+import type { WriteMaterialRow } from "./material-cache";
 import {
   createBackgroundOwnership,
   sceneBiomeNames,
@@ -48,6 +49,7 @@ export async function createTerrainComposition(
   width: number,
   materialAt?: TerrainMaterialAt,
   lattice?: any,
+  writeMaterialRow?: WriteMaterialRow,
 ) {
   const ownership = createPixelTerrainOwnership(
     gen.tileLayers,
@@ -85,7 +87,7 @@ export async function createTerrainComposition(
           : 0;
       })
     : null;
-  const edges = await createTerrainEdges(gen, config, width, materialAt);
+  const edges = await createTerrainEdges(gen, config, width, materialAt, writeMaterialRow);
   const staticMask = createStaticTerrainMask(gen.sceneData?.staticMasks);
   const liquidIds = await loadLiquidMaterialIds();
   const water = createLiquidSurfacePainter(
