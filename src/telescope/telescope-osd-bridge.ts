@@ -132,7 +132,8 @@ import { perkNameKey, perkDescKey } from './perk-i18n';
 import { canonicalEntityId } from './entity-canonical';
 import { formatWandName, getPOIDisplayName } from './poi-display-name';
 import { getMimicEntityId, MIMIC_SPRITES_VERSION } from './poi-mimics';
-import { legacyMimicMarkerData } from './legacy-mimic-markers';
+import { legacyBakedMarkerData } from './legacy-baked-markers';
+import { PHYSICS_SPRITES_VERSION } from './scale-stones';
 import { poiNavigationOffsets } from './poi-navigation-offsets';
 import { cameraPixelDelta, readCameraMatrix } from '../portals/geometry';
 import { addBakedDZIsToOSD, type BakedDziPlacement } from './baked-dzi-loader';
@@ -1037,7 +1038,7 @@ let _decorDraws: DecorDraw[] | null = null;
 export async function prepareDecorationExport(
   result: GenerationResult,
   includeScenes = true
-): Promise<{ cellSize: number; cells: { cx: number; cy: number }[]; mimicSpritesVersion: number } | null> {
+): Promise<{ cellSize: number; cells: { cx: number; cy: number }[]; mimicSpritesVersion: number; physicsSpritesVersion: number } | null> {
   const draws: DecorDraw[] = [];
 
   // 1. Pixel scenes (z-order below markers, so pushed first).
@@ -1109,7 +1110,7 @@ export async function prepareDecorationExport(
   console.log(
     `[OSD Bridge] Decor export prepared: ${sceneCount} scenes + ${draws.length - sceneCount} sprite layers, ${cells.length} cells`
   );
-  return { cellSize: DECOR_CELL, cells, mimicSpritesVersion: MIMIC_SPRITES_VERSION };
+  return { cellSize: DECOR_CELL, cells, mimicSpritesVersion: MIMIC_SPRITES_VERSION, physicsSpritesVersion: PHYSICS_SPRITES_VERSION };
 }
 
 /** Render one decor grid cell; returns a PNG data URL or null when empty. */
@@ -4687,10 +4688,10 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
       if (ci.item === 'gold' || ci.item === 'goldnugget') {
         const goldBox = document.createElement('div');
         goldBox.className = 'poi-loot-chip';
-        if (ciKey) {
-          const canvas = scaledSprite(ciKey);
-          if (canvas) goldBox.appendChild(canvas);
-        }
+        // The chest's amount is an aggregate. This is the game's inventory
+        // glyph trimmed to its six visible pixels on each axis.
+        const canvas = scaledSprite('item:goldnugget_icon');
+        if (canvas) goldBox.appendChild(canvas);
         const label = document.createElement('span');
         label.style.cssText = 'font-size:0.8em;color:var(--warning-fg)';
         label.textContent = ci.amount ? `$${ci.amount}` : i18next.t('poi.gold', 'Gold');
@@ -5285,8 +5286,7 @@ export async function renderGenerationResult(
   bakedDZIsAlreadyOnScreen?: boolean,
   // When true, the baked DZIs already carry pixel scenes + POI marker sprites
   // in their pixels. Skip addPixelScenes() and the marker tile source entirely
-  // so the live map keeps the static-map render path (except a small missing-
-  // mimic overlay for older bakes). POI clicks come from the spatial index built off
+  // except for the sprite repairs older bakes need. POI clicks use the spatial index built from
   // the prebaked generation.json (installClickHandler below).
   bakedDecorations?: boolean,
   forceApproximateTerrain = false,
@@ -5585,10 +5585,9 @@ export async function renderGenerationResult(
       const emitItemsDone = markerRequest.completeProgress;
 
       const visibleMarkerData = bakedDecorations
-        ? legacyMimicMarkerData(markerData, result.bakedMimicSpritesVersionByPW) : markerData;
+        ? legacyBakedMarkerData(markerData, result.bakedMimicSpritesVersionByPW, result.bakedPhysicsSpritesVersionByPW) : markerData;
       if (!visibleMarkerData) {
-        // New bakes include every sprite. Legacy bakes get only their missing
-        // mimic icons above the existing DZI, without regenerating terrain.
+        // This world's DZI already contains all current sprite artwork.
         emitItemsDone();
       } else {
         // 2. Add as a custom OSD tiled layer

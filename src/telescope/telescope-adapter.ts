@@ -2,6 +2,7 @@ import { nightmarePitScenes, pitPart, pitBackground, loadPitMaterials } from "./
 import { templeCrystals } from "./temple-crystals";
 import { captureWorlds } from "./world-coverage";
 import { finalizeGeneration } from "./finalize-generation";
+import { scaleStones } from "./scale-stones";
 import { missingNightmareDragons } from "./boss-pois";
 import { bottomElevatorColumns, lowerPlaneSpawnInputs } from "./terrain-elevator";
 import { changedNGPlusWalls } from "./terrain-policy";
@@ -159,6 +160,7 @@ export interface GenerationResult {
   reportInventory?: import("../report-inventory").ReportInventorySnapshot;
   /** Per-world decoration revision, retained when loading old daily bakes. */
   bakedMimicSpritesVersionByPW?: Record<number, number>;
+  bakedPhysicsSpritesVersionByPW?: Record<number, number>;
   seed: number;
   dailySeed?: boolean;
   gameMode?: string;
@@ -1226,27 +1228,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
       biome: "mountain_tree",
     } as any);
 
-    // Sun Rock / Dark Sun Rock: spawned at the Scales when progress_sun /
-    // progress_darksun are set (scale.lua). Daily = everything unlocked, so both
-    // appear. Single fixed overworld coord (the Scales, structures.json).
-    poisByPW["0,0"]?.push({
-      type: "item",
-      item: "sun_rock",
-      name: "Sunstone",
-      wiki: "https://noita.wiki.gg/wiki/Celestial_Scale",
-      x: 13030,
-      y: 8,
-      biome: "wandcave",
-    } as any);
-    poisByPW["0,0"]?.push({
-      type: "item",
-      item: "darksun_rock",
-      name: "Dark Sunstone",
-      wiki: "https://noita.wiki.gg/wiki/Celestial_Scale",
-      x: 13090,
-      y: 8,
-      biome: "wandcave",
-    } as any);
+    poisByPW["0,0"]?.push(...scaleStones(pixelScenesByPW["0,0"] ?? []));
 
     // Iron (steel) chest holding The End Of Everything (ALL_SPELLS) in the deep
     // End of Everything room. Fixed main-world spawn the telescope scanner never

@@ -28,6 +28,7 @@ const JSZip = require("jszip");
 const { PNG } = require("pngjs");
 const { createHash } = require("node:crypto");
 const { buildSpellCards } = require("./spell-card-sprites.cjs");
+const { buildPhysicsMaterialSprites } = require("./physics-material-sprites.cjs");
 const { spritesheetInputFingerprint, hasCurrentSpritesheet, saveSpritesheetCache } = require("./spritesheet-cache.cjs");
 
 const DATA_ZIP = path.resolve(__dirname, "..", "public", "data.zip");
@@ -755,8 +756,6 @@ async function main() {
   }
   console.log(`[build-spritesheet] Added ${spellCards.length} native spell cards`);
 
-  console.log(`[build-spritesheet] Total sprites: ${sprites.length}`);
-
   // ─── Grayscale variants for pillar segments ────────────────────────────────
   // Achievement-pillar segments render in full colour when the achievement is
   // unlocked and desaturated ("not unlocked yet") otherwise. Bake a grayscale
@@ -786,6 +785,16 @@ async function main() {
 
   // Sort by height descending for better packing
   sprites.sort((a, b) => b.height - a.height);
+
+  // Keep existing atlas rectangles stable. Add these entity-specific material
+  // variants at the end because multiple entities share one normal image.
+  for (const sprite of await buildPhysicsMaterialSprites(zip)) {
+    sprites.push(sprite);
+    if (sprite.key.startsWith("enemy:goldnugget")) {
+      aliases.push({ from: sprite.key, to: sprite.key.replace("enemy:", "item:") });
+    }
+  }
+  console.log(`[build-spritesheet] Total sprites: ${sprites.length}`);
 
   let curX = 0;
   let curY = 0;

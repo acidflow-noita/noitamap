@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
+import { Blob as FetchBlob } from 'node:buffer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import revision from '../src/data/spritesheet-revision.json';
+import { url as atlasUrl, revision as atlasRevision } from 'virtual:noitamap-marker-atlas';
+import { revisionedAssetUrl } from '../src/telescope/immutable-assets';
 
 const stored = new Map<string, Response>();
+const atlasSource = revisionedAssetUrl(atlasUrl, atlasRevision);
+const testAtlas = { 'enemy:physics_sun_rock': { x: 0, y: 0, w: 40, h: 40 } };
 let loaded: string[];
 beforeEach(() => {
   vi.resetModules();
+  // Node's Fetch implementation must receive its own Blob when replaying cached bytes in jsdom.
+  vi.stubGlobal('Blob', FetchBlob);
   stored.clear();
   loaded = [];
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
@@ -14,7 +21,8 @@ beforeEach(() => {
     match: async (request: Request) => stored.get(request.url)?.clone(),
     put: async (request: Request, response: Response) => { stored.set(request.url, response.clone()); },
   }) });
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } })));
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url === atlasSource ? Response.json(testAtlas)
+    : new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } })));
   vi.stubGlobal('Image', class {
     onload?: () => void;
     set src(url: string) { loaded.push(url); queueMicrotask(() => this.onload?.()); }
@@ -30,13 +38,17 @@ it('reuses the persistent local spritesheet across reloads and coalesces callers
   let api = await import('../src/telescope/poi-spatial-index');
   const [a, b] = await Promise.all([api.loadSpritesheetAndAtlas(), api.loadSpritesheetAndAtlas()]);
   expect(a.spritesheet).toBe(b.spritesheet);
-  expect(fetch).toHaveBeenCalledExactlyOnceWith(`./assets/spritesheet.png?v=${revision}`, expect.anything());
+  expect(a.atlas).toEqual(testAtlas);
+  expect(a.atlas).toBe(b.atlas);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledWith(`./assets/spritesheet.png?v=${revision}`, expect.anything());
+  expect(fetch).toHaveBeenCalledWith(atlasSource, expect.anything());
   expect(loaded).toEqual(['blob:local-sheet']);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:local-sheet');
   vi.resetModules();
   api = await import('../src/telescope/poi-spatial-index');
-  await api.loadSpritesheetAndAtlas();
-  expect(fetch).toHaveBeenCalledOnce();
+  expect((await api.loadSpritesheetAndAtlas()).atlas).toEqual(testAtlas);
+  expect(fetch).toHaveBeenCalledTimes(2);
   expect(loaded).toEqual(['blob:local-sheet', 'blob:local-sheet']);
 });
 
