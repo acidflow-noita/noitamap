@@ -189,13 +189,16 @@ describe('shared channel guess picker', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const f = mount(`/guess/pvp/${gameCode(id, 'pvp')}/`, { connected: true, login: 'wuote', userId: '456' });
     const state: LiveRoomView = { schema: 1, mode: 'pvp', streaming: false, channel: 'wuote', gameId: id, hostId: '456',
-      revision: 1, phase: 'guess', online: true, paused: false, round: 1, totalRounds: 5, roundId: id,
+      revision: 1, phase: 'guess', difficultyTier: 'normal', online: true, paused: false, round: 1, totalRounds: 5, roundId: id,
       clue: new URL(roundLink('/guess/?channel=wuote', 1, true)).hash.slice(6), expiresAt: Date.now() + 999999,
       timing: { phase: 'play', startsAt: Date.now() - 1000, deadline: Date.now() + 30000, seconds: 30, hostRound: 1, chatRound: 1 },
       pvp: { creator: true, active: true, locked: false, opponentLocked: false, ready: [], players: [
         { id: '456', login: 'wuote', name: 'WUOTE' }, { id: '123', login: 'opponent', name: 'Opponent' },
       ] } };
-    parallel.events!.state(state); ui.pick(streamAnswer);
+    parallel.events!.state(state);
+    await vi.waitFor(() => expect(f.main.querySelector('[data-clue-difficulty]:not([hidden])')?.textContent).toBe('Normal'));
+    expect(f.main.querySelector('[data-clue-maximum]:not([hidden])')?.textContent).toBe('Up to 5,000 points');
+    ui.pick(streamAnswer);
     expect(f.button('Lock guess').disabled).toBe(false);
     expect(f.viewer.watchChat).not.toHaveBeenCalled();
     f.button('Lock guess').click();
@@ -344,12 +347,14 @@ describe('shared channel guess picker', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     let now = Date.now(); vi.spyOn(Date, 'now').mockImplementation(() => now);
     const f = mount(`/guess/wuote/${gameCode(id, 'parallel')}/`, { connected: true, login: 'chatter', userId: '123' });
-    const state: LiveRoomView = { schema: 1, channel: 'wuote', gameId: id, hostId: '456', revision: 1, phase: 'guess',
+    const state: LiveRoomView = { schema: 1, channel: 'wuote', gameId: id, hostId: '456', revision: 1, phase: 'guess', difficultyTier: 'easy',
       online: true, paused: false, round: 1, totalRounds: 5, roundId: id,
       clue: new URL(roundLink('/guess/?channel=wuote', 1, true)).hash.slice(6), expiresAt: now + 999999,
       timing: { phase: 'warmup', startsAt: now - 1000, deadline: now + 5000, seconds: 30, hostRound: 1 } };
     parallel.events!.state(state);
     parallel.events!.status('connected', 'Connected');
+    await vi.waitFor(() => expect(f.main.querySelector('[data-clue-difficulty]:not([hidden])')?.textContent).toBe('Easy'));
+    expect(f.main.querySelector('[data-clue-maximum]:not([hidden])')?.textContent).toBe('Up to 5,000 points');
     ui.pick(streamAnswer);
     f.button('Send guess').click();
     await vi.waitFor(() => expect(parallel.submit).toHaveBeenCalledOnce());

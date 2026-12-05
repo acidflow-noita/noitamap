@@ -9,8 +9,8 @@ beforeEach(() => {
   history.replaceState(null, '', '/guess/daily/?a=daily-one&lng=en');
 });
 
-const app = vi.hoisted(() => ({ request: vi.fn(), publicResult: vi.fn(), auth: vi.fn(), marks: vi.fn(), ApiError: class extends Error { constructor(public status: number, message: string) { super(message); } }, image: vi.fn(), source: vi.fn(), board: vi.fn(), pick: (_p: { x: number; y: number }) => {} }));
-vi.mock('../src/guessr/image-game', () => ({ imageGameRequest: async () => ({ version: 'captured', bounds: { x: -2000, y: -2000, width: 4000, height: 4000 }, overview: '', map: { tiles: '/captured/' } }) }));
+const app = vi.hoisted(() => ({ demo: vi.fn(), request: vi.fn(), publicResult: vi.fn(), auth: vi.fn(), marks: vi.fn(), ApiError: class extends Error { constructor(public status: number, message: string) { super(message); } }, image: vi.fn(), source: vi.fn(), board: vi.fn(), pick: (_p: { x: number; y: number }) => {} }));
+vi.mock('../src/guessr/image-game', () => ({ imageGameRequest: async (path: string) => path === '/config' ? ({ version: 'captured', bounds: { x: -2000, y: -2000, width: 4000, height: 4000 }, overview: '', map: { tiles: '/captured/' } }) : app.demo(path) }));
 vi.mock('../src/guessr/api', () => ({ ApiError: app.ApiError, GameApi: class { request = app.request; publicResult = app.publicResult; image = app.image; }, gameApiOrigin: () => 'https://guessr-api.sage-data.xyz',
   gameAuth: app.auth }));
 vi.mock('../src/guessr/stream-ui', () => ({ StreamUI: class { game = null; save() {} suspend() {} } }));
@@ -24,6 +24,24 @@ vi.mock('../src/guessr/clue-viewport', () => ({ ClueViewport: class {
   async show(_camera: unknown, ready?: () => void) { ready?.(); return true; } destroy() {}
 } }));
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
+
+it('shows the Demo difficulty and full score allowance before placing a pin', async () => {
+  history.replaceState(null, '', '/guess/?lng=en');
+  const { GUESSR_RELEASES } = await import('../src/guessr/changelog');
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'noitamap-guessr-changelog-seen' ? GUESSR_RELEASES[0].id : null, setItem() {}, removeItem() {} });
+  vi.spyOn(window, 'addEventListener').mockImplementation(() => {});
+  document.body.innerHTML = '<div id="guess-app"></div>';
+  app.demo.mockResolvedValue({ id: 'demo-one', version: 'captured', round: 0, totalRounds: 3, stage: 'guess',
+    current: { id: 'round-one', difficultyTier: 'easy', clue: { frames: [
+      { image: '/clue.webp', x: -864, y: -384, width: 1728, height: 768 },
+    ] } }, results: [] });
+  await import('../src/guessr/main');
+  const start = [...document.querySelectorAll('button')].find(button => button.textContent === 'Start demo')!;
+  start.click();
+  await vi.waitFor(() => expect(document.querySelector('[data-clue-difficulty]:not([hidden])')?.textContent).toBe('Easy'));
+  expect(document.querySelector('[data-clue-maximum]:not([hidden])')?.textContent).toBe('Up to 5,000 points');
+  expect(app.demo).toHaveBeenCalledExactlyOnceWith('/sessions');
+});
 
 it('shows already played and only result review for a completed Daily even without a history row', async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
@@ -53,7 +71,7 @@ it('uses the daily tile set and shared exploration controls, then submits their 
   const clue = { frames: [{ image: 'https://a1b2c3d4.daily-test.pages.dev/images/' + 'a'.repeat(32) + '.webp', x: -1200, y: -600, width: 2400, height: 1200 }] };
   const config = { version: 'daily-version', bounds: { x: -1000, y: -1000, width: 2000, height: 2000 }, overview: '', map: { tiles: '/daily-reference/' } };
   const daily = { id: 'daily-one', challengeId: 'daily-test', day: '2026-10-25', title: 'Daily', totalRounds: 10, round: 0,
-    status: 'active', config, clue, bounds: config.bounds, image: null, submitted: [], results: [] };
+    status: 'active', difficultyTier: 'normal', config, clue, bounds: config.bounds, image: null, submitted: [], results: [] };
   app.request.mockImplementation(async (path: string, options?: { body: any }) => {
     if (path === '/api/attempts/daily-one') return daily;
     if (path.endsWith('/guess')) return { ...daily, round: 1, results: [{ ordinal: 0, answer: { x: 0, y: 0 }, name: 'Mines', biome: 'Mines',
@@ -62,6 +80,8 @@ it('uses the daily tile set and shared exploration controls, then submits their 
   });
   await import('../src/guessr/main');
   await vi.waitFor(() => expect(document.querySelector('[aria-label="Zoom out"]')).not.toBeNull());
+  expect(document.querySelector('[data-clue-difficulty]:not([hidden])')?.textContent).toBe('Normal');
+  expect(document.querySelector('[data-clue-maximum]:not([hidden])')?.textContent).toBe('Up to 5,000 points');
   expect(document.querySelector('.daily-share-open')).toBeNull();
   expect(document.querySelector('.game-actions')).toBeNull();
   expect(document.querySelector('.guess-map-toolbar #confirm-guess')).not.toBeNull();
@@ -71,6 +91,7 @@ it('uses the daily tile set and shared exploration controls, then submits their 
   const zoom = document.querySelector<HTMLButtonElement>('button[aria-label="Zoom out"]')!;
   await vi.waitFor(() => expect(zoom.disabled).toBe(false)); zoom.click();
   await vi.waitFor(() => expect(zoom.disabled).toBe(false));
+  expect(document.querySelector('[data-clue-maximum]')?.textContent).toBe('Up to 4,600 points');
   app.pick({ x: 0, y: 0 });
   document.querySelector<HTMLButtonElement>('#confirm-guess')!.click();
   await vi.waitFor(() => expect(app.request).toHaveBeenCalledWith('/api/attempts/daily-one/guess', expect.objectContaining({ body: expect.objectContaining({ maximum: 4600, guess: { x: 0, y: 0 } }) })));
