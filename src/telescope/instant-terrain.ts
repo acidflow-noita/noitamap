@@ -2,6 +2,7 @@ import { visibleWorldSpan } from "./world-coverage";
 import { createInstantClip } from "./instant-terrain-clip";
 import { createInstantTerrainViewport, type InstantTerrainViewportPlan } from "./instant-terrain-viewport";
 import type { TerrainArtwork } from "./pixel-scene-tile-source";
+import { waitForGenerationWork } from "./generation-task";
 export { createInstantClip } from "./instant-terrain-clip";
 import type {
   GLTerrainDeps,
@@ -304,7 +305,7 @@ export function createInstantTileSource(options: {
           if (!native) options.onTile?.(sampled.width * sampled.height, performance.now() - started);
           const result = reduceInstantTile(captured.canvas, view.width, view.height);
           if (options.artwork) {
-            const art = await options.artwork;
+            const art = await waitForGenerationWork(options.artwork, controller.signal);
             controller.signal.throwIfAborted();
             if (art) await art.paint(result, view, controller.signal);
             controller.signal.throwIfAborted();
@@ -577,6 +578,40 @@ function priorityAtCamera(view: NonNullable<ReturnType<typeof instantTileView>>,
 
 /** OSD retains camera transforms, layer ordering, tile caching and screenshots.
  * Once visible, all regions continue cooking native pixels independently of zoom. */
+/** Capture GPU output once while scene inputs prepare. Only its completed
+ * composition may enter the viewport's world-coordinate frame cache. */
+export async function renderFinishedFrame(renderer: {
+  renderViewportSync?: (plan: InstantTerrainViewportPlan) => CanvasImageSource;
+  renderViewport: (plan: InstantTerrainViewportPlan, signal: AbortSignal) => Promise<CanvasImageSource>;
+}, plan: InstantTerrainViewportPlan, signal: AbortSignal, artworkReady: Promise<TerrainArtwork | void>, drawTerrain = true) {
+  signal.throwIfAborted();
+  const canvas = document.createElement('canvas');
+  canvas.width = plan.pixelWidth;
+  canvas.height = plan.pixelHeight;
+  try {
+    const ctx = canvas.getContext('2d')!;
+    if (drawTerrain) {
+      // Copy the shared GPU canvas in the same task as the draw.
+      const image = renderer.renderViewportSync
+        ? renderer.renderViewportSync(plan) : await renderer.renderViewport(plan, signal);
+      try {
+        signal.throwIfAborted();
+        ctx.drawImage(image, 0, 0);
+      } finally {
+        if ('close' in image) image.close();
+      }
+    }
+    const artwork = await waitForGenerationWork(artworkReady, signal);
+    signal.throwIfAborted();
+    if (artwork) await artwork.paint(ctx, plan, signal);
+    signal.throwIfAborted();
+    return canvas;
+  } catch (error) {
+    canvas.width = canvas.height = 0;
+    throw error;
+  }
+}
+
 export async function addInstantTerrain(
   viewer: any,
   gen: GLTerrainGeneration & { parallelWorlds?: number[] },
@@ -781,31 +816,8 @@ export async function addInstantTerrain(
       const minX = Math.min(...regions.map(region => region.x));
       const maxX = Math.max(...regions.map(region => region.x + region.width));
       const bounds = { x: minX, y: WORLD_TOP - WORLD_HEIGHT, width: maxX - minX, height: 3 * WORLD_HEIGHT };
-      async function renderFrame(plan: InstantTerrainViewportPlan, signal: AbortSignal, drawTerrain = true) {
-        const art = await presentationReady;
-        lifetime.signal.throwIfAborted();
-        signal.throwIfAborted();
-        const canvas = document.createElement('canvas');
-        canvas.width = plan.pixelWidth;
-        canvas.height = plan.pixelHeight;
-        try {
-          const ctx = canvas.getContext('2d')!;
-          if (drawTerrain) {
-            // Copy the shared GPU canvas in the same task as the draw.
-            // Finishing rooms and edges can yield to the next camera request.
-            const image = mainRenderer.renderViewportSync
-              ? mainRenderer.renderViewportSync(plan) : await mainRenderer.renderViewport(plan, signal);
-            try { ctx.drawImage(image, 0, 0); } finally { image.close?.(); }
-          }
-          signal.throwIfAborted();
-          if (art) await art.paint(ctx, plan, signal);
-          signal.throwIfAborted();
-          return canvas;
-        } catch (error) {
-          canvas.width = canvas.height = 0;
-          throw error;
-        }
-      }
+      const renderFrame = (plan: InstantTerrainViewportPlan, signal: AbortSignal, drawTerrain = true) =>
+        renderFinishedFrame(mainRenderer, plan, AbortSignal.any([lifetime.signal, signal]), presentationReady, drawTerrain);
       let emptyViewReported = false, checkingEmptyView = false;
       viewport = createInstantTerrainViewport({
         viewer: osd, bounds, signal: lifetime.signal,

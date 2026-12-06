@@ -1,62 +1,64 @@
-import { readFileSync } from 'node:fs';
 import { createCanvas } from '@napi-rs/canvas';
-import { createSourceFile, isMethodDeclaration, ScriptTarget, transpileModule, type Node } from 'typescript';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderFinishedFrame } from '../src/telescope/instant-terrain';
+import type { TerrainArtwork } from '../src/telescope/pixel-scene-tile-source';
 
-// Exercise the production startup callback without booting a browser/worker.
-const source = createSourceFile('instant-terrain.ts', readFileSync('src/telescope/instant-terrain.ts', 'utf8'), ScriptTarget.Latest);
-const callbacks: string[] = [];
-function visit(node: Node) {
-  if (isMethodDeclaration(node) && node.name.getText(source) === 'renderFrame') callbacks.push(node.getText(source));
-  node.forEachChild(visit);
+const plan = { x: -8, y: 16, width: 8, height: 4, pixelWidth: 8, pixelHeight: 4, scale: 1 };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
 }
-visit(source);
-expect(callbacks).toHaveLength(1);
-const js = transpileModule(`const startup = { ${callbacks[0]} };`, { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
-const plan = { x: 0, y: 0, width: 8, height: 4, pixelWidth: 8, pixelHeight: 4, scale: 1 };
-function gate() {
-  let resolve!: () => void;
-  return { promise: new Promise<void>(done => { resolve = done; }), release: () => resolve() };
-}
-const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-function fixture(direct = true) {
-  const artwork = gate(), gpu = gate(), lifetime = new AbortController();
-  const image = createCanvas(8, 4), context = image.getContext('2d');
-  context.fillStyle = '#20c060'; context.fillRect(0, 0, 8, 4);
-  const renderer = direct ? { renderViewportSync: vi.fn(() => image), waitForViewport: vi.fn(() => gpu.promise) } : {};
-  const display = { render: vi.fn(async () => image) };
-  const render = new Function('mainRenderer', 'presentationReady', 'display', 'document', `${js}; return startup.renderFrame;`)(
-    renderer, artwork.promise, display, { createElement: () => createCanvas(1, 1) });
-  return { artwork, gpu, lifetime, renderer, display, render, image };
-}
-describe('first terrain frame startup', () => {
-  it.each(['artwork', 'gpu'] as const)('submits the requested GPU view early but waits for both prerequisites (%s finishes first)', async first => {
-    const f = fixture(); let published = false;
-    const pending = f.render(plan, f.lifetime.signal, false).then((image: any) => { published = true; return image; });
-    expect((f.renderer as any).renderViewportSync).toHaveBeenCalledExactlyOnceWith(plan);
-    f[first].release(); await flush();
-    expect(published).toBe(false);
-    expect((f.renderer as any).renderViewportSync).toHaveBeenCalledOnce();
-    f[first === 'gpu' ? 'artwork' : 'gpu'].release();
-    const pixels = await pending;
-    expect((f.renderer as any).renderViewportSync).toHaveBeenCalledTimes(2);
-    expect([...pixels.getContext('2d').getImageData(2, 1, 1, 1).data]).toEqual([32, 192, 96, 255]);
-    expect(f.display.render).not.toHaveBeenCalled();
+
+beforeEach(() => vi.stubGlobal('document', { createElement: () => createCanvas(1, 1) }));
+afterEach(() => vi.unstubAllGlobals());
+
+describe('finished terrain frame startup', () => {
+  it.each(['artwork', 'renderer'] as const)('publishes one finished frame when %s is ready first', async first => {
+    const inputs = deferred<TerrainArtwork>(), terrain = deferred<CanvasImageSource>();
+    const source = createCanvas(8, 4), ctx = source.getContext('2d');
+    ctx.fillStyle = '#20c060';
+    ctx.fillRect(0, 0, 8, 4);
+    const art = { destroy: vi.fn(), paint: vi.fn(async (target: CanvasRenderingContext2D) => {
+      target.fillStyle = '#802080';
+      target.fillRect(0, 0, 1, 1);
+    }) };
+    const renderer = { renderViewport: vi.fn(() => terrain.promise) };
+    const signal = new AbortController().signal;
+    const published = vi.fn();
+    const frame = renderFinishedFrame(renderer, plan, signal, inputs.promise);
+    void frame.then(published);
+    expect(renderer.renderViewport).toHaveBeenCalledExactlyOnceWith(plan, signal);
+    const release = {
+      artwork: () => inputs.resolve(art),
+      renderer: () => terrain.resolve(source as unknown as CanvasImageSource),
+    };
+    release[first]();
+    await Promise.resolve();
+    expect(published).not.toHaveBeenCalled();
+    release[first === 'renderer' ? 'artwork' : 'renderer']();
+    const result = (await frame).getContext('2d')!;
+    expect([...result.getImageData(0, 0, 1, 1).data]).toEqual([128, 32, 128, 255]);
+    expect([...result.getImageData(2, 1, 1, 1).data]).toEqual([32, 192, 96, 255]);
+    expect(art.paint).toHaveBeenCalledOnce();
+    expect(renderer.renderViewport).toHaveBeenCalledOnce();
   });
-  it('rejects a cancelled preparation without publishing or redrawing its frame', async () => {
-    const f = fixture(), pending = f.render(plan, f.lifetime.signal, false);
-    f.lifetime.abort();
-    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-    f.gpu.release(); f.artwork.release(); await flush();
-    expect((f.renderer as any).renderViewportSync).toHaveBeenCalledOnce();
-  });
-  it('retains the async fallback artwork barrier and private overview behavior', async () => {
-    const f = fixture(false), pending = f.render(plan, f.lifetime.signal, false);
-    expect(f.display.render).not.toHaveBeenCalled();
-    f.artwork.release(); await pending;
-    expect(f.display.render).toHaveBeenCalledOnce();
-    const overview = fixture(false);
-    await overview.render(plan, overview.lifetime.signal, true);
-    expect(overview.display.render).toHaveBeenCalledOnce();
+
+  it('copies the shared GPU buffer immediately and cancels without showing an unfinished frame', async () => {
+    const inputs = deferred<TerrainArtwork>();
+    const controller = new AbortController();
+    const canvas = createCanvas(8, 4);
+    const renderer = { renderViewportSync: vi.fn(() => canvas as unknown as CanvasImageSource), renderViewport: vi.fn() };
+    const frame = renderFinishedFrame(renderer, plan, controller.signal, inputs.promise);
+    expect(renderer.renderViewportSync).toHaveBeenCalledExactlyOnceWith(plan);
+    controller.abort();
+    await expect(frame).rejects.toMatchObject({ name: 'AbortError' });
+    const art = { paint: vi.fn(), destroy: vi.fn() };
+    inputs.resolve(art);
+    await Promise.resolve();
+    expect(art.paint).not.toHaveBeenCalled();
+    expect(renderer.renderViewportSync).toHaveBeenCalledOnce();
+    expect(renderer.renderViewport).not.toHaveBeenCalled();
   });
 });

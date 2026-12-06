@@ -293,7 +293,9 @@ it('publishes terrain and room artwork together through real AppOSD and leaves t
     expect(source.instantStats.cooking).toBeUndefined();
     expect(backend.configureViewport.mock.calls[0]).toBeDefined();
     for (let i = 0; i < 3; i++) { viewer.forceRedraw(); runFrame(); }
-    expect(pending).toHaveLength(0);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    finish(pending[0]);
+    expect(firstPaint).not.toHaveBeenCalled();
     viewer.viewport.fitBounds(new OSD.Rect(-128, 0, 256, 256), true);
     viewer.forceRedraw(); runFrame();
     release();
@@ -364,13 +366,16 @@ it.each(['cancel', 'destroy', 'outside'])('settles terrain readiness when there 
       });
       expect(firstPaint).toHaveBeenCalledOnce();
     } else {
+      const stats = viewer.world.getItemAt(0).source.instantStats.viewport;
+      const submitted = backend.renderViewport.mock.calls.length;
       if (action === 'cancel') clearInstantTerrain();
       else viewer.destroy();
       expect(disposed).toHaveBeenCalledOnce();
       release();
       await Promise.resolve(); await Promise.resolve();
       expect(firstPaint).not.toHaveBeenCalled();
-      expect(backend.renderViewport).not.toHaveBeenCalled();
+      expect(backend.renderViewport).toHaveBeenCalledTimes(submitted);
+      expect(stats.frames).toBe(0);
     }
     expect(failure).not.toHaveBeenCalled();
   } finally {
