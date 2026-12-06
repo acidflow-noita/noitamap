@@ -1,8 +1,7 @@
-import { saveTerrainView } from './generated-view-cache';
+import { readTerrainView, saveTerrainView } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
 import { createInstantClip } from "./instant-terrain-clip";
 import { createInstantTerrainViewport } from "./instant-terrain-viewport";
-import { createRetainedViewportRenderer } from "./retained-viewport-renderer";
 export { createInstantClip } from "./instant-terrain-clip";
 import type {
   GLTerrainDeps,
@@ -17,11 +16,12 @@ import {
 import type { StaticTerrainMask } from "./static-terrain-mask";
 import { scheduleTerrainWork, wakeTerrainWorkQueue } from "./terrain-work-queue";
 import { setTerrainPlane } from "./instant-terrain-plane";
-import { usesDirectTerrainGPU, prepareInstantTerrain } from "./instant-terrain-backend";
+import { prepareInstantTerrain } from "./instant-terrain-backend";
 import { smoothInstantTile } from "../osd-pixel-rendering";
 import { InstantTerrainCache, copyTerrainContext } from "./instant-terrain-cache";
 import { createInstantCoverage, INSTANT_COVERAGE_EXTRA_LEVELS } from "./instant-terrain-coverage";
 import { RetainedTerrain, retainedTerrainIdentityAsync, type RetainedTerrainRegion, type RetainedTile } from './retained-terrain';
+import { copyTerrainFrame } from './terrain-frame';
 import { createInstantTerrainCooker } from './instant-terrain-cooker';
 export { smoothInstantTile } from "../osd-pixel-rendering";
 
@@ -565,7 +565,7 @@ function priorityAtCamera(view: NonNullable<ReturnType<typeof instantTileView>>,
 }
 
 /** OSD retains camera transforms, layer ordering, tile caching and screenshots.
- * Once visible, all regions continue cooking native pixels independently of zoom. */
+ * The viewport renderer reuses completed world pixels as the camera moves. */
 export async function addInstantTerrain(
   viewer: any,
   gen: GLTerrainGeneration & { parallelWorlds?: number[] },
@@ -587,17 +587,8 @@ export async function addInstantTerrain(
   const retained = new RetainedTerrain();
   const items: any[] = [];
   const sources = new Set<any>();
-  const retainedRegions: { region: InstantRegion; retention: RetainedTerrainRegion }[] = [];
+  const regions: InstantRegion[] = [];
   let viewport: ReturnType<typeof createInstantTerrainViewport> | undefined;
-  let viewportRevision = 0;
-  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-  const refreshViewport = () => {
-    if (!viewport || lifetime.signal.aborted || refreshTimer !== undefined) return;
-    refreshTimer = setTimeout(() => {
-      refreshTimer = undefined;
-      if (!lifetime.signal.aborted) { viewportRevision++; viewport?.refresh(); }
-    }, 100);
-  };
   let clip: ReturnType<typeof createInstantClip> | null = null;
   let failed = false,
     painted = false;
@@ -656,7 +647,6 @@ export async function addInstantTerrain(
     if (lifetime.signal.aborted) return;
     lifetime.abort();
     onDispose?.();
-    clearTimeout(refreshTimer);
     cache.clear();
     retained.dispose();
     clip?.dispose();
@@ -702,7 +692,8 @@ export async function addInstantTerrain(
     return pending;
   };
   try {
-    const retentionIdentity = usesDirectTerrainGPU() ? 'direct-gpu' : await retainedTerrainIdentityAsync(gen, masks, lifetime.signal);
+    const canvasViewport = osd.drawer?.getType?.() === 'canvas' && typeof osd.drawer._drawTiles === 'function';
+    let retentionIdentity = canvasViewport ? undefined : await retainedTerrainIdentityAsync(gen, masks, lifetime.signal);
     if (!isCurrent() || lifetime.signal.aborted)
       throw new DOMException("Obsolete terrain generation", "AbortError");
     const mainRenderer = await getRenderer(0);
@@ -726,8 +717,8 @@ export async function addInstantTerrain(
     clip = createInstantClip(owners, masks);
     mainRenderer.registerLiquidClipping?.({ owners, masks,
       center: deps.getWorldCenter(gen.isNGP, gen.gameMode) });
-    const direct = osd.drawer?.getType?.() === 'canvas'
-      && typeof osd.drawer._drawTiles === 'function' && typeof mainRenderer.configureViewport === 'function';
+    const direct = canvasViewport && typeof mainRenderer.configureViewport === 'function';
+    if (!direct) retentionIdentity ??= await retainedTerrainIdentityAsync(gen, masks, lifetime.signal);
     if (direct) await mainRenderer.configureViewport({ owners, masks,
       center: deps.getWorldCenter(gen.isNGP, gen.gameMode) });
     if (!isCurrent() || lifetime.signal.aborted)
@@ -748,30 +739,22 @@ export async function addInstantTerrain(
           height: WORLD_HEIGHT,
           pw,
         };
+        regions.push(region);
+        if (direct) continue;
         let regionItem: any;
         const retention = retained.region(`${retentionIdentity}/${plane}/${pw}/${region.x},${region.y},${region.width},${region.height}`,
           region.width, region.height);
-        retainedRegions.push({ region, retention });
         const source = createInstantTileSource({
           region,
           deps,
           gen,
           getRenderer: () => getRenderer(plane),
-          workerClipping: direct,
           plane,
           clip,
           cache,
           retention,
           onRetainedTiles: tiles => {
             if (regionItem && !lifetime.signal.aborted) refreshRetainedTerrain(osd, regionItem, tiles);
-            if (viewport && !lifetime.signal.aborted) {
-              const bounds = osd.viewport.getBounds(true).getBoundingBox();
-              if (tiles.some(tile => tile.level === retention.maxLevel
-                && region.x + tile.x * 256 < bounds.x + bounds.width
-                && region.x + (tile.x + 1) * 256 > bounds.x
-                && region.y + tile.y * 256 < bounds.y + bounds.height
-                && region.y + (tile.y + 1) * 256 > bounds.y)) refreshViewport();
-            }
           },
           signal: lifetime.signal,
           onFailure: fail,
@@ -785,8 +768,7 @@ export async function addInstantTerrain(
         });
         source.instantStats = stats;
         sources.add(source);
-        if (!mainRenderer.renderViewportSync) cooker.add(source);
-        if (direct) continue; // Native cooking stays independent of foreground presentation.
+        cooker.add(source);
         viewer.addTiledImage({
           tileSource: source,
           x: region.x,
@@ -807,20 +789,15 @@ export async function addInstantTerrain(
         });
       }
     if (direct) {
-      const minX = Math.min(...retainedRegions.map(({ region }) => region.x));
-      const maxX = Math.max(...retainedRegions.map(({ region }) => region.x + region.width));
+      const minX = Math.min(...regions.map(region => region.x));
+      const maxX = Math.max(...regions.map(region => region.x + region.width));
       const bounds = { x: minX, y: WORLD_TOP - WORLD_HEIGHT, width: maxX - minX, height: 3 * WORLD_HEIGHT };
-      const display = createRetainedViewportRenderer({
-        cache,
-        regions: retainedRegions, renderer: mainRenderer, signal: lifetime.signal,
-        complete: () => cooker.stats.state === 'complete', refresh: refreshViewport,
-        preferStored: restoreTerrain,
-        hasTerrain: plan => clip!.hasTerrain({x:plan.x,y:plan.y,scale:plan.scale,width:plan.pixelWidth,height:plan.pixelHeight}),
-      });
+
       let emptyViewReported = false, checkingEmptyView = false;
+      let savedViewKey = restoreTerrain ? generationKey : undefined;
       viewport = createInstantTerrainViewport({
         saveRestingFrame: generationKey ? (plan, image) => saveTerrainView(generationKey, plan, image) : undefined,
-        viewer: osd, bounds, signal: lifetime.signal, revision: () => viewportRevision, initialOverview: true,
+        viewer: osd, bounds, signal: lifetime.signal, initialOverview: true,
         emptyView() {
           if (emptyViewReported || checkingEmptyView) return;
           checkingEmptyView = true;
@@ -842,6 +819,16 @@ export async function addInstantTerrain(
             presentationReady.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
           });
           signal.throwIfAborted();
+          if (savedViewKey && !preparingOverview) {
+            const key = savedViewKey;
+            savedViewKey = undefined;
+            const saved = await readTerrainView(key, plan);
+            if (saved) {
+              try { await waitForArtwork(); signal.throwIfAborted(); return saved; }
+              catch (error) { saved.close(); throw error; }
+            }
+            signal.throwIfAborted();
+          }
           if (mainRenderer.renderViewportSync) {
             // All terrain inputs and cutouts are already configured. Warm the
             // real requested frame while artwork finishes, then publish only
@@ -860,21 +847,27 @@ export async function addInstantTerrain(
           }
           await waitForArtwork();
           signal.throwIfAborted();
-          return display.render(plan, signal);
+          if (!clip!.hasTerrain({ x: plan.x, y: plan.y, scale: plan.scale, width: plan.pixelWidth, height: plan.pixelHeight })) {
+            const empty = document.createElement('canvas');
+            empty.width = plan.pixelWidth; empty.height = plan.pixelHeight;
+            return empty.getContext('2d')!.canvas;
+          }
+          const image = await mainRenderer.renderViewport(plan, signal);
+          if (image instanceof HTMLCanvasElement)
+            return copyTerrainFrame(image, plan.pixelWidth, plan.pixelHeight);
+          return image;
         },
         firstPaint() {
           if (painted || !isCurrent() || lifetime.signal.aborted) return;
           painted = true;
           stats.firstDrawMs = performance.now() - start;
           if (!emptyViewReported) firstPaint();
-          if (!mainRenderer.renderViewportSync) cooker.start();
           console.info('[Instant terrain] First complete viewport drawn', stats);
         },
         onFailure: fail,
       });
       Object.assign(stats, { presentation: mainRenderer.renderViewportSync ? 'gpu-viewport' : 'viewport',
-        viewport: viewport.stats, display: display.stats,
-        ...(mainRenderer.renderViewportSync ? { cooking: { state: 'not-needed', total: 0, complete: 0 } } : {}) });
+        viewport: viewport.stats, cooking: { state: 'not-needed', total: 0, complete: 0 } });
       viewport.source.instantStats = stats;
       const source = viewport.source;
       // The direct drawer has no OSD tiles. Reuse its ready, clipped terrain

@@ -76,9 +76,10 @@ export async function fetchMapVersions(mapName: MapName): Promise<Record<string,
     const versionFile = new URL('/currentVersion.txt', url);
 
     // We don't want to fetch a cached version of the manifest!
+    const signal = AbortSignal.timeout(STARTUP_REQUEST_TIMEOUT_MS);
     const cacheBustString = await fetch(versionFile, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(STARTUP_REQUEST_TIMEOUT_MS),
+      signal,
     })
       .then(async res => {
         if (res.status !== 200) throw new Error(`Fetch failed: ${res.status} ${res.statusText}`);
@@ -89,7 +90,8 @@ export async function fetchMapVersions(mapName: MapName): Promise<Record<string,
         return version;
       })
       .catch(err => {
-        console.error(err);
+        // A slow version probe uses the same revision the viewer already opened.
+        if (!signal.aborted) console.warn(`[Map tiles] Could not refresh the version for ${versionFile.origin}`, err);
         return cached[versionFile.origin];
       });
 

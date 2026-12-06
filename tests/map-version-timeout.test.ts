@@ -24,7 +24,8 @@ it.each(['headers', 'body'])('keeps stable cached versions if version %s stall',
   const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
     const controller = new AbortController(); controllers.push(controller); return controller.signal;
   });
-  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const error = vi.spyOn(console, 'error');
+  const warn = vi.spyOn(console, 'warn');
   const stalled = (signal: AbortSignal) => new Promise<never>((_resolve, reject) =>
     signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
   const bodies = vi.fn();
@@ -39,5 +40,7 @@ it.each(['headers', 'body'])('keeps stable cached versions if version %s stall',
   const versions = await pending;
   expect(Object.keys(versions)).toHaveLength(3);
   expect(versions).toEqual(cached);
+  expect(error).not.toHaveBeenCalled();
+  expect(warn).not.toHaveBeenCalled();
   expect(timeout).toHaveBeenCalledWith(STARTUP_REQUEST_TIMEOUT_MS);
 });

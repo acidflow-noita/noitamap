@@ -150,11 +150,12 @@ export async function createGPUViewportCompositor(
   const shaders: WebGLShader[] = [];
   const program = gl.createProgram()!;
   const data = gl.createTexture()!, color = gl.createTexture()!;
+  const clearTarget = gl.createFramebuffer()!, transparent = new Float32Array(4);
   let disposed = false, frameWidth = 0, frameHeight = 0, capacityWidth = 0, capacityHeight = 0, camera = '';
   const dispose = () => {
     if (disposed) return; disposed = true;
     shaders.forEach(shader => gl.deleteShader(shader));
-    gl.deleteProgram(program); gl.deleteTexture(data); gl.deleteTexture(color);
+    gl.deleteProgram(program); gl.deleteTexture(data); gl.deleteTexture(color); gl.deleteFramebuffer(clearTarget);
   };
   try {
     for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
@@ -190,6 +191,13 @@ export async function createGPUViewportCompositor(
             capacityWidth = Math.min(maximum, Math.ceil(frameWidth / 128) * 128);
             capacityHeight = Math.min(maximum, Math.ceil(frameHeight / 128) * 128);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, capacityWidth, capacityHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            // Each plane copies only its own rows. Initialize the full allocation
+            // on the GPU before the first partial copy, including its padding.
+            const previousTarget = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, clearTarget);
+            gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+            gl.clearBufferfv(gl.COLOR, 0, transparent);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousTarget);
           }
           for (const { plane, offsetY, view } of terrainViewportStrips(plan, inputs.center)) {
             resources.setPlane(plane);

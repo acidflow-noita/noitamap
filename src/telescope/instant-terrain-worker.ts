@@ -2,6 +2,7 @@ import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
 import { createTerrainViewportCompositor } from './terrain-viewport-compositor';
+import type { createGPUViewportCompositor } from './gpu-viewport-compositor';
 
 if (typeof window === "undefined") (globalThis as any).window = self;
 if (typeof document === "undefined")
@@ -26,7 +27,7 @@ let resources: any;
 let config: any;
 let warm: Promise<void> | undefined;
 let resourcesLoaded: Promise<void> | undefined;
-let presentation: ReturnType<typeof createTerrainViewportCompositor> | undefined;
+let presentation: ReturnType<typeof createTerrainViewportCompositor> | Awaited<ReturnType<typeof createGPUViewportCompositor>> | undefined;
 let activeToken = 0;
 let latestToken = 0;
 let queue: Promise<void> = Promise.resolve();
@@ -177,7 +178,19 @@ self.onmessage = ({ data }) => {
         if (token !== activeToken || token !== latestToken)
           throw new DOMException('Obsolete terrain generation', 'AbortError');
         presentation?.dispose();
-        presentation = createTerrainViewportCompositor(data.inputs);
+        // Clip the finished terrain with the same shader as the main renderer.
+        // Moving each WebGL strip through two resizable 2D surfaces can block
+        // a healthy software adapter for longer than the frame watchdog.
+        try {
+          const { createGPUViewportCompositor } = await import('./gpu-viewport-compositor');
+          presentation = await createGPUViewportCompositor(renderer, data.inputs, data.bounds, new AbortController().signal);
+        } catch {
+          presentation = createTerrainViewportCompositor(data.inputs);
+        }
+        if (token !== latestToken) {
+          presentation.dispose(); presentation = undefined;
+          throw new DOMException('Obsolete terrain generation', 'AbortError');
+        }
         self.postMessage({ id });
       } else if (type === 'frame') {
         if (token !== activeToken || token !== latestToken)

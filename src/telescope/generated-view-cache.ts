@@ -5,8 +5,22 @@ import type { InstantTerrainViewportPlan } from './instant-terrain-viewport';
 
 declare const OpenSeadragon: any;
 const frames = new MapImageCache<InstantTerrainViewportPlan>('noitamap-generated-views-v1', 16 * 1024 * 1024);
-const keyFor = (seed: string) => TELESCOPE_VERSION + '/' + telescopeCacheKey(seed);
+const keyFor = (seed: string) => 'world-pixels-v2/' + TELESCOPE_VERSION + '/' + telescopeCacheKey(seed);
 const pending = new WeakMap<object, () => void>();
+
+/** Only a full-resolution snapshot on the requested seed grid can replace a render. */
+export async function readTerrainView(key: string, plan: InstantTerrainViewportPlan): Promise<ImageBitmap | undefined> {
+  const stored = await frames.get(keyFor(key));
+  if (!stored) return;
+  const p = stored.meta;
+  if (p.x !== plan.x || p.y !== plan.y || p.scale !== plan.scale
+    || p.pixelWidth !== plan.pixelWidth || p.pixelHeight !== plan.pixelHeight) return;
+  try {
+    const image = await createImageBitmap(stored.blob);
+    if (image.width === plan.pixelWidth && image.height === plan.pixelHeight) return image;
+    image.close();
+  } catch { /* An unreadable optional snapshot falls back to the seed renderer. */ }
+}
 
 export function saveTerrainView(key: string, plan: InstantTerrainViewportPlan, image: CanvasImageSource): void {
   const saved = Date.now();

@@ -136,13 +136,23 @@ export async function run() {
       const area = { left: -512, top: 512, right: -384, bottom: 640 };
       const show = (scale: number) => detailLayer.viewport(view as any, area, scale, area.left, area.top);
       show(0.5);
-      const overviewLoads = worldLoads;
-      show(1);
       await rendered;
+      const readyLoads = worldLoads;
       show(1);
       const visible = view.getImageData(0, 0, 128, 128).data;
       const tile = await actual(area.left, area.top, 128);
       const viewportMatchesTile = tile.some(v => v !== 0) && visible.every((v, i) => v === tile[i]);
+      const reduced = new OffscreenCanvas(64, 64).getContext('2d')!;
+      const reference = new OffscreenCanvas(64, 64).getContext('2d')!;
+      reference.drawImage(view.canvas, 0, 0, 64, 64);
+      reduced.scale(.5, .5);
+      detailLayer.viewport(reduced as any, area, .5, area.left, area.top);
+      const rgba = reference.getImageData(0, 0, 64, 64).data;
+      const down = reduced.getImageData(0, 0, 64, 64).data;
+      const minifiedMatchesTile = down.some(v => v !== 0) && down.every((v, i) => v === rgba[i]);
+      view.clearRect(0, 0, 128, 128); show(1);
+      const returned = view.getImageData(0, 0, 128, 128).data;
+      const reusedAcrossZoom = readyLoads > 0 && worldLoads === readyLoads && returned.every((v, i) => v === visible[i]);
       const main = band(await actual(0, 0, 384), 384);
       const sceneData = await prepareTerrainSceneData(generation);
       capsules = await checkExitCapsules(generation, sceneData);
@@ -163,7 +173,7 @@ export async function run() {
         }
         tileChecks.push({x,y,changed,differences});
       }
-      detail = {main, tileChecks, overviewLoads, viewportMatchesTile};
+      detail = {main, tileChecks, viewportMatchesTile, minifiedMatchesTile, reusedAcrossZoom};
     } finally { detailLayer.dispose(); }
     return { references, differentPixels, cold, coldComposites, warm, warmComposites, shared, disk, diskComposites,
       roof, opening, edges, detail, capsules, hallWater: await checkMountainHallWater(),

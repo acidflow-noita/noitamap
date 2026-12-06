@@ -2,6 +2,14 @@
  * share their pixels and each release one reference; OSD tiles still copy. */
 const references = new WeakMap<object, number>();
 
+export function copyTerrainFrame(image: CanvasImageSource, width: number, height: number): HTMLCanvasElement {
+  const copy = document.createElement('canvas');
+  copy.width = width;
+  copy.height = height;
+  copy.getContext('2d')!.drawImage(image, 0, 0);
+  return copy;
+}
+
 export function ownTerrainFrame(canvas: HTMLCanvasElement): HTMLCanvasElement {
   if (references.has(canvas)) throw new Error('Terrain frame already has an owner');
   references.set(canvas, 1);

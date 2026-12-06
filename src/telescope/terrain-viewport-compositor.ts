@@ -58,26 +58,33 @@ export function createTerrainViewportCompositor(inputs: TerrainViewportInputs) {
   const clip = createInstantClip(inputs.owners, inputs.masks);
   const surface = document.createElement('canvas');
   const scratch = document.createElement('canvas');
-  const output = surface.getContext('2d')!;
-  const context = scratch.getContext('2d')!;
+  // This compositor reads WebGL into a 2D mask and returns its pixels.
+  // A CPU-backed surface avoids queuing a second set of GPU canvases alongside
+  // the viewer on software adapters, particularly when the camera resizes.
+  const output = surface.getContext('2d', { willReadFrequently: true })!;
+  const context = scratch.getContext('2d', { willReadFrequently: true })!;
   if (!output || !context) throw new Error('Viewport canvas unavailable');
+  function reset(ctx: CanvasRenderingContext2D, width: number, height: number) {
+    const canvas = ctx.canvas;
+    if (canvas.width === width && canvas.height === height) ctx.clearRect(0, 0, width, height);
+    else {
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+    }
+  }
   return {
     render(resources: { setPlane(plane: VerticalPlane): void; render(view: any): any }, plan: TerrainViewportPlan) {
       if (![plan.x, plan.y, plan.scale, plan.pixelWidth, plan.pixelHeight].every(Number.isFinite)
         || plan.scale <= 0 || !Number.isInteger(plan.pixelWidth) || !Number.isInteger(plan.pixelHeight)
         || plan.pixelWidth < 1 || plan.pixelHeight < 1) throw new Error('Invalid terrain viewport');
-      if (surface.width !== plan.pixelWidth) surface.width = plan.pixelWidth;
-      if (surface.height !== plan.pixelHeight) surface.height = plan.pixelHeight;
-      output.clearRect(0, 0, surface.width, surface.height);
+      reset(output, plan.pixelWidth, plan.pixelHeight);
       output.imageSmoothingEnabled = false;
       for (const { plane, offsetY, view } of terrainViewportStrips(plan, inputs.center)) {
         if (!clip.hasTerrain(view)) continue;
         resources.setPlane(plane);
         const image = resources.render(view);
         if (!image) throw new Error('GPU viewport draw unavailable');
-        if (scratch.width !== view.width) scratch.width = view.width;
-        if (scratch.height !== view.height) scratch.height = view.height;
-        context.clearRect(0, 0, scratch.width, scratch.height);
+        reset(context, view.width, view.height);
         clip.draw(context, image, view);
         output.drawImage(scratch, 0, offsetY);
       }

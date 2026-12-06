@@ -8,9 +8,13 @@ import { createCanvas, ImageData } from "@napi-rs/canvas";
 const C = {
   BLEND: 0x0be2,
   CLAMP_TO_EDGE: 0x812f,
+  COLOR: 0x1800,
+  COLOR_ATTACHMENT0: 0x8ce0,
   COLOR_BUFFER_BIT: 0x4000,
   COMPILE_STATUS: 0x8b81,
   DEPTH_TEST: 0x0b71,
+  DRAW_FRAMEBUFFER: 0x8ca9,
+  DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
   FLOAT: 0x1406,
   FRAGMENT_SHADER: 0x8b30,
   INT: 0x1404,
@@ -137,6 +141,8 @@ export function createNativeGLES({ requireHardware = false, softwareOnly = false
   const deleteTextures = lib.func(
     "void glDeleteTextures(int count, const uint *textures)",
   );
+  const genFramebuffers = lib.func("void glGenFramebuffers(int count, _Out_ uint *framebuffers)");
+  const deleteFramebuffers = lib.func("void glDeleteFramebuffers(int count, const uint *framebuffers)");
   const shaderParam = lib.func(
     "void glGetShaderiv(uint shader, uint name, _Out_ int *value)",
   );
@@ -167,7 +173,10 @@ export function createNativeGLES({ requireHardware = false, softwareOnly = false
     activeTexture: "void glActiveTexture(uint texture)",
     attachShader: "void glAttachShader(uint program, uint shader)",
     bindTexture: "void glBindTexture(uint target, uint texture)",
+    bindFramebuffer: "void glBindFramebuffer(uint target, uint framebuffer)",
+    framebufferTexture2D: "void glFramebufferTexture2D(uint target, uint attachment, uint textarget, uint texture, int level)",
     clear: "void glClear(uint mask)",
+    clearBufferfv: "void glClearBufferfv(uint buffer, int drawbuffer, const float *value)",
     clearColor: "void glClearColor(float r, float g, float b, float a)",
     compileShader: "void glCompileShader(uint shader)",
     createProgram: "uint glCreateProgram()",
@@ -217,6 +226,12 @@ export function createNativeGLES({ requireHardware = false, softwareOnly = false
     return value[0];
   };
   gl.deleteTexture = (texture) => deleteTextures(1, [texture]);
+  gl.createFramebuffer = () => {
+    const value = [0];
+    genFramebuffers(1, value);
+    return value[0];
+  };
+  gl.deleteFramebuffer = (framebuffer) => deleteFramebuffers(1, [framebuffer]);
   gl.shaderSource = (shader, source) => shaderSource(shader, 1, [source], null);
   gl.getShaderParameter = (shader, name) => {
     const value = [0];

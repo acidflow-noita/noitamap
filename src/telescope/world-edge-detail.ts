@@ -12,15 +12,38 @@ import { createMountainTerrainBorders } from './mountain-terrain-border';
 type Bounds = { left: number; top: number; right: number; bottom: number };
 const size = 128;
 
+type EdgePixels = { colors: Uint32Array; positions?: Uint16Array };
+
+function storePixels(image: ImageData): EdgePixels | null {
+  const rgba = new Uint32Array(image.data.buffer, image.data.byteOffset, size * size);
+  let count = 0;
+  for (let i = 0; i < rgba.length; i++) if (image.data[i * 4 + 3]) count++;
+  if (!count) return null;
+  if (count * 6 >= rgba.byteLength) return { colors: rgba };
+  const positions = new Uint16Array(count), colors = new Uint32Array(count);
+  let written = 0;
+  for (let i = 0; i < rgba.length; i++) if (image.data[i * 4 + 3]) {
+    positions[written] = i; colors[written++] = rgba[i];
+  }
+  return { positions, colors };
+}
+
+function edgeCanvas() {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(size, size);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  return canvas;
+}
+
 /** The fast viewer draws at display resolution. Resolve the shared native
- * edge pass only where a world pixel is visible. Bare baked DZIs already
- * contain the result and never create this layer. */
+ * edge pass in fixed world coordinates. One completed patch can be drawn at
+ * any magnification. Bare baked DZIs already contain these pixels. */
 export function createWorldEdgeDetail(result: GenerationResult, load: () => Promise<SceneEdgeWorld>,
   masks: () => Promise<StaticTerrainMask[]>, redraw: () => void) {
   const bounds = { left: (Math.min(...result.parallelWorlds) * result.worldSize - result.worldCenter) * 512,
     right: ((Math.max(...result.parallelWorlds) + 1) * result.worldSize - result.worldCenter) * 512,
     top: WORLD_TOP - WORLD_HEIGHT, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
-  let disposed = false, visible: Bounds | undefined;
+  let disposed = false;
   let cacheLimit = 512;
   let protectedArt: Promise<ReturnType<typeof createStaticTerrainMask>> | undefined;
   const protect = () => protectedArt ??= masks().then(createStaticTerrainMask);
@@ -29,8 +52,47 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     GENERATOR_CONFIG, result.worldSize, result.biomeData.ngPlusWallCells);
   planes.set(0, Promise.resolve(main));
   const borders = createMountainTerrainBorders(main, result.parallelWorlds, load, protect, redraw);
-  const cached = new Map<string, ImageBitmap | null>();
-  type Request = { promise: Promise<ImageBitmap | null>; callers: Set<() => boolean>; retired: boolean };
+  // Keep sparse world pixels for the seed's lifetime. Only the decoded canvas
+  // cache is evicted; returning never calls the material generator a second time.
+  const cached = new Map<string, EdgePixels | null>();
+  const decoded = new Map<string, ReturnType<typeof edgeCanvas>>();
+  const published = new Map<string, { x: number; y: number; pixels: EdgePixels }>();
+  const overview = new Map<string, { x: number; y: number; canvas: ReturnType<typeof edgeCanvas> }>();
+  const reduction = 8;
+  function bitmap(key: string, pixels: EdgePixels) {
+    let image = decoded.get(key);
+    if (image) decoded.delete(key);
+    else {
+      image = edgeCanvas();
+      const context = image.getContext('2d')! as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+      const data = context.createImageData(size, size), rgba = new Uint32Array(data.data.buffer);
+      if (pixels.positions) {
+        for (let i = 0; i < pixels.colors.length; i++) rgba[pixels.positions[i]] = pixels.colors[i];
+      } else rgba.set(pixels.colors);
+      context.putImageData(data, 0, 0);
+    }
+    decoded.set(key, image);
+    if (decoded.size > cacheLimit) {
+      const oldest = decoded.keys().next().value!, evicted = decoded.get(oldest)!;
+      decoded.delete(oldest); evicted.width = evicted.height = 0;
+    }
+    return image;
+  }
+  function publish(x: number, y: number, pixels: EdgePixels) {
+    const key = x + ',' + y;
+    if (published.has(key)) return false;
+    published.set(key, { x, y, pixels });
+    const span = size * reduction, left = Math.floor(x / span) * span, top = Math.floor(y / span) * span;
+    const group = left + ',' + top;
+    let patch = overview.get(group);
+    if (!patch) { patch = { x: left, y: top, canvas: edgeCanvas() }; overview.set(group, patch); }
+    const context = patch.canvas.getContext('2d')! as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap(key, pixels), (x - left) / reduction, (y - top) / reduction, size / reduction, size / reduction);
+    return true;
+  }
+  type Request = { promise: Promise<EdgePixels | null>; callers: Set<() => boolean>; retired: boolean };
   const pending = new Map<string, Request>();
   let queue = Promise.resolve();
   async function render(x: number, y: number, wanted: () => boolean) {
@@ -64,16 +126,11 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     if (!wanted()) return null;
     mask.clear(image.data, x, y, size, size, true);
     mask.clear(image.data, x, y, size, size);
-    for (let i = 3; i < image.data.length; i += 4) if (image.data[i]) return createImageBitmap(image);
-    return null;
+    return storePixels(image);
   }
   function get(x: number, y: number, wanted: () => boolean) {
     const key = x + ',' + y;
-    if (cached.has(key)) {
-      const bitmap = cached.get(key)!;
-      cached.delete(key); cached.set(key, bitmap);
-      return Promise.resolve(bitmap);
-    }
+    if (cached.has(key)) return Promise.resolve(cached.get(key)!);
     const existing = pending.get(key);
     if (existing && !existing.retired) { existing.callers.add(wanted); return existing.promise; }
     const request: Request = { callers: new Set([wanted]), retired: false, promise: undefined! };
@@ -85,14 +142,9 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     };
     const work = queue.then(async () => {
       if (!active()) return null;
-      const bitmap = await render(x, y, active);
-      if (!active()) { bitmap?.close(); return null; }
-      cached.set(key, bitmap);
-      while (cached.size > cacheLimit) {
-        const oldest = cached.keys().next().value!;
-        cached.get(oldest)?.close(); cached.delete(oldest);
-      }
-      return bitmap;
+      const pixels = await render(x, y, active);
+      if (active()) cached.set(key, pixels);
+      return pixels;
     }).finally(() => { if (pending.get(key) === request) pending.delete(key); });
     request.promise = work;
     pending.set(key, request);
@@ -106,47 +158,85 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         list.push({ x, y });
     return list;
   }
+  // Complete a geographic area once. Zooms inside it share the same native
+  // patches. A whole-world overview must never enqueue billions of pixels.
+  let preparation: { area: Bounds; done: Promise<void> } | undefined;
+  function prepare(area: Bounds, displayWidth: number, displayHeight: number, currentSeed = () => true): Promise<void> {
+    if (disposed) return Promise.resolve();
+    const left = Math.max(bounds.left, Math.floor(area.left / size) * size);
+    const top = Math.max(bounds.top, Math.floor(area.top / size) * size);
+    const right = Math.min(bounds.right, Math.ceil(area.right / size) * size);
+    const bottom = Math.min(bounds.bottom, Math.ceil(area.bottom / size) * size);
+    const current = preparation?.area;
+    if (current && left >= current.left && top >= current.top && right <= current.right && bottom <= current.bottom)
+      return preparation!.done;
+    const count = (right - left) * (bottom - top) / (size * size);
+    const limit = Math.max(512, (Math.ceil(displayWidth / size) + 1) * (Math.ceil(displayHeight / size) + 1));
+    if (left >= right || top >= bottom || count > limit) return Promise.resolve();
+    cacheLimit = Math.max(cacheLimit, limit);
+    const region = { left, top, right, bottom };
+    const ready = tiles(region);
+    const wanted = () => !disposed && currentSeed() && preparation?.area === region;
+    let added = false;
+    const done = Promise.resolve().then(async () => {
+      for (const { x, y } of ready) {
+        if (!wanted()) return;
+        const key = x + ',' + y;
+        if (!cached.has(key)) await get(x, y, wanted);
+      }
+      if (!wanted()) return;
+      for (const { x, y } of ready) {
+        const pixels = cached.get(x + ',' + y);
+        if (pixels && publish(x, y, pixels)) added = true;
+      }
+      if (added) redraw();
+    }).catch(error => {
+      if (wanted()) preparation = undefined;
+      throw error;
+    });
+    preparation = { area: region, done };
+    return done;
+  }
   return {
     bounds,
     borders,
+    prepare,
     viewport(ctx: CanvasRenderingContext2D, area: Bounds, scale: number, ox: number, oy: number) {
-      visible = scale >= 1 ? area : undefined;
-      if (!visible || disposed) return;
-      const cx = (area.left + area.right - size) / 2, cy = (area.top + area.bottom - size) / 2;
-      let closest: { x: number; y: number } | undefined, distance = Infinity;
-      const onscreen = tiles(area);
-      // A native-scale 4K frame can straddle more than 512 tiles. Evicting a
-      // visible tile on every redraw would make a stationary view render forever.
-      cacheLimit = Math.max(512, onscreen.length);
-      for (const tile of onscreen) {
-        const { x, y } = tile, key = x + ',' + y;
-        if (cached.has(key)) {
-          const bitmap = cached.get(key)!;
-          cached.delete(key); cached.set(key, bitmap);
-          if (bitmap) ctx.drawImage(bitmap, x - ox, y - oy);
-        } else if (!pending.has(key)) {
-          const d = (x - cx) ** 2 + (y - cy) ** 2;
-          if (d < distance) { closest = tile; distance = d; }
+      if (disposed) return;
+      void prepare(area, ctx.canvas.width, ctx.canvas.height)
+        .catch(error => { if (!disposed) console.warn('[Terrain edges] Detail unavailable', error); });
+      ctx.save();
+      ctx.imageSmoothingEnabled = scale < 1;
+      if (scale <= 1 / reduction) {
+        const span = size * reduction;
+        for (const { x, y, canvas } of overview.values()) {
+          if (x < area.right && x + span > area.left && y < area.bottom && y + span > area.top)
+            ctx.drawImage(canvas, x - ox, y - oy, span, span);
+        }
+      } else {
+        for (const [key, { x, y, pixels }] of published) {
+          if (x < area.right && x + size > area.left && y < area.bottom && y + size > area.top)
+            ctx.drawImage(bitmap(key, pixels), x - ox, y - oy);
         }
       }
-      if (!closest || pending.size >= 2) return;
-      const { x, y } = closest;
-      void get(x, y, () => !!visible && x < visible.right && x + size > visible.left &&
-        y < visible.bottom && y + size > visible.top).then(() => { if (!disposed) redraw(); })
-        .catch(error => { if (!disposed) console.warn('[Terrain edges] Detail tile unavailable', error); });
+      ctx.restore();
     },
     async tile(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, wanted: () => boolean) {
       for (const { x, y } of tiles(area)) {
         if (disposed || !wanted()) return;
-        const bitmap = await get(x, y, wanted);
-        if (bitmap && !disposed && wanted()) ctx.drawImage(bitmap, x - ox, y - oy);
+        const pixels = await get(x, y, wanted);
+        if (pixels && !disposed && wanted()) {
+          publish(x, y, pixels);
+          ctx.drawImage(bitmap(x + ',' + y, pixels), x - ox, y - oy);
+        }
       }
     },
     dispose() {
       borders.dispose();
-      disposed = true; visible = undefined;
-      for (const bitmap of cached.values()) bitmap?.close();
-      cached.clear();
+      disposed = true; preparation = undefined; published.clear();
+      for (const canvas of decoded.values()) canvas.width = canvas.height = 0;
+      for (const { canvas } of overview.values()) canvas.width = canvas.height = 0;
+      cached.clear(); decoded.clear(); overview.clear();
     },
   };
 }

@@ -7,6 +7,7 @@ import { WORLD_TOP, WORLD_HEIGHT, type VerticalPlane } from "./terrain-policy";
 import { prepareTerrainPlane } from "./terrain-planes";
 import { serializeTileLayer } from "./tile-layer-cache";
 import { scheduleTerrainWork } from "./terrain-work-queue";
+import type { TerrainViewportPlan } from './terrain-viewport-compositor';
 
 type Pending = {
   resolve: (value: any) => void;
@@ -16,6 +17,7 @@ type Pending = {
 };
 
 export const INSTANT_RENDER_TIMEOUT_MS = 10_000;
+const MAX_WORKER_FRAME_PIXELS = 256 * 1024;
 
 /** The worker owns its context across seeds. It transfers only finished tiles,
  * leaving 50+ MB lattices, uploads, compilation and GPU waits off the UI thread. */
@@ -506,8 +508,12 @@ export async function prepareInstantTerrain(
           // typed arrays cross the worker boundary, never executable methods.
           inputs = { ...inputs, owners: inputs.owners.map(({ width, owners }) => ({ width, owners })) };
           base.liquidClipInputs = inputs;
+          const worlds = (gen as GLTerrainGeneration & {parallelWorlds?: number[]}).parallelWorlds ?? [0, -1, 1];
+          const worldWidth = deps.getWorldSize(gen.isNGP, gen.gameMode) * 512;
+          const bounds = { x: (Math.min(...worlds) - .5) * worldWidth, y: WORLD_TOP - WORLD_HEIGHT,
+            width: (Math.max(...worlds) - Math.min(...worlds) + 1) * worldWidth, height: WORLD_HEIGHT * 3 };
           if (base.worker) {
-            await base.worker.request('presentation', { token, inputs });
+            await base.worker.request('presentation', { token, inputs, bounds });
           } else {
             const { createTerrainViewportCompositor } = await import('./terrain-viewport-compositor');
             current();
@@ -517,10 +523,6 @@ export async function prepareInstantTerrain(
           if (base.direct) {
             const { createGPUViewportCompositor } = await import('./gpu-viewport-compositor');
             current();
-            const worlds = (gen as GLTerrainGeneration & {parallelWorlds?: number[]}).parallelWorlds ?? [0, -1, 1];
-            const worldWidth = deps.getWorldSize(gen.isNGP, gen.gameMode) * 512;
-            const bounds = { x: (Math.min(...worlds) - .5) * worldWidth, y: WORLD_TOP - WORLD_HEIGHT,
-              width: (Math.max(...worlds) - Math.min(...worlds) + 1) * worldWidth, height: WORLD_HEIGHT * 3 };
             const { packed } = await base.cpuWorker.request('clip-data', { token, inputs, bounds });
             current();
             const next = await createGPUViewportCompositor(base.renderer, inputs, bounds, fallbackSignal, packed);
@@ -539,13 +541,32 @@ export async function prepareInstantTerrain(
             current(); return base.gpuPresentation.render(base.resources, plan);
           } : undefined;
         },
-        async renderViewport(plan: import('./terrain-viewport-compositor').TerrainViewportPlan, renderSignal?: AbortSignal) {
+        async renderViewport(plan: TerrainViewportPlan, renderSignal?: AbortSignal) {
           current();
           renderSignal?.throwIfAborted();
           if (base.worker) {
-            const result = await base.worker.request('frame', { token, plan }, renderSignal);
-            if (slot.token !== token || slot.released) { result.bitmap.close(); current(); }
-            return result.bitmap;
+            const request = async (part: TerrainViewportPlan): Promise<ImageBitmap> => {
+              const { bitmap } = await base.worker!.request('frame', { token, plan: part }, renderSignal);
+              try { current(); renderSignal?.throwIfAborted(); return bitmap; }
+              catch (error) { bitmap.close(); throw error; }
+            };
+            const { pixelWidth, pixelHeight, scale } = plan;
+            if (pixelWidth * pixelHeight <= MAX_WORKER_FRAME_PIXELS) return request(plan);
+            // Bound each GPU readback on slow adapters. Publish a single finished
+            // image and keep every strip on the original viewport's sample grid.
+            const surface = new OffscreenCanvas(pixelWidth, pixelHeight);
+            const output = surface.getContext('2d', { willReadFrequently: true })!;
+            const rows = Math.max(1, Math.floor(MAX_WORKER_FRAME_PIXELS / pixelWidth));
+            const samplingPlan = plan.samplingPlan ?? { x: plan.x, y: plan.y, pixelWidth, pixelHeight };
+            try {
+              for (let row = 0; row < pixelHeight; row += rows) {
+                const height = Math.min(rows, pixelHeight - row);
+                const strip = await request({ ...plan, y: plan.y + row * scale, height: height * scale,
+                  pixelHeight: height, samplingPlan });
+                try { output.drawImage(strip, 0, row); } finally { strip.close(); }
+              }
+              return surface.transferToImageBitmap();
+            } finally { surface.width = surface.height = 0; }
           }
           if (!base.presentation) throw new Error('Viewport masks are not ready');
           return base.presentation.render(base.resources, plan);

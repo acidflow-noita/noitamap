@@ -23,11 +23,11 @@ function fixture(direct = true) {
   const artwork = gate(), gpu = gate(), lifetime = new AbortController();
   const image = createCanvas(8, 4), context = image.getContext('2d');
   context.fillStyle = '#20c060'; context.fillRect(0, 0, 8, 4);
-  const renderer = direct ? { renderViewportSync: vi.fn(() => image), waitForViewport: vi.fn(() => gpu.promise) } : {};
-  const display = { render: vi.fn(async () => image) };
-  const render = new Function('mainRenderer', 'presentationReady', 'display', 'document', `${js}; return startup.renderFrame;`)(
-    renderer, artwork.promise, display, { createElement: () => createCanvas(1, 1) });
-  return { artwork, gpu, lifetime, renderer, display, render, image };
+  const renderViewport = vi.fn(async () => image);
+  const renderer = { renderViewport, ...(direct ? { renderViewportSync: vi.fn(() => image), waitForViewport: vi.fn(() => gpu.promise) } : {}) };
+  const render = new Function('mainRenderer', 'presentationReady', 'clip', 'document', 'HTMLCanvasElement', 'savedViewKey', `${js}; return startup.renderFrame;`)(
+    renderer, artwork.promise, { hasTerrain: () => true }, { createElement: () => createCanvas(1, 1) }, class {}, undefined);
+  return { artwork, gpu, lifetime, renderer, renderViewport, render, image };
 }
 describe('first terrain frame startup', () => {
   it.each(['artwork', 'gpu'] as const)('submits the requested GPU view early but waits for both prerequisites (%s finishes first)', async first => {
@@ -41,7 +41,7 @@ describe('first terrain frame startup', () => {
     const pixels = await pending;
     expect((f.renderer as any).renderViewportSync).toHaveBeenCalledTimes(2);
     expect([...pixels.getContext('2d').getImageData(2, 1, 1, 1).data]).toEqual([32, 192, 96, 255]);
-    expect(f.display.render).not.toHaveBeenCalled();
+    expect(f.renderViewport).not.toHaveBeenCalled();
   });
   it('rejects a cancelled preparation without publishing or redrawing its frame', async () => {
     const f = fixture(), pending = f.render(plan, f.lifetime.signal, false);
@@ -52,11 +52,11 @@ describe('first terrain frame startup', () => {
   });
   it('retains the async fallback artwork barrier and private overview behavior', async () => {
     const f = fixture(false), pending = f.render(plan, f.lifetime.signal, false);
-    expect(f.display.render).not.toHaveBeenCalled();
+    expect(f.renderViewport).not.toHaveBeenCalled();
     f.artwork.release(); await pending;
-    expect(f.display.render).toHaveBeenCalledOnce();
+    expect(f.renderViewport).toHaveBeenCalledOnce();
     const overview = fixture(false);
     await overview.render(plan, overview.lifetime.signal, true);
-    expect(overview.display.render).toHaveBeenCalledOnce();
+    expect(overview.renderViewport).toHaveBeenCalledOnce();
   });
 });

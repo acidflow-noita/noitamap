@@ -86,6 +86,7 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
   it("schedules a border-only tile below native zoom and keeps authored scenes above the border", async () => {
     const edge = { x: 1540, y: 288 };
     const edges: WorldEdgeDetail = {
+      prepare: async () => {},
       bounds: { left: 0, top: 0, right: 3000, bottom: 1000 },
       borders: {
         contains: b => edge.x >= b.left && edge.x < b.right && edge.y >= b.top && edge.y < b.bottom,

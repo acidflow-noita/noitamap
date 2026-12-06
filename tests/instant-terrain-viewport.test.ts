@@ -166,7 +166,7 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     f.navigate(10); f.navigate(20); f.navigate(100, 256);
     f.image(); await drain();
     expect(f.renders).toHaveLength(2);
-    expect(f.renders[1].plan).toMatchObject({ x: 100, scale: 8 });
+    expect(f.renders[1].plan).toMatchObject({ x: 96, scale: 8 });
     f.image(); await drain(); f.draw(); await drain();
     expect(f.firstPaint).toHaveBeenCalledOnce();
     expect(f.renders).toHaveLength(2);
@@ -224,14 +224,14 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(f.renderFrame).toHaveBeenCalledTimes(2);
   });
 
-  it('samples physical display pixels, including a rotated viewport, and limits the plan to map bounds', async () => {
+  it('samples native world pixels through magnification and rotation, and limits the plan to map bounds', async () => {
     const f = fixture();
     await drain();
     expect(f.renders[0].plan).toMatchObject({ x: 0, y: 0, width: 32, height: 24, pixelWidth: 32, pixelHeight: 24, scale: 1 });
     OSD.pixelDensityRatio = 2;
     f.navigate(0, 16, 90);
     const plan = planInstantTerrainViewport(f.viewport, { x: 0, y: 0, width: 10, height: 10 })!;
-    expect(plan).toMatchObject({ x: 2, y: 0, pixelWidth: 32, pixelHeight: 40, width: 8, height: 10, scale: .25 });
+    expect(plan).toMatchObject({ x: 2, y: 0, pixelWidth: 8, pixelHeight: 10, width: 8, height: 10, scale: 1 });
     expect(planInstantTerrainViewport(f.viewport, { x: 100, y: 100, width: 1, height: 1 })).toBeNull();
   });
 
@@ -278,24 +278,22 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(f.layer.isBusy()).toBe(false);
   });
 
-  it('keeps the surrounding map visible while a zoom-out frame is still rendering', async () => {
+  it('keeps terrain during a zoom-out and immediately restores the native pixels and holes on return', async () => {
     const f = fixture(); await drain();
-    const overview = f.image(0, '#e04020'); await drain();
-    f.navigate(0, 16); await drain();
-    const detail = f.image(1, '#2060f0');
-    detail.getContext('2d').clearRect(8, 8, 8, 8);
-    await drain();
-    expect(overview.close).not.toHaveBeenCalled();
-    f.navigate(0, 32); await drain(); f.draw();
-    // Native OSD has already cleared the drawer. Both old coverage and the
-    // current detail must survive while the replacement promise is unresolved.
-    expect(f.pixel(24, 12)).toEqual([224, 64, 32, 255]);
+    const native = f.image(0, '#2060f0');
+    native.getContext('2d').clearRect(8, 8, 8, 8);
+    await drain(); f.draw(); await drain();
+    f.navigate(0, 64); await drain(); f.draw();
     expect(f.pixel(2, 2)).toEqual([32, 96, 240, 255]);
     expect(f.pixel(5, 5)).toEqual([0, 0, 0, 0]);
-    f.image(2, '#20c060'); await drain(); f.draw();
-    expect(overview.close).toHaveBeenCalledOnce();
-    expect(detail.close).toHaveBeenCalledOnce();
-    expect(f.pixel(24, 12)).toEqual([32, 192, 96, 255]);
+    const broad = f.image(1, '#20c060'); await drain(); f.draw();
+    expect(f.pixel(24, 8)).toEqual([32, 192, 96, 255]);
+    f.navigate(0, 32); f.draw(); await drain();
+    expect(f.pixel(2, 2)).toEqual([32, 96, 240, 255]);
+    expect(f.pixel(10, 10)).toEqual([0, 0, 0, 0]);
+    expect(f.renderFrame).toHaveBeenCalledTimes(2);
+    expect(native.close).not.toHaveBeenCalled();
+    expect(broad.close).not.toHaveBeenCalled();
   });
 
   it('keeps the broad view through small zoom steps within a strict pixel budget', async () => {
@@ -318,27 +316,33 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect((f.layer.stats as any).retainedBytes).toBe(0);
   });
 
-  it.each([true, false])('keeps nearby detail for one wheel step after repeated zoom-in (initial overview %s)', async initialOverview => {
+  it('restores the exact native frame after visiting a larger rectangle on the same sampling grid', async () => {
+    const f = fixture(); await drain();
+    const original = f.image(0, '#2060f0');
+    original.getContext('2d').clearRect(8, 8, 8, 8);
+    await drain(); f.draw();
+    f.navigate(-8, 48); await drain();
+    expect(f.renders[1].plan.scale).toBe(1);
+    f.image(1, '#20c060'); await drain(); f.draw();
+    f.navigate(0, 32); f.draw(); await drain();
+    expect(f.pixel(2, 2)).toEqual([32, 96, 240, 255]);
+    expect(f.pixel(10, 10)).toEqual([0, 0, 0, 0]);
+    expect(f.renderFrame).toHaveBeenCalledTimes(2);
+    expect(original.close).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('magnifies finished native pixels through repeated wheel steps (initial overview %s)', async initialOverview => {
     const f = fixture({ x: -64, y: 0, width: 128, height: 96 }, undefined, initialOverview);
     await drain();
     if (initialOverview) { f.image(undefined, '#e04020'); await drain(); }
-    const broad = f.image(undefined, '#e04020'); await drain(); f.draw(); await drain();
-    let nearby: any;
-    for (const width of [24, 20, 16, 12, 8]) {
-      f.navigate(0, width); await drain();
-      const frame = f.image(undefined, width === 12 ? '#20c060' : '#2060f0');
-      if (width === 12) nearby = frame;
-      await drain(); f.draw();
+    const native = f.image(undefined, '#2060f0'); await drain(); f.draw(); await drain();
+    const calls = f.renderFrame.mock.calls.length;
+    for (const width of [24, 20, 16, 12, 8, 9.6, 20, 32]) {
+      f.navigate(0, width); f.draw(); await drain();
+      expect(f.pixel(16, 8)).toEqual([32, 96, 240, 255]);
+      expect(f.renderFrame).toHaveBeenCalledTimes(calls);
     }
-    // Leave the replacement pending: the newly exposed strip must use the
-    // immediately preceding detailed view, not a magnified broad snapshot.
-    f.navigate(0, 8 * 1.2); await drain(); f.draw();
-    expect(f.pixel(31, 8)).toEqual([32, 192, 96, 255]);
-    expect(nearby.close).not.toHaveBeenCalled();
-    expect(f.pixel(8, 8)).toEqual([32, 96, 240, 255]);
-    expect((f.layer.stats as any).retainedBytes).toBeLessThanOrEqual((initialOverview ? 4 : 3) * 32 * 24 * 4);
-    if (!initialOverview) expect(broad.close).not.toHaveBeenCalled();
-    // The full-map fallback still covers a large jump without fresh pixels.
+    expect(native.close).not.toHaveBeenCalled();
     if (initialOverview) {
       f.navigate(-64, 128); f.draw();
       expect(f.pixel(1, 8)).toEqual([224, 64, 32, 255]);
@@ -414,7 +418,7 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     OSD.pixelDensityRatio = 2;
     f.navigate(0, 16, 0); await drain();
     f.image(); await drain();
-    expect(f.renders.at(-1)!.plan.scale).toBe(.25);
+    expect(planInstantTerrainViewport(f.viewport, { x: 0, y: 0, width: 32, height: 24 })!.scale).toBe(1);
   });
 
   it('keeps a matching retained frame when the camera returns during another render', async () => {

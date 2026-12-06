@@ -2834,6 +2834,15 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
     let world: Promise<SceneEdgeWorld> | undefined;
     const edges = detailOnTop ? (await import('./world-edge-detail')).createWorldEdgeDetail(worldResult,
       () => world ??= worldEdgesFor(worldResult, current), () => capturedSceneMasks(worldResult), redraw) : undefined;
+    if (edges) {
+      const viewport = (viewer.viewer ?? viewer).viewport;
+      const rect = viewport.getBounds(true), camera = rect.getBoundingBox?.() ?? rect, screen = viewport.getContainerSize();
+      const density = OpenSeadragon.pixelDensityRatio || 1;
+      try {
+        await edges.prepare({ left: camera.x, top: camera.y, right: camera.x + camera.width,
+          bottom: camera.y + camera.height }, screen.x * density, screen.y * density, current);
+      } catch (error) { edges.dispose(); throw error; }
+    }
     if (!current()) { edges?.dispose(); built.release(); return; }
     const tiles = createPixelSceneTileSource({
       items, bitmapByKey, generationId, releaseBitmaps: built.release, redraw, edges,

@@ -213,7 +213,7 @@ function runFrame() {
   for (const callback of callbacks) callback(performance.now());
 }
 
-it('presents one complete native viewport through real AppOSD while nine regions cook independently', async () => {
+it('presents finished worker frames through real AppOSD across all nine regions', async () => {
   const mount = document.createElement('div'); document.body.appendChild(mount);
   const app = new AppOSD(mount, false), viewer = app.viewer;
   const originalDraw = viewer.drawer._drawTiles;
@@ -252,8 +252,7 @@ it('presents one complete native viewport through real AppOSD while nine regions
     const item = viewer.world.getItemAt(0), source = item.source;
     expect(source.__instantViewport).toBe(true);
     expect(source.instantStats.presentation).toBe('viewport');
-    expect(source.instantStats.cooking.total).toBe(9 * 70 * 48);
-    expect(source.instantStats.cooking.state).toBe('waiting');
+    expect(source.instantStats.cooking).toMatchObject({ total: 0, state: 'not-needed' });
     expect(backend.configureViewport.mock.calls[0]).toBeDefined();
     for (let i = 0; i < 3; i++) { viewer.forceRedraw(); runFrame(); }
     // The private initial overview may prepare while artwork loads, but must
