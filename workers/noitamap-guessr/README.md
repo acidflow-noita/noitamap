@@ -40,7 +40,7 @@ Result storage has an application byte budget below the Free D1 limit. New-game 
 
 Final results can show a private review notice to the signed-in host. Reveal reasoning requests a fresh result-management ticket and sends it to `POST /api/streams/results/{game}/review`. The Worker verifies ownership before returning the case details with `Cache-Control: no-store`. Round broadcasts, public result reads, and score exports omit the reasoning. The public reader also redacts older JSON and compressed documents containing review details.
 
-The static menu notice and protected starts use the account-wide capacity observation. A shortfall pauses new starts before the request wall. A missing or stale observation pauses new starts temporarily. The client displays shared limits in a thin warning strip above the menu and formats the reset in the player’s timezone. A personal daily limit appears on the affected action. A readable Cloudflare 1027 can also activate the service-wide strip. The client reads the status from the static site and expires notices locally.
+The static menu notice and protected starts use the account-wide capacity observation. A shortfall pauses new starts before the request wall. A missing or stale observation leaves starts available. A confirmed shortage pauses starts while active games use their reserved capacity. The client displays shared limits in a thin warning strip above the menu and formats the reset in the player’s timezone. A personal daily limit appears on the affected action. A readable Cloudflare 1027 can also activate the service-wide strip. The client reads the status from the static site and expires notices locally.
 
 ## Identity and optional Twitch posting
 

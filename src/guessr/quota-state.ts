@@ -1,5 +1,5 @@
 import { gameApiOrigin } from './api-origin';
-export type SharedQuota = 'worker' | 'starts' | 'checking' | 'ranked';
+export type SharedQuota = 'worker' | 'starts' | 'ranked';
 interface QuotaNotice {
   scope: SharedQuota;
   resetAt: number;
@@ -7,7 +7,7 @@ interface QuotaNotice {
 const key = 'guessr-daily-limits-v1';
 const changed = new EventTarget();
 const fallback = new Map<SharedQuota, number>();
-const scopes: SharedQuota[] = ['worker', 'starts', 'checking', 'ranked'];
+const scopes: SharedQuota[] = ['worker', 'starts', 'ranked'];
 export function currentQuota(now = Date.now()): QuotaNotice | undefined {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? '{}');
@@ -24,13 +24,13 @@ export function watchQuota(onChange: () => void): () => void {
   changed.addEventListener('change', onChange);
   return () => changed.removeEventListener('change', onChange);
 }
-export function acceptStartAvailability(scope: 'starts' | 'checking', resetAt: number): void {
+export function acceptStartAvailability(resetAt: number): void {
   if (!Number.isSafeInteger(resetAt) || resetAt <= Date.now() || resetAt > Date.now() + 86460000) return;
-  update(scope, resetAt);
+  update('starts', resetAt);
 }
 export function newStartsPaused(): boolean {
   const scope = currentQuota()?.scope;
-  return scope === 'starts' || scope === 'checking' || scope === 'worker';
+  return scope === 'starts' || scope === 'worker';
 }
 let nextStatusRead = 0,
   statusPending: Promise<void> | undefined;
@@ -64,17 +64,15 @@ export function refreshStartAvailability(): Promise<void> {
       )
         throw Error('Stale status');
       if (value.state === 'paused' && value.retryAt > time) {
-        acceptStartAvailability('starts', value.retryAt);
-        nextStatusRead = value.retryAt;
+        acceptStartAvailability(Math.min(value.validUntil, value.retryAt));
+        nextStatusRead = Math.min(value.validUntil, value.retryAt, time + 60000);
         return;
       }
-      if (value.state !== 'open') throw Error('Availability is being checked');
-      // A server-side refusal after this file was published takes precedence over a cached open file.
-      if (currentQuota(time)?.scope !== 'starts') update('checking');
+      if (value.state !== 'open') throw Error('Status unavailable');
       nextStatusRead = Math.min(time + 60000, value.validUntil);
     } catch {
       nextStatusRead = Date.now() + 30000;
-      acceptStartAvailability('checking', nextStatusRead);
+      // Retry the advisory feed in the background. The game API admits each start.
     }
   })().finally(() => {
     statusPending = undefined;
@@ -122,13 +120,12 @@ function update(scope: SharedQuota, resetAt?: number) {
 }
 export async function blockedNewStart(path: string): Promise<QuotaNotice | undefined> {
   if (!['/api/streams/sessions', '/api/games/sessions', '/api/attempts/new'].includes(path)) return;
-  await refreshStartAvailability();
+  void refreshStartAvailability();
   const notice = currentQuota();
   return notice && newStartsPaused() ? notice : undefined;
 }
 export function startPauseText(notice: QuotaNotice): string {
-  return notice.scope === 'checking'
-    ? 'New games are paused while availability is checked.'
+  return notice.scope === 'worker' ? 'The game service has reached its daily limit.'
     : 'New games are paused to let active games finish.';
 }
 /** Check failed game requests already made by the player. A generic 429, 5xx or socket disconnect is not a daily quota. */
@@ -140,7 +137,7 @@ export async function gameFetch(url: RequestInfo | URL, init?: RequestInit): Pro
     if (notice)
       return Response.json(
         { error: startPauseText(notice), quota: notice.scope, resetAt: notice.resetAt },
-        { status: notice.scope === 'checking' ? 503 : 429 }
+        { status: 429 }
       );
   }
   const response = await fetch(url, init);
@@ -148,10 +145,14 @@ export async function gameFetch(url: RequestInfo | URL, init?: RequestInit): Pro
     if (currentQuota()?.scope === 'worker') update('worker');
     return response;
   }
-  const scope = response.headers?.get('X-Guessr-Daily-Quota') as SharedQuota;
+  const marker = response.headers?.get('X-Guessr-Daily-Quota');
+  // An older Worker can still refuse this one request during a rollout.
+  if (response.status === 503 && marker === 'checking')
+    return Response.json({ error: 'The game service is unavailable.' }, { status: 503 });
+  const scope = marker as SharedQuota;
   const reset = Number(response.headers?.get('X-Guessr-Reset-At'));
   if (
-    (response.status === 429 || (response.status === 503 && scope === 'checking')) &&
+    response.status === 429 &&
     scopes.includes(scope) &&
     reset > Date.now() &&
     reset <= Date.now() + 86460000

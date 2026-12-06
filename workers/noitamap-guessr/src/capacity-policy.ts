@@ -36,7 +36,7 @@ export const minimumStart = Math.min(
   gameRequests('ranked', 10)
 );
 
-export type GameAvailability = { state: 'open' | 'paused' | 'checking'; retryAt: number };
+export type GameAvailability = { state: 'open' | 'paused'; retryAt: number };
 export function fresh(s: Snapshot | null, now: number): s is Snapshot {
   return (
     !!s &&
@@ -48,21 +48,16 @@ export function fresh(s: Snapshot | null, now: number): s is Snapshot {
     s.measured_through >= now - 2 * MAX_AGE
   );
 }
-/** Leave the measured account-wide peak enough requests for the reporting delay and the next refresh. */
-export function available(s: Snapshot, now: number): number {
-  return (
-    WORKER_FREE_REQUESTS -
-    s.used_requests -
-    s.background_requests -
-    s.held_requests -
-    s.peak_per_minute * Math.ceil((Math.max(0, now - s.measured_through) + MAX_AGE) / MINUTE)
-  );
-}
-
+// Account usage is cumulative within a UTC day. Only a current observation
+// can confirm outstanding reservations after games finish or expire.
 export function disposition(s: Snapshot | null, now: number): GameAvailability {
-  if (s && s.paused_until > now) return { state: 'paused', retryAt: s.paused_until };
-  if (!fresh(s, now)) return { state: 'checking', retryAt: now + MINUTE };
-  return available(s, now) < minimumStart
-    ? { state: 'paused', retryAt: s.day_start + DAY_MS }
-    : { state: 'open', retryAt: now + MINUTE };
+  const reset = utcStart(now) + DAY_MS;
+  const retry = Math.min(now + MINUTE, reset);
+  if (s && s.day_start === utcStart(now)) {
+    const remaining = WORKER_FREE_REQUESTS - s.used_requests;
+    if (remaining < minimumStart) return { state: 'paused', retryAt: reset };
+    if (fresh(s, now) && remaining - s.held_requests < minimumStart)
+      return { state: 'paused', retryAt: retry };
+  }
+  return { state: 'open', retryAt: retry };
 }

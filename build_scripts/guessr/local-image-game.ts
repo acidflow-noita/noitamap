@@ -181,6 +181,8 @@ export function localImageGameMiddleware(root: string, rooms = new LocalLiveRoom
           ...simulatedHost, sub: 'account:local-twitch-' + body.localChannel,
           twitchLogin: body.localChannel as string, name: body.localChannel + ' (test host)',
         } : simulatedHost;
+        // The local demo has no published ranked Daily games.
+        if (path === '/leaderboard' && req.method === 'GET') return send(200, { rows: [], more: false });
         if (path === '/stream/leaderboard' && req.method === 'GET') {
           const channel = url.searchParams.get('channel') || '', page = Number(url.searchParams.get('page') ?? 1);
           const order = readBoardOrder(url.searchParams);

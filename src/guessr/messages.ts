@@ -17,7 +17,7 @@ export function localizedDistance(distance: number | null): string {
   const count = chunks < 10 ? Math.round(chunks * 10) / 10 : Math.round(chunks);
   return tr('{{distance}} chunks away', { count, distance: formatGuessrNumber(count, { maximumFractionDigits: chunks < 10 ? 1 : 0 }) });
 }
-export function quotaTiming(resetAt: number, checking: boolean, now = Date.now()): string {
+export function quotaTiming(resetAt: number, now = Date.now()): string {
   const locale = guessrLocale(), reset = new Date(resetAt);
   const ms = Math.max(0, resetAt - now), minutes = Math.ceil(ms / 60000);
   const units: string[] = [];
@@ -27,8 +27,7 @@ export function quotaTiming(resetAt: number, checking: boolean, now = Date.now()
     if (minutes >= 60) units.push(unit(Math.floor(minutes / 60), 'hour'));
     if (minutes % 60) units.push(unit(minutes % 60, 'minute'));
   }
-  return tr(checking ? 'Next availability check in {{duration}} (at {{time}} on {{date}}).'
-    : 'Limits reset in {{duration}} (at {{time}} on {{date}}).', {
+  return tr('Limits reset in {{duration}} (at {{time}} on {{date}}).', {
     duration: new Intl.ListFormat(locale, { style: 'long', type: 'unit' }).format(units),
     time: reset.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
     date: reset.toLocaleDateString(locale, { month: 'short', day: 'numeric',
@@ -43,7 +42,7 @@ export function localizedError(cause: unknown): string {
     const resetAt = (cause as { resetAt?: unknown } | null)?.resetAt;
     const message = tr(source);
     if (typeof resetAt === 'number' && resetAt > Date.now() && resetAt < 8640000000000000)
-      return message + ' ' + quotaTiming(resetAt, source === 'New games are paused while availability is checked.');
+      return message + ' ' + quotaTiming(resetAt);
     return message;
   }
   return guessrLocale().startsWith('en') && source ? source : tr('Something went wrong. Please try again.');

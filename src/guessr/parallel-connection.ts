@@ -177,7 +177,11 @@ export class ParallelConnection {
       if (message.type==='clue-progress') { this.clueViews.restore(message.roundId,message.progress); return; }
       if ('now' in message && Number.isFinite(message.now)) this.offset = message.now - Date.now();
       if (message.type === 'error' && message.code === 'play-capacity') {
-        if (message.scope !== 'game-size') acceptStartAvailability(message.scope,message.resetAt);
+        if (message.scope === 'checking') {
+          socket.close(1013, 'Try again later');
+          return;
+        }
+        if (message.scope === 'starts') acceptStartAvailability(message.resetAt);
         this.unavailable = true;
         this.update('stopped',localizedError(Object.assign(new Error(message.message),{resetAt:message.resetAt})));
         socket.close(4003,'New players paused'); return;

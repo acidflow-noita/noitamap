@@ -150,7 +150,7 @@ export class GameApi {
     if (!path.startsWith("/api/")) throw new Error("Invalid game route");
     if (options.body !== undefined) {
       const notice=await blockedNewStart(path);
-      if (notice) throw new ApiError(notice.scope === 'checking' ? 503 : 429,startPauseText(notice),notice.resetAt);
+      if (notice) throw new ApiError(429,startPauseText(notice),notice.resetAt);
     }
     const token = await this.getTicket();
     const response = await gameFetch(this.origin + path, {

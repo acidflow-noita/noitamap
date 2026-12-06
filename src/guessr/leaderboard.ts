@@ -1,5 +1,5 @@
 import { boardColumns, statColumns, initialDirection, type BoardColumn, type BoardOrder, type BoardPage } from './scoreboard-query';
-import { gameApiOrigin, type GameApi } from './api';
+import { gameApiOrigin } from './api-origin';
 import { bindAttribute, bindText, formatGuessrNumber, tr } from './i18n';
 import { newFeatureBadge } from './release-features';
 import { playerColor } from './player-color';
@@ -11,7 +11,6 @@ const scopes = { global: 'All channels', channel: 'Twitch channel', daily: 'Dail
 export async function showScoreBoard(
   main: HTMLElement, scope: BoardScope, channel: string,
   navigate: (scope: BoardScope, channel?: string) => void,
-  dailyAccess: (element: HTMLElement) => Promise<GameApi | null>,
 ): Promise<void> {
   const section = document.createElement('section');
   section.className = 'guessr-leaderboard';
@@ -51,8 +50,8 @@ export async function showScoreBoard(
     if (!channel) { input.focus(); return; }
   }
 
-  const daily = scope === 'daily' ? await dailyAccess(section) : null;
-  if (scope === 'daily' && !daily || !main.isConnected) return;
+  const daily = scope === 'daily';
+  if (!main.isConnected) return;
   const note = bindText(document.createElement('p'), 'Ranked by average points per round. Unplayed rounds count as zero.');
   note.className = 'muted';
   const wrap = document.createElement('div'), table = document.createElement('table');
@@ -131,17 +130,13 @@ export async function showScoreBoard(
     if (stats) params.set('view', 'stats');
     if (channel) params.set('channel', channel);
     try {
-      let data: BoardPage;
-      if (daily) {
-        params.set('period', 'all');
-        data = await daily.request<BoardPage>('/api/leaderboard?' + params);
-      } else {
-        const origin = gameApiOrigin();
-        const path = origin ? origin + '/api/streams/leaderboard' : '/guessr-api/stream/leaderboard';
-        const response = await gameFetch(path + '?' + params, { signal: AbortSignal.timeout(15000) });
-        if (!response.ok) throw Error('Could not load scores.');
-        data = await response.json();
-      }
+      const origin = gameApiOrigin();
+      if (daily) params.set('period', 'all');
+      const path = daily ? (origin ? origin + '/api/leaderboard' : '/guessr-api/leaderboard')
+        : (origin ? origin + '/api/streams/leaderboard' : '/guessr-api/stream/leaderboard');
+      const response = await gameFetch(path + '?' + params, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw Error('Could not load scores.');
+      const data: BoardPage = await response.json();
       if (!section.isConnected || request !== latestRequest) return;
       for (const row of data.rows) {
         const rowElement = body.insertRow();

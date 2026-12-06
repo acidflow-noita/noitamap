@@ -231,8 +231,18 @@ export default {
         return rateLimited(allowedOrigin);
       switch (url.pathname) {
         case "/auth/login":
+        case "/auth/twitch/login": {
           if (request.method !== "GET") return methodNotAllowed("GET");
-          return await handlePatreonLogin(request, env, await resolveSecrets(env));
+          const twitch = url.pathname === '/auth/twitch/login';
+          // A direct link must start on the map origin to bind the return to this tab.
+          if (!url.searchParams.has('redirect')) {
+            const start = new URL('/guess/', allowedRedirect('', env));
+            start.searchParams.set('signin', twitch ? 'twitch' : 'patreon');
+            return redirectResponse(start.href);
+          }
+          return twitch ? await handleTwitchLogin(request, env, await resolveSessionSecrets(env))
+            : await handlePatreonLogin(request, env, await resolveSecrets(env));
+        }
         case "/auth/callback":
           if (request.method !== "GET") return methodNotAllowed("GET");
           return await handlePatreonCallback(request, env, await resolveSecrets(env));
@@ -279,9 +289,6 @@ export default {
         case "/auth/refresh":
           if (request.method !== "POST") return methodNotAllowed("POST", allowedOrigin);
           return await handleRefresh(request, env, await resolveSessionSecrets(env), allowedOrigin);
-        case "/auth/twitch/login":
-          if (request.method !== "GET") return methodNotAllowed("GET");
-          return await handleTwitchLogin(request, env, await resolveSessionSecrets(env));
         case "/auth/twitch/callback":
           if (request.method !== "GET") return methodNotAllowed("GET");
           return await handleTwitchCallback(request, env, await resolveSessionSecrets(env));
@@ -1256,7 +1263,8 @@ async function getSecret(binding?: SecretStoreSecret): Promise<string | null> {
   try {
     return await binding.get();
   } catch {
-    return null;
+    // A transient Secrets Store read on the first request should not require a page refresh.
+    try { return await binding.get(); } catch { return null; }
   }
 }
 

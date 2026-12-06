@@ -25,9 +25,9 @@ it('publishes a public reset time and closes only the designated start paths bef
  const patch=vi.fn();
  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,options?:RequestInit)=>{
   const url=String(input);const body=options?.body?JSON.parse(String(options.body)):undefined;
-  if(url.endsWith('/graphql'))return report(99000);
+  if(url.endsWith('/graphql'))return report(100000);
   if(url.endsWith('/query'))return Response.json({success:true,result:[{success:true,results:body.sql.startsWith('SELECT')?
-    [{day_start:Math.floor(now/86400000)*86400000,measured_through:now-120000,checked_at:now,used_requests:99000,background_requests:3000,held_requests:200,peak_per_minute:10,paused_until:0}]:[]}]});
+    [{day_start:Math.floor(now/86400000)*86400000,measured_through:now-120000,checked_at:now,used_requests:100000,background_requests:3000,held_requests:200,peak_per_minute:10,paused_until:0}]:[]}]});
   if(options?.method==='PATCH'){patch(body);return Response.json({success:true});}
   return Response.json({success:true,result:{rules:[{id:'r',ref:'guessr_pause_game_starts',action:'block',enabled:false,expression:edgeExpression('game.test')}]}});}));
  try{

@@ -12,7 +12,7 @@ it('keeps both leaderboard selectors together above the channel form and sizes r
   const main = document.body.appendChild(document.createElement('main'));
   const fetch = vi.fn(async () => Response.json({ rows: [{ name: 'Player', rank: 147 }], more: false }));
   vi.stubGlobal('fetch', fetch);
-  await showScoreBoard(main, 'channel', 'example', vi.fn(), vi.fn());
+  await showScoreBoard(main, 'channel', 'example', vi.fn());
 
   const toolbar = main.querySelector('.leaderboard-toolbar')!;
   const groups = toolbar.querySelectorAll(':scope > [role="group"]');
@@ -26,4 +26,21 @@ it('keeps both leaderboard selectors together above the channel form and sizes r
   await vi.waitFor(() => expect(main.querySelector('tbody tr')).not.toBeNull());
   expect(stats.getAttribute('aria-pressed')).toBe('true');
   expect(rankCells()).toEqual(['numeric stream-rank-column', 'numeric stream-rank-column']);
+});
+
+it('loads the direct Daily stats view without credentials or a player ticket', async () => {
+  history.replaceState(null, '', '/guess/leaderboards/?view=stats&board=daily');
+  vi.stubEnv('VITE_GUESSR_API_URL', 'https://game.test');
+  try {
+    const main = document.body.appendChild(document.createElement('main'));
+    const fetcher = vi.fn(async () => Response.json({ rows: [{ name: 'Explorer', rank: 1 }], more: false }));
+    vi.stubGlobal('fetch', fetcher);
+    await showScoreBoard(main, 'daily', '', vi.fn());
+    expect(main.querySelector('tbody')?.textContent).toContain('Explorer');
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/api/leaderboard?'), expect.objectContaining({ credentials: 'omit' }));
+    const url = new URL(String((fetcher.mock.calls[0] as unknown[])[0]));
+    expect(url.searchParams.get('view')).toBe('stats');
+    expect(url.searchParams.get('period')).toBe('all');
+  } finally { vi.unstubAllEnvs(); }
 });

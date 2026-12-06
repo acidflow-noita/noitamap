@@ -996,7 +996,7 @@ function openScoreBoard(scope: BoardScope, channel = ''): void {
   view = 'leaderboard';
   const main = shell();
   main.append(pageHeading(node('h1', '', msg('Leaderboards')), button(msg('Back'), home)));
-  void showScoreBoard(main, scope, channel, openScoreBoard, rankedAccess);
+  void showScoreBoard(main, scope, channel, openScoreBoard);
 }
 
 function history(): void {
@@ -1605,6 +1605,16 @@ if (!isGuessrAvailable(location.hostname, import.meta.env.DEV)) {
   location.replace(GUESSR_CANONICAL_URL);
 } else
   try {
+    const entry = new URL(location.href);
+    const provider = entry.searchParams.get('signin');
+    if (provider === 'twitch' || provider === 'patreon') {
+      // Consume once, before saving the OAuth return URL or loading game data.
+      entry.searchParams.delete('signin');
+      window.history.replaceState(window.history.state, '', entry);
+      const auth = await gameAuth();
+      if (provider === 'twitch') await auth.loginTwitch();
+      else await auth.login();
+    }
     await initializeGuessrTranslations();
     initializeGuessrChangelog();
     const config = await imageGameRequest<ImageGameConfig>("/config");

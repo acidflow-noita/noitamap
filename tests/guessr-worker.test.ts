@@ -464,6 +464,16 @@ describe("ranked game authority", () => {
       expect(await reply.json()).toMatchObject({ pending: false, rows: [] });
     }
   });
+  it('serves released Daily leaderboards and stats without authenticating a player', async () => {
+    const f = await fixture();
+    const get = (path: string) => handle(new Request('https://api.test' + path, { headers: { Origin: origin } }), f.env, now);
+    for (const selection of ['period=daily', 'period=weekly', 'period=all', 'period=all&view=stats']) {
+      const response = await get('/api/leaderboard?' + selection);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ rows: [] });
+    }
+    expect((await get('/api/daily')).status).toBe(401);
+  });
   it("rejects disallowed origins and limits repeated requests", async () => {
     const f = await fixture();
     const wrong = new Request("https://api.test/api/daily", {

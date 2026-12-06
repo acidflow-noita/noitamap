@@ -116,6 +116,22 @@ async function link(token: string, provider: string, person: string, chat = fals
 }
 const check = async (token: string) => (await request('/auth/check', token)).json() as Promise<any>;
 
+it.each([['twitch', '/auth/twitch/login', 'id.twitch.tv'], ['patreon', '/auth/login', 'www.patreon.com']])(
+  'starts a direct %s link on the map and redirects a tab-bound first request to the provider', async (provider, path, host) => {
+    const entry = await request(path);
+    expect(entry.status).toBe(302);
+    expect(entry.headers.get('Location')).toBe('https://noitamap.test/guess/?signin=' + provider);
+    expect((await request(path + '?redirect=https://noitamap.test/guess/')).status).toBe(400);
+    const get = vi.fn().mockRejectedValueOnce(new Error('transient')).mockResolvedValue(signingKey);
+    env.SESSION_SIGNING_SECRET = { get };
+    const start = await request(path + '?redirect=' + encodeURIComponent('https://noitamap.test/guess/?auth_nonce=' + 'a'.repeat(64)));
+    expect(start.status).toBe(302);
+    expect(new URL(start.headers.get('Location')!).hostname).toBe(host);
+    expect(start.headers.get('Set-Cookie')).toContain('__Host-noitamap_oauth_state');
+    expect(get).toHaveBeenCalledTimes(2);
+  }
+);
+
 describe('Hard puzzle ballot', () => {
   const path = '/auth/polls/hard-puzzles-v1';
   beforeEach(() => {

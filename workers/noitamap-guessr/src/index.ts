@@ -408,6 +408,55 @@ export async function saveDailyGuess(env: Env, a: Attempt, c: Challenge, user: P
   return json(await state(env, await attempt(env, a.id, user), c, now));
 }
 
+async function dailyLeaderboard(url: URL, env: Env, now: number): Promise<Response> {
+  const period = url.searchParams.get("period") || "daily";
+  if (period === "all") return scoreBoard(env.DB, url, true, now);
+  if (!["daily", "weekly"].includes(period))
+    fail(400, "Invalid leaderboard period.");
+  const day =
+    url.searchParams.get("day") ||
+    new Date(now - 86400000).toISOString().slice(0, 10);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+    !Number.isFinite(Date.parse(day + "T00:00:00Z")) ||
+    new Date(day + "T00:00:00Z").toISOString().slice(0, 10) !== day
+  )
+    fail(400, "Invalid day.");
+  const c = await env.DB.prepare(
+    "SELECT * FROM challenges WHERE day=? AND enabled=1",
+  )
+    .bind(day)
+    .first<Challenge>();
+  if (!c || now < c.reveal_at)
+    return json({ period, day, rows: [], pending: !!c });
+  let cache = boardCaches.get(env.DB);
+  if (!cache) {
+    cache = new Map();
+    boardCaches.set(env.DB, cache);
+  }
+  const since = leaderboardSince(now);
+  const cacheKey = `${since}:${period}:${day}`,
+    cached = cache.get(cacheKey);
+  if (cached && now - cached.at < 60000) return json(cached.value);
+  const sql =
+    period === "daily"
+      ? "SELECT display_name AS name,score,elapsed_ms AS elapsedMs,1 AS games FROM attempts WHERE challenge_id=? AND completed_at>=? ORDER BY score DESC,elapsed_ms,completed_at LIMIT 100"
+      : "SELECT MAX(a.display_name) AS name,SUM(a.score) AS score,SUM(a.elapsed_ms) AS elapsedMs,COUNT(*) AS games FROM attempts a JOIN challenges c ON c.id=a.challenge_id WHERE c.day>=? AND c.day<=? AND c.reveal_at<=? AND a.completed_at>=? GROUP BY a.user_id ORDER BY score DESC,elapsedMs LIMIT 100";
+  const start = new Date(Date.parse(day + "T00:00:00Z") - 6 * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const stmt = env.DB.prepare(sql);
+  const rows = (
+    await (
+      period === "daily" ? stmt.bind(c.id, since) : stmt.bind(start, day, now, since)
+    ).all()
+  ).results;
+  const value = { period, day, rows, pending: false };
+  if (cache.size >= 16) cache.delete(cache.keys().next().value!);
+  cache.set(cacheKey, { at: now, value });
+  return json(value);
+}
+
 async function route(
   request: Request,
   env: Env,
@@ -464,6 +513,7 @@ async function route(
     });
   const publicResult = path.match(/^\/api\/daily\/results\/([\w-]{1,100})(?:\/(answers)|\/image\/([0-9]))?$/);
   if (publicResult) return publicDailyResult(request, env, publicResult, now);
+  if (path === "/api/leaderboard" && request.method === "GET") return dailyLeaderboard(url, env, now);
   if (!path.startsWith("/api/")) return json({ error: "Not found." }, 404);
   if (env.GAME_ENABLED !== "true")
     fail(503, "Ranked games are not available yet. Practice is ready to play.");
@@ -631,54 +681,6 @@ async function route(
           : {}),
       })),
     });
-  }
-  if (path === "/api/leaderboard" && request.method === "GET") {
-    const period = url.searchParams.get("period") || "daily";
-    if (period === "all") return scoreBoard(env.DB, url, true, now);
-    if (!["daily", "weekly"].includes(period))
-      fail(400, "Invalid leaderboard period.");
-    const day =
-      url.searchParams.get("day") ||
-      new Date(now - 86400000).toISOString().slice(0, 10);
-    if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
-      !Number.isFinite(Date.parse(day + "T00:00:00Z")) ||
-      new Date(day + "T00:00:00Z").toISOString().slice(0, 10) !== day
-    )
-      fail(400, "Invalid day.");
-    const c = await env.DB.prepare(
-      "SELECT * FROM challenges WHERE day=? AND enabled=1",
-    )
-      .bind(day)
-      .first<Challenge>();
-    if (!c || now < c.reveal_at)
-      return json({ period, day, rows: [], pending: !!c });
-    let cache = boardCaches.get(env.DB);
-    if (!cache) {
-      cache = new Map();
-      boardCaches.set(env.DB, cache);
-    }
-    const since = leaderboardSince(now);
-    const cacheKey = `${since}:${period}:${day}`,
-      cached = cache.get(cacheKey);
-    if (cached && now - cached.at < 60000) return json(cached.value);
-    const sql =
-      period === "daily"
-        ? "SELECT display_name AS name,score,elapsed_ms AS elapsedMs,1 AS games FROM attempts WHERE challenge_id=? AND completed_at>=? ORDER BY score DESC,elapsed_ms,completed_at LIMIT 100"
-        : "SELECT MAX(a.display_name) AS name,SUM(a.score) AS score,SUM(a.elapsed_ms) AS elapsedMs,COUNT(*) AS games FROM attempts a JOIN challenges c ON c.id=a.challenge_id WHERE c.day>=? AND c.day<=? AND c.reveal_at<=? AND a.completed_at>=? GROUP BY a.user_id ORDER BY score DESC,elapsedMs LIMIT 100";
-    const start = new Date(Date.parse(day + "T00:00:00Z") - 6 * 86400000)
-      .toISOString()
-      .slice(0, 10);
-    const stmt = env.DB.prepare(sql);
-    const rows = (
-      await (
-        period === "daily" ? stmt.bind(c.id, since) : stmt.bind(start, day, now, since)
-      ).all()
-    ).results;
-    const value = { period, day, rows, pending: false };
-    if (cache.size >= 16) cache.delete(cache.keys().next().value!);
-    cache.set(cacheKey, { at: now, value });
-    return json(value);
   }
   return json({ error: "Not found." }, 404);
 }

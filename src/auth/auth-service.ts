@@ -346,8 +346,8 @@ class AuthService {
   /**
    * Start login flow - redirects to OAuth provider
    */
-  login(): void {
-    void this.redirectToLogin('patreon');
+  login(): Promise<void> {
+    return this.redirectToLogin('patreon');
   }
 
   /**

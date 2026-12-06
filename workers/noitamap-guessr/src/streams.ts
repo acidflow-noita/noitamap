@@ -100,13 +100,13 @@ export async function streamRoute(
   source?: StreamRoundSource,
 ): Promise<Response> {
   try {
+    const url = new URL(request.url), path = url.pathname;
+    if (path === '/api/streams/leaderboard' && request.method === 'GET') return await scoreBoard(env.DB, url, false, now, env.TWITCH_COLOR_URL);
     if (env.STREAM_ENABLED !== "true")
       throw new ImageGameError(
         503,
         "Stream hosting is not available on this site yet. The guess picker and downloaded results remain available.",
       );
-    const url = new URL(request.url), path = url.pathname;
-    if (path === '/api/streams/leaderboard' && request.method === 'GET') return await scoreBoard(env.DB, url, false, now, env.TWITCH_COLOR_URL);
     const socketMatch = /^\/api\/streams\/live\/([a-f0-9-]{36})\/socket$/.exec(path);
     if (socketMatch) {
       if (!idPattern.test(socketMatch[1]) || !env.STREAM_COORDINATORS) throw new ImageGameError(404, 'Game not found.');

@@ -6,7 +6,6 @@ import { currentQuota, watchQuota } from './quota-state';
 const messages = {
   worker: 'The game service has reached its daily limit.',
   starts: 'New games are paused to let active games finish.',
-  checking: 'New games are paused while availability is checked.',
   ranked: 'Ranked play is paused. Practice is available.',
 } as const;
 export function createQuotaBanner(): HTMLElement {
@@ -37,7 +36,7 @@ export function createQuotaBanner(): HTMLElement {
     if (scope !== notice.scope) bindText(reason, messages[notice.scope]);
     scope = notice.scope;
     countdown.dateTime = new Date(notice.resetAt).toISOString();
-    bindText(countdown, () => quotaTiming(notice.resetAt, notice.scope === 'checking'));
+    bindText(countdown, () => quotaTiming(notice.resetAt));
     const remaining = notice.resetAt - now,
       tick = remaining <= 60000 ? 1000 : 60000;
     timer = setTimeout(render, ((remaining - 1) % tick) + 1);

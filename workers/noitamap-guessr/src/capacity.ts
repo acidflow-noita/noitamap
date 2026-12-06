@@ -6,7 +6,6 @@ import {
   WORKER_FREE_REQUESTS,
   MINUTE,
   MAX_AGE,
-  minimumStart,
   seatRequests,
   gameRequests,
   disposition,
@@ -16,13 +15,11 @@ import {
 export { DAY_MS, gameRequests, seatRequests } from './capacity-policy';
 export class CapacityError extends Error {
   constructor(
-    readonly scope: 'starts' | 'game-size' | 'checking',
+    readonly scope: 'starts' | 'game-size',
     readonly resetAt: number
   ) {
     super(
-      scope === 'checking'
-        ? 'New games are paused while availability is checked.'
-        : scope === 'game-size'
+      scope === 'game-size'
           ? 'There is not enough capacity to start this game today.'
           : 'New games are paused to let active games finish.'
     );
@@ -45,7 +42,7 @@ export function capacityResponse(error: CapacityError, now: number): Response {
   return Response.json(
     { error: error.message, quota: error.scope, resetAt: error.resetAt },
     {
-      status: error.scope === 'checking' ? 503 : 429,
+      status: 429,
       headers: {
         'Cache-Control': 'no-store',
         'X-Guessr-Daily-Quota': error.scope,
@@ -66,60 +63,25 @@ export async function reserveFinish(
 ): Promise<void> {
   if (env.GAME_CAPACITY_GUARD !== 'account') return;
   const day = utcStart(now);
-  try {
-    const added = await env.DB.prepare(
-      `INSERT INTO guessr_finish_holds(game,seat,requests,release_after)
-      SELECT ?,?,?,? FROM guessr_capacity WHERE id=1 AND day_start=? AND paused_until<=?
-      AND NOT EXISTS (SELECT 1 FROM guessr_finish_holds WHERE game=? AND seat='legacy')
-      AND checked_at BETWEEN ? AND ? AND measured_through BETWEEN max(?,?) AND checked_at
-      AND used_requests+background_requests+held_requests+?+
-          peak_per_minute*CAST((max(0,?-measured_through)+?+? - 1)/? AS INTEGER)<=?
-      ON CONFLICT(game,seat) DO NOTHING RETURNING game`
-    )
-      .bind(
-        game,
-        seat,
-        requests,
-        expires,
-        day,
-        now,
-        game,
-        now - MAX_AGE,
-        now + 1000,
-        day,
-        now - 2 * MAX_AGE,
-        requests,
-        now,
-        MAX_AGE,
-        MINUTE,
-        MINUTE,
-        WORKER_FREE_REQUESTS
-      )
-      .first();
-    if (
-      added ||
-      (await env.DB.prepare("SELECT game FROM guessr_finish_holds WHERE game=? AND seat IN (?,'legacy')")
-        .bind(game, seat)
-        .first())
-    )
-      return;
-    const status = await gameAvailability(env, now);
-    if (status.state === 'checking') throw new CapacityError('checking', status.retryAt);
-    if (status.state === 'paused') {
-      // Once the smallest new match cannot fit, all starts share the advertised UTC reopening time.
-      await env.DB.prepare(
-        `UPDATE guessr_capacity SET paused_until=? WHERE id=1 AND day_start=? AND
-        used_requests+background_requests+held_requests+?+peak_per_minute*CAST((max(0,?-measured_through)+?+?-1)/? AS INTEGER)>?`
-      )
-        .bind(day + DAY_MS, day, minimumStart, now, MAX_AGE, MINUTE, MINUTE, WORKER_FREE_REQUESTS)
-        .run();
-      throw new CapacityError('starts', day + DAY_MS);
-    }
-    throw new CapacityError('game-size', day + DAY_MS);
-  } catch (error) {
-    if (error instanceof CapacityError) throw error;
-    throw new CapacityError('checking', now + MINUTE);
-  }
+  // Admit against measured usage and commitments, atomically. With delayed
+  // telemetry, count only still-active holds. Do not spend a forecast as usage.
+  const added = await env.DB.prepare(
+    `INSERT INTO guessr_finish_holds(game,seat,requests,release_after)
+     SELECT ?1,?2,?3,?4 FROM guessr_capacity WHERE id=1
+     AND NOT EXISTS (SELECT 1 FROM guessr_finish_holds WHERE game=?1 AND seat='legacy')
+     AND (CASE WHEN day_start=?5 THEN used_requests ELSE 0 END) + ?3 +
+         (CASE WHEN day_start=?5 AND checked_at BETWEEN ?6 AND ?7 AND measured_through BETWEEN max(?5,?8) AND checked_at
+           THEN held_requests ELSE (SELECT coalesce(sum(requests),0) FROM guessr_finish_holds WHERE release_after>?9) END) <= ?10
+     ON CONFLICT(game,seat) DO NOTHING RETURNING game`
+  ).bind(game, seat, requests, expires, day, now - MAX_AGE, now + 1000, now - 2 * MAX_AGE, now, WORKER_FREE_REQUESTS).first();
+  if (added || await env.DB.prepare("SELECT game FROM guessr_finish_holds WHERE game=? AND seat IN (?,'legacy')")
+    .bind(game, seat).first()) return;
+  const reading = await snapshot(env.DB);
+  if (!reading) throw Error('Missing game capacity accounting row.');
+  const status = disposition(reading, now);
+  if (status.state === 'paused') throw new CapacityError('starts', status.retryAt);
+  const dailyRoom = WORKER_FREE_REQUESTS - (reading.day_start === day ? reading.used_requests : 0);
+  throw new CapacityError('game-size', dailyRoom < requests ? day + DAY_MS : status.retryAt);
 }
 /** Released work is kept charged until an account observation covers its final requests. */
 export async function releaseFinish(env: Env, game: string, now: number): Promise<void> {

@@ -1,4 +1,4 @@
-import { DAY_MS, MINUTE, MAX_AGE, utcStart, disposition } from '../src/capacity-policy.ts';
+import { DAY_MS, MINUTE, utcStart, disposition } from '../src/capacity-policy.ts';
 
 import { cf, sql } from './cloudflare-api.mjs';
 const iso = t => new Date(t).toISOString();
@@ -91,13 +91,7 @@ export async function capacityRow(config) {
 
 export function publicStatus(row, now) {
   const status = disposition(row, now);
-  if (status.state !== 'open') return { ...status, validUntil: status.retryAt };
-  const validUntil = Math.min(row.checked_at + MAX_AGE, row.measured_through + 2 * MAX_AGE, row.day_start + DAY_MS);
-  if (validUntil <= now) {
-    const retryAt = now + MINUTE;
-    return { state: 'checking', retryAt, validUntil: retryAt };
-  }
-  return { ...status, validUntil };
+  return { ...status, validUntil: status.retryAt };
 }
 
 async function measure(config, now) {
@@ -122,17 +116,11 @@ async function measure(config, now) {
   const current = await capacityRow(config);
   const status = publicStatus(current, Date.now());
   if (current?.checked_at > now) return { status, superseded: true };
-  if (status.state === 'paused' && current.paused_until < status.retryAt)
-    await sql(config, 'UPDATE guessr_capacity SET paused_until=? WHERE id=1 AND day_start=? AND checked_at=?', [
-      status.retryAt,
-      s.day_start,
-      now,
-    ]);
   return { status, superseded: false };
 }
 
 /** A newer observation owns the gate if two invocations overlap. */
-export async function refreshCapacity(config, { now = Date.now(), publish, enforce = true } = {}) {
+export async function refreshCapacity(config, { now = Date.now(), publish, previous, enforce = true } = {}) {
   let status;
   try {
     const result = await measure(config, now);
@@ -142,7 +130,8 @@ export async function refreshCapacity(config, { now = Date.now(), publish, enfor
     console.error('Capacity update unavailable:', error.message);
     const current = await capacityRow(config).catch(() => null);
     if (current?.checked_at > now) return publicStatus(current, Date.now());
-    status = publicStatus(current, Date.now());
+    const last = !current && await previous?.();
+    status = last?.state === 'paused' && last.validUntil > Date.now() ? last : publicStatus(current, Date.now());
   }
   // Publish a closure before blocking starts. Reopen the rule before announcing availability.
   if (status.state === 'open') {
