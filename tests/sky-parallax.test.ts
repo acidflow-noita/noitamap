@@ -247,6 +247,26 @@ function sourceSheet(id: number): SkySprite {
   throw Error('Missing artwork for sky layer ' + id);
 }
 
+it('keeps both original slopes of the near ridge west of spawn without mirroring its summit', () => {
+  const ridge = sourceSheet(6), start = -245, width = 220;
+  const sample = sceneryColumns(6, ridge, 1280 / 427 / 25);
+  const { view } = surfaceColumns(start, 1, width).spans[0];
+  const at = sample(view);
+  const columns = Array.from({ length: width }, (_, i) => at(start + i + 0.5));
+  // Texel 871 is the small summit east of the highest peak in the shipped sheet.
+  const tip = columns.indexOf(871);
+  expect(columns.filter(x => x === 871)).toHaveLength(1);
+  expect(columns.slice(tip - 32, tip + 33)).toEqual(Array.from({ length: 65 }, (_, i) => 871 - 32 + i));
+  const top = (u: number) => {
+    for (let y = 0; y < ridge.height; y++) if (ridge.alpha[y * ridge.width + u] > 127) return y;
+    return ridge.height;
+  };
+  for (let i = 1; i < width; i++) {
+    if (columns[i] !== (columns[i - 1] + 1) % ridge.width)
+      expect(Math.abs(top(columns[i]) - top(columns[i - 1]))).toBeLessThanOrEqual(1);
+  }
+});
+
 it('preserves the far ridge measured in the desert ruins gameplay capture', () => {
   const rate = 1280 / 427 / 40, ridge = sourceSheet(7);
   const getColumn = sceneryColumns(7, ridge, rate);

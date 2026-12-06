@@ -81,29 +81,39 @@ function silhouette(sprite: AlphaSheet, threshold: number) {
   return { tops, peaks, empty };
 }
 
-// Find low shoulders on either side of the tallest crest. Between registered
-// observations, reflect the lower contours at those shoulders. Noita’s clouds
-// and mountain feet then retain the original pixel scale and opacity.
-function walkLowerSilhouette(tops: Uint16Array) {
+// Between observations, join neighboring mountain ridges at their saddles.
+// Isolated silhouettes and clouds can turn back along the same lower contour.
+function walkLowerSilhouette(tops: Uint16Array, peaks?: ReadonlySet<number>) {
   const width = tops.length;
   let summit = 0;
   for (let i = 1; i < width; i++) if (tops[i] < tops[summit]) summit = i;
   const reach = Math.floor(width / 4);
+  let hasAdjacentCrest = false;
   function shoulder(direction: number) {
     let best = summit;
     for (let d = 1; d <= reach; d++) {
       const u = summit + d * direction;
-      if (tops[wrap(u, width)] > tops[wrap(best, width)]) best = u;
+      const column = wrap(u, width);
+      if (peaks?.has(column)) { hasAdjacentCrest = true; break; }
+      if (tops[column] > tops[wrap(best, width)]) best = u;
     }
     return best;
   }
-  const west = shoulder(-1), east = shoulder(1), span = width - (east - west);
+  let west = shoulder(-1), east = shoulder(1);
+  if (hasAdjacentCrest) {
+    // Meet at the same elevation without crossing another summit on either side.
+    const level = Math.min(tops[wrap(west, width)], tops[wrap(east, width)]);
+    while (tops[wrap(west, width)] > level) west++;
+    while (tops[wrap(east, width)] > level) east--;
+  }
+  const skip = east - west, span = width - skip;
   function walk(from: number, direction: number) {
     const stop = direction > 0 ? west : east;
     const available = wrap((stop - from) * direction, width);
     const turn = from + available * direction;
     return (distance: number) => {
       if (distance <= available) return from + distance * direction;
+      if (hasAdjacentCrest) return turn + direction * (skip + 1 + wrap(distance - available - 1, span));
       const excursion = wrap(distance - available, 2 * span);
       return turn - direction * Math.min(excursion, 2 * span - excursion);
     };
@@ -119,7 +129,7 @@ function projectGap(view: Sightline, left: number, right: number, rate: number, 
   const first = Math.floor(view.gapStart + left), end = Math.floor(view.gapEnd + right);
   const length = view.gapEnd - view.gapStart, width = tops.length;
   const columns = new Int32Array(length);
-  const walk = walkLowerSilhouette(tops);
+  const walk = walkLowerSilhouette(tops, cloud ? undefined : peaks);
   let start = first, startX = 0;
   function join(stop: number, stopX: number) {
     const distance = stopX - startX;
