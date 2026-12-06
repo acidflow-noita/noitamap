@@ -130,6 +130,15 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(f.failure).not.toHaveBeenCalled();
   });
 
+  it('does not stretch a full-map overview into an unvisited close-up', async () => {
+    const f = fixture({ x: -64, y: 0, width: 128, height: 96 }, undefined, true);
+    await drain(); f.image(0, '#e04020'); await drain(); f.image(1, '#2060f0'); await drain(); f.draw();
+    f.navigate(-60, 8); await drain(); f.draw();
+    expect(f.pixel(12, 12)).toEqual([0, 0, 0, 0]);
+    f.image(2, '#20c060'); await drain(); f.draw();
+    expect(f.pixel(12, 12)).toEqual([32, 192, 96, 255]);
+  });
+
   it('keeps first-visit coverage within the existing memory budget across many camera changes', async () => {
     const f = fixture({ x: -64, y: 0, width: 128, height: 96 }, 512, true);
     await drain();
@@ -345,7 +354,7 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     }
   });
 
-  it('discards obsolete revisions and aborts requests while preserving the handoff frame until destroy', async () => {
+  it('discards obsolete revisions and draws no pixels after the outgoing request is aborted', async () => {
     const f = fixture();
     await drain();
     f.revise();
@@ -359,7 +368,7 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(lastRequest.signal.aborted).toBe(true);
     expect(retained.close).not.toHaveBeenCalled();
     f.draw();
-    expect(f.pixel(0, 12)).toEqual([224, 64, 32, 255]);
+    expect(f.pixel(0, 12)).toEqual([0, 0, 0, 0]);
     const late = f.image(); await drain();
     expect(late.close).toHaveBeenCalledOnce();
     expect(retained.close).not.toHaveBeenCalled();
@@ -486,10 +495,7 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
 });
 
 
-it('draws newly exposed terrain synchronously without a coarse frame and freezes only on seed retirement', async () => {
-  const originalCreate = document.createElement.bind(document);
-  const create = vi.spyOn(document, 'createElement').mockImplementation(((tag: string, ...args: any[]) =>
-    tag === 'canvas' ? createCanvas(1, 1) : (originalCreate as any)(tag, ...args)) as any);
+it('draws newly exposed terrain synchronously and stops drawing when the seed retires', async () => {
   const gpu: any = createCanvas(32, 24);
   const immediate = vi.fn((plan: InstantTerrainViewportPlan) => {
     gpu.width = plan.pixelWidth; gpu.height = plan.pixelHeight;
@@ -498,30 +504,28 @@ it('draws newly exposed terrain synchronously without a coarse frame and freezes
     context.fillRect(0, 0, gpu.width, gpu.height);
     return gpu;
   });
-  try {
-    const f = fixture(undefined, undefined, true, immediate);
-    await drain();
-    // Even when the caller requests fallback coverage, direct GPU rendering
-    // starts at the actual camera instead of rendering the entire map first.
-    expect(f.renders[0].plan).toMatchObject({ x: 0, y: 0, width: 32, height: 24, scale: 1 });
-    expect(f.renderFrame.mock.calls[0][2]).toBe(false);
-    f.image(); await drain(); f.draw(); await drain();
-    expect(f.firstPaint).toHaveBeenCalledOnce();
-    f.navigate(-10); f.draw();
-    expect(f.pixel(0, 8)).toEqual([224, 64, 32, 255]);
-    expect(f.pixel(31, 8)).toEqual([224, 64, 32, 255]);
-    f.navigate(20, 64); f.draw();
-    expect(f.pixel(0, 8)).toEqual([32, 192, 96, 255]);
-    expect(f.pixel(31, 8)).toEqual([32, 192, 96, 255]);
-    expect(f.renderFrame).toHaveBeenCalledOnce();
-    expect(f.layer.source.isInstantTerrainBusy()).toBe(false);
-    f.lifetime.abort();
-    const count = immediate.mock.calls.length;
-    gpu.width = gpu.height = 0; // The old GPU context can now be recycled.
-    f.draw();
-    expect(f.pixel(20, 8)).toEqual([32, 192, 96, 255]);
-    expect(immediate).toHaveBeenCalledTimes(count);
-    expect(f.firstPaint).toHaveBeenCalledOnce();
-    expect(f.failure).not.toHaveBeenCalled();
-  } finally { create.mockRestore(); }
+  const f = fixture(undefined, undefined, true, immediate);
+  await drain();
+  // Even when the caller requests fallback coverage, direct GPU rendering
+  // starts at the actual camera instead of rendering the entire map first.
+  expect(f.renders[0].plan).toMatchObject({ x: 0, y: 0, width: 32, height: 24, scale: 1 });
+  expect(f.renderFrame.mock.calls[0][2]).toBe(false);
+  f.image(); await drain(); f.draw(); await drain();
+  expect(f.firstPaint).toHaveBeenCalledOnce();
+  f.navigate(-10); f.draw();
+  expect(f.pixel(0, 8)).toEqual([224, 64, 32, 255]);
+  expect(f.pixel(31, 8)).toEqual([224, 64, 32, 255]);
+  f.navigate(20, 64); f.draw();
+  expect(f.pixel(0, 8)).toEqual([32, 192, 96, 255]);
+  expect(f.pixel(31, 8)).toEqual([32, 192, 96, 255]);
+  expect(f.renderFrame).toHaveBeenCalledOnce();
+  expect(f.layer.source.isInstantTerrainBusy()).toBe(false);
+  const count = immediate.mock.calls.length;
+  f.lifetime.abort();
+  gpu.width = gpu.height = 0; // The old GPU context can now be recycled.
+  f.draw();
+  expect(f.pixel(20, 8)).toEqual([0, 0, 0, 0]);
+  expect(immediate).toHaveBeenCalledTimes(count);
+  expect(f.firstPaint).toHaveBeenCalledOnce();
+  expect(f.failure).not.toHaveBeenCalled();
 });

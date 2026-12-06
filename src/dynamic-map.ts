@@ -1,4 +1,3 @@
-import { clearSavedTerrainView, restoreTerrainView } from './telescope/generated-view-cache';
 import { dailyMapPrefix } from "./telescope/daily-bake-status";
 import { NIGHTMARE_DEFAULT_SEED, type DynamicGameMode } from "./data_sources/tile_data";
 import { isInstantTerrainEnabled, shouldUseBakedTerrain } from "./renderer_settings";
@@ -33,7 +32,6 @@ import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import {
   renderGenerationResult,
   clearDynamicOverlays,
-  cancelPendingDynamicTerrain,
   getAllPOIsFlat,
   hasDynamicOverlays,
   ensurePersistentBiomeBackgrounds,
@@ -85,7 +83,7 @@ let currentIsDaily: boolean = false;
 let currentUnlocksKey: string | null = null;
 let currentAllowsBaked: boolean | null = null;
 let lastResult: GenerationResult | null = null;
-let dynamicRendered: boolean = false;
+let completedViewer: { terrainPending?: boolean } | null = null;
 let scenePrefetchLifetime: AbortController | undefined;
 /** Get the seed currently displayed on the dynamic map */
 export function getCurrentDynamicSeed(): number | null {
@@ -94,7 +92,7 @@ export function getCurrentDynamicSeed(): number | null {
 
 /** Only a completed presentation can make Generate a no-op. */
 export function getCompletedDynamicSeed(): number | null {
-  return dynamicRendered ? currentSeed : null;
+  return completedViewer && !completedViewer.terrainPending ? currentSeed : null;
 }
 
 export function getCurrentIsDaily(): boolean {
@@ -208,6 +206,14 @@ export async function resolveSeed(isCurrent = () => true, requirePublishedDaily 
 
 // ─── Main pipeline ───────────────────────────────────────────────────────────
 
+function unloadTerrain(viewer: any): void {
+  viewer.beginTerrainChange?.();
+  if (currentSeed !== null) clearSeededSky(viewer);
+  clearDynamicOverlays(viewer);
+  lastResult = null;
+  completedViewer = null;
+}
+
 /**
  * Run the full dynamic map pipeline for a given seed.
  * Safe to call multiple times — clears previous overlays first.
@@ -233,6 +239,7 @@ async function runDynamicMapRequest(
   opts: DynamicMapOptions,
   myToken: number,
   initialDaily?: InitialDaily,
+  unloaded = false,
 ): Promise<GenerationResult | null> {
   const { viewer, onLoadingChange, onPOIsReady, onSeedResolved } = opts;
   const runStarted = performance.now();
@@ -248,20 +255,18 @@ async function runDynamicMapRequest(
   const modeSky = skyMode(gameMode, ngPlus);
   const showSky = !isSimplisticBackground();
   if (!showSky) clearSeededSky(viewer);
-  clearSavedTerrainView(viewer);
   beginAltSeed(seed, gameMode, ngPlus);
   opts.onMapReplacementStart?.();
   if (myToken !== generationToken) return null;
 
   const noBaked = ngPlus > 1 || !shouldUseBakedTerrain(window.location.search) || (gameMode === "nightmare" && seed !== NIGHTMARE_DEFAULT_SEED);
-  if (showSky && noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt, undefined, modeSky);
-  // These changes already require replacement, before Daily detection can
-  // await the network. Stop old cooking/late attachments, retain drawn frames.
-  const retiredEarly = modeChanged || seed !== currentSeed || currentAllowsBaked !== !noBaked || !dynamicRendered;
-  if (retiredEarly) {
-    dynamicRendered = false; // returning to this seed must restart its stopped renderer
-    cancelPendingDynamicTerrain();
+  // Initial Daily tiles belong to this request and can arrive before the toolbar.
+  // Every actual replacement unloads the outgoing map before starting seed work.
+  if (!initialDaily && !unloaded && (modeChanged || seed !== currentSeed || currentAllowsBaked !== !noBaked || !completedViewer)) {
+    unloadTerrain(viewer);
+    unloaded = true;
   }
+  if (showSky && noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt, undefined, modeSky);
   if (noBaked && isInstantTerrainEnabled()) {
     prewarmInstantTerrain();
     prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode);
@@ -312,7 +317,7 @@ async function runDynamicMapRequest(
   // Its baked/live route is part of presentation identity, not the geometry
   // cache key: the existing pixels must not suppress the baked-map probe.
   if (!modeChanged && seed === currentSeed && unlockKey === currentUnlocksKey && isDaily === currentIsDaily
-    && currentAllowsBaked === !noBaked && dynamicRendered && hasDynamicOverlays()) {
+    && currentAllowsBaked === !noBaked && getCompletedDynamicSeed() === seed && hasDynamicOverlays()) {
     console.log(`[DynamicMap] Seed ${seed} is already active with same unlocks, skipping redundant render.`);
     // Still re-emit POIs so search is populated (it may have been cleared)
     if (onPOIsReady && lastResult) {
@@ -329,14 +334,13 @@ async function runDynamicMapRequest(
     return lastResult;
   }
 
-  // The requested identity changes before assets/rendering finish. Until the
-  // replacement completes, lastResult still belongs to the outgoing map.
-  dynamicRendered = false;
+  // Daily detection and unlocks can also require a replacement of the same seed.
+  if (!initialDaily && !unloaded) {
+    unloadTerrain(viewer);
+    if (showSky && noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt, undefined, modeSky);
+  }
 
-  // Early GPU preparation replaces the shared renderer before the new map
-  // reaches presentation. Retire the old cooker and lazy plane requests first;
-  // its displayed frames remain attached until the replacement first paints.
-  if (!retiredEarly) cancelPendingDynamicTerrain();
+  const terrainGeneration = viewer.terrainGeneration;
 
   onLoadingChange?.(true);
 
@@ -402,7 +406,6 @@ async function runDynamicMapRequest(
       bakeOnly = true;
       if (myToken === generationToken) {
         if (!initial?.baked) {
-          clearDynamicOverlays(viewer);
           addBakedWorlds(viewer, probe, myToken);
         }
         bakedAlreadyPainted = true;
@@ -523,7 +526,6 @@ async function runDynamicMapRequest(
       // "previous daily" lookups work offline (fire-and-forget).
       cacheGeneration(cacheKey, seed, result).catch(() => {});
     } else {
-    if (isInstantTerrainEnabled()) restoreTerrainView(viewer, cacheKey);
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
     const cacheReady = ensureTelescopeCacheVersion().then(() => getCachedGeneration(cacheKey));
@@ -620,19 +622,18 @@ async function runDynamicMapRequest(
       assignIds(pois as any[], `pw_${pwKey.replace(/,/g, '_')}`);
     }
 
-    // 5. Render onto OSD (skeleton placeholders are removed inside after real biome backgrounds load)
+    // 5. Present the selected seed at the current camera.
     t = performance.now();
     console.log(
       `[DynamicMap] Rendering seed ${seed} with ${result.parallelWorlds?.length || 3} worlds, worldCenter=${result.worldCenter}`,
     );
-    // Hide loading indicator as soon as the main world's biome layer paints,
-    // not after the full multi-PW render finishes. The remaining PWs / pixel
-    // scenes / POIs continue rendering in the background.
     let firstPaintFired = false;
     const onFirstPaint = () => {
-      if (firstPaintFired || myToken !== generationToken) return;
+      if (terrainGeneration === undefined ? myToken !== generationToken : terrainGeneration !== viewer.terrainGeneration) return;
+      // The baked path independently waits for the visible published tiles.
+      if (!bakedAlreadyPainted) viewer.setTerrainVisible?.(true);
+      if (firstPaintFired) return;
       firstPaintFired = true;
-      clearSavedTerrainView(viewer);
       console.log(`[DynamicMap] First paint, seed ${seed}: ${((performance.now() - runStarted) / 1000).toFixed(2)}s total, ${((performance.now() - t) / 1000).toFixed(2)}s presentation`);
       onLoadingChange?.(false);
     };
@@ -658,7 +659,7 @@ async function runDynamicMapRequest(
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);
     lastResult = result;
     setWeatherTerrain(viewer, result);
-    dynamicRendered = true;
+    completedViewer = viewer;
 
     // Log summary of what was generated
     const allPois = Object.values(result.poisByPW).flat();
@@ -705,7 +706,6 @@ async function runDynamicMapRequest(
 
     return result;
   } catch (err) {
-    if (myToken === generationToken) clearSavedTerrainView(viewer);
     if (myToken === generationToken && (err as Error)?.name !== "AbortError")
       console.error("[DynamicMap] Pipeline failed:", err);
     return null;
@@ -727,9 +727,11 @@ export async function runDynamicMapFromURL(opts: DynamicMapOptions, requirePubli
   try {
     opts.onRequestStateChange?.(true);
     if (!isCurrent()) return null;
+    const unloadBeforeLookup = !initialDaily && opts.gameMode !== "nightmare" && parseURL().seed === undefined;
+    if (unloadBeforeLookup) unloadTerrain(opts.viewer);
     const { seed, isDaily } = await resolveSeed(isCurrent, requirePublishedDaily, initialDaily?.today, opts.gameMode);
     if (!isCurrent()) return null;
-    return await runDynamicMapRequest(seed, isDaily, opts, token, initialDaily);
+    return await runDynamicMapRequest(seed, isDaily, opts, token, initialDaily, unloadBeforeLookup);
   } catch (error) {
     // A failed older lookup must not replace a newer map with an error panel.
     if (!isCurrent()) return null;
@@ -743,7 +745,7 @@ export async function runDynamicMapFromURL(opts: DynamicMapOptions, requirePubli
  * Clear all dynamic overlays from the viewer.
  */
 export function clearDynamicMap(viewer: any): void {
-  clearSavedTerrainView(viewer);
+  viewer.beginTerrainChange?.(!!viewer.terrainPending);
   clearSeededSky(viewer);
   scenePrefetchLifetime?.abort();
   scenePrefetchLifetime = undefined;
@@ -757,7 +759,7 @@ export function clearDynamicMap(viewer: any): void {
   currentIsDaily = false;
   currentUnlocksKey = null;
   currentAllowsBaked = null;
-  dynamicRendered = false;
+  completedViewer = null;
   lastResult = null;
   beginDynamicRequest();
   clearSeedParams();

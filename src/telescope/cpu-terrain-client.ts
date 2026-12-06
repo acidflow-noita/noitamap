@@ -1,4 +1,7 @@
 import { serializeTileLayer } from "./tile-layer-cache";
+import { prepareTerrainPlane } from "./terrain-planes";
+import type { GLTerrainGeneration } from "./gl-terrain-tile-source";
+import type { VerticalPlane } from "./terrain-policy";
 import {
   TerrainWorkerPool,
   terrainWorkerLimit,
@@ -58,6 +61,7 @@ export class CpuTerrainRenderer {
     this.sourceSeed = options.seed;
     const lifetime = (this.lifetime = new AbortController());
     const context = (this.context = sharedCpuTerrainPool().context({
+      kind: options.kind,
       tileLayers: layers.map(serializeTileLayer),
       plane: options.plane ?? 0,
       biomeData,
@@ -89,24 +93,26 @@ export class CpuTerrainRenderer {
   async render(
     view: any,
     signal: AbortSignal,
-    priority: () => number,
+    priority: () => number = () => 0,
     pixels?: Uint8ClampedArray,
   ): Promise<HTMLCanvasElement> {
     if (!this.ready || !this.context)
       throw new Error("CPU terrain is not ready");
     signal.throwIfAborted();
+    const step = view.scale ?? 1;
     const data = await sharedCpuTerrainPool().render(
       this.context,
       {
-        x: Math.floor(
+        x: view.x !== undefined ? Math.floor(view.x + step / 2) : Math.floor(
           view.camX -
             view.width / 2 -
             this.centerPx +
             view.pw * this.mapWidth * 512,
         ),
-        y: Math.floor(view.camY - view.height / 2 - 7168),
+        y: view.y !== undefined ? Math.floor(view.y + step / 2) : Math.floor(view.camY - view.height / 2 - 7168),
         width: view.width,
         height: view.height,
+        step,
         pixels,
       },
       signal,
@@ -143,5 +149,21 @@ export class CpuTerrainRenderer {
     this.initialization = null;
     this.sourceLayers = null;
     this.sourceBiome = null;
+  }
+}
+
+/** The live tile source requests the same seed, plane and sampling scale as GL. */
+export async function prepareCpuDisplayTerrain(gen: GLTerrainGeneration, plane: VerticalPlane, signal: AbortSignal) {
+  const prepared = await prepareTerrainPlane(gen, plane);
+  signal.throwIfAborted();
+  const renderer = new CpuTerrainRenderer();
+  const cancel = () => renderer.invalidate();
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    await renderer.ensureResources(prepared.tileLayers, prepared.biomeData, { ...prepared, kind: 'live-terrain' });
+    signal.throwIfAborted();
+    return renderer;
+  } finally {
+    signal.removeEventListener('abort', cancel);
   }
 }

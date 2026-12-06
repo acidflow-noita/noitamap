@@ -17,9 +17,22 @@ export function beginDynamicRequest(): number {
 
 export function addBakedWorlds(osd: AppOSD, bake: BakedDziProbeOk, token: number): void {
   const visible = isLightMode() ? bake.placements.filter(p => p.pw === 0) : bake.placements;
-  addBakedDZIsToOSD(osd, visible, item => {
+  const attached = new Map<typeof visible[number], any>();
+  const generation = osd.terrainGeneration;
+  // A redundant request for an already displayed baked seed still owns its side worlds.
+  const isCurrent = () => generation === undefined ? token === generationToken : generation === osd.terrainGeneration;
+  addBakedDZIsToOSD(osd, visible, (item, placement) => {
     // DZI discovery can finish after a seed switch has cleared the old world.
-    if (token !== generationToken) osd.world.removeItem(item);
+    if (!isCurrent()) osd.world.removeItem(item);
+    else attached.set(placement, item);
+  });
+  void osd.waitForTerrainDraw?.(() => {
+    const view = osd.viewport.getBounds(true);
+    return visible.filter(p => p.x < view.x + view.width && p.x + p.width > view.x &&
+      p.y < view.y + view.height && (p.height === undefined || p.y + p.height > view.y))
+      .map(p => attached.get(p));
+  }).then(drawn => {
+    if (drawn && isCurrent()) osd.setTerrainVisible(true);
   });
 }
 

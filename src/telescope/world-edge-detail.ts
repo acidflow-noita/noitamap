@@ -67,6 +67,13 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     for (let i = 3; i < image.data.length; i += 4) if (image.data[i]) return createImageBitmap(image);
     return null;
   }
+  function remember(key: string, bitmap: ImageBitmap | null) {
+    cached.set(key, bitmap);
+    while (cached.size > cacheLimit) {
+      const oldest = cached.keys().next().value!;
+      cached.get(oldest)?.close(); cached.delete(oldest);
+    }
+  }
   function get(x: number, y: number, wanted: () => boolean) {
     const key = x + ',' + y;
     if (cached.has(key)) {
@@ -87,11 +94,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       if (!active()) return null;
       const bitmap = await render(x, y, active);
       if (!active()) { bitmap?.close(); return null; }
-      cached.set(key, bitmap);
-      while (cached.size > cacheLimit) {
-        const oldest = cached.keys().next().value!;
-        cached.get(oldest)?.close(); cached.delete(oldest);
-      }
+      remember(key, bitmap);
       return bitmap;
     }).finally(() => { if (pending.get(key) === request) pending.delete(key); });
     request.promise = work;
@@ -111,10 +114,11 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     borders,
     viewport(ctx: CanvasRenderingContext2D, area: Bounds, scale: number, ox: number, oy: number) {
       visible = scale >= 1 ? area : undefined;
-      if (!visible || disposed) return;
+      if (!visible || disposed) return true;
       const cx = (area.left + area.right - size) / 2, cy = (area.top + area.bottom - size) / 2;
       let closest: { x: number; y: number } | undefined, distance = Infinity;
       const onscreen = tiles(area);
+      let complete = true;
       // A native-scale 4K frame can straddle more than 512 tiles. Evicting a
       // visible tile on every redraw would make a stationary view render forever.
       cacheLimit = Math.max(512, onscreen.length);
@@ -124,16 +128,24 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
           const bitmap = cached.get(key)!;
           cached.delete(key); cached.set(key, bitmap);
           if (bitmap) ctx.drawImage(bitmap, x - ox, y - oy);
-        } else if (!pending.has(key)) {
+        } else {
+          complete = false;
+          if (pending.has(key)) continue;
           const d = (x - cx) ** 2 + (y - cy) ** 2;
           if (d < distance) { closest = tile; distance = d; }
         }
       }
-      if (!closest || pending.size >= 2) return;
+      if (!closest || pending.size >= 2) return complete;
       const { x, y } = closest;
       void get(x, y, () => !!visible && x < visible.right && x + size > visible.left &&
         y < visible.bottom && y + size > visible.top).then(() => { if (!disposed) redraw(); })
-        .catch(error => { if (!disposed) console.warn('[Terrain edges] Detail tile unavailable', error); });
+        .catch(error => {
+          if (disposed) return;
+          console.warn('[Terrain edges] Detail tile unavailable', error);
+          remember(x + ',' + y, null);
+          redraw();
+        });
+      return false;
     },
     async tile(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, wanted: () => boolean) {
       for (const { x, y } of tiles(area)) {

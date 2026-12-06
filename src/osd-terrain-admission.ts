@@ -77,7 +77,8 @@ function wanted(entry: Entry, view: ReturnType<typeof viewOf>): boolean {
     source.getClosestLevel() + (source.instantCoverageExtraLevels ?? 2);
   const ratio = ratios(entry, view),
     minimum = entry.item.minPixelRatio ?? 0.5;
-  const accepts = (value: number) => value >= minimum && value <= 2;
+  // Past 2:1 zoom the native tile is still the sharpest level available.
+  const accepts = (value: number) => value >= minimum && (value <= 2 || entry.tile.level === source.maxLevel);
   return (
     (intersects(entry.tile.bounds, view.current) &&
       (entry.tile.level <= base || accepts(ratio.current))) ||

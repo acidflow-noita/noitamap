@@ -6,7 +6,7 @@ import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrai
 import { writeRGBA } from './terrain-scenes';
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
-type Patch = { x: number; y: number; bitmap?: ImageBitmap; pending?: Promise<void> };
+type Patch = { x: number; y: number; bitmap?: ImageBitmap; pending?: Promise<void>; unavailable?: boolean };
 
 /** The fast viewer draws its generated terrain and its biome backgrounds in
  * separate rectangular layers. Restore both in the narrow native Mines border
@@ -61,11 +61,21 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   return {
     contains(area: Bounds) { return patches.some(p => overlaps(p, area)); },
     viewport(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number) {
+      let complete = true;
       for (const patch of patches) {
-        if (!overlaps(patch, area)) continue;
+        if (!overlaps(patch, area) || patch.unavailable) continue;
         if (patch.bitmap) ctx.drawImage(patch.bitmap, patch.x - ox, patch.y - oy);
-        else if (!patch.pending) void load(patch).catch(error => { if (!disposed) console.warn('[Terrain] Mountain border unavailable', error); });
+        else {
+          complete = false;
+          if (!patch.pending) void load(patch).catch(error => {
+            if (disposed) return;
+            console.warn('[Terrain] Mountain border unavailable', error);
+            patch.unavailable = true;
+            redraw();
+          });
+        }
       }
+      return complete;
     },
     async tile(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, wanted: () => boolean) {
       for (const patch of patches) {

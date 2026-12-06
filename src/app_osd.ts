@@ -175,6 +175,58 @@ export class AppOSD {
   get canvas() {
     return this.viewer.canvas || this.viewer.element.querySelector('.openseadragon-canvas');
   }
+
+  private cancelTerrainDraw?: () => void;
+  private terrainRevision = 0;
+
+  get terrainGeneration(): number { return this.terrainRevision; }
+
+  get terrainPending(): boolean {
+    return this.viewer.element.hasAttribute('data-terrain-pending');
+  }
+
+  beginTerrainChange(pending = true): void {
+    this.terrainRevision++;
+    this.cancelTerrainDraw?.();
+    this.setTerrainVisible(!pending);
+  }
+
+  setTerrainVisible(visible: boolean): void {
+    this.viewer.element.toggleAttribute('data-terrain-pending', !visible);
+  }
+
+  /** OSD can attach an image several frames before its first pixels reach the drawer. */
+  waitForTerrainDraw(items: () => any[]): Promise<boolean> {
+    this.cancelTerrainDraw?.();
+    return new Promise(resolve => {
+      const finish = (drawn: boolean) => {
+        this.removeHandler('update-viewport', check);
+        this.removeHandler('before-destroy', cancel);
+        this.cancelTerrainDraw = undefined;
+        resolve(drawn);
+      };
+      const cancel = () => finish(false);
+      const check = () => {
+        const ready = items().every(item => {
+          if (!item) return false;
+          const area = item.getDrawArea();
+          if (!area) return true;
+          if (item.source?.__pixelScenes) {
+            // The direct drawer also paints native edges and lazy room artwork.
+            // A sparse tiled scene layer can legitimately have no visible tile.
+            return item.source.viewportArtworkReady ?? item.getFullyLoaded();
+          }
+          // An overview can cover the whole camera at the wrong resolution.
+          return item.getFullyLoaded() && item.lastDrawn.some(({ tile }: any) => tile.opacity === 1);
+        });
+        if (ready) finish(true);
+      };
+      this.cancelTerrainDraw = cancel;
+      this.addHandler('before-destroy', cancel);
+      this.addHandler('update-viewport', check);
+      this.viewer.forceRedraw();
+    });
+  }
   get innerTracker() {
     return this.viewer.innerTracker;
   }
@@ -444,8 +496,10 @@ export class AppOSD {
     this.cancelNavigation();
     this.openingCamera = undefined;
     this.viewer.raiseEvent('map-change-start', { mapName });
+    this.beginTerrainChange(isDynamicMap(mapName));
     this.mapName = mapName;
     this.bindCacheBustHandler();
+    const revision = this.cacheBustRevision;
     this.world.removeAll();
     let sources: any = AppOSD.getTileSources(mapName);
     // Simplistic background only applies to the dynamic map (its PNG is sized
@@ -460,6 +514,7 @@ export class AppOSD {
         console.warn('[AppOSD] Simplistic background unavailable, using normal tiles:', e);
       }
     }
+    if (revision !== this.cacheBustRevision) return;
     if (isDynamicMap(mapName) && !isSimplisticBackground()) {
       const route = parseURL();
       const level = mapName === NG_PLUS_MAP ? (route.ngPlus ?? 1) : 0;
@@ -472,7 +527,7 @@ export class AppOSD {
     const opened = this.openSources(sources);
     this.clearOverlays();
     await opened;
-    if (this.mapName === mapName) this.frameOpening(pos);
+    if (revision === this.cacheBustRevision) this.frameOpening(pos);
   }
 
   private frameOpening(pos?: ZoomPos): void {

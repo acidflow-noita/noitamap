@@ -29,35 +29,36 @@ const { attachBiomeBackgroundLayer, clearBiomeBackgroundLayers, biomeBackgroundG
 // renderer is a controlled readiness barrier; native OSD draws the pixels.
 const bridgeSource = createSourceFile('telescope-osd-bridge.ts',
   readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8'), ScriptTarget.Latest);
-const bridgeFunctions = new Set(['isDynamicSeedItem', 'addBiomeBgToOSD', 'renderGenerationResult', 'beginMarkerRequest']);
+const bridgeFunctions = new Set(['isDynamicSeedItem', 'addBiomeBgToOSD', 'renderGenerationResult', 'beginMarkerRequest', 'clearDynamicOverlays']);
 const bridgeCode = transpileModule(bridgeSource.statements.filter(statement =>
   isFunctionDeclaration(statement) && bridgeFunctions.has(statement.name?.text ?? ''))
   .map(statement => statement.getText(bridgeSource)).join('\n'), {
   compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.CommonJS },
 }).outputText;
-const createBridge = new Function('exports', 'attachBiomeBackgroundLayer', '_bgLayer', `
+const createBridge = new Function('exports', 'attachBiomeBackgroundLayer', 'clearBiomeBackgroundLayers', '_bgLayer', `
   let _bgEpoch = 0, currentGenerationId = 0, currentMarkerRequestId = 0, pendingMarkerProgressGeneration;
   const dynamicTiledImages = new Set();
   let dynamicOverlayElements = [], dynamicBlobUrls = [], activeOrbTargets = [];
   const isGLTerrainEnabled = () => false, isInstantTerrainEnabled = () => false, isLightMode = () => false;
   const isSimplisticBackground = () => false, capturedWaterMap = () => null;
-  const clearPortalAnimations = () => {}, clearInstantTerrain = () => {}, clearTerrainPngEncoders = () => {};
-  const clearLiquidWobble = () => {};
+  const clearPortalAnimations = () => {}, clearInstantTerrain = () => {}, clearLiquidWobble = () => {};
+  const resetPOICardContext = () => {}, resetPersistentBiomeBackgrounds = () => {}, clearGLTerrain = () => {}, clearHighValueOverlays = () => {};
+  let suspendedMarkerContext, markerTiledImage, activeMarkerData;
+  const liveSceneBitmaps = new Map();
   const pixelSceneConfig = { enabled: true, layers: { background: true } };
-  const addMinesEntranceBackdrops = () => {};
+  const addMinesEntranceBackdrops = () => {}, ensureTelescopeModules = () => {}, instantSceneMasks = () => [];
+  const glTerrainDeps = {}, minesEntranceTiles = () => [], buildSceneBitmaps = async () => null;
+  const addPixelScenes = () => {}, buildMarkerData = () => ({});
+  const registerPixelSceneHoverDebug = () => { currentGenerationId++; };
   let finish, signalReady;
   const ready = new Promise(resolve => { signalReady = resolve; });
-  const addBiomeLayersProgressively = (_viewer, _result, _generation, firstPaint) => new Promise(resolve => {
+  const loadInstantTerrain = async () => ({ addInstantTerrain: async (...args) => {
     signalReady();
-    finish = () => {
-      firstPaint();
-      // End after the production handoff; unrelated POI preparation is outside this fixture.
-      currentGenerationId++;
-      resolve();
-    };
-  });
+    finish = args[6];
+    return true;
+  } });
   ${bridgeCode}
-  return { render: renderGenerationResult, ready, finish: () => finish() };
+  return { render: renderGenerationResult, clear: clearDynamicOverlays, ready, finish: () => finish() };
 `);
 
 let OSD: any, texture: any, original: Uint8ClampedArray;
@@ -239,8 +240,7 @@ describe("native biome backgrounds through installed OSD and native canvas", () 
       pixelCheck(drawer.context, 257, 64, offset);
       expect(download).not.toHaveBeenCalled();
 
-      // A finished outgoing seed stays visible until its replacement paints.
-      // Reattaching the backdrop used to cover its ground terrain immediately.
+      // Reusing a background during one generation keeps it below the foreground.
       const outgoing = new OSD.TileSource({ width: f.width, height: f.height, tileSize: 1024 });
       outgoing.__drawViewport = (context: any) => {
         context.fillStyle = '#c02040'; context.fillRect(0, 0, 128, 192); return true;
@@ -262,9 +262,7 @@ describe("native biome backgrounds through installed OSD and native canvas", () 
       pixelCheck(drawer.context, 257, 64, offset);
       expect(download).not.toHaveBeenCalled();
 
-      const bridge = createBridge({}, attachBiomeBackgroundLayer, layer);
-      // Ground backgrounds must survive the real bridge's seed cleanup; a
-      // baked outgoing layer must remain above them until that same handoff.
+      // Each replacement removes its outgoing layers and places its new backdrop at the same coordinates.
       for (const baked of [false, true]) {
         if (baked) clearBiomeBackgroundLayers(viewer);
         const source = new OSD.TileSource({ width: f.width, height: f.height, tileSize: 1024 });
@@ -276,10 +274,13 @@ describe("native biome backgrounds through installed OSD and native canvas", () 
         viewer.addTiledImage({ tileSource: source, x: originX + offset, y: originY,
           width: f.width, success() {} });
         const replaced = items.at(-1);
-        const paint = vi.fn(), pending = bridge.render(viewer, {}, undefined, false, paint);
+        const bridge = createBridge({}, attachBiomeBackgroundLayer, clearBiomeBackgroundLayers, layer);
+        bridge.clear(viewer);
+        expect(items).not.toContain(replaced);
+        const paint = vi.fn(), pending = bridge.render(viewer, { worldSize: 70, tileLayers: [], pixelScenesByPW: {} }, undefined, false, paint);
         for (const item of items) item.update(true);
         drawer.draw(items);
-        expect([...drawer.context.getImageData(12, 12, 1, 1).data]).toEqual([192, 32, 64, 255]);
+        pixelCheck(drawer.context, 257, 64, offset);
         const backgrounds = items.filter(item => item.source.__biomeBg);
         expect(backgrounds).toHaveLength(3);
         expect(paint).not.toHaveBeenCalled();

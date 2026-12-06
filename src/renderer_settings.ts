@@ -91,7 +91,7 @@ export function isInstantTerrainEnabled(): boolean {
 /** Generation, worker data, material tables and cache identities must all use
  * the same fork, even when WebGL is unavailable and presentation falls back. */
 export function useRenderPerfGeneration(): boolean {
-  return isGLTerrainEnabled() || isInstantTerrainEnabled();
+  return isGLTerrainEnabled() || typeof window !== 'undefined';
 }
 
 /** Internal native-entrypoint switch. Never expose this through UI, URL state,

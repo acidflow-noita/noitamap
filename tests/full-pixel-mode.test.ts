@@ -83,17 +83,18 @@ describe("full-pixel mode", () => {
       expect(isGLTerrainEnabled()).toBe(false);
       expect((await loadTelescopeModules()).fork).toBe("full");
       expect(telescopeCacheKey("42-all")).toBe(telescopeCacheKey("42-all", true));
+      expect(isHDRendererEnabled()).toBe(true);
       expect(getItem).toHaveBeenCalledWith('noitamap-hd-renderer');
       expect(getItem).not.toHaveBeenCalledWith('noitamap-gl-terrain');
     },
   );
-  it('selects matching approximate generation and cache keys when HD is disabled', async () => {
+  it('uses the same seed geometry and cache key when GPU rendering is disabled', async () => {
     vi.stubGlobal('window', { location: new URL('https://noitamap.com/?m=dy&se=42') });
     vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'noitamap-hd-renderer' ? 'false' : null });
     expect(isHDRendererEnabled()).toBe(false);
     expect(isInstantTerrainEnabled()).toBe(false);
-    expect((await loadTelescopeModules()).fork).toBe('legacy');
-    expect(telescopeCacheKey('42-all')).toBe('42-all');
+    expect((await loadTelescopeModules()).fork).toBe('full');
+    expect(telescopeCacheKey('42-all')).toBe(telescopeCacheKey('42-all', true));
   });
   it('does not opt native code into live rendering without a browser window', async () => {
     vi.stubGlobal('window', undefined);

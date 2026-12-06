@@ -1,4 +1,3 @@
-import { saveTerrainView } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
 import { createInstantClip } from "./instant-terrain-clip";
 import { createInstantTerrainViewport } from "./instant-terrain-viewport";
@@ -264,7 +263,7 @@ export function createInstantTileSource(options: {
           return context;
         }
         const captured = native ?? await scheduleTerrainWork(() => {
-          if (options.plane !== undefined) setTerrainPlane(renderer, options.plane);
+          if (options.plane !== undefined && renderer.backend !== 'cpu') setTerrainPlane(renderer, options.plane);
           const workerClipping = options.workerClipping && renderer.backend === 'worker'
             && typeof renderer.renderViewport === 'function';
           const capture = (rendered: any) => {
@@ -579,7 +578,7 @@ export async function addInstantTerrain(
   presentationReady: Promise<void> = Promise.resolve(),
   onDispose?: () => void,
   restoreTerrain = false,
-  generationKey?: string,
+  software = false,
 ): Promise<boolean> {
   clearInstantTerrain();
   const lifetime = new AbortController();
@@ -641,16 +640,20 @@ export async function addInstantTerrain(
   Object.defineProperty(stats, 'cache', { enumerable: true, get: () => cache.stats });
   Object.assign(stats, { coverage: coverage.stats, cooking: cooker.stats });
   const width = deps.getWorldSize(gen.isNGP, gen.gameMode);
-  const onDraw = (event: any) => {
-    if (painted || !sources.has(event.tiledImage?.source) || !isCurrent())
-      return;
+  const presentTiles = () => {
+    if (painted || lifetime.signal.aborted || !isCurrent()) return;
     painted = true;
     stats.firstDrawMs = performance.now() - start;
     osd.removeHandler("tile-drawn", onDraw);
     firstPaint();
-    coverage.start();
-    cooker.start();
+    if (!software) {
+      coverage.start();
+      cooker.start();
+    }
     console.info("[Instant terrain] First tile drawn", stats);
+  };
+  const onDraw = (event: any) => {
+    if (sources.has(event.tiledImage?.source)) presentTiles();
   };
   const dispose = () => {
     if (lifetime.signal.aborted) return;
@@ -679,7 +682,9 @@ export async function addInstantTerrain(
     const existing = planeResources.get(plane);
     if (existing) return existing;
     const pending = (async () => {
-      const renderer = await prepareInstantTerrain(gen, deps, plane, lifetime.signal);
+      const renderer = software
+        ? await (await import('./cpu-terrain-client')).prepareCpuDisplayTerrain(gen, plane, lifetime.signal)
+        : await prepareInstantTerrain(gen, deps, plane, lifetime.signal);
       if (lifetime.signal.aborted || !isCurrent()) {
         renderer.invalidate();
         throw new DOMException("Obsolete terrain generation", "AbortError");
@@ -702,7 +707,8 @@ export async function addInstantTerrain(
     return pending;
   };
   try {
-    const retentionIdentity = usesDirectTerrainGPU() ? 'direct-gpu' : await retainedTerrainIdentityAsync(gen, masks, lifetime.signal);
+    const retentionIdentity = !software && usesDirectTerrainGPU() ? 'direct-gpu' :
+      (software ? 'cpu/' : '') + await retainedTerrainIdentityAsync(gen, masks, lifetime.signal);
     if (!isCurrent() || lifetime.signal.aborted)
       throw new DOMException("Obsolete terrain generation", "AbortError");
     const mainRenderer = await getRenderer(0);
@@ -732,7 +738,8 @@ export async function addInstantTerrain(
       center: deps.getWorldCenter(gen.isNGP, gen.gameMode) });
     if (!isCurrent() || lifetime.signal.aborted)
       throw new DOMException('Obsolete terrain generation', 'AbortError');
-    osd.addHandler("tile-drawn", onDraw);
+    const waitForTiles = !direct && typeof viewer.waitForTerrainDraw === 'function';
+    if (!direct && !waitForTiles) osd.addHandler("tile-drawn", onDraw);
     osd.addHandler("tile-drawing", smoothInstantTile);
     osd.addHandler('tile-invalidated', applyRetainedTerrainEvent);
     for (const plane of [0, -1, 1] as VerticalPlane[])
@@ -785,7 +792,7 @@ export async function addInstantTerrain(
         });
         source.instantStats = stats;
         sources.add(source);
-        if (!mainRenderer.renderViewportSync) cooker.add(source);
+        if (!software && !mainRenderer.renderViewportSync) cooker.add(source);
         if (direct) continue; // Native cooking stays independent of foreground presentation.
         viewer.addTiledImage({
           tileSource: source,
@@ -806,6 +813,15 @@ export async function addInstantTerrain(
           error: fail,
         });
       }
+    if (waitForTiles) {
+      // Tiled backends can open outside generated terrain or straddle several worlds.
+      // Consider the current camera after all sources attach, including an empty view.
+      void presentationReady.then(async () => {
+        if (!isCurrent() || lifetime.signal.aborted) return;
+        const drawn = await viewer.waitForTerrainDraw(() => items.length === sources.size ? items : [undefined]);
+        if (drawn) presentTiles();
+      }).catch(fail);
+    }
     if (direct) {
       const minX = Math.min(...retainedRegions.map(({ region }) => region.x));
       const maxX = Math.max(...retainedRegions.map(({ region }) => region.x + region.width));
@@ -819,7 +835,6 @@ export async function addInstantTerrain(
       });
       let emptyViewReported = false, checkingEmptyView = false;
       viewport = createInstantTerrainViewport({
-        saveRestingFrame: generationKey ? (plan, image) => saveTerrainView(generationKey, plan, image) : undefined,
         viewer: osd, bounds, signal: lifetime.signal, revision: () => viewportRevision, initialOverview: true,
         emptyView() {
           if (emptyViewReported || checkingEmptyView) return;
@@ -908,11 +923,11 @@ export async function addInstantTerrain(
     return true;
   } catch (error) {
     dispose();
-    // False means unsupported GPU and asks the bridge to build approximate
-    // terrain. A superseded seed must instead leave the presentation pipeline.
+    // GPU setup failures can retry on the CPU. A superseded seed must stop.
     if (typeof error === "object" && error !== null && "name" in error && error.name === "AbortError") throw error;
+    if (software) throw error;
     if (isCurrent())
-      console.warn("[Instant terrain] Using approximate terrain:", error);
+      console.warn("[Instant terrain] GPU terrain unavailable:", error);
     return false;
   }
 }

@@ -56,6 +56,7 @@ export function createPixelSceneTileSource(options: {
   type Work = { aborted: boolean; subscribers: number; promise: Promise<CanvasRenderingContext2D> };
   const inflight = new Map<string, Work>();
   const viewportLoads = new Set<string>();
+  const missingBitmaps = new Set<string>();
   const pending = new Set<(fail?: boolean) => void>();
   // Explicit opt-in to the existing HD coverage scheduler, without pretending
   // this transparent artwork layer is GPU terrain (or applying its smoothing).
@@ -71,10 +72,11 @@ export function createPixelSceneTileSource(options: {
   source.hasTransparency = () => true;
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (destroyed) return true;
-    return drawViewportArt(context, item, viewport, width, height, bounds => {
+    let complete = true;
+    const drawn = drawViewportArt(context, item, viewport, width, height, bounds => {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
-      edges?.borders.viewport(context, area, originX, originY);
+      if (edges && !edges.borders.viewport(context, area, originX, originY)) complete = false;
       // Query full scene rectangles; no padding or coarse tile rounding is
       // needed when original artwork is drawn at its exact world placement.
       const hits = index?.search(bounds.left, bounds.top, bounds.right, bounds.bottom).sort((a, b) => a - b) ?? [];
@@ -82,21 +84,28 @@ export function createPixelSceneTileSource(options: {
         const scene = items[id];
         let bitmap = bitmapByKey.get(scene.sceneKey);
         if (!bitmap && scene.loadBitmap) {
-          if (!viewportLoads.has(scene.sceneKey)) {
+          if (!missingBitmaps.has(scene.sceneKey)) complete = false;
+          if (!missingBitmaps.has(scene.sceneKey) && !viewportLoads.has(scene.sceneKey)) {
             viewportLoads.add(scene.sceneKey);
-            void scene.loadBitmap().then(ready => {
-              if (ready && !destroyed) options.redraw?.();
-            }).catch(error => {
+            const finish = (ready?: ImageBitmap) => {
+              if (!ready) missingBitmaps.add(scene.sceneKey);
+              viewportLoads.delete(scene.sceneKey);
+              if (!destroyed) options.redraw?.();
+            };
+            void scene.loadBitmap().then(finish, error => {
               if (!destroyed) console.warn('[Pixel scenes] Room material unavailable:', error);
-            }).finally(() => viewportLoads.delete(scene.sceneKey));
+              finish();
+            });
           }
           if (scene.previewKey) bitmap = bitmapByKey.get(scene.previewKey);
         }
         if (bitmap) context.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height,
           scene.osdX - originX, scene.osdY - originY, scene.w, scene.h);
       }
-      edges?.viewport(context, area, bounds.scale, originX, originY);
+      if (edges && !edges.viewport(context, area, bounds.scale, originX, originY)) complete = false;
     });
+    source.viewportArtworkReady = drawn ? complete : undefined;
+    return drawn;
   };
 
   function query(level: number, x: number, y: number) {

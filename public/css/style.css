@@ -200,6 +200,11 @@ html {
   width: 100%;
 }
 
+/* Keep the camera and drawer running while the selected seed is being prepared. */
+#osContainer[data-terrain-pending] {
+  opacity: 0;
+}
+
 :root {
   font-family: Inter, sans-serif;
   font-feature-settings:

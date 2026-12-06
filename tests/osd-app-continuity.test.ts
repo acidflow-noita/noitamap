@@ -213,6 +213,38 @@ function runFrame() {
   for (const callback of callbacks) callback(performance.now());
 }
 
+it('waits for the current view to draw and cancels a superseded tile wait', async () => {
+  const mount = document.createElement('div');
+  document.body.appendChild(mount);
+  const app = new AppOSD(mount, false);
+  const area = new OSD.Rect(0, 0, 1, 1);
+  const tile = { opacity: 1, bounds: new OSD.Rect(0, 0, .5, 1) };
+  let fullyLoaded = false;
+  const item = { getDrawArea: () => area, getFullyLoaded: () => fullyLoaded, lastDrawn: [{ tile }] };
+  try {
+    app.beginTerrainChange();
+    const obsolete = app.waitForTerrainDraw(() => [item]);
+    app.viewer.raiseEvent('update-viewport', {});
+    app.beginTerrainChange();
+    expect(await obsolete).toBe(false);
+    const present = vi.fn();
+    const current = app.waitForTerrainDraw(() => [item, { getDrawArea: () => null }]).then(present);
+    app.viewer.raiseEvent('update-viewport', {});
+    await Promise.resolve();
+    expect(present).not.toHaveBeenCalled();
+    tile.bounds = area;
+    app.viewer.raiseEvent('update-viewport', {});
+    await Promise.resolve();
+    expect(present).not.toHaveBeenCalled();
+    fullyLoaded = true;
+    app.viewer.raiseEvent('update-viewport', {});
+    await current;
+    expect(present).toHaveBeenCalledExactlyOnceWith(true);
+  } finally {
+    app.viewer.destroy(); mount.remove(); frames.clear();
+  }
+});
+
 it('presents one complete native viewport through real AppOSD while nine regions cook independently', async () => {
   const mount = document.createElement('div'); document.body.appendChild(mount);
   const app = new AppOSD(mount, false), viewer = app.viewer;

@@ -89,14 +89,14 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
       bounds: { left: 0, top: 0, right: 3000, bottom: 1000 },
       borders: {
         contains: b => edge.x >= b.left && edge.x < b.right && edge.y >= b.top && edge.y < b.bottom,
-        viewport() {}, dispose() {},
+        viewport() { return true; }, dispose() {},
         async tile(ctx, bounds, ox, oy) {
           if (!this.contains(bounds)) return;
           ctx.fillStyle = "#0d0e12";
           ctx.fillRect(edge.x - ox, edge.y - oy, 8, 8);
         },
       },
-      viewport() {}, async tile() {}, dispose() {},
+      viewport() { return true; }, async tile() {}, dispose() {},
     };
     const scene = createCanvas(4, 4);
     const ctx = scene.getContext("2d");
@@ -136,12 +136,14 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
       const draw = () => source.__drawViewport(ctx, { imageToViewportCoordinates: (x: number, y: number) => ({ x, y }) },
         { pixelFromPoint: (p: { x: number; y: number }) => ({ x: p.x - 50, y: p.y - 50 }) });
       draw(); draw();
+      expect(source.viewportArtworkReady).toBe(false);
       expect(load).toHaveBeenCalledOnce();
       expect(hidden).not.toHaveBeenCalled();
       expect([...ctx.getImageData(2, 2, 1, 1).data]).toEqual([255, 0, 0, 255]);
       images.set('room', floor); done(floor); await Promise.resolve();
       expect(redraw).toHaveBeenCalledOnce();
       draw();
+      expect(source.viewportArtworkReady).toBe(true);
       expect([...ctx.getImageData(2, 2, 1, 1).data]).toEqual([0, 255, 0, 255]);
     } finally { source.destroy(); }
   });

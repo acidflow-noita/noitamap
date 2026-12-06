@@ -40,7 +40,7 @@ import { probeBakedDZIs } from '../src/telescope/baked-dzi-loader';
 import { addBakedDZIsToOSD } from '../src/telescope/baked-dzi-loader';
 import { fetchBakedGeneration } from '../src/telescope/baked-generation';
 import { cacheGeneration, getCachedGeneration } from '../src/telescope/tile-cache';
-import { renderGenerationResult, prefetchAllSceneBitmaps, hasDynamicOverlays, prepareInstantTerrainResources, getAllPOIsFlat, cancelPendingDynamicTerrain, prewarmMapPresentation } from '../src/telescope/telescope-osd-bridge';
+import { renderGenerationResult, prefetchAllSceneBitmaps, hasDynamicOverlays, prepareInstantTerrainResources, getAllPOIsFlat, clearDynamicOverlays, prewarmMapPresentation } from '../src/telescope/telescope-osd-bridge';
 
 const today = 1216316599, previous = 1344443116;
 beforeEach(() => {
@@ -592,20 +592,20 @@ describe('pending map replacement ownership', () => {
     const pipeline = await import('../src/dynamic-map');
     try {
       await pipeline.runDynamicMap(71, false, f);
-      vi.mocked(cancelPendingDynamicTerrain).mockClear();
+      vi.mocked(clearDynamicOverlays).mockClear();
       vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
       vi.mocked(prewarmInstantTerrain).mockClear();
       vi.mocked(prewarmMapPresentation).mockClear();
       vi.mocked(fetchDailySeed).mockImplementationOnce(() => lookup.promise.then(() => today));
       const pending = pipeline.runDynamicMap(72, false, f);
-      expect(cancelPendingDynamicTerrain).toHaveBeenCalledOnce();
-      expect(vi.mocked(cancelPendingDynamicTerrain).mock.invocationCallOrder[0])
+      expect(clearDynamicOverlays).toHaveBeenCalledOnce();
+      expect(vi.mocked(clearDynamicOverlays).mock.invocationCallOrder[0])
         .toBeLessThan(vi.mocked(prewarmInstantTerrain).mock.invocationCallOrder[0]);
-      expect(vi.mocked(cancelPendingDynamicTerrain).mock.invocationCallOrder[0])
+      expect(vi.mocked(clearDynamicOverlays).mock.invocationCallOrder[0])
         .toBeLessThan(vi.mocked(prewarmMapPresentation).mock.invocationCallOrder[0]);
       lookup.resolve();
       expect(await pending).toMatchObject({ seed: 72 });
-      expect(cancelPendingDynamicTerrain).toHaveBeenCalledOnce();
+      expect(clearDynamicOverlays).toHaveBeenCalledOnce();
     } finally { lookup.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
@@ -637,13 +637,13 @@ describe('pending map replacement ownership', () => {
     const pipeline = await import('../src/dynamic-map');
     try {
       const current = await pipeline.runDynamicMap(71, false, f);
-      vi.mocked(cancelPendingDynamicTerrain).mockClear();
+      vi.mocked(clearDynamicOverlays).mockClear();
       vi.mocked(fetchDailySeed).mockImplementationOnce(() => lookup.promise.then(() => today));
       const pending = pipeline.runDynamicMap(71, false, f);
-      expect(cancelPendingDynamicTerrain).not.toHaveBeenCalled();
+      expect(clearDynamicOverlays).not.toHaveBeenCalled();
       lookup.resolve();
       expect(await pending).toBe(current);
-      expect(cancelPendingDynamicTerrain).not.toHaveBeenCalled();
+      expect(clearDynamicOverlays).not.toHaveBeenCalled();
       expect(generateDynamicMap).toHaveBeenCalledOnce();
       expect(renderGenerationResult).toHaveBeenCalledOnce();
     } finally { lookup.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
@@ -656,17 +656,17 @@ describe('pending map replacement ownership', () => {
       const live = await pipeline.runDynamicMap(seed, true, f);
       const baked = { ...live!, tileLayers: [] };
       vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
-      vi.mocked(cancelPendingDynamicTerrain).mockClear();
+      vi.mocked(clearDynamicOverlays).mockClear();
       vi.mocked(initTelescope).mockClear();
       vi.mocked(fetchDailySeed).mockImplementationOnce(() => lookup.promise.then(() => today));
       vi.mocked(fetchBakedGeneration).mockResolvedValue(baked);
       vi.mocked(probeBakedDZIs).mockResolvedValue({ baked: true, prefix, decorationsBaked: true,
         fullPixelsBaked: true, placements: [{ pw: 0, x: 0, y: 0, width: 100, bust: 'published', dziUrl: `/${prefix}.dzi` }] });
       const pending = pipeline.runDynamicMap(seed, false, f);
-      expect(cancelPendingDynamicTerrain).toHaveBeenCalledOnce();
+      expect(clearDynamicOverlays).toHaveBeenCalledOnce();
       lookup.resolve();
       expect(await pending).toBe(baked);
-      expect(cancelPendingDynamicTerrain).toHaveBeenCalledOnce();
+      expect(clearDynamicOverlays).toHaveBeenCalledOnce();
       expect(initTelescope).not.toHaveBeenCalled();
       expect(generateDynamicMap).toHaveBeenCalledOnce(); // only the original live map
     } finally { lookup.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
@@ -693,17 +693,17 @@ describe('pending map replacement ownership', () => {
     const pipeline = await import('../src/dynamic-map');
     try {
       await pipeline.runDynamicMap(71, false, f);
-      vi.mocked(cancelPendingDynamicTerrain).mockClear();
+      vi.mocked(clearDynamicOverlays).mockClear();
       vi.mocked(fetchDailySeed).mockImplementationOnce(async () => {
         await lookup.promise; if (fails) throw new Error('offline'); return today;
       });
       const pending = pipeline.runDynamicMap(72, false, f);
-      expect(cancelPendingDynamicTerrain).toHaveBeenCalledOnce();
+      expect(clearDynamicOverlays).toHaveBeenCalledOnce();
       expect(await pipeline.runDynamicMap(73, false, f)).toMatchObject({ seed: 73 });
-      vi.mocked(cancelPendingDynamicTerrain).mockClear();
+      vi.mocked(clearDynamicOverlays).mockClear();
       lookup.resolve();
       expect(await pending).toBeNull();
-      expect(cancelPendingDynamicTerrain).not.toHaveBeenCalled();
+      expect(clearDynamicOverlays).not.toHaveBeenCalled();
       expect(pipeline.getLastGenerationResult()).toMatchObject({ seed: 73 });
     } finally { lookup.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
@@ -713,13 +713,13 @@ describe('pending map replacement ownership', () => {
     const pipeline = await import('../src/dynamic-map');
     try {
       const current = await pipeline.runDynamicMap(today, true, f);
-      vi.mocked(cancelPendingDynamicTerrain).mockClear();
+      vi.mocked(clearDynamicOverlays).mockClear();
       let replay: Promise<unknown> | undefined;
       expect(await pipeline.runDynamicMap(72, false, { ...f, onMapReplacementStart: () => {
         replay = pipeline.runDynamicMap(today, true, f);
       } })).toBeNull();
       expect(await replay).toBe(current);
-      expect(cancelPendingDynamicTerrain).not.toHaveBeenCalled();
+      expect(clearDynamicOverlays).not.toHaveBeenCalled();
       expect(renderGenerationResult).toHaveBeenCalledOnce();
     } finally { pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
@@ -746,7 +746,7 @@ describe('pending map replacement ownership', () => {
         const outgoing = pipeline.runDynamicMap(72, false, { ...f, onPOIsReady: obsoletePOIs });
         await started.promise;
         expect(pipeline.getCurrentDynamicSeed()).toBe(72);
-        expect(pipeline.getLastGenerationResult()).toBe(old);
+        expect(pipeline.getLastGenerationResult()).toBeNull();
         const incoming = await pipeline.runDynamicMap(72, false, { ...f, onPOIsReady: currentPOIs });
         expect(incoming).toMatchObject({ seed: 72 });
         expect(currentPOIs).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: '72-all' })]);
@@ -790,10 +790,10 @@ describe('pending map replacement ownership', () => {
     const f = fixture(), error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const pipeline = await import('../src/dynamic-map');
     try {
-      const old = await pipeline.runDynamicMap(71, false, f);
+      expect(await pipeline.runDynamicMap(71, false, f)).toMatchObject({ seed: 71 });
       vi.mocked(generateDynamicMap).mockRejectedValueOnce(new Error('generation failed'));
       expect(await pipeline.runDynamicMap(72, false, f)).toBeNull();
-      expect(pipeline.getLastGenerationResult()).toBe(old);
+      expect(pipeline.getLastGenerationResult()).toBeNull();
       expect(error).toHaveBeenCalledOnce();
       const pois = vi.fn();
       expect(await pipeline.runDynamicMap(72, false, { ...f, onPOIsReady: pois })).toMatchObject({ seed: 72 });

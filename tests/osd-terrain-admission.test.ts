@@ -28,6 +28,7 @@ function fixture() {
   const item = {
     source: {
       __instantTerrain: true,
+      maxLevel: 16,
       getClosestLevel: () => 8,
       getPixelRatio: (level: number) => ({ x: 2 ** (10 - level) }),
       hasCachedTile: (tile: any) => !!tile.cached,
@@ -79,6 +80,19 @@ function fixture() {
 afterEach(() => vi.useRealTimers());
 
 describe("generated tile admission before timed ImageJobs", () => {
+  it('loads the visible native tile when zoomed beyond two screen pixels per world pixel', async () => {
+    const f = fixture();
+    try {
+      f.item.viewport.deltaPixelsFromPointsNoRotate = p => ({ x: p.x * 64 * 3 });
+      const native = f.tile(.3, 16), coarse = f.tile(.3, 15), offscreen = f.tile(8, 16);
+      for (const tile of [coarse, native, offscreen]) f.item._loadTile(tile);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(f.started).toEqual([native]);
+    } finally {
+      f.dispose();
+    }
+  });
+
   it("admits only two cold tiles while cached tiles bypass occupied render slots", async () => {
     const f = fixture();
     try {

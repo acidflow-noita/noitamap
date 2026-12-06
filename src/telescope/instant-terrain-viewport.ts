@@ -203,7 +203,6 @@ export function createInstantTerrainViewport(options: {
   signal: AbortSignal;
   renderFrame: (plan: InstantTerrainViewportPlan, signal: AbortSignal, preparingOverview?: boolean) => Promise<CanvasImageSource>;
   firstPaint: () => void;
-  saveRestingFrame?: (plan: InstantTerrainViewportPlan, image: CanvasImageSource) => void;
   /** No terrain intersects the camera; readiness must not wait for a tile. */
   emptyView?: () => void;
   onFailure: (error: unknown) => void;
@@ -286,28 +285,7 @@ export function createInstantTerrainViewport(options: {
     retained = useful.filter(entry => kept.has(entry));
   }
 
-  let savedCamera: string | undefined, captureNext = false;
-  let saveTimer: ReturnType<typeof setTimeout> | undefined;
-  function scheduleSave() {
-    if (!options.saveRestingFrame || signal.aborted || !painted) return;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { captureNext = true; osd.forceRedraw?.(); }, 140);
-  }
-
   function stop(): void {
-    // Preserve the outgoing map before its GPU resources are retired/reused.
-    if (!destroyed && frame?.borrowed && options.renderFrameNow) {
-      try {
-        const image = options.renderFrameNow(frame.plan);
-        const copy = document.createElement('canvas');
-        copy.width = frame.plan.pixelWidth; copy.height = frame.plan.pixelHeight;
-        copy.getContext('2d')!.drawImage(image, 0, 0);
-        frame = { ...frame, image: copy, borrowed: false };
-      } catch { frame = undefined; }
-    }
-    clearTimeout(saveTimer);
-    osd.removeHandler?.('animation-finish', scheduleSave);
-    osd.removeHandler?.('viewport-change', scheduleSave);
     pending = undefined;
     controller?.abort();
     for (const name of events) osd.removeHandler?.(name, refresh);
@@ -382,11 +360,11 @@ export function createInstantTerrainViewport(options: {
     } catch (error) { fail(error); }
   }
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any): boolean => {
-    if (destroyed) return true;
+    if (destroyed || signal.aborted || failed) return true;
     refresh();
-    if (painted && options.renderFrameNow && !signal.aborted && !failed) {
-      const plan = planInstantTerrainViewport(viewport, bounds);
-      if (!plan) return true;
+    const plan = planInstantTerrainViewport(viewport, bounds);
+    if (!plan) return true;
+    if (painted && options.renderFrameNow) {
       try {
         const start = performance.now();
         const image = options.renderFrameNow(plan);
@@ -402,7 +380,10 @@ export function createInstantTerrainViewport(options: {
     if (!frame) return true;
     // Clip fallback coverage out of every newer frame, including transparent
     // pixels. It cannot overwrite sharp terrain or resurrect erased material.
-    const frames = [...(overview ? [overview] : []), ...retained, frame];
+    // An overview may fill unseen regions at a similar zoom. Magnifying it
+    // into a close-up shows its square samples until the new camera is ready.
+    const frames = [...(overview ? [overview] : []), ...retained, frame]
+      .filter(entry => entry.plan.scale <= Math.max(1, plan.scale * 2));
     const ratio = density();
     const point = (x: number, y: number) => viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true);
     for (let index = 0; index < frames.length; index++) {
@@ -431,20 +412,10 @@ export function createInstantTerrainViewport(options: {
         context.drawImage(image, 0, 0);
       } finally { context.restore(); }
     }
-    if (captureNext && frame.key === desiredKey && !signal.aborted) {
-      captureNext = false;
-      const camera = [frame.plan.x, frame.plan.y, frame.plan.width, frame.plan.height, frame.plan.scale].join('/');
-      if (camera !== savedCamera) {
-        savedCamera = camera;
-        try { options.saveRestingFrame?.(frame.plan, frame.image); } catch { /* Optional snapshot. */ }
-      }
-    }
     if (!painted && !signal.aborted && frame.key === desiredKey) {
       painted = true;
-      scheduleSave();
       stats.firstDrawMs = performance.now() - started;
-      // The bridge removes old world items here. Wait until CanvasDrawer has
-      // finished iterating that same array, including the new scene/POI layers.
+      // Publish after CanvasDrawer finishes drawing the whole scene for this frame.
       queueMicrotask(() => { if (!destroyed && !signal.aborted) options.firstPaint(); });
     }
     return true;
@@ -466,10 +437,6 @@ export function createInstantTerrainViewport(options: {
   if (!installViewportLayerDrawing(osd, source)) throw new Error('Viewport terrain requires the OSD canvas drawer');
   if (!signal.aborted) {
     signal.addEventListener('abort', stop, { once: true });
-    if (options.saveRestingFrame) {
-      osd.addHandler?.('animation-finish', scheduleSave);
-      osd.addHandler?.('viewport-change', scheduleSave);
-    }
     for (const name of events) osd.addHandler?.(name, refresh);
     refresh();
   }
