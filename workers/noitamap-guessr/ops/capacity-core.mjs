@@ -91,7 +91,8 @@ export async function capacityRow(config) {
 
 export function publicStatus(row, now) {
   const status = disposition(row, now);
-  return { ...status, validUntil: status.retryAt };
+  return status.state === 'paused' ? { ...status, confirmed: true, validUntil: status.retryAt }
+    : { ...status, validUntil: status.retryAt };
 }
 
 async function measure(config, now) {
@@ -131,7 +132,7 @@ export async function refreshCapacity(config, { now = Date.now(), publish, previ
     const current = await capacityRow(config).catch(() => null);
     if (current?.checked_at > now) return publicStatus(current, Date.now());
     const last = !current && await previous?.();
-    status = last?.state === 'paused' && last.validUntil > Date.now() ? last : publicStatus(current, Date.now());
+    status = last?.state === 'paused' && last.confirmed === true && last.validUntil > Date.now() ? last : publicStatus(current, Date.now());
   }
   // Publish a closure before blocking starts. Reopen the rule before announcing availability.
   if (status.state === 'open') {

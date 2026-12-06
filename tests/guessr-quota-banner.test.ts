@@ -70,7 +70,7 @@ it('reads the closed sign before a new start and lets an existing game submit wi
       retryAt = (Math.floor(now / 86400000) + 1) * 86400000;
     const fetcher = vi.fn(async (url: RequestInfo | URL) =>
       String(url).includes('status.test')
-        ? Response.json({ state: 'paused', retryAt, validUntil: retryAt })
+        ? Response.json({ state: 'paused', confirmed: true, retryAt, validUntil: retryAt })
         : Response.json({ ok: true })
     );
     vi.stubGlobal('fetch', fetcher);
@@ -90,9 +90,10 @@ it('keeps starts enabled across failed, delayed and legacy checking reports', as
   vi.stubEnv('VITE_GUESSR_AVAILABILITY_URL', 'https://status.test/availability.json');
   vi.stubEnv('VITE_GUESSR_API_URL', 'https://game.test');
   const now = Date.now();
-  sessionStorage.setItem('guessr-daily-limits-v1', JSON.stringify({ checking: now + 30000 }));
+  sessionStorage.setItem('guessr-daily-limits-v1', JSON.stringify({ checking: now + 30000, starts: now + 3600000 }));
   const statuses = [new Response(null, { status: 503 }), Response.json({ state: 'checking', retryAt: now + 90000, validUntil: now + 90000 }),
-    Response.json({ state: 'paused', retryAt: now - 1, validUntil: now - 1 })];
+    Response.json({ state: 'paused', retryAt: now + 3600000, validUntil: now + 3600000 }),
+    Response.json({ state: 'paused', confirmed: true, retryAt: now - 1, validUntil: now - 1 })];
   const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).includes('status.test') ? statuses.shift()! : Response.json({ ok: true }));
   vi.stubGlobal('fetch', fetcher);
   const { watchStartMenu, gameFetch } = await import('../src/guessr/quota-state');
@@ -101,7 +102,7 @@ it('keeps starts enabled across failed, delayed and legacy checking reports', as
   start.dataset.guessrStart = ''; menu.append(start);
   const bar = createQuotaBanner(), stop = watchStartMenu(menu);
   try {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       await vi.advanceTimersByTimeAsync(i ? 30000 : 0);
       expect(start.disabled).toBe(false);
       expect(bar.hidden).toBe(true);

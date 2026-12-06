@@ -32,7 +32,7 @@ it('publishes a public reset time and closes only the designated start paths bef
   return Response.json({success:true,result:{rules:[{id:'r',ref:'guessr_pause_game_starts',action:'block',enabled:false,expression:edgeExpression('game.test')}]}});}));
  try{
   await refresh(cfg,true,now);const message=JSON.parse(await readFile(path,'utf8'));
-  expect(message).toEqual({state:'paused',retryAt:Date.UTC(2026,10,27),validUntil:Date.UTC(2026,10,27)});
+  expect(message).toEqual({state:'paused',confirmed:true,retryAt:Date.UTC(2026,10,27),validUntil:Date.UTC(2026,10,27)});
   expect(patch).toHaveBeenCalledOnce();const rule=patch.mock.calls[0][0];
   expect(rule.enabled).toBe(true);expect(rule.expression).toContain('/api/attempts/new');
   expect(rule.expression).not.toContain('/socket');expect(rule.expression).not.toContain('/guess"');

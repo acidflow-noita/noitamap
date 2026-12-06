@@ -8,10 +8,15 @@ const key = 'guessr-daily-limits-v1';
 const changed = new EventTarget();
 const fallback = new Map<SharedQuota, number>();
 const scopes: SharedQuota[] = ['worker', 'starts', 'ranked'];
+// The old 'starts' entry could be set from a forecast. Keep hard provider limits across upgrades.
+const storageScope = (scope: SharedQuota) => scope === 'starts' ? 'confirmedStarts' : scope;
 export function currentQuota(now = Date.now()): QuotaNotice | undefined {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? '{}');
-    for (const scope of scopes) if (Number.isSafeInteger(saved[scope])) fallback.set(scope, saved[scope]);
+    for (const scope of scopes) {
+      const until = saved[storageScope(scope)];
+      if (Number.isSafeInteger(until)) fallback.set(scope, until);
+    }
   } catch {
     /* The current tab can still display the response. */
   }
@@ -53,7 +58,7 @@ export function refreshStartAvailability(): Promise<void> {
         signal: AbortSignal.timeout(5000),
       });
       if (!response.ok) throw Error('Status unavailable');
-      const value = (await response.json()) as {state?:unknown; retryAt?:number; validUntil?:number} | null,
+      const value = (await response.json()) as {state?:unknown; confirmed?:unknown; retryAt?:number; validUntil?:number} | null,
         time = Date.now();
       if (
         !value || typeof value.validUntil !== 'number' || typeof value.retryAt !== 'number' ||
@@ -63,7 +68,7 @@ export function refreshStartAvailability(): Promise<void> {
         value.retryAt > time + 86460000
       )
         throw Error('Stale status');
-      if (value.state === 'paused' && value.retryAt > time) {
+      if (value.state === 'paused' && value.confirmed === true && value.retryAt > time) {
         acceptStartAvailability(Math.min(value.validUntil, value.retryAt));
         nextStatusRead = Math.min(value.validUntil, value.retryAt, time + 60000);
         return;
@@ -114,7 +119,8 @@ function update(scope: SharedQuota, resetAt?: number) {
   if (resetAt) fallback.set(scope, resetAt);
   else fallback.delete(scope);
   try {
-    sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(fallback)));
+    const entries = Array.from(fallback, ([scope, until]) => [storageScope(scope), until]);
+    sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
   } catch {}
   changed.dispatchEvent(new Event('change'));
 }
