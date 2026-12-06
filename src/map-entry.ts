@@ -2,7 +2,6 @@ import { AppOSD, type ZoomPos } from './app_osd';
 import type { MapName } from './data_sources/tile_data';
 import { parseURL } from './data_sources/url';
 import { startInitialDaily } from './initial-daily';
-import { openingMapIn } from './opening-map-view';
 import { getStoredRenderer } from './renderer_settings';
 import { showStartupFailure, startWhenReady } from './startup';
 import { negotiateTabHandoff } from './tab-coordinator';
@@ -12,18 +11,9 @@ async function openViewer(mount: HTMLElement, map: MapName, pos?: ZoomPos) {
   const osd = new AppOSD(mount, getStoredRenderer() === 'webgl');
   try {
     await osd.openBaseMap(map, pos);
-    const frame = openingMapIn(mount);
-    if (frame) {
-      if (!frame.hidden) frame.align(osd.viewport.getBounds(true));
-      osd.addHandler('update-viewport', () => {
-        if (!frame.hidden) frame.align(osd.viewport.getBounds(true));
-      });
-      osd.addHandler('map-change-start', () => frame.finish());
-    }
     document.getElementById('loadingIndicator')?.style.setProperty('display', 'none');
     return { osd, map };
   } catch (error) {
-    openingMapIn(mount)?.finish();
     osd.viewer.destroy();
     throw error;
   }

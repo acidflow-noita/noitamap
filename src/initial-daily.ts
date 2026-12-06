@@ -1,5 +1,4 @@
 import type { AppOSD } from './app_osd';
-import { openingMapIn } from './opening-map-view';
 import { NG_PLUS_MAP, type MapName } from './data_sources/tile_data';
 import { dailyMapPrefix } from './telescope/daily-bake-status';
 import type { URLState } from './data_sources/url';
@@ -18,22 +17,9 @@ export function beginDynamicRequest(): number {
 
 export function addBakedWorlds(osd: AppOSD, bake: BakedDziProbeOk, token: number): void {
   const visible = isLightMode() ? bake.placements.filter(p => p.pw === 0) : bake.placements;
-  const frame = openingMapIn(osd.element);
-  const items: any[] = [];
-  if (frame && !frame.hidden) {
-    const afterDraw = () => {
-      if (token === generationToken && !frame.hidden) {
-        if (!items.some(item => item.getDrawArea() && item.getFullyLoaded())) return;
-        frame.finish();
-      }
-      osd.removeHandler('update-viewport', afterDraw);
-    };
-    osd.addHandler('update-viewport', afterDraw);
-  }
   addBakedDZIsToOSD(osd, visible, item => {
     // DZI discovery can finish after a seed switch has cleared the old world.
     if (token !== generationToken) osd.world.removeItem(item);
-    else if (frame && !frame.hidden) items.push(item);
   });
 }
 

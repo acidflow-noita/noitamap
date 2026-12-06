@@ -8,12 +8,6 @@ declare module "virtual:noitamap-public-report" {
 
 // The pinned render-perf fork is JavaScript and is resolved by Vite in both entries.
 declare module "noita-telescope-full-pixels/*";
-declare module "noita-telescope/biome_generator.js" {
-  export function generateBiomeData(seed: number, ng: number, mode: 'normal' | 'nightmare',
-    base: Uint8ClampedArray, width: number, height: number): {
-    pixels: Uint32Array; heavenPixels: Uint32Array; hellPixels: Uint32Array;
-  };
-}
 
 declare module "virtual:noitamap-scene-assets" {
   export const provenance: string;

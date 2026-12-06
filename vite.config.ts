@@ -1,5 +1,4 @@
 import { deliveryPlugin } from "./build_scripts/vite-delivery.ts";
-import { openingMapPlugin } from "./build_scripts/vite-opening-map.ts";
 import { guessrAssetsPlugin } from "./build_scripts/vite-guessr-assets.ts";
 import { localeAssetsPlugin } from "./build_scripts/vite-locales.ts";
 import { packedTerrainTexturesPlugin } from "./build_scripts/vite-terrain-textures.ts";
@@ -116,7 +115,6 @@ export default defineConfig({
     },
   },
   plugins: [
-    openingMapPlugin(import.meta.dirname, TELESCOPE_JS),
     guessrAssetsPlugin(import.meta.dirname),
     deliveryPlugin(),
     localeAssetsPlugin(import.meta.dirname),

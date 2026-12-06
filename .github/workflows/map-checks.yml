@@ -48,7 +48,7 @@ jobs:
           tests/guessr-captured-map.test.ts tests/guessr-changelog.test.ts
           tests/performance-comparison.test.ts tests/performance-preflight.test.ts tests/performance-trials.test.ts
           tests/performance-report.test.ts tests/performance-packaging.test.ts
-      - name: Check first map paint and downloads across closed tabs and Daily changes
+      - name: Check downloads across closed tabs and Daily changes
         run: |
           if command -v google-chrome >/dev/null; then
             export BROWSER_EXECUTABLE="$(command -v google-chrome)"
@@ -56,4 +56,3 @@ jobs:
             node node_modules/playwright/cli.js install --with-deps --only-shell chromium
           fi
           node tests/map-cache.browser.mjs
-          node tests/opening-map.browser.mjs
