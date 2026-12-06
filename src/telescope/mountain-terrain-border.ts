@@ -12,7 +12,8 @@ type Patch = { x: number; y: number; bitmap?: ImageBitmap; pending?: Promise<voi
  * separate rectangular layers. Restore both in the narrow native Mines border
  * between those layers and the authored scene artwork. */
 export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: number[],
-  world: () => Promise<SceneEdgeWorld>, protectedArt: () => Promise<ReturnType<typeof createStaticTerrainMask>>) {
+  world: () => Promise<SceneEdgeWorld>, protectedArt: () => Promise<ReturnType<typeof createStaticTerrainMask>>,
+  redraw: () => void) {
   const patches: Patch[] = [];
   for (const cell of owner.mountainStubs ?? []) for (const pw of worlds) {
     patches.push({ x: ((cell % owner.width) + pw * owner.width) * 512 - owner.width * 256,
@@ -51,7 +52,7 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
     protect.clear(data.data, patch.x, patch.y, 512, 512);
     const bitmap = await createImageBitmap(data);
     if (disposed || !field.current()) bitmap.close();
-    else patch.bitmap = bitmap;
+    else { patch.bitmap = bitmap; redraw(); }
   }
   const overlaps = (p: Patch, a: Bounds) => p.x < a.right && p.x + 512 > a.left && p.y < a.bottom && p.y + 512 > a.top;
   function load(patch: Patch) {
@@ -59,6 +60,13 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   }
   return {
     contains(area: Bounds) { return patches.some(p => overlaps(p, area)); },
+    viewport(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number) {
+      for (const patch of patches) {
+        if (!overlaps(patch, area)) continue;
+        if (patch.bitmap) ctx.drawImage(patch.bitmap, patch.x - ox, patch.y - oy);
+        else if (!patch.pending) void load(patch).catch(error => { if (!disposed) console.warn('[Terrain] Mountain border unavailable', error); });
+      }
+    },
     async tile(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, wanted: () => boolean) {
       for (const patch of patches) {
         if (!overlaps(patch, area)) continue;

@@ -37,9 +37,9 @@ function bridgeLifecycle(dependencies: Record<string, unknown>) {
 describe('terrain presentation lifetime', () => {
   it.each([
     ['native', true, false, false, ['coalmine/room', 'static_tile/other']],
-    ['software', true, false, true, ['coalmine/room', 'static_tile/other']],
+    ['approximate fallback', false, false, true, ['static_tile/temples-assets/potion_mimics', 'static_tile/temples-assets/darkness', 'coalmine/room', 'static_tile/other']],
     ['bake', false, true, false, ['static_tile/other']],
-  ] as const)('uses the correct temple artwork for %s rendering', async (_mode, instant, offline, forceSoftware, expected) => {
+  ] as const)('uses the correct temple artwork for %s rendering', async (_mode, instant, offline, forceApproximate, expected) => {
     const stopAfterScenes = new Error('scene list captured');
     const addPixelScenes = vi.fn(async () => { throw stopAfterScenes; });
     const bridge = bridgeLifecycle({
@@ -47,7 +47,7 @@ describe('terrain presentation lifetime', () => {
       clearPortalAnimations: vi.fn(), clearTerrainPngEncoders: vi.fn(), window: {},
       isDynamicSeedItem: () => true, isGLTerrainEnabled: () => offline,
       isInstantTerrainEnabled: () => !offline, isRepeatedTempleTemplate,
-      addBiomeBgToOSD: vi.fn(), addOfflineTerrain: vi.fn(),
+      addBiomeBgToOSD: vi.fn(), addBiomeLayersProgressively: vi.fn(),
       buildMarkerData: async () => ({}), ensureTelescopeModules: async () => {},
       instantSceneMasks: async () => [], glTerrainDeps: {},
       loadInstantTerrain: async () => ({ addInstantTerrain: async () => instant }),
@@ -57,7 +57,7 @@ describe('terrain presentation lifetime', () => {
     const scenes = ['static_tile/temples-assets/potion_mimics', 'static_tile/temples-assets/darkness', 'coalmine/room', 'static_tile/other'].map(key => ({ key }));
     const result = { worldSize: 70, isNGP: false, tileLayers: [], pixelScenesByPW: { '0,-1': scenes, '1,1': scenes } };
     await expect(bridge.renderGenerationResult(viewer, result,
-      undefined, false, undefined, undefined, undefined, false, false, forceSoftware)).rejects.toBe(stopAfterScenes);
+      undefined, false, undefined, undefined, undefined, false, false, forceApproximate)).rejects.toBe(stopAfterScenes);
     const rendered = (addPixelScenes.mock.calls[0] as any)[1];
     for (const selected of Object.values(rendered.pixelScenesByPW) as { key: string }[][])
       expect(selected.map(scene => scene.key)).toEqual(expected);
@@ -74,14 +74,13 @@ describe('terrain presentation lifetime', () => {
     const bridge = bridgeLifecycle({
       instantTerrainModule: { clearInstantTerrain: clear },
       clearPortalAnimations: vi.fn(), clearTerrainPngEncoders: vi.fn(), window: {},
-      isDynamicSeedItem: () => true, isGLTerrainEnabled: () => false, isInstantTerrainEnabled: () => true,
-      addBiomeBgToOSD: vi.fn(),
+      isDynamicSeedItem: () => true, isGLTerrainEnabled: () => true, isInstantTerrainEnabled: () => true,
       buildMarkerData: async () => ({}), ensureTelescopeModules, instantSceneMasks,
       loadInstantTerrain: async () => ({ addInstantTerrain }), glTerrainDeps: {},
     });
     const outgoing = bridge.renderGenerationResult(viewer, { worldSize: 70, isNGP: false, tileLayers: [], pixelScenesByPW: {} });
     if (stage === 'masks') await vi.waitFor(() => expect(instantSceneMasks).toHaveBeenCalledOnce());
-    else await vi.waitFor(() => expect(ensureTelescopeModules).toHaveBeenCalledOnce());
+    else expect(ensureTelescopeModules).toHaveBeenCalledOnce();
 
     // The replacement owns the shared GPU slot now, before its own map reaches
     // presentation. There may not yet be an active outgoing terrain lifetime.
@@ -97,9 +96,9 @@ describe('terrain presentation lifetime', () => {
 
 function presentationFixture(instant = true) {
   const artwork = barrier(), calls: any[][] = [];
-  const terrainImage = { source: {} };
+  const oldImage = { source: {} }, terrainImage = { source: {} };
   const viewer = {
-    world: { getItemCount: () => 0, removeItem: vi.fn() },
+    world: { getItemCount: () => 1, getItemAt: () => oldImage, removeItem: vi.fn() },
     removeOverlay: vi.fn(),
     addTiledImage: vi.fn((options: any) => options.success({ item: { source: options.tileSource } })),
   };
@@ -114,7 +113,7 @@ function presentationFixture(instant = true) {
     isDynamicSeedItem: () => true, isGLTerrainEnabled: () => false, isInstantTerrainEnabled: () => instant,
     isRepeatedTempleTemplate, addBiomeBgToOSD: vi.fn(), ensureTelescopeModules: async () => {},
     instantSceneMasks: async () => [], glTerrainDeps: {},
-    addOfflineTerrain: vi.fn(async (_viewer: any, _result: any, _id: number, paint: () => void) => paint()),
+    addBiomeLayersProgressively: vi.fn(async (_viewer: any, _result: any, _id: number, paint: () => void) => paint()),
     addPixelScenes: vi.fn(() => artwork.promise), registerPixelSceneHoverDebug: vi.fn(),
     buildSceneBitmaps: vi.fn(async () => ({ release: vi.fn() })),
     buildMarkerData: vi.fn(async () => ({ originX: 0, originY: 0, bboxWidth: 100 })),
@@ -136,28 +135,10 @@ function presentationFixture(instant = true) {
   const result = { worldSize: 70, isNGP: false, tileLayers: [], pixelScenesByPW: {} };
   const firstPaint = vi.fn();
   const start = () => bridge.renderGenerationResult(viewer, result, null, false, firstPaint);
-  return { ...deps, bridge, viewer, result, artwork, calls, module, firstPaint, start };
+  return { ...deps, bridge, viewer, result, artwork, calls, module, firstPaint, start, oldImage };
 }
 
 describe('terrain before live POIs', () => {
-  it.each([true, false])('waits for visible scene detail before publishing terrain (HD=%s)', async hd => {
-    const f = presentationFixture(hd), artworkDraw = barrier();
-    const wait = vi.fn(() => artworkDraw.promise.then(() => true));
-    Object.assign(f.viewer, { waitForTerrainDraw: wait });
-    const pending = f.start();
-    await vi.waitFor(() => expect(f.addPixelScenes).toHaveBeenCalledOnce());
-    f.artwork.resolve();
-    expect(f.calls[0][12]).toBe(!hd);
-    f.calls[0][6]();
-    await vi.waitFor(() => expect(wait).toHaveBeenCalledOnce());
-    expect(f.firstPaint).not.toHaveBeenCalled();
-    expect(f.buildMarkerData).not.toHaveBeenCalled();
-    artworkDraw.resolve();
-    await pending;
-    expect(f.firstPaint).toHaveBeenCalledOnce();
-    expect(f.buildMarkerData).toHaveBeenCalledOnce();
-  });
-
   it('prepares artwork while terrain setup waits, then attaches it above terrain before publishing', async () => {
     const f = presentationFixture(), terrainSetup = barrier();
     const install = f.module.addInstantTerrain.getMockImplementation()!;
@@ -211,7 +192,7 @@ describe('terrain before live POIs', () => {
     f.calls[0][6](); // actual complete-frame notification, not renderer attachment
     await pending;
     expect(f.firstPaint).toHaveBeenCalledOnce();
-    expect(f.viewer.world.removeItem).not.toHaveBeenCalled();
+    expect(f.viewer.world.removeItem).toHaveBeenCalledWith(f.oldImage);
     expect(f.buildMarkerData).toHaveBeenCalledOnce();
     expect(f.addOrbOverlays).toHaveBeenCalledOnce();
     expect(f.installClickHandler).toHaveBeenCalledOnce();
@@ -233,25 +214,25 @@ describe('terrain before live POIs', () => {
     expect(f.addOrbOverlays).not.toHaveBeenCalled();
   });
 
-  it('waits for native software pixels after GPU failure without exposing the coarse terrain raster', async () => {
-    const f = presentationFixture(), finished = vi.fn();
+  it('joins the approximate fallback after GPU failure instead of leaving the first-frame wait stuck', async () => {
+    const f = presentationFixture(), approximate = barrier(), finished = vi.fn();
+    f.addBiomeLayersProgressively.mockImplementation(async (_viewer, _result, _id, paint) => {
+      await approximate.promise; paint();
+    });
     const pending = f.start().then(finished);
     await vi.waitFor(() => expect(f.addPixelScenes).toHaveBeenCalledOnce());
     f.artwork.resolve();
     await f.calls[0][9];
     f.calls[0][10]?.(); // renderer disposal precedes its fallback callback
     f.calls[0][7](new Error('GPU lost'));
-    await vi.waitFor(() => expect(f.module.addInstantTerrain).toHaveBeenCalledTimes(2));
-    expect(f.calls[1][12]).toBe(true);
-    await f.calls[1][9];
+    await vi.waitFor(() => expect(f.addBiomeLayersProgressively).toHaveBeenCalledOnce());
     expect(finished).not.toHaveBeenCalled();
     expect(f.buildMarkerData).not.toHaveBeenCalled();
-    f.calls[1][6]();
+    approximate.resolve();
     await pending;
     expect(f.firstPaint).toHaveBeenCalledOnce();
     expect(f.buildMarkerData).toHaveBeenCalledOnce();
     expect(f.installClickHandler).toHaveBeenCalledOnce();
-    expect(f.addOfflineTerrain).not.toHaveBeenCalled();
   });
 
   it('keeps visible terrain running if later marker preparation fails', async () => {
@@ -476,23 +457,25 @@ describe('same-seed marker request ownership', () => {
 
   it('ignores superseded initial orb errors while finishing the terrain handoff', async () => {
     const f = presentationFixture(false), ready = barrier(), started = barrier();
+    f.addBiomeLayersProgressively.mockImplementation(async () => {});
     f.addOrbOverlays.mockImplementationOnce(async () => {
       started.resolve(); await ready.promise; throw new Error('obsolete orb load');
     });
     const pending = f.start();
     await vi.waitFor(() => expect(f.addPixelScenes).toHaveBeenCalledOnce());
-    f.artwork.resolve(); f.calls[0][6](); await started.promise;
+    f.artwork.resolve(); await started.promise;
     await f.bridge.rebuildAltLayers(f.viewer, f.result, [], false);
     ready.resolve(); await expect(pending).resolves.toBeUndefined();
     expect(f.installClickHandler).toHaveBeenCalledOnce();
     expect(f.window.dispatchEvent).not.toHaveBeenCalled();
     expect(f.installPortalAnimations).toHaveBeenCalledOnce();
-    expect(f.viewer.world.removeItem).not.toHaveBeenCalled();
+    expect(f.viewer.world.removeItem).toHaveBeenCalledWith(f.oldImage);
   });
 
-  it.each(['success', 'failure'])('keeps the current terrain and portals when superseded initial markers settle with %s', async outcome => {
+  it.each(['success', 'failure'])('keeps terrain cleanup and portals when superseded initial markers settle with %s', async outcome => {
     const f = presentationFixture(false), ready = barrier(), started = barrier();
     const initial = { ...f.result, variant: 'initial' };
+    f.addBiomeLayersProgressively.mockImplementation(async () => {});
     f.buildMarkerData.mockImplementation((async (result: unknown) => {
       if (result === initial) {
         started.resolve(); await ready.promise;
@@ -502,7 +485,7 @@ describe('same-seed marker request ownership', () => {
     }) as any);
     const pending = f.bridge.renderGenerationResult(f.viewer, initial);
     await vi.waitFor(() => expect(f.addPixelScenes).toHaveBeenCalledOnce());
-    f.artwork.resolve(); f.calls[0][6](); await started.promise;
+    f.artwork.resolve(); await started.promise;
     expect(progress(f)).toEqual([0]);
     await f.bridge.rebuildAltLayers(f.viewer, f.result, [], false);
     expect(progress(f)).toEqual([0, 100]);
@@ -513,7 +496,7 @@ describe('same-seed marker request ownership', () => {
     expect(f.bridge.markers().result).toBe(f.result);
     expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, initial, ['sun', 'dark_sun'], true);
     expect(f.installLiquidWobble).toHaveBeenCalledOnce();
-    expect(f.viewer.world.removeItem).not.toHaveBeenCalled();
+    expect(f.viewer.world.removeItem).toHaveBeenCalledWith(f.oldImage);
   });
 
   it.each(['icons', 'collected sprite'])('ignores obsolete orb overlays after waiting for %s', async stage => {

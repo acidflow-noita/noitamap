@@ -1,4 +1,3 @@
-import type { TerrainArtwork } from "./pixel-scene-tile-source";
 import { pitPart, pitBackground } from "./nightmare-lava-pit";
 import { applyFlatLiquidArt } from './scene-liquid-art';
 import { MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTile, entranceBackdrop, entranceTileSource, entranceTileKey, minesEntranceScenes, minesEntranceTiles } from './mines-entrance';
@@ -32,6 +31,7 @@ import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBotto
 import { loadTelescopeModules } from "./load-telescope";
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
 import { prepareInstantTerrain } from './instant-terrain-backend';
+import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
 import { SceneBitmapCache } from './scene-bitmap-cache';
 import { prepareBiomeBackgroundLayer, prepareGeneratedBiomeBackground, attachBiomeBackgroundLayer, clearBiomeBackgroundLayers } from "./biome-background-layer";
@@ -76,10 +76,13 @@ import { installTelescopeShim } from './telescope-dom-shim';
 import { installFetchInterceptor, installImageSrcInterceptor } from './telescope-data-bridge';
 import { decodePngToRgba, rgbaToPngBlobUrl, rgbaToPngBlob } from './png-decode';
 import {
+  getCachedBiomeRender,
+  cacheBiomeRender,
   getCachedSceneBitmap,
   cacheSceneBitmap,
   getCachedSceneBitmapKeys,
   getCachedSceneBitmapsBulk,
+  getCachedBiomeRendersForKey,
 } from './tile-cache';
 import i18next from '../i18n';
 import { attachAlwaysCastPopover, attachWikiLinkPopover, dismissPopovers } from '../popover-util';
@@ -168,6 +171,7 @@ let GENERATOR_CONFIG: any;
 let TILE_FOREGROUND_COLORS: any;
 let BIOME_COLOR_LOOKUP: any;
 let createTileOverlaysCheap: any;
+let getWorldSize: any;
 /** Set only when the aliased telescope fork ships js/gl/ (vitaminmoo render-perf). */
 let glTerrainDeps: GLTerrainDeps | null = null;
 let _telescopeModulesLoaded = false;
@@ -400,6 +404,7 @@ async function ensureTelescopeModules(): Promise<void> {
   TILE_FOREGROUND_COLORS = imageMod.TILE_FOREGROUND_COLORS;
   BIOME_COLOR_LOOKUP = imageMod.BIOME_COLOR_LOOKUP;
   createTileOverlaysCheap = imageMod.createTileOverlaysCheap;
+  getWorldSize = utilsMod.getWorldSize;
 
   if (useRenderPerfGeneration() && telescope.glTerrainMod?.GLTerrainRenderer) {
     glTerrainDeps = {
@@ -471,6 +476,7 @@ function isDynamicSeedItem(item: any): boolean {
 
 const dynamicTiledImages: Set<any> = new Set();
 let dynamicOverlayElements: HTMLElement[] = [];
+let dynamicBlobUrls: string[] = [];
 
 /**
  * ID of the currently active generation. Used to abort rendering
@@ -497,7 +503,7 @@ function beginMarkerRequest(generationId: number) {
   };
 }
 
-/** Stop outstanding terrain and marker work before the viewer changes maps. */
+/** Retire terrain work while keeping the outgoing map visible until first paint. */
 export function cancelPendingDynamicTerrain(): void {
   // A retired presentation may still be waiting for modules or scene masks,
   // before addInstantTerrain creates the lifetime that clear can abort.
@@ -509,7 +515,7 @@ export function cancelPendingDynamicTerrain(): void {
 /**
  * Remove all dynamic map overlays from the viewer.
  */
-export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false): void {
+export function clearDynamicOverlays(viewer: any): void {
   resetPOICardContext(viewer);
   suspendedMarkerContext = null;
   clearLiquidWobble();
@@ -518,15 +524,14 @@ export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false):
   currentGenerationId++;
   pendingMarkerProgressGeneration = undefined;
   liveSceneBitmaps.clear();
-  if (!keepBiomeBackgrounds) {
-    resetPersistentBiomeBackgrounds();
-    clearBiomeBackgroundLayers(viewer);
-  }
+  resetPersistentBiomeBackgrounds();
+  clearBiomeBackgroundLayers(viewer);
 
   // Drop the GL terrain's GPU resources: they are keyed to the outgoing seed's
   // layer buffers, and the atlas alone is several MiB of texture.
   clearGLTerrain();
   clearInstantTerrain();
+  clearTerrainPngEncoders();
 
   markerTiledImage = null;
 
@@ -541,7 +546,7 @@ export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false):
       // simplistic flat-PNG background. isDynamicSeedItem also matches baked
       // DZIs by worker hostname, so in-flight items whose success callback
       // hasn't yet set __bakedDzi still get cleaned up.
-      if (item && isDynamicSeedItem(item) && !(keepBiomeBackgrounds && item.source.__biomeBg)) {
+      if (item && isDynamicSeedItem(item)) {
         world.removeItem(item);
       }
     }
@@ -562,6 +567,14 @@ export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false):
   clearHighValueOverlays(viewer);
   activeMarkerData = null;
 
+  // Delay revocation to give OSD time to release the resources
+  const urlsToRevoke = [...dynamicBlobUrls];
+  dynamicBlobUrls = [];
+  setTimeout(() => {
+    for (const url of urlsToRevoke) {
+      URL.revokeObjectURL(url);
+    }
+  }, 2000);
 }
 
 /**
@@ -604,16 +617,350 @@ export function addBiomeBgToOSD(viewer: any, isCurrent = () => true, layer = _bg
     item => dynamicTiledImages.add(item), index);
 }
 
-/** Offline full-pixel exports have their own pyramid. Live maps use the same
- * native material resolver on the GPU and in the software tile worker. */
-async function addOfflineTerrain(viewer: OSDViewer, result: GenerationResult, generationId: number) {
+/**
+ * Convert an OffscreenCanvas to a blob URL.
+ */
+async function offscreenCanvasToBlobUrl(canvas: OffscreenCanvas): Promise<string> {
+  const blob = await offscreenCanvasToBlob(canvas);
+  const url = URL.createObjectURL(blob);
+  dynamicBlobUrls.push(url);
+  return url;
+}
+
+/**
+ * Convert an OffscreenCanvas to a PNG Blob (used for caching to IndexedDB).
+ * Mirrors offscreenCanvasToBlobUrl's fingerprint-protection-friendly path.
+ */
+async function offscreenCanvasToBlob(canvas: OffscreenCanvas): Promise<Blob> {
+  const rawData = (canvas as any).__noitamap_rawImageData as ImageData | undefined;
+  if (rawData) {
+    return await rgbaToPngBlob(rawData.data, rawData.width, rawData.height);
+  }
+  try {
+    const ctx = canvas.getContext('2d');
+    if (ctx && canvas.width > 0 && canvas.height > 0) {
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return await rgbaToPngBlob(imageData.data, imageData.width, imageData.height);
+    }
+  } catch {}
+  return await canvas.convertToBlob({ type: 'image/png' });
+}
+
+/**
+ * Convert an HTMLCanvasElement to a blob URL.
+ */
+async function canvasToBlobUrl(canvas: HTMLCanvasElement): Promise<string> {
+  const rawData = (canvas as any).__noitamap_rawImageData as ImageData | undefined;
+  if (rawData) {
+    const url = await rgbaToPngBlobUrl(rawData.data, rawData.width, rawData.height);
+    dynamicBlobUrls.push(url);
+    return url;
+  }
+
+  const blob = await new Promise<Blob | null>(resolve => {
+    canvas.toBlob(b => resolve(b), 'image/png');
+  });
+
+  if (!blob) throw new Error('Failed to create blob from canvas');
+
+  const url = URL.createObjectURL(blob);
+  dynamicBlobUrls.push(url);
+  return url;
+}
+
+// ─── Progressive Biome Rendering ────────────────────────────────────────────
+
+/**
+ * Progressively add biome tile overlays to OSD, one biome at a time.
+ * Center world (PW 0) renders first, then east (PW 1), then west (PW -1).
+ *
+ * For each PW, we call createTileOverlaysCheap once to compute all overlays,
+ * then iterate through biomes in render order — converting each small overlay
+ * canvas to a blob URL and adding it to OSD individually. Each overlay canvas
+ * is small (100-500px), so PNG encode per biome is near-instant.
+ */
+async function addBiomeLayersProgressively(
+  viewer: OSDViewer,
+  result: GenerationResult,
+  generationId: number,
+  onFirstPwReady?: () => void,
+  cacheKey?: string
+): Promise<void> {
+  // Fire a 0% event before the blocking ensureTelescopeModules() call
+  // so the loading bar becomes visible/active immediately.
+  window.dispatchEvent(new CustomEvent('biomeGenerationProgress', { detail: { percentage: 0 } }));
   await ensureTelescopeModules();
-  if (!glTerrainDeps) throw new Error('Full-resolution terrain modules are missing');
-  const { addFullPixelLayers } = await import('./full-pixel-layers');
-  const sceneData = await prepareTerrainSceneData(result);
-  if (currentGenerationId !== generationId) return;
-  await addFullPixelLayers(viewer, { ...result, sceneData }, glTerrainDeps,
-    () => currentGenerationId === generationId, item => dynamicTiledImages.add(item));
+
+  if (isGLTerrainEnabled()) {
+    if (!glTerrainDeps) throw new Error("Full-resolution terrain modules are missing");
+    const { addFullPixelLayers } = await import('./full-pixel-layers');
+    const sceneData = await prepareTerrainSceneData(result);
+    await addFullPixelLayers(viewer, { ...result, sceneData }, glTerrainDeps,
+      () => currentGenerationId === generationId,
+      item => dynamicTiledImages.add(item), onFirstPwReady);
+    return;
+  }
+
+  const { tileLayers, biomeData, isNGP, worldCenter, parallelWorlds } = result;
+  const w = result.worldSize;
+  const pwOffsetPixels = w * 512;
+  const pws = parallelWorlds || [-1, 0, 1];
+
+  // Sort PWs: center (0) first, then positive (east), then negative (west)
+  const pwOrder = [...pws].sort((a, b) => {
+    if (a === 0) return -1;
+    if (b === 0) return 1;
+    return b - a;
+  });
+
+  // Build biomeName → layer indices lookup (biomes can have multiple parts)
+  const layerIndicesByBiome = new Map<string, number[]>();
+  for (let i = 0; i < tileLayers.length; i++) {
+    const layer = tileLayers[i];
+    if (layer.biomeName) {
+      const arr = layerIndicesByBiome.get(layer.biomeName);
+      if (arr) arr.push(i);
+      else layerIndicesByBiome.set(layer.biomeName, [i]);
+    }
+  }
+
+  // Build ordered render list (skip prebaked biomes, include fallbacks)
+  const orderedBiomes = BIOME_RENDER_ORDER.filter(b => !SKIP_BIOMES.has(b));
+  const orderedSet = new Set<string>(orderedBiomes);
+  const unorderedBiomes: string[] = [];
+  for (const [biomeName] of layerIndicesByBiome) {
+    if (!orderedSet.has(biomeName) && !SKIP_BIOMES.has(biomeName)) {
+      unorderedBiomes.push(biomeName);
+    }
+  }
+  const allBiomesToRender = [...orderedBiomes, ...unorderedBiomes];
+  console.log(`[OSD Bridge] biome layer names in tileLayers:`, Array.from(layerIndicesByBiome.keys()));
+  console.log(`[OSD Bridge] unordered biomes to render:`, unorderedBiomes);
+
+  const anchorY = -(14 * 512);
+
+  // Count total steps for progress: each PW × number of active vertical planes
+  // Order: main world first (0), then heaven (-1), then hell (1)
+  const pvtList = [0, -1, 1].filter(pvt => {
+    if (pvt < 0 && !biomeData.heavenPixels) return false;
+    if (pvt > 0 && !biomeData.hellPixels) return false;
+    return true;
+  });
+  const totalSteps = pwOrder.length * pvtList.length;
+  let stepsDone = 0;
+
+  // Bulk-fetch all cached biome renders for this seed in one IDB transaction.
+  // Way faster than N separate IDB reads (each transaction has high overhead in
+  // Brave/FF — ~5s extra on F5 with 9 PWs).
+  const bulkBiomeCache = cacheKey && !isGLTerrainEnabled() ? await getCachedBiomeRendersForKey(cacheKey) : new Map();
+  const [{ ApproximateCompositeReuse, canShareApproximateComposites }, { TerrainPngEncoder }] = await Promise.all([
+    import('./approximate-composite-reuse'), import('./terrain-png-encoder'),
+  ]);
+  let pngEncoder: InstanceType<typeof TerrainPngEncoder> | undefined;
+  let workerPngAvailable = typeof Worker !== 'undefined';
+  const encodeComposite = async (canvas: OffscreenCanvas): Promise<Blob | null> => {
+    if (workerPngAvailable) {
+      try {
+        pngEncoder ??= new TerrainPngEncoder();
+        const pixels = (canvas as any).__noitamap_rawImageData as ImageData | undefined
+          ?? canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+        return await pngEncoder.encode(pixels.data, pixels.width, pixels.height);
+      } catch (error) {
+        pngEncoder?.dispose();
+        if (currentGenerationId !== generationId) return null;
+        workerPngAvailable = false;
+        console.warn('[OSD Bridge] Terrain PNG worker unavailable; using local encoder:', error);
+      }
+    }
+    return offscreenCanvasToBlob(canvas);
+  };
+  const shareHorizontal = canShareApproximateComposites(result);
+  const composites = new ApproximateCompositeReuse(pwOffsetPixels, shareHorizontal);
+  // Existing caches may contain any horizontal world. Reuse those pixels even
+  // if the main-world entry is missing, without changing the cache schema.
+  for (const cached of bulkBiomeCache.values()) composites.remember(cached.pw, cached.pvt, cached);
+  const compositeURLs = new Map<Blob, string>();
+  const urlForComposite = (blob: Blob): string => {
+    let url = compositeURLs.get(blob);
+    if (!url) {
+      url = URL.createObjectURL(blob);
+      compositeURLs.set(blob, url);
+      dynamicBlobUrls.push(url);
+    }
+    return url;
+  };
+
+  try {
+    for (let pwIdx = 0; pwIdx < pwOrder.length; pwIdx++) {
+      const pw = pwOrder[pwIdx];
+      const span = visibleWorldSpan(pw, pwOffsetPixels, result.gameMode, result.isNGP);
+      if (currentGenerationId !== generationId) return;
+
+      for (const pvt of pvtList) {
+        // Report progress before CPU-heavy work
+        const progress = Math.round((stepsDone / totalSteps) * 100);
+        window.dispatchEvent(new CustomEvent('biomeGenerationProgress', { detail: { percentage: progress } }));
+
+        // Yield briefly so the browser can paint the progress update before we block the main thread.
+        await new Promise(r => setTimeout(r, 0));
+        if (currentGenerationId !== generationId) return;
+
+        const isFirstPw = pw === 0 && pvt === 0;
+
+        // ── Cache fast path: blob already rendered for this (seed, pw, pvt) ──
+        {
+          const cached = composites.get(pw, pvt);
+          if (cached) {
+            const url = urlForComposite(cached.blob);
+            viewer.addTiledImage({
+              tileSource: { type: 'image', url, buildPyramid: false },
+              x: cached.minX,
+              y: cached.minY,
+              width: cached.osdWidth,
+              success: (event: any) => {
+                if (currentGenerationId !== generationId) {
+                  try {
+                    viewer.world.removeItem(event.item);
+                  } catch {}
+                  return;
+                }
+                try {
+                  event.item.source.__biomeComposite = true;
+                } catch {}
+                dynamicTiledImages.add(event.item);
+              },
+            });
+            if (isFirstPw && onFirstPwReady) {
+              try {
+                onFirstPwReady();
+              } catch (e) {
+                console.warn('[OSD Bridge] onFirstPwReady threw:', e);
+              }
+              await new Promise(r => setTimeout(r, 0));
+              await new Promise(r => requestAnimationFrame(() => r(null)));
+            }
+            stepsDone++;
+            continue;
+          }
+        }
+
+        // Render each vertical plane once. NG0 horizontal worlds reuse these
+        // exact pixels above; scenes and POIs remain world-specific.
+        const overlays: (OffscreenCanvas | null)[] = createTileOverlaysCheap(biomeData, tileLayers, pw, pvt, isNGP, result.gameMode);
+
+        if (currentGenerationId !== generationId) return;
+
+        // ── Composite all biome overlays into one canvas per PW ──────────────
+        // Instead of adding 50+ individual TiledImages (which overwhelms the
+        // canvas drawer in Firefox), we merge them into a single image.
+
+        // First pass: determine bounding box across all non-empty overlays
+        let minX = Infinity,
+          minY = Infinity,
+          maxX = -Infinity,
+          maxY = -Infinity;
+        const validOverlays: { overlay: OffscreenCanvas; x: number; y: number; osdWidth: number }[] = [];
+        for (const biomeName of allBiomesToRender) {
+          const layerIdxArr = layerIndicesByBiome.get(biomeName);
+          if (!layerIdxArr) continue;
+
+          for (const layerIdx of layerIdxArr) {
+            const overlay = overlays[layerIdx];
+            if (!overlay || overlay.width === 0 || overlay.height === 0) continue;
+
+            const layer = tileLayers[layerIdx];
+            const x = -(worldCenter * 512) + pw * pwOffsetPixels + layer.correctedX;
+            const y = anchorY + layer.correctedY + pvt * 24576;
+            const osdWidth = overlay.width * 10;
+            const osdHeight = overlay.height * 10;
+            if (Math.abs(pw) === 2 && (result.gameMode === "nightmare" || result.isNGP) &&
+              (x + osdWidth <= span.minX || x >= span.minX + span.width)) continue;
+
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x + osdWidth);
+            maxY = Math.max(maxY, y + osdHeight);
+
+            validOverlays.push({ overlay, x, y, osdWidth });
+          }
+        }
+
+        if (validOverlays.length === 0) {
+          stepsDone++;
+          continue;
+        }
+
+        if (currentGenerationId !== generationId) return;
+
+        // Create a composited canvas at the same pixel density (1 pixel = 10 OSD units)
+        const compositeW = Math.ceil((maxX - minX) / 10);
+        const compositeH = Math.ceil((maxY - minY) / 10);
+        const compositeCanvas = new OffscreenCanvas(compositeW, compositeH);
+        const compositeCtx = compositeCanvas.getContext('2d')!;
+
+        // ── GPU-accelerated compositing (all browsers) ──
+        for (const { overlay, x, y } of validOverlays) {
+          const px = Math.round((x - minX) / 10);
+          const py = Math.round((y - minY) / 10);
+          compositeCtx.drawImage(overlay, px, py);
+        }
+        const blob = await encodeComposite(compositeCanvas);
+        if (!blob || currentGenerationId !== generationId) return;
+        const url = urlForComposite(blob);
+
+        const osdWidth = compositeW * 10;
+        composites.remember(pw, pvt, { blob, minX, minY, osdWidth });
+        // Store one horizontal copy per plane, including when only a side world
+        // was requested. Older per-world cached entries remain readable.
+        if (cacheKey) {
+          const storedPw = shareHorizontal ? 0 : pw;
+          const stored = composites.get(storedPw, pvt)!;
+          cacheBiomeRender(cacheKey, storedPw, pvt, blob, stored).catch(e =>
+            console.warn('[OSD Bridge] cacheBiomeRender failed:', e)
+          );
+        }
+        viewer.addTiledImage({
+          tileSource: { type: 'image', url, buildPyramid: false },
+          x: minX,
+          y: minY,
+          width: osdWidth,
+          success: (event: any) => {
+            if (currentGenerationId !== generationId) {
+              try {
+                viewer.world.removeItem(event.item);
+              } catch {}
+              return;
+            }
+            try {
+              event.item.source.__biomeComposite = true;
+            } catch {}
+            dynamicTiledImages.add(event.item);
+          },
+        });
+
+        if (isFirstPw && onFirstPwReady) {
+          // Fire after queueing PW 0,0 (don't wait for OSD's success callback —
+          // it's blocked by the loop's subsequent CPU-heavy iterations).
+          // Yield twice so the browser can paint the indicator hiding before
+          // the next PW iteration blocks the main thread for ~100ms.
+          try {
+            onFirstPwReady();
+          } catch (e) {
+            console.warn('[OSD Bridge] onFirstPwReady threw:', e);
+          }
+          await new Promise(r => setTimeout(r, 0));
+          await new Promise(r => requestAnimationFrame(() => r(null)));
+        }
+
+        stepsDone++;
+      }
+    }
+  } finally {
+    pngEncoder?.dispose();
+  }
+
+  // Report 100% completion
+  window.dispatchEvent(new CustomEvent('biomeGenerationProgress', { detail: { percentage: 100 } }));
 }
 
 // ─── Headless biome-region export (build-daily-seed-images.cjs) ─────────────
@@ -2272,6 +2619,10 @@ async function buildSceneBitmaps(
     for (const scene of validScenes) {
       if (memory && scene.key === 'general/orbroom#floor') {
         floors.set(renderKey(scene), scene);
+        // The shared authored stairs can draw immediately. The floor underneath
+        // resolves at its actual position when the viewer requests it.
+        const preview = { ...scene, key: 'general/orbroom#preview' };
+        uniqueKeys.set(renderKey(preview), preview);
       } else {
         const rk = renderKey(scene);
         if (!uniqueKeys.has(rk)) uniqueKeys.set(rk, scene);
@@ -2414,8 +2765,7 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
 }
 
 export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult, generationId: number,
-  prepared?: ReturnType<typeof buildSceneBitmaps>, worldResult = result,
-  useInTerrain?: (artwork: TerrainArtwork) => void): Promise<void> {
+  prepared?: ReturnType<typeof buildSceneBitmaps>, worldResult = result): Promise<void> {
   if (!pixelSceneConfig.enabled) {
     void prepared?.then(built => built?.release(), () => {});
     return;
@@ -2473,22 +2823,24 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
     const item: SceneTileItem = { osdX: scene.x, osdY: scene.y, w: scene.width, h: scene.height, sceneKey: rk };
     if (built.loadFloor && scene.key === 'general/orbroom#floor') {
       item.loadBitmap = () => built.loadFloor!(rk);
+      item.previewKey = sceneRenderKey({ ...scene, key: 'general/orbroom#preview' }, result.seed);
     } else if (!bitmapByKey.has(rk)) continue;
     items.push(item);
   }
   if (items.length === 0 && !detailOnTop) { built.release(); return; }
   try {
     const current = () => currentGenerationId === generationId;
+    const redraw = () => (viewer.viewer ?? viewer).forceRedraw?.();
     let world: Promise<SceneEdgeWorld> | undefined;
     const edges = detailOnTop ? (await import('./world-edge-detail')).createWorldEdgeDetail(worldResult,
-      () => world ??= worldEdgesFor(worldResult, current), () => capturedSceneMasks(worldResult)) : undefined;
+      () => world ??= worldEdgesFor(worldResult, current), () => capturedSceneMasks(worldResult), redraw) : undefined;
     if (!current()) { edges?.dispose(); built.release(); return; }
     const tiles = createPixelSceneTileSource({
-      items, bitmapByKey, generationId, releaseBitmaps: built.release, edges,
+      items, bitmapByKey, generationId, releaseBitmaps: built.release, redraw, edges,
     });
 
-    if (useInTerrain) useInTerrain(tiles.artwork);
-    else await attachSceneTiles(viewer, generationId, tiles);
+    // Complete attachment before the first atomic terrain/art frame is released.
+    await attachSceneTiles(viewer, generationId, tiles);
 
     console.log(`[OSD Bridge] Added ${items.length} pixel scenes as single tile source`);
   } catch (error) {
@@ -4929,21 +5281,22 @@ export async function renderGenerationResult(
   bakedDZIs?: BakedDziPlacement[] | null,
   // When true, dynamic-map already painted the baked DZIs directly the moment
   // the probe resolved (instant load). renderGenerationResult must NOT add
-  // them again when the metadata arrives.
+  // them again — doing so triggers a flicker when the second copy paints and
+  // confuses the `cleanupOldItems` snapshot that runs after first-paint.
   bakedDZIsAlreadyOnScreen?: boolean,
   // When true, the baked DZIs already carry pixel scenes + POI marker sprites
   // in their pixels. Skip addPixelScenes() and the marker tile source entirely
   // except for the sprite repairs older bakes need. POI clicks use the spatial index built from
   // the prebaked generation.json (installClickHandler below).
   bakedDecorations?: boolean,
-  forceSoftwareTerrain = false,
+  forceApproximateTerrain = false,
   generationStartedAt = performance.now(),
   restoreTerrain = false,
 ): Promise<void> {
   const generationId = ++currentGenerationId;
   const markerRequest = beginMarkerRequest(generationId);
-  let completeArtwork!: (artwork?: TerrainArtwork) => void;
-  const artworkReady = new Promise<TerrainArtwork | void>(resolve => { completeArtwork = resolve; });
+  let completeArtwork = () => {};
+  const artworkReady = new Promise<void>(resolve => { completeArtwork = resolve; });
   let completeTerrainDraw!: (drawn: boolean) => void;
   const terrainDrawn = new Promise<boolean>(resolve => { completeTerrainDraw = resolve; });
   let terrainPainted = false;
@@ -4951,9 +5304,33 @@ export async function renderGenerationResult(
   clearLiquidWobble();
   clearPortalAnimations();
   clearInstantTerrain();
+  clearTerrainPngEncoders();
   (window as any).__osdViewer = viewer;
 
-  const keepBiomeBackgrounds = !bakedDZIs?.length && !isGLTerrainEnabled();
+  // Snapshot old dynamic items (tiled images + HTML overlays) BEFORE adding
+  // new content. We'll remove them AFTER new content is fully in place,
+  // so there's never a visible gap where biome backgrounds disappear.
+  const keepBiomeBackgrounds = (!bakedDZIs || bakedDZIs.length === 0) && !isGLTerrainEnabled();
+  const oldWorldItems: any[] = [];
+  try {
+    const world = viewer.world;
+    for (let i = 0; i < world.getItemCount(); i++) {
+      const item = world.getItemAt(i);
+      // Same base-layer test as clearDynamicOverlays. Routed through
+      // isDynamicSeedItem so in-flight baked DZIs whose async success callback
+      // hasn't yet tagged source.__bakedDzi are still captured for cleanup.
+      if (item && isDynamicSeedItem(item) && !(keepBiomeBackgrounds && item.source?.__biomeBg)) {
+        oldWorldItems.push(item);
+      }
+    }
+  } catch {}
+  const oldOverlayEls = [...dynamicOverlayElements];
+  dynamicOverlayElements = [];
+  const oldBlobUrls = [...dynamicBlobUrls];
+  dynamicBlobUrls = [];
+  dynamicTiledImages.clear();
+  activeOrbTargets = [];
+
   // Add biome backgrounds as the bottom-most new layer.
   // Skipped when baked DZIs will replace them — the baked tiles already
   // include the biome bgs and the placeholder would otherwise flash visibly
@@ -4989,19 +5366,51 @@ export async function renderGenerationResult(
       if (isDynamicSeedItem(item) && !item.source?.__biomeBg) break;
       index++;
     }
-    await addNGPlusWater(viewer, result.biomeData.pixels, result.worldSize, result.parallelWorlds,
+    addNGPlusWater(viewer, result.biomeData.pixels, result.worldSize, result.parallelWorlds,
       generationId, index, () => currentGenerationId === generationId, item => dynamicTiledImages.add(item));
-    if (currentGenerationId !== generationId) return;
   }
 
-  const notifyFirstPaint = () => {
+  // Wrap onFirstPaint so the moment PW 0,0 of the new seed is in place we
+  // ALSO purge the previous render's items. This avoids holding two full
+  // generations in memory through the rest of the pipeline (~5-6s on FF
+  // and Brave) and prevents the visible "old + new stacked" flicker the
+  // user saw on heaven/hell.
+  let oldItemsCleanedUp = false;
+  const cleanupOldItems = () => {
+    if (oldItemsCleanedUp) return;
+    oldItemsCleanedUp = true;
+    try {
+      const world = viewer.world;
+      for (const item of oldWorldItems) {
+        try {
+          world.removeItem(item);
+        } catch {}
+      }
+    } catch {}
+    for (const el of oldOverlayEls) {
+      try {
+        viewer.removeOverlay(el);
+        el.remove();
+      } catch {}
+    }
+    // Defer URL revoke a bit so any in-flight OSD tile request that already
+    // grabbed the URL can still resolve.
+    setTimeout(() => {
+      for (const url of oldBlobUrls) {
+        URL.revokeObjectURL(url);
+      }
+    }, 500);
+  };
+  const wrappedOnFirstPaint = () => {
     if (currentGenerationId !== generationId || terrainPainted) return;
     terrainPainted = true;
+    cleanupOldItems();
     try {
       onFirstPaint?.();
     } catch (e) {
       console.warn('[OSD Bridge] onFirstPaint threw:', e);
     }
+    completeTerrainDraw(true);
   };
 
   // Bakes already contain terrain and sprites. Live POI preparation waits for
@@ -5038,10 +5447,19 @@ export async function renderGenerationResult(
           // so match against that form, not the raw .dzi URL.
           if (typeof url === 'string' && bakedDZIs.some(p => url.startsWith(p.dziUrl.replace(/\.dzi$/, '_files/')))) {
             dynamicTiledImages.add(item);
+            // Drop from oldWorldItems snapshot so cleanupOldItems doesn't
+            // remove the DZIs we just painted.
+            const idx = oldWorldItems.indexOf(item);
+            if (idx >= 0) oldWorldItems.splice(idx, 1);
           }
         }
       } catch {}
-      notifyFirstPaint();
+      // First-paint already fired in dynamic-map (loading bar hid then).
+      // Still call wrappedOnFirstPaint to trigger oldItems cleanup for any
+      // PRE-baked-paint state (probably nothing in our flow, but defensive).
+      try {
+        wrappedOnFirstPaint();
+      } catch {}
     } else {
       let firstPaintFired = false;
       addBakedDZIsToOSD(viewer, bakedDZIs, (item, _placement) => {
@@ -5055,7 +5473,7 @@ export async function renderGenerationResult(
         if (!firstPaintFired) {
           firstPaintFired = true;
           try {
-            notifyFirstPaint();
+            wrappedOnFirstPaint();
           } catch (e) {
             console.warn('[OSD Bridge] baked onFirstPaint threw:', e);
           }
@@ -5065,8 +5483,7 @@ export async function renderGenerationResult(
   } else {
     // Adding biomes initializes the OSD viewport bounds.
     let instant = false;
-    if (!isGLTerrainEnabled()) {
-      const software = forceSoftwareTerrain || !isInstantTerrainEnabled();
+    if (isInstantTerrainEnabled() && !forceApproximateTerrain && (result.worldSize === 70 || result.isNGP || result.gameMode === "nightmare")) {
       await ensureTelescopeModules();
       if (currentGenerationId !== generationId) return;
       const [{ addInstantTerrain }, masks] = await Promise.all([
@@ -5085,36 +5502,28 @@ export async function renderGenerationResult(
         void work.catch(() => {}); // Terrain may fail or retire before joining.
         preparedScenes = { result: sceneResult, work };
       }
-      if (!glTerrainDeps) throw new Error('Terrain material resolver is unavailable');
-      const retryOnCpu = (error: unknown) => {
-        if (currentGenerationId !== generationId) return;
-        viewer.setTerrainVisible?.(false);
-        clearDynamicOverlays(viewer, true);
-        fallbackRender = software ? Promise.reject(error) :
-          renderGenerationResult(viewer, result, unlocks, isDaily, onFirstPaint, cacheKey,
-            null, false, false, true, generationStartedAt);
-        void fallbackRender.catch(cause => console.error('[OSD Bridge] Terrain rendering failed:', cause));
-      };
-      instant = await addInstantTerrain(viewer, result, glTerrainDeps,
+      if (glTerrainDeps) instant = await addInstantTerrain(viewer, result, glTerrainDeps,
         masks, () => currentGenerationId === generationId,
-        item => dynamicTiledImages.add(item), () => completeTerrainDraw(true),
-        retryOnCpu, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, software);
-      if (currentGenerationId !== generationId) return fallbackRender;
-      if (!instant) {
-        retryOnCpu(new Error('Terrain renderer could not start'));
-        return fallbackRender;
-      }
+        item => dynamicTiledImages.add(item), wrappedOnFirstPaint,
+        error => {
+          if (currentGenerationId !== generationId) return;
+          console.warn('[OSD Bridge] GPU terrain failed; rebuilding approximate layers:', error);
+          fallbackRender = renderGenerationResult(viewer, result, unlocks, isDaily, onFirstPaint, cacheKey,
+            null, false, false, true, generationStartedAt);
+          void fallbackRender.catch(error => console.error('[OSD Bridge] Terrain fallback failed:', error));
+        }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey);
     }
     if (currentGenerationId !== generationId) return fallbackRender;
     awaitingTerrainDraw = instant;
-    if (!instant) await addOfflineTerrain(viewer, result, generationId);
+    if (!instant) await addBiomeLayersProgressively(viewer, result, generationId, wrappedOnFirstPaint, cacheKey);
     if (currentGenerationId !== generationId) return;
   }
 
     // Pixel scenes render on top of biome overlays, below POI markers. When the
     // baked DZIs already carry scenes in their pixels, skip the live layer.
     if (!bakedDecorations) {
-      // Native terrain already paints repeated temples.
+      // Native terrain paints repeated temples. Keep their coarse template
+      // overlays only when using the approximate renderer, including fallback.
       const sceneResult = isGLTerrainEnabled() || awaitingTerrainDraw ? {
         ...result,
         pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW).map(([key, scenes]) =>
@@ -5122,10 +5531,11 @@ export async function renderGenerationResult(
             && (!isGLTerrainEnabled() || scene.key.startsWith('static_tile/')))])),
       } : result;
       if (awaitingTerrainDraw && preparedScenes) {
-        await addPixelScenes(viewer, preparedScenes.result, generationId, preparedScenes.work, result, completeArtwork);
-        scenesAttached = true; // The terrain renderer now owns the artwork leases.
+        await addPixelScenes(viewer, preparedScenes.result, generationId, preparedScenes.work, result);
+        scenesAttached = true; // The installed scene layer now owns its leases.
       } else {
-        // A validated bake can still need separate scene artwork.
+        // Unsupported GPU paths still need their repeated temple templates.
+        // Finish/release the subset first; the decoded cache reuses its art.
         if (preparedScenes) await preparedScenes.work;
         discardPreparedScenes();
         await addPixelScenes(viewer, sceneResult, generationId, undefined, result);
@@ -5138,14 +5548,6 @@ export async function renderGenerationResult(
     completeArtwork();
     if (awaitingTerrainDraw) {
       if (!await terrainDrawn) return fallbackRender;
-    }
-    if (currentGenerationId !== generationId) return fallbackRender;
-    if (!bakedDZIs?.length) {
-      const visibleLayers = () => [
-        ...Array.from(dynamicTiledImages).filter(item => item.source?.__pixelScenes || item.source?.__instantTerrain || item.source?.__glTerrain),
-      ];
-      if (viewer.waitForTerrainDraw && !await viewer.waitForTerrainDraw(visibleLayers)) return fallbackRender;
-      notifyFirstPaint();
       // The draw notification runs inside OSD's animation frame. Yield a task
       // so the browser presents that frame before marker preparation starts.
       await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -5235,6 +5637,10 @@ export async function renderGenerationResult(
       capture: isSimplisticBackground() ? null : capturedWaterMap(result),
       exclusions: bounds => liquidMarkerExclusions(activeMarkerData, bounds),
     });
+
+    // GPU replacement waits for a complete viewport draw. Other paths retain
+    // the empty-result safety net for old items.
+    if (!awaitingTerrainDraw) cleanupOldItems();
   } catch (error) {
     // Failed artwork cannot release terrain. A later POI failure must leave
     // already visible terrain usable and navigable.
@@ -5242,7 +5648,6 @@ export async function renderGenerationResult(
     throw error;
   } finally {
     discardPreparedScenes();
-    completeArtwork();
   }
 }
 

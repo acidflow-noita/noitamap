@@ -64,7 +64,6 @@ export interface BakedDziPlacement {
   y: number;
   /** Width of the placed image in OSD coords. */
   width: number;
-  height?: number;
   /** Per-bake cache-bust token (manifest generatedAt, else seed). Appended as
    *  ?v= so a new daily bake on the same worker origin isn't served stale. */
   bust: string;
@@ -301,7 +300,6 @@ export async function probeBakedDZIs(
         x: r.minX,
         y: r.minY,
         width: r.fullW,
-        height: r.fullH,
         bust,
         ...(m.complete && m.renderId && m.generatedAt && { tileOwner: prefix === 'nightmare' ? 'nightmare' :
           (ngPlus ? 'ng1:' : 'regular:') + seed, publication: JSON.stringify(

@@ -100,30 +100,6 @@ function protect(item: any, budget: ReferenceBudget): () => void {
   if (typeof item.getTilesToDraw !== 'function' || typeof item._positionTile !== 'function')
     return () => {};
   const original = item.getTilesToDraw;
-  if (item.source?.__finalTerrain) {
-    // OSD normally draws a parent while its children load. Seed terrain must
-    // request and publish only the final level for the current camera.
-    const update = item._updateLevelsForViewport;
-    function updateLevel(this: any) {
-      const previous = this.savedCutOffLevel;
-      let level = this.source.maxLevel;
-      while (level > this.source.minLevel && renderRatio(this, level) < this.minPixelRatio) level--;
-      this.savedCutOffLevel = level;
-      try { return update.call(this); }
-      finally { this.savedCutOffLevel = previous; }
-    }
-    const draw = function(this: any) {
-      const list = original.call(this);
-      for (const { tile } of list) alignTerrainTileEdges(this, tile);
-      return list;
-    };
-    item._updateLevelsForViewport = updateLevel;
-    item.getTilesToDraw = draw;
-    return () => {
-      if (item._updateLevelsForViewport === updateLevel) item._updateLevelsForViewport = update;
-      if (item.getTilesToDraw === draw) item.getTilesToDraw = original;
-    };
-  }
   const state: State = { remembered: new Set(), extras: new Set() };
 
   const getTilesToDraw = function(this: any): any[] {

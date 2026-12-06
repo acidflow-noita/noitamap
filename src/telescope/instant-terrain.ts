@@ -1,8 +1,8 @@
+import { saveTerrainView } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
 import { createInstantClip } from "./instant-terrain-clip";
-import { createInstantTerrainViewport, type InstantTerrainViewportPlan } from "./instant-terrain-viewport";
-import type { TerrainArtwork } from "./pixel-scene-tile-source";
-import { waitForGenerationWork } from "./generation-task";
+import { createInstantTerrainViewport } from "./instant-terrain-viewport";
+import { createRetainedViewportRenderer } from "./retained-viewport-renderer";
 export { createInstantClip } from "./instant-terrain-clip";
 import type {
   GLTerrainDeps,
@@ -17,11 +17,12 @@ import {
 import type { StaticTerrainMask } from "./static-terrain-mask";
 import { scheduleTerrainWork, wakeTerrainWorkQueue } from "./terrain-work-queue";
 import { setTerrainPlane } from "./instant-terrain-plane";
-import { prepareInstantTerrain } from "./instant-terrain-backend";
+import { usesDirectTerrainGPU, prepareInstantTerrain } from "./instant-terrain-backend";
 import { smoothInstantTile } from "../osd-pixel-rendering";
 import { InstantTerrainCache, copyTerrainContext } from "./instant-terrain-cache";
-import { INSTANT_COVERAGE_EXTRA_LEVELS } from "./instant-terrain-coverage";
-import { RetainedTerrain, type RetainedTerrainRegion, type RetainedTile } from './retained-terrain';
+import { createInstantCoverage, INSTANT_COVERAGE_EXTRA_LEVELS } from "./instant-terrain-coverage";
+import { RetainedTerrain, retainedTerrainIdentityAsync, type RetainedTerrainRegion, type RetainedTile } from './retained-terrain';
+import { createInstantTerrainCooker } from './instant-terrain-cooker';
 export { smoothInstantTile } from "../osd-pixel-rendering";
 
 declare const OpenSeadragon: any;
@@ -131,7 +132,6 @@ export function createInstantTileSource(options: {
   focus?: () => { x: number; y: number };
   priority?: (view: NonNullable<ReturnType<typeof instantTileView>>) => number;
   cache?: InstantTerrainCache;
-  artwork?: Promise<TerrainArtwork | void>;
   retention?: RetainedTerrainRegion;
   onRetainedTiles?: (tiles: RetainedTile[]) => void;
   onTile?: (pixels: number, milliseconds: number) => void;
@@ -140,18 +140,17 @@ export function createInstantTileSource(options: {
   const id = ++nextId;
   // Standalone callers have no scene-mask identity. Keep their retention local
   // rather than persisting a session counter that collides after a page reload.
-  const ownedRetention = options.retention || options.artwork ? undefined : new RetainedTerrain({
+  const ownedRetention = options.retention ? undefined : new RetainedTerrain({
     read: async () => undefined,
     write: async () => { throw new Error('Session-only terrain retention'); },
   });
-  const retention = options.retention ?? ownedRetention?.region(`session-${id}`, region.width, region.height);
-  const maxLevel = Math.ceil(Math.log2(Math.max(region.width, region.height)));
+  const retention = options.retention ?? ownedRetention!.region(`session-${id}`, region.width, region.height);
   const source = new OpenSeadragon.TileSource({
     width: region.width,
     height: region.height,
     tileSize: INSTANT_TILE_SIZE,
-    minLevel: retention?.minLevel ?? Math.max(0, maxLevel - 8),
-    maxLevel,
+    minLevel: retention.minLevel,
+    maxLevel: Math.ceil(Math.log2(Math.max(region.width, region.height))),
   });
   const cache = options.cache ?? new InstantTerrainCache();
   const overviewLevel = typeof source.getClosestLevel === 'function'
@@ -168,29 +167,26 @@ export function createInstantTileSource(options: {
   };
   const pending = new Map<string, TileWork>();
   const preparedNativeTiles = new Set<string>();
-  const unsubscribe = retention?.subscribe(tiles => options.onRetainedTiles?.(tiles));
+  const unsubscribe = retention.subscribe(tiles => options.onRetainedTiles?.(tiles));
   signal.addEventListener('abort', () => {
     for (const work of pending.values()) work.controller.abort();
     pending.clear();
     preparedNativeTiles.clear();
     if (!options.cache) cache.clear();
-    unsubscribe?.();
+    unsubscribe();
     ownedRetention?.dispose();
   }, { once: true });
   source.__instantTerrain = true;
   Object.defineProperty(source, 'isDisposed', { get: () => signal.aborted });
   source.instantRegion = region;
-  if (retention) {
-    source.applyRetainedTerrain = (tile: InstantTile, context: CanvasRenderingContext2D) => retention.apply(tile, context);
-    Object.defineProperty(source, 'retainedRevision', { get: () => retention.revision });
-    Object.defineProperty(source, 'retainedTerrainStats', { get: () => retention.owner.stats });
-  }
-  source.__finalTerrain = !!options.artwork;
+  source.applyRetainedTerrain = (tile: InstantTile, context: CanvasRenderingContext2D) => retention.apply(tile, context);
+  Object.defineProperty(source, 'retainedRevision', { get: () => retention.revision });
+  Object.defineProperty(source, 'retainedTerrainStats', { get: () => retention.owner.stats });
   Object.defineProperty(source, 'instantCacheStats', { get: () => cache.stats });
   source.getTileUrl = (level: number, x: number, y: number) =>
     `instant-terrain://${id}/${level}/${x}/${y}`;
   source.hasCachedTile = (tile: InstantTile) =>
-    cache.has(source.getTileUrl(tile.level, tile.x, tile.y)) || !!retention?.hasComplete(tile);
+    cache.has(source.getTileUrl(tile.level, tile.x, tile.y)) || retention.hasComplete(tile);
   source.hasTransparency = () => true;
   const subscribeWork = (work: TileWork, foreground = false) => {
     work.subscribers++;
@@ -227,13 +223,13 @@ export function createInstantTileSource(options: {
         // ancestors. Replay saved native pixels to repair the whole pyramid;
         // a saved parent alone is not proof its native children survived.
         // A cold miss needs no temporary 512px canvas or PNG decode.
-        const hasNative = background && retention && await retention.contains({ level: source.maxLevel,
+        const hasNative = background && await retention.contains({ level: source.maxLevel,
           x: (sampled.x - region.x) / INSTANT_TILE_SIZE,
           y: (sampled.y - region.y) / INSTANT_TILE_SIZE });
         const native = hasNative
-          ? await retention!.native(sampled.x - region.x, sampled.y - region.y, sampled.width, sampled.height)
+          ? await retention.native(sampled.x - region.x, sampled.y - region.y, sampled.width, sampled.height)
           : undefined;
-        const retained = !background && retention ? await retention.complete(tile) : undefined;
+        const retained = !background ? await retention.complete(tile) : undefined;
         controller.signal.throwIfAborted();
         if (native) return { native };
         if (retained) return { retained };
@@ -251,11 +247,11 @@ export function createInstantTileSource(options: {
         // Persistence pressure applies only to new native samples. An overview
         // needs no retained allocation and must remain drawable while those
         // samples are being saved. Storage waits never occupy a GPU queue slot.
-        if (retention && sampled.scale === 1) await retention.owner.capacity();
+        if (sampled.scale === 1) await retention.owner.capacity();
         controller.signal.throwIfAborted();
         const started = performance.now();
         if (empty) {
-          await retention!.captureEmpty(sampled.x - region.x, sampled.y - region.y, sampled.width, sampled.height);
+          await retention.captureEmpty(sampled.x - region.x, sampled.y - region.y, sampled.width, sampled.height);
           controller.signal.throwIfAborted();
           // A foreground subscriber can join this background job. Give it an
           // ordinary display-sized blank tile without allocating a native raster.
@@ -268,7 +264,7 @@ export function createInstantTileSource(options: {
           return context;
         }
         const captured = native ?? await scheduleTerrainWork(() => {
-          if (options.plane !== undefined && renderer.backend !== 'cpu') setTerrainPlane(renderer, options.plane);
+          if (options.plane !== undefined) setTerrainPlane(renderer, options.plane);
           const workerClipping = options.workerClipping && renderer.backend === 'worker'
             && typeof renderer.renderViewport === 'function';
           const capture = (rendered: any) => {
@@ -299,17 +295,11 @@ export function createInstantTileSource(options: {
           return typeof rendered?.then === 'function' ? rendered.then(capture) : capture(rendered);
         }, controller.signal, priority, { background: isBackground });
         try {
-          if (retention && sampled.scale === 1)
+          if (sampled.scale === 1)
             await retention.capture(sampled.x - region.x, sampled.y - region.y, captured);
           controller.signal.throwIfAborted();
           if (!native) options.onTile?.(sampled.width * sampled.height, performance.now() - started);
           const result = reduceInstantTile(captured.canvas, view.width, view.height);
-          if (options.artwork) {
-            const art = await waitForGenerationWork(options.artwork, controller.signal);
-            controller.signal.throwIfAborted();
-            if (art) await art.paint(result, view, controller.signal);
-            controller.signal.throwIfAborted();
-          }
           // The cache owns a separate copy: OSD destroys its canvas on eviction.
           // Background work publishes through retention, preserving the active
           // display cache. Its result still has the ordinary tile dimensions
@@ -334,7 +324,7 @@ export function createInstantTileSource(options: {
     pending.set(key, work);
     return work;
   };
-  if (retention) source.prepareNativeTile = async (x: number, y: number): Promise<void> => {
+  source.prepareNativeTile = async (x: number, y: number): Promise<void> => {
     signal.throwIfAborted();
     // One 512px native draw also supplies its exact 256px parent, which can
     // share pending work with an ordinary OSD request at the same level.
@@ -455,11 +445,9 @@ export function createInstantTileSource(options: {
     void result
       .then(async (ctx) => {
         if (settled) return;
-        if (retention) {
-          const revision = await retention.apply(context.tile, ctx);
-          if (settled) return;
-          context.tile.__retainedInitialRevision = revision;
-        }
+        const revision = await retention.apply(context.tile, ctx);
+        if (settled) return;
+        context.tile.__retainedInitialRevision = revision;
         settled = true;
         context.finish(ctx, null, "context2d");
       })
@@ -578,40 +566,6 @@ function priorityAtCamera(view: NonNullable<ReturnType<typeof instantTileView>>,
 
 /** OSD retains camera transforms, layer ordering, tile caching and screenshots.
  * Once visible, all regions continue cooking native pixels independently of zoom. */
-/** Capture GPU output once while scene inputs prepare. Only its completed
- * composition may enter the viewport's world-coordinate frame cache. */
-export async function renderFinishedFrame(renderer: {
-  renderViewportSync?: (plan: InstantTerrainViewportPlan) => CanvasImageSource;
-  renderViewport: (plan: InstantTerrainViewportPlan, signal: AbortSignal) => Promise<CanvasImageSource>;
-}, plan: InstantTerrainViewportPlan, signal: AbortSignal, artworkReady: Promise<TerrainArtwork | void>, drawTerrain = true) {
-  signal.throwIfAborted();
-  const canvas = document.createElement('canvas');
-  canvas.width = plan.pixelWidth;
-  canvas.height = plan.pixelHeight;
-  try {
-    const ctx = canvas.getContext('2d')!;
-    if (drawTerrain) {
-      // Copy the shared GPU canvas in the same task as the draw.
-      const image = renderer.renderViewportSync
-        ? renderer.renderViewportSync(plan) : await renderer.renderViewport(plan, signal);
-      try {
-        signal.throwIfAborted();
-        ctx.drawImage(image, 0, 0);
-      } finally {
-        if ('close' in image) image.close();
-      }
-    }
-    const artwork = await waitForGenerationWork(artworkReady, signal);
-    signal.throwIfAborted();
-    if (artwork) await artwork.paint(ctx, plan, signal);
-    signal.throwIfAborted();
-    return canvas;
-  } catch (error) {
-    canvas.width = canvas.height = 0;
-    throw error;
-  }
-}
-
 export async function addInstantTerrain(
   viewer: any,
   gen: GLTerrainGeneration & { parallelWorlds?: number[] },
@@ -621,24 +575,29 @@ export async function addInstantTerrain(
   onItem: (item: any) => void,
   firstPaint: () => void,
   fallback: (error: unknown) => void,
-  _generationStartedAt = performance.now(),
-  presentationReady: Promise<TerrainArtwork | void> = Promise.resolve(),
+  generationStartedAt = performance.now(),
+  presentationReady: Promise<void> = Promise.resolve(),
   onDispose?: () => void,
-  _restoreTerrain = false,
-  software = false,
+  restoreTerrain = false,
+  generationKey?: string,
 ): Promise<boolean> {
   clearInstantTerrain();
   const lifetime = new AbortController();
   const cache = new InstantTerrainCache();
-  let artwork: TerrainArtwork | void;
-  void presentationReady.then(value => {
-    artwork = value;
-    if (lifetime.signal.aborted) artwork?.destroy();
-  });
+  const retained = new RetainedTerrain();
   const items: any[] = [];
   const sources = new Set<any>();
-  const regions: InstantRegion[] = [];
+  const retainedRegions: { region: InstantRegion; retention: RetainedTerrainRegion }[] = [];
   let viewport: ReturnType<typeof createInstantTerrainViewport> | undefined;
+  let viewportRevision = 0;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  const refreshViewport = () => {
+    if (!viewport || lifetime.signal.aborted || refreshTimer !== undefined) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      if (!lifetime.signal.aborted) { viewportRevision++; viewport?.refresh(); }
+    }, 100);
+  };
   let clip: ReturnType<typeof createInstantClip> | null = null;
   let failed = false,
     painted = false;
@@ -656,28 +615,54 @@ export async function addInstantTerrain(
   const ownedRenderers = new Set<any>();
   const start = performance.now();
   const osd = viewer.viewer || viewer;
+  const coverage = createInstantCoverage(osd, lifetime.signal);
+  let cookCamera: ReturnType<typeof priorityCamera>;
+  const cooker = createInstantTerrainCooker({
+    startedAt: generationStartedAt,
+    seed: gen.seed,
+    signal: lifetime.signal,
+    persistent: () => retained.stats.persistent,
+    flush: () => retained.flush(),
+    foregroundBusy: () => !!viewport && (viewport.isBusy() || !!osd.isAnimating?.()),
+    viewKey: () => {
+      cookCamera = priorityCamera(osd.viewport);
+      const { bounds: b, center: c } = cookCamera;
+      // Avoid sorting the entire remaining map for sub-chunk camera changes.
+      return [c.x, c.y, b?.width ?? 0, b?.height ?? 0].map(n => Math.floor(n / 512)).join('/');
+    },
+    priority: (source: any, x, y) => {
+      const view = instantTileView(source.instantRegion,
+        { level: Math.max(0, source.maxLevel - 1), x, y }, 0, width);
+      return view ? priorityAtCamera(view, source.instantRegion, cookCamera) : Infinity;
+    },
+    // A background failure must not remove already usable terrain layers.
+    onFailure: error => console.warn('[Instant terrain] Background detail unavailable:', error),
+  });
   Object.defineProperty(stats, 'cache', { enumerable: true, get: () => cache.stats });
+  Object.assign(stats, { coverage: coverage.stats, cooking: cooker.stats });
   const width = deps.getWorldSize(gen.isNGP, gen.gameMode);
-  const presentTiles = () => {
-    if (painted || lifetime.signal.aborted || !isCurrent()) return;
+  const onDraw = (event: any) => {
+    if (painted || !sources.has(event.tiledImage?.source) || !isCurrent())
+      return;
     painted = true;
     stats.firstDrawMs = performance.now() - start;
     osd.removeHandler("tile-drawn", onDraw);
     firstPaint();
+    coverage.start();
+    cooker.start();
     console.info("[Instant terrain] First tile drawn", stats);
-  };
-  const onDraw = (event: any) => {
-    if (sources.has(event.tiledImage?.source)) presentTiles();
   };
   const dispose = () => {
     if (lifetime.signal.aborted) return;
     lifetime.abort();
     onDispose?.();
+    clearTimeout(refreshTimer);
     cache.clear();
-    artwork?.destroy();
+    retained.dispose();
     clip?.dispose();
     osd.removeHandler("tile-drawn", onDraw);
     osd.removeHandler("tile-drawing", smoothInstantTile);
+    osd.removeHandler('tile-invalidated', applyRetainedTerrainEvent);
     osd.removeHandler('before-destroy', dispose);
     for (const renderer of ownedRenderers) renderer.invalidate();
   };
@@ -694,9 +679,7 @@ export async function addInstantTerrain(
     const existing = planeResources.get(plane);
     if (existing) return existing;
     const pending = (async () => {
-      const renderer = software
-        ? await (await import('./cpu-terrain-client')).prepareCpuDisplayTerrain(gen, plane, lifetime.signal)
-        : await prepareInstantTerrain(gen, deps, plane, lifetime.signal);
+      const renderer = await prepareInstantTerrain(gen, deps, plane, lifetime.signal);
       if (lifetime.signal.aborted || !isCurrent()) {
         renderer.invalidate();
         throw new DOMException("Obsolete terrain generation", "AbortError");
@@ -719,6 +702,9 @@ export async function addInstantTerrain(
     return pending;
   };
   try {
+    const retentionIdentity = usesDirectTerrainGPU() ? 'direct-gpu' : await retainedTerrainIdentityAsync(gen, masks, lifetime.signal);
+    if (!isCurrent() || lifetime.signal.aborted)
+      throw new DOMException("Obsolete terrain generation", "AbortError");
     const mainRenderer = await getRenderer(0);
     if (!isCurrent() || lifetime.signal.aborted)
       throw new DOMException("Obsolete terrain generation", "AbortError");
@@ -746,9 +732,9 @@ export async function addInstantTerrain(
       center: deps.getWorldCenter(gen.isNGP, gen.gameMode) });
     if (!isCurrent() || lifetime.signal.aborted)
       throw new DOMException('Obsolete terrain generation', 'AbortError');
-    const waitForTiles = !direct && typeof viewer.waitForTerrainDraw === 'function';
-    if (!direct && !waitForTiles) osd.addHandler("tile-drawn", onDraw);
+    osd.addHandler("tile-drawn", onDraw);
     osd.addHandler("tile-drawing", smoothInstantTile);
+    osd.addHandler('tile-invalidated', applyRetainedTerrainEvent);
     for (const plane of [0, -1, 1] as VerticalPlane[])
       for (const pw of [...(gen.parallelWorlds ?? [0, -1, 1])].sort(
         (a, b) => Math.abs(a) - Math.abs(b),
@@ -762,8 +748,10 @@ export async function addInstantTerrain(
           height: WORLD_HEIGHT,
           pw,
         };
-        regions.push(region);
-        if (direct) continue;
+        let regionItem: any;
+        const retention = retained.region(`${retentionIdentity}/${plane}/${pw}/${region.x},${region.y},${region.width},${region.height}`,
+          region.width, region.height);
+        retainedRegions.push({ region, retention });
         const source = createInstantTileSource({
           region,
           deps,
@@ -773,7 +761,18 @@ export async function addInstantTerrain(
           plane,
           clip,
           cache,
-          artwork: presentationReady,
+          retention,
+          onRetainedTiles: tiles => {
+            if (regionItem && !lifetime.signal.aborted) refreshRetainedTerrain(osd, regionItem, tiles);
+            if (viewport && !lifetime.signal.aborted) {
+              const bounds = osd.viewport.getBounds(true).getBoundingBox();
+              if (tiles.some(tile => tile.level === retention.maxLevel
+                && region.x + tile.x * 256 < bounds.x + bounds.width
+                && region.x + (tile.x + 1) * 256 > bounds.x
+                && region.y + tile.y * 256 < bounds.y + bounds.height
+                && region.y + (tile.y + 1) * 256 > bounds.y)) refreshViewport();
+            }
+          },
           signal: lifetime.signal,
           onFailure: fail,
           focus: () => osd.viewport.getCenter(true),
@@ -786,6 +785,8 @@ export async function addInstantTerrain(
         });
         source.instantStats = stats;
         sources.add(source);
+        if (!mainRenderer.renderViewportSync) cooker.add(source);
+        if (direct) continue; // Native cooking stays independent of foreground presentation.
         viewer.addTiledImage({
           tileSource: source,
           x: region.x,
@@ -797,30 +798,29 @@ export async function addInstantTerrain(
               osd.world.removeItem(item);
               return;
             }
+            regionItem = item;
             items.push(item);
+            coverage.add(item);
             onItem(item);
           },
           error: fail,
         });
       }
-    if (waitForTiles) {
-      // Tiled backends can open outside generated terrain or straddle several worlds.
-      // Consider the current camera after all sources attach, including an empty view.
-      void presentationReady.then(async () => {
-        if (!isCurrent() || lifetime.signal.aborted) return;
-        const drawn = await viewer.waitForTerrainDraw(() => items.length === sources.size ? items : [undefined]);
-        if (drawn) presentTiles();
-      }).catch(fail);
-    }
     if (direct) {
-      const minX = Math.min(...regions.map(region => region.x));
-      const maxX = Math.max(...regions.map(region => region.x + region.width));
+      const minX = Math.min(...retainedRegions.map(({ region }) => region.x));
+      const maxX = Math.max(...retainedRegions.map(({ region }) => region.x + region.width));
       const bounds = { x: minX, y: WORLD_TOP - WORLD_HEIGHT, width: maxX - minX, height: 3 * WORLD_HEIGHT };
-      const renderFrame = (plan: InstantTerrainViewportPlan, signal: AbortSignal, drawTerrain = true) =>
-        renderFinishedFrame(mainRenderer, plan, AbortSignal.any([lifetime.signal, signal]), presentationReady, drawTerrain);
+      const display = createRetainedViewportRenderer({
+        cache,
+        regions: retainedRegions, renderer: mainRenderer, signal: lifetime.signal,
+        complete: () => cooker.stats.state === 'complete', refresh: refreshViewport,
+        preferStored: restoreTerrain,
+        hasTerrain: plan => clip!.hasTerrain({x:plan.x,y:plan.y,scale:plan.scale,width:plan.pixelWidth,height:plan.pixelHeight}),
+      });
       let emptyViewReported = false, checkingEmptyView = false;
       viewport = createInstantTerrainViewport({
-        viewer: osd, bounds, signal: lifetime.signal,
+        saveRestingFrame: generationKey ? (plan, image) => saveTerrainView(generationKey, plan, image) : undefined,
+        viewer: osd, bounds, signal: lifetime.signal, revision: () => viewportRevision, initialOverview: true,
         emptyView() {
           if (emptyViewReported || checkingEmptyView) return;
           checkingEmptyView = true;
@@ -833,31 +833,62 @@ export async function addInstantTerrain(
             firstPaint();
           }).catch(fail);
         },
-        renderFrame,
+        renderFrameNow: mainRenderer.renderViewportSync,
+        async renderFrame(plan, signal, preparingOverview) {
+          const waitForArtwork = () => preparingOverview ? Promise.resolve() : new Promise<void>((resolve, reject) => {
+            const abort = () => reject(signal.reason);
+            if (signal.aborted) { abort(); return; }
+            signal.addEventListener('abort', abort, { once: true });
+            presentationReady.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+          });
+          signal.throwIfAborted();
+          if (mainRenderer.renderViewportSync) {
+            // All terrain inputs and cutouts are already configured. Warm the
+            // real requested frame while artwork finishes, then publish only
+            // after both are ready. A separate world overview adds no coverage
+            // to this synchronous navigation path.
+            mainRenderer.renderViewportSync(plan);
+            await Promise.all([mainRenderer.waitForViewport(signal), waitForArtwork()]);
+            signal.throwIfAborted();
+            // Republish from retained GPU textures after the wait: WebGL may
+            // discard its default drawing buffer between animation frames.
+            const image = mainRenderer.renderViewportSync(plan);
+            const canvas = document.createElement('canvas');
+            canvas.width = plan.pixelWidth; canvas.height = plan.pixelHeight;
+            canvas.getContext('2d')!.drawImage(image, 0, 0);
+            return canvas;
+          }
+          await waitForArtwork();
+          signal.throwIfAborted();
+          return display.render(plan, signal);
+        },
         firstPaint() {
           if (painted || !isCurrent() || lifetime.signal.aborted) return;
           painted = true;
           stats.firstDrawMs = performance.now() - start;
           if (!emptyViewReported) firstPaint();
+          if (!mainRenderer.renderViewportSync) cooker.start();
           console.info('[Instant terrain] First complete viewport drawn', stats);
         },
         onFailure: fail,
       });
       Object.assign(stats, { presentation: mainRenderer.renderViewportSync ? 'gpu-viewport' : 'viewport',
-        viewport: viewport.stats });
+        viewport: viewport.stats, display: display.stats,
+        ...(mainRenderer.renderViewportSync ? { cooking: { state: 'not-needed', total: 0, complete: 0 } } : {}) });
       viewport.source.instantStats = stats;
       const source = viewport.source;
       // The direct drawer has no OSD tiles. Reuse its ready, clipped terrain
       // for the weather worker's small roof query, behind navigation work.
       source.readWeatherTerrain = (rect: import('../sky/matte').MatteRect, signal: AbortSignal) => {
         const { x, y, width, height, step } = rect;
-        const drawTerrain = clip!.hasTerrain({ x, y, width, height, scale: step });
+        if (!clip!.hasTerrain({ x, y, width, height, scale: step })) return;
         const plan = { x, y, width: width * step, height: height * step, scale: step,
           pixelWidth: width, pixelHeight: height };
         return scheduleTerrainWork(async () => {
-          const canvas = await renderFrame(plan, signal, drawTerrain);
-          try { return await createImageBitmap(canvas); }
-          finally { canvas.width = canvas.height = 0; }
+          lifetime.signal.throwIfAborted();
+          const image = mainRenderer.renderViewportSync
+            ? mainRenderer.renderViewportSync(plan) : await mainRenderer.renderViewport(plan, signal);
+          return image instanceof ImageBitmap ? image : createImageBitmap(image);
         }, signal, () => 10000, { background: true });
       };
       viewer.addTiledImage({
@@ -877,11 +908,11 @@ export async function addInstantTerrain(
     return true;
   } catch (error) {
     dispose();
-    // GPU setup failures can retry on the CPU. A superseded seed must stop.
+    // False means unsupported GPU and asks the bridge to build approximate
+    // terrain. A superseded seed must instead leave the presentation pipeline.
     if (typeof error === "object" && error !== null && "name" in error && error.name === "AbortError") throw error;
-    if (software) throw error;
     if (isCurrent())
-      console.warn("[Instant terrain] GPU terrain unavailable:", error);
+      console.warn("[Instant terrain] Using approximate terrain:", error);
     return false;
   }
 }

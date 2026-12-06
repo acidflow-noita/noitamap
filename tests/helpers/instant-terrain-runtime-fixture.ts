@@ -178,10 +178,12 @@ export async function verifyInstantTerrainRuntime(native: { draws(): number }) {
     const actual = rendered.context.getImageData(0, 0, view.width, view.height).data;
     const renderer = renders.at(-1)!.renderer;
     const factor = Math.min(view.scale, 4, 2 ** Math.floor(Math.log2(512 / Math.max(view.width, view.height))));
-    const expected = referenceRaster(renderer, view, factor, masks);
-    // Prove this probe distinguishes the former partial repaint from the
-    // canonical sample, even when its native child was visited first.
-    const patchDifferences = retainedDetail ? retainNativeReference(expected, view, retainedDetail).changedPixels : 0;
+    let expected = referenceRaster(renderer, view, factor, masks);
+    let retainedChangedPixels = 0;
+    if (retainedDetail) {
+      const retained = retainNativeReference(expected, view, retainedDetail);
+      expected = retained.pixels; retainedChangedPixels = retained.changedPixels;
+    }
     let visible = 0, checked = 0;
     for (let i = 0; i < actual.length; i++) {
       assert(actual[i] === expected[i],
@@ -190,7 +192,7 @@ export async function verifyInstantTerrainRuntime(native: { draws(): number }) {
     }
     assert(visible > 25, 'Terrain integration produced blank output');
     comparedPixels += checked;
-    return { view, actual, checked, visible, width: view.width, height: view.height, draws: 1, patchDifferences };
+    return { view, actual, checked, visible, width: view.width, height: view.height, draws: 1, retainedChangedPixels };
   }
   const samples = [];
   try {
@@ -214,7 +216,7 @@ export async function verifyInstantTerrainRuntime(native: { draws(): number }) {
       }
       const overview = await compare(item, { level: item.source.maxLevel - 8, x: 0, y: 0 }, [], detail);
       samples.push({ pw, kind: 'overview', width: overview.width, height: overview.height, visible: overview.visible,
-        checked: overview.checked, draws: overview.draws, patchDifferences: overview.patchDifferences });
+        checked: overview.checked, draws: overview.draws, retainedChangedPixels: overview.retainedChangedPixels });
     }
     const quality = [];
     for (const scale of [2, 4, 8]) {

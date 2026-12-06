@@ -52,10 +52,6 @@ export function smoothInstantTile(event: any): void {
   const density = (typeof OpenSeadragon !== 'undefined' && OpenSeadragon.pixelDensityRatio)
     || globalThis.devicePixelRatio || 1;
   const displayWidth = event.tile.size?.x * density;
-  if (event.tile.level < event.tiledImage.source.maxLevel && displayWidth > 2 * sourceWidth) {
-    event.context.globalAlpha = 0;
-    return;
-  }
   event.context.imageSmoothingEnabled = Number.isFinite(sourceWidth)
     && Number.isFinite(displayWidth) && displayWidth < sourceWidth;
   event.context.imageSmoothingQuality = 'low';

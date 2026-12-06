@@ -106,22 +106,13 @@ describe('pixel map rendering through the installed OpenSeadragon', () => {
 
   it.each([true, false])('keeps static and enlarged GPU pixels crisp through direct/sketch passes (animating=%s)', animate => {
     const { drawer, canvas, states, tile, image } = drawingFixture(smoothInstantTile, animate);
-    drawer.draw([image([tile(.25)], false, true), image([tile(24.25, 16, 6)], true), image([tile(48.25)], false)]);
+    drawer.draw([image([tile(.25)], false, true), image([tile(24.25)], true), image([tile(48.25)], false)]);
     expect(states).toEqual([false, false, false]);
     expect(mixedPixels(canvas, 1, 14)).toBe(0);
     expect(mixedPixels(canvas, 25, 14)).toBe(0);
     expect(mixedPixels(canvas, 49, 14)).toBe(0);
     expect(drawer.context.imageSmoothingEnabled).toBe(false);
     expect(drawer.sketchContext.imageSmoothingEnabled).toBe(false);
-  });
-
-  it('leaves a zoomed-in area empty until its native tile can replace an enlarged overview', () => {
-    const { drawer, canvas, tile, image } = drawingFixture();
-    const alpha = () => canvas.getContext('2d').getImageData(26, 3, 1, 1).data[3];
-    drawer.draw([image([tile(24, 16, 1)], true)]);
-    expect(alpha()).toBe(0);
-    drawer.draw([image([tile(24, 16, 6)], true)]);
-    expect(alpha()).toBe(255);
   });
 
   it('removes interpolation blur previously applied to enlarged coarse terrain', () => {
@@ -150,7 +141,7 @@ describe('pixel map rendering through the installed OpenSeadragon', () => {
   it('documents the out-of-canvas copy in the upstream tile-edge sketch pass', () => {
     const { drawer, canvas, states, tile, image } = drawingFixture(smoothInstantTile, true, 1.1);
     const copies = vi.spyOn(drawer.context, 'drawImage');
-    drawer.draw([image([tile(.25), tile(16.25)], false, true), image([tile(48.25, 16, 6), tile(64.25, 16, 6)], true)]);
+    drawer.draw([image([tile(.25), tile(16.25)], false, true), image([tile(48.25), tile(64.25)], true)]);
     expect(copies.mock.calls.some((call: any[]) => call.length === 9 && (call[1] < 0 || call[2] < 0 || call[1] + call[3] > call[0].width || call[2] + call[4] > call[0].height))).toBe(true);
     expect(states).toEqual([false, false, false, false]);
     expect(mixedPixels(canvas, 1, 29)).toBe(0);

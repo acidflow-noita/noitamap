@@ -303,15 +303,13 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
       fromRow: number,
       toRow: number,
       pixels: Uint8ClampedArray,
-      step = 1,
     ) {
       for (let py = fromRow; py < toRow; py++)
         for (let px = 0; px < width; px++) {
-          const wx = x + px * step,
-            wy = y + py * step,
+          const wy = y + py,
             ly = wy - offsetY;
           const rgba =
-              ownership.at(wx, ly) < 0 ? 0 : rawColorAt(wx, ly, wy),
+              ownership.at(x + px, ly) < 0 ? 0 : rawColorAt(x + px, ly, wy),
             i = (py * width + px) * 4;
           pixels[i] = (rgba >>> 16) & 255;
           pixels[i + 1] = (rgba >>> 8) & 255;

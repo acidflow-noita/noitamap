@@ -22,7 +22,6 @@ let terrain: Awaited<
   ReturnType<typeof import("./cpu-terrain-core").createCpuTerrain>
 > | null = null;
 let surface: Awaited<ReturnType<typeof import('./ng-plus-surface-raster').createNGPlusSurfaceRaster>> | null = null;
-let liveTerrain = false;
 const cancelled = new Set<number>();
 const active = new Set<number>();
 self.onmessage = async ({ data }) => {
@@ -37,7 +36,6 @@ self.onmessage = async ({ data }) => {
       // lattice before loading a different one; never multiply it by all planes.
       terrain = null;
       surface = null;
-      liveTerrain = data.generation.kind === 'live-terrain';
       if (data.generation.kind === 'ng-plus-surface') {
         const [{ createNGPlusSurfaceRaster }, { loadNGPlusSurfaceLandmarkMasks }] = await Promise.all([
           import('./ng-plus-surface-raster'), import('./ng-plus-surface-landmarks'),
@@ -88,7 +86,7 @@ self.onmessage = async ({ data }) => {
           : new Uint8ClampedArray(width * height * 4);
       if (pixels.length !== width * height * 4)
         throw new Error("Invalid terrain presentation buffer");
-      const hasContent = !!surface || terrain!.contains(x, y, width * step, height * step);
+      const hasContent = !!surface || terrain!.contains(x, y, width, height);
       let yieldAt = performance.now() + 12;
       for (
         let row = 0;
@@ -100,7 +98,7 @@ self.onmessage = async ({ data }) => {
         if (surface) {
           pixels.set(surface(x, y + row * step, width, end - row, step), row * width * 4);
         } else {
-          terrain!.renderRows(x, y, width, row, end, pixels, step);
+          terrain!.renderRows(x, y, width, row, end, pixels);
         }
         if (row + 16 < height && performance.now() >= yieldAt) {
           await new Promise((resolve) => setTimeout(resolve, 0));
@@ -109,9 +107,7 @@ self.onmessage = async ({ data }) => {
       }
       if (cancelled.has(id)) self.postMessage({ id, type: "cancelled" });
       else {
-        // The live viewer draws biome backgrounds, scene masks and edge art in
-        // its own ordered layers. Only offline tiles bake them into the image.
-        if (hasContent && terrain && !liveTerrain) terrain.finish(pixels, x, y, width, height);
+        if (hasContent && terrain) terrain.finish(pixels, x, y, width, height);
         self.postMessage(
           { id, type: "tile", width, height, pixels: pixels.buffer },
           [pixels.buffer],
