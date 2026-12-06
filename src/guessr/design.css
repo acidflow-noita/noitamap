@@ -230,7 +230,19 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
 #guess-app :is(.stream-score-table,.daily-results-table) th { font-size: .875rem; }
 #guess-app :is(.stream-score-table,.daily-results-table) :is(th,td) { padding: .75rem; }
 #guess-app .stream-round-review { border-radius: .75rem; }
-.guessr-join-toast { --bs-toast-bg: var(--bs-theme-bg); --bs-toast-color: var(--bs-theme-contrast); --bs-toast-border-radius: var(--bs-radius-9); position: fixed; inset: max(.75rem,env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); z-index: var(--bs-z-toast,1080); inline-size: max-content; max-inline-size: min(32rem,calc(100vw - 1.5rem)); border-color: var(--bs-theme-bg); }
+.guessr-join-toast {
+  /* Bartender's dark success toast uses emerald 950, 200 and 800. */
+  --bs-toast-bg: oklch(26.2% 0.051 172.552);
+  --bs-toast-color: oklch(90.5% 0.093 164.15);
+  --bs-theme-border: oklch(43.2% 0.095 166.913);
+  --bs-toast-border-radius: var(--bs-radius-9);
+  position: fixed;
+  inset: max(.75rem,env(safe-area-inset-top)) auto auto 50%;
+  transform: translateX(-50%);
+  z-index: var(--bs-z-toast,1080);
+  inline-size: max-content;
+  max-inline-size: min(32rem,calc(100vw - 1.5rem));
+}
 .guessr-join-toast .toast-body { display: flex; align-items: center; gap: .5rem; }
 .guessr-join-toast svg { flex: none; color: currentColor; }
 @media (pointer: coarse) {
