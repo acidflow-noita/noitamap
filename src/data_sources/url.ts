@@ -120,27 +120,21 @@ export const zoomFromLogZoom = (logZoom: number): number => Math.pow(2, logZoom 
  */
 export const logZoomFromZoom = (zoom: number): number => Math.log2(zoom) * -100;
 
-/**
- * Take the window's URL and return partial application state
- * Accepts both short (z, m, o, s) and long (zoom, map, overlays, sidebar) param names
- */
-export function parseURL(href = window.location.toString()): URLState {
-  const url = new URL(href);
-
+export function readMapCamera(url: URL): URLState['pos'] {
   const x = intQueryValue(url.searchParams.get('x'));
   const y = intQueryValue(url.searchParams.get('y'));
-
   const logZoom = intQueryValue(getParam(url, 'z', 'zoom'));
-  const zoom = logZoom !== null ? zoomFromLogZoom(logZoom) : null;
+  if (x !== null && y !== null && logZoom !== null) return { x, y, zoom: zoomFromLogZoom(logZoom) };
+}
+
+/** Accept both short and long names when restoring a shared map link. */
+export function parseURL(href = window.location.toString()): URLState {
+  const url = new URL(href);
+  const pos = readMapCamera(url);
 
   // Accept both short and long map names
   const mapParam = getParam(url, 'm', 'map');
   const map = mapParam ? (shortToMap(mapParam) ?? asMapName(mapParam)) : undefined;
-
-  let pos = undefined;
-  if (x !== null && y !== null && zoom !== null) {
-    pos = { x, y, zoom };
-  }
 
   // Parse overlays - accept both short (o) and long (overlays) param names
   // and both short (st, bo, etc.) and long (structures, bosses, etc.) values

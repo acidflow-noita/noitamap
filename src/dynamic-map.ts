@@ -18,6 +18,7 @@ import { isInstantTerrainEnabled, shouldUseBakedTerrain } from "./renderer_setti
 import { addBakedWorlds, beginDynamicRequest, generationToken, type InitialDaily } from "./initial-daily";
 import { fetchDailySeed, fetchPreviousDailySeed } from "./data_sources/daily_seed";
 import { parseURL, updateURLWithSeed, clearSeedParams } from "./data_sources/url";
+import { openingMapIn } from "./opening-map-view";
 import { getCachedGeneration, cacheGeneration } from "./telescope/tile-cache";
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, type GenerationResult } from "./telescope/telescope-adapter";
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
@@ -259,6 +260,13 @@ async function runDynamicMapRequest(
   // await the network. Stop old cooking/late attachments, retain drawn frames.
   const retiredEarly = modeChanged || seed !== currentSeed || currentAllowsBaked !== !noBaked || !dynamicRendered;
   if (retiredEarly) {
+    const frame = openingMapIn(viewer.element);
+    if (frame && (!initialDaily || !frame.hidden)) {
+      const map = gameMode === 'nightmare' ? 'nightmare-dynamic-main-branch' :
+        ngPlus ? 'new-game-plus-dynamic-main-branch' : 'dynamic-main-branch';
+      frame.align(viewer.viewport.getBounds(true));
+      frame.showBiomes(map, seed, ngPlus, isLightMode());
+    }
     dynamicRendered = false; // returning to this seed must restart its stopped renderer
     cancelPendingDynamicTerrain();
   }
@@ -632,6 +640,8 @@ async function runDynamicMapRequest(
     const onFirstPaint = () => {
       if (firstPaintFired || myToken !== generationToken) return;
       firstPaintFired = true;
+      // Baked images also fire this callback when attached, before drawing a tile.
+      if (!bakedData?.probe.baked) openingMapIn(viewer.element)?.finish();
       clearSavedTerrainView(viewer);
       console.log(`[DynamicMap] First paint, seed ${seed}: ${((performance.now() - runStarted) / 1000).toFixed(2)}s total, ${((performance.now() - t) / 1000).toFixed(2)}s presentation`);
       onLoadingChange?.(false);
@@ -743,6 +753,7 @@ export async function runDynamicMapFromURL(opts: DynamicMapOptions, requirePubli
  * Clear all dynamic overlays from the viewer.
  */
 export function clearDynamicMap(viewer: any): void {
+  openingMapIn(viewer.element)?.finish();
   clearSavedTerrainView(viewer);
   clearSeededSky(viewer);
   scenePrefetchLifetime?.abort();
