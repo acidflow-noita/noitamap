@@ -72,7 +72,9 @@ it('displays prebuilt artwork below seed overlays using only the saved biome gri
   const pixels = new Uint32Array(width * 48);
   pixels[cell(28, 8)] = 0xff0000ff;
   try {
-    addNGPlusWater(viewer, pixels, width, [0], 7, 3, () => true, () => {});
+    const ready = addNGPlusWater(viewer, pixels, width, [0], 7, 3, () => true, () => {});
+    expect(viewer.addTiledImage).not.toHaveBeenCalled();
+    await ready;
     const options = viewer.addTiledImage.mock.calls[0][0];
     expect(options.index).toBe(3);
     const source = options.tileSource;
@@ -81,9 +83,7 @@ it('displays prebuilt artwork below seed overlays using only the saved biome gri
       imageToViewportCoordinates: (a: number, b: number) => ({ x: a + options.x - x, y: b + options.y - y }),
     }, { pixelFromPoint: (p: unknown) => p });
     draw(0, 0);
-    expect(fetcher).not.toHaveBeenCalled();
-    draw(14592, 4352);
-    await vi.waitFor(() => expect(viewer.forceRedraw).toHaveBeenCalled());
+    expect([...ctx.getImageData(0, 0, 1, 1).data]).toEqual([0, 0, 0, 0]);
     draw(14592, 4352);
     expect([...ctx.getImageData(0, 0, 1, 1).data]).toEqual([46, 70, 61, 255]);
     expect(fetcher).toHaveBeenCalledOnce();

@@ -12,7 +12,12 @@ export interface SceneTileItem {
   h: number;
   sceneKey: string;
   loadBitmap?: () => Promise<ImageBitmap | undefined>;
-  previewKey?: string;
+}
+
+/** A live tile/frame owns its artwork before it can be published. */
+export interface TerrainArtwork {
+  paint(context: CanvasRenderingContext2D, view: { x: number; y: number; scale: number }, signal: AbortSignal): Promise<void>;
+  destroy(): void;
 }
 
 /** The caller supplies decoded scene artwork. This separate, bounded cache
@@ -25,7 +30,6 @@ export function createPixelSceneTileSource(options: {
   maxCacheBytes?: number;
   /** Shared decoded artwork is released by its layer's lease owner. */
   releaseBitmaps?: () => void;
-  redraw?: () => void;
   edges?: WorldEdgeDetail;
 }) {
   const { items, bitmapByKey, generationId, edges } = options;
@@ -55,8 +59,6 @@ export function createPixelSceneTileSource(options: {
   let destroyed = false, rendered = 0, renderMs = 0, chunks = 0, maxChunkMs = 0;
   type Work = { aborted: boolean; subscribers: number; promise: Promise<CanvasRenderingContext2D> };
   const inflight = new Map<string, Work>();
-  const viewportLoads = new Set<string>();
-  const missingBitmaps = new Set<string>();
   const pending = new Set<(fail?: boolean) => void>();
   // Explicit opt-in to the existing HD coverage scheduler, without pretending
   // this transparent artwork layer is GPU terrain (or applying its smoothing).
@@ -70,43 +72,21 @@ export function createPixelSceneTileSource(options: {
   source.hasCachedTile = (tile: { level: number; x: number; y: number }) =>
     cache.has(source.getTileUrl(tile.level, tile.x, tile.y));
   source.hasTransparency = () => true;
-  source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
-    if (destroyed) return true;
-    let complete = true;
-    const drawn = drawViewportArt(context, item, viewport, width, height, bounds => {
-      const area = { left: originX + bounds.left, top: originY + bounds.top,
-        right: originX + bounds.right, bottom: originY + bounds.bottom };
-      if (edges && !edges.borders.viewport(context, area, originX, originY)) complete = false;
-      // Query full scene rectangles; no padding or coarse tile rounding is
-      // needed when original artwork is drawn at its exact world placement.
-      const hits = index?.search(bounds.left, bounds.top, bounds.right, bounds.bottom).sort((a, b) => a - b) ?? [];
-      for (const id of hits) {
-        const scene = items[id];
-        let bitmap = bitmapByKey.get(scene.sceneKey);
-        if (!bitmap && scene.loadBitmap) {
-          if (!missingBitmaps.has(scene.sceneKey)) complete = false;
-          if (!missingBitmaps.has(scene.sceneKey) && !viewportLoads.has(scene.sceneKey)) {
-            viewportLoads.add(scene.sceneKey);
-            const finish = (ready?: ImageBitmap) => {
-              if (!ready) missingBitmaps.add(scene.sceneKey);
-              viewportLoads.delete(scene.sceneKey);
-              if (!destroyed) options.redraw?.();
-            };
-            void scene.loadBitmap().then(finish, error => {
-              if (!destroyed) console.warn('[Pixel scenes] Room material unavailable:', error);
-              finish();
-            });
-          }
-          if (scene.previewKey) bitmap = bitmapByKey.get(scene.previewKey);
+  // Backgrounds and other fully decoded sprites can draw directly. Artwork
+  // that still needs materials uses the awaited compositor for the whole tile.
+  if (!edges && items.every(item => !item.loadBitmap)) {
+    source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
+      if (destroyed) return true;
+      return drawViewportArt(context, item, viewport, width, height, bounds => {
+        const hits = index?.search(bounds.left, bounds.top, bounds.right, bounds.bottom).sort((a, b) => a - b) ?? [];
+        for (const id of hits) {
+          const scene = items[id], bitmap = bitmapByKey.get(scene.sceneKey);
+          if (bitmap) context.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height,
+            scene.osdX - originX, scene.osdY - originY, scene.w, scene.h);
         }
-        if (bitmap) context.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height,
-          scene.osdX - originX, scene.osdY - originY, scene.w, scene.h);
-      }
-      if (edges && !edges.viewport(context, area, bounds.scale, originX, originY)) complete = false;
-    });
-    source.viewportArtworkReady = drawn ? complete : undefined;
-    return drawn;
-  };
+      });
+    };
+  }
 
   function query(level: number, x: number, y: number) {
     const span = tileSize * 2 ** (maxLevel - level);
@@ -122,9 +102,75 @@ export function createPixelSceneTileSource(options: {
     [level, x, y].every(Number.isInteger) && withinBounds(level, x, y);
   source.tileExists = (level: number, x: number, y: number) => {
     if (destroyed || !validTile(level, x, y)) return false;
-    if (edges && level === maxLevel) return true;
+    if (edges && level >= maxLevel - 1) return true;
     const { area, hits } = query(level, x, y);
     return hits.length > 0 || !!edges?.borders.contains(area);
+  };
+
+  async function paint(context: CanvasRenderingContext2D, area: { left: number; top: number; right: number; bottom: number },
+    worldStep: number, hits: number[], wanted: () => boolean) {
+    const cancelled = () => {
+      if (!wanted()) throw new DOMException("Scene painting cancelled", "AbortError");
+    };
+    // Match direct artwork drawing, including overlapping transparent scenes.
+    hits.sort((a, b) => a - b);
+    // Several coarse OSD jobs may begin in one frame. Start their long draws
+    // in separate tasks too, avoiding a burst of many 4ms microtask batches.
+    if (hits.length > 128) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      cancelled();
+    }
+    let start = performance.now(), count = 0;
+    const finishChunk = () => {
+      const elapsed = performance.now() - start;
+      renderMs += elapsed;
+      maxChunkMs = Math.max(maxChunkMs, elapsed);
+      chunks++;
+    };
+    if (edges) await edges.borders.tile(context, area, originX, originY, wanted);
+    for (let n = 0; n < hits.length; n++) {
+      const item = items[hits[n]];
+      let bitmap = bitmapByKey.get(item.sceneKey);
+      if (!bitmap && item.loadBitmap) {
+        bitmap = await item.loadBitmap();
+        cancelled();
+        if (!bitmap) throw new DOMException("Scene placement retired", "AbortError");
+      }
+      if (bitmap) {
+        context.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height,
+          item.osdX - originX, item.osdY - originY, item.w, item.h);
+      }
+      // A whole-map tile can touch ten thousand scenes. Yield actual tasks,
+      // rather than microtasks, so pointer/zoom/paint work can run between
+      // bounded compositor batches. Ordinary detail tiles need no timer.
+      if (++count >= 128 || performance.now() - start >= 4) {
+        finishChunk();
+        if (n + 1 < hits.length) {
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+          cancelled();
+        }
+        start = performance.now();
+        count = 0;
+      }
+    }
+    if (count) finishChunk();
+    if (edges) await edges.tile(context, area, originX, originY, wanted, worldStep);
+    cancelled();
+  }
+
+  const artwork: TerrainArtwork = {
+    async paint(context, view, signal) {
+      const { x, y, scale } = view;
+      const area = { left: x, top: y, right: x + context.canvas.width * scale, bottom: y + context.canvas.height * scale };
+      const hits = index?.search(x - originX, y - originY, area.right - originX, area.bottom - originY) ?? [];
+      context.save();
+      try {
+        context.setTransform(1 / scale, 0, 0, 1 / scale, (originX - x) / scale, (originY - y) / scale);
+        context.imageSmoothingEnabled = false;
+        await paint(context, area, scale, hits, () => !signal.aborted && !destroyed);
+      } finally { context.restore(); }
+    },
+    destroy() { source.destroy(); },
   };
 
   function render(key: string, level: number, x: number, y: number): Work {
@@ -136,14 +182,6 @@ export function createPixelSceneTileSource(options: {
       cancelled();
       if (!validTile(level, x, y)) throw new Error('Invalid scene tile coordinates');
       const { bx, by, span, area, hits } = query(level, x, y);
-      // Match direct artwork drawing, including overlapping transparent scenes.
-      hits.sort((a, b) => a - b);
-      // Several coarse OSD jobs may begin in one frame. Start their long draws
-      // in separate tasks too, avoiding a burst of many 4ms microtask batches.
-      if (hits.length > 128) {
-        await new Promise<void>(resolve => setTimeout(resolve, 0));
-        cancelled();
-      }
       const canvas = document.createElement("canvas");
       const bounds = source.getTileBounds(level, x, y, true);
       canvas.width = Math.ceil(bounds.width);
@@ -153,43 +191,8 @@ export function createPixelSceneTileSource(options: {
       context.imageSmoothingEnabled = false;
       const scale = tileSize / span;
       context.setTransform(scale, 0, 0, scale, -bx * scale, -by * scale);
-      let start = performance.now(), count = 0;
-      const finishChunk = () => {
-        const elapsed = performance.now() - start;
-        renderMs += elapsed;
-        maxChunkMs = Math.max(maxChunkMs, elapsed);
-        chunks++;
-      };
       try {
-        if (edges) await edges.borders.tile(context, area, originX, originY, () => !work.aborted && !destroyed);
-        for (let n = 0; n < hits.length; n++) {
-          const item = items[hits[n]];
-          let bitmap = bitmapByKey.get(item.sceneKey);
-          if (!bitmap && item.loadBitmap) {
-            bitmap = await item.loadBitmap();
-            cancelled();
-            if (!bitmap) throw new DOMException("Scene placement retired", "AbortError");
-          }
-          if (bitmap) {
-            context.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height,
-              item.osdX - originX, item.osdY - originY, item.w, item.h);
-          }
-          // A whole-map tile can touch ten thousand scenes. Yield actual tasks,
-          // rather than microtasks, so pointer/zoom/paint work can run between
-          // bounded compositor batches. Ordinary detail tiles need no timer.
-          if (++count >= 128 || performance.now() - start >= 4) {
-            finishChunk();
-            if (n + 1 < hits.length) {
-              await new Promise<void>(resolve => setTimeout(resolve, 0));
-              cancelled();
-            }
-            start = performance.now();
-            count = 0;
-          }
-        }
-        if (count) finishChunk();
-        if (edges && level === maxLevel) await edges.tile(context, area, originX, originY, () => !work.aborted && !destroyed);
-        cancelled();
+        await paint(context, area, 1 / scale, hits, () => !work.aborted && !destroyed);
         cache.set(key, context, level >= cutoff && level <= baseEnd);
         rendered++;
         return context;
@@ -284,5 +287,5 @@ export function createPixelSceneTileSource(options: {
     else for (const bitmap of new Set(bitmapByKey.values())) bitmap.close?.();
     bitmapByKey.clear();
   };
-  return { source, originX, originY, width, height };
+  return { source, originX, originY, width, height, artwork };
 }

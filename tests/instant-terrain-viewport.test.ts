@@ -19,7 +19,7 @@ afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); OSD.pixel
 afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
-function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number, initialOverview = false, renderFrameNow?: (plan: InstantTerrainViewportPlan) => CanvasImageSource) {
+function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number) {
   OSD.pixelDensityRatio = 1;
   const viewer: any = new OSD.EventSource(), world: any = new OSD.EventSource();
   const items: any[] = [], canvas = createCanvas(32, 24), lifetime = new AbortController();
@@ -52,10 +52,10 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
   const originalDraw = drawer._drawTiles;
   const renders: Array<{ plan: InstantTerrainViewportPlan; signal: AbortSignal; resolve: (image: any) => void; reject: (error: unknown) => void }> = [];
   const failure = vi.fn(), firstPaint = vi.fn();
-  const renderFrame = vi.fn((plan: InstantTerrainViewportPlan, signal: AbortSignal, _preparingOverview?: boolean) =>
+  const renderFrame = vi.fn((plan: InstantTerrainViewportPlan, signal: AbortSignal) =>
     new Promise<any>((resolve, reject) => renders.push({ plan, signal, resolve, reject })));
   const layer = createInstantTerrainViewport({ viewer, bounds, signal: lifetime.signal,
-    renderFrame, firstPaint, onFailure: failure, revision: () => version, maxRetainedPixels, initialOverview, renderFrameNow });
+    renderFrame, firstPaint, onFailure: failure, revision: () => version, maxRetainedPixels });
   function attach(source: any = layer.source) {
     const item = new OSD.TiledImage({ source, viewer, viewport, drawer, tileCache: viewer.tileCache,
       imageLoader: new OSD.ImageLoader({ jobLimit: 2 }), width: source.width, x: bounds.x, y: bounds.y,
@@ -107,130 +107,59 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     f.lifetime.abort(); expect(f.layer.source.isInstantTerrainBusy()).toBe(false);
   });
 
-  it('covers the first zoom-out after a close-up reseed without painting over sharp pixels or their air', async () => {
-    const bounds = { x: -64, y: 0, width: 128, height: 96 };
-    const f = fixture(bounds, undefined, true);
+  it('requests only the selected camera and leaves unseen ground to its background until final pixels arrive', async () => {
+    const f = fixture({ x: -64, y: 0, width: 128, height: 96 });
     await drain();
-    expect(f.renders[0].plan).toMatchObject({ ...bounds, scale: 4, pixelWidth: 32, pixelHeight: 24 });
-    expect(f.renderFrame.mock.calls[0][2]).toBe(true);
-    const overview = f.image(0, '#e04020'); await drain(); f.draw();
-    expect(f.firstPaint).not.toHaveBeenCalled();
-    expect(f.pixel(12, 12)).toEqual([0, 0, 0, 0]);
-    expect(f.renders[1].plan.scale).toBe(1);
-    expect(f.renderFrame.mock.calls[1][2]).toBe(false);
-    const detail = f.image(1, '#2060f0');
-    detail.getContext('2d').clearRect(8, 8, 8, 8);
+    expect(f.renders.map(r => r.plan)).toMatchObject([{ x: 0, y: 0, width: 32, height: 24, scale: 1 }]);
+    f.image(); await drain(); f.draw(); await drain();
+    f.navigate(-64); await drain(); f.draw();
+    expect(f.pixel(0, 8)).toEqual([0, 0, 0, 0]);
+    expect(f.pixel(31, 8)).toEqual([0, 0, 0, 0]);
+    f.image(undefined, '#20c060'); await drain(); f.draw(); await drain();
+    expect(f.pixel(0, 8)).toEqual([32, 192, 96, 255]);
+    for (let i = 0; i < 5; i++) { f.layer.refresh(); f.draw(); await drain(); }
+    expect(f.renders).toHaveLength(2);
+    expect(f.firstPaint).toHaveBeenCalledOnce();
+  });
+
+  it('keeps completed overlapping pixels and their transparent holes in world coordinates on a pan', async () => {
+    const f = fixture(); await drain();
+    const image = f.image();
+    image.getContext('2d').clearRect(12, 0, 4, 24);
     await drain(); f.draw(); await drain();
-    expect(f.firstPaint).toHaveBeenCalledOnce();
-    f.navigate(0, 128); await drain(); f.draw();
-    expect(f.pixel(12, 12)).toEqual([224, 64, 32, 255]);
-    expect(f.pixel(1, 1)).toEqual([32, 96, 240, 255]);
-    expect(f.pixel(2, 2)).toEqual([0, 0, 0, 0]);
-    expect(overview.close).not.toHaveBeenCalled();
-    expect(f.failure).not.toHaveBeenCalled();
+    f.navigate(8); await drain(); f.draw();
+    expect(f.pixel(0, 4)).toEqual([224, 64, 32, 255]);
+    expect(f.pixel(5, 4)).toEqual([0, 0, 0, 0]);
+    expect(f.pixel(30, 4)).toEqual([0, 0, 0, 0]);
+    const next = f.image();
+    next.getContext('2d').clearRect(4, 0, 4, 24);
+    await drain(); f.draw();
+    expect(f.pixel(5, 4)).toEqual([0, 0, 0, 0]);
+    expect(f.pixel(30, 4)).toEqual([224, 64, 32, 255]);
   });
 
-  it('does not stretch a full-map overview into an unvisited close-up', async () => {
-    const f = fixture({ x: -64, y: 0, width: 128, height: 96 }, undefined, true);
-    await drain(); f.image(0, '#e04020'); await drain(); f.image(1, '#2060f0'); await drain(); f.draw();
-    f.navigate(-60, 8); await drain(); f.draw();
-    expect(f.pixel(12, 12)).toEqual([0, 0, 0, 0]);
-    f.image(2, '#20c060'); await drain(); f.draw();
-    expect(f.pixel(12, 12)).toEqual([32, 192, 96, 255]);
+  it('anchors a fractional camera to world pixels and reuses its finished raster within the same view', async () => {
+    const f = fixture(); await drain(); f.image(); await drain(); f.draw();
+    f.navigate(.25, 28); await drain(); f.draw();
+    expect(f.renders).toHaveLength(1);
+    f.navigate(.25, 32); await drain();
+    expect(f.renders.at(-1)!.plan).toMatchObject({ x: 0, width: 33, scale: 1 });
+    f.image(); await drain(); f.draw();
+    f.navigate(.75, 32); await drain(); f.draw();
+    expect(f.renders).toHaveLength(2);
+    expect(f.pixel(16, 12)).toEqual([224, 64, 32, 255]);
   });
 
-  it('keeps first-visit coverage within the existing memory budget across many camera changes', async () => {
-    const f = fixture({ x: -64, y: 0, width: 128, height: 96 }, 512, true);
-    await drain();
-    const plan = f.renders[0].plan;
-    expect(plan.x).toBe(-64);
-    expect(plan.pixelWidth * plan.pixelHeight).toBeLessThanOrEqual(512);
-    const overview = f.image(); await drain(); f.image(); await drain(); f.draw(); await drain();
-    for (let i = 0; i < 12; i++) {
-      f.navigate(-48 + i * 4); await drain(); f.image(undefined, '#2060f0'); await drain(); f.draw();
-      expect((f.layer.stats as any).retainedBytes).toBeLessThanOrEqual(512 * 4);
-      expect((f.layer.stats as any).retainedFrames).toBeLessThanOrEqual(3);
+  it('keeps completed frames within the pixel budget and releases them on removal', async () => {
+    const f = fixture(undefined, 32 * 24 * 2);
+    await drain(); f.image(); await drain(); f.draw();
+    for (let x = 8; x < 64; x += 8) {
+      f.navigate(x); await drain(); f.image(); await drain(); f.draw();
+      expect((f.layer.stats as any).retainedBytes).toBeLessThanOrEqual(32 * 24 * 2 * 4);
+      expect((f.layer.stats as any).retainedFrames).toBeLessThanOrEqual(2);
     }
-    f.navigate(-64, 128); await drain(); f.draw();
-    expect(f.pixel(30, 12)).toEqual([224, 64, 32, 255]);
-    expect(overview.close).not.toHaveBeenCalled();
-    f.lifetime.abort(); f.draw();
-    expect(overview.close).not.toHaveBeenCalled();
     f.remove(f.item);
-    expect(overview.close).toHaveBeenCalledOnce();
-  });
-
-  it('does not add a fallback render when the initial view already covers the whole map', async () => {
-    const f = fixture({ x: 0, y: 0, width: 32, height: 24 }, undefined, true);
-    await drain();
-    expect(f.renders[0].plan.scale).toBe(1);
-    f.image(); await drain(); f.draw(); await drain();
-    expect(f.renderFrame).toHaveBeenCalledOnce();
-    expect(f.firstPaint).toHaveBeenCalledOnce();
-  });
-
-  it('prepares only the latest camera after navigation during the overview render', async () => {
-    const f = fixture(undefined, undefined, true);
-    await drain();
-    f.navigate(10); f.navigate(20); f.navigate(100, 256);
-    f.image(); await drain();
-    expect(f.renders).toHaveLength(2);
-    expect(f.renders[1].plan).toMatchObject({ x: 100, scale: 8 });
-    f.image(); await drain(); f.draw(); await drain();
-    expect(f.firstPaint).toHaveBeenCalledOnce();
-    expect(f.renders).toHaveLength(2);
-  });
-
-  it('does not render an overview outside the generated map or with no retention budget', async () => {
-    const outside = fixture({ x: 100, y: 0, width: 100, height: 100 }, undefined, true);
-    await drain();
-    expect(outside.renderFrame).not.toHaveBeenCalled();
-    outside.navigate(120); await drain();
-    expect(outside.renders[0].plan.x).toBe(100);
-    const unretained = fixture(undefined, 0, true);
-    await drain();
-    expect(unretained.renders[0].plan).toMatchObject({ x: 0, scale: 1 });
-    unretained.image(); await drain(); unretained.draw(); await drain();
-    expect(unretained.firstPaint).toHaveBeenCalledOnce();
-    expect((unretained.layer.stats as any).retainedBytes).toBe(0);
-  });
-
-  it('keeps the existing three useful detail frames alongside the bounded overview', async () => {
-    const f = fixture(undefined, undefined, true);
-    await drain(); const overview = f.image(); await drain();
-    const details = [f.image()]; await drain(); f.draw(); await drain();
-    for (const x of [32, 64, 96]) {
-      f.navigate(x); await drain(); details.push(f.image()); await drain(); f.draw();
-    }
-    expect((f.layer.stats as any).retainedFrames).toBe(4);
-    for (const detail of details) expect(detail.close).not.toHaveBeenCalled();
-    expect(overview.close).not.toHaveBeenCalled();
-  });
-
-  it('keeps the overview bounded for a large map and tight memory budgets', async () => {
-    for (const budget of [729, 8 * 1024 * 1024]) {
-      const f = fixture({ x: -53760, y: -31744, width: 107520, height: 73728 }, budget, true);
-      await drain();
-      const p = f.renders[0].plan;
-      expect(p.x).toBe(-53760); expect(p.y).toBe(-31744);
-      expect(p.pixelWidth * p.pixelHeight).toBeLessThanOrEqual(Math.min(budget, 1024 * 1024));
-      expect(p.width + 1e-8).toBeGreaterThanOrEqual(107520);
-      expect(p.height + 1e-8).toBeGreaterThanOrEqual(73728);
-    }
-  });
-
-  it('discards an obsolete overview and cancels an unfinished reseed without publishing its pixels', async () => {
-    const f = fixture({ x: -64, y: 0, width: 128, height: 96 }, undefined, true);
-    await drain(); f.revise();
-    const obsolete = f.image(); await drain();
-    expect(obsolete.close).toHaveBeenCalledOnce();
-    expect(f.renders[1].plan.x).toBe(-64);
-    f.lifetime.abort();
-    const late = f.image(); await drain(); f.draw();
-    expect(late.close).toHaveBeenCalledOnce();
-    expect(f.firstPaint).not.toHaveBeenCalled();
-    expect(f.failure).not.toHaveBeenCalled();
-    expect(f.renderFrame).toHaveBeenCalledTimes(2);
+    expect((f.layer.stats as any).retainedBytes).toBe(0);
   });
 
   it('samples physical display pixels, including a rotated viewport, and limits the plan to map bounds', async () => {
@@ -240,7 +169,7 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     OSD.pixelDensityRatio = 2;
     f.navigate(0, 16, 90);
     const plan = planInstantTerrainViewport(f.viewport, { x: 0, y: 0, width: 10, height: 10 })!;
-    expect(plan).toMatchObject({ x: 2, y: 0, pixelWidth: 32, pixelHeight: 40, width: 8, height: 10, scale: .25 });
+    expect(plan).toMatchObject({ x: 2, y: 0, pixelWidth: 8, pixelHeight: 10, width: 8, height: 10, scale: 1 });
     expect(planInstantTerrainViewport(f.viewport, { x: 100, y: 100, width: 1, height: 1 })).toBeNull();
   });
 
@@ -273,85 +202,27 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     const old = f.image(0); await drain();
     expect(f.renders).toHaveLength(2);
     expect(f.renders[1].plan.x).toBe(100);
-    // Same-revision old-camera pixels remain available while the latest view
-    // renders; they are reprojected, never stretched over the new world area.
     f.navigate(8); f.draw();
-    expect(f.pixel(0, 12)).toEqual([224, 64, 32, 255]);
-    expect(f.pixel(30, 12)[3]).toBe(0);
+    expect(f.pixel(0, 12)[3]).toBe(0);
+    expect(old.close).toHaveBeenCalledOnce();
     const second = f.image(1, '#20c060'); await drain();
-    expect(old.close).not.toHaveBeenCalled();
     expect(f.renders).toHaveLength(3);
     expect(f.renders[2].plan.x).toBe(8);
-    f.image(2); await drain();
-    expect(second.close).not.toHaveBeenCalled();
+    f.image(2); await drain(); f.draw();
+    expect(second.close).toHaveBeenCalledOnce();
     expect(f.layer.isBusy()).toBe(false);
   });
 
-  it('keeps the surrounding map visible while a zoom-out frame is still rendering', async () => {
-    const f = fixture(); await drain();
-    const overview = f.image(0, '#e04020'); await drain();
-    f.navigate(0, 16); await drain();
-    const detail = f.image(1, '#2060f0');
-    detail.getContext('2d').clearRect(8, 8, 8, 8);
-    await drain();
-    expect(overview.close).not.toHaveBeenCalled();
+  it('never stretches a different zoom level over missing terrain', async () => {
+    const f = fixture(); await drain(); f.image(); await drain(); f.draw(); await drain();
+    f.navigate(-32, 128); await drain(); f.draw();
+    expect(f.pixel(12, 6)).toEqual([0, 0, 0, 0]);
+    expect(f.renders.at(-1)!.plan.scale).toBe(4);
+    f.image(undefined, '#20c060'); await drain(); f.draw();
+    expect(f.pixel(12, 6)).toEqual([32, 192, 96, 255]);
     f.navigate(0, 32); await drain(); f.draw();
-    // Native OSD has already cleared the drawer. Both old coverage and the
-    // current detail must survive while the replacement promise is unresolved.
-    expect(f.pixel(24, 12)).toEqual([224, 64, 32, 255]);
-    expect(f.pixel(2, 2)).toEqual([32, 96, 240, 255]);
-    expect(f.pixel(5, 5)).toEqual([0, 0, 0, 0]);
-    f.image(2, '#20c060'); await drain(); f.draw();
-    expect(overview.close).toHaveBeenCalledOnce();
-    expect(detail.close).toHaveBeenCalledOnce();
-    expect(f.pixel(24, 12)).toEqual([32, 192, 96, 255]);
-  });
-
-  it('keeps the broad view through small zoom steps within a strict pixel budget', async () => {
-    const f = fixture(undefined, 32 * 24); await drain();
-    const overview = f.image(); await drain();
-    const detailFrames: any[] = [];
-    for (const width of [28, 24, 20, 16, 12, 8]) {
-      f.navigate(0, width); await drain();
-      detailFrames.push(f.image()); await drain();
-      expect((f.layer.stats as any).retainedBytes).toBeLessThanOrEqual(32 * 24 * 4);
-      expect((f.layer.stats as any).retainedFrames).toBe(1);
-    }
-    expect(overview.close).not.toHaveBeenCalled();
-    for (const pixels of detailFrames.slice(0, -1)) expect(pixels.close).toHaveBeenCalledOnce();
-    f.navigate(0, 32); f.draw();
-    expect(f.pixel(24, 12)).toEqual([224, 64, 32, 255]);
-    f.remove(f.item);
-    expect(overview.close).toHaveBeenCalledOnce();
-    expect(detailFrames.at(-1).close).toHaveBeenCalledOnce();
-    expect((f.layer.stats as any).retainedBytes).toBe(0);
-  });
-
-  it.each([true, false])('keeps nearby detail for one wheel step after repeated zoom-in (initial overview %s)', async initialOverview => {
-    const f = fixture({ x: -64, y: 0, width: 128, height: 96 }, undefined, initialOverview);
-    await drain();
-    if (initialOverview) { f.image(undefined, '#e04020'); await drain(); }
-    const broad = f.image(undefined, '#e04020'); await drain(); f.draw(); await drain();
-    let nearby: any;
-    for (const width of [24, 20, 16, 12, 8]) {
-      f.navigate(0, width); await drain();
-      const frame = f.image(undefined, width === 12 ? '#20c060' : '#2060f0');
-      if (width === 12) nearby = frame;
-      await drain(); f.draw();
-    }
-    // Leave the replacement pending: the newly exposed strip must use the
-    // immediately preceding detailed view, not a magnified broad snapshot.
-    f.navigate(0, 8 * 1.2); await drain(); f.draw();
-    expect(f.pixel(31, 8)).toEqual([32, 192, 96, 255]);
-    expect(nearby.close).not.toHaveBeenCalled();
-    expect(f.pixel(8, 8)).toEqual([32, 96, 240, 255]);
-    expect((f.layer.stats as any).retainedBytes).toBeLessThanOrEqual((initialOverview ? 4 : 3) * 32 * 24 * 4);
-    if (!initialOverview) expect(broad.close).not.toHaveBeenCalled();
-    // The full-map fallback still covers a large jump without fresh pixels.
-    if (initialOverview) {
-      f.navigate(-64, 128); f.draw();
-      expect(f.pixel(1, 8)).toEqual([224, 64, 32, 255]);
-    }
+    expect(f.pixel(12, 6)).toEqual([224, 64, 32, 255]);
+    expect(f.renders).toHaveLength(2);
   });
 
   it('discards obsolete revisions and draws no pixels after the outgoing request is aborted', async () => {
@@ -422,8 +293,7 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(f.pixel(16, 0)).toEqual([224, 64, 32, 255]);
     OSD.pixelDensityRatio = 2;
     f.navigate(0, 16, 0); await drain();
-    f.image(); await drain();
-    expect(f.renders.at(-1)!.plan.scale).toBe(.25);
+    expect(planInstantTerrainViewport(f.viewport, { x: 0, y: 0, width: 32, height: 24 })!.scale).toBe(1);
   });
 
   it('keeps a matching retained frame when the camera returns during another render', async () => {
@@ -492,40 +362,4 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(installViewportLayerDrawing(viewer)).toBe(false);
     expect(viewer.drawer._drawTiles).toBe(original);
   });
-});
-
-
-it('draws newly exposed terrain synchronously and stops drawing when the seed retires', async () => {
-  const gpu: any = createCanvas(32, 24);
-  const immediate = vi.fn((plan: InstantTerrainViewportPlan) => {
-    gpu.width = plan.pixelWidth; gpu.height = plan.pixelHeight;
-    const context = gpu.getContext('2d');
-    context.fillStyle = plan.x < 0 ? '#e04020' : '#20c060';
-    context.fillRect(0, 0, gpu.width, gpu.height);
-    return gpu;
-  });
-  const f = fixture(undefined, undefined, true, immediate);
-  await drain();
-  // Even when the caller requests fallback coverage, direct GPU rendering
-  // starts at the actual camera instead of rendering the entire map first.
-  expect(f.renders[0].plan).toMatchObject({ x: 0, y: 0, width: 32, height: 24, scale: 1 });
-  expect(f.renderFrame.mock.calls[0][2]).toBe(false);
-  f.image(); await drain(); f.draw(); await drain();
-  expect(f.firstPaint).toHaveBeenCalledOnce();
-  f.navigate(-10); f.draw();
-  expect(f.pixel(0, 8)).toEqual([224, 64, 32, 255]);
-  expect(f.pixel(31, 8)).toEqual([224, 64, 32, 255]);
-  f.navigate(20, 64); f.draw();
-  expect(f.pixel(0, 8)).toEqual([32, 192, 96, 255]);
-  expect(f.pixel(31, 8)).toEqual([32, 192, 96, 255]);
-  expect(f.renderFrame).toHaveBeenCalledOnce();
-  expect(f.layer.source.isInstantTerrainBusy()).toBe(false);
-  const count = immediate.mock.calls.length;
-  f.lifetime.abort();
-  gpu.width = gpu.height = 0; // The old GPU context can now be recycled.
-  f.draw();
-  expect(f.pixel(20, 8)).toEqual([0, 0, 0, 0]);
-  expect(immediate).toHaveBeenCalledTimes(count);
-  expect(f.firstPaint).toHaveBeenCalledOnce();
-  expect(f.failure).not.toHaveBeenCalled();
 });

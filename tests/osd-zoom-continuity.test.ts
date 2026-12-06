@@ -244,7 +244,7 @@ describe("actual detail-to-overview camera transitions", () => {
         f.zoom(0.25);
         const far = f.draw();
         expect(fine.loaded).toBe(true);
-        expect(pixel(far, 8, 8)).toEqual(COARSE);
+        expect(pixel(far, 8, 8)).toEqual(kind === "hd" ? BACKGROUND : COARSE);
         expect(pixel(far, 24, 24)).toEqual(BACKGROUND);
         expect(f.requested.some((tile) => tile.level === 10)).toBe(true);
       } finally {
@@ -252,6 +252,27 @@ describe("actual detail-to-overview camera transitions", () => {
       }
     },
   );
+
+  it('only draws completed tiles at the selected level for live seed terrain', async () => {
+    const f = fixture("hd");
+    f.item.source.__finalTerrain = true;
+    const stop = protectTileContinuity(f.item);
+    try {
+      await f.load(f.background, 0);
+      await f.load(f.item, 8);
+      await f.load(f.item, 12);
+      f.hold();
+      expect(pixel(f.draw(), 32, 32)).toEqual(FINE);
+      f.zoom(.25);
+      const pending = f.draw();
+      expect(pixel(pending, 8, 8)).toEqual(BACKGROUND);
+      const level = 11;
+      expect(f.requested.some(tile => tile.level === level)).toBe(true);
+      await f.load(f.item, level);
+      expect(pixel(f.draw(), 8, 8)).toEqual(COARSE);
+      expect(pixel(f.draw(), 24, 24)).toEqual(BACKGROUND);
+    } finally { stop(); f.close(); }
+  });
 
   it.each([
     ["dzi", true],
@@ -269,7 +290,6 @@ describe("actual detail-to-overview camera transitions", () => {
         const fine = await f.load(f.item, 12);
         f.hold();
         expect(pixel(f.draw(), 32, 32)).toEqual(FINE);
-        const expectedOutside = coarseReady ? COARSE : BACKGROUND;
         // Change both the destination and the actual camera, not only which
         // tile happens to be cached. Repeated draws must preserve sharp content.
         for (const [current, target] of [
@@ -287,7 +307,7 @@ describe("actual detail-to-overview camera transitions", () => {
           // Fine imagery covers only its original world footprint. New areas
           // retain their baseline, instead of stretching old pixels across them.
           if (current < 1)
-            expect(pixel(output, 180, 180)).toEqual(expectedOutside);
+            expect(pixel(output, 180, 180)).toEqual(coarseReady && (kind === "dzi" || current * 16 <= 2) ? COARSE : BACKGROUND);
         }
         expect(f.requested.some((tile) => tile.level === 10)).toBe(true);
         expect(f.requested.some((tile) => tile.level === 9)).toBe(true);

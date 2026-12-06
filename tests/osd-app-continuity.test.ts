@@ -245,13 +245,19 @@ it('waits for the current view to draw and cancels a superseded tile wait', asyn
   }
 });
 
-it('presents one complete native viewport through real AppOSD while nine regions cook independently', async () => {
+it('publishes terrain and room artwork together through real AppOSD and leaves the finished frame alone', async () => {
   const mount = document.createElement('div'); document.body.appendChild(mount);
   const app = new AppOSD(mount, false), viewer = app.viewer;
   const originalDraw = viewer.drawer._drawTiles;
   const firstPaint = vi.fn(), failure = vi.fn(), attached = vi.fn(), disposed = vi.fn();
+  let finishArtwork!: () => void;
+  const holdArtwork = new Promise<void>(resolve => { finishArtwork = resolve; });
+  const art = { destroy: vi.fn(), paint: vi.fn(async (ctx: CanvasRenderingContext2D) => {
+    await holdArtwork;
+    ctx.fillStyle = '#123456'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  }) };
   let release!: () => void;
-  const presentationReady = new Promise<void>(resolve => { release = resolve; });
+  const presentationReady = new Promise<typeof art>(resolve => { release = () => resolve(art); });
   const pending: Array<{ plan: any; resolve: (image: any) => void }> = [];
   const backend = { backend: 'worker', configureViewport: vi.fn(async () => {}), invalidate: vi.fn(),
     render: vi.fn(() => { throw new Error('Foreground terrain used an OSD tile'); }),
@@ -284,42 +290,34 @@ it('presents one complete native viewport through real AppOSD while nine regions
     const item = viewer.world.getItemAt(0), source = item.source;
     expect(source.__instantViewport).toBe(true);
     expect(source.instantStats.presentation).toBe('viewport');
-    expect(source.instantStats.cooking.total).toBe(9 * 70 * 48);
-    expect(source.instantStats.cooking.state).toBe('waiting');
+    expect(source.instantStats.cooking).toBeUndefined();
     expect(backend.configureViewport.mock.calls[0]).toBeDefined();
     for (let i = 0; i < 3; i++) { viewer.forceRedraw(); runFrame(); }
-    // The private initial overview may prepare while artwork loads, but must
-    // never complete visible readiness before the requested detailed view.
-    await vi.waitFor(() => expect(pending).toHaveLength(1));
-    finish(pending[0]);
-    await vi.waitFor(() => expect(source.instantStats.viewport.frames).toBe(1));
-    expect(backend.render).not.toHaveBeenCalled();
-    expect(firstPaint).not.toHaveBeenCalled();
-    expect(viewer.imageLoader.jobsInProgress).toBe(0);
-
+    expect(pending).toHaveLength(0);
     viewer.viewport.fitBounds(new OSD.Rect(-128, 0, 256, 256), true);
     viewer.forceRedraw(); runFrame();
     release();
-    await vi.waitFor(() => expect(pending).toHaveLength(2));
-    // This frame was queued before the camera change while artwork waited.
-    // It must not announce first paint for the newer close-up.
-    finish(pending[1]);
-    await Promise.resolve();
+    await vi.waitFor(() => {
+      pending.forEach(finish);
+      viewer.forceRedraw(); runFrame();
+      expect(art.paint).toHaveBeenCalled();
+    });
     expect(firstPaint).not.toHaveBeenCalled();
-    // A frame may use several cropped GPU requests when reusing pan overlap.
-    // Complete those real requests, rather than equating one request to a frame.
+    expect([...viewer.drawer.context.getImageData(128, 128, 1, 1).data]).toEqual([0, 0, 0, 0]);
+    finishArtwork();
     await vi.waitFor(() => {
       pending.forEach(finish);
       viewer.forceRedraw(); runFrame();
       expect(firstPaint).toHaveBeenCalledOnce();
     });
-    expect(source.instantStats.viewport.frames).toBeGreaterThanOrEqual(2);
-    expect([...viewer.drawer.context.getImageData(128, 128, 1, 1).data]).toEqual([240, 128, 32, 255]);
+    expect(source.instantStats.viewport.frames).toBe(1);
+    expect([...viewer.drawer.context.getImageData(128, 128, 1, 1).data]).toEqual([18, 52, 86, 255]);
+    const calls = backend.renderViewport.mock.calls.length;
+    for (let i = 0; i < 5; i++) { viewer.forceRedraw(); runFrame(); }
+    expect(backend.renderViewport).toHaveBeenCalledTimes(calls);
     expect(backend.render).not.toHaveBeenCalled();
     expect(viewer.imageLoader.jobsInProgress).toBe(0);
     expect(item.getFullyLoaded()).toBe(true);
-    expect(source.instantStats.coverage.regions).toBe(0);
-    expect(source.instantStats.coverage.prepared).toBe(0);
     clearInstantTerrain();
     expect(disposed).toHaveBeenCalledOnce();
     viewer.world.removeItem(item);

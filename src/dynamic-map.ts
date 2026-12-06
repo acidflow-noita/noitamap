@@ -206,10 +206,9 @@ export async function resolveSeed(isCurrent = () => true, requirePublishedDaily 
 
 // ─── Main pipeline ───────────────────────────────────────────────────────────
 
-function unloadTerrain(viewer: any): void {
+function unloadTerrain(viewer: any, keepBiomeBackgrounds: boolean): void {
   viewer.beginTerrainChange?.();
-  if (currentSeed !== null) clearSeededSky(viewer);
-  clearDynamicOverlays(viewer);
+  clearDynamicOverlays(viewer, keepBiomeBackgrounds);
   lastResult = null;
   completedViewer = null;
 }
@@ -263,7 +262,7 @@ async function runDynamicMapRequest(
   // Initial Daily tiles belong to this request and can arrive before the toolbar.
   // Every actual replacement unloads the outgoing map before starting seed work.
   if (!initialDaily && !unloaded && (modeChanged || seed !== currentSeed || currentAllowsBaked !== !noBaked || !completedViewer)) {
-    unloadTerrain(viewer);
+    unloadTerrain(viewer, !modeChanged && gameMode === "normal" && !ngPlus);
     unloaded = true;
   }
   if (showSky && noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt, undefined, modeSky);
@@ -336,7 +335,7 @@ async function runDynamicMapRequest(
 
   // Daily detection and unlocks can also require a replacement of the same seed.
   if (!initialDaily && !unloaded) {
-    unloadTerrain(viewer);
+    unloadTerrain(viewer, !modeChanged && gameMode === "normal" && !ngPlus);
     if (showSky && noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt, undefined, modeSky);
   }
 
@@ -728,7 +727,7 @@ export async function runDynamicMapFromURL(opts: DynamicMapOptions, requirePubli
     opts.onRequestStateChange?.(true);
     if (!isCurrent()) return null;
     const unloadBeforeLookup = !initialDaily && opts.gameMode !== "nightmare" && parseURL().seed === undefined;
-    if (unloadBeforeLookup) unloadTerrain(opts.viewer);
+    if (unloadBeforeLookup) unloadTerrain(opts.viewer, currentGameMode === "normal" && !currentNGPlus && !opts.ngPlus);
     const { seed, isDaily } = await resolveSeed(isCurrent, requirePublishedDaily, initialDaily?.today, opts.gameMode);
     if (!isCurrent()) return null;
     return await runDynamicMapRequest(seed, isDaily, opts, token, initialDaily, unloadBeforeLookup);

@@ -237,7 +237,7 @@ describe('independent live-map startup work', () => {
     vi.mocked(prepareInstantTerrainResources).mockClear();
     vi.mocked(renderGenerationResult).mockClear();
 
-    // Re-selecting the actual current map must leave its cooker alive.
+    // Re-selecting the actual current map must keep its finished terrain.
     expect(await runDynamicMap(42, true, { viewer })).toBe(generated);
     expect(viewer.beginTerrainChange).not.toHaveBeenCalled();
     expect(clearDynamicOverlays).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ describe('independent live-map startup work', () => {
     const next = runDynamicMap(43, true, { viewer });
     expect(viewer.beginTerrainChange).toHaveBeenCalledOnce();
     expect(viewer.setTerrainVisible).not.toHaveBeenCalled();
-    expect(clearDynamicOverlays).toHaveBeenCalledExactlyOnceWith(viewer);
+    expect(clearDynamicOverlays).toHaveBeenCalledExactlyOnceWith(viewer, true);
     expect(prepareInstantTerrainResources).not.toHaveBeenCalled();
     expect(renderGenerationResult).not.toHaveBeenCalled();
     assets.resolve();

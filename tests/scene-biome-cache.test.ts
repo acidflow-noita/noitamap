@@ -68,7 +68,7 @@ it.each([true, false])('preserves shop variants, Holy Mountain exit layers and l
     }
     expect(result).toMatchObject({ coldComposites: 2, warmComposites: 0, diskComposites: 0, shared: true, legacyEntryKept: true });
     const { samples, initialImages, cancelled } = result.orbFloors;
-    expect(initialImages).toBe(2);
+    expect(initialImages).toBe(1);
     expect(cancelled).toBe(true);
     // Lossless native NG+1 bake for this seed. The rock crop is inside the
     // white density mask beneath the steps. The pool crop uses a material ID.

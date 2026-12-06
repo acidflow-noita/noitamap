@@ -89,14 +89,14 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
       bounds: { left: 0, top: 0, right: 3000, bottom: 1000 },
       borders: {
         contains: b => edge.x >= b.left && edge.x < b.right && edge.y >= b.top && edge.y < b.bottom,
-        viewport() { return true; }, dispose() {},
+        dispose() {},
         async tile(ctx, bounds, ox, oy) {
           if (!this.contains(bounds)) return;
           ctx.fillStyle = "#0d0e12";
           ctx.fillRect(edge.x - ox, edge.y - oy, 8, 8);
         },
       },
-      viewport() { return true; }, async tile() {}, dispose() {},
+      async tile() {}, dispose() {},
     };
     const scene = createCanvas(4, 4);
     const ctx = scene.getContext("2d");
@@ -108,7 +108,7 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
       try {
         const level = f.source.maxLevel - 1;
         expect(f.source.tileExists(level, 1, 0)).toBe(true);
-        expect(f.source.tileExists(level, 0, 0)).toBe(false);
+        expect(f.source.tileExists(level - 1, 0, 1)).toBe(false);
         const pixels = await f.read(level, 1, 0);
         const x = (edge.x - f.originX) / 2 - 512, y = (edge.y - f.originY) / 2;
         expect(Array.from(pixels.getImageData(x, y, 1, 1).data)).toEqual(withScene ? [170, 51, 0, 255] : [13, 14, 18, 255]);
@@ -116,36 +116,28 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
     }
   });
 
-  it("draws the authored preview while loading a visible placement once, then redraws its textured floor", async () => {
-    const image = (color: string) => {
-      const canvas = createCanvas(8, 8), ctx = canvas.getContext('2d');
-      ctx.fillStyle = color; ctx.fillRect(0, 0, 8, 8);
-      return canvas as unknown as ImageBitmap;
-    };
-    const preview = image('#ff0000'), floor = image('#00ff00');
-    const images = new Map([['preview', preview]]);
+  it("publishes a room only with its final floor and skips offscreen rooms", async () => {
+    const canvas = createCanvas(8, 8), floor = createCanvas(8, 8);
+    const pixels = floor.getContext('2d');
+    pixels.fillStyle = '#00ff00'; pixels.fillRect(0, 0, 8, 8);
     let done!: (bitmap: ImageBitmap) => void;
     const load = vi.fn(() => new Promise<ImageBitmap>(resolve => { done = resolve; }));
-    const hidden = vi.fn(), redraw = vi.fn();
-    const { source } = createPixelSceneTileSource({ bitmapByKey: images, generationId: 8, redraw, items: [
-      { sceneKey: 'room', previewKey: 'preview', loadBitmap: load, osdX: 0, osdY: 0, w: 8, h: 8 },
-      { sceneKey: 'west', previewKey: 'preview', loadBitmap: hidden, osdX: 250, osdY: 0, w: 8, h: 8 },
+    const hidden = vi.fn();
+    const { source, artwork } = createPixelSceneTileSource({ bitmapByKey: new Map(), generationId: 8, items: [
+      { sceneKey: 'room', loadBitmap: load, osdX: 0, osdY: 0, w: 8, h: 8 },
+      { sceneKey: 'west', loadBitmap: hidden, osdX: 250, osdY: 0, w: 8, h: 8 },
     ] });
     try {
-      const ctx = createCanvas(10, 10).getContext('2d');
-      const draw = () => source.__drawViewport(ctx, { imageToViewportCoordinates: (x: number, y: number) => ({ x, y }) },
-        { pixelFromPoint: (p: { x: number; y: number }) => ({ x: p.x - 50, y: p.y - 50 }) });
-      draw(); draw();
-      expect(source.viewportArtworkReady).toBe(false);
+      expect(source.__drawViewport).toBeUndefined();
+      const ctx = canvas.getContext('2d'), signal = new AbortController().signal;
+      const ready = artwork.paint(ctx as any, { x: 0, y: 0, scale: 1 }, signal);
       expect(load).toHaveBeenCalledOnce();
       expect(hidden).not.toHaveBeenCalled();
-      expect([...ctx.getImageData(2, 2, 1, 1).data]).toEqual([255, 0, 0, 255]);
-      images.set('room', floor); done(floor); await Promise.resolve();
-      expect(redraw).toHaveBeenCalledOnce();
-      draw();
-      expect(source.viewportArtworkReady).toBe(true);
+      expect([...ctx.getImageData(2, 2, 1, 1).data]).toEqual([0, 0, 0, 0]);
+      done(floor as unknown as ImageBitmap);
+      await ready;
       expect([...ctx.getImageData(2, 2, 1, 1).data]).toEqual([0, 255, 0, 255]);
-    } finally { source.destroy(); }
+    } finally { artwork.destroy(); }
   });
 
   it("waits for the real material pixels before caching an OSD tile", async () => {

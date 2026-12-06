@@ -18,36 +18,34 @@ export function ngPlusWaterPlacements(pixels: Uint32Array, worldSize: number, wo
   });
 }
 
-export function addNGPlusWater(viewer: any, pixels: Uint32Array, worldSize: number, worlds: readonly number[],
+export async function addNGPlusWater(viewer: any, pixels: Uint32Array, worldSize: number, worlds: readonly number[],
   generationId: number, index: number, isCurrent: () => boolean, onAdd: (item: any) => void) {
   const placements = ngPlusWaterPlacements(pixels, worldSize, worlds);
   if (!placements.length || !isCurrent()) return;
   const bitmaps = new Map<string, ImageBitmap>();
-  const pending = new Map<string, Promise<ImageBitmap | undefined>>();
   const lifetime = new AbortController();
-  const load = (url: string) => {
-    if (lifetime.signal.aborted || !isCurrent()) return Promise.resolve(undefined);
-    let request = pending.get(url);
-    if (!request) {
-      request = fetch(url, { signal: lifetime.signal }).then(async response => {
-        if (!response.ok) throw new Error(`Failed to load NG+ water artwork (HTTP ${response.status})`);
-        const bitmap = await createImageBitmap(await response.blob());
-        if (lifetime.signal.aborted || !isCurrent()) { bitmap.close(); return; }
-        bitmaps.set(url, bitmap);
-        return bitmap;
-      }).finally(() => pending.delete(url));
-      pending.set(url, request);
-    }
-    return request;
+  const release = () => {
+    lifetime.abort();
+    for (const bitmap of bitmaps.values()) bitmap.close();
+    bitmaps.clear();
   };
-  const items = placements.map(p => ({ ...p, loadBitmap: () => load(p.sceneKey) }));
+  try {
+    await Promise.all([...new Set(placements.map(p => p.sceneKey))].map(async url => {
+      const response = await fetch(url, { signal: lifetime.signal });
+      if (!response.ok) throw new Error(`Failed to load NG+ water artwork (HTTP ${response.status})`);
+      const bitmap = await createImageBitmap(await response.blob());
+      if (lifetime.signal.aborted || !isCurrent()) bitmap.close();
+      else bitmaps.set(url, bitmap);
+    }));
+  } catch (error) {
+    release();
+    if (isCurrent()) console.warn('[Terrain] NG+ water artwork unavailable', error);
+    return;
+  }
+  if (!isCurrent()) { release(); return; }
   const { source, originX, originY, width } = createPixelSceneTileSource({
-    items, bitmapByKey: bitmaps, generationId, maxCacheBytes: 4 * 1024 * 1024,
-    releaseBitmaps: () => {
-      lifetime.abort();
-      for (const bitmap of bitmaps.values()) bitmap.close();
-    },
-    redraw: () => (viewer.viewer ?? viewer).forceRedraw?.(),
+    items: placements, bitmapByKey: bitmaps, generationId, maxCacheBytes: 4 * 1024 * 1024,
+    releaseBitmaps: release,
   });
   source.getTileUrl = (level: number, x: number, y: number) => `ng-plus-water://${generationId}/${level}/${x}/${y}`;
   installViewportLayerDrawing(viewer, source);

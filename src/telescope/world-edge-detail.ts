@@ -16,19 +16,18 @@ const size = 128;
  * edge pass only where a world pixel is visible. Bare baked DZIs already
  * contain the result and never create this layer. */
 export function createWorldEdgeDetail(result: GenerationResult, load: () => Promise<SceneEdgeWorld>,
-  masks: () => Promise<StaticTerrainMask[]>, redraw: () => void) {
+  masks: () => Promise<StaticTerrainMask[]>) {
   const bounds = { left: (Math.min(...result.parallelWorlds) * result.worldSize - result.worldCenter) * 512,
     right: ((Math.max(...result.parallelWorlds) + 1) * result.worldSize - result.worldCenter) * 512,
     top: WORLD_TOP - WORLD_HEIGHT, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
-  let disposed = false, visible: Bounds | undefined;
-  let cacheLimit = 512;
+  let disposed = false;
   let protectedArt: Promise<ReturnType<typeof createStaticTerrainMask>> | undefined;
   const protect = () => protectedArt ??= masks().then(createStaticTerrainMask);
   const planes = new Map<VerticalPlane, Promise<ReturnType<typeof createPixelTerrainOwnership>>>();
   const main = createPixelTerrainOwnership(result.tileLayers, result.biomeData.pixels, result.biomeData.pixels,
     GENERATOR_CONFIG, result.worldSize, result.biomeData.ngPlusWallCells);
   planes.set(0, Promise.resolve(main));
-  const borders = createMountainTerrainBorders(main, result.parallelWorlds, load, protect, redraw);
+  const borders = createMountainTerrainBorders(main, result.parallelWorlds, load, protect);
   const cached = new Map<string, ImageBitmap | null>();
   type Request = { promise: Promise<ImageBitmap | null>; callers: Set<() => boolean>; retired: boolean };
   const pending = new Map<string, Request>();
@@ -69,7 +68,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   }
   function remember(key: string, bitmap: ImageBitmap | null) {
     cached.set(key, bitmap);
-    while (cached.size > cacheLimit) {
+    while (cached.size > 512) {
       const oldest = cached.keys().next().value!;
       cached.get(oldest)?.close(); cached.delete(oldest);
     }
@@ -112,42 +111,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   return {
     bounds,
     borders,
-    viewport(ctx: CanvasRenderingContext2D, area: Bounds, scale: number, ox: number, oy: number) {
-      visible = scale >= 1 ? area : undefined;
-      if (!visible || disposed) return true;
-      const cx = (area.left + area.right - size) / 2, cy = (area.top + area.bottom - size) / 2;
-      let closest: { x: number; y: number } | undefined, distance = Infinity;
-      const onscreen = tiles(area);
-      let complete = true;
-      // A native-scale 4K frame can straddle more than 512 tiles. Evicting a
-      // visible tile on every redraw would make a stationary view render forever.
-      cacheLimit = Math.max(512, onscreen.length);
-      for (const tile of onscreen) {
-        const { x, y } = tile, key = x + ',' + y;
-        if (cached.has(key)) {
-          const bitmap = cached.get(key)!;
-          cached.delete(key); cached.set(key, bitmap);
-          if (bitmap) ctx.drawImage(bitmap, x - ox, y - oy);
-        } else {
-          complete = false;
-          if (pending.has(key)) continue;
-          const d = (x - cx) ** 2 + (y - cy) ** 2;
-          if (d < distance) { closest = tile; distance = d; }
-        }
-      }
-      if (!closest || pending.size >= 2) return complete;
-      const { x, y } = closest;
-      void get(x, y, () => !!visible && x < visible.right && x + size > visible.left &&
-        y < visible.bottom && y + size > visible.top).then(() => { if (!disposed) redraw(); })
-        .catch(error => {
-          if (disposed) return;
-          console.warn('[Terrain edges] Detail tile unavailable', error);
-          remember(x + ',' + y, null);
-          redraw();
-        });
-      return false;
-    },
-    async tile(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, wanted: () => boolean) {
+    async tile(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, wanted: () => boolean, worldStep = 1) {
+      if (worldStep > 2) return;
       for (const { x, y } of tiles(area)) {
         if (disposed || !wanted()) return;
         const bitmap = await get(x, y, wanted);
@@ -156,7 +121,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     },
     dispose() {
       borders.dispose();
-      disposed = true; visible = undefined;
+      disposed = true;
       for (const bitmap of cached.values()) bitmap?.close();
       cached.clear();
     },

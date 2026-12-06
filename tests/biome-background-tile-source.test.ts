@@ -275,8 +275,13 @@ describe("native biome backgrounds through installed OSD and native canvas", () 
           width: f.width, success() {} });
         const replaced = items.at(-1);
         const bridge = createBridge({}, attachBiomeBackgroundLayer, clearBiomeBackgroundLayers, layer);
-        bridge.clear(viewer);
+        bridge.clear(viewer, !baked);
         expect(items).not.toContain(replaced);
+        if (!baked) {
+          expect(items).toContain(background);
+          drawer.draw(items);
+          pixelCheck(drawer.context, 257, 64, offset);
+        }
         const paint = vi.fn(), pending = bridge.render(viewer, { worldSize: 70, tileLayers: [], pixelScenesByPW: {} }, undefined, false, paint);
         for (const item of items) item.update(true);
         drawer.draw(items);

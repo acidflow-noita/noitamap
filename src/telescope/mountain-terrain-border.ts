@@ -6,14 +6,13 @@ import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrai
 import { writeRGBA } from './terrain-scenes';
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
-type Patch = { x: number; y: number; bitmap?: ImageBitmap; pending?: Promise<void>; unavailable?: boolean };
+type Patch = { x: number; y: number; bitmap?: ImageBitmap; pending?: Promise<void> };
 
 /** The fast viewer draws its generated terrain and its biome backgrounds in
  * separate rectangular layers. Restore both in the narrow native Mines border
  * between those layers and the authored scene artwork. */
 export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: number[],
-  world: () => Promise<SceneEdgeWorld>, protectedArt: () => Promise<ReturnType<typeof createStaticTerrainMask>>,
-  redraw: () => void) {
+  world: () => Promise<SceneEdgeWorld>, protectedArt: () => Promise<ReturnType<typeof createStaticTerrainMask>>) {
   const patches: Patch[] = [];
   for (const cell of owner.mountainStubs ?? []) for (const pw of worlds) {
     patches.push({ x: ((cell % owner.width) + pw * owner.width) * 512 - owner.width * 256,
@@ -52,7 +51,7 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
     protect.clear(data.data, patch.x, patch.y, 512, 512);
     const bitmap = await createImageBitmap(data);
     if (disposed || !field.current()) bitmap.close();
-    else { patch.bitmap = bitmap; redraw(); }
+    else patch.bitmap = bitmap;
   }
   const overlaps = (p: Patch, a: Bounds) => p.x < a.right && p.x + 512 > a.left && p.y < a.bottom && p.y + 512 > a.top;
   function load(patch: Patch) {
@@ -60,23 +59,6 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   }
   return {
     contains(area: Bounds) { return patches.some(p => overlaps(p, area)); },
-    viewport(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number) {
-      let complete = true;
-      for (const patch of patches) {
-        if (!overlaps(patch, area) || patch.unavailable) continue;
-        if (patch.bitmap) ctx.drawImage(patch.bitmap, patch.x - ox, patch.y - oy);
-        else {
-          complete = false;
-          if (!patch.pending) void load(patch).catch(error => {
-            if (disposed) return;
-            console.warn('[Terrain] Mountain border unavailable', error);
-            patch.unavailable = true;
-            redraw();
-          });
-        }
-      }
-      return complete;
-    },
     async tile(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, wanted: () => boolean) {
       for (const patch of patches) {
         if (!overlaps(patch, area)) continue;

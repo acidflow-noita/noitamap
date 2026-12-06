@@ -150,12 +150,14 @@ export function planInstantTerrainViewport(viewport: any, bounds: ViewportTerrai
   const right = Math.min(bounds.x + bounds.width, visible.x + visible.width);
   const bottom = Math.min(bounds.y + bounds.height, visible.y + visible.height);
   if (![x, y, right, bottom, pixelsPerWorld].every(Number.isFinite) || right <= x || bottom <= y || pixelsPerWorld <= 0) return null;
-  const scale = 1 / pixelsPerWorld;
-  const pixelWidth = Math.max(1, Math.ceil((right - x) * pixelsPerWorld));
-  const pixelHeight = Math.max(1, Math.ceil((bottom - y) * pixelsPerWorld));
-  // Round outward by less than one physical pixel. Drawing clips this small
-  // overscan to the map bounds, preserving uniform sampling and full coverage.
-  return { x, y, width: pixelWidth * scale, height: pixelHeight * scale, scale, pixelWidth, pixelHeight };
+  // Use the same world samples wherever the camera starts. At close zoom
+  // one sample is one game pixel, including on fractional pans and on HiDPI.
+  const scale = Math.max(1, 2 ** Math.floor(Math.log2(1 / pixelsPerWorld)));
+  const left = bounds.x + Math.floor((x - bounds.x) / scale) * scale;
+  const top = bounds.y + Math.floor((y - bounds.y) / scale) * scale;
+  const pixelWidth = Math.ceil((right - left) / scale);
+  const pixelHeight = Math.ceil((bottom - top) / scale);
+  return { x: left, y: top, width: pixelWidth * scale, height: pixelHeight * scale, scale, pixelWidth, pixelHeight };
 }
 
 const releaseImage = releaseTerrainImage;
@@ -182,26 +184,12 @@ function outside(rectangle: ViewportTerrainBounds, covers: ViewportTerrainBounds
   return remaining;
 }
 
-/** One bounded fallback for areas this seed's camera has not visited yet. */
-function initialOverviewPlan(bounds: ViewportTerrainBounds, view: InstantTerrainViewportPlan,
-  maxPixels: number): InstantTerrainViewportPlan | null {
-  if (!outside(bounds, [view]).length) return null;
-  const edge = Math.min(1024, Math.max(view.pixelWidth, view.pixelHeight), Math.floor(Math.sqrt(maxPixels)));
-  if (!(edge >= 1)) return null;
-  const scale = Math.max(bounds.width, bounds.height) / edge;
-  const pixelWidth = Math.min(edge, Math.ceil(bounds.width / scale));
-  const pixelHeight = Math.min(edge, Math.ceil(bounds.height / scale));
-  return { x: bounds.x, y: bounds.y, width: pixelWidth * scale, height: pixelHeight * scale,
-    scale, pixelWidth, pixelHeight };
-}
-
-/** Present complete physical-resolution frames while retaining bounded earlier
- * coverage around them. Navigation coalesces to one pending camera. */
+/** Only finished, world-aligned pixels are eligible for display. */
 export function createInstantTerrainViewport(options: {
   viewer: any;
   bounds: ViewportTerrainBounds;
   signal: AbortSignal;
-  renderFrame: (plan: InstantTerrainViewportPlan, signal: AbortSignal, preparingOverview?: boolean) => Promise<CanvasImageSource>;
+  renderFrame: (plan: InstantTerrainViewportPlan, signal: AbortSignal) => Promise<CanvasImageSource>;
   firstPaint: () => void;
   /** No terrain intersects the camera; readiness must not wait for a tile. */
   emptyView?: () => void;
@@ -209,10 +197,6 @@ export function createInstantTerrainViewport(options: {
   revision?: () => number;
   /** Extra decoded pixels, excluding the currently displayed complete frame. */
   maxRetainedPixels?: number;
-  /** Prepare same-seed coverage before revealing a first close-up frame. */
-  initialOverview?: boolean;
-  /** Ready GPU state can draw the current camera before the Canvas pass. */
-  renderFrameNow?: (plan: InstantTerrainViewportPlan) => CanvasImageSource;
 }) {
   const { bounds, signal } = options;
   const osd = options.viewer.viewer || options.viewer;
@@ -226,22 +210,16 @@ export function createInstantTerrainViewport(options: {
   source.tileExists = () => false;
   source.getTileUrl = () => 'instant-viewport://no-tiles';
   source.downloadTileStart = (job: any) => job.fail('Viewport terrain has no image tiles');
-  const stats = { frames: 0, discarded: 0, renderMs: 0, firstDrawMs: 0, shadedPixels: 0, overviewMs: 0 };
+  const stats = { frames: 0, discarded: 0, renderMs: 0, firstDrawMs: 0, shadedPixels: 0 };
   const started = performance.now();
   type Request = { plan: InstantTerrainViewportPlan; key: string; revision: number };
-  type Frame = Request & { image: CanvasImageSource; borrowed?: boolean };
+  type Frame = Request & { image: CanvasImageSource };
   let frame: Frame | undefined;
-  let overview: Frame | undefined;
-  // A synchronous GPU view covers newly exposed terrain on the very next
-  // draw. Its startup overview is never needed for live navigation, and
-  // otherwise shades all nine regions before the requested camera can paint.
-  let overviewReady = !options.initialOverview || !!options.renderFrameNow;
   let retained: Frame[] = [];
   const maxRetainedPixels = Math.max(0, options.maxRetainedPixels ?? 8 * 1024 * 1024);
-  const overviewPixels = () => overview ? overview.plan.pixelWidth * overview.plan.pixelHeight : 0;
   Object.defineProperties(stats, {
-    retainedFrames: { enumerable: true, get: () => retained.length + Number(!!overview) },
-    retainedBytes: { enumerable: true, get: () => (overviewPixels() + retained.reduce((sum, entry) => sum + entry.plan.pixelWidth * entry.plan.pixelHeight, 0)) * 4 },
+    retainedFrames: { enumerable: true, get: () => retained.length },
+    retainedBytes: { enumerable: true, get: () => retained.reduce((sum, entry) => sum + entry.plan.pixelWidth * entry.plan.pixelHeight, 0) * 4 },
   });
   let pending: Request | undefined;
   let active: Request | undefined;
@@ -256,27 +234,17 @@ export function createInstantTerrainViewport(options: {
     const useful = candidates.filter(entry => {
       // Only current coverage is guaranteed to survive the budget selection.
       // Older frames may cover each other but either could be evicted below.
-      if (outside(entry.plan, [frame!.plan]).length) return true;
+      if (entry.plan.scale !== frame!.plan.scale || outside(entry.plan, [frame!.plan]).length) return true;
       releaseImage(entry.image);
       return false;
     });
-    // Keep recent nearby detail for small zoom-outs. Ranking every slot by
-    // area discarded the previous close-up and magnified distant overviews.
+    // Prefer recent finished frames bordering the current one.
     const overlaps = (plan: ViewportTerrainBounds) => plan.x < frame!.plan.x + frame!.plan.width
       && plan.x + plan.width > frame!.plan.x && plan.y < frame!.plan.y + frame!.plan.height
       && plan.y + plan.height > frame!.plan.y;
-    const overlapOrder = (a: Frame, b: Frame) => Number(overlaps(b.plan)) - Number(overlaps(a.plan));
-    const ranked = [...useful].reverse().sort(overlapOrder);
-    // A dedicated full-map overview already protects large jumps. Without
-    // one, reserve just the broadest fallback, even under a one-frame budget.
-    if (!overview && ranked.length) {
-      const broadest = [...ranked].sort((a, b) => overlapOrder(a, b)
-        || b.plan.width * b.plan.height - a.plan.width * a.plan.height)[0];
-      ranked.splice(ranked.indexOf(broadest), 1);
-      ranked.unshift(broadest);
-    }
+    const ranked = [...useful].reverse().sort((a, b) => Number(overlaps(b.plan)) - Number(overlaps(a.plan)));
     const kept = new Set<Frame>();
-    let pixels = overviewPixels();
+    let pixels = 0;
     for (const entry of ranked) {
       const size = entry.plan.pixelWidth * entry.plan.pixelHeight;
       if (kept.size < 3 && pixels + size <= maxRetainedPixels) { kept.add(entry); pixels += size; }
@@ -299,33 +267,25 @@ export function createInstantTerrainViewport(options: {
   }
   function pump(): void {
     if (active || !pending || destroyed || failed || signal.aborted) return;
-    const fallbackPlan = overviewReady ? null : initialOverviewPlan(bounds, pending.plan, maxRetainedPixels);
-    const request = fallbackPlan ? { plan: fallbackPlan, key: 'initial-overview', revision: pending.revision } : pending;
-    if (!fallbackPlan) pending = undefined;
+    const request = pending;
+    pending = undefined;
     active = request;
     const drawController = controller = new AbortController();
     const began = performance.now();
     void Promise.resolve().then(() => {
       drawController.signal.throwIfAborted();
-      return options.renderFrame(request.plan, drawController.signal, !!fallbackPlan);
+      return options.renderFrame(request.plan, drawController.signal);
     }).then(image => {
-      if ((painted && options.renderFrameNow) || destroyed || signal.aborted || drawController.signal.aborted || request.revision !== revision()
-        || (!fallbackPlan && frame?.key === desiredKey && request.key !== desiredKey)) {
+      if (destroyed || signal.aborted || drawController.signal.aborted || request.revision !== revision()
+        || request.key !== desiredKey) {
         releaseImage(image);
         stats.discarded++;
         return;
       }
       if (!image) throw new Error('Viewport terrain returned no frame');
-      if (fallbackPlan) {
-        overview = { ...request, image };
-        overviewReady = true;
-        stats.overviewMs += performance.now() - began;
-      } else {
-        const previous = frame;
-        frame = { ...request, image };
-        if (!outside(bounds, [request.plan]).length) overviewReady = true;
-        if (previous) remember(previous);
-      }
+      const previous = frame;
+      frame = { ...request, image };
+      if (previous) remember(previous);
       stats.frames++;
       stats.renderMs += performance.now() - began;
       stats.shadedPixels += request.plan.pixelWidth * request.plan.pixelHeight;
@@ -353,8 +313,25 @@ export function createInstantTerrainViewport(options: {
       const version = revision();
       const key = [plan.x, plan.y, plan.pixelWidth, plan.pixelHeight, plan.scale, version].join('/');
       desiredKey = key;
-      if (painted && options.renderFrameNow) { pending = undefined; return; }
-      if (key === active?.key || key === frame?.key) { pending = undefined; return; }
+      const covers = (entry: Frame) => entry.revision === version && entry.plan.scale === plan.scale &&
+        entry.plan.x <= plan.x && entry.plan.y <= plan.y && entry.plan.x + entry.plan.width >= plan.x + plan.width &&
+        entry.plan.y + entry.plan.height >= plan.y + plan.height;
+      const match = frame && covers(frame) ? frame : retained.find(covers);
+      if (match) {
+        if (match !== frame) {
+          const previous = frame;
+          retained = retained.filter(entry => entry !== match);
+          frame = match;
+          if (previous) remember(previous);
+        }
+        desiredKey = match.key;
+        pending = undefined;
+        return;
+      }
+      if (key === active?.key) { pending = undefined; return; }
+      if (active && (active.plan.scale !== plan.scale || active.plan.x + active.plan.width <= plan.x ||
+        plan.x + plan.width <= active.plan.x || active.plan.y + active.plan.height <= plan.y ||
+        plan.y + plan.height <= active.plan.y)) controller?.abort();
       pending = { plan, key, revision: version };
       pump();
     } catch (error) { fail(error); }
@@ -364,26 +341,8 @@ export function createInstantTerrainViewport(options: {
     refresh();
     const plan = planInstantTerrainViewport(viewport, bounds);
     if (!plan) return true;
-    if (painted && options.renderFrameNow) {
-      try {
-        const start = performance.now();
-        const image = options.renderFrameNow(plan);
-        const changed = frame?.key !== desiredKey;
-        if (frame && !frame.borrowed) releaseImage(frame.image);
-        retained.forEach(entry => releaseImage(entry.image)); retained = [];
-        frame = { plan, image, key: desiredKey!, revision: revision(), borrowed: true };
-        stats.frames++; stats.renderMs += performance.now() - start;
-        stats.shadedPixels += plan.pixelWidth * plan.pixelHeight;
-        if (changed) osd.raiseEvent?.('terrain-frame-ready');
-      } catch (error) { fail(error); return true; }
-    }
     if (!frame) return true;
-    // Clip fallback coverage out of every newer frame, including transparent
-    // pixels. It cannot overwrite sharp terrain or resurrect erased material.
-    // An overview may fill unseen regions at a similar zoom. Magnifying it
-    // into a close-up shows its square samples until the new camera is ready.
-    const frames = [...(overview ? [overview] : []), ...retained, frame]
-      .filter(entry => entry.plan.scale <= Math.max(1, plan.scale * 2));
+    const frames = [...retained, frame].filter(entry => entry.plan.scale === plan.scale && entry.revision === revision());
     const ratio = density();
     const point = (x: number, y: number) => viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true);
     for (let index = 0; index < frames.length; index++) {
@@ -424,10 +383,8 @@ export function createInstantTerrainViewport(options: {
     if (destroyed) return;
     destroyed = true;
     stop();
-    if (frame && !frame.borrowed) releaseImage(frame.image);
+    if (frame) releaseImage(frame.image);
     frame = undefined;
-    if (overview) releaseImage(overview.image);
-    overview = undefined;
     for (const entry of retained) releaseImage(entry.image);
     retained = [];
   };

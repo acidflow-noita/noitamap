@@ -122,9 +122,8 @@ export async function run() {
     // Run the actual detail layer in seed space, and the full-lattice baker
     // independently over multi-tile rectangles in both directions.
     const world = await worldEdgesFor(generation, () => true);
-    let firstRedraw!: () => void, worldLoads = 0;
-    const rendered = new Promise<void>(resolve => { firstRedraw = resolve; });
-    const detailLayer = createWorldEdgeDetail(generation, async () => { worldLoads++; return world; }, () => capturedSceneMasks(generation), firstRedraw);
+    let worldLoads = 0;
+    const detailLayer = createWorldEdgeDetail(generation, async () => { worldLoads++; return world; }, () => capturedSceneMasks(generation));
     const actual = async (x: number, y: number, width: number) => {
       const ctx = new OffscreenCanvas(width, 128).getContext('2d')!;
       await detailLayer.tile(ctx as any, {left:x, top:y, right:x+width, bottom:y+128}, x, y, () => true);
@@ -134,12 +133,10 @@ export async function run() {
     try {
       const view = new OffscreenCanvas(128, 128).getContext('2d')!;
       const area = { left: -512, top: 512, right: -384, bottom: 640 };
-      const show = (scale: number) => detailLayer.viewport(view as any, area, scale, area.left, area.top);
-      show(0.5);
+      const draw = (step: number) => detailLayer.tile(view as any, area, area.left, area.top, () => true, step);
+      await draw(8);
       const overviewLoads = worldLoads;
-      show(1);
-      await rendered;
-      show(1);
+      await draw(1);
       const visible = view.getImageData(0, 0, 128, 128).data;
       const tile = await actual(area.left, area.top, 128);
       const viewportMatchesTile = tile.some(v => v !== 0) && visible.every((v, i) => v === tile[i]);
