@@ -5518,10 +5518,15 @@ export async function renderGenerationResult(
         void work.catch(() => {}); // Terrain may fail or retire before joining.
         preparedScenes = { result: sceneResult, work };
       }
-      const { addInstantTerrain } = await loadInstantTerrain();
+      const loadMasks = () => instantSceneMasks(result);
+      // A fresh generation needs its masks before taking ownership of the
+      // drawer. Only a saved generation can supply an already-clipped frame.
+      const [{ addInstantTerrain }, masks] = await Promise.all([
+        loadInstantTerrain(), restoreTerrain && cacheKey ? loadMasks : loadMasks(),
+      ]);
       if (currentGenerationId !== generationId) return;
       if (glTerrainDeps) instant = await addInstantTerrain(viewer, result, glTerrainDeps,
-        () => instantSceneMasks(result), () => currentGenerationId === generationId,
+        masks, () => currentGenerationId === generationId,
         item => dynamicTiledImages.add(item), wrappedOnFirstPaint,
         error => {
           if (currentGenerationId !== generationId) return;
