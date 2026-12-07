@@ -775,7 +775,7 @@ async function handleAccountAction(request: Request, env: Env, secrets: SessionS
     const remaining = await unlinkIdentity(env.ACCOUNT_DB, account, provider);
     if (!remaining) return jsonResponse({ error: 'Keep at least one connected sign-in method.' }, origin, 409);
     securityEvent('unlink', remaining.id, provider);
-    return jsonResponse({ authenticated: false }, origin);
+    return jsonResponse(await issueAccountSession(env, remaining, secrets), origin);
   }
   const redirect = typeof body.redirect === 'string' ? allowedRedirect(body.redirect, env) : origin;
   if (!hasLoginNonce(redirect)) return jsonResponse({ error: 'Start this connection from the map.' }, origin, 400);

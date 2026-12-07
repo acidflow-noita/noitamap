@@ -113,10 +113,7 @@ class AuthService {
     let storageRefresh: ReturnType<typeof setTimeout> | undefined;
     window.addEventListener('storage', event => {
       if (event.key !== null && event.key !== JWT_KEY && event.key !== REFRESH_KEY) return;
-      this.sessionGeneration++;
-      this.playerTicket = undefined;
-      this.playerTicketPending = undefined;
-      this.membershipPending = undefined;
+      this.invalidateAccountRequests();
       clearTimeout(storageRefresh);
       storageRefresh = setTimeout(() => { void this.checkAuth(); }, 50);
     });
@@ -306,13 +303,7 @@ class AuthService {
     linkingAvailable?: boolean;
     linkedAccounts?: LinkedAccount[];
   }): void {
-    if (this.state.authenticated && this.state.accountId !== data.accountId) {
-      this.sessionGeneration++;
-      this.playerTicket = undefined;
-      this.playerTicketPending = undefined;
-      this.membershipPending = undefined;
-      this.membershipCheckedAt = 0;
-    }
+    if (this.state.authenticated && this.state.accountId !== data.accountId) this.invalidateAccountRequests();
     this.state = {
       authenticated: true,
       username: data.username || null,
@@ -327,10 +318,14 @@ class AuthService {
     this.notifyListeners();
   }
 
-  private setUnauthenticated(): AuthState {
+  private invalidateAccountRequests(): void {
     this.sessionGeneration++;
     this.playerTicket = undefined; this.playerTicketPending = undefined;
     this.membershipPending = undefined; this.membershipCheckedAt = 0;
+  }
+
+  private setUnauthenticated(): AuthState {
+    this.invalidateAccountRequests();
     this.state = {
       authenticated: false,
       username: null,
@@ -370,13 +365,18 @@ class AuthService {
   }
 
   async unlink(provider: 'patreon' | 'twitch'): Promise<void> {
+    const owner = this.state.accountId, generation = this.sessionGeneration;
+    if (!owner) throw new Error('Sign in to continue.');
     const response = await this.accountRequest('/auth/unlink', { provider });
     const data = await response.json();
-    if (!response.ok) {
+    if (this.sessionGeneration !== generation || this.state.accountId !== owner) return;
+    if (!response.ok || !data.authenticated || data.accountId !== owner || !data.token || !data.refresh_token) {
       const { authSecurityMessage } = await import('./security-messages');
       throw new Error(await authSecurityMessage(data.error || '', 'Could not disconnect this account.'));
     }
-    this.clearSession();
+    this.invalidateAccountRequests();
+    sessionStorage.removeItem(PENDING_LINK_KEY);
+    this.storeSession(data);
   }
 
   private storeSession(data: { token: string; refresh_token?: string } & Parameters<AuthService['applyAuthData']>[0]): void {
@@ -405,6 +405,7 @@ class AuthService {
   }
 
   private async accountRequest(path: string, body?: Record<string, unknown>, expectedAccount?: string): Promise<Response> {
+    const generation = this.sessionGeneration;
     const send = () => {
       if (expectedAccount && this.state.accountId !== expectedAccount) throw new Error('Your account changed. Reopen the poll.');
       return fetch(`${AUTH_WORKER_URL}${path}`, {
@@ -415,7 +416,8 @@ class AuthService {
       });
     };
     let response = await send();
-    if (response.status === 401 && await this.tryRefresh()) response = await send();
+    if (response.status === 401 && this.sessionGeneration === generation && await this.tryRefresh()
+      && this.sessionGeneration === generation) response = await send();
     return response;
   }
 

@@ -93,8 +93,8 @@ export async function saveIdentity(db: D1Database, identity: VerifiedIdentity, t
 
 export async function unlinkIdentity(db: D1Database, account: Account, provider: Provider): Promise<Account | null> {
   // Both the count guard and version guard run in the same SQL statement.
-  // A delete trigger revokes existing account sessions, including the removed
-  // provider's sessions; the caller signs in again through a remaining one.
+  // The delete trigger invalidates the old version. Only the requesting
+  // browser receives a new session for the remaining identity.
   const removed = await db.prepare(`DELETE FROM auth_identities
     WHERE account_id = ? AND provider = ?
     AND EXISTS (SELECT 1 FROM auth_accounts WHERE id = ? AND version = ?)

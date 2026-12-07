@@ -359,19 +359,25 @@ describe('durable linked Pro accounts', () => {
     expect((await check(second.token)).linkedAccounts).toHaveLength(1);
   });
 
-  it('keeps a usable sign-in method and revokes old sessions after unlinking', async () => {
+  it.each(['patreon', 'twitch'] as const)('keeps the remaining sign-in and revokes old sessions after disconnecting %s', async provider => {
     const owner = await login('patreon');
     expect((await request('/auth/unlink', owner.token, { provider: 'patreon' })).status).toBe(409);
     const linked = await (await link(owner.token, 'twitch', 'twitch')).json() as any;
-    const result = await request('/auth/unlink', linked.token, { provider: 'patreon' });
+    const result = await request('/auth/unlink', linked.token, { provider });
     const remaining = await result.json() as any;
-    expect(remaining).toEqual({ authenticated: false });
-    const signedInAgain = await login('twitch');
-    expect((await check(signedInAgain.token)).linkedAccounts).toHaveLength(1);
+    const kept = provider === 'patreon' ? 'twitch' : 'patreon';
+    const state = { authenticated: true, accountId: linked.accountId, provider: kept, isSubscriber: kept === 'patreon',
+      linkedAccounts: [expect.objectContaining({ provider: kept })] };
+    expect(result.status).toBe(200);
+    expect(remaining).toMatchObject(state);
+    expect(await check(remaining.token)).toMatchObject(state);
+    const renewed = await (await request('/auth/refresh', remaining.refresh_token, {})).json() as any;
+    expect(renewed).toMatchObject(state);
+    expect(await check(renewed.token)).toMatchObject(state);
     expect(await check(linked.token)).toEqual({ authenticated: false });
     expect(await (await request('/auth/refresh', linked.refresh_token, {})).json()).toEqual({ authenticated: false });
-    expect((await request('/auth/unlink', signedInAgain.token, { provider: 'twitch' })).status).toBe(409);
-    expect((await request('/auth/game-ticket', signedInAgain.token, {})).status).toBe(403);
+    expect((await request('/auth/unlink', renewed.token, { provider: kept })).status).toBe(409);
+    if (kept === 'twitch') expect((await request('/auth/game-ticket', renewed.token, {})).status).toBe(403);
   });
 
   it.each([

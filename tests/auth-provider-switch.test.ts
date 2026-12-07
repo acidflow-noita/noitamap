@@ -83,6 +83,32 @@ describe('authenticated provider connections', () => {
     expect(localStorage.getItem('noitamap_refresh_jwt')).toBe('new-refresh');
   });
 
+  it('stores the remaining Twitch session across a map reload after disconnecting Patreon', async () => {
+    const remaining = { authenticated: true, accountId: 'account-1', provider: 'twitch', isSubscriber: false,
+      linkedAccounts: [{ provider: 'twitch', username: 'viewer' }] };
+    fetcher.mockResolvedValueOnce(Response.json({ ...remaining, token: 'kept-twitch', refresh_token: 'kept-refresh' }));
+    await auth.unlink('patreon');
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ provider: 'patreon' });
+    expect(auth.getState()).toMatchObject(remaining);
+    expect(localStorage.getItem('noitamap_refresh_jwt')).toBe('kept-refresh');
+    fetcher.mockResolvedValueOnce(Response.json(remaining));
+    await auth.checkAuth();
+    expect(fetcher.mock.calls[1][1].headers.Authorization).toBe('Bearer kept-twitch');
+    expect(auth.getState()).toMatchObject(remaining);
+  });
+
+  it('does not restore a disconnected session after the user signs out while unlinking', async () => {
+    let finish!: (response: Response) => void;
+    fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const disconnect = auth.unlink('patreon');
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await auth.logout();
+    finish(Response.json({ authenticated: true, accountId: 'account-1', provider: 'twitch', token: 'late', refresh_token: 'late' }));
+    await disconnect;
+    expect(auth.getState().authenticated).toBe(false);
+    expect(auth.hasSavedSession()).toBe(false);
+  });
+
   it.each(['check', 'refresh'])('ignores a delayed %s body after a different account signs in', async path => {
     let finish!: (value: unknown) => void;
     if (path === 'refresh') localStorage.removeItem('noitamap_jwt');
