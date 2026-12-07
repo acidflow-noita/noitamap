@@ -14,6 +14,28 @@ const root = resolve(import.meta.dirname, "..");
 afterEach(() => vi.unstubAllEnvs());
 
 describe("browser build boundaries", () => {
+  it.each(["noita-telescope", "noita-telescope-vm"])("initializes both %s palettes from three raw PNG reads", async fork => {
+    const path = resolve(root, `lib/${fork}/js/image_processing.js`);
+    const original = await readFile(path, "utf8");
+    const { code } = await browserTelescopeSource(original, path);
+    const sample = (rgb: number) => ({ data: new Uint8Array([rgb, rgb, rgb, 255]) });
+    const load = vi.fn(async (url: string, _options?: { bitmap: boolean }) =>
+      sample(url.includes('_background') ? 2 : url.includes('_foreground') ? 3 : 1));
+    const initialize = async (source: string) => {
+      const lookup = source.match(/async function createBiomeColorLookup\([\s\S]*?\n\}/)![0];
+      const init = source.match(/function initBiomeColors\(\) \{[\s\S]*?\n\}/)![0];
+      return new Function('loadPNG', 'BIOME_COLOR_TO_NAME', `let _initPromise, BIOME_BACKGROUND_COLORS, BIOME_COLOR_LOOKUP,
+        TILE_OVERLAY_COLORS, TILE_FOREGROUND_COLORS; ${lookup}\n${init}
+        return initBiomeColors().then(() => [BIOME_BACKGROUND_COLORS, BIOME_COLOR_LOOKUP, TILE_OVERLAY_COLORS, TILE_FOREGROUND_COLORS]);`)(
+        load, { [0x010101]: 'coalmine' });
+    };
+    const expected = await initialize(original);
+    load.mockClear();
+    expect(await initialize(code)).toEqual(expected);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(load.mock.calls.every(([, options]) => options?.bitmap === false)).toBe(true);
+  });
+
   it.each(["noita-telescope", "noita-telescope-vm"])(
     'audits the tile-generation algorithm before adding scheduling checkpoints in %s',
     async fork => {

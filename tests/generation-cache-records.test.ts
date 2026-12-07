@@ -36,6 +36,16 @@ it('reads an untouched legacy generation and replaces it atomically with pages',
   expect(await readGenerationCache(storage, fixture.db, 'generations', original.cacheKey)).toEqual(replacement);
 });
 
+it('restores four small world pages with one bulk read', async () => {
+  const fixture = generationCacheDB(), storage = owner(), value = entry(1);
+  const snapshot = { ...value, poisByPW: { ...value.poisByPW, '-1,-1': value.poisByPW['0,0'] },
+    pixelScenesByPW: { ...value.pixelScenesByPW, '1,1': value.pixelScenesByPW['0,0'] } };
+  await writeGenerationCache(storage, fixture.db, 'generations', snapshot);
+  const reads = vi.spyOn(storage, 'read');
+  expect(await readGenerationCache(storage, fixture.db, 'generations', value.cacheKey)).toEqual(snapshot);
+  expect(reads).toHaveBeenCalledTimes(2); // one header and one range covering both sections
+});
+
 it('rolls back failed replacement pages and retains the previous complete generation', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const fixture = generationCacheDB(), storage = owner(), original = entry(1000);

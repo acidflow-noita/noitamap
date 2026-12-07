@@ -118,17 +118,13 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
         !(dirname(file) === backgrounds && /\.png$/i.test(file))
       )
         return;
-      if (archiveChanged) {
-        devAssets = undefined;
-        inputs.invalidate();
-      }
+      devAssets = undefined;
+      inputs.invalidate();
       const { moduleGraph, hot } = this.environment;
       const module = moduleGraph.getModuleById(id);
       if (module) moduleGraph.invalidateModule(module);
-      if (archiveChanged) {
-        const pages = moduleGraph.getModuleById(pagesId);
-        if (pages) moduleGraph.invalidateModule(pages);
-      }
+      const pages = moduleGraph.getModuleById(pagesId);
+      if (pages) moduleGraph.invalidateModule(pages);
       hot.send({ type: "full-reload", path: "*" });
       return [];
     },

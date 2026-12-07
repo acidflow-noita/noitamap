@@ -33,6 +33,17 @@ it('does not claim biome generation or a completed download before the map route
   expect(strip().classList.contains('visible')).toBe(true);
 });
 
+it('keeps cache lookup and restored terrain paint labelled as map loading', () => {
+  progress.start(); progress.setBaked(false); progress.show();
+  expect(title()).toBe('loading.maps');
+  progress.update('download', 100);
+  expect(title()).toBe('loading.maps');
+  progress.restoreGeneration(); progress.update('generation', 100);
+  expect(title()).toBe('loading.maps');
+  progress.start(); progress.update('generation', 30);
+  expect(title()).toBe('loading.mapData.generating');
+});
+
 it('keeps earlier live phases filled and weights each segment consistently with the displayed percentage', () => {
   progress.start(); progress.setBaked(false);
   progress.update('download', 30);

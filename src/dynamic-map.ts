@@ -59,6 +59,8 @@ export interface DynamicMapOptions {
   onMapReplacementStart?: () => void;
   /** Covers the whole current request, including lookup, metadata and failures. */
   onRequestStateChange?: (pending: boolean) => void;
+  /** The renderer is restoring an already generated seed. */
+  onGenerationCacheHit?: () => void;
   /** Called when generation starts / ends (for loading indicator) */
   onLoadingChange?: (isLoading: boolean) => void;
   /** Called with the seed that was used (after resolution) */
@@ -266,11 +268,16 @@ async function runDynamicMapRequest(
     prewarmInstantTerrain();
     prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode);
   }
+  async function prepareArtwork() {
+    const start = performance.now();
+    await initTelescope({ presentationOnly: true });
+    if (myToken === generationToken)
+      console.log(`[DynamicMap] Presentation assets: ${((performance.now() - start) / 1000).toFixed(2)}s`);
+  }
   // Explicit live GPU requests need these assets regardless of daily identity.
-  // Download/decode them while the daily lookup runs, preserving its unlock rules.
   // Capture rejection immediately; an obsolete request may never await this work.
   const earlyInit = noBaked && isInstantTerrainEnabled()
-    ? initTelescope({ presentationOnly: true }).then(() => null, error => ({ error }))
+    ? prepareArtwork().then(() => null, error => ({ error }))
     : null;
 
   // Auto-detect daily seed: if not explicitly daily, compare against today's daily.
@@ -510,9 +517,10 @@ async function runDynamicMapRequest(
       fullPixelsBaked: bakedData?.probe.baked === true && bakedData.probe.fullPixelsBaked,
     } }));
 
-    let t = performance.now();
+    let t: number;
     let result: GenerationResult | null = null;
     let restoreTerrain = false;
+    let saving: Promise<void> | undefined;
     // Daily equipment differs from a normal run of the same seed.
     // Keep old daily records out of this lookup without clearing terrain assets.
     let cacheKey = generationCacheKey(seed, unlockKey, isDaily, gameMode, ngPlus);
@@ -529,32 +537,40 @@ async function runDynamicMapRequest(
     if (isInstantTerrainEnabled()) restoreTerrainView(viewer, cacheKey);
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
+    const lookupStarted = performance.now();
     const cacheReady = ensureTelescopeCacheVersion().then(() => getCachedGeneration(cacheKey));
     const assetsReady = earlyInit
       ? earlyInit.then(failure => { if (failure) throw failure.error; })
-      : initTelescope({ presentationOnly: true });
+      : prepareArtwork();
     // A cache miss can start the generator and side workers while artwork is
     // loading. A usable stored HD map only needs presentation.
     const generatorReady = cacheReady.then(async cached => {
       if (myToken !== generationToken) return null;
       const usable = cached?.tileLayers?.length && (cached.gameMode ?? "normal") === gameMode && cached.ngPlus === ngPlus
         ? cached : null;
+      console.log(`[DynamicMap] Generation cache: ${((performance.now() - lookupStarted) / 1000).toFixed(2)}s (${usable ? "HIT" : "MISS"})`);
+      if (usable) opts.onGenerationCacheHit?.();
       if (!usable) prewarmParallelWorlds(lightMode ? [0] : undefined);
       const legacyNG = usable && ngPlus > 0 && !usable.biomeData.ngPlusWallCells;
       if (!usable || legacyNG || !isInstantTerrainEnabled()) {
         await initTelescope();
         if (legacyNG && myToken === generationToken) restoreNGPlusTerrainCells(ngPlus, usable.biomeData);
       }
+      // A complete saved layout can upload while scene artwork is still loading.
+      // The renderer keeps its existing first-paint barrier for both.
+      if (usable && myToken === generationToken && isInstantTerrainEnabled())
+        void prepareInstantTerrainResources(usable, () => myToken === generationToken).catch(error =>
+          console.warn("[DynamicMap] Terrain preparation unavailable:", error));
       return usable;
     });
     [result] = await Promise.all([generatorReady, assetsReady]);
     if (myToken !== generationToken) return null;
     restoreTerrain = !!result;
-    console.log(`[DynamicMap] Assets + cache: ${((performance.now() - t) / 1000).toFixed(2)}s (${result ? "HIT" : "MISS"})`);
 
     if (!result) {
       // 2. Generate with unlock state
       t = performance.now();
+      window.dispatchEvent(new CustomEvent("biomeGenerationProgress", { detail: { percentage: 0 } }));
       console.log(`[DynamicMap] Generating seed ${seed} (unlocks: ${unlocks ? unlocks.length + "/" + UNLOCK_KEYS.length : "all"})...`);
       result = await generateDynamicMap({ seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
         onTerrainReady: isInstantTerrainEnabled() && !bakedData?.probe.baked ? terrain => {
@@ -566,14 +582,12 @@ async function runDynamicMapRequest(
       if (myToken !== generationToken) return null;
       console.log(`[DynamicMap] Generation: ${((performance.now() - t) / 1000).toFixed(2)}s`);
 
-      // 3. Store in cache (fire-and-forget -- don't block render)
-      cacheGeneration(cacheKey, seed, result).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
+      // Save alongside rendering. A reload after completion must see the committed snapshot.
+      saving = cacheGeneration(cacheKey, seed, result).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
     }
     } // end telescope path
 
-    if (isInstantTerrainEnabled() && !bakedData?.probe.baked) {
-      // Cached generations did not pass through onTerrainReady. The backend
-      // coalesces this with the early callback for newly generated seeds.
+    if (!restoreTerrain && isInstantTerrainEnabled() && !bakedData?.probe.baked) {
       void prepareInstantTerrainResources(result, () => myToken === generationToken).catch(error =>
         console.warn("[DynamicMap] Terrain preparation unavailable:", error));
     }
@@ -659,6 +673,8 @@ async function runDynamicMapRequest(
     await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, cacheKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain);
     if (myToken !== generationToken) return null;
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);
+    if (saving) await saving;
+    if (myToken !== generationToken) return null;
     lastResult = result;
     setWeatherTerrain(viewer, result);
     dynamicRendered = true;

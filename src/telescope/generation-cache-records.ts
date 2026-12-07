@@ -6,6 +6,9 @@ const FORMAT = 'generation-pages-v1';
 const PAGE_ITEMS = 1024;
 const WRITE_BATCH = 2;
 const READ_BATCH = 4;
+// A reload can queue behind a generation transaction from another document.
+// Reading the full seed snapshot is worth waiting longer for than one bitmap.
+export const GENERATION_READ_WAIT_MS = 30_000;
 const sections = ['poisByPW', 'pixelScenesByPW'] as const;
 type Section = typeof sections[number];
 interface GenerationEntry {
@@ -115,28 +118,29 @@ export async function readGenerationCache<T extends GenerationEntry>(
 ): Promise<T | undefined> {
   const transaction = db.transaction(storeName, 'readonly');
   const store = transaction.objectStore(storeName);
-  const header = await storage.read<Header<T> | undefined>(store.get(key(cacheKey, -1)));
-  if (!header?.format) return storage.read<T | undefined>(store.get(cacheKey));
+  const header = await storage.read<Header<T> | undefined>(store.get(key(cacheKey, -1)), GENERATION_READ_WAIT_MS);
+  if (!header?.format) return storage.read<T | undefined>(store.get(cacheKey), GENERATION_READ_WAIT_MS);
   if (header.format !== FORMAT || header.value?.cacheKey !== cacheKey || !Array.isArray(header.arrays)
     || !Number.isSafeInteger(header.pageItems) || header.pageItems < 1) return;
   const value = header.value;
   const seen = new Set<string>();
   let page = 0;
+  let batch: Page[] = [];
   for (const { section, world, length } of header.arrays) {
     if (!sections.includes(section) || typeof world !== 'string' || !Number.isSafeInteger(length) || length < 0
       || !Object.hasOwn(value[section] ?? {}, world) || !Array.isArray(value[section][world])
       || value[section][world].length || seen.has(`${section}/${world}`)) return;
     seen.add(`${section}/${world}`);
     for (let offset = 0; offset < length;) {
-      const count = Math.min(READ_BATCH, Math.ceil((length - offset) / header.pageItems));
-      const records = await storage.read<Page[]>(store.getAll(range(cacheKey, page, page + count - 1)));
-      if (records.length !== count) return;
-      for (const record of records) {
-        if (record.cacheKey?.[2] !== page++ || record.timestamp !== header.timestamp || !Array.isArray(record.values)
-          || record.values.length !== Math.min(header.pageItems, length - offset)) return;
-        value[section][world].push(...record.values);
-        offset += record.values.length;
-      }
+      // Page numbers are consecutive across worlds and sections. One IDB
+      // round trip can read several small worlds without cloning a whole seed.
+      if (!batch.length) batch = await storage.read<Page[]>(
+        store.getAll(range(cacheKey, page, page + READ_BATCH - 1)), GENERATION_READ_WAIT_MS);
+      const record = batch.shift();
+      if (!record || record.cacheKey?.[2] !== page++ || record.timestamp !== header.timestamp || !Array.isArray(record.values)
+        || record.values.length !== Math.min(header.pageItems, length - offset)) return;
+      value[section][world].push(...record.values);
+      offset += record.values.length;
     }
   }
   for (const section of sections) for (const world of Object.keys(value[section] ?? {}))

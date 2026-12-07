@@ -1,4 +1,5 @@
 import { biomeBackgroundRevisions } from 'virtual:noitamap-data-archives';
+import { getZip } from '../data-archive';
 import { BIOME_BACKGROUND_MAP, NG_PLUS_ORB_BACKGROUNDS, NG_PLUS_WALL_TEXTURE, STATIC_TERRAIN_BIOMES, CARVED_ROOM_BIOMES, WORLD_HEIGHT } from './terrain-policy';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
 import { createBiomeBackgroundTiles, type BiomeBackgroundRegion } from './biome-background-tile-source';
@@ -93,14 +94,18 @@ export function generatedBiomeBackgroundGeometry(pixels: Uint32Array, worldSize:
 }
 
 const decodedTextures = new Map<string, ImageBitmap>();
-async function loadTexture(path: string) {
+async function loadTexture(path: string, pack: Awaited<ReturnType<typeof getZip>>) {
   if (path === NG_PLUS_WALL_TEXTURE) {
-    const { getDataZip } = await import('../data-archive');
-    const file = (await getDataZip())?.file(path);
+    const file = (await getZip('main'))?.file(path);
     if (!file) throw new Error('Missing NG+ wall material texture');
     return createImageBitmap(new Blob([await file.async('arraybuffer')], { type: 'image/png' }));
   }
   const filename = path.split('/').pop()!;
+  const entry = pack?.file(filename);
+  if (entry) {
+    try { return await createImageBitmap(await entry.async('blob')); }
+    catch { /* An older offline installation may only have the standalone PNG. */ }
+  }
   const revision = biomeBackgroundRevisions[filename];
   if (!revision) throw new Error("Missing biome background revision: " + filename);
   const response = await immutableTelescopeAssets.fetch("biome-background/" + filename, revision,
@@ -112,8 +117,11 @@ async function loadTexture(path: string) {
 async function loadLayer(geometry: ReturnType<typeof biomeBackgroundGeometry>) {
   const started = performance.now();
   const textures = new Map<string, ImageBitmap>();
-  const outcomes = await Promise.allSettled([...new Set(geometry.regions.map(region => region.textureKey))].map(async path => {
-    textures.set(path, decodedTextures.get(path) ?? await loadTexture(path));
+  const paths = [...new Set(geometry.regions.map(region => region.textureKey))];
+  const pack = paths.some(path => path !== NG_PLUS_WALL_TEXTURE && !decodedTextures.has(path))
+    ? await getZip('biome_backgrounds', true) : null;
+  const outcomes = await Promise.allSettled(paths.map(async path => {
+    textures.set(path, decodedTextures.get(path) ?? await loadTexture(path, pack));
   }));
   const failed = outcomes.find(result => result.status === "rejected");
   for (const [path, bitmap] of textures) {

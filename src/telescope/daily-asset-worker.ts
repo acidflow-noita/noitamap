@@ -1,6 +1,5 @@
 import { warmAssetPage } from '../data-archive';
 import { warmPages } from 'virtual:noitamap-asset-pages';
-import { biomeBackgroundRevisions } from 'virtual:noitamap-data-archives';
 import { packs, provenance as scenes } from 'virtual:noitamap-scene-assets';
 import { provenance as terrain } from 'virtual:noitamap-telescope-asset-identity';
 import { url as atlas, revision as atlasRevision } from 'virtual:noitamap-marker-atlas';
@@ -35,8 +34,6 @@ export async function prepareDailyAssets(request: DailyAssetRequest, report: (re
   for (const name of [fork, 'pixels'] as const) asset('prepared-scenes/' + name, scenes, packs[name].url);
   for (const [name, url] of Object.entries(fullPixelDataAssets)) asset('full-pixel/' + name, terrain, url, false, name);
   for (const page of warmPages) jobs.push([page.file, page.revision, () => warmAssetPage(page, request.baseUrl)]);
-  for (const [name, revision] of Object.entries(biomeBackgroundRevisions))
-    asset('biome-background/' + name, revision, './biome_bg/' + name);
   const other = fork === 'full' ? 'approx' : 'full';
   asset('prepared-scenes/' + other, scenes, packs[other].url);
 

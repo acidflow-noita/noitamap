@@ -3,7 +3,7 @@ import { OptionalCacheDatabase, warnCacheFailure } from "./cache-storage";
 import { serializeTileLayer, restoreTileLayer, type CachedTileLayer } from "./tile-layer-cache";
 import { telescopeCacheKey } from "./cache-identity";
 import { readReportInventorySnapshot, type ReportInventorySnapshot } from "../report-inventory";
-import { expireGenerationCache, readGenerationCache, writeGenerationCache } from './generation-cache-records';
+import { expireGenerationCache, GENERATION_READ_WAIT_MS, readGenerationCache, writeGenerationCache } from './generation-cache-records';
 /**
  * tile-cache.ts
  *
@@ -95,7 +95,7 @@ const storage = new OptionalCacheDatabase(DB_NAME, DB_VERSION, db => {
 const expiring = new Map<string, Promise<void>>();
 
 function openDB(): Promise<IDBDatabase> {
-  return storage.open();
+  return storage.open(GENERATION_READ_WAIT_MS);
 }
 
 /**

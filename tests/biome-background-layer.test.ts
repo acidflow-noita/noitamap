@@ -9,9 +9,11 @@ import { GENERATOR_CONFIG } from '../lib/noita-telescope-vm/js/generator_config.
 const state = vi.hoisted(() => ({
   revisions: { 'background_coalmine.png': 'coal-revision', 'background_wandcave.png': 'wand-revision' },
   cache: vi.fn(),
+  pack: vi.fn(),
   tiles: vi.fn(),
 }));
 vi.mock('virtual:noitamap-data-archives', () => ({ biomeBackgroundRevisions: state.revisions }));
+vi.mock('../src/data-archive', () => ({ getZip: state.pack }));
 vi.mock('../src/data/biome_boundries_py.json', () => ({ default: { biomes: [
   { filename: 'coalmine', svg_map_path: 'M 0 0 L 2 0 L 2 2 L 0 2 Z M 0.5 0.5 L 0.5 1 L 1 1 L 1 0.5 Z' },
   { filename: 'wandcave', svg_map_path: 'M 3 0 L 4 0 L 4 1 L 3 1 Z' },
@@ -23,6 +25,7 @@ vi.mock('../src/telescope/immutable-assets', async () => {
 });
 beforeEach(() => {
   vi.resetModules();
+  state.pack.mockReset().mockResolvedValue(null);
   state.cache.mockReset().mockImplementation((_key, _revision, download) => download());
   state.tiles.mockReset().mockReturnValue({ createSource: vi.fn(() => ({ destroy: vi.fn() })) });
   vi.stubGlobal('fetch', vi.fn(async () => new Response('png')));
@@ -129,14 +132,26 @@ it('shares native artwork preparation and requests only revisioned local PNGs', 
   expect(first).toBe(second);
   expect(await prepareBiomeBackgroundLayer()).toBe(first);
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(fetch).toHaveBeenCalledWith('./biome_bg/background_coalmine.png?noitamap_revision=coal-revision', { signal: expect.any(AbortSignal) });
-  expect(fetch).toHaveBeenCalledWith('./biome_bg/background_wandcave.png?noitamap_revision=wand-revision', { signal: expect.any(AbortSignal) });
+  expect(fetch).toHaveBeenCalledWith('./biome_bg/background_coalmine.png?noitamap_revision=coal-revision', { cache: 'force-cache', signal: expect.any(AbortSignal) });
+  expect(fetch).toHaveBeenCalledWith('./biome_bg/background_wandcave.png?noitamap_revision=wand-revision', { cache: 'force-cache', signal: expect.any(AbortSignal) });
   expect(state.cache.mock.calls.map(call => call.slice(0, 2))).toEqual([
     ['biome-background/background_coalmine.png', 'coal-revision'],
     ['biome-background/background_wandcave.png', 'wand-revision'],
   ]);
   expect(state.tiles).toHaveBeenCalledOnce();
   expect(state.tiles.mock.calls[0][0].textures.size).toBe(2);
+});
+
+it('decodes each original PNG from the shared page on a warm reload', async () => {
+  const coal = new Blob(['coal']), wand = new Blob(['wand']);
+  const file = vi.fn((name: string) => ({ async: async () => name === 'background_coalmine.png' ? coal : wand }));
+  state.pack.mockResolvedValue({ file });
+  const { prepareBiomeBackgroundLayer } = await import('../src/telescope/biome-background-layer');
+  await Promise.all([prepareBiomeBackgroundLayer(), prepareBiomeBackgroundLayer()]);
+  expect(state.pack).toHaveBeenCalledExactlyOnceWith('biome_backgrounds', true);
+  expect(createImageBitmap).toHaveBeenCalledWith(coal);
+  expect(createImageBitmap).toHaveBeenCalledWith(wand);
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it('closes partial artwork after a download failure and permits a clean retry', async () => {

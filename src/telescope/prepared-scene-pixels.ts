@@ -1,6 +1,7 @@
 import { packs, provenance } from 'virtual:noitamap-scene-assets';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
-import { unpackSceneInputs } from './unpack-scene-inputs';
+import { loadSceneInputsOffThread } from './scene-input-loader';
+import SceneWorker from './prepared-scenes-worker?worker';
 import { decodeScenePixelRuns, type ScenePixelRuns } from './scene-pixel-runs';
 
 let pending: Promise<Record<string, ScenePixelRuns> | null> | undefined;
@@ -16,7 +17,7 @@ export function prepareScenePixelInputs(): Promise<Record<string, ScenePixelRuns
         cache: 'force-cache', signal: AbortSignal.timeout(30000),
       }));
     if (!response.ok) throw new Error(`Prepared scene pixels: HTTP ${response.status}`);
-    const result = await unpackSceneInputs(await response.arrayBuffer(), pack.bytes, provenance);
+    const result = await loadSceneInputsOffThread(await response.arrayBuffer(), pack.bytes, provenance, () => new SceneWorker());
     if (!result.fullPixels || Object.keys(result.data).length !== pack.scenes)
       throw new Error('Prepared scene pixel count differs');
     ready = result.data as Record<string, ScenePixelRuns>;

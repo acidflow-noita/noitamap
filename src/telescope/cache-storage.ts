@@ -21,6 +21,7 @@ export class OptionalCacheDatabase {
   private abandonOpen: ((reason: CacheUnavailableError) => void) | null = null;
   private resetting: Promise<IDBDatabase> | null = null;
   private openingId = 0;
+  private readonly reportedTransactions = new Set<string>();
 
   constructor(
     private readonly name: string,
@@ -44,12 +45,22 @@ export class OptionalCacheDatabase {
     return this.unavailable;
   }
 
-  open(): Promise<IDBDatabase> {
+  // An aborted transaction rolls itself back. Other stores on this connection
+  // can still serve requests, including the next attempt to save a generation.
+  private transactionFailure(reason: CacheUnavailableError["reason"], message: string, cause?: unknown): CacheUnavailableError {
+    if (!this.reportedTransactions.has(message)) {
+      this.reportedTransactions.add(message);
+      console.warn(`[TileCache] ${message} [${this.name}].`, cause ?? "");
+    }
+    return new CacheUnavailableError(message, reason, cause);
+  }
+
+  open(waitMs = this.waitMs): Promise<IDBDatabase> {
     if (this.closed) return Promise.reject(this.closed);
     if (this.unavailable) return Promise.reject(this.unavailable);
     if (this.connection) return Promise.resolve(this.connection);
     if (this.opening) return this.opening;
-    return this.opening = this.connect(false);
+    return this.opening = this.connect(false, waitMs);
   }
 
   /** Only for databases wholly owned by a disposable cache. Database deletion
@@ -68,7 +79,7 @@ export class OptionalCacheDatabase {
     return pending;
   }
 
-  private connect(reset: boolean): Promise<IDBDatabase> {
+  private connect(reset: boolean, waitMs = this.waitMs): Promise<IDBDatabase> {
     const openingId = ++this.openingId;
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -81,7 +92,7 @@ export class OptionalCacheDatabase {
         failure = this.disable(reason, message, cause);
         reject(failure);
       };
-      const timer = setTimeout(() => fail("timeout", "Opening the cache database did not respond"), this.waitMs);
+      const timer = setTimeout(() => fail("timeout", "Opening the cache database did not respond"), waitMs);
       this.abandonOpen = reason => {
         if (settled) return;
         settled = true;
@@ -180,7 +191,7 @@ export class OptionalCacheDatabase {
     this.opening = null;
   }
 
-  read<T>(request: IDBRequest<T>): Promise<T> {
+  read<T>(request: IDBRequest<T>, waitMs = this.waitMs): Promise<T> {
     return new Promise((resolve, reject) => {
       let settled = false;
       const started = performance.now();
@@ -188,17 +199,17 @@ export class OptionalCacheDatabase {
       const timeout = () => {
         // IDB queues reads behind earlier writes on the same store. A healthy
         // monitored write owns its longer, bounded deadline; the queued read
-        // must not disable that connection after the short lookup deadline.
+        // can outlive its ordinary lookup deadline.
         const remaining = this.writeWait.maxMs - (performance.now() - started);
         if (pendingWrites.get(this.name)?.size && remaining > 0) {
           timer = setTimeout(timeout, Math.min(this.waitMs, remaining));
           return;
         }
         settled = true;
-        reject(this.disable("timeout", "Cache read did not respond"));
+        reject(this.transactionFailure("timeout", "Cache read did not respond"));
         try { request.transaction?.abort(); } catch { /* already finished */ }
       };
-      timer = setTimeout(timeout, this.waitMs);
+      timer = setTimeout(timeout, waitMs);
       request.onsuccess = () => {
         if (settled) return;
         settled = true;
@@ -209,7 +220,7 @@ export class OptionalCacheDatabase {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        reject(this.disable("unavailable", "Cache read failed", request.error));
+        reject(this.transactionFailure("unavailable", "Cache read failed", request.error));
       };
     });
   }
@@ -233,7 +244,7 @@ export class OptionalCacheDatabase {
       const timeout = (message: string) => {
         if (settled) return;
         cleanup();
-        reject(this.disable("timeout", message));
+        reject(this.transactionFailure("timeout", message));
         try { transaction.abort(); } catch { /* already finished */ }
       };
       const progress = () => {
@@ -255,7 +266,7 @@ export class OptionalCacheDatabase {
       transaction.onerror = transaction.onabort = () => {
         if (settled) return;
         cleanup();
-        reject(this.disable("unavailable", "Cache transaction failed or was aborted", transaction.error));
+        reject(this.transactionFailure("unavailable", "Cache transaction failed or was aborted", transaction.error));
       };
     });
   }

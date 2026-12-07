@@ -22,6 +22,7 @@ export function bindLoadingProgress(ui: typeof import('../../src/dynamic_ui')) {
   return {
     start() { setBakedFlag(false); progress?.start(); },
     show() { if (progress) progress.show(); else ui.showLoadingStrip(); },
+    restoreGeneration() { progress?.restoreGeneration(); },
     setBaked(baked: boolean) { setBakedFlag(baked); progress?.setBaked(baked); },
     settle() { progress?.settle(); },
     cancel() { progress?.cancel(); },

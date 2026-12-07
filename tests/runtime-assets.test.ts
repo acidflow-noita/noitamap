@@ -27,6 +27,21 @@ async function fixture() {
 }
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 
+it('serves biome artwork in one page and changes its revision when a standalone image changes', async () => {
+  const root = await fixture(), dir = resolve(root, 'public/biome_bg');
+  await writeFile(resolve(dir, 'a.png'), Buffer.from([1, 2]));
+  await writeFile(resolve(dir, 'b.png'), Buffer.from([3, 4, 5]));
+  const old = await buildRuntimeAssets(root);
+  const index: RuntimeAssetIndex = JSON.parse(old.assets.get(old.manifests.biome_backgrounds.file)!.toString());
+  expect(index.entries).toEqual({ 'a.png': [0, 0, 2], 'b.png': [0, 2, 3] });
+  expect(index.pages).toHaveLength(1);
+  expect(old.assets.get(index.pages[0].file)).toEqual(Buffer.from([1, 2, 3, 4, 5]));
+  await writeFile(resolve(dir, 'a.png'), Buffer.from([6, 7]));
+  const next = await buildRuntimeAssets(root);
+  expect(next.manifests.biome_backgrounds).not.toEqual(old.manifests.biome_backgrounds);
+  expect(next.manifests.main).toEqual(old.manifests.main);
+});
+
 it('preserves each original byte and path across page boundaries, including PNGs and empty files', async () => {
   const root = await fixture();
   const entries: Entries = {

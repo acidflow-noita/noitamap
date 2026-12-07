@@ -552,6 +552,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
         loadingProgress.start();
       } else loadingProgress.settle();
     },
+    onGenerationCacheHit: () => loadingProgress.restoreGeneration(),
     onMapReplacementStart: () => {
       poiContextReady = false;
       spawnSharing?.setMapReady(false);

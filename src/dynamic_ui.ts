@@ -572,6 +572,7 @@ export function createLoadingStripProgress() {
   const phases: LoadingPhase[] = ['download', 'generation', 'items'];
   let active = false, finished = true;
   let baked: boolean | undefined;
+  let restored = false;
   let phase: LoadingPhase | undefined, percentage = 0;
 
   const render = () => {
@@ -589,7 +590,7 @@ export function createLoadingStripProgress() {
     const title = document.getElementById('map-loading-title');
     const key = phase === 'items' ? 'loading.mapData.addingItems'
       : phase === 'download' && percentage < 100 ? 'loading.mapData.downloading'
-      : baked === false ? 'loading.mapData.generating' : 'loading.maps';
+      : phase === 'generation' && !restored ? 'loading.mapData.generating' : 'loading.maps';
     if (title) title.textContent = i18next.t(key);
     const status = document.getElementById('map-loading-status');
     const complete = phase === 'items' && percentage === 100;
@@ -601,8 +602,9 @@ export function createLoadingStripProgress() {
 
   return {
     start() {
-      active = true; finished = false; baked = undefined; phase = undefined; percentage = 0;
+      active = true; finished = false; baked = undefined; restored = false; phase = undefined; percentage = 0;
     },
+    restoreGeneration() { restored = true; },
     settle() {
       active = false;
       // OSD may still owe the current marker layer's completion callback.

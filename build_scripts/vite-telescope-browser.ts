@@ -37,6 +37,19 @@ export async function browserTelescopeSource(code: string, id: string) {
       );
     source = source.replace(pattern, replacement);
   };
+  if (id.endsWith('/image_processing.js')) {
+    // The two palette lookups need only RGB bytes. On every page load upstream
+    // decodes the base PNG twice and creates four GPU bitmaps it never uses.
+    replaceExpected(/createBiomeColorLookup\(mapPath\) \{/, 'createBiomeColorLookup(mapPath, baseImage) {', 'biome palette input');
+    replaceExpected(/loadPNG\('\.\.\/data\/biome_maps\/biome_map\.png'\),\s*loadPNG\(mapPath\)/,
+      "baseImage ?? loadPNG('../data/biome_maps/biome_map.png', { bitmap: false }), loadPNG(mapPath, { bitmap: false })",
+      'raw biome palette pixels');
+    replaceExpected(/\[BIOME_BACKGROUND_COLORS, BIOME_COLOR_LOOKUP\] = await createBiomeColorLookup\('([^']+)'\);\s*\[TILE_OVERLAY_COLORS, TILE_FOREGROUND_COLORS\] = await createBiomeColorLookup\('([^']+)'\);/,
+      `const baseImage = loadPNG('../data/biome_maps/biome_map.png', { bitmap: false });
+       [[BIOME_BACKGROUND_COLORS, BIOME_COLOR_LOOKUP], [TILE_OVERLAY_COLORS, TILE_FOREGROUND_COLORS]] =
+         await Promise.all([createBiomeColorLookup('$1', baseImage), createBiomeColorLookup('$2', baseImage)]);`,
+      'shared biome palette initialization');
+  }
   if (id.endsWith('/tile_generator.js')) {
     // Preserve upstream generation order when inserting cooperative yield points.
     const pattern = /export async function generateBiomeTiles\([\s\S]*?\n\}/;

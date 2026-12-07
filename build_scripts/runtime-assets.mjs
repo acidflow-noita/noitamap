@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import JSZip from 'jszip';
 
@@ -36,10 +36,14 @@ export async function buildRuntimeAssets(root) {
     const bytes = await readFile(resolve(root, 'public', file));
     return { key, bytes, revision: hash(bytes) };
   }));
-  const stamp = sources.map(source => source.revision).join('/');
+  const directory = resolve(root, 'public/biome_bg');
+  const names = (await readdir(directory, { withFileTypes: true }))
+    .filter(file => file.isFile() && /\.png$/i.test(file.name)).map(file => file.name).sort();
+  const backgrounds = await Promise.all(names.map(async name => ({ name, bytes: await readFile(resolve(directory, name)) })));
+  const stamp = JSON.stringify([sources.map(source => source.revision), backgrounds.map(({ name, bytes }) => [name, hash(bytes)])]);
   const previous = builds.get(root);
   if (previous?.stamp === stamp) return previous.pending;
-  const pending = prepare(sources);
+  const pending = prepare(sources, backgrounds);
   // Main and worker Vite plugins share one build; a changed input replaces it.
   builds.set(root, { stamp, pending });
   try { return await pending; }
@@ -49,7 +53,7 @@ export async function buildRuntimeAssets(root) {
   }
 }
 
-async function prepare(sources) {
+async function prepare(sources, backgrounds) {
   const assets = new Map();
   const manifests = {};
   const archiveRevisions = {};
@@ -103,5 +107,15 @@ async function prepare(sources) {
     for (const bucket of groupPages.values()) flush(bucket.files);
     manifests[key] = add(Buffer.from(JSON.stringify(index)), 'json');
   }
+  // All native biome backgrounds are opened together on F5. Keep their exact
+  // published PNGs in one content-addressed page, including standalone overrides.
+  const entries = {};
+  let offset = 0;
+  for (const { name, bytes } of backgrounds) {
+    entries[name] = [0, offset, bytes.length];
+    offset += bytes.length;
+  }
+  const page = add(Buffer.concat(backgrounds.map(file => file.bytes)), 'bin');
+  manifests.biome_backgrounds = add(Buffer.from(JSON.stringify({ version: 1, pages: [page], entries })), 'json');
   return { assets, manifests, archiveRevisions };
 }

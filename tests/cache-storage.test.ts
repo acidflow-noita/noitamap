@@ -174,18 +174,35 @@ describe("optional generation cache storage", () => {
     req.error = new Error("read failed");
     req.onerror();
     await rejection;
-    expect(db.close).toHaveBeenCalledTimes(1);
+    expect(await storage.open()).toBe(db);
+    expect(db.close).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("stops waiting for a read queued behind an unrelated long-running transaction", async () => {
+  it("bounds a stalled read without disabling later writes and reads on the database", async () => {
     await ready();
     const req = request();
     const rejection = expect(storage.read(req)).rejects.toMatchObject({reason: "timeout"});
     await vi.advanceTimersByTimeAsync(50);
     await rejection;
     expect(req.transaction.abort).toHaveBeenCalledTimes(1);
-    expect(db.close).toHaveBeenCalledTimes(1);
+    expect(await storage.open()).toBe(db);
+    const write = transaction(), committed = storage.complete(write);
+    write.oncomplete(); await committed;
+    const next = request("saved seed"), read = storage.read(next);
+    next.onsuccess(); expect(await read).toBe("saved seed");
+    expect(db.close).not.toHaveBeenCalled();
+  });
+
+  it("allows a snapshot lookup to wait for a previous document's write beyond the bitmap deadline", async () => {
+    await ready();
+    const req = request("complete saved map");
+    const pending = storage.read(req, 180);
+    await vi.advanceTimersByTimeAsync(120);
+    expect(req.transaction.abort).not.toHaveBeenCalled();
+    req.onsuccess();
+    expect(await pending).toBe("complete saved map");
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("waits for a successful write transaction to actually commit", async () => {
@@ -324,6 +341,7 @@ describe("optional generation cache storage", () => {
   });
 
   it("rejects quota failures immediately and removes every progress timer", async () => {
+    await ready();
     const tx = transaction();
     const rejected = expect(storage.complete(tx)).rejects.toMatchObject({ reason: "unavailable", cause: { name: "QuotaExceededError" } });
     tx.error = new DOMException("Disk quota exceeded", "QuotaExceededError");
@@ -332,6 +350,7 @@ describe("optional generation cache storage", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(tx.progressListeners.size).toBe(0);
     expect(console.warn).toHaveBeenCalledOnce();
+    expect(await storage.open()).toBe(db);
   });
 
   it("rejects transaction aborts even when no request error fired", async () => {

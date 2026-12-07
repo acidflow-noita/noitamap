@@ -651,6 +651,44 @@ describe('pending map replacement ownership', () => {
     } finally { cacheLookup.resolve(); presentation.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
+  it('prepares saved terrain while artwork is pending and never starts the seed generator on reload', async () => {
+    const f = fixture(), artwork = barrier(), hit = vi.fn();
+    const pipeline = await import('../src/dynamic-map');
+    try {
+      const saved = await pipeline.runDynamicMap(71, false, f);
+      pipeline.clearDynamicMap(f.viewer);
+      vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+      vi.mocked(initTelescope).mockClear().mockImplementationOnce(() => artwork.promise);
+      vi.mocked(generateDynamicMap).mockClear(); vi.mocked(prewarmParallelWorlds).mockClear();
+      vi.mocked(prepareInstantTerrainResources).mockClear(); vi.mocked(renderGenerationResult).mockClear();
+      const pending = pipeline.runDynamicMap(71, false, { ...f, onGenerationCacheHit: hit });
+      await vi.waitFor(() => expect(prepareInstantTerrainResources).toHaveBeenCalledWith(saved, expect.any(Function)));
+      expect(hit).toHaveBeenCalledOnce();
+      expect(renderGenerationResult).not.toHaveBeenCalled();
+      artwork.resolve();
+      expect(await pending).toBe(saved);
+      expect(initTelescope).toHaveBeenCalledExactlyOnceWith({ presentationOnly: true });
+      expect(generateDynamicMap).not.toHaveBeenCalled();
+      expect(prewarmParallelWorlds).not.toHaveBeenCalled();
+      expect(prepareInstantTerrainResources).toHaveBeenCalledOnce();
+    } finally { artwork.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
+  });
+
+  it('paints while the generation is saving and reports completion after its transaction settles', async () => {
+    const f = fixture(), save = barrier(), state = vi.fn();
+    const pipeline = await import('../src/dynamic-map');
+    vi.mocked(cacheGeneration).mockImplementationOnce(() => save.promise);
+    try {
+      const pending = pipeline.runDynamicMap(71, false, { ...f, onRequestStateChange: state });
+      await vi.waitFor(() => expect(renderGenerationResult).toHaveBeenCalledOnce());
+      expect(state).toHaveBeenLastCalledWith(true);
+      expect(pipeline.getCompletedDynamicSeed()).toBeNull();
+      save.resolve(); await pending;
+      expect(pipeline.getCompletedDynamicSeed()).toBe(71);
+      expect(state).toHaveBeenLastCalledWith(false);
+    } finally { save.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
+  });
+
   it('keeps the completed renderer alive while confirming the same seed is redundant', async () => {
     const f = fixture(), lookup = barrier();
     const pipeline = await import('../src/dynamic-map');
