@@ -50,24 +50,12 @@ const NIGHTMARE_ROSTER = new Set(nightmareBosses.map(b => b.bossType));
 const dragonReference = nightmareBosses.find(b => b.bossType === "dragon");
 const availableInNightmare = (poi: POI) => {
   const type = bossType(poi);
+  // Older bakes labelled dragons inferred from Regular's room with this nameKey.
+  // A scanned spawn_dragonspot carries the biome of the actual spawn pixel.
+  if (type === "dragon" && poi.biome === "dragoncave" && poi.nameKey === "animal_boss_dragon") return false;
   return !type || NIGHTMARE_ROSTER.has(type);
 };
 const seededDragon = (p: POI) => bossType(p) === "dragon" && p.locationSource !== "static-nightmare";
-const dragonCave = (s: Scene) => s.name === "dragoncave" || s.key === "general/dragoncave";
-
-/** A native spawn wins. A placed Dragoncave contains the trigger at material
- * pixel (296, 305). Otherwise the static overlay supplies a labelled reference. */
-export function missingNightmareDragons(pois: POI[], scenes: Scene[]): POI[] {
-  if (!dragonReference || pois.some(seededDragon)) return [];
-  const dragon = { type: "dragon", name: dragonReference.name, nameKey: "animal_boss_dragon" };
-  const spots = new Map<string, POI>();
-  for (const scene of scenes) if (dragonCave(scene)) {
-    spots.set(`${scene.x},${scene.y}`, { ...dragon, x: scene.x + 296, y: scene.y + 305, biome: "dragoncave" });
-  }
-  if (spots.size) return [...spots.values()];
-  if (pois.some(p => p.locationSource === "static-nightmare" && bossType(p) === "dragon")) return [];
-  return [{ ...dragon, x: dragonReference.x, y: dragonReference.y, locationSource: "static-nightmare" }];
-}
 
 // These biome scripts EntityLoad their boss without a PW guard:
 // data/scripts/biomes/{mestari_secret,ghost_secret,roboroom,meatroom}.lua.
@@ -112,16 +100,17 @@ const ROOM_BOSSES = [
 export function completeBossPOIs(pois: POI[], world: World): POI[] {
   const result: POI[] = [];
   const seen = new Map<string, number>();
-  const dropReference = world.gameMode === "nightmare" &&
-    (world.pw !== 0 || pois.some(seededDragon) || world.scenes.some(dragonCave));
-  for (let poi of pois) {
+  const nightmare = world.gameMode === "nightmare";
+  const available = nightmare ? pois.filter(availableInNightmare) : pois;
+  const dropReference = nightmare && (world.pw !== 0 || available.some(seededDragon));
+  for (let poi of available) {
     if (dropReference && poi.locationSource === "static-nightmare") continue;
     const type = bossType(poi);
     if (!type) {
       result.push(poi);
       continue;
     }
-    if ((world.pw !== 0 && MAIN_ONLY.has(type)) || (world.gameMode === "nightmare" && !NIGHTMARE_ROSTER.has(type))) continue;
+    if (world.pw !== 0 && MAIN_ONLY.has(type)) continue;
     if (type === "boss_robot") {
       poi = { ...poi, name: "Kolmisilmän silmä", nameKey: "animal_boss_robot" };
     }
@@ -137,8 +126,13 @@ export function completeBossPOIs(pois: POI[], world: World): POI[] {
     }
   }
 
-  if (world.gameMode === "nightmare") {
-    if (world.pw === 0) result.push(...missingNightmareDragons(result, world.scenes));
+  if (nightmare) {
+    if (world.pw === 0 && dragonReference && !result.some(p => bossType(p) === "dragon")) {
+      result.push({
+        type: "dragon", name: dragonReference.name, nameKey: "animal_boss_dragon",
+        x: dragonReference.x, y: dragonReference.y, locationSource: "static-nightmare",
+      });
+    }
     return result;
   }
 

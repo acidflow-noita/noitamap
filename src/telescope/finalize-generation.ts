@@ -20,9 +20,11 @@ export function finalizeGeneration<T extends WorldRecords>(input: T): T {
       poisByPW[key] = pois.filter(p => p.x >= -CAPTURE_X_LIMIT && p.x < CAPTURE_X_LIMIT);
   }
   for (const [key, scenes] of Object.entries(pixelScenesByPW)) {
-    const visible = Math.abs(parseInt(key, 10)) >= 2
+    let visible = Math.abs(parseInt(key, 10)) >= 2
       ? scenes.filter(s => s.x < CAPTURE_X_LIMIT && s.x + Math.max(1, s.width || 1) > -CAPTURE_X_LIMIT)
       : scenes;
+    if (result.gameMode === "nightmare")
+      visible = visible.filter(s => s.key !== "general/dragoncave" && s.name !== "dragoncave");
     pixelScenesByPW[key] = result.isNGP
       ? visible.map(scene => withOrbRoomBiome(scene, result.biomeData.pixels, result.worldSize, result.worldCenter))
       : visible;

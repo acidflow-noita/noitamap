@@ -29,17 +29,17 @@ describe("boss availability shared by main-thread and PW generation", () => {
     expect(completeBossPOIs(result, w)).toEqual(result);
   });
 
-  it("preserves a seed's dragon and loot, uses the material trigger in a moved scene, and never copies the static pin to a parallel world", () => {
+  it("uses the Nightmare spawn pixel and its loot independently of cave art", () => {
     const w = { ...world(0, 64, 32), gameMode: "nightmare" };
     const reference = completeBossPOIs([], w)[0];
     const cave = { name: "dragoncave", x: -2048, y: 9216 };
-    const generated = poi("dragon", { x: 38, y: 9201, items: [poi("wand")] });
+    const generated = poi("dragon", { x: 38, y: 9201, biome: "rainforest_open", items: [poi("wand")] });
     expect(completeBossPOIs([reference, generated], w)).toEqual([generated]);
-    expect(completeBossPOIs([reference], { ...w, scenes: [cave, cave] })).toEqual([
-      expect.objectContaining({ type: "dragon", x: -1752, y: 9521, biome: "dragoncave" }),
-    ]);
+    expect(completeBossPOIs([], { ...w, scenes: [cave] })).toEqual([reference]);
+    expect(reference.items).toBeUndefined();
     const shadows = [poi("entity", { entity: "parallel_tentacles" }), poi("entity", { entity: "parallel_alchemist" })];
     expect(completeBossPOIs([reference, ...shadows], { ...w, pw: 1 })).toEqual(shadows);
+    expect(completeBossPOIs([reference, generated], { ...w, pw: 1 })).toEqual([generated]);
   });
 
   it("repairs a legacy Nightmare bake before search and discards counts from the removed loot", () => {
@@ -47,13 +47,24 @@ describe("boss availability shared by main-thread and PW generation", () => {
     const baked = serializeGenerationForBake({ seed: 42, gameMode: "nightmare", ngPlus: 0, isNGP: false, worldSize: 64, worldCenter: 32,
       parallelWorlds: [0], biomeData: w.biomeData, tileLayers: [], poisByPW: { "0,0": [] }, pixelScenesByPW: { "0,0": [] },
     } as any)!;
-    const stale = [poi("boss_fish"), poi("boss_pit", { items: [poi("wand")] })];
+    const stale = [poi("boss_fish"), poi("boss_pit", { items: [poi("wand")] }),
+      poi("dragon", { biome: "dragoncave", nameKey: "animal_boss_dragon", x: 2344, y: 7473, items: [poi("wand")] })];
     baked.poisByPW = { "0,0": stale, "0,1": [poi("entity", { entity: "boss_pit" })] };
+    const scenes = [
+      { name: "dragoncave", key: "general/dragoncave", x: 2048, y: 7168, width: 512, height: 512 },
+      { name: "shop", key: "coalmine/shop", x: 0, y: 0, width: 260, height: 130 },
+    ];
+    baked.pixelScenesByPW["0,0"] = scenes;
     const hydrated = hydrateBakedGeneration([baked]);
-    expect(hydrated.poisByPW["0,0"].map(p => p.type)).toEqual(["dragon"]);
+    expect(hydrated.poisByPW["0,0"]).toEqual([expect.objectContaining({ type: "dragon", locationSource: "static-nightmare" })]);
+    expect(hydrated.poisByPW["0,0"][0].items).toBeUndefined();
+    expect(hydrated.pixelScenesByPW["0,0"].map(s => s.key)).toEqual(["coalmine/shop"]);
+    const regular = hydrateBakedGeneration([{ ...baked, gameMode: "normal" }]);
+    expect(regular.pixelScenesByPW["0,0"].map(s => s.key)).toEqual(scenes.map(s => s.key));
     expect(hydrated.poisByPW["0,1"]).toEqual([]);
     expect(hydrated.reportInventory).toBeUndefined();
     expect(baked.poisByPW["0,0"]).toBe(stale);
+    expect(baked.pixelScenesByPW["0,0"]).toHaveLength(2);
   });
   it.each([-2, -1, 0, 1, 2])("adds the four room bosses and inhabited Toveri cave in world %i", (pw) => {
     const input = world(pw);

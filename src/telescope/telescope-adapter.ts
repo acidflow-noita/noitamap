@@ -3,7 +3,6 @@ import { templeCrystals } from "./temple-crystals";
 import { captureWorlds } from "./world-coverage";
 import { finalizeGeneration } from "./finalize-generation";
 import { scaleStones } from "./scale-stones";
-import { missingNightmareDragons } from "./boss-pois";
 import { bottomElevatorColumns, lowerPlaneSpawnInputs } from "./terrain-elevator";
 import { biomeShopVisualPath, changedNGPlusWalls } from "./terrain-policy";
 import { decodePngToRgba } from "./png-decode";
@@ -696,7 +695,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   opts.signal?.throwIfAborted();
   const { NollaPrng } = telescopeMods.nollaPrngMod;
   const { GUN_NAMES } = telescopeMods.wandConfigMod;
-  const { getPitBossDrops, getDragonDrops } = telescopeMods.miscGenMod;
+  const { getPitBossDrops } = telescopeMods.miscGenMod;
 
   // Split parallel worlds into main (0) and background (-1, 1, etc)
   const mainWorlds = parallelWorlds.filter((w) => w === 0);
@@ -919,12 +918,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
         fixed: true,
       } as any);
 
-      if (gameMode === "nightmare") {
-        for (const dragon of missingNightmareDragons(combinedPois, pixelScenesByPW[pwKey])) {
-          if (dragon.locationSource === "static-nightmare") combinedPois.push(dragon);
-          else combinedPois.push({ ...dragon, ...getDragonDrops(seed, ngPlus, dragon.biome, dragon.x, dragon.y, perks, gameMode) });
-        }
-      } else {
+      if (gameMode !== "nightmare") {
         // Add Syväolento (Leviathan / Levi boss). No body sprite exists in the
         // atlas (only eye/orb parts), so the eye (last open frame) IS the boss
         // marker. Placed at the eye's in-world position; clicking it opens the
