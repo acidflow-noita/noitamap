@@ -5,7 +5,8 @@ import { finalizeGeneration } from "./finalize-generation";
 import { scaleStones } from "./scale-stones";
 import { missingNightmareDragons } from "./boss-pois";
 import { bottomElevatorColumns, lowerPlaneSpawnInputs } from "./terrain-elevator";
-import { changedNGPlusWalls } from "./terrain-policy";
+import { biomeShopVisualPath, changedNGPlusWalls } from "./terrain-policy";
+import { decodePngToRgba } from "./png-decode";
 import { changedNGPlusSurfaceCells } from "./ng-plus-surface-layout";
 import { loadTelescopeModules } from "./load-telescope";
 import { restorePreparedScenePixels } from './prepared-scene-pixels';
@@ -78,6 +79,14 @@ export async function ensurePixelSceneData(
     restorePreparedScenePixels(key, data);
   }
   if (data && ensureScenePixels) await ensureScenePixels(data, options);
+  if (data && options.art !== false && !data.visualArt) {
+    const path = biomeShopVisualPath(key);
+    if (path) {
+      const file = (await getDataZip())?.file(path);
+      if (!file) throw new Error(`Missing biome shop shelf artwork: ${path}`);
+      data.visualArt = decodePngToRgba(await file.async('arraybuffer'));
+    }
+  }
   return data;
 }
 

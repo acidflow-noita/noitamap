@@ -1,4 +1,5 @@
 import { checkOrbRoomFloors } from './orb-room-floor-fixture';
+import { checkBiomeShops } from './biome-shop-fixture';
 import { minesEntranceTiles } from '../../src/telescope/mines-entrance';
 import { generateDynamicMap, releaseParallelWorlds } from '../../src/telescope/telescope-adapter';
 // @ts-ignore -- the test build exposes the real compositor/cache orchestration.
@@ -177,6 +178,7 @@ export async function run() {
     } finally { detailLayer.dispose(); }
     return { references, differentPixels, cold, coldComposites, warm, warmComposites, shared, disk, diskComposites,
       roof, opening, edges, detail, capsules, hallWater: await checkMountainHallWater(),
-      legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors() };
+      legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors(),
+      biomeShops: await checkBiomeShops() };
   } finally { for (const lease of leases) lease.release(); releaseParallelWorlds(); }
 }

@@ -61,7 +61,7 @@ it.each([true, false])('paints all five real layouts and preserves their cache w
     expect(result.cache).toMatchObject({ sameBitmap: true, revisedCached: true, diskMatches: true, survivesRelease: true,
       addedPrefetchKeys: [], seedChangesPixels: true, seedKeyIsSeparate: true, oldKeysKept: true,
       shiftedKeyIsSeparate: true, backgroundKeyIsSeparate: true, forceAirOpaque: 0, disabled: true,
-      unchangedKeys: { frame: 'general/watercave', friend: 'general/friendroom|friend-bg-v1|3072,5632', ordinary: 'coalmine/shop' } });
+      unchangedKeys: { frame: 'general/watercave', friend: 'general/friendroom|friend-bg-v1|3072,5632', ordinary: 'coalmine/oiltank' } });
     console.log('[Water Cave native validation]', JSON.stringify(result));
   } finally { await rm(bundle, { recursive: true, force: true }); }
 }, 90000);

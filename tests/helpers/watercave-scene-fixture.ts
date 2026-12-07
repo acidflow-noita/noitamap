@@ -109,7 +109,7 @@ export async function run() {
     pixelSceneConfig.layers.background=true;pixelSceneConfig.layers.mid=true;
     const unchangedKeys={frame:sceneRenderKey({key:'general/watercave',x:-2048,y:0},gen.seed),
       friend:sceneRenderKey({key:'general/friendroom',x:3072,y:5632},gen.seed),
-      ordinary:sceneRenderKey({key:'coalmine/shop',variantKey:'biome=coalmine'},gen.seed)};
+      ordinary:sceneRenderKey({key:'coalmine/oiltank',variantKey:'biome=coalmine'},gen.seed)};
     for(const key of getAllPixelSceneKeys()) if(!/watercave_layout_/.test(key))
       (globalThis as any).__warmSceneStore.set(key,{});
     const priorKeys=[...(globalThis as any).__warmSceneStore.keys()];

@@ -27,7 +27,7 @@ import { isSimplisticBackground } from '../simplistic-background';
 import { GOLD_ROOM_KEY, GOLD_ROOM_REPAIR_KEY, isCapturedGoldRoom, capturedGoldRepairs, capturedGoldRepairPixels } from './captured-gold-room';
 import type { TerrainSceneData, TerrainSceneSource } from "./terrain-scenes";
 import { questMoonEffect } from './quest-moon';
-import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isWaterCaveLayout } from "./terrain-policy";
+import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-policy";
 import { loadTelescopeModules } from "./load-telescope";
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
 import { prepareInstantTerrain } from './instant-terrain-backend';
@@ -1893,6 +1893,8 @@ async function getScenePngIndex(): Promise<ScenePngIndex> {
 function resolveScenePath(
   index: ScenePngIndex, sceneKey: string, layer: 'visual' | 'background'
 ): string | undefined {
+  const shopVisual = biomeShopVisualPath(sceneKey);
+  if (shopVisual) return layer === 'visual' ? shopVisual : undefined;
   if (exitCapsuleBackgrounds.has(sceneKey)) {
     return layer === 'background' ? exitCapsuleBackgrounds.get(sceneKey) ?? undefined : undefined;
   }
@@ -2084,6 +2086,11 @@ function sceneRenderKey(scene: { key: string; variantKey?: string; x?: number; y
   const vk = scene.variantKey || '';
   if (scene.entranceParts) return entranceTileKey(scene.entranceParts, scene, seed, entranceLayers);
   // Native materials are phased in world space and edge decorations depend on the seed.
+  if (biomeShopVisualPath(scene.key)) {
+    const name = scene.key.split('/')[1];
+    const { mid, visual } = { ...pixelSceneConfig.layers, ...(pixelSceneConfig.layerOverrides[name] ?? pixelSceneConfig.layerOverrides[scene.key]) };
+    return `${scene.key}|shop-materials-v1|${seed}|${vk}|${scene.x},${scene.y}|${+mid}${+visual}`;
+  }
   if (isWaterCaveLayout(scene.key) || exitCapsuleBackgrounds.has(scene.key)) {
     const name = scene.key.substring(scene.key.lastIndexOf('/') + 1);
     const layers = pixelSceneConfig.layerOverrides[name] || pixelSceneConfig.layerOverrides[scene.key];
@@ -2205,6 +2212,7 @@ async function compositeSceneBitmap(
   const caveBiome = carvedRoomBiome(key);
   const waterCave = isWaterCaveLayout(key);
   const exitCapsule = exitCapsuleBackgrounds.has(key);
+  const biomeShop = !!biomeShopVisualPath(key);
   const skipBg = biome === 'temple' || (biome === 'general' && !caveBiome);
 
   const override = pixelSceneConfig.layerOverrides[name] || pixelSceneConfig.layerOverrides[key];
@@ -2213,7 +2221,7 @@ async function compositeSceneBitmap(
   const wantVis = override?.visual ?? pixelSceneConfig.layers.visual;
 
   const part = pitPart(key);
-  const visualPath = wantVis && !waterCave && part < 0 ? resolveScenePath(idx, key, 'visual') : undefined;
+  const visualPath = wantVis && !waterCave && !(biomeShop && wantMid) && part < 0 ? resolveScenePath(idx, key, 'visual') : undefined;
   const bgPath = skipBg || !wantBg ? undefined : part >= 0 ? pitBackground(part)
     : resolveScenePath(idx, key, 'background');
 
@@ -2228,17 +2236,18 @@ async function compositeSceneBitmap(
   }
   if (exitCapsule && bgPath && !bgData) throw new Error(`Missing exit capsule background: ${bgPath}`);
   if (zip && visualPath) {
-    visualData = await decodeScenePng(zip, visualPath).catch(() => null);
+    visualData = await decodeScenePng(zip, visualPath, biomeShop).catch(() => null);
   }
 
   let midBitmap: ImageBitmap | null = null;
-  if (wantMid && exitCapsule) {
-    const raw = await ensurePixelSceneData(key, { art: false });
+  if (wantMid && (exitCapsule || biomeShop)) {
+    const raw = await ensurePixelSceneData(key, { art: biomeShop && wantVis });
     if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement) || scene.x === undefined || scene.y === undefined)
-      throw new Error(`Missing exit capsule materials or placement: ${key}`);
+      throw new Error(`Missing scene materials or placement: ${key}`);
     const { loadSceneMaterialPainter } = await import('./terrain-scenes');
     const placed = { ...scene, x: scene.x, y: scene.y };
-    const source = { data: raw.imgElement, width: raw.width, height: raw.height, skipEdgeTextures: !!raw.skipEdgeTextures };
+    const source = { data: raw.imgElement, width: raw.width, height: raw.height, skipEdgeTextures: !!raw.skipEdgeTextures,
+      visualArt: biomeShop && wantVis ? raw.visualArt : null };
     const image = new ImageData(raw.width, raw.height);
     image.data.set((await loadSceneMaterialPainter())(placed, source).pixels);
     if (world) {
@@ -2330,7 +2339,7 @@ async function compositeSceneBitmap(
   if (hasMid && !hasBg && !hasVis) {
     cw = midBitmap!.width;
     ch = midBitmap!.height;
-    kind = waterCave || exitCapsule ? 'composite' : 'fallback';
+    kind = waterCave || exitCapsule || biomeShop ? 'composite' : 'fallback';
   } else if (hasVis && !hasBg && !hasMid) {
     cw = visualData!.width;
     ch = visualData!.height;
@@ -2392,7 +2401,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
     try {
       // These scenes need actual placement coordinates, seed or biome context.
       const allKeys = getAllPixelSceneKeys().filter(key => !questMoonEffect(key) && !carvedRoomBiome(key) && !isWaterCaveLayout(key)
-        && !exitCapsuleBackgrounds.has(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom');
+        && !exitCapsuleBackgrounds.has(key) && !biomeShopVisualPath(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom');
       if (allKeys.length === 0) return;
       const cached = await getCachedSceneBitmapKeys();
       const missing = allKeys.filter(k => !cached.has(k));
@@ -2578,7 +2587,7 @@ async function buildSceneBitmaps(
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
   const renderKey = (scene: PixelScene) => {
     const key = sceneRenderKey(scene, result.seed);
-    if (!scene.entranceParts && !isWaterCaveLayout(scene.key) && !exitCapsuleBackgrounds.has(scene.key) && scene.key !== 'general/orbroom#floor') return key;
+    if (!scene.entranceParts && !isWaterCaveLayout(scene.key) && !exitCapsuleBackgrounds.has(scene.key) && !biomeShopVisualPath(scene.key) && scene.key !== 'general/orbroom#floor') return key;
     return key + (detailOnTop ? '|undressed' : '|world=' + contextKey);
   };
   let validScenes = renderableScenes(result);

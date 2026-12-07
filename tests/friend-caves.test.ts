@@ -5,6 +5,8 @@ import { Canvas, createCanvas, ImageData, loadImage } from '@napi-rs/canvas';
 import JSZip from 'jszip';
 import { decodePngToRgba } from '../src/telescope/png-decode';
 import * as policy from '../src/telescope/terrain-policy';
+import { applyFlatLiquidArt } from '../src/telescope/scene-liquid-art';
+import { questMoonEffect } from '../src/telescope/quest-moon';
 import * as backgrounds from '../src/telescope/terrain-backgrounds';
 import * as goldRoom from '../src/telescope/captured-gold-room';
 import { pitPart, pitBackground } from '../src/telescope/nightmare-lava-pit';
@@ -64,7 +66,7 @@ beforeAll(async () => {
     'exitCapsuleBackgrounds', 'getScenePngIndex', 'resolveScenePath', 'decodeScenePng', 'imgElementToBitmap',
     'sceneRenderKey', 'recolorSceneVariant', 'compositeSceneBitmap',
   ], {
-    ...policy, ...telescope, ...goldRoom, pitPart, pitBackground, decodePngToRgba, ImageData, HTMLCanvasElement: Canvas,
+    ...policy, ...telescope, ...goldRoom, pitPart, pitBackground, decodePngToRgba, applyFlatLiquidArt, ImageData, HTMLCanvasElement: Canvas,
     OffscreenCanvas: class {
       constructor(width: number, height: number) {
         const canvas = createCanvas(width, height);
@@ -87,7 +89,7 @@ afterEach(() => vi.restoreAllMocks());
 
 function bitmapScenePolicy() {
   return { pixelSceneConfig: { enabled: true }, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
-    isWaterCaveLayout: policy.isWaterCaveLayout };
+    isWaterCaveLayout: policy.isWaterCaveLayout, biomeShopVisualPath: policy.biomeShopVisualPath };
 }
 
 it('does not mistake Friend material PNGs for visual artwork', async () => {
@@ -153,7 +155,7 @@ it('isolates corrected, placement-specific room caches without changing unrelate
 it('keeps the gold cavern scene while still excluding baked rooms', () => {
   let simplistic = false;
   const { renderableScenes } = functions('src/telescope/telescope-osd-bridge.ts',
-    ['pixelSceneConfig', 'getSceneCategory', 'isCapturedPixelScene', 'renderableScenes'], { ...goldRoom, ...policy, isSimplisticBackground: () => simplistic });
+    ['pixelSceneConfig', 'getSceneCategory', 'isCapturedPixelScene', 'renderableScenes'], { ...goldRoom, ...policy, questMoonEffect, isSimplisticBackground: () => simplistic });
   const cavern = { key: 'general/solid_wall_hidden_cavern', name: 'solid_wall_hidden_cavern', x: -4126, y: 11264, width: 512, height: 512 };
   const baked = { ...cavern, key: 'general/dragoncave', name: 'dragoncave' };
   const captured = { ...cavern, x: -3102, y: 0 };

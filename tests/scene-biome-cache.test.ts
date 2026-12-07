@@ -14,7 +14,7 @@ it.each([true, false])('preserves shop variants, Holy Mountain exit layers and l
           compositeSceneBitmap = (...args) => { globalThis.__sceneComposites++; return __originalComposite(...args); };
           export { sceneRenderKey, compositeSceneBitmap, getScenePngIndex, worldEdgesFor, capturedSceneMasks };
           export function __clearSceneMemory() { liveSceneBitmaps.clear(); }
-          export function __warmSceneBuild(result, entrance = []) { currentGenerationId++; return buildSceneBitmaps(result, currentGenerationId, entrance); }`;
+          export function __warmSceneBuild(result, entrance = [], detailOnTop = false) { currentGenerationId++; return buildSceneBitmaps(result, currentGenerationId, entrance, detailOnTop); }`;
         if (id === root + '/src/telescope/tile-cache.ts') return code
           .replace('export async function getCachedSceneBitmapsBulk(keys: string[]): Promise<Map<string, CachedSceneBitmap>> {',
             'export async function getCachedSceneBitmapsBulk(keys: string[]): Promise<Map<string, CachedSceneBitmap>> { return new Map(keys.filter(key => globalThis.__warmSceneStore.has(key)).map(key => [key, globalThis.__warmSceneStore.get(key)]));')
@@ -39,6 +39,14 @@ it.each([true, false])('preserves shop variants, Holy Mountain exit layers and l
       });
     });
     expect(result.diagnostics).toEqual([]);
+    const { samples: shops, passes } = result.biomeShops;
+    expect(shops).toHaveLength(8);
+    expect(shops[0]).toEqual({ key: 'coalmine/shop', different: 0, shelves: 1518, clear: 17913, wallColors: 9 });
+    for (const shop of shops) {
+      expect(shop.different, shop.key).toBe(0);
+      expect(shop.shelves, shop.key).toBeGreaterThan(0);
+    }
+    expect(passes).toEqual([2, 0, 0].map(composites => ({composites, distinct: true, stable: true})));
     expect(result.hallWater).toEqual({ material: 160, artwork: 255, composite: 160 });
     expect(result.capsules.map((s: { name: string }) => s.name).sort()).toEqual([
       'altar_snowcastle_capsule', 'altar_snowcave_capsule', 'altar_vault_capsule',

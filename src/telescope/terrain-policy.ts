@@ -49,6 +49,17 @@ export function isWaterCaveLayout(key: string): boolean {
   return /^general\/watercave_layout_[1-5]$/.test(key);
 }
 
+const biomeShops = new Set([
+  "coalmine/shop", "excavationsite/shop", "excavationsite/shop_alt",
+  "snowcave/shop", "crypt/shop", "crypt/shop_b", "vault/shop",
+]);
+
+/** These biome Lua scripts pair every shop layout with the same biome's shelf art. */
+export function biomeShopVisualPath(key: string): string | undefined {
+  if (key === "coalmine_alt/shop_alt") return "data/biome_impl/coalmine/shop_visual.png";
+  return biomeShops.has(key) ? `data/biome_impl/${key.split("/")[0]}/shop_visual.png` : undefined;
+}
+
 // The underground room chunks painted by biome_map_newgame_plus.lua have no Wang tile.
 // Each orbroom XML selects its own backdrop beneath the shared LoadPixelScene artwork.
 export const NG_PLUS_ORB_BACKGROUNDS: Record<string, string> = {
