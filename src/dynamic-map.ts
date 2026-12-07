@@ -21,7 +21,7 @@ import { parseURL, updateURLWithSeed, clearSeedParams } from "./data_sources/url
 import { getCachedGeneration, cacheGeneration } from "./telescope/tile-cache";
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, type GenerationResult } from "./telescope/telescope-adapter";
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
-import { prewarmInstantTerrain, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
+import { prewarmInstantTerrain, releaseInstantTerrainBackend, usesDirectTerrainGPU } from "./telescope/instant-terrain-backend";
 import { getUnlocksFromURL, unlocksChanged, UNLOCK_KEYS, getUrlUnlockKind } from "./unlocks";
 import { getPillarFlagsFromURL } from "./pillars-unlocks";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
@@ -534,7 +534,7 @@ async function runDynamicMapRequest(
       // "previous daily" lookups work offline (fire-and-forget).
       cacheGeneration(cacheKey, seed, result).catch(() => {});
     } else {
-    if (isInstantTerrainEnabled()) restoreTerrainView(viewer, cacheKey);
+    const savedView = isInstantTerrainEnabled() ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
@@ -556,10 +556,13 @@ async function runDynamicMapRequest(
         await initTelescope();
         if (legacyNG && myToken === generationToken) restoreNGPlusTerrainCells(ngPlus, usable.biomeData);
       }
-      // A complete saved layout can upload while scene artwork is still loading.
-      // The renderer keeps its existing first-paint barrier for both.
+      // A saved camera can paint without a new upload. Leave the page thread
+      // free for its artwork. A missing snapshot still starts preparation early.
       if (usable && myToken === generationToken && isInstantTerrainEnabled())
-        void prepareInstantTerrainResources(usable, () => myToken === generationToken).catch(error =>
+        void savedView.then(visible => {
+          if (myToken === generationToken && !(visible && usesDirectTerrainGPU()))
+            return prepareInstantTerrainResources(usable, () => myToken === generationToken);
+        }).catch(error =>
           console.warn("[DynamicMap] Terrain preparation unavailable:", error));
       return usable;
     });

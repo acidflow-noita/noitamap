@@ -27,6 +27,7 @@ function context() {
     compileShader: vi.fn(),
     attachShader: vi.fn(),
     linkProgram: vi.fn(),
+    flush: vi.fn(),
     getExtension: vi.fn(() => ({ COMPLETION_STATUS_KHR: completion })),
     getProgramParameter: vi.fn((_program: object, parameter: number) =>
       parameter === completion ? state.complete : state.linked,
@@ -155,10 +156,30 @@ it("coalesces concurrent prewarm calls while shader completion is pending", asyn
   expect(gpu.gl.createProgram).toHaveBeenCalledOnce();
   expect(gpu.renderer.program).toBeNull();
   gpu.state.complete = true;
-  await vi.advanceTimersByTimeAsync(4);
+  await vi.advanceTimersByTimeAsync(8);
   await Promise.all([first, second]);
   expect(gpu.gl.compileShader).toHaveBeenCalledTimes(2);
   expect(gpu.renderer.program).not.toBeNull();
+});
+
+it("keeps the page responsive while a driver without parallel compile links terrain", async () => {
+  vi.useFakeTimers();
+  const gpu = renderer();
+  gpu.gl.getExtension.mockReturnValue(null as any);
+  const fence = {};
+  const clientWaitSync = vi.fn().mockReturnValueOnce(0x911b).mockReturnValue(0x911c);
+  const deleteSync = vi.fn();
+  Object.assign(gpu.gl, { fenceSync: () => fence, clientWaitSync, deleteSync,
+    SYNC_FLUSH_COMMANDS_BIT: 1, CONDITION_SATISFIED: 0x911c, WAIT_FAILED: 0x911d });
+  const warm = prewarmTerrainShader(gpu.renderer);
+  expect(gpu.gl.flush).toHaveBeenCalledOnce();
+  expect(clientWaitSync).toHaveBeenCalledWith(fence, 1, 0);
+  expect(gpu.gl.getProgramParameter).not.toHaveBeenCalled();
+  expect(gpu.gl.getUniformLocation).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(8);
+  await warm;
+  expect(gpu.gl.getProgramParameter).toHaveBeenCalledWith(gpu.renderer.program, gpu.gl.LINK_STATUS);
+  expect(deleteSync).toHaveBeenCalledWith(fence);
 });
 
 it("reuses an already valid program without compiling or linking again", async () => {

@@ -195,12 +195,13 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
       slot.direct = false;
       const probe = probeDirectTerrainContext();
       if (probe) {
+        slot.direct = true;
         try {
           void import('./telescope-data-bridge').then(module => module.prefetchMaterialAtlas()).catch(() => {});
           const { prewarmTerrainShader } = await import('./terrain-shader-prewarm');
           await prewarmTerrainShader(probe);
           if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
-          slot.main = probe; slot.bareMain = true; slot.direct = true;
+          slot.main = probe; slot.bareMain = true;
           probe.canvas.addEventListener('webglcontextlost', () => {
             if (slot.released) return;
             slot.main.contextLost = true; slot.main.program = null; slot.main.textures = null;
@@ -212,6 +213,7 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
           });
           return;
         } catch (error) {
+          slot.direct = false;
           probe.gl.getExtension('WEBGL_lose_context')?.loseContext();
           if (slot.released) throw error;
         }

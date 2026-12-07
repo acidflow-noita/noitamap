@@ -2,6 +2,7 @@ import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewp
 import { terrainViewportStrips } from './terrain-viewport-compositor';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-policy';
 import { createGenerationCheckpoint } from './generation-task';
+import { linkTerrainProgram } from './terrain-shader-program';
 
 /** One immutable integer texture holds ownership, spatial lists, scene rectangles
  * and packed material/air bits. No RGBA scene expansion occurs during navigation. */
@@ -147,25 +148,16 @@ export async function createGPUViewportCompositor(
   const width = Math.min(1024, maximum), height = Math.max(1, Math.ceil(packed.data.length / (width * 4)));
   if (height > maximum) throw new Error('Terrain clipping texture exceeds GPU capacity');
   const payload = new Uint32Array(width * height * 4); payload.set(packed.data);
-  const shaders: WebGLShader[] = [];
   const program = gl.createProgram()!;
   const data = gl.createTexture()!, color = gl.createTexture()!;
   const clearTarget = gl.createFramebuffer()!, transparent = new Float32Array(4);
   let disposed = false, frameWidth = 0, frameHeight = 0, capacityWidth = 0, capacityHeight = 0, camera = '';
   const dispose = () => {
     if (disposed) return; disposed = true;
-    shaders.forEach(shader => gl.deleteShader(shader));
     gl.deleteProgram(program); gl.deleteTexture(data); gl.deleteTexture(color); gl.deleteFramebuffer(clearTarget);
   };
   try {
-    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
-      const shader = gl.createShader(type)!; shaders.push(shader);
-      gl.shaderSource(shader, source); gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'Clipping shader failed');
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'Clipping program failed');
+    await linkTerrainProgram(gl, program, vertex, fragment, signal);
     const configure = (texture: WebGLTexture) => {
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);

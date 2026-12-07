@@ -202,7 +202,7 @@ export function createInstantTerrainViewport(options: {
   bounds: ViewportTerrainBounds;
   signal: AbortSignal;
   renderFrame: (plan: InstantTerrainViewportPlan, signal: AbortSignal, preparingOverview?: boolean) => Promise<CanvasImageSource>;
-  firstPaint: () => void;
+  firstPaint: (image: CanvasImageSource) => void;
   saveRestingFrame?: (plan: InstantTerrainViewportPlan, image: CanvasImageSource) => void;
   /** No terrain intersects the camera; readiness must not wait for a tile. */
   emptyView?: () => void;
@@ -236,7 +236,7 @@ export function createInstantTerrainViewport(options: {
   // A synchronous GPU view covers newly exposed terrain on the very next
   // draw. Its startup overview is never needed for live navigation, and
   // otherwise shades all nine regions before the requested camera can paint.
-  let overviewReady = !options.initialOverview || !!options.renderFrameNow;
+  let overviewReady = false;
   let retained: Frame[] = [];
   const maxRetainedPixels = Math.max(0, options.maxRetainedPixels ?? 8 * 1024 * 1024);
   const overviewPixels = () => overview ? overview.plan.pixelWidth * overview.plan.pixelHeight : 0;
@@ -331,7 +331,8 @@ export function createInstantTerrainViewport(options: {
   }
   function pump(): void {
     if (active || !pending || destroyed || failed || signal.aborted) return;
-    const fallbackPlan = overviewReady ? null : initialOverviewPlan(bounds, pending.plan, maxRetainedPixels);
+    const needsOverview = options.initialOverview && !options.renderFrameNow && !overviewReady;
+    const fallbackPlan = needsOverview ? initialOverviewPlan(bounds, pending.plan, maxRetainedPixels) : null;
     const request = fallbackPlan ? { plan: fallbackPlan, key: 'initial-overview', revision: pending.revision } : pending;
     if (!fallbackPlan) pending = undefined;
     active = request;
@@ -466,7 +467,8 @@ export function createInstantTerrainViewport(options: {
       stats.firstDrawMs = performance.now() - started;
       // The bridge removes old world items here. Wait until CanvasDrawer has
       // finished iterating that same array, including the new scene/POI layers.
-      queueMicrotask(() => { if (!destroyed && !signal.aborted) options.firstPaint(); });
+      const firstImage = frame.image;
+      queueMicrotask(() => { if (!destroyed && !signal.aborted) options.firstPaint(firstImage); });
     }
     return true;
   };

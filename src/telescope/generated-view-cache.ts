@@ -24,15 +24,15 @@ export async function readTerrainView(key: string, plan: InstantTerrainViewportP
 
 export function saveTerrainView(key: string, plan: InstantTerrainViewportPlan, image: CanvasImageSource): void {
   const saved = Date.now();
-  const scale = Math.min(1, Math.sqrt(5_000_000 / (plan.pixelWidth * plan.pixelHeight)));
   // Capture the current terrain buffer while it is valid. The GPU can discard it
-  // after this paint. PNG encoding runs asynchronously, once per resting camera.
+  // after this paint. Only the original pixel grid can satisfy a reload. The
+  // image store bounds the compressed PNG bytes regardless of display size.
   let canvas: HTMLCanvasElement;
-  if (scale === 1 && image instanceof HTMLCanvasElement) canvas = image;
+  if (image instanceof HTMLCanvasElement) canvas = image;
   else {
     canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.floor(plan.pixelWidth * scale));
-    canvas.height = Math.max(1, Math.floor(plan.pixelHeight * scale));
+    canvas.width = plan.pixelWidth;
+    canvas.height = plan.pixelHeight;
     const context = canvas.getContext('2d')!;
     context.imageSmoothingEnabled = false;
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
@@ -48,10 +48,10 @@ export function clearSavedTerrainView(viewer: any): void {
 
 /** Place genuine terrain pixels at their world coordinates. Static artwork,
  * the current sky, player markers and controls have independent lifetimes. */
-export function restoreTerrainView(viewer: any, key: string): void {
+export async function restoreTerrainView(viewer: any, key: string): Promise<boolean> {
   const osd = viewer.viewer || viewer;
   clearSavedTerrainView(viewer);
-  if (!osd.viewport || !osd.addOverlay) return;
+  if (!osd.viewport || !osd.addOverlay) return false;
   let closed = false, url: string | undefined, image: HTMLImageElement | undefined;
   const close = () => {
     closed = true;
@@ -64,20 +64,22 @@ export function restoreTerrainView(viewer: any, key: string): void {
   pending.set(osd, close);
   osd.addHandler('before-destroy', close);
   osd.addHandler('map-change-start', close);
-  void (async () => {
+  try {
     const stored = await frames.get(keyFor(key));
-    if (closed || !stored) return;
+    if (closed || !stored) return false;
     const p = stored.meta, view = osd.viewport.getBounds(true);
     if (view.x + view.width <= p.x || view.x >= p.x + p.width ||
-      view.y + view.height <= p.y || view.y >= p.y + p.height) return;
+      view.y + view.height <= p.y || view.y >= p.y + p.height) return false;
     const img = new Image();
     img.alt = ''; img.setAttribute('aria-hidden', 'true');
     img.style.pointerEvents = 'none'; img.style.imageRendering = 'pixelated';
     img.src = url = URL.createObjectURL(stored.blob);
     await img.decode();
-    if (closed) return;
+    if (closed) return false;
+    if (img.naturalWidth !== p.pixelWidth || img.naturalHeight !== p.pixelHeight) { close(); return false; }
     image = img;
     osd.addOverlay({ element: img, location: new OpenSeadragon.Rect(p.x, p.y, p.width, p.height), checkResize: false });
     performance.mark('noitamap.generated-view.restored');
-  })().catch(() => { if (!closed) close(); });
+    return true;
+  } catch { if (!closed) close(); return false; }
 }

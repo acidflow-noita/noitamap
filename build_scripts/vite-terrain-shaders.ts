@@ -298,6 +298,42 @@ float engDepthRatio(`);
   return levelTerrainLiquids(source);
 }
 
+/** Telescope spells out four copies of both simplex implementations. Drivers
+ * inline them at every call site. The biome already provides the octave count,
+ * so one loop can preserve the sample order, weights and float operations. */
+export function compactTerrainNoise(source: string): string {
+  const start = source.indexOf('float engFbm4(');
+  const end = source.indexOf('// Sin-hash value noise', start);
+  if (start < 0 || end < 0 || createHash('sha256').update(source.slice(start, end).replace(/\r\n/g, '\n')).digest('hex') !==
+      'ed9fda5a3193301f18af40036d42bb3e266b3a859f9bcfb429afc70865568055')
+    throw new Error('Review changed Telescope octave sampling');
+  source = source.slice(0, start) + `float engOctaveNoise(float x, float y, int variant, int count) {
+    const float M0 = 0.84147, M1 = 0.5403;
+    float acc = 0.0, weight = 0.5;
+    for (int octave = 0; octave < count; ++octave) {
+        float noise = engBaseNoise(x, y, variant);
+        if (count == 1) return noise;
+        acc = acc + noise * weight;
+        float scale = octave == 0 ? 2.02 : octave == 1 ? 2.33 : 2.01;
+        vec2 next = vec2((M0 * x) + (M1 * y), (M1 * x) + (-M0 * y)) * scale;
+        x = next.x;
+        y = next.y;
+        weight *= 0.5;
+    }
+    return acc / 0.9375;
+}
+` + source.slice(end);
+  source = replaceSurfaceRule(source,
+    'edge == 2 ? engFbm4(sx, topB * t0.w, 5) : magicNoise(sx, topB * t0.w)',
+    'engOctaveNoise(sx, topB * t0.w, 5, edge == 2 ? 4 : 1)');
+  source = replaceSurfaceRule(source,
+    '(ifl & 1) != 0 ? engFbm4(msx, msy, inoise)\n                            : engBaseNoise(msx, msy, inoise)',
+    'engOctaveNoise(msx, msy, inoise, (ifl & 1) != 0 ? 4 : 1)');
+  return replaceSurfaceRule(source,
+    'for (int b = 0; b < 8; b++) {\n        if (b >= nBands) break;',
+    'for (int b = 0; b < min(nBands, 8); b++) {');
+}
+
 export function terrainShaderBitsPlugin(directory: string): Plugin {
   const path = resolve(directory, "gl/shaders.js").replace(/\\/g, "/");
   const resolver = resolve(directory, "engine_resolve/topo0_resolve.js").replace(/\\/g, "/");
@@ -314,9 +350,9 @@ export function terrainShaderBitsPlugin(directory: string): Plugin {
     },
     load(id) {
       if (id !== standalone) return null;
-      return standaloneTerrainShaders(directory, (file) =>
+      return compactTerrainNoise(standaloneTerrainShaders(directory, (file) =>
         this.addWatchFile(file),
-      );
+      ));
     },
     transform(source, id) {
       if (id === edges) {
@@ -327,7 +363,7 @@ export function terrainShaderBitsPlugin(directory: string): Plugin {
       if (id === materialField) return { code: correctSurfaceMaterialField(source), map: null };
       if (id === table) return { code: enableHills2MaterialField(source), map: null };
       if (id !== path) return null;
-      return { code: correctTerrainShaderBits(source), map: null };
+      return { code: compactTerrainNoise(correctTerrainShaderBits(source)), map: null };
     },
   };
 }
