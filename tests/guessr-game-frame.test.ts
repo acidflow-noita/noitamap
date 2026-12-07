@@ -107,3 +107,11 @@ it('keeps a wide stacked guess map at least as tall as its clue when little scre
   await tick();
   expect(document.querySelector<HTMLElement>('.stream-viewer-layout')!.style.getPropertyValue('--round-map-height')).toBe('409px');
 });
+
+it.each([[2560,1440], [3840,2160]])('reserves at least 40% of a %ipx desktop for the playable map', async (w,h) => {
+  width = w; vi.stubGlobal('innerWidth', w); vi.stubGlobal('innerHeight',h);
+  window.dispatchEvent(new Event('resize')); await tick();
+  const grid = document.querySelector<HTMLElement>('.stream-viewer-layout')!;
+  const clue = parseFloat(grid.style.getPropertyValue('--round-clue-width'));
+  expect(clue).toBeGreaterThan(0); expect(clue).toBeLessThanOrEqual((w - 16) * .6);
+});

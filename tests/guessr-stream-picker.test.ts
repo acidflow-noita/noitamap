@@ -409,6 +409,18 @@ describe('shared channel guess picker', () => {
     expect(status()).toBeNull();
   });
 
+  it('shows the full review clock as soon as the coordinator reveals the round, before the scores arrive', () => {
+    const gameId = '11111111-1111-4111-8111-111111111111';
+    const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now);
+    const f = mount('/guess/wuote/' + gameCode(gameId, 'parallel') + '/', {connected:true, login:'chatter', userId:'123'});
+    parallel.events!.state({schema:1, channel:'wuote', hostId:'456', gameId, revision:2, phase:'reveal', online:true,
+      paused:false, round:2, totalRounds:5, clue:null, roundId:'22222222-2222-4222-8222-222222222222', expiresAt:now+99999,
+      timing:{phase:'play', startsAt:now-35000, seconds:30, hostRound:1, chatRound:2, deadline:now, resultsUntil:now+15000}});
+    const clock = f.main.querySelector<HTMLElement>('.stream-round-timer')!;
+    expect(clock.hidden).toBe(false); expect(clock.textContent).toBe('00:15');
+    expect(f.main.querySelector<HTMLElement>('.stream-shared-round')!.hidden).toBe(true);
+  });
+
   it('shares the released round table without interrupting the active clue, then restores the same result countdown after F5', async () => {
     const gameId = '11111111-1111-4111-8111-111111111111', roundId = '22222222-2222-4222-8222-222222222222';
     let now = Date.now(); vi.spyOn(Date, 'now').mockImplementation(() => now);
@@ -438,12 +450,12 @@ describe('shared channel guess picker', () => {
     f.button('Back to round 2').click();
     expect(f.button('Send guess').disabled).toBe(false);
     now += 5000;
-    const closed: LiveRoomView = { ...state, phase: 'reveal', revision: 2, timing: { ...state.timing!, resultsUntil: now + 8000 } };
+    const closed: LiveRoomView = { ...state, phase: 'reveal', revision: 2, timing: { ...state.timing!, resultsUntil: now + 15000 } };
     parallel.events!.state(closed);
     expect(f.main.querySelector<HTMLElement>('.stream-shared-round')!.hidden).toBe(false);
-    expect(f.main.querySelector('.stream-round-timer')!.textContent).toBe('00:08');
+    expect(f.main.querySelector('.stream-round-timer')!.textContent).toBe('00:15');
     expect(f.main.querySelector<HTMLElement>('.stream-round-timer')!.dataset.clock).toBe('true');
-    f.leave(); now += 7000;
+    f.leave(); now += 14000;
     f = mount(url, { connected: true, login: 'chatter', userId: '123' });
     parallel.events!.state(closed);
     expect(f.main.querySelector<HTMLElement>('.stream-shared-round')!.hidden).toBe(false);

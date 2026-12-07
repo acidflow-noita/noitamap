@@ -107,8 +107,9 @@ export class StreamCoordinator extends DurableObject<Env> {
       });
       await this.ctx.storage.sync();
       if (this.storedRounds.size > previousRounds) {
-        await noteRoundsLeft(this.env,record.game.session.id,record.game.pvp ? 'pvp' : 'stream',
-          record.game.session.rounds.length-this.storedRounds.size,Date.now()).catch(() => {});
+        // The round is durable. Its review clock can reach players while D1 updates capacity credit.
+        this.ctx.waitUntil(noteRoundsLeft(this.env, record.game.session.id, record.game.pvp ? 'pvp' : 'stream',
+          record.game.session.rounds.length - this.storedRounds.size, Date.now()).catch(() => {}));
       }
     } catch (error) {
       try { this.restore(); } catch { /* A storage reset can make the old instance unusable. */ }

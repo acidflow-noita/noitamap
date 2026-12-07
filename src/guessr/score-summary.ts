@@ -11,7 +11,7 @@ interface SummaryScore extends StreamPlayer {
 
 /** Keep the streamer and the current viewer in rank order, independent of the full table's sort and filter. */
 export function scoreSummary(players: readonly SummaryScore[], streamer: string, viewer: string | undefined,
-  jump: (id: string) => void): HTMLElement | undefined {
+  jump: (id: string) => void, replay?: (player: SummaryScore) => HTMLButtonElement): HTMLElement | undefined {
   if (!streamer || players.length <= 2) return;
   const featured = players.filter(p => p.id === streamer || p.id === viewer).sort((a, b) => a.rank - b.rank);
   if (!featured.length) return;
@@ -55,8 +55,17 @@ export function scoreSummary(players: readonly SummaryScore[], streamer: string,
     button.append(arrow); name.append(button);
     const destination = () => tr('Show {{player}} in the full table', { player: p.name });
     bindAttribute(button, 'aria-label', destination); bindAttribute(button, 'title', destination);
-    row.onclick = () => jump(p.id);
-    if (round) number(p.roundScore ?? null).classList.toggle('score-perfect', p.roundScore === 5000);
+    button.onclick = () => jump(p.id);
+    row.onclick = event => { if (!(event.target as Element).closest('button')) jump(p.id); };
+    if (round) {
+      const cell = row.insertCell(); cell.className = 'numeric';
+      const score = bindText(document.createElement('span'), () => p.roundScore == null ? '—' : formatGuessrNumber(p.roundScore));
+      score.classList.toggle('score-perfect', p.roundScore === 5000);
+      if (replay) {
+        const group = document.createElement('div'); group.className = 'score-with-replay';
+        group.append(score, replay(p)); cell.append(group);
+      } else cell.append(score);
+    }
     number(p.total);
   }
   wrap.append(table); section.append(title, wrap);

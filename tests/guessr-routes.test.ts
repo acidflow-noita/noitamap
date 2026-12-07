@@ -1,3 +1,4 @@
+import { guessBackTarget } from '../src/guessr/routes';
 import { describe, expect, it } from 'vitest';
 import { readGuessRoute, guessRouteUrl, isGuessrPagePath, gameCode, gameIdFromCode } from '../src/guessr/routes';
 
@@ -100,4 +101,13 @@ describe('Guessr page routes', () => {
       expect(isGuessrPagePath(path)).toBe(false);
     expect(readGuessRoute(new URL('/guess/?pane=toString', origin)).pane).toBe('home');
   });
+});
+
+it('keeps the map camera on home and returns result links to their originating table', () => {
+  const map = origin + '/?x=287&se=64778', scores = origin + '/guess/leaderboards/?board=daily';
+  const result = new URL('/guess/results/11111111-1111-4111-8111-111111111111/', origin);
+  expect(guessBackTarget(new URL('/guess/',origin), map).href).toBe(map);
+  expect(guessBackTarget(result,map,scores)).toEqual({ href:scores, label:'Back to leaderboards' });
+  expect(guessBackTarget(result,map,'https://example.org/guess/history/').href).toBe(origin + '/guess/history/');
+  expect(guessBackTarget(new URL('/guess/daily/',origin),map).href).toBe(origin + '/guess/');
 });

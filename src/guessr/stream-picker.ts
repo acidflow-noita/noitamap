@@ -489,17 +489,19 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
 
     }
   };
-  const showSharedResults = (finalHostTurn: boolean) => {
+  const showSharedResults = (finalHostTurn: boolean, reviewSeconds: number | undefined) => {
     if (live?.ended || live?.phase === 'complete' || publishedResult) sharedRound = null;
-    else if (live?.phase === 'reveal' && sharedRounds?.rounds.size)
-      sharedRound = Math.max(...sharedRounds.rounds.keys());
+    else if (live?.phase === 'reveal' && !finalHostTurn)
+      sharedRound = live.timing?.hostRound ?? live.round;
+    else if (finalHostTurn && sharedRounds?.rounds.size) sharedRound = Math.max(...sharedRounds.rounds.keys());
     const data = sharedRound === null ? undefined : sharedRounds?.rounds.get(sharedRound);
     sharedPanel.hidden = !data; layout.classList.toggle('show-round-results', !!data);
     if (!data) {
       if (sharedSignature) { clearShared?.(); clearShared = undefined; sharedPanel.replaceChildren(); sharedSignature = ''; }
       return;
     }
-    const signature = `${requestedGame}/${data.round}`;
+    const viewerId = viewer.getState().userId ?? viewer.getState().savedUserId ?? undefined;
+    const signature = `${requestedGame}/${data.round}/${viewerId}/${!!(data.clueReplays && feed?.readReplay)}/${data.players.length}`;
     if (signature !== sharedSignature) {
       clearShared?.(); sharedPanel.replaceChildren(); sharedSignature = signature;
       const actions = node('div', 'stream-round-review-actions');
@@ -515,8 +517,7 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
       }
       sharedNext = button('Waiting for the streamer', () => {}, 'secondary'); sharedNext.disabled = true;
       actions.append(sharedNext);
-      clearShared = sharedRoundResults(sharedPanel, config, data, actions, { readReplay: feed?.readReplay,
-        viewerId: viewer.getState().userId ?? viewer.getState().savedUserId ?? undefined });
+      clearShared = sharedRoundResults(sharedPanel, config, data, actions, { readReplay: feed?.readReplay, viewerId });
     }
     const finalReveal = data.round === live?.totalRounds && !!live.timing?.seconds;
     const readyPhase = pvp && live?.phase === 'reveal' && !finalReveal;
@@ -531,12 +532,8 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
     }
     if (live?.phase !== 'guess') {
       bindText(round, 'Round {{round}} results', { round: formatGuessrNumber(data.round) });
-      const until = live?.phase === 'complete' || finalReveal || finalHostTurn ? undefined : live?.timing?.resultsUntil;
-      if (until) {
-        const seconds = Math.max(0, Math.ceil((Math.max(until, live?.timing?.deadline ?? 0) - gameNow()) / 1000));
-        bindText(sharedNext!, 'Next round in {{time}}', { time: formatRoundTime(seconds) });
-        return seconds;
-      } else bindText(sharedNext!, 'Waiting for the streamer');
+      if (reviewSeconds !== undefined) bindText(sharedNext!, 'Next round in {{time}}', { time: formatRoundTime(reviewSeconds) });
+      else bindText(sharedNext!, 'Waiting for the streamer');
     }
   };
   refresh = () => {
@@ -562,7 +559,11 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
     const finalHostTurn = !pvp && connectionState === 'connected' && !!live?.online && !live.paused && !live.ended
       && !publishedResult && live.phase !== 'complete' && live.streaming !== false && live.timing?.phase === 'play'
       && live.timing.chatRound === null && live.timing.hostRound === live.totalRounds;
-    const reviewSeconds = showSharedResults(finalHostTurn);
+    // The coordinator sends the timing snapshot before the round's score table.
+    const until = live?.phase === 'reveal' && !finalHostTurn && !live.ended &&
+      live.timing?.hostRound !== live.totalRounds ? live.timing?.resultsUntil : undefined;
+    const reviewSeconds = until ? Math.max(0, Math.ceil((Math.max(until, live?.timing?.deadline ?? 0) - gameNow()) / 1000)) : undefined;
+    showSharedResults(finalHostTurn, reviewSeconds);
     if (progress) updateRoundIndicators(layout, progress,
       reviewedRound === null ? live?.difficultyTier : personal.round(reviewedRound).reveal?.area.difficultyTier);
     budget.hidden = !progress || reviewedRound !== null || !revealBar.hidden;
@@ -611,12 +612,15 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
       const label = showRoundTime(timer, value, reviewSeconds === undefined && starting > 0);
       timer.hidden = unavailableGame || finalHostTurn || timing.phase === 'lobby' || (live.phase !== 'guess' && reviewSeconds === undefined);
       board.setLocked(!canGuess() || reviewedRound !== null);
-      let countdown = cluePanel.querySelector<HTMLElement>('.stream-countdown');
+      let countdown = layout.querySelector<HTMLElement>(':scope > .stream-countdown');
       if (starting && live.phase === 'guess' && !live.paused) {
-        if (!countdown) { countdown = node('div', 'stream-countdown'); cluePanel.append(countdown); }
+        if (!countdown) { countdown = node('div', 'stream-countdown'); layout.append(countdown); }
         countdown.textContent = label;
       } else countdown?.remove();
-    } else timer.hidden = true;
+    } else {
+      timer.hidden = true;
+      layout.querySelector(':scope > .stream-countdown')?.remove();
+    }
     const disabledReason = live?.ended ? 'The streamer ended this game.' : !state.connected ? 'Sign in with Twitch'
       : pvp && live?.pvp?.locked ? 'Your guess is locked. Waiting for the other players.'
       : !joined ? 'Connecting to the NoitaGuessr game…' : isHost() ? 'You are the streamer. Submit your guess in the streamer tab.' : !channel ? 'Open the game link shared by your streamer.'

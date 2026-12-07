@@ -87,6 +87,8 @@
 .stream-activity > span { white-space: nowrap; }
 .stream-activity-message { flex: 1; overflow: hidden; text-overflow: ellipsis; text-align: end; }
 .stream-host-shell .game-grid { position: relative; }
+.stream-viewer-layout { position: relative; }
+.stream-viewer-layout > .stream-countdown { grid-column: 1 / -1; grid-row: 2 / 3; }
 .stream-countdown { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--surface-1); color: var(--text); font-size: clamp(1.5rem, 5vw, 3rem); border-radius: var(--radius-panel); }
 .stream-round-score-scroll { flex: 1; min-block-size: 0; overflow: auto; }
 .stream-round-score-table { margin: 0; inline-size: 100%; }

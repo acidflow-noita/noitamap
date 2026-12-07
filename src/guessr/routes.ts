@@ -1,5 +1,25 @@
 export type GuessPane = 'home' | 'leaderboard' | 'practice' | 'ranked' | 'history' | 'stream' | 'stream-picker' | 'stream-result' | 'pvp' | 'pvp-game';
 export interface GuessRoute { pane: GuessPane; channel?: string; result?: string; game?: string; transport?: 'twitch' | 'parallel' }
+
+export function guessBackTarget(url: URL, mapUrl: string, from?: string) {
+  const route = readGuessRoute(url);
+  if (route.pane === 'home') return { href: mapUrl, label: 'Back to map' };
+  if (route.pane === 'stream-result' || route.pane === 'history' && route.channel) {
+    if (from) {
+      try {
+        const source = new URL(from);
+        const parent = readGuessRoute(source);
+        if (source.origin === url.origin && source.href !== url.href && isGuessrPagePath(source.pathname)) {
+          if (parent.pane === 'leaderboard') return { href: source.href, label: 'Back to leaderboards' };
+          if (parent.pane === 'history' && (route.pane === 'stream-result' || !parent.channel))
+            return { href: source.href, label: 'Back to history' };
+        }
+      } catch { /* A direct link can have no usable referrer. */ }
+    }
+    return { href: new URL('/guess/history/', url).href, label: 'Back to history' };
+  }
+  return { href: new URL('/guess/', url).href, label: 'Back to main menu' };
+}
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const codeAlphabet = '0123456789abcdefghjkmnpqrstvwxyz';
 /** All 128 bits, without a lookup. 26 characters cannot collide with a legacy

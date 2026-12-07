@@ -92,7 +92,7 @@ export function createScoreReplay(load: ReplayLoader, anchor: HTMLElement, confi
       entry.trigger.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
     }
   }
-  function scoreButton(player: { id: string; name: string }, round: ReplayRound) {
+  function scoreButton(player: { id: string; name: string }, round: ReplayRound, summary = false) {
     const id = prefix + '-' + player.id + '-' + round.number;
     const button = document.createElement('button');
     button.type = 'button';
@@ -105,7 +105,8 @@ export function createScoreReplay(load: ReplayLoader, anchor: HTMLElement, confi
     bindAttribute(button, 'aria-label', label);
     bindAttribute(button, 'title', label);
     button.setAttribute('aria-controls', id);
-    if (active?.player === player.id && active.round === round.number) active.trigger = button;
+    if (active?.player === player.id && active.round === round.number &&
+      !!active.trigger.closest('.score-summary') === summary) active.trigger = button;
     button.setAttribute('aria-expanded', String(active?.trigger === button));
     let pressedBounds: DOMRect | undefined;
     button.onpointerdown = event => {

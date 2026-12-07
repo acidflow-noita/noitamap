@@ -179,11 +179,12 @@ it('restores both maps when seeking across a pin and a pan, without another repl
   } finally { close(); }
 });
 
-it('shows the round rank, round score and running total in a jump link for the current chatter', () => {
+it('shows the round rank, round score and running total in a jump link for the current chatter', async () => {
   const players = Array.from({length:70}, (_, i) => ({ ...player, id:String(100+i), name:'Player '+i,
     guess:round.answer, score:4000-i, total:8000-i }));
+  const read = vi.fn(() => new Promise<ClueReplay>(() => {}));
   const destroy = sharedRoundResults(document.body, config, { ...round, host:players[0], players },
-    document.createElement('div'), { viewerId:players[52].id });
+    document.createElement('div'), { viewerId:players[52].id, readReplay:read });
   try {
     const summary = document.querySelector('.score-summary')!;
     const row = summary.querySelector<HTMLTableRowElement>('tr[data-player="152"]')!;
@@ -194,6 +195,10 @@ it('shows the round rank, round score and running total in a jump link for the c
     row.cells[2].click();
     expect(document.activeElement).toBe(document.querySelector('.stream-round-score-table tr[data-player="152"]'));
     expect(seen.focus).toHaveBeenCalledWith('152');
+    const play = row.querySelector<HTMLButtonElement>('.clue-replay-open')!;
+    play.click();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledWith(round.round, '152', expect.any(AbortSignal)));
+    expect(document.activeElement).not.toBe(document.querySelector('.stream-round-score-table tr[data-player="152"]'));
   } finally { destroy(); }
 });
 

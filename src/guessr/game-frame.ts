@@ -73,8 +73,9 @@ export function fitGameFrame(grid: HTMLElement): () => void {
     grid.style.removeProperty('--round-head-height');
     const head = (viewport: HTMLElement, panel: HTMLElement) =>
       viewport.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    const mapMinimum = Math.max(shortLandscape ? 308 : 384, Math.min(512, width * .36));
     const gap = parseFloat(getComputedStyle(grid).columnGap) || 16;
+    const mapMinimum = width >= 1600 ? Math.ceil((width - gap) * .40)
+      : Math.max(shortLandscape ? 308 : 384, Math.min(512, width * .36));
     const maxWidth = Math.floor(width - gap - mapMinimum);
     const minWidth = Math.min(maxWidth, shortLandscape ? 320 : 400);
     const room = innerHeight - (left.getBoundingClientRect().top + scrollY) - bottom;

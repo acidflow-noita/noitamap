@@ -43,7 +43,7 @@ import {
 import { MapBoard } from "./map-board";
 import { mapPinIcon } from './map-pin';
 import { attachClueControls, clueShortcutHelp } from "./clue-view";
-import { guessRouteUrl, readGuessRoute, type GuessPane } from './routes';
+import { guessBackTarget, guessRouteUrl, readGuessRoute, type GuessPane } from './routes';
 import {
   imageGameRequest,
   type ImageGameConfig,
@@ -221,12 +221,19 @@ function shell(game = false): HTMLElement {
   identity.append(logo.element, createGuessrLanguagePicker());
   const actions = node("nav", "header-actions");
   bindAttribute(actions, 'aria-label', 'Navigation menu');
-  const route = readGuessRoute(new URL(location.href));
-  let back: HTMLAnchorElement | undefined;
-  if (route.pane !== 'stream-picker') {
-    back = link(msg("Back to map"), mapReturnUrl(), 'btn btn-sm btn-outline theme-secondary map-return', 'arrow-left');
-    bindAttribute(back, 'title', 'Back to map'); identity.append(back);
-  }
+  const url = new URL(location.href), route = readGuessRoute(url);
+  const target = guessBackTarget(url, mapReturnUrl(), window.history.state?.guessrFrom || document.referrer);
+  const back = link(msg(target.label), target.href, 'btn btn-sm btn-outline theme-secondary map-return', 'arrow-left');
+  bindAttribute(back, 'title', target.label); bindAttribute(back, 'aria-label', target.label);
+  back.onclick = event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (target.label === 'Back to main menu') {
+      event.preventDefault();
+      const exit = actions.querySelector<HTMLButtonElement>('.guessr-exit');
+      if (exit) exit.click(); else home();
+    }
+  };
+  identity.append(back);
   const scoresUrl = guessRouteUrl('leaderboard', location.href, { channel: route.channel ?? '' });
   const scores = node('a', 'btn btn-sm btn-outline theme-secondary with-icon guessr-board-link');
   scores.href = scoresUrl.href;
@@ -1059,7 +1066,10 @@ function history(): void {
   main.append(wrap);
 }
 function historyReplace(url: URL): void {
-  window.history.replaceState(null, "", url);
+  const previous = new URL(location.href);
+  const state = readGuessRoute(previous).pane !== readGuessRoute(url).pane
+    ? { guessrFrom: previous.href } : window.history.state;
+  window.history.replaceState(state, "", url);
 }
 function setPane(pane: GuessPane): void {
   historyReplace(guessRouteUrl(pane, location.href));

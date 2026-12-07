@@ -81,10 +81,12 @@ export function sharedRoundResults(main: HTMLElement, config: ImageGameConfig, d
   const streamerId = data.mode === 'pvp' ? '' : data.host.id;
   const roundOrder = [...players].sort((a, b) => b.score - a.score || b.total - a.total);
   const ranks = new Map<string, number>();
+  const replayRound = { number: data.round, answer: data.answer, location: data.label };
   roundOrder.forEach((p, i) => ranks.set(p.id, i && p.score === roundOrder[i - 1].score
     ? ranks.get(roundOrder[i - 1].id)! : i + 1));
   const summary = scoreSummary(roundOrder.map(p => ({ ...p, rank: ranks.get(p.id)!,
-    roundScore: (p.recorded ?? !!p.guess) ? p.score : null })), streamerId, options.viewerId, id => focusScoreRow(rows.get(id)));
+    roundScore: (p.recorded ?? !!p.guess) ? p.score : null })), streamerId, options.viewerId, id => focusScoreRow(rows.get(id)),
+    replays ? player => replays.scoreButton(player, replayRound, true) : undefined);
   const narrow = window.matchMedia?.('(max-width: 48rem)');
   const placeSummary = () => {
     if (summary) { if (narrow?.matches) grid.prepend(summary); else wrap.before(summary); }
@@ -129,7 +131,7 @@ export function sharedRoundResults(main: HTMLElement, config: ImageGameConfig, d
           const group = document.createElement('div'); group.className = 'score-with-replay';
           const score = document.createElement('span'); score.textContent = text;
           cell.classList.remove('score-perfect'); score.classList.toggle('score-perfect', player.score === 5000);
-          group.append(score, replays.scoreButton(player, {number:data.round, answer:data.answer, location:data.label}));
+          group.append(score, replays.scoreButton(player, replayRound));
           cell.replaceChildren(group);
         }
         row.append(cell);
