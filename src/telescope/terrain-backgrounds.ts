@@ -11,7 +11,7 @@ const textures = new Map<string, Promise<TerrainTexture>>();
 export async function loadTerrainBackgrounds(
   names: string[],
 ): Promise<Map<string, TerrainTexture>> {
-  const out = new Map<string, TerrainTexture>();
+  const pending: Promise<readonly [string, TerrainTexture]>[] = [];
   const { getZip } = await import("../data-archive");
   const archive = await getZip("main");
   if (!archive)
@@ -27,12 +27,15 @@ export async function loadTerrainBackgrounds(
         const file = archive.file(path);
         if (!file) throw new Error(`Missing biome background: ${path}`);
         return decodePngToRgba(await file.async("arraybuffer"));
-      })();
+      })().catch(error => {
+        textures.delete(path);
+        throw error;
+      });
       textures.set(path, texture);
     }
-    out.set(name, await texture);
+    pending.push(texture.then(data => [name, data] as const));
   }
-  return out;
+  return new Map(await Promise.all(pending));
 }
 
 /** Straight-alpha source-over, shared by native bake and browser CPU tiles. */
