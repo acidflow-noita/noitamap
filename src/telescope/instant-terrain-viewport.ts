@@ -204,6 +204,7 @@ export function createInstantTerrainViewport(options: {
   renderFrame: (plan: InstantTerrainViewportPlan, signal: AbortSignal, preparingOverview?: boolean) => Promise<CanvasImageSource>;
   firstPaint: (image: CanvasImageSource) => void;
   saveRestingFrame?: (plan: InstantTerrainViewportPlan, image: CanvasImageSource) => void;
+  isSavedFrame?: (image: CanvasImageSource) => boolean;
   /** No terrain intersects the camera; readiness must not wait for a tile. */
   emptyView?: () => void;
   onFailure: (error: unknown) => void;
@@ -463,7 +464,8 @@ export function createInstantTerrainViewport(options: {
     }
     if (!painted && !signal.aborted && frame.key === desiredKey) {
       painted = true;
-      scheduleSave();
+      if (options.isSavedFrame?.(frame.image)) savedCamera = frame.key;
+      else scheduleSave();
       stats.firstDrawMs = performance.now() - started;
       // The bridge removes old world items here. Wait until CanvasDrawer has
       // finished iterating that same array, including the new scene/POI layers.

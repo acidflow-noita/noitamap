@@ -116,6 +116,7 @@ export class InstantTerrainWorkerClient {
 interface Slot {
   released?: boolean;
   direct?: boolean;
+  probe?: ReturnType<typeof probeDirectTerrainContext>;
   bareMain?: boolean;
   worker?: InstantTerrainWorkerClient;
   main?: any;
@@ -135,7 +136,20 @@ let sharedSlot: Slot | undefined;
 let nextToken = 0;
 const fallbackSignal = new AbortController().signal;
 
-export function usesDirectTerrainGPU(): boolean { return sharedSlot?.direct === true; }
+function selectDirectContext(slot: Slot) {
+  if (slot.direct === undefined) {
+    slot.probe = probeDirectTerrainContext();
+    slot.direct = !!slot.probe;
+  }
+  return slot.probe;
+}
+
+/** Selecting the drawer must not submit a shader ahead of a saved Canvas frame. */
+export function usesDirectTerrainGPU(): boolean {
+  const slot = getSlot();
+  selectDirectContext(slot);
+  return slot.direct === true;
+}
 
 export async function getInstantLiquidClipping(seed: number): Promise<import('./terrain-viewport-compositor').TerrainViewportInputs | null> {
   const slot = sharedSlot;
@@ -191,33 +205,29 @@ function warmWorker(slot: Slot): Promise<boolean> {
 async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
   if (slot.warm) return slot.warm;
   return (slot.warm = (async () => {
-    if (slot.direct === undefined) {
-      slot.direct = false;
-      const probe = probeDirectTerrainContext();
-      if (probe) {
-        slot.direct = true;
-        try {
-          void import('./telescope-data-bridge').then(module => module.prefetchMaterialAtlas()).catch(() => {});
-          const { prewarmTerrainShader } = await import('./terrain-shader-prewarm');
-          await prewarmTerrainShader(probe);
-          if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
-          slot.main = probe; slot.bareMain = true;
-          probe.canvas.addEventListener('webglcontextlost', () => {
-            if (slot.released) return;
-            slot.main.contextLost = true; slot.main.program = null; slot.main.textures = null;
-            slot.warm = undefined; slot.prepared = undefined;
-          });
-          probe.canvas.addEventListener('webglcontextrestored', () => {
-            if (slot.released) return;
-            slot.main.contextLost = false; slot.main.sourceKey = null;
-          });
-          return;
-        } catch (error) {
-          slot.direct = false;
-          probe.gl.getExtension('WEBGL_lose_context')?.loseContext();
-          if (slot.released) throw error;
-        }
-      }
+    const probe = selectDirectContext(slot);
+    if (probe) {
+      try {
+        void import('./telescope-data-bridge').then(module => module.prefetchMaterialAtlas()).catch(() => {});
+        const { prewarmTerrainShader } = await import('./terrain-shader-prewarm');
+        await prewarmTerrainShader(probe);
+        if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
+        slot.main = probe; slot.bareMain = true;
+        probe.canvas.addEventListener('webglcontextlost', () => {
+          if (slot.released) return;
+          slot.main.contextLost = true; slot.main.program = null; slot.main.textures = null;
+          slot.warm = undefined; slot.prepared = undefined;
+        });
+        probe.canvas.addEventListener('webglcontextrestored', () => {
+          if (slot.released) return;
+          slot.main.contextLost = false; slot.main.sourceKey = null;
+        });
+        return;
+      } catch (error) {
+        slot.direct = false;
+        if (!probe.gl.isContextLost()) probe.gl.getExtension('WEBGL_lose_context')?.loseContext();
+        if (slot.released) throw error;
+      } finally { slot.probe = undefined; }
     }
     try {
       if (await warmWorker(slot)) return;
@@ -265,7 +275,7 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
   }));
 }
 
-/** Called as soon as instant generation is selected, before seed assets load. */
+/** Start the live shader on a cache miss while generation and artwork load. */
 export function prewarmInstantTerrain(options: { workerOnly?: boolean } = {}): Promise<boolean> {
   if (options.workerOnly) return warmWorker(getSlot()).catch(() => false);
   return warmSlot(getSlot()).then(() => true).catch((error) => {
@@ -289,6 +299,7 @@ export function releaseInstantTerrainBackend(): void {
     else slot.main?.invalidate?.(); // A shader-only context has no resource owner yet.
     if (slot.main?.program) slot.main.gl.deleteProgram(slot.main.program);
     slot.main?.gl?.getExtension?.("WEBGL_lose_context")?.loseContext();
+    slot.probe?.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
   sharedSlot = undefined;
 }

@@ -570,7 +570,7 @@ export async function addInstantTerrain(
   viewer: any,
   gen: GLTerrainGeneration & { parallelWorlds?: number[] },
   deps: GLTerrainDeps,
-  masks: StaticTerrainMask[],
+  sceneMasks: StaticTerrainMask[] | (() => Promise<StaticTerrainMask[]>),
   isCurrent: () => boolean,
   onItem: (item: any) => void,
   firstPaint: () => void,
@@ -693,17 +693,14 @@ export async function addInstantTerrain(
   };
   try {
     const canvasViewport = osd.drawer?.getType?.() === 'canvas' && typeof osd.drawer._drawTiles === 'function';
-    let retentionIdentity = canvasViewport ? undefined : await retainedTerrainIdentityAsync(gen, masks, lifetime.signal);
-    if (!isCurrent() || lifetime.signal.aborted)
-      throw new DOMException("Obsolete terrain generation", "AbortError");
     // A saved camera has already been shaded and clipped. Its original terrain
-    // layer can paint those exact pixels while the new WebGL context links.
+    // layer needs neither the driver's shader nor the world's cutout masks.
     const restoreDirectView = canvasViewport && restoreTerrain && !!generationKey && usesDirectTerrainGPU();
-    let mainRenderer = restoreDirectView ? undefined : await getRenderer(0);
-    if (!isCurrent() || lifetime.signal.aborted)
-      throw new DOMException("Obsolete terrain generation", "AbortError");
-    const owners = [-1, 0, 1].map((plane) =>
-      createPlaneOwnership(
+    async function loadInputs() {
+      const masks = typeof sceneMasks === 'function' ? await sceneMasks() : sceneMasks;
+      lifetime.signal.throwIfAborted();
+      if (!isCurrent()) throw new DOMException("Obsolete terrain generation", "AbortError");
+      const owners = [-1, 0, 1].map(plane => createPlaneOwnership(
         gen.tileLayers,
         gen.biomeData.pixels,
         (plane < 0
@@ -715,14 +712,18 @@ export async function addInstantTerrain(
         width,
         gen.biomeData.ngPlusWallCells,
         plane as VerticalPlane,
-      ),
-    );
-    clip = createInstantClip(owners, masks);
-    const inputs = { owners, masks, center: deps.getWorldCenter(gen.isNGP, gen.gameMode) };
+      ));
+      clip = createInstantClip(owners, masks);
+      return { owners, masks, center: deps.getWorldCenter(gen.isNGP, gen.gameMode) };
+    }
+    let inputsReady: ReturnType<typeof loadInputs> | undefined;
+    const getInputs = () => inputsReady ??= loadInputs();
+    let mainRenderer = restoreDirectView ? undefined : (await Promise.all([getRenderer(0), getInputs()]))[0];
+    lifetime.signal.throwIfAborted();
     const direct = restoreDirectView || (canvasViewport && typeof mainRenderer.configureViewport === 'function');
-    if (!direct) retentionIdentity ??= await retainedTerrainIdentityAsync(gen, masks, lifetime.signal);
+    const retentionIdentity = direct ? undefined : await retainedTerrainIdentityAsync(gen, (await getInputs()).masks, lifetime.signal);
     let configuring: Promise<any> | undefined;
-    const readyRenderer = () => configuring ??= getRenderer(0).then(async renderer => {
+    const readyRenderer = () => configuring ??= Promise.all([getRenderer(0), getInputs()]).then(async ([renderer, inputs]) => {
       lifetime.signal.throwIfAborted();
       renderer.registerLiquidClipping?.(inputs);
       if (direct) await renderer.configureViewport(inputs);
@@ -766,7 +767,7 @@ export async function addInstantTerrain(
           gen,
           getRenderer: () => getRenderer(plane),
           plane,
-          clip,
+          clip: clip!,
           cache,
           retention,
           onRetainedTiles: tiles => {
@@ -814,6 +815,7 @@ export async function addInstantTerrain(
       let savedFrame: ImageBitmap | undefined;
       viewport = createInstantTerrainViewport({
         saveRestingFrame: generationKey ? (plan, image) => saveTerrainView(generationKey, plan, image) : undefined,
+        isSavedFrame: image => image === savedFrame,
         viewer: osd, bounds, signal: lifetime.signal,
         get initialOverview() { return !restoreDirectView || !!mainRenderer; },
         emptyView() {
@@ -840,7 +842,7 @@ export async function addInstantTerrain(
           if (savedViewKey && !preparingOverview) {
             const key = savedViewKey;
             savedViewKey = undefined;
-            const saved = await readTerrainView(key, plan);
+            const saved = await readTerrainView(key, plan, osd);
             if (saved) {
               try { await waitForArtwork(); signal.throwIfAborted(); savedFrame = saved; return saved; }
               catch (error) { saved.close(); throw error; }
@@ -899,7 +901,7 @@ export async function addInstantTerrain(
       // for the weather worker's small roof query, behind navigation work.
       source.readWeatherTerrain = (rect: import('../sky/matte').MatteRect, signal: AbortSignal) => {
         const { x, y, width, height, step } = rect;
-        if (!clip!.hasTerrain({ x, y, width, height, scale: step })) return;
+        if (!clip?.hasTerrain({ x, y, width, height, scale: step })) return;
         const plan = { x, y, width: width * step, height: height * step, scale: step,
           pixelWidth: width, pixelHeight: height };
         return scheduleTerrainWork(async () => {

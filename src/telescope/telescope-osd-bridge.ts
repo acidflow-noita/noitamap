@@ -33,10 +33,9 @@ import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } 
 import { prepareInstantTerrain } from './instant-terrain-backend';
 import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
-import { SceneBitmapCache } from './scene-bitmap-cache';
+import { liveSceneBitmaps, type restoreRecentSceneBitmaps } from './recent-scene-bitmaps';
 import { prepareBiomeBackgroundLayer, prepareGeneratedBiomeBackground, attachBiomeBackgroundLayer, clearBiomeBackgroundLayers } from "./biome-background-layer";
 
-const liveSceneBitmaps = new SceneBitmapCache();
 
 let instantTerrainModule: typeof import('./instant-terrain') | undefined;
 let instantTerrainLoading: Promise<typeof import('./instant-terrain')> | undefined;
@@ -2582,6 +2581,7 @@ async function buildSceneBitmaps(
   entrance: PixelScene[] = [],
   detailOnTop = false,
   worldResult = result,
+  recent?: ReturnType<typeof restoreRecentSceneBitmaps>,
 ) {
   const contextKey = [worldResult.worldSize, worldResult.gameMode || 'normal', worldResult.ngPlus,
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
@@ -2642,6 +2642,7 @@ async function buildSceneBitmaps(
     // (~138 separate read transactions add 1-3s on Brave/FF).
     const keyArr: Array<[string, PixelScene]> = [];
     let memoryHitCount = 0;
+    if (recent) await recent.ready;
     // Acquire every existing image before admitting misses that may evict it
     // from the bounded cache. Both generations can use the same native bitmap.
     for (const [key, scene] of uniqueKeys) {
@@ -2697,6 +2698,7 @@ async function buildSceneBitmaps(
       release();
       return null;
     }
+    recent?.remember(uniqueKeys.keys());
 
     console.log(
       `[OSD Bridge] Pixel scene bitmaps: ${bitmapByKey.size}/${uniqueKeys.size} ` +
@@ -5310,6 +5312,7 @@ export async function renderGenerationResult(
   forceApproximateTerrain = false,
   generationStartedAt = performance.now(),
   restoreTerrain = false,
+  recentScenes?: ReturnType<typeof restoreRecentSceneBitmaps>,
 ): Promise<void> {
   const generationId = ++currentGenerationId;
   const markerRequest = beginMarkerRequest(generationId);
@@ -5504,24 +5507,21 @@ export async function renderGenerationResult(
     if (isInstantTerrainEnabled() && !forceApproximateTerrain && (result.worldSize === 70 || result.isNGP || result.gameMode === "nightmare")) {
       await ensureTelescopeModules();
       if (currentGenerationId !== generationId) return;
-      const [{ addInstantTerrain }, masks] = await Promise.all([
-        loadInstantTerrain(), instantSceneMasks(result),
-      ]);
-      if (currentGenerationId !== generationId) return;
       if (!bakedDecorations && !isGLTerrainEnabled()) {
         const sceneResult = { ...result,
           pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW).map(([key, scenes]) =>
             [key, scenes.filter(scene => !isRepeatedTempleTemplate(scene))])),
         };
-        // Cutout masks are complete. Compose required artwork while the
-        // terrain worker prepares/uploads resources; attach only afterwards
-        // to preserve OSD order and the atomic terrain/art first-paint gate.
-        const work = buildSceneBitmaps(sceneResult, generationId, minesEntranceTiles(result), !!result.tileLayers.length, result);
+        // Decoding authored artwork is independent of building terrain cutouts.
+        // Keep attachment in OSD paint order below.
+        const work = buildSceneBitmaps(sceneResult, generationId, minesEntranceTiles(result), !!result.tileLayers.length, result, recentScenes);
         void work.catch(() => {}); // Terrain may fail or retire before joining.
         preparedScenes = { result: sceneResult, work };
       }
+      const { addInstantTerrain } = await loadInstantTerrain();
+      if (currentGenerationId !== generationId) return;
       if (glTerrainDeps) instant = await addInstantTerrain(viewer, result, glTerrainDeps,
-        masks, () => currentGenerationId === generationId,
+        () => instantSceneMasks(result), () => currentGenerationId === generationId,
         item => dynamicTiledImages.add(item), wrappedOnFirstPaint,
         error => {
           if (currentGenerationId !== generationId) return;

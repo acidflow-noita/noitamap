@@ -8,7 +8,7 @@ vi.mock('../src/data_sources/daily_seed', () => ({ fetchDailySeed: vi.fn(), fetc
 vi.mock('../src/data_sources/overlays', () => ({ isValidOverlayKey: () => false }));
 vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn(), cacheGeneration: vi.fn() }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ ensureTelescopeCacheVersion: vi.fn(async () => {}) }));
-vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(), releaseInstantTerrainBackend: vi.fn() }));
+vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(), releaseInstantTerrainBackend: vi.fn(), usesDirectTerrainGPU: () => true }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ generateDynamicMap: vi.fn(), initTelescope: vi.fn(), prewarmParallelWorlds: vi.fn(), releaseParallelWorlds: vi.fn() }));
 vi.mock('../src/unlocks', () => ({ getUnlocksFromURL: vi.fn<() => string[] | null>(() => null), unlocksChanged: vi.fn(), UNLOCK_KEYS: [], getUrlUnlockKind: vi.fn() }));
 vi.mock('../src/pillars-unlocks', () => ({ getPillarFlagsFromURL: vi.fn() }));
@@ -618,13 +618,13 @@ describe('pending map replacement ownership', () => {
       vi.mocked(fetchDailySeed).mockImplementationOnce(() => lookup.promise.then(() => today));
       const pending = pipeline.runDynamicMap(72, false, f);
       expect(cancelPendingDynamicTerrain).toHaveBeenCalledOnce();
-      expect(vi.mocked(cancelPendingDynamicTerrain).mock.invocationCallOrder[0])
-        .toBeLessThan(vi.mocked(prewarmInstantTerrain).mock.invocationCallOrder[0]);
+      expect(prewarmInstantTerrain).not.toHaveBeenCalled();
       expect(vi.mocked(cancelPendingDynamicTerrain).mock.invocationCallOrder[0])
         .toBeLessThan(vi.mocked(prewarmMapPresentation).mock.invocationCallOrder[0]);
       lookup.resolve();
       expect(await pending).toMatchObject({ seed: 72 });
       expect(cancelPendingDynamicTerrain).toHaveBeenCalledOnce();
+      expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
     } finally { lookup.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
@@ -640,7 +640,7 @@ describe('pending map replacement ownership', () => {
       await vi.waitFor(() => expect(initTelescope).toHaveBeenCalledExactlyOnceWith({ presentationOnly: true }));
       expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
       expect(prewarmMapPresentation).toHaveBeenCalledOnce();
-      expect(vi.mocked(prewarmInstantTerrain).mock.invocationCallOrder[0])
+      expect(vi.mocked(prewarmMapPresentation).mock.invocationCallOrder[0])
         .toBeLessThan(vi.mocked(initTelescope).mock.invocationCallOrder[0]);
       expect(generateDynamicMap).not.toHaveBeenCalled();
       cacheLookup.resolve();
@@ -651,7 +651,7 @@ describe('pending map replacement ownership', () => {
     } finally { cacheLookup.resolve(); presentation.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
-  it('prepares saved terrain while artwork is pending and never starts the seed generator on reload', async () => {
+  it('prepares cached geometry while artwork is pending if there is no saved viewport', async () => {
     const f = fixture(), artwork = barrier(), hit = vi.fn();
     const pipeline = await import('../src/dynamic-map');
     try {
@@ -672,6 +672,23 @@ describe('pending map replacement ownership', () => {
       expect(prewarmParallelWorlds).not.toHaveBeenCalled();
       expect(prepareInstantTerrainResources).toHaveBeenCalledOnce();
     } finally { artwork.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
+  });
+
+  it('leaves the GPU idle when a direct viewport can open from disk', async () => {
+    const f = fixture();
+    const pipeline = await import('../src/dynamic-map');
+    const snapshot = vi.spyOn(await import('../src/telescope/generated-view-cache'), 'restoreTerrainView').mockResolvedValue(true);
+    try {
+      const saved = await pipeline.runDynamicMap(71, false, f);
+      pipeline.clearDynamicMap(f.viewer);
+      vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+      vi.mocked(prewarmInstantTerrain).mockClear();
+      vi.mocked(prepareInstantTerrainResources).mockClear();
+      expect(await pipeline.runDynamicMap(71, false, f)).toBe(saved);
+      expect(snapshot).toHaveBeenCalledOnce();
+      expect(prewarmInstantTerrain).not.toHaveBeenCalled();
+      expect(prepareInstantTerrainResources).not.toHaveBeenCalled();
+    } finally { snapshot.mockRestore(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
   it('paints while the generation is saving and reports completion after its transaction settles', async () => {

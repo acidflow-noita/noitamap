@@ -1,4 +1,5 @@
 import { clearSavedTerrainView, restoreTerrainView } from './telescope/generated-view-cache';
+import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
 import { dailyMapPrefix } from "./telescope/daily-bake-status";
 import { NIGHTMARE_DEFAULT_SEED, type DynamicGameMode } from "./data_sources/tile_data";
 import { isInstantTerrainEnabled, shouldUseBakedTerrain } from "./renderer_settings";
@@ -265,7 +266,6 @@ async function runDynamicMapRequest(
     cancelPendingDynamicTerrain();
   }
   if (noBaked && isInstantTerrainEnabled()) {
-    prewarmInstantTerrain();
     prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode);
   }
   async function prepareArtwork() {
@@ -501,12 +501,9 @@ async function runDynamicMapRequest(
       console.warn("[DynamicMap] Published bake unavailable or missing metadata", seed, bakedData?.probe);
       return null;
     }
-    // Ordinary custom-seed links also need shader/artwork startup overlapped
-    // with generation. Previously only the diagnostic ?nb link did this, so
-    // normal cold loads initialized presentation after generation had finished.
-    // Resolve the baked route first: daily pixels must never trigger live work.
+    // Ordinary custom seeds can start downloading artwork once the baked
+    // route is known. A saved viewport can draw before the GPU starts linking.
     if (!noBaked && !bakedData?.probe.baked && isInstantTerrainEnabled()) {
-      prewarmInstantTerrain();
       prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode);
     }
     // UI hooks (spoiler-free toggle) need to know when the view is served
@@ -520,6 +517,7 @@ async function runDynamicMapRequest(
     let t: number;
     let result: GenerationResult | null = null;
     let restoreTerrain = false;
+    let recentScenes: ReturnType<typeof restoreRecentSceneBitmaps> | undefined;
     let saving: Promise<void> | undefined;
     // Daily equipment differs from a normal run of the same seed.
     // Keep old daily records out of this lookup without clearing terrain assets.
@@ -534,7 +532,16 @@ async function runDynamicMapRequest(
       // "previous daily" lookups work offline (fire-and-forget).
       cacheGeneration(cacheKey, seed, result).catch(() => {});
     } else {
-    const savedView = isInstantTerrainEnabled() ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);
+    const instant = isInstantTerrainEnabled();
+    if (instant) recentScenes = restoreRecentSceneBitmaps(cacheKey, () => myToken === generationToken);
+    const savedView = instant ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);
+    let warming = false;
+    const warmMissingTerrain = () => {
+      if (!instant || warming || myToken !== generationToken) return;
+      warming = true;
+      void prewarmInstantTerrain();
+    };
+    void savedView.then(visible => { if (!visible) warmMissingTerrain(); });
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
@@ -550,7 +557,10 @@ async function runDynamicMapRequest(
         ? cached : null;
       console.log(`[DynamicMap] Generation cache: ${((performance.now() - lookupStarted) / 1000).toFixed(2)}s (${usable ? "HIT" : "MISS"})`);
       if (usable) opts.onGenerationCacheHit?.();
-      if (!usable) prewarmParallelWorlds(lightMode ? [0] : undefined);
+      if (!usable) {
+        warmMissingTerrain();
+        prewarmParallelWorlds(lightMode ? [0] : undefined);
+      }
       const legacyNG = usable && ngPlus > 0 && !usable.biomeData.ngPlusWallCells;
       if (!usable || legacyNG || !isInstantTerrainEnabled()) {
         await initTelescope();
@@ -645,9 +655,8 @@ async function runDynamicMapRequest(
     console.log(
       `[DynamicMap] Rendering seed ${seed} with ${result.parallelWorlds?.length || 3} worlds, worldCenter=${result.worldCenter}`,
     );
-    // Hide loading indicator as soon as the main world's biome layer paints,
-    // not after the full multi-PW render finishes. The remaining PWs / pixel
-    // scenes / POIs continue rendering in the background.
+    // The instant renderer reports from the completed terrain/art camera draw.
+    // Indexing interactive markers can continue after the map is visible.
     let firstPaintFired = false;
     const onFirstPaint = () => {
       if (firstPaintFired || myToken !== generationToken) return;
@@ -673,7 +682,7 @@ async function runDynamicMapRequest(
     }
     await backgroundReady;
     if (myToken !== generationToken) return null;
-    await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, cacheKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain);
+    await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, cacheKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain, recentScenes);
     if (myToken !== generationToken) return null;
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);
     if (saving) await saving;

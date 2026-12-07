@@ -6,19 +6,31 @@ import type { InstantTerrainViewportPlan } from './instant-terrain-viewport';
 declare const OpenSeadragon: any;
 const frames = new MapImageCache<InstantTerrainViewportPlan>('noitamap-generated-views-v1', 16 * 1024 * 1024);
 const keyFor = (seed: string) => 'world-pixels-v2/' + TELESCOPE_VERSION + '/' + telescopeCacheKey(seed);
-const pending = new WeakMap<object, () => void>();
+type ViewPlan = InstantTerrainViewportPlan;
+const pending = new WeakMap<object, {
+  key: string;
+  take(plan: ViewPlan): Promise<ImageBitmap | undefined>;
+  close(): void;
+}>();
 
-/** Only a full-resolution snapshot on the requested seed grid can replace a render. */
-export async function readTerrainView(key: string, plan: InstantTerrainViewportPlan): Promise<ImageBitmap | undefined> {
-  const stored = await frames.get(keyFor(key));
-  if (!stored) return;
-  const p = stored.meta;
-  if (p.x !== plan.x || p.y !== plan.y || p.scale !== plan.scale
-    || p.pixelWidth !== plan.pixelWidth || p.pixelHeight !== plan.pixelHeight) return;
+function sameGrid(a: ViewPlan, b: ViewPlan) {
+  return a.x === b.x && a.y === b.y && a.scale === b.scale &&
+    a.pixelWidth === b.pixelWidth && a.pixelHeight === b.pixelHeight;
+}
+
+async function decode(blob: Blob, plan: ViewPlan): Promise<ImageBitmap | undefined> {
+  const image = await createImageBitmap(blob);
+  if (image.width === plan.pixelWidth && image.height === plan.pixelHeight) return image;
+  image.close();
+}
+
+/** Transfer the original decoded pixels to the first matching terrain frame. */
+export async function readTerrainView(key: string, plan: ViewPlan, viewer?: object): Promise<ImageBitmap | undefined> {
+  const opening = viewer && pending.get(viewer);
+  if (opening?.key === key) return opening.take(plan);
   try {
-    const image = await createImageBitmap(stored.blob);
-    if (image.width === plan.pixelWidth && image.height === plan.pixelHeight) return image;
-    image.close();
+    const stored = await frames.get(keyFor(key));
+    if (stored && sameGrid(stored.meta, plan)) return await decode(stored.blob, plan);
   } catch { /* An unreadable optional snapshot falls back to the seed renderer. */ }
 }
 
@@ -43,7 +55,7 @@ export function saveTerrainView(key: string, plan: InstantTerrainViewportPlan, i
 
 export function clearSavedTerrainView(viewer: any): void {
   const osd = viewer.viewer || viewer;
-  pending.get(osd)?.();
+  pending.get(osd)?.close();
 }
 
 /** Place genuine terrain pixels at their world coordinates. Static artwork,
@@ -52,34 +64,47 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
   const osd = viewer.viewer || viewer;
   clearSavedTerrainView(viewer);
   if (!osd.viewport || !osd.addOverlay) return false;
-  let closed = false, url: string | undefined, image: HTMLImageElement | undefined;
+  let closed = false, bitmap: ImageBitmap | undefined, overlay: HTMLCanvasElement | undefined;
   const close = () => {
+    if (closed) return;
     closed = true;
-    if (image) osd.removeOverlay(image);
-    if (url) URL.revokeObjectURL(url);
+    if (overlay) {
+      osd.removeOverlay(overlay);
+      overlay.width = overlay.height = 0;
+    }
+    bitmap?.close();
+    bitmap = undefined;
     osd.removeHandler('before-destroy', close);
     osd.removeHandler('map-change-start', close);
     pending.delete(osd);
   };
-  pending.set(osd, close);
   osd.addHandler('before-destroy', close);
   osd.addHandler('map-change-start', close);
-  try {
+  const ready = (async () => {
     const stored = await frames.get(keyFor(key));
-    if (closed || !stored) return false;
+    if (closed || !stored) return;
     const p = stored.meta, view = osd.viewport.getBounds(true);
     if (view.x + view.width <= p.x || view.x >= p.x + p.width ||
-      view.y + view.height <= p.y || view.y >= p.y + p.height) return false;
-    const img = new Image();
-    img.alt = ''; img.setAttribute('aria-hidden', 'true');
-    img.style.pointerEvents = 'none'; img.style.imageRendering = 'pixelated';
-    img.src = url = URL.createObjectURL(stored.blob);
-    await img.decode();
-    if (closed) return false;
-    if (img.naturalWidth !== p.pixelWidth || img.naturalHeight !== p.pixelHeight) { close(); return false; }
-    image = img;
-    osd.addOverlay({ element: img, location: new OpenSeadragon.Rect(p.x, p.y, p.width, p.height), checkResize: false });
+      view.y + view.height <= p.y || view.y >= p.y + p.height) return;
+    const image = await decode(stored.blob, p);
+    if (!image) return;
+    if (closed) { image.close(); return; }
+    bitmap = image;
+    overlay = document.createElement('canvas');
+    overlay.width = p.pixelWidth; overlay.height = p.pixelHeight;
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.style.pointerEvents = 'none'; overlay.style.imageRendering = 'pixelated';
+    overlay.getContext('2d')!.drawImage(image, 0, 0);
+    osd.addOverlay({ element: overlay, location: new OpenSeadragon.Rect(p.x, p.y, p.width, p.height), checkResize: false });
     performance.mark('noitamap.generated-view.restored');
-    return true;
-  } catch { if (!closed) close(); return false; }
+    return p;
+  })().catch(() => { close(); return undefined; });
+  pending.set(osd, { key, close, async take(plan) {
+    const p = await ready;
+    if (!p || closed || !sameGrid(p, plan)) return;
+    const image = bitmap;
+    bitmap = undefined;
+    return image;
+  } });
+  return !!(await ready);
 }

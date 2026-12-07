@@ -169,17 +169,18 @@ describe('independent live-map startup work', () => {
     expect(getCachedGeneration).toHaveBeenCalledOnce();
   });
 
-  it('overlaps explicit GPU asset/shader startup with daily detection and discards obsolete requests', async () => {
+  it('starts artwork during daily detection and avoids compiling a shader for an abandoned request', async () => {
     vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
     const daily = pendingSeed();
     vi.mocked(fetchDailySeed).mockReturnValue(daily.promise);
     const pending = runDynamicMap(42, false, { viewer: {} });
     expect(initTelescope).toHaveBeenCalledOnce();
-    expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
+    expect(prewarmInstantTerrain).not.toHaveBeenCalled();
     clearDynamicMap({});
     daily.resolve(99);
     expect(await pending).toBeNull();
     expect(generateDynamicMap).not.toHaveBeenCalled();
+    expect(prewarmInstantTerrain).not.toHaveBeenCalled();
   });
 
   it('does not attach late background artwork or render an obsolete seed', async () => {

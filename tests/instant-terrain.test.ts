@@ -180,19 +180,22 @@ describe("display-resolution GPU terrain (native canvas, no browser)", () => {
     const v = viewer(), painted = vi.fn(), fail = vi.fn();
     v.drawer = { getType: () => 'canvas', _drawTiles() {} };
     const art = new Promise<void>(resolve => { finishArt = resolve; });
-    expect(await addInstantTerrain(v, gen, deps, [], () => true, vi.fn(), painted, fail,
+    const masks = vi.fn(async () => []);
+    expect(await addInstantTerrain(v, gen, deps, masks, () => true, vi.fn(), painted, fail,
       performance.now(), art, undefined, true, '42-all')).toBe(true);
     const options = viewport.mock.calls[0][0];
     const plan = { x: 10, y: 0, width: 32, height: 24, pixelWidth: 32, pixelHeight: 24, scale: 1 };
     const present = options.renderFrame(plan, options.signal).then(image => { options.firstPaint(image); return image; });
-    await vi.waitFor(() => expect(read).toHaveBeenCalledWith('42-all', plan));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledWith('42-all', plan, v));
     expect(prepare).not.toHaveBeenCalled();
+    expect(masks).not.toHaveBeenCalled();
     expect(painted).not.toHaveBeenCalled();
     finishArt();
     expect(await present).toBe(saved);
     expect(painted).toHaveBeenCalledOnce();
     const next = options.renderFrame({ ...plan, x: 1000 }, options.signal);
     await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce());
+    expect(masks).toHaveBeenCalledOnce();
     expect(options.renderFrameNow).toBeUndefined();
     const draw = vi.fn(() => createCanvas(32, 24));
     finishUpload({ configureViewport: vi.fn(), backend: 'main-gpu', renderViewportSync: draw,
