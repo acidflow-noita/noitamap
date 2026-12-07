@@ -1,3 +1,4 @@
+import { preparedWorldPart } from "./prepared-world-cache";
 import { readTerrainView, saveTerrainView } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
 import { createInstantClip } from "./instant-terrain-clip";
@@ -580,6 +581,7 @@ export async function addInstantTerrain(
   onDispose?: () => void,
   restoreTerrain = false,
   generationKey?: string,
+  clippingVariant?: string,
 ): Promise<boolean> {
   clearInstantTerrain();
   const lifetime = new AbortController();
@@ -700,21 +702,16 @@ export async function addInstantTerrain(
       const masks = typeof sceneMasks === 'function' ? await sceneMasks() : sceneMasks;
       lifetime.signal.throwIfAborted();
       if (!isCurrent()) throw new DOMException("Obsolete terrain generation", "AbortError");
-      const owners = [-1, 0, 1].map(plane => createPlaneOwnership(
-        gen.tileLayers,
-        gen.biomeData.pixels,
-        (plane < 0
-          ? gen.biomeData.heavenPixels
-          : plane > 0
-            ? gen.biomeData.hellPixels
-            : gen.biomeData.pixels) ?? gen.biomeData.pixels,
-        deps.GENERATOR_CONFIG,
-        width,
-        gen.biomeData.ngPlusWallCells,
-        plane as VerticalPlane,
-      ));
+      const owners = await preparedWorldPart(gen.worldCacheKey, "ownership", async () =>
+        ([-1, 0, 1] as const).map(plane => {
+          const pixels = plane < 0 ? gen.biomeData.heavenPixels : plane > 0 ? gen.biomeData.hellPixels : gen.biomeData.pixels;
+          const { owners } = createPlaneOwnership(gen.tileLayers, gen.biomeData.pixels, pixels ?? gen.biomeData.pixels,
+            deps.GENERATOR_CONFIG, width, gen.biomeData.ngPlusWallCells, plane);
+          return { width, owners };
+        }));
+      lifetime.signal.throwIfAborted();
       clip = createInstantClip(owners, masks);
-      return { owners, masks, center: deps.getWorldCenter(gen.isNGP, gen.gameMode) };
+      return { owners, masks, worldCacheKey: clippingVariant ? gen.worldCacheKey : undefined, clippingVariant, center: deps.getWorldCenter(gen.isNGP, gen.gameMode) };
     }
     let inputsReady: ReturnType<typeof loadInputs> | undefined;
     const getInputs = () => inputsReady ??= loadInputs();

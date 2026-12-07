@@ -1,3 +1,4 @@
+import { WorldSearch } from "./world-search";
 import * as bootstrap from "../bootstrap";
 import { installSearchShortcut } from "./search-shortcut";
 import { getPoiPreviewItems } from "../telescope/poi-inventory";
@@ -594,6 +595,8 @@ export class UnifiedSearch extends EventEmitter2 {
   private searchResults: UnifiedSearchResults;
   private getTelescopeSearchUrl?: (query: string) => string | undefined;
   private dynamicPOIs: DynamicPOI[] = [];
+  private searchWorld?: string;
+  private worldSearch?: WorldSearch;
   private dynamicIndex: any = null; // FlexSearch.Document index for dynamic POIs
   private dynamicPOIMap: Map<string, DynamicPOI> = new Map(); // fast id→POI lookup
   private indexingState: "idle" | "indexing" | "ready" = "idle";
@@ -1048,7 +1051,8 @@ export class UnifiedSearch extends EventEmitter2 {
   }
 
   /** Replace the dynamic POI index (called by the generation pipeline). */
-  setDynamicPOIs(pois: DynamicPOI[]): void {
+  setDynamicPOIs(pois: DynamicPOI[], world?: string): void {
+    this.searchWorld = world;
     // Append the true-orb synthetic POIs (see getTrueOrbPOIs) unless the
     // generation already carries real orb POIs (NG+ maps, where
     // biomeData.orbs is populated). Empty input means the map was cleared —
@@ -1096,7 +1100,9 @@ export class UnifiedSearch extends EventEmitter2 {
   }
 
   /** Build a FlexSearch Document index over the dynamic POI array for fast text queries. */
-  private rebuildDynamicIndex(pois: DynamicPOI[]): void {
+  private rebuildDynamicIndex(pois: DynamicPOI[], useWorker = true): void {
+    this.worldSearch?.dispose();
+    this.worldSearch = undefined;
     this.cancelDynamicIndex?.();
     this.cancelDynamicIndex = undefined;
     this.dynamicIndexPending = false;
@@ -1110,6 +1116,16 @@ export class UnifiedSearch extends EventEmitter2 {
       },
       tokenize: "forward",
     });
+
+    let worldSearch: WorldSearch | undefined;
+    if (useWorker && this.searchWorld && pois.length > 256 && typeof Worker !== "undefined") {
+      const refresh = () => { this.lastSearchText = "__force__"; this.updateSearchResults(); };
+      const fallback = () => {
+        if (this.worldSearch === worldSearch) this.rebuildDynamicIndex(pois, false);
+      };
+      try { worldSearch = this.worldSearch = new WorldSearch(this.searchWorld, refresh, fallback); }
+      catch { /* Use the time-sliced in-page index when workers are unavailable. */ }
+    }
 
     // Pre-build O(1) spell lookup to avoid O(N) spells.find() per spell reference
     const spellById = new Map<string, (typeof spells)[0]>();
@@ -1360,7 +1376,7 @@ export class UnifiedSearch extends EventEmitter2 {
         }
       }
 
-      index.add({
+      (worldSearch ?? index).add({
         id: p.id,
         searchText: parts.filter(Boolean).join(" "),
       });
@@ -1402,6 +1418,7 @@ export class UnifiedSearch extends EventEmitter2 {
       const end = Math.min(next + 128, pois.length);
       try {
         do { indexPOI(pois[next++]); } while (next < end && performance.now() < until);
+        worldSearch?.flush();
       } catch (error) {
         cancel();
         this.cancelDynamicIndex = undefined;
@@ -1416,7 +1433,8 @@ export class UnifiedSearch extends EventEmitter2 {
       else {
         cancel();
         this.cancelDynamicIndex = undefined;
-        publish();
+        if (worldSearch) worldSearch.finish(() => { if (this.worldSearch === worldSearch) publish(); });
+        else publish();
       }
     };
     const schedule = () => {
@@ -1595,7 +1613,11 @@ export class UnifiedSearch extends EventEmitter2 {
         ? searchText.split("|").map((s) => s.trim()).filter(Boolean)
         : [searchText];
 
-      if (this.dynamicIndex) {
+      if (this.worldSearch) {
+        const ids = this.worldSearch.search(orTerms);
+        if (!ids) { this.searchResults.setIndexingPlaceholder(); return; }
+        matched = ids.map(id => this.dynamicPOIMap.get(id)).filter(Boolean) as DynamicPOI[];
+      } else if (this.dynamicIndex) {
         // Query the FlexSearch index for matching POI ids with a high limit (default is 100)
         const ids = new Set<string>();
         for (const term of orTerms) {

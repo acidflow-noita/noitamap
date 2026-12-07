@@ -1,3 +1,4 @@
+import { preparedWorldPart } from "./prepared-world-cache";
 import { buildTerrainResources } from "noita-telescope-full-pixels/gl/terrain_resources.js";
 import {
   buildChunkIndirection,
@@ -97,6 +98,11 @@ export function buildPlaneEngineChunks(
 /** CPU preparation is transferable; interactive GPU presentation can upload it
  * on the UI context without running the lattice/atlas builders on that thread. */
 export async function buildSharedTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number) {
+  return preparedWorldPart(opts.worldCacheKey, "terrain/" + limit, () =>
+    prepareTerrainUpload(layers, biomeData, opts, limit));
+}
+
+async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number) {
   const liquidIds: Set<number> = opts.liquidMaterialIds
     ? new Set(opts.liquidMaterialIds) : await loadLiquidMaterialIds();
   const isNGP = opts.isNGP ?? false, gameMode = opts.gameMode ?? 'normal';
@@ -140,6 +146,7 @@ export class SharedInstantTerrainResources {
   private builds = 0;
   private commonUploads = 0;
   private planeUploads = 0;
+  materialLattice?: import("./world-material-sampler").WorldMaterialLattice;
   private latticeBytes = 0;
   private liquidRow = 0;
   private liquidUniform: any;
@@ -249,6 +256,7 @@ export class SharedInstantTerrainResources {
         ),
       };
       this.commonUploads += Object.keys(this.common).length;
+      if (opts.worldCacheKey) this.materialLattice = engine.lattice;
       this.latticeBytes = engine.lattice.GW * engine.lattice.GH * 6;
       for (const plane of [0, -1, 1] as VerticalPlane[]) {
         let map = biomeData;
@@ -350,6 +358,7 @@ export class SharedInstantTerrainResources {
     this.textures.clear();
     this.common = undefined;
     this.planes.clear();
+    this.materialLattice = undefined;
     this.latticeBytes = 0;
     this.liquidRow = this.liquidBytes = 0;
     this.liquidUniform = undefined;

@@ -1,3 +1,4 @@
+import { preparedWorldPart } from "./prepared-world-cache";
 import { CONTAINER_TYPES, CHEST_ONLY_TYPES } from "./poi-containers";
 /**
  * poi-spatial-index.ts
@@ -707,7 +708,15 @@ export async function buildMarkerData(result: GenerationResult): Promise<MarkerD
     bounds[i * 4 + 2] = left + item.w;
     bounds[i * 4 + 3] = top + item.h;
   }
-  const { data, originX, originY, bboxWidth, bboxHeight } = await prepareMarkerIndex(bounds);
+  // Atlas revisions, optional overlays and order can all change the hit targets.
+  // Fingerprint the exact rectangles before reusing their world-space index.
+  let part = "markers";
+  if (result.worldCacheKey && globalThis.crypto?.subtle) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bounds.buffer));
+    part += "/" + Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  const { data, originX, originY, bboxWidth, bboxHeight } = await preparedWorldPart(
+    part === "markers" ? undefined : result.worldCacheKey, part, () => prepareMarkerIndex(bounds));
   const index = Flatbush.from(data);
 
   console.log(

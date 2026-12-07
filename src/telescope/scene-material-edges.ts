@@ -28,7 +28,11 @@ export function stampWorldMaterialTile(field: EdgeField, materials: Int16Array, 
 
 export async function createSceneEdgeWorld(result: GenerationResult, current = () => true,
   placements: EdgePlacement[] = [], load?: (scene: EdgePlacement) => Promise<SceneGrid | undefined>): Promise<SceneEdgeWorld> {
-  const { createWorldMaterialSampler } = await import('./world-material-sampler');
+  const [{ createWorldMaterialSampler }, lattice] = await Promise.all([
+    import('./world-material-sampler'),
+    result.worldCacheKey ? import('./instant-terrain-backend').then(api => api.getWorldMaterialGrid(result))
+      .catch(() => undefined) : undefined,
+  ]);
   // Index placements, not decoded images. A close-up only needs the rooms
   // touching its halo, even when the seed has thousands of repeated scenes.
   const index = placements.length ? new Flatbush(placements.length) : null;
@@ -36,7 +40,7 @@ export async function createSceneEdgeWorld(result: GenerationResult, current = (
   index?.finish();
   const grids = new Map<number, Promise<SceneGrid | undefined>>();
   return { seed: result.seed, worldSize: result.worldSize, biomeData: result.biomeData,
-    materialAt: createWorldMaterialSampler(result), current,
+    materialAt: createWorldMaterialSampler(result, lattice), current,
     async nearby(x, y, w, h, local) {
       const ids = index?.search(x, y, x + w, y + h).sort((a, b) => a - b) ?? [];
       const ordered: SceneGrid[] = [];

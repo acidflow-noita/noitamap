@@ -1,9 +1,10 @@
+import { scanWorldSpawns } from "./scan-world-spawns";
 import { nightmarePitScenes, pitPart, pitBackground, loadPitMaterials } from "./nightmare-lava-pit";
 import { templeCrystals } from "./temple-crystals";
 import { captureWorlds } from "./world-coverage";
 import { finalizeGeneration } from "./finalize-generation";
 import { scaleStones } from "./scale-stones";
-import { bottomElevatorColumns, lowerPlaneSpawnInputs } from "./terrain-elevator";
+import { bottomElevatorColumns } from "./terrain-elevator";
 import { biomeShopVisualPath, changedNGPlusWalls } from "./terrain-policy";
 import { decodePngToRgba } from "./png-decode";
 import { changedNGPlusSurfaceCells } from "./ng-plus-surface-layout";
@@ -30,7 +31,7 @@ import {
 } from "../data/pillars";
 import PwWorker from "./pw-worker?worker";
 import { ParallelWorldWorkerPool } from "./pw-worker-pool";
-import { prepareAssetJobs } from "./background-idle";
+import { loadWangTemplates } from "./wang-templates";
 import { createGenerationCheckpoint, runGenerationTask, waitForGenerationWork, yieldGenerationTask } from "./generation-task";
 let parallelWorldWorkerPool = new ParallelWorldWorkerPool(() => new PwWorker());
 
@@ -52,6 +53,13 @@ let ensureScenePixels: any;
 export function getPixelSceneImgElement(key: string): Uint8Array | null {
   if (!PIXEL_SCENE_DATA || !PIXEL_SCENE_DATA[key]) return null;
   return PIXEL_SCENE_DATA[key].imgElement || null;
+}
+
+function restoreSceneImages(scenes: PixelScene[]): void {
+  for (const scene of scenes) {
+    if (scene && scene.imgElement === undefined && scene.key && PIXEL_SCENE_DATA?.[scene.key])
+      scene.imgElement = PIXEL_SCENE_DATA[scene.key].imgElement || null;
+  }
 }
 
 /** Returns the full pixel-scene record (imgElement, width, height, name, etc). */
@@ -162,6 +170,7 @@ export interface PixelScene {
 }
 
 export interface GenerationResult {
+  worldCacheKey?: string;
   /** Optional Sage snapshot shipped with a baked daily. */
   sage?: unknown;
   /** Validated selected-seed counts shipped with a daily bake. */
@@ -191,6 +200,8 @@ export interface GenerationResult {
 }
 
 export interface GenerateOptions {
+  /** Interactive viewers run layout and all three spawn planes off the UI thread. */
+  workerLayout?: boolean;
   seed: number;
   /** A terrain patch retains the original sky clock independently of the game calendar. */
   skyStartedAt?: number;
@@ -236,8 +247,9 @@ function retowerWands(pois: POI[]): void {
 
 // Both paths need the scene catalogue. Only a new generation needs the world
 // templates and spawn tables. A later Generate joins the same preparation.
-type TelescopeInputs = { artwork: Promise<void>; loadGenerator: () => Promise<void> };
+type TelescopeInputs = { artwork: Promise<void>; loadGenerator: () => Promise<void>; loadWang: () => Promise<void> };
 let presentationInit: Promise<TelescopeInputs> | null = null;
+let wangInit: Promise<void> | undefined;
 let generatorInit: Promise<void> | null = null;
 let backgroundInitialization: AbortController | null = null;
 let biomeAssets: { ng0: Uint32Array | null; ngp: Uint32Array | null; nightmare: Uint32Array | null } = {
@@ -262,7 +274,7 @@ export function restoreNGPlusTerrainCells(ngPlus: number, biomeData: GenerationR
  * One-time setup: install DOM shim, fetch interceptor, load base assets.
  * Safe to call multiple times (no-ops after first).
  */
-export async function initTelescope(options: { background?: boolean; presentationOnly?: boolean } = {}): Promise<void> {
+export async function initTelescope(options: { background?: boolean; presentationOnly?: boolean; workerLayout?: boolean } = {}): Promise<void> {
   // A live-map caller promotes existing work immediately, including any
   // queued idle callback. It joins the same module/asset promise.
   if (!options.background) backgroundInitialization?.abort();
@@ -276,9 +288,11 @@ export async function initTelescope(options: { background?: boolean; presentatio
   }
   const inputs = await presentationInit;
   if (options.presentationOnly) return inputs.artwork;
-  generatorInit ??= Promise.all([inputs.artwork, inputs.loadGenerator()]).then(() => {}).catch(error => { generatorInit = null; throw error; })
-    .finally(() => { backgroundInitialization = null; });
-  await generatorInit;
+  generatorInit ??= Promise.all([inputs.artwork, inputs.loadGenerator()]).then(() => {}).catch(error => { generatorInit = null; throw error; });
+  if (options.workerLayout) return generatorInit;
+  wangInit ??= inputs.loadWang().catch(error => { wangInit = undefined; throw error; });
+  await Promise.all([generatorInit, wangInit]);
+  backgroundInitialization = null;
 }
 
 async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInputs> {
@@ -403,35 +417,6 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
     if (!biomeAssets.ng0) throw new Error("[Telescope] Failed to load NG0 biome map");
     measure("base-maps", from);
   };
-  const loadWangTemplates = async () => {
-    const from = performance.now();
-    const templates = new Map<string, any[]>();
-    for (const cfg of Object.values(GENERATOR_CONFIG) as any[]) {
-      if (!cfg.wangFile || cfg.wangData) continue;
-      const configs = templates.get(cfg.wangFile) ?? [];
-      configs.push(cfg);
-      templates.set(cfg.wangFile, configs);
-    }
-    const failed = new Set<string>();
-    // Sharing these immutable source pixels is safe: each tileset builder
-    // copies RGBA into its own RGB array before generating terrain. Decode
-    // each unique template once, without allocating unused GPU bitmaps.
-    const jobs = [...templates];
-    await prepareAssetJobs(jobs, async ([file, configs]) => {
-      try {
-        const image = await pngSanitizerMod.loadPNG(file, { bitmap: false });
-        for (const cfg of configs) cfg.wangData = image;
-      } catch {
-        failed.add(file);
-      }
-    }, background);
-    const failures = Object.keys(GENERATOR_CONFIG)
-      .filter(key => failed.has(GENERATOR_CONFIG[key].wangFile))
-      .map(key => `FAIL: ${key} (${GENERATOR_CONFIG[key].wangFile})`);
-    if (failures.length) console.warn("[Telescope] Wang tile load failures:", failures);
-    else console.log("[Telescope] All wang tiles loaded successfully");
-    measure("wang-templates", from);
-  };
   const loadTimed = async (name: string, load: () => Promise<unknown>) => {
     const from = performance.now();
     await load();
@@ -446,8 +431,8 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   });
   // Failed assets may be retried by a later Generate or restored map.
   void artwork.catch(() => { presentationInit = null; });
-  return { artwork, loadGenerator: async () => {
-    await Promise.all([loadBaseMaps(), loadTimed("translations", loadTranslations), loadWangTemplates()]);
+  return { artwork, loadWang: () => loadTimed("wang-templates", () => loadWangTemplates(GENERATOR_CONFIG, pngSanitizerMod.loadPNG, background)), loadGenerator: async () => {
+    await Promise.all([loadBaseMaps(), loadTimed("translations", loadTranslations)]);
     measure("assets", assetsStarted);
     await ensureTelescopeCacheVersion();
     measure("total", started);
@@ -494,7 +479,7 @@ export async function generateDynamicMap(opts: GenerateOptions): Promise<Generat
   // starting workers in the new pool after the dynamic map has closed.
   const workerPool = parallelWorldWorkerPool;
   prewarmParallelWorlds(opts.parallelWorlds ?? captureWorlds(opts.gameMode, (opts.ngPlus ?? 0) > 0));
-  await initTelescope();
+  await initTelescope({ workerLayout: opts.workerLayout });
 
   return runGenerationTask(() => generatePreparedMap(opts, workerPool));
 }
@@ -658,16 +643,19 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   }
 
   // Step 2: Generate tiles
-  const tileLayers: TileLayer[] = await generateBiomeTiles(
-    biomeData.pixels,
-    w,
-    h,
-    GENERATOR_CONFIG,
-    seed,
-    ngPlus,
-    0 /* extra_rerolls */,
-    gameMode,
-    createGenerationCheckpoint(opts.signal),
+  let layout: Awaited<ReturnType<ParallelWorldWorkerPool["runLayout"]>> | undefined;
+  if (opts.workerLayout) {
+    try {
+      layout = await workerPool.runLayout({ pw: 0, fullPixels: useRenderPerfGeneration(),
+        pixels: biomeData.pixels, w, h, seed, ngPlus, gameMode }, opts.signal);
+    } catch (error) {
+      opts.signal?.throwIfAborted();
+      console.warn("[Telescope] Layout worker unavailable, using the local generator:", error);
+      await initTelescope();
+    }
+  }
+  const tileLayers: TileLayer[] = layout?.layers ?? await generateBiomeTiles(
+    biomeData.pixels, w, h, GENERATOR_CONFIG, seed, ngPlus, 0, gameMode, createGenerationCheckpoint(opts.signal),
   );
   await yieldGenerationTask(opts.signal);
 
@@ -682,7 +670,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   const elevatorColumns = bottomElevatorColumns(tileLayers, biomeData.pixels, worldSize);
 
   // Step 3: Prescan spawn functions (once per seed, reused across PWs)
-  const tileSpawns = prescanSpawnFunctions(tileLayers, isNGP, gameMode);
+  const tileSpawns = layout?.spawns ?? prescanSpawnFunctions(tileLayers, isNGP, gameMode);
   await yieldGenerationTask(opts.signal);
 
   // Step 4: Scan each PW
@@ -704,12 +692,21 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   // Persist two workers across seeds. They prepare immutable scenes directly
   // from the compact asset pack while the main thread initializes, avoiding
   // hundreds of MB of main-thread structured cloning per seed.
-  const workerPromises = backgroundWorlds.map(pw => workerPool.run({
-    biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks,
-    skipCosmeticScenes: false,
-    unlocks: dailySeed || opts.unlocks == null ? null : opts.unlocks,
-    dailySeed, fullPixels: useRenderPerfGeneration(), elevatorColumns,
-  }));
+  const worldInput = (pw: number) => ({
+    biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes: false, dailySeed, elevatorColumns,
+  });
+  const scanOnWorker = (pw: number) => workerPool.run({
+    ...worldInput(pw), unlocks: dailySeed || opts.unlocks == null ? null : opts.unlocks, fullPixels: useRenderPerfGeneration(),
+    ...(pw === 0 && { recolor: { w, h, recolorOffscreenBuffer: telescopeApp.recolorOffscreenBuffer,
+      recolorOffscreenHeavenBuffer: telescopeApp.recolorOffscreenHeavenBuffer,
+      recolorOffscreenHellBuffer: telescopeApp.recolorOffscreenHellBuffer } }),
+  }, undefined, opts.signal);
+  const centerScan = layout && mainWorlds.length ? scanOnWorker(0).catch(error => {
+    opts.signal?.throwIfAborted();
+    console.warn("[Telescope] Center-world worker unavailable, using the local scanner:", error);
+    return undefined;
+  }) : undefined;
+  const workerPromises = backgroundWorlds.map(scanOnWorker);
   // Observe failures immediately: workers can now finish while the UI runs
   // between main-world stages. Still propagate the failure at the join below.
   const workerResultsReady = Promise.all(workerPromises);
@@ -719,71 +716,15 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   for (const pw of mainWorlds) {
     const pwKey = `${pw},0`; // vertical PW always 0 for noitamap
 
-    const scanResults = scanSpawnFunctions(
-      biomeData,
-      tileSpawns,
-      seed,
-      ngPlus,
-      pw,
-      0 /* pwVertical */,
-      false /* skipCosmeticScenes */,
-      perks,
-      gameMode,
-    );
-
-    const specialPOIs = getSpecialPoIs(biomeData, seed, ngPlus, pw, 0, perks, gameMode);
-
-    pixelScenesByPW[pwKey] = scanResults.finalPixelScenes;
-
-    // Add static pixel scenes (hardcoded positions like pyramid boss, fishing hut, etc.)
-    const staticResults = addStaticPixelScenes(seed, ngPlus, pw, 0, biomeData, false, perks, dailySeed, gameMode);
-    if (staticResults && staticResults.pixelScenes) {
-      pixelScenesByPW[pwKey] = pixelScenesByPW[pwKey].concat(staticResults.pixelScenes);
-    }
-    if (gameMode === "nightmare" && !isNGP && pw === 0)
-      pixelScenesByPW[pwKey].push(...nightmarePitScenes(biomeData.pixels, worldSize, worldCenter, telescopeMods.genConfigMod.BIOME_COLOR_TO_NAME));
-    await yieldGenerationTask(opts.signal);
-
-    // Also generate for heaven (pwVertical=-1) and hell (pwVertical=+1)
-    const verticalPois: POI[] = [];
-    for (const pvt of [-1, 1]) {
-      // Special POIs for vertical PW (end shops)
-      const vtSpecial = getSpecialPoIs(biomeData, seed, ngPlus, pw, pvt, perks, gameMode);
-      if (vtSpecial && vtSpecial.length > 0) {
-        verticalPois.push(...vtSpecial);
-      }
-
-      // Scan spawn functions (same wang tile spawns, offset vertically — matches telescope behavior)
-      const vtSources = pvt === 1
-        ? lowerPlaneSpawnInputs(tileSpawns, elevatorColumns, worldSize, pw, isNGP || gameMode === "nightmare")
-        : tileSpawns;
-      const vtScan = scanSpawnFunctions(biomeData, vtSources, seed, ngPlus, pw, pvt, false, perks, gameMode);
-      if (vtScan.generatedSpawns && vtScan.generatedSpawns.length > 0) {
-        verticalPois.push(...vtScan.generatedSpawns);
-      }
-      if (vtScan.finalPixelScenes && vtScan.finalPixelScenes.length > 0) {
-        pixelScenesByPW[pwKey] = pixelScenesByPW[pwKey].concat(vtScan.finalPixelScenes);
-      }
-
-      // Static pixel scenes (sky/hell temples)
-      const vtResults = addStaticPixelScenes(seed, ngPlus, pw, pvt, biomeData, false, perks, dailySeed, gameMode);
-      if (vtResults && vtResults.pixelScenes && vtResults.pixelScenes.length > 0) {
-        pixelScenesByPW[pwKey] = pixelScenesByPW[pwKey].concat(vtResults.pixelScenes);
-      }
-      if (vtResults && vtResults.pois && vtResults.pois.length > 0) {
-        verticalPois.push(...vtResults.pois);
-      }
-      await yieldGenerationTask(opts.signal);
-    }
-
-    // Post-process POIs to fix wand names without modifying library code
-    let combinedPois = scanResults.generatedSpawns.concat(specialPOIs);
-    if (staticResults && staticResults.pois) {
-      combinedPois.push(...staticResults.pois);
-    }
-    if (verticalPois.length > 0) {
-      combinedPois.push(...verticalPois);
-    }
+    const workerResult = centerScan && await waitForGenerationWork(centerScan, opts.signal);
+    const scanned = workerResult ?? await scanWorldSpawns(worldInput(pw),
+      { scanSpawnFunctions, getSpecialPoIs, addStaticPixelScenes }, () => yieldGenerationTask(opts.signal));
+    let combinedPois = scanned.pois;
+    pixelScenesByPW[pwKey] = scanned.pixelScenes;
+    if (workerResult) restoreSceneImages(scanned.pixelScenes);
+    if (gameMode === "nightmare" && !isNGP)
+      scanned.pixelScenes.splice(scanned.surfaceSceneCount, 0,
+        ...nightmarePitScenes(biomeData.pixels, worldSize, worldCenter, telescopeMods.genConfigMod.BIOME_COLOR_TO_NAME));
 
     // Orb index -> unlock key mapping (derived from game entity data).
     // Order matches telescope's addOrb() call order = game's orb_id order.
@@ -1027,11 +968,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
         // structured clone of large per-scene byte arrays. Rehydrate from this
         // thread's PIXEL_SCENE_DATA so downstream code (compositing, etc) sees
         // the same shape as before.
-        for (const s of res.pixelScenes) {
-          if (s && s.imgElement === undefined && s.key && PIXEL_SCENE_DATA?.[s.key]) {
-            s.imgElement = PIXEL_SCENE_DATA[s.key].imgElement || null;
-          }
-        }
+        restoreSceneImages(res.pixelScenes);
         if (!pixelScenesByPW[pwKey]) pixelScenesByPW[pwKey] = [];
         pixelScenesByPW[pwKey] = pixelScenesByPW[pwKey].concat(res.pixelScenes);
       }

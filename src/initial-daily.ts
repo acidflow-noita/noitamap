@@ -11,7 +11,11 @@ import { addBakedDZIsToOSD, probeBakedDZIs, type BakedDziProbeOk, type BakedDziP
 
 // Opening tiles and the full generation pipeline share ownership of the viewer.
 export let generationToken = 0;
+let requestLifetime = new AbortController();
+export function dynamicRequestSignal(): AbortSignal { return requestLifetime.signal; }
 export function beginDynamicRequest(): number {
+  requestLifetime.abort();
+  requestLifetime = new AbortController();
   return ++generationToken;
 }
 

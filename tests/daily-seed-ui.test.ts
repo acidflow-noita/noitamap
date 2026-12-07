@@ -398,8 +398,10 @@ describe('seed entry and map focus', () => {
 
   it('does not steal focus when an external map request becomes busy', async () => {
     const { input, setDynamicUIBusy } = await createToolbar({ canvas: document.getElementById('map-canvas') });
-    edit(input, '42'); input.focus(); setDynamicUIBusy(true); enter(input);
+    edit(input, '42'); input.focus(); setDynamicUIBusy(true);
     expect(document.activeElement).toBe(input); expect(dynamicMap.run).not.toHaveBeenCalled();
+    enter(input);
+    expect(dynamicMap.run).toHaveBeenCalled();
   });
 
   it('preserves selection and focus when the same resolved seed is repeated', async () => {

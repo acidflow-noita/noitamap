@@ -47,6 +47,8 @@ interface CachedGeneration {
   dailySeed?: boolean;
   gameMode?: string;
   calendar?: { month: number; day: number };
+  skyStartedAt?: number;
+  orbs?: { x: number; y: number }[];
   startingLoadoutVersion?: number;
   timestamp: number;
   ngPlus: number;
@@ -140,6 +142,8 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       dailySeed: result.dailySeed,
       gameMode: result.gameMode,
       calendar: result.calendar,
+      skyStartedAt: result.skyStartedAt,
+      orbs: result.biomeData?.orbs,
       startingLoadoutVersion: result.startingLoadoutVersion,
       timestamp: Date.now(),
       ngPlus: result.ngPlus,
@@ -212,7 +216,7 @@ export async function getCachedGeneration(cacheKey: string): Promise<any | null>
         }
       }
 
-      biomeData = { pixels, heavenPixels, hellPixels, w, h, ...(entry.ngPlusCells && {
+      biomeData = { pixels, heavenPixels, hellPixels, orbs: entry.orbs, w, h, ...(entry.ngPlusCells && {
         ngPlusWallCells: entry.ngPlusCells.walls ?? new Uint16Array(),
         ngPlusSurfaceCells: entry.ngPlusCells.surface,
       }) };
@@ -239,6 +243,7 @@ export async function getCachedGeneration(cacheKey: string): Promise<any | null>
       dailySeed: entry.dailySeed,
       gameMode: entry.gameMode ?? "normal",
       calendar: entry.calendar,
+      skyStartedAt: entry.skyStartedAt,
       startingLoadoutVersion: entry.startingLoadoutVersion,
       ngPlus: entry.ngPlus,
       isNGP: entry.isNGP,

@@ -1,3 +1,4 @@
+import { preparedWorldPart } from "./prepared-world-cache";
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 import { terrainViewportStrips } from './terrain-viewport-compositor';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-policy';
@@ -7,6 +8,12 @@ import { linkTerrainProgram } from './terrain-shader-program';
 /** One immutable integer texture holds ownership, spatial lists, scene rectangles
  * and packed material/air bits. No RGBA scene expansion occurs during navigation. */
 export async function packViewportClipping(inputs: TerrainViewportInputs,
+  bounds: { x: number; y: number; width: number; height: number }, signal: AbortSignal) {
+  return preparedWorldPart(inputs.worldCacheKey, "clipping/" + JSON.stringify([bounds, inputs.clippingVariant]), () =>
+    buildClipping(inputs, bounds, signal));
+}
+
+async function buildClipping(inputs: TerrainViewportInputs,
   bounds: { x: number; y: number; width: number; height: number }, signal: AbortSignal) {
   const checkpoint = createGenerationCheckpoint(signal);
   const center = inputs.center * 512;

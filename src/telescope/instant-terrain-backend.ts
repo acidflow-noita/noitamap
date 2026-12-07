@@ -114,6 +114,7 @@ export class InstantTerrainWorkerClient {
 }
 
 interface Slot {
+  materialGrid?: Promise<import("./world-material-sampler").WorldMaterialLattice | undefined>;
   released?: boolean;
   direct?: boolean;
   probe?: ReturnType<typeof probeDirectTerrainContext>;
@@ -142,6 +143,18 @@ function selectDirectContext(slot: Slot) {
     slot.direct = !!slot.probe;
   }
   return slot.probe;
+}
+
+export async function getWorldMaterialGrid(gen: GLTerrainGeneration) {
+  const slot = sharedSlot;
+  if (!slot?.prepared || slot.layers !== gen.tileLayers || slot.biomes !== gen.biomeData) return;
+  const token = slot.token;
+  return slot.materialGrid ??= slot.prepared.then(async base => {
+    if (slot.token !== token || slot.released) return;
+    if (!base.worker) return base.resources?.materialLattice;
+    const { lattice } = await base.worker.request("material-grid", { token });
+    return lattice;
+  });
 }
 
 /** Selecting the drawer must not submit a shader ahead of a saved Canvas frame. */
@@ -325,6 +338,7 @@ export async function prepareInstantTerrain(
     !slot.prepared
   ) {
     const token = ++nextToken;
+    slot.materialGrid = undefined;
     slot.token = token;
     slot.layers = gen.tileLayers;
     slot.biomes = gen.biomeData;
@@ -350,21 +364,30 @@ export async function prepareInstantTerrain(
       let upload: any;
       if (slot.direct) {
         slot.worker ??= new InstantTerrainWorkerClient();
-        // Generation already opened the main-thread game archive. Share its
-        // small physics classification instead of reopening that archive in
-        // the CPU preparation worker just to identify liquids.
-        const { loadLiquidMaterialIds } = await import('./liquid-surfaces');
-        const liquidMaterialIds = [...await loadLiquidMaterialIds()];
-        current();
-        const layers = prepared.tileLayers.map(serializeTileLayer);
-        const transfer = layers.map(layer => layer.buffer).filter((value): value is ArrayBuffer => value !== null);
-        const data = await slot.worker.request('prepare', { token, limit: slot.main.gl.getParameter(slot.main.gl.MAX_TEXTURE_SIZE), generation: {
-          seed: gen.seed, isNGP: gen.isNGP, gameMode: gen.gameMode, tileLayers: layers,
-          biomeData: prepared.biomeData, liquidMaterialIds,
-        } }, undefined, transfer);
-        current();
-        if (!data.upload) throw new Error('GPU terrain preparation returned no resource data');
-        upload = data.upload;
+        const limit = slot.main.gl.getParameter(slot.main.gl.MAX_TEXTURE_SIZE);
+        if (gen.worldCacheKey) {
+          const hit = await slot.worker.request("restore-upload", { token, limit, world: gen.worldCacheKey });
+          current();
+          upload = hit.upload;
+          if (upload) performance.mark?.("noitamap.world.restore.terrain");
+        }
+        if (!upload) {
+          // Generation already opened the main-thread game archive. Share its
+          // small physics classification instead of reopening that archive in
+          // the CPU preparation worker just to identify liquids.
+          const { loadLiquidMaterialIds } = await import('./liquid-surfaces');
+          const liquidMaterialIds = [...await loadLiquidMaterialIds()];
+          current();
+          const layers = prepared.tileLayers.map(serializeTileLayer);
+          const transfer = layers.map(layer => layer.buffer).filter((value): value is ArrayBuffer => value !== null);
+          const data = await slot.worker.request('prepare', { token, limit, generation: {
+            seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode, tileLayers: layers,
+            biomeData: prepared.biomeData, liquidMaterialIds,
+          } }, undefined, transfer);
+          current();
+          if (!data.upload) throw new Error('GPU terrain preparation returned no resource data');
+          upload = data.upload;
+        }
         if (slot.bareMain) { slot.main = Object.assign(new deps.GLTerrainRenderer(), slot.main); slot.bareMain = false; }
       } else if (slot.worker) {
         const worker = slot.worker;
@@ -379,6 +402,7 @@ export async function prepareInstantTerrain(
               token,
               generation: {
                 seed: gen.seed,
+                worldCacheKey: gen.worldCacheKey,
                 isNGP: gen.isNGP,
                 gameMode: gen.gameMode,
                 tileLayers: layers,
@@ -434,6 +458,7 @@ export async function prepareInstantTerrain(
               lut: { recolorMaterials: true, clearSpawnPixels: true },
               engineTerrain: true,
               generatorConfig: deps.GENERATOR_CONFIG,
+              worldCacheKey: gen.worldCacheKey,
               upload,
               checkCurrent: current,
             },

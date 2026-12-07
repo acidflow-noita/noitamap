@@ -5,7 +5,7 @@ import { CoverGrid, K, setTopo2WorldOffX } from '../lib/noita-telescope-vm/js/en
 import { createPlaneMaterialField, verticalMaterialSampler } from '../src/telescope/plane-material-field';
 import { WORLD_HEIGHT } from '../src/telescope/terrain-policy';
 import type { TileLayer } from '../src/telescope/telescope-adapter';
-import { createWorldMaterialSampler } from '../src/telescope/world-material-sampler';
+import { createWorldMaterialSampler, type WorldMaterialLattice } from '../src/telescope/world-material-sampler';
 import { resolveMountainStamp, mountainStampWrites } from '../src/telescope/mountain-stamp-materials';
 import { loadInstantSceneMasks } from '../src/telescope/instant-scene-masks';
 
@@ -104,12 +104,14 @@ it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world
   const seed = worldSize === 8 ? 786433191 : 453975114;
   const expected = createMaterialField(layers, biomeData, GENERATOR_CONFIG, worldSize, seed);
   const sample = createWorldMaterialSampler({ tileLayers: layers as unknown as TileLayer[], biomeData, worldSize, seed });
+  const restored = createWorldMaterialSampler({ tileLayers: layers as unknown as TileLayer[], biomeData, worldSize, seed }, expected.lattice as WorldMaterialLattice);
   const ids = new Set<number>();
   for (const pw of [-1, 0, 1]) for (const cx of [3, 4, 5, 6, 7]) {
     const origin = (pw * worldSize - worldSize / 2 + cx) * 512;
     for (const dx of [-3, 0, 1, 12, 60, 317, 508, 511]) for (const y of [-12, 0, 7, 47, 325, 510, 515]) {
       const id = sample(origin + dx, y);
       ids.add(id);
+      expect(restored(origin + dx, y)).toBe(id);
       expect(id, `pw ${pw}, x ${origin + dx}, y ${y}`).toBe(expected.materialAt(origin + dx, y));
     }
   }

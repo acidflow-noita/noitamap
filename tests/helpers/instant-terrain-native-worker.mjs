@@ -61,6 +61,18 @@ if (
       });
       parentPort.postMessage({ __ready: true });
     } else {
+      globalThis.OffscreenCanvas = class {
+        constructor(width, height) {
+          const canvas = createCanvas(width, height);
+          canvas.transferToImageBitmap = () => {
+            const bitmap = createCanvas(canvas.width, canvas.height);
+            bitmap.getContext("2d").drawImage(canvas, 0, 0);
+            bitmap.close = () => { bitmap.width = bitmap.height = 0; };
+            return bitmap;
+          };
+          return canvas;
+        }
+      };
       const BrowserWorker = globalThis.Worker;
       globalThis.__terrainWorkerMessages = {};
       globalThis.Worker = class extends BrowserWorker {

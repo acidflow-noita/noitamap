@@ -40,6 +40,7 @@ let dailySeedBtn: HTMLButtonElement | null = null;
 let prevDailySeedBtn: HTMLButtonElement | null = null;
 let dynamicOpts: DynamicMapOptions | null = null;
 let isBusy = false;
+let pendingToolbarLookup = false;
 let toolbarRequestId = 0;
 let generatePopoverInstance: any = null;
 let resolvedInputSeed: number | null = null;
@@ -152,7 +153,7 @@ export function createDynamicUI(opts: DynamicMapOptions): void {
   toolbarItems.push(seedInput);
 
   ngPlusPicker = createNGPlusLevelPicker(level => {
-    if (!dynamicOpts || isBusy) return;
+    if (!dynamicOpts) return;
     updateURLWithNGPlus(level);
     void runDynamicMapFromURL(dynamicOpts).catch(error => console.error("[DynamicUI] NG+ level change failed", error));
   });
@@ -391,7 +392,7 @@ function restoreBakedDailyRoute(): boolean {
 }
 
 async function onDailySeedClick(): Promise<void> {
-  if (isBusy || !dynamicOpts) return;
+  if (!dynamicOpts) return;
   seedInputEdited = false;
   const isCurrent = beginToolbarRequest();
   try {
@@ -416,7 +417,7 @@ async function onDailySeedClick(): Promise<void> {
 }
 
 async function onPrevDailySeedClick(): Promise<void> {
-  if (isBusy || !dynamicOpts) return;
+  if (!dynamicOpts) return;
   seedInputEdited = false;
   const isCurrent = beginToolbarRequest();
   try {
@@ -447,7 +448,7 @@ async function onPrevDailySeedClick(): Promise<void> {
 }
 
 async function onGenerateClick(): Promise<void> {
-  if (isBusy || !dynamicOpts || !seedInput) return;
+  if (!dynamicOpts || !seedInput) return;
   const rawVal = seedInput.value.trim();
   if (!rawVal && dynamicOpts.gameMode !== "nightmare") {
     finishSeedEntry();
@@ -464,7 +465,7 @@ async function onGenerateClick(): Promise<void> {
   setDynamicUISeed(seed, false);
   finishSeedEntry();
   const currentSeed = getCompletedDynamicSeed();
-  if (seed === currentSeed) return;
+  if (seed === currentSeed && !isBusy) return;
 
   const isCurrent = beginToolbarRequest();
   try {
@@ -485,7 +486,10 @@ function finishSeedEntry(): void {
 }
 
 /** The current pipeline owns busy state; first paint alone does not finish it. */
-export function setDynamicUIBusy(busy: boolean): void {
+export function setDynamicUIBusy(busy: boolean, fromMap = false): void {
+  // An older map can finish while the toolbar is resolving a newer Daily URL.
+  if (!busy && fromMap && pendingToolbarLookup) return;
+  pendingToolbarLookup = false;
   toolbarRequestId++;
   setBusy(busy);
   updateGenerateButtonState();
@@ -494,6 +498,7 @@ export function setDynamicUIBusy(busy: boolean): void {
 /** Daily lookup belongs to the toolbar until it hands off to the map pipeline. */
 function beginToolbarRequest(): () => boolean {
   setDynamicUIBusy(true);
+  pendingToolbarLookup = true;
   const requestId = toolbarRequestId;
   return () => requestId === toolbarRequestId;
 }
@@ -501,16 +506,10 @@ function beginToolbarRequest(): () => boolean {
 function setBusy(busy: boolean): void {
   isBusy = busy;
   if (generateBtn) {
-    generateBtn.disabled = busy;
+    generateBtn.setAttribute("aria-busy", String(busy));
     generateBtn.innerHTML = busy
       ? `<span class="spinner-border spinner-border-sm" role="status"></span><span class="d-none xl:d-inline" data-i18n="dynamicMap.generate.label">${i18next.t("dynamicMap.generate.label")}</span>`
       : `<i class="bi bi-play-fill"></i><span class="d-none xl:d-inline" data-i18n="dynamicMap.generate.label">${i18next.t("dynamicMap.generate.label")}</span>`;
-  }
-  if (dailySeedBtn) dailySeedBtn.disabled = busy;
-  if (prevDailySeedBtn) prevDailySeedBtn.disabled = busy;
-  if (ngPlusPicker) {
-    if (busy) ngPlusPicker.close();
-    ngPlusPicker.button.disabled = busy;
   }
 }
 
@@ -520,7 +519,9 @@ function updateGenerateButtonState(): void {
   const inputSeed = parseInt(seedInput.value || "", 10);
   const isMatch = !isNaN(inputSeed) && inputSeed === currentSeed;
 
-  generateBtn.disabled = isMatch || isBusy;
+  // A different seed can supersede this request while the worker is running.
+  const sameRequest = isBusy && !seedInputEdited && resolvedInputSeed === inputSeed;
+  generateBtn.disabled = isMatch || sameRequest;
 
   // Update popover on the wrapper (works even when button is disabled)
   const wrapper = document.getElementById("dynamicGenerateWrapper");

@@ -1,5 +1,6 @@
+import { loadWangTemplates } from "./wang-templates";
 import { installWorkerScenes } from "./worker-scenes";
-import { lowerPlaneSpawnInputs } from "./terrain-elevator";
+import { scanWorldSpawns } from "./scan-world-spawns";
 import { loadWorkerTelescopeModules } from "./load-worker-telescope";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor, installImageSrcInterceptor } from "./telescope-data-bridge";
@@ -8,6 +9,7 @@ import { installFetchInterceptor, installImageSrcInterceptor } from "./telescope
 if (typeof document === "undefined") {
   (globalThis as any).document = {
     createElement: (tag: string) => {
+      if (tag === "canvas" && typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(1, 1);
       const el: any = { style: {}, children: [] };
       el.appendChild = (child: any) => el.children.push(child);
       el.setAttribute = () => {};
@@ -75,6 +77,23 @@ async function generateParallelWorld(e: MessageEvent) {
       showEnemies: true,
     });
 
+    if (e.data.kind === "layout") {
+      phase = "generating the world layout";
+      const config = modules.genConfigMod.GENERATOR_CONFIG;
+      for (const biome of Object.values(config) as any[]) biome.enabled = true;
+      await loadWangTemplates(config, modules.pngSanitizerMod.loadPNG);
+      const { pixels, w, h } = e.data;
+      const layers = await modules.tileGenMod.generateBiomeTiles(pixels, w, h, config, seed, ngPlus, 0, gameMode);
+      const spawns = modules.poiScannerMod.prescanSpawnFunctions(layers, ngPlus > 0, gameMode);
+      const transfer = new Set<ArrayBuffer>();
+      for (const layer of layers) {
+        if (layer.buffer?.buffer) transfer.add(layer.buffer.buffer);
+        if (layer.tileIndices?.buffer) transfer.add(layer.tileIndices.buffer);
+      }
+      self.postMessage({ success: true, requestId: e.data.requestId, pw, layers, spawns }, [...transfer]);
+      return;
+    }
+
     // Populate worker's pixel scene cache before performing generation
     phase = "loading pixel scenes";
     if (e.data.workerScenes) {
@@ -101,58 +120,15 @@ async function generateParallelWorld(e: MessageEvent) {
     modules.pixelSceneMod.clearPixelSceneBitmapCache?.();
     for (const scene of Object.values(modules.pixelSceneMod.PIXEL_SCENE_DATA) as any[]) scene.variants = {};
 
+    if (pw === 0 && e.data.recolor) {
+      Object.assign(modules.appMod.app, e.data.recolor, { ngPlusCount: ngPlus, gameMode, biomeData });
+      await modules.translationsMod.loadTranslations();
+    }
     phase = "scanning main-plane spawns";
-    // 1. Scan spawns
-    const scanResults = scanSpawnFunctions(biomeData, tileSpawns, seed, ngPlus, pw, 0, skipCosmeticScenes, perks, gameMode);
-    
-    // 2. Special POIs
-    const specialPOIs = getSpecialPoIs(biomeData, seed, ngPlus, pw, 0, perks, gameMode);
-    
-    // 3. Static Pixel Scenes
-    const staticResults = addStaticPixelScenes(seed, ngPlus, pw, 0, biomeData, false, perks, dailySeed, gameMode);
-
-    let combinedPois = scanResults.generatedSpawns.concat(specialPOIs);
-    let pixelScenes = scanResults.finalPixelScenes;
-
-    if (staticResults && staticResults.pois) {
-      combinedPois.push(...staticResults.pois);
-    }
-    if (staticResults && staticResults.pixelScenes) {
-      pixelScenes = pixelScenes.concat(staticResults.pixelScenes);
-    }
-
-    // 4. Vertical PWs (sky/hell)
-    const verticalPois = [];
-    for (const pvt of [-1, 1]) {
-      phase = `scanning vertical plane ${pvt}`;
-      const vtSpecial = getSpecialPoIs(biomeData, seed, ngPlus, pw, pvt, perks, gameMode);
-      if (vtSpecial && vtSpecial.length > 0) {
-        verticalPois.push(...vtSpecial);
-      }
-
-      const width = biomeData.pixels.length / 48;
-      const vtSources = pvt === 1
-        ? lowerPlaneSpawnInputs(tileSpawns, elevatorColumns, width, pw, ngPlus > 0 || gameMode === "nightmare")
-        : tileSpawns;
-      const vtScan = scanSpawnFunctions(biomeData, vtSources, seed, ngPlus, pw, pvt, skipCosmeticScenes, perks, gameMode);
-      if (vtScan.generatedSpawns && vtScan.generatedSpawns.length > 0) {
-        verticalPois.push(...vtScan.generatedSpawns);
-      }
-      if (vtScan.finalPixelScenes && vtScan.finalPixelScenes.length > 0) {
-        pixelScenes = pixelScenes.concat(vtScan.finalPixelScenes);
-      }
-
-      const vtResults = addStaticPixelScenes(seed, ngPlus, pw, pvt, biomeData, false, perks, dailySeed, gameMode);
-      if (vtResults && vtResults.pois) {
-        verticalPois.push(...vtResults.pois);
-      }
-      if (vtResults && vtResults.pixelScenes) {
-        pixelScenes = pixelScenes.concat(vtResults.pixelScenes);
-      }
-    }
-    if (verticalPois.length > 0) {
-      combinedPois.push(...verticalPois);
-    }
+    const { pois: combinedPois, pixelScenes, surfaceSceneCount } = await scanWorldSpawns(
+      { biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns },
+      { scanSpawnFunctions, getSpecialPoIs, addStaticPixelScenes },
+    );
 
     // Strip imgElement before postMessage. The bytes live in PIXEL_SCENE_DATA
     // on the main thread already; serialising them per-scene was making FF's
@@ -173,6 +149,7 @@ async function generateParallelWorld(e: MessageEvent) {
       requestId: e.data.requestId,
       pw,
       pois: combinedPois,
+      surfaceSceneCount,
       pixelScenes: slimPixelScenes
     });
   } catch (error) {

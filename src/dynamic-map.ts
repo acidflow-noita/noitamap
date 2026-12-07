@@ -1,3 +1,5 @@
+import { provenance as sceneRevision } from "virtual:noitamap-telescope-asset-identity";
+import { telescopeCacheKey } from "./telescope/cache-identity";
 import { clearSavedTerrainView, restoreTerrainView } from './telescope/generated-view-cache';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
 import { dailyMapPrefix } from "./telescope/daily-bake-status";
@@ -16,7 +18,7 @@ import { isInstantTerrainEnabled, shouldUseBakedTerrain } from "./renderer_setti
  *   7. Index POIs into FlexSearch for dynamic search
  */
 
-import { addBakedWorlds, beginDynamicRequest, generationToken, type InitialDaily } from "./initial-daily";
+import { addBakedWorlds, beginDynamicRequest, dynamicRequestSignal, generationToken, type InitialDaily } from "./initial-daily";
 import { fetchDailySeed, fetchPreviousDailySeed } from "./data_sources/daily_seed";
 import { parseURL, updateURLWithSeed, clearSeedParams } from "./data_sources/url";
 import { getCachedGeneration, cacheGeneration } from "./telescope/tile-cache";
@@ -165,8 +167,8 @@ export function ensureSeedCached(seed: number, isDaily: boolean): Promise<boolea
     }
 
     const gen = bgGenChain.then(async () => {
-      await initTelescope();
       return generateDynamicMap({
+        workerLayout: typeof Worker !== "undefined",
         seed,
         ngPlus,
         dailySeed: daily,
@@ -254,6 +256,7 @@ async function runDynamicMapRequest(
   initialDaily?: InitialDaily,
 ): Promise<GenerationResult | null> {
   const { viewer, onLoadingChange, onPOIsReady, onSeedResolved } = opts;
+  const signal = dynamicRequestSignal();
   const runStarted = performance.now();
   scenePrefetchLifetime?.abort();
   scenePrefetchLifetime = undefined;
@@ -543,6 +546,11 @@ async function runDynamicMapRequest(
       if (myToken !== generationToken) return null;
     } else {
     const instant = isInstantTerrainEnabled();
+    const worldIdentity = (started?: number) => instant ? JSON.stringify([
+      telescopeCacheKey(cacheKey, true), sceneRevision, started ?? "legacy",
+    ]) : undefined;
+    const skyStartedAt = skySelectedAt ?? Date.now();
+    const worldCacheKey = worldIdentity(skyStartedAt);
     if (instant) recentScenes = restoreRecentSceneBitmaps(cacheKey, () => myToken === generationToken);
     const savedView = instant ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);
     let warming = false;
@@ -566,14 +574,14 @@ async function runDynamicMapRequest(
       const usable = cached?.tileLayers?.length && (cached.gameMode ?? "normal") === gameMode && cached.ngPlus === ngPlus
         ? cached : null;
       console.log(`[DynamicMap] Generation cache: ${((performance.now() - lookupStarted) / 1000).toFixed(2)}s (${usable ? "HIT" : "MISS"})`);
-      if (usable) opts.onGenerationCacheHit?.();
+      if (usable) { usable.worldCacheKey = worldIdentity(usable.skyStartedAt); opts.onGenerationCacheHit?.(); }
       if (!usable) {
         warmMissingTerrain();
         prewarmParallelWorlds(lightMode ? [0] : undefined);
       }
       const legacyNG = usable && ngPlus > 0 && !usable.biomeData.ngPlusWallCells;
       if (!usable || legacyNG || !isInstantTerrainEnabled()) {
-        await initTelescope();
+        await initTelescope({ workerLayout: typeof Worker !== "undefined" });
         if (legacyNG && myToken === generationToken) restoreNGPlusTerrainCells(ngPlus, usable.biomeData);
       }
       // A saved camera can paint without a new upload. Leave the page thread
@@ -595,16 +603,17 @@ async function runDynamicMapRequest(
       t = performance.now();
       window.dispatchEvent(new CustomEvent("biomeGenerationProgress", { detail: { percentage: 0 } }));
       console.log(`[DynamicMap] Generating seed ${seed} (unlocks: ${unlocks ? unlocks.length + "/" + UNLOCK_KEYS.length : "all"})...`);
-      result = await generateDynamicMap({ seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
+      result = await generateDynamicMap({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
         onTerrainReady: isInstantTerrainEnabled() && !bakedData?.probe.baked ? terrain => {
           if (myToken !== generationToken) return;
-          void prepareInstantTerrainResources(terrain, () => myToken === generationToken).catch(error =>
+          void prepareInstantTerrainResources({ ...terrain, worldCacheKey }, () => myToken === generationToken).catch(error =>
             console.warn("[DynamicMap] Early terrain preparation unavailable:", error));
         } : undefined,
       });
       if (myToken !== generationToken) return null;
       console.log(`[DynamicMap] Generation: ${((performance.now() - t) / 1000).toFixed(2)}s`);
 
+      result.worldCacheKey = worldCacheKey;
       // Save alongside rendering. A reload after completion must see the committed snapshot.
       saving = cacheGeneration(cacheKey, seed, result).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
     }

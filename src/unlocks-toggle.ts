@@ -241,6 +241,7 @@ function ensureVariant(seed: number, isDaily: boolean, desc: UnlockDescriptor): 
   if (existing) return existing;
   const lifetime = altLifetime;
   const input = {
+    workerLayout: typeof Worker !== "undefined",
     seed,
     ngPlus: lastNGPlus,
     gameMode: lastMode,

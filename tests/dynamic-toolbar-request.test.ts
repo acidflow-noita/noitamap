@@ -63,7 +63,7 @@ beforeEach(async () => {
     poisByPW: {}, pixelScenesByPW: {}, parallelWorlds: [0] } as any));
   vi.mocked(bridge.renderGenerationResult).mockResolvedValue();
   opts = { viewer: {}, onLoadingChange: loading, onSeedResolved: ui.setDynamicUISeed,
-    onRequestStateChange: (busy: boolean) => { requests(busy); ui.setDynamicUIBusy(busy); },
+    onRequestStateChange: (busy: boolean) => { requests(busy); ui.setDynamicUIBusy(busy, true); },
   };
   ui.createDynamicUI(opts); ui.updateDynamicUIVisibility('dynamic-main-branch');
   input = document.getElementById('dynamicSeedInput') as HTMLInputElement;
@@ -77,7 +77,8 @@ function edit(seed: string) {
   input.value = seed; input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 function expectBusy(busy: boolean) {
-  for (const id of controls) expect(button(id).disabled, id).toBe(busy);
+  for (const id of controls.slice(1)) expect(button(id).disabled, id).toBe(false);
+  expect(button(controls[0]).getAttribute('aria-busy')).toBe(String(busy));
   expect(!!button('dynamicGenerateButton').querySelector('.spinner-border')).toBe(busy);
 }
 
@@ -93,8 +94,6 @@ describe('toolbar state follows the current map request', () => {
     expect(menu.querySelector('[aria-selected="true"]')?.textContent).toBe('NG+28');
     expect(toggle.textContent).toContain('NG+28');
     ui.setDynamicUIBusy(true);
-    expect(toggle.disabled).toBe(true);
-    ui.setDynamicUIBusy(false);
     expect(toggle.disabled).toBe(false);
     toggle.click();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
@@ -214,6 +213,21 @@ describe('toolbar state follows the current map request', () => {
     expect(requests.mock.calls).toEqual([[true], [false]]);
     edit('77'); expectBusy(false);
     expect(engine.generateDynamicMap).not.toHaveBeenCalled();
+  });
+
+  it('allows the user to submit a different seed before a previous render finishes', async () => {
+    const first = deferred();
+    vi.mocked(bridge.renderGenerationResult).mockImplementation(async (_v, result) => {
+      if (result.seed === 42) await first.promise;
+    });
+    edit('42'); button(controls[0]).click();
+    await vi.waitFor(() => expect(bridge.renderGenerationResult).toHaveBeenCalledOnce());
+    edit('43');
+    expect(button(controls[0]).disabled).toBe(false);
+    button(controls[0]).click();
+    await vi.waitFor(() => expect(map.getCompletedDynamicSeed()).toBe(43));
+    first.resolve(); await vi.advanceTimersByTimeAsync(0);
+    expect(map.getCompletedDynamicSeed()).toBe(43);
   });
 
   it('lets a request started from the busy callback supersede the original request', async () => {

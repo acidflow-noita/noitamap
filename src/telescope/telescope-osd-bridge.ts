@@ -1,3 +1,4 @@
+import { preparedWorldPart } from "./prepared-world-cache";
 import { pitPart, pitBackground } from "./nightmare-lava-pit";
 import { applyFlatLiquidArt } from './scene-liquid-art';
 import { MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTile, entranceBackdrop, entranceTileSource, entranceTileKey, minesEntranceScenes, minesEntranceTiles } from './mines-entrance';
@@ -1531,6 +1532,8 @@ export const pixelSceneConfig = {
   layerOverrides: {} as Record<string, { background?: boolean; mid?: boolean; visual?: boolean }>,
 };
 
+const defaultSceneFilter = pixelSceneConfig.skipFn;
+
 // Expose to console for debug toggling
 (window as any).__pixelSceneConfig = pixelSceneConfig;
 
@@ -2626,7 +2629,7 @@ async function buildSceneBitmaps(
     const uniqueKeys = new Map<string, PixelScene>();
     const floors = new Map<string, PixelScene>();
     for (const scene of validScenes) {
-      if (memory && scene.key === 'general/orbroom#floor') {
+      if (memory && !worldResult.worldCacheKey && scene.key === 'general/orbroom#floor') {
         floors.set(renderKey(scene), scene);
         // The shared authored stairs can draw immediately. The floor underneath
         // resolves at its actual position when the viewer requests it.
@@ -5518,7 +5521,16 @@ export async function renderGenerationResult(
         void work.catch(() => {}); // Terrain may fail or retire before joining.
         preparedScenes = { result: sceneResult, work };
       }
-      const loadMasks = () => instantSceneMasks(result);
+      // Scene filters change clipping. A caller-supplied predicate cannot be serialized.
+      const cacheableFilter = result.worldCacheKey && (!pixelSceneConfig.skipFn || pixelSceneConfig.skipFn === defaultSceneFilter);
+      const filter = cacheableFilter && result.worldCacheKey ? JSON.stringify([
+        !!pixelSceneConfig.skipFn,
+        pixelSceneConfig.enabled, pixelSceneConfig.categories, [...pixelSceneConfig.skipNames].sort(),
+        [...pixelSceneConfig.skipBiomes].sort(), isSimplisticBackground(),
+      ]) : undefined;
+      const maskPart = filter && "masks/" + filter;
+      const loadMasks = () => maskPart ? preparedWorldPart(result.worldCacheKey, maskPart, () => instantSceneMasks(result))
+        : instantSceneMasks(result);
       // A fresh generation needs its masks before taking ownership of the
       // drawer. Only a saved generation can supply an already-clipped frame.
       const [{ addInstantTerrain }, masks] = await Promise.all([
@@ -5534,7 +5546,7 @@ export async function renderGenerationResult(
           fallbackRender = renderGenerationResult(viewer, result, unlocks, isDaily, onFirstPaint, cacheKey,
             null, false, false, true, generationStartedAt);
           void fallbackRender.catch(error => console.error('[OSD Bridge] Terrain fallback failed:', error));
-        }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey);
+        }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey, filter);
     }
     if (currentGenerationId !== generationId) return fallbackRender;
     awaitingTerrainDraw = instant;

@@ -8,9 +8,9 @@ export interface ParallelWorldRequest {
   fullPixels: boolean;
   [key: string]: unknown;
 }
-export interface ParallelWorldResult { pw: number; pois: any[]; pixelScenes: any[] }
-type Job = { id: number; input: ParallelWorldRequest; scenes?: () => WorkerScenes;
-  resolve: (result: ParallelWorldResult) => void; reject: (error: Error) => void };
+export interface ParallelWorldResult { surfaceSceneCount: number; pw: number; pois: any[]; pixelScenes: any[] }
+type Job = { id: number; input: ParallelWorldRequest; scenes?: () => WorkerScenes; signal?: AbortSignal;
+  cleanup?: () => void; resolve: (result: any) => void; reject: (error: Error) => void };
 type Slot = { worker: ParallelWorldWorker; fork: boolean; initialized: boolean; job?: Job; timer?: ReturnType<typeof setTimeout> };
 
 /** Two persistent PW workers, each with one immutable scene snapshot. Jobs on
@@ -32,10 +32,33 @@ export class ParallelWorldWorkerPool {
   get stats() { return { workers: this.slots.length, busy: this.slots.filter(slot => slot.job).length,
     queued: this.queue.length, sceneSnapshots: this.sceneSnapshots, completed: this.completed }; }
 
-  run(input: ParallelWorldRequest, scenes?: () => WorkerScenes): Promise<ParallelWorldResult> {
+  runLayout(input: ParallelWorldRequest, signal?: AbortSignal): Promise<{ layers: import("./telescope-adapter").TileLayer[]; spawns: any[] }> {
+    return this.enqueue({ ...input, kind: "layout" }, undefined, signal);
+  }
+
+  run(input: ParallelWorldRequest, scenes?: () => WorkerScenes, signal?: AbortSignal): Promise<ParallelWorldResult> {
+    return this.enqueue(input, scenes, signal);
+  }
+
+  private enqueue<T>(input: ParallelWorldRequest, scenes?: () => WorkerScenes, signal?: AbortSignal): Promise<T> {
     if (this.disposed) return Promise.reject(new Error('PW worker pool disposed'));
     return new Promise((resolve, reject) => {
-      this.queue.push({ id: ++this.serial, input, scenes, resolve, reject });
+      if (signal?.aborted) { reject(signal.reason); return; }
+      const job: Job = { id: ++this.serial, input, scenes, signal, resolve, reject };
+      if (signal) {
+        const abort = () => {
+          const slot = this.slots.find(slot => slot.job === job);
+          if (slot) this.fail(slot, signal.reason);
+          else {
+            const i = this.queue.indexOf(job);
+            if (i >= 0) this.queue.splice(i, 1);
+            reject(signal.reason);
+          }
+        };
+        signal.addEventListener('abort', abort, { once: true });
+        job.cleanup = () => signal.removeEventListener('abort', abort);
+      }
+      this.queue.push(job);
       this.pump();
     });
   }
@@ -57,6 +80,11 @@ export class ParallelWorldWorkerPool {
   private pump(): void {
     while (this.queue.length && !this.disposed) {
       const next = this.queue[0];
+      // One abort can retire a running worker before its queued siblings receive the event.
+      if (next.signal?.aborted) {
+        this.queue.shift(); next.cleanup?.(); next.reject(next.signal.reason);
+        continue;
+      }
       let slot = this.slots.find(slot => !slot.job && slot.fork === next.input.fullPixels);
       if (!slot) {
         const obsolete = this.slots.find(slot => !slot.job);
@@ -65,7 +93,8 @@ export class ParallelWorldWorkerPool {
         try {
           slot = { worker: this.createWorker(), fork: next.input.fullPixels, initialized: false };
         } catch (error) {
-          this.queue.shift()!.reject(error instanceof Error ? error : new Error(String(error)));
+          const job = this.queue.shift()!; job.cleanup?.();
+          job.reject(error instanceof Error ? error : new Error(String(error)));
           continue;
         }
         const created = slot;
@@ -97,12 +126,15 @@ export class ParallelWorldWorkerPool {
       if (data.stack) error.stack += `\nWorker stack:\n${data.stack}`;
       this.fail(slot, error); return;
     }
-    if (!Array.isArray(data.pois) || !Array.isArray(data.pixelScenes)) {
+    const valid = job.input.kind === "layout" ? Array.isArray(data.layers) && Array.isArray(data.spawns)
+      : Array.isArray(data.pois) && Array.isArray(data.pixelScenes);
+    if (!valid) {
       this.fail(slot, new Error('Invalid PW worker result')); return;
     }
-    clearTimeout(slot.timer); slot.timer = undefined; slot.job = undefined; slot.initialized = true;
+    clearTimeout(slot.timer); slot.timer = undefined; slot.job = undefined;
+    if (job.input.kind !== "layout") slot.initialized = true;
     if (!job.input.prepareOnly) this.completed++;
-    job.resolve(data); this.pump();
+    job.cleanup?.(); job.resolve(data); this.pump();
   }
 
   private retire(slot: Slot): void {
@@ -113,13 +145,13 @@ export class ParallelWorldWorkerPool {
 
   private fail(slot: Slot, error: Error): void {
     const job = slot.job; slot.job = undefined;
-    this.retire(slot); job?.reject(error); this.pump();
+    this.retire(slot); job?.cleanup?.(); job?.reject(error); this.pump();
   }
 
   dispose(): void {
     this.disposed = true;
     const error = new Error('PW worker pool disposed');
-    for (const slot of [...this.slots]) { slot.job?.reject(error); this.retire(slot); }
-    for (const job of this.queue.splice(0)) job.reject(error);
+    for (const slot of [...this.slots]) { slot.job?.cleanup?.(); slot.job?.reject(error); this.retire(slot); }
+    for (const job of this.queue.splice(0)) { job.cleanup?.(); job.reject(error); }
   }
 }

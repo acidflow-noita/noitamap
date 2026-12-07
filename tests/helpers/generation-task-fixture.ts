@@ -4,6 +4,7 @@ import { createGenerationCheckpoint } from '../../src/telescope/generation-task'
 
 export async function run(concurrent: boolean) {
   window.location.search = '?terrain=gpu';
+  const skyStartedAt = Date.UTC(2025, 0, 10, 12);
   const cases = [
     { seed: 74803, unlocks: null },
     { seed: 74804, unlocks: [] },
@@ -24,7 +25,7 @@ export async function run(concurrent: boolean) {
       const timer = setInterval(() => { ticks++; }, 1);
       const begin = performance.now();
       try {
-        const result = await generateDynamicMap({ ...options, parallelWorlds: [-1, 0, 1],
+        const result = await generateDynamicMap({ ...options, skyStartedAt, workerLayout: concurrent, parallelWorlds: [-1, 0, 1],
           onTerrainReady() {
             // Queue an input-like task after this seed actually acquires the
             // generator, excluding any ticks spent waiting behind other seeds.
@@ -60,7 +61,7 @@ export async function run(concurrent: boolean) {
       finally { clearTimeout(cancellation); }
       cancelledBeforeTerrain = aborted && !terrainReady;
       recoverySnapshot = (globalThis as any).__generationSnapshot(await generateDynamicMap({
-        seed: 74803, unlocks: null, parallelWorlds: [-1, 0, 1],
+        seed: 74803, skyStartedAt, workerLayout: concurrent, unlocks: null, parallelWorlds: [-1, 0, 1],
       }));
     }
     return { snapshots, stages, tileSnapshot, inputDuringTiles, cancelledBeforeTerrain, recoverySnapshot };

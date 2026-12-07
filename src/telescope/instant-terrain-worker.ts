@@ -1,3 +1,4 @@
+import { readWorldPart } from "./prepared-world-cache";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
@@ -89,13 +90,27 @@ function loadResources() {
   })());
 }
 
+function sendUpload(id: number, upload: unknown) {
+  const buffers = new Set<ArrayBuffer>(), seen = new Set<object>();
+  const visit = (value: any) => {
+    if (!value || typeof value !== 'object' || seen.has(value)) return;
+    seen.add(value);
+    if (ArrayBuffer.isView(value)) buffers.add(value.buffer as ArrayBuffer);
+    else if (value instanceof ArrayBuffer) buffers.add(value);
+    else if (value instanceof Map) for (const item of value.values()) visit(item);
+    else for (const item of Object.values(value)) visit(item);
+  };
+  visit(upload);
+  self.postMessage({ id, upload }, [...buffers]);
+}
+
 self.onmessage = ({ data }) => {
   const { id, type, token } = data;
   if (type === "cancel") {
     if (outstanding.has(id)) cancelled.add(id);
     return;
   }
-  if (type === "init" || type === "prepare") latestToken = token;
+  if (type === "init" || type === "prepare" || type === "restore-upload") latestToken = token;
   outstanding.add(id);
   queue = queue
     .then(async () => {
@@ -105,6 +120,11 @@ self.onmessage = ({ data }) => {
       if (type === "prewarm") {
         await prewarm();
         self.postMessage({ id, shaderWarmupMs: renderer.shaderWarmupMs });
+      } else if (type === "restore-upload") {
+        const upload = await readWorldPart(data.world, "terrain/" + data.limit);
+        if (token !== latestToken) throw new DOMException("Obsolete terrain restore", "AbortError");
+        if (upload) { activeToken = token; sendUpload(id, upload); }
+        else self.postMessage({ id });
       } else if (type === 'prepare') {
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
         const [{ buildSharedTerrainUpload }, { GENERATOR_CONFIG }] = await Promise.all([
@@ -112,23 +132,13 @@ self.onmessage = ({ data }) => {
         ]);
         const gen = data.generation;
         const upload = await buildSharedTerrainUpload(gen.tileLayers.map(restoreTileLayer), gen.biomeData, {
-          seed: gen.seed, isNGP: gen.isNGP, gameMode: gen.gameMode,
+          seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode,
           liquidMaterialIds: gen.liquidMaterialIds,
           lut: { recolorMaterials: true, clearSpawnPixels: true }, generatorConfig: GENERATOR_CONFIG,
         }, data.limit);
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
-        const buffers = new Set<ArrayBuffer>(), seen = new Set<object>();
-        const visit = (value: any) => {
-          if (!value || typeof value !== 'object' || seen.has(value)) return;
-          seen.add(value);
-          if (ArrayBuffer.isView(value)) buffers.add(value.buffer as ArrayBuffer);
-          else if (value instanceof ArrayBuffer) buffers.add(value);
-          else if (value instanceof Map) for (const item of value.values()) visit(item);
-          else for (const item of Object.values(value)) visit(item);
-        };
-        visit(upload);
         activeToken = token;
-        self.postMessage({ id, upload }, [...buffers]);
+        sendUpload(id, upload);
       } else if (type === 'clip-data') {
         if (token !== activeToken || token !== latestToken) throw new DOMException('Obsolete clipping data', 'AbortError');
         const { packViewportClipping } = await import('./gpu-viewport-compositor');
@@ -148,6 +158,7 @@ self.onmessage = ({ data }) => {
             isNGP: gen.isNGP,
             gameMode: gen.gameMode ?? "normal",
             seed: gen.seed,
+            worldCacheKey: gen.worldCacheKey,
             lut: { recolorMaterials: true, clearSpawnPixels: true },
             engineTerrain: true,
             generatorConfig: config,
@@ -167,6 +178,12 @@ self.onmessage = ({ data }) => {
           resourceMs: performance.now() - started,
           shaderWarmupMs: renderer.shaderWarmupMs,
         });
+      } else if (type === "material-grid") {
+        if (token !== activeToken || token !== latestToken) throw new DOMException("Obsolete material grid", "AbortError");
+        const lattice = resources.materialLattice;
+        resources.materialLattice = undefined;
+        // All plane textures have been uploaded. The CPU scene sampler now owns these arrays.
+        self.postMessage({ id, lattice }, lattice ? [lattice.cov.buffer, lattice.mat.buffer, lattice.chunkCovered.buffer] : []);
       } else if (type === 'liquid-materials') {
         if (token !== activeToken || token !== latestToken)
           throw new DOMException('Obsolete liquid mask', 'AbortError');

@@ -546,7 +546,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     get ngPlus() { return ngPlusForMap(app.getMap(), new URLSearchParams(location.search).get("ng")); },
     viewer: app.osd,
     onRequestStateChange: (pending: boolean) => {
-      setDynamicUIBusy(pending);
+      setDynamicUIBusy(pending, true);
       if (pending) {
         bakedViewActive = false;
         loadingProgress.start();
@@ -601,7 +601,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
         ? pois.filter((p) => p.type !== "entity" && p.type !== "enemies" && p.type !== "props")
         : pois;
       _currentDynamicPOIs = filtered;
-      unifiedSearch.setDynamicPOIs(filtered);
+      unifiedSearch.setDynamicPOIs(filtered, getLastGenerationResult()?.worldCacheKey);
       unifiedSearch.setIndexingState('ready');
       // If we had a search query, trigger it now that dynamic POIs are indexed
       if (initialSearchQuery) {

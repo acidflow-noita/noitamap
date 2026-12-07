@@ -66,6 +66,20 @@ describe('persistent parallel-world worker pool', () => {
     workers[1].onmessage({ data: { requestId: -1, pw: 1, success: true } });
     await expect(next).rejects.toThrow('Mismatched'); pool.dispose();
   });
+  it('cancels a superseded seed without dispatching its queued worlds or cancelling the next seed', async () => {
+    const { pool, workers, scenes } = harness();
+    const old = new AbortController();
+    const obsolete = Promise.allSettled([-1, 0, 1].map(pw =>
+      pool.run({ pw, seed: 1, fullPixels: true }, scenes, old.signal)));
+    const replacement = pool.runLayout({ pw: 0, seed: 2, fullPixels: true });
+    old.abort();
+    expect((await obsolete).map(job => job.status)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(workers.flatMap(worker => worker.messages.map((m: any) => m.seed))).toEqual([1, 1, 2]);
+    const current = workers[2];
+    current.onmessage({ data: { success: true, requestId: current.messages[0].requestId, pw: 0, layers: [], spawns: [] } });
+    await expect(replacement).resolves.toMatchObject({ layers: [], spawns: [] });
+    pool.dispose();
+  });
   it('disposes active and queued jobs without orphan threads', async () => {
     const { pool, workers, scenes } = harness();
     const jobs = [0, 1, 2].map(pw => pool.run({ pw, fullPixels: false }, scenes));

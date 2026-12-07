@@ -17,7 +17,7 @@ export async function verifyInstantTerrainWorker() {
   const gen = await generateDynamicMap({
     seed: 786433191,
     ngPlus: 0,
-    parallelWorlds: [0],
+    parallelWorlds: [-1, 0, 1],
     unlocks: null,
   });
   const generatedMs = performance.now() - started;

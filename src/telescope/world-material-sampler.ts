@@ -10,6 +10,9 @@ import { verticalMaterialSampler } from './plane-material-field';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-policy';
 
 type SeedTerrain = Pick<GenerationResult, 'tileLayers' | 'biomeData' | 'worldSize' | 'seed'>;
+export interface WorldMaterialLattice {
+  GW: number; GH: number; cov: Float32Array; mat: Uint16Array; chunkCovered: Uint8Array;
+}
 type WangLayer = TileLayer & {
   minX: number; minY: number; mapH: number;
   validChunks?: ReadonlySet<string>;
@@ -81,9 +84,18 @@ export function createWorldWangGrid(tileLayers: TileLayer[], worldSize: number, 
 
 /** Resolve the native material underneath placed scenes without allocating
  * the full world lattice. Parallel worlds retain their absolute noise phase. */
-export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, seed }: SeedTerrain) {
+export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, seed }: SeedTerrain, prepared?: WorldMaterialLattice) {
   const height = biomeData.pixels.length / worldSize;
-  const { grid, chunk } = createWorldWangGrid(tileLayers, worldSize, height);
+  // The interactive renderer already generated the global lattice. Scene edges
+  // can read those exact same materials in any PW without cooking a Wang chunk.
+  const fallback = prepared ? undefined : createWorldWangGrid(tileLayers, worldSize, height);
+  const position = (x: number, y: number) => wrap(y, prepared!.GH) * prepared!.GW + wrap(x, prepared!.GW);
+  const grid = prepared ? {
+    cval: (x: number, y: number) => prepared.cov[position(x, y)],
+    mval: (x: number, y: number) => prepared.mat[position(x, y)],
+  } : fallback!.grid;
+  const covered = prepared ? (x: number, y: number) => prepared.chunkCovered[y * worldSize + x]
+    : (x: number, y: number) => fallback!.chunk(x, y).covered;
   const map = { w: worldSize, colorAt: (x: number, y: number) => biomeData.pixels[y * worldSize + x] & 0xffffff };
   const cell = { cx: 0, cy: 0, color: 0 };
   // Procedural mountain/surface cells do not use Wang coverage.
@@ -112,7 +124,7 @@ export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, s
     const biome = engineBiomeForColor(cell.color);
     if (!biome?.supported) return -1;
     if (biome.topo !== 2) return surface.materialAt(x, y);
-    if (!chunk(cell.cx, cell.cy).covered) return -1;
+    if (!covered(cell.cx, cell.cy)) return -1;
     const hit = resolvePixel(grid, x, y, wangParams);
     if (hit.status === 1) return 0;
     if (hit.status === 2) return hit.mat;

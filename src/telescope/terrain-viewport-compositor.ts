@@ -16,6 +16,8 @@ export interface TerrainViewportPlan {
 }
 
 export interface TerrainViewportInputs {
+  worldCacheKey?: string;
+  clippingVariant?: string;
   owners: Pick<TerrainOwnership, 'width' | 'owners'>[];
   masks: StaticTerrainMask[];
   center: number;

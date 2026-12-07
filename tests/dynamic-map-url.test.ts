@@ -644,7 +644,7 @@ describe('pending map replacement ownership', () => {
         .toBeLessThan(vi.mocked(initTelescope).mock.invocationCallOrder[0]);
       expect(generateDynamicMap).not.toHaveBeenCalled();
       cacheLookup.resolve();
-      await vi.waitFor(() => expect(vi.mocked(initTelescope).mock.calls).toEqual([[{ presentationOnly: true }], []]));
+      await vi.waitFor(() => expect(vi.mocked(initTelescope).mock.calls).toEqual([[{ presentationOnly: true }], [{ workerLayout: false }]]));
       expect(generateDynamicMap).not.toHaveBeenCalled();
       presentation.resolve();
       expect(await pending).toMatchObject({ seed: 72 });
