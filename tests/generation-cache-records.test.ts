@@ -15,6 +15,22 @@ function entry(length: number, cacheKey = '42-all') {
   };
 }
 
+it('reuses a complete baked publication and replaces it on a rebake or expiry', async () => {
+  const fixture = generationCacheDB(), storage = owner();
+  const original = { ...entry(2049), bakedPublication: 'first' };
+  await writeGenerationCache(storage, fixture.db, 'generations', original);
+  fixture.failAfterPuts(1);
+  await writeGenerationCache(storage, fixture.db, 'generations', { ...original, timestamp: original.timestamp + 1 });
+  expect(await readGenerationCache(storage, fixture.db, 'generations', original.cacheKey)).toEqual(original);
+  fixture.allowPuts();
+  const republished = { ...entry(9), bakedPublication: 'second' };
+  await writeGenerationCache(storage, fixture.db, 'generations', republished);
+  expect(await readGenerationCache(storage, fixture.db, 'generations', original.cacheKey)).toEqual(republished);
+  const renewed = { ...republished, timestamp: republished.timestamp + 2 };
+  await writeGenerationCache(storage, fixture.db, 'generations', renewed, republished.timestamp + 1);
+  expect(await readGenerationCache(storage, fixture.db, 'generations', original.cacheKey)).toEqual(renewed);
+});
+
 it.each([0, 1, 1023, 1024, 1025, 4097])('round-trips %i POIs, metadata, undefined/NaN and native buffer bytes without changing input', async length => {
   const fixture = generationCacheDB(), storage = owner(), value = entry(length), before = structuredClone(value);
   await writeGenerationCache(storage, fixture.db, 'generations', value);

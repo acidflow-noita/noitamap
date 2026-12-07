@@ -239,11 +239,11 @@ export class UnifiedSearchResults extends EventEmitter2 {
     this.currentElement = null;
     this.elementByTarget.clear();
     this.lastSortedOrder = "";
-    dismissPopovers(this.wrapper);
-    this.wrapper.replaceChildren();
-    this.wrapper.scrollTop = 0;
-    this.elementByTarget.clear();
-    this.lastSortedOrder = "";
+    if (this.wrapper.hasChildNodes()) {
+      dismissPopovers(this.wrapper);
+      this.wrapper.replaceChildren();
+      this.wrapper.scrollTop = 0;
+    }
     this.lastSortX = 0;
     this.lastSortY = 0;
     // this.wrapper.style.display = hide ? 'none' : 'block';
@@ -261,6 +261,7 @@ export class UnifiedSearchResults extends EventEmitter2 {
 
   /** Show a "search is being indexed" placeholder with skeleton loaders. */
   setIndexingPlaceholder(): void {
+    if (this.wrapper.firstElementChild?.classList.contains('placeholder-wave')) return;
     this.clearResults(false);
 
     // Render 6 skeleton rows mimicking real search result items

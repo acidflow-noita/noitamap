@@ -425,7 +425,19 @@ export class AppOSD {
   async addMapOverlays(mapName: MapName): Promise<void> {
     const { createOverlays } = await import('./data_sources/overlays');
     if (this.mapName !== mapName) return;
-    for (const overlay of createOverlays(mapName)) this.addOverlay(overlay);
+    const overlays = createOverlays(mapName);
+    // OSD measures each wrapper as it is attached. Suppress layout for this
+    // synchronous batch, then let the normal draw measure point overlays
+    // together. Rectangular overlays take their size from map coordinates.
+    const container: HTMLElement = this.viewer.overlaysContainer;
+    const display = container.style.display;
+    container.style.display = 'none';
+    try {
+      for (const overlay of overlays) this.addOverlay(overlay);
+    } finally {
+      container.style.display = display;
+      this.viewer.forceRedraw();
+    }
   }
 
   /** Open and frame the tile sources without loading POI cards or toolbar code. */

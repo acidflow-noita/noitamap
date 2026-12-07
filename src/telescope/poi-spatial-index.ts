@@ -7,6 +7,9 @@ import { CONTAINER_TYPES, CHEST_ONLY_TYPES } from "./poi-containers";
  */
 
 import Flatbush from "flatbush";
+import MarkerIndexWorker from './marker-index-worker?worker';
+import { indexMarkerBounds } from './marker-bounds';
+import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import type { GenerationResult, POI } from "./telescope-adapter";
 import { applySpoilerFree } from "../spoiler-free";
 import { isSkipCreatures } from "../skip-creatures";
@@ -554,18 +557,40 @@ function addCrystalHoure(items: MarkerItem[], crystal: POI, pw: number,
   }, pw, worldCenter, atlas);
 }
 
+async function prepareMarkerIndex(bounds: Float64Array) {
+  // Small overlays cost less to sort locally than to start a worker.
+  if (bounds.length >= 4096 * 4 && typeof Worker !== 'undefined') {
+    let worker: Worker | undefined;
+    try {
+      worker = new MarkerIndexWorker();
+      const active = worker;
+      return await new Promise<ReturnType<typeof indexMarkerBounds>>((resolve, reject) => {
+        active.onmessage = event => resolve(event.data);
+        active.onerror = active.onmessageerror = () => reject(new Error('Marker index worker unavailable'));
+        // Keep the flat rectangle list for browsers that fail to start the worker.
+        active.postMessage(bounds);
+      });
+    } catch { /* Build the same index locally if workers are unavailable. */ }
+    finally { worker?.terminate(); }
+  }
+  return indexMarkerBounds(bounds);
+}
+
 export async function buildMarkerData(result: GenerationResult): Promise<MarkerData> {
   const [spritesheet, atlas] = await Promise.all([loadSpritesheet(), loadAtlas()]);
 
   const { poisByPW, worldCenter } = result;
   const items: MarkerItem[] = [];
   const skipCreatures = isSkipCreatures();
+  const checkpoint = createGenerationCheckpoint(undefined, yieldMapTask);
 
   for (const [pwKey, pois] of Object.entries(poisByPW)) {
     const [pwStr] = pwKey.split(",");
     const pw = parseInt(pwStr);
 
     for (const poi of pois) {
+      const pause = checkpoint();
+      if (pause) await pause;
       // "Don't add creatures" toggle: skip enemy/prop spawn containers and
       // their unwrapped contents entirely.
       if (skipCreatures && (poi.type === "enemies" || poi.type === "props")) continue;
@@ -669,55 +694,21 @@ export async function buildMarkerData(result: GenerationResult): Promise<MarkerD
 
   // Spell cards extend 19px above their entity and only 1px below it; their
   // click bounds need the card hotspot rather than a centred rectangle.
-  const boundsOf = (item: MarkerItem) => {
+  const bounds = new Float64Array(items.length * 4);
+  for (const [i, item] of items.entries()) {
+    const pause = checkpoint();
+    if (pause) await pause;
     const key = Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey;
     const sprite = key?.startsWith('spell:card/') ? atlas[key] : undefined;
     const left = item.osdX - (sprite?.ox ?? item.w / 2);
     const top = item.osdY - (sprite?.oy ?? item.h / 2);
-    return [left, top, left + item.w, top + item.h];
-  };
-  // Compute bounding box
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-  for (const item of items) {
-    const [left, top, right, bottom] = boundsOf(item);
-    if (left < minX) minX = left;
-    if (top < minY) minY = top;
-    if (right > maxX) maxX = right;
-    if (bottom > maxY) maxY = bottom;
+    bounds[i * 4] = left;
+    bounds[i * 4 + 1] = top;
+    bounds[i * 4 + 2] = left + item.w;
+    bounds[i * 4 + 3] = top + item.h;
   }
-
-  const pad = 50;
-  if (items.length > 0) {
-    minX -= pad;
-    minY -= pad;
-    maxX += pad;
-    maxY += pad;
-  } else {
-    minX = 0;
-    minY = 0;
-    maxX = 1;
-    maxY = 1;
-  }
-
-  const originX = minX;
-  const originY = minY;
-  const bboxWidth = maxX - minX;
-  const bboxHeight = maxY - minY;
-
-  const index = new Flatbush(items.length || 1);
-  for (const item of items) {
-    const [left, top, right, bottom] = boundsOf(item);
-    index.add(
-      left - originX,
-      top - originY,
-      right - originX,
-      bottom - originY,
-    );
-  }
-  index.finish();
+  const { data, originX, originY, bboxWidth, bboxHeight } = await prepareMarkerIndex(bounds);
+  const index = Flatbush.from(data);
 
   console.log(
     `[POISpatialIndex] Built index with ${items.length} markers, bbox: (${Math.round(originX)},${Math.round(originY)}) ${Math.round(bboxWidth)}x${Math.round(bboxHeight)}`,

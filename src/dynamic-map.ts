@@ -31,6 +31,7 @@ import { isSimplisticBackground } from "./simplistic-background";
 import { skyMode } from './sky/modes';
 import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "./sky/layer";
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
+import { createGenerationCheckpoint, yieldMapTask } from './telescope/generation-task';
 import {
   renderGenerationResult,
   clearDynamicOverlays,
@@ -77,6 +78,21 @@ export interface DynamicPOI {
   worldX: number;
   worldY: number;
   [key: string]: any;
+}
+
+async function publishSearchPOIs(result: GenerationResult, ready: NonNullable<DynamicMapOptions['onPOIsReady']>, token: number) {
+  const output: DynamicPOI[] = [];
+  const checkpoint = createGenerationCheckpoint(undefined, yieldMapTask);
+  for (const [world, pois] of Object.entries(result.poisByPW)) {
+    for (let start = 0; start < pois.length; start += 256) {
+      const pause = checkpoint();
+      if (pause) await pause;
+      if (token !== generationToken) return;
+      const flat = getAllPOIsFlat({ poisByPW: { [world]: pois.slice(start, start + 256) } });
+      for (const poi of flat) output.push(Object.assign(poi, { id: poi.id!, name: buildPOIName(poi) }));
+    }
+  }
+  ready(output);
 }
 
 let currentGameMode: DynamicGameMode = "normal";
@@ -323,13 +339,8 @@ async function runDynamicMapRequest(
     console.log(`[DynamicMap] Seed ${seed} is already active with same unlocks, skipping redundant render.`);
     // Still re-emit POIs so search is populated (it may have been cleared)
     if (onPOIsReady && lastResult) {
-      const flat = getAllPOIsFlat(lastResult);
-      const dynamicPOIs: DynamicPOI[] = flat.map((p) => ({
-        ...p,
-        id: (p as any).id,
-        name: buildPOIName(p),
-      }));
-      onPOIsReady(dynamicPOIs);
+      await publishSearchPOIs(lastResult, onPOIsReady, myToken);
+      if (myToken !== generationToken) return null;
     }
     onLoadingChange?.(false);
     setWeatherTerrain(viewer, lastResult);
@@ -528,9 +539,8 @@ async function runDynamicMapRequest(
       // Daily/previous-daily artifacts remain daily even when ds=1 was omitted.
       cacheKey = generationCacheKey(seed, `all${lightMode ? "|lm" : ""}|p-`, gameMode === "normal", gameMode, ngPlus);
       console.log(`[DynamicMap] Baked generation.json hit — reusing seed metadata`);
-      // Seed the IDB cache so seed-report comparisons and tomorrow's
-      // "previous daily" lookups work offline (fire-and-forget).
-      cacheGeneration(cacheKey, seed, result).catch(() => {});
+      await yieldMapTask();
+      if (myToken !== generationToken) return null;
     } else {
     const instant = isInstantTerrainEnabled();
     if (instant) recentScenes = restoreRecentSceneBitmaps(cacheKey, () => myToken === generationToken);
@@ -632,22 +642,33 @@ async function runDynamicMapRequest(
     }
 
     // 4.5. Assign persistent IDs to POIs recursively so nested items (e.g., boss drops, spawned wands) can be deep-linked
-    const assignIds = (poiArr: any[], prefix: string) => {
-      if (!Array.isArray(poiArr)) return;
-      poiArr.forEach((poi, index) => {
-        if (!poi.id) {
-          const type = poi.type || "unknown";
-          const x = Math.round(poi.x || 0);
-          const y = Math.round(poi.y || 0);
-          poi.id = `d-${prefix}_${type}_${x}_${y}_${index}`;
-        }
-        if (poi.items) {
-          assignIds(poi.items, `${poi.id}_item`);
-        }
-      });
+    const assignId = (poi: any, prefix: string, index: number) => {
+      if (!poi.id) {
+        const type = poi.type || "unknown";
+        const x = Math.round(poi.x || 0);
+        const y = Math.round(poi.y || 0);
+        poi.id = `d-${prefix}_${type}_${x}_${y}_${index}`;
+      }
+      if (Array.isArray(poi.items)) poi.items.forEach((child: any, i: number) => assignId(child, `${poi.id}_item`, i));
     };
+    const checkpoint = createGenerationCheckpoint(undefined, yieldMapTask);
     for (const [pwKey, pois] of Object.entries(result.poisByPW)) {
-      assignIds(pois as any[], `pw_${pwKey.replace(/,/g, '_')}`);
+      const prefix = `pw_${pwKey.replace(/,/g, '_')}`;
+      for (let i = 0; i < pois.length; i++) {
+        const pause = checkpoint();
+        if (pause) {
+          await pause;
+          if (myToken !== generationToken) return null;
+        }
+        assignId(pois[i], prefix, i);
+      }
+    }
+    if (bakedData?.generation && bakedData.probe.baked) {
+      // Offline reports use these same deep-link IDs. Snapshot the completed
+      // data only once per verified set of world publications.
+      const regions = bakedData.probe.placements.map(p => p.publication);
+      const publication = regions.length && regions.every(Boolean) ? JSON.stringify(regions) : undefined;
+      void cacheGeneration(cacheKey, seed, result, publication).catch(() => {});
     }
 
     // 5. Render onto OSD (skeleton placeholders are removed inside after real biome backgrounds load)
@@ -705,13 +726,8 @@ async function runDynamicMapRequest(
     // 5. Export flat POI list for search
     t = performance.now();
     if (onPOIsReady) {
-      const flat = getAllPOIsFlat(result);
-      const dynamicPOIs: DynamicPOI[] = flat.map((p) => ({
-        ...p,
-        id: (p as any).id,
-        name: buildPOIName(p),
-      }));
-      onPOIsReady(dynamicPOIs);
+      await publishSearchPOIs(result, onPOIsReady, myToken);
+      if (myToken !== generationToken) return null;
     }
     console.log(`[DynamicMap] POI export + index: ${((performance.now() - t) / 1000).toFixed(2)}s`);
 

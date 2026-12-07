@@ -14,6 +14,7 @@ type Section = typeof sections[number];
 interface GenerationEntry {
   cacheKey: string;
   timestamp: number;
+  bakedPublication?: string;
   poisByPW: Record<string, unknown[]>;
   pixelScenesByPW: Record<string, unknown[]>;
 }
@@ -56,8 +57,8 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T): Ge
  * input between small clones; a timer/scheduler yield here would close the
  * transaction. A failed page rolls back both replacement and deletion. */
 export async function writeGenerationCache<T extends GenerationEntry>(
-  storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, entry: T,
-): Promise<void> {
+  storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, entry: T, validSince = 0,
+): Promise<boolean> {
   const transaction = db.transaction(storeName, 'readwrite');
   const complete = storage.complete(transaction);
   // A request/encoding error can reject before the transaction's abort event.
@@ -65,6 +66,13 @@ export async function writeGenerationCache<T extends GenerationEntry>(
   void complete.catch(() => {});
   try {
     const store = transaction.objectStore(storeName);
+    if (entry.bakedPublication) {
+      const saved = await storage.read<Header<T> | undefined>(store.get(key(entry.cacheKey, -1)));
+      if (saved?.format === FORMAT && saved.timestamp >= validSince && saved.value?.bakedPublication === entry.bakedPublication) {
+        await complete;
+        return false;
+      }
+    }
     await storage.read(store.delete(range(entry.cacheKey)));
     let pending: Promise<unknown>[] = [];
     for (const record of generationCacheRecords(entry)) {
@@ -79,6 +87,7 @@ export async function writeGenerationCache<T extends GenerationEntry>(
     // as a complete result. New builds continue to read untouched legacy keys.
     store.delete(entry.cacheKey);
     await complete;
+    return true;
   } catch (error) {
     try { transaction.abort(); } catch { /* already finished/aborted */ }
     await complete.catch(() => {});

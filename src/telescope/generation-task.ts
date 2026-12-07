@@ -23,14 +23,18 @@ export function yieldGenerationTask(signal?: AbortSignal): Promise<void> {
 
 /** Check only at complete biome regions/path attempts. The budget bounds a
  * batch of work; it is not a delay added to each region. */
-export function createGenerationCheckpoint(signal?: AbortSignal): () => Promise<void> | undefined {
+export function createGenerationCheckpoint(signal?: AbortSignal, yieldTask = yieldGenerationTask): () => Promise<void> | undefined {
   let deadline = performance.now() + 8;
   return () => {
     signal?.throwIfAborted();
     if (performance.now() < deadline) return;
-    return yieldGenerationTask(signal).then(() => { deadline = performance.now() + 8; });
+    return yieldTask(signal).then(() => { deadline = performance.now() + 8; });
   };
 }
+
+/** Map tiles are already interactive while the POI index is prepared. A
+ * regular browser task lets timers and painting run between these batches. */
+export const yieldMapTask = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 /** Release the main generator when obsolete PW work is already running.
  * Workers finish their independent scans; late success/failure stays observed. */

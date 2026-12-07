@@ -37,6 +37,7 @@ export interface CachedBiomeRender {
 }
 
 interface CachedGeneration {
+  bakedPublication?: string;
   sage?: unknown;
   reportInventory?: ReportInventorySnapshot;
   bakedMimicSpritesVersionByPW?: Record<number, number>;
@@ -102,7 +103,7 @@ function openDB(): Promise<IDBDatabase> {
  * Store a generation result in the cache.
  * Only stores raw data (buffers, biome pixels, POIs) — no canvas blobs.
  */
-export async function cacheGeneration(cacheKey: string, seed: number, result: any): Promise<void> {
+export async function cacheGeneration(cacheKey: string, seed: number, result: any, bakedPublication?: string): Promise<void> {
   cacheKey = telescopeCacheKey(cacheKey);
   try {
     const db = await openDB();
@@ -134,6 +135,7 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
 
     const entry: CachedGeneration = {
       cacheKey,
+      bakedPublication,
       seed,
       dailySeed: result.dailySeed,
       gameMode: result.gameMode,
@@ -161,9 +163,9 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       pixelScenesByPW,
     };
 
-    await writeGenerationCache(storage, db, STORE_NAME, entry);
-
-    console.log(`[TileCache] Cached generation for key ${cacheKey}`);
+    if (await writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS)) {
+      console.log(`[TileCache] Cached generation for key ${cacheKey}`);
+    }
   } catch (e) {
     warnCacheFailure("[TileCache] Failed to cache generation:", e);
   }
