@@ -5,8 +5,7 @@ The Sun and Dark Sun use Dust’s `dist/` runtime from commit
 and their three textures. Both renderers use the nearest-tick clock and the
 native trail and point-glow geometry from the November particle update.
 The map owns warm-up, visibility, adaptive cadence and the worker budget.
-[Dust commit 00dc4ed](https://github.com/WUOTE/dust/commit/00dc4ed2eaf304d5c50dbb5b9607d3f66bf0be74),
-[map playback measurements](../../../docs/experimental-gpu-portals.md#dust-playback-measurements)
+[Dust commit 00dc4ed](https://github.com/WUOTE/dust/commit/00dc4ed2eaf304d5c50dbb5b9607d3f66bf0be74)
 
 The two figures use the existing Moon and Dark Moon quest landmarks. The
 all-unlocked view shows both; the locked view shows neither. The mod view uses

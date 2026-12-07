@@ -4,7 +4,7 @@ The portal runtime starts from Dust commit `85d0740e7d592d9b65395fbdae68013f23c4
 The map passes its worker canvas into the renderer and reports its WebGL device.
 The Eye Room adds a material collision field to both the CPU reference and the
 GPU update shader. Its nine child trails use the velocity and position after
-collision to calculate their endpoints. [Eye Room collision fixtures](../../../docs/portal-collision-audit.md)
+collision to calculate their endpoints.
 
 Both particle workers use Dust’s shared `playback-clock.mjs`. The CPU and GPU
 paths round travel distance before projecting the trail endpoint, and add the
@@ -16,4 +16,4 @@ The map worker calls `configureParticles(entries, true)` to run GPU physics and
 drawing. Shadow replay, backpressure, bitmap presentation and camera reprojection
 live in the map code. The 32 portal definitions in `../assets/effects.*` come from
 `build_scripts/extract-portal-effects.py`. World-space placement rules live in
-`../placements.json`. [Playback measurements](../../../docs/experimental-gpu-portals.md#dust-playback-measurements)
+`../placements.json`.

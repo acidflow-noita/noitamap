@@ -88,8 +88,6 @@ bypasses baked output; it does not enable the offline full-resolution pyramid.
 The `instant-map` branch implements this display-resolution GPU path without
 walking the full-resolution pyramid. Diagnostic links can force `?terrain=gpu`
 or `?terrain=approx`; changing the menu preference clears that override.
-See [HD terrain renderer](docs/instant-map.md) for
-local testing, measured results, fallback behavior and accuracy limits.
 
 This is not fixed by simply switching on GPU rendering: the retained renderer
 already uses WebGL2 for the main plane, then CPU workers for scene/liquid/edge

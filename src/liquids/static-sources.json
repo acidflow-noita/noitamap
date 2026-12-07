@@ -1118,8 +1118,7 @@
         "selectorDecompileSha256": "624217484f494545474671d55418bb476dc8756a226553a8f7569e6fd7215f35",
         "polygonXmlSha256": "d07d48a229980d7070a234dea6cdf7e01f3d1763c776ec4226a143e9f74a987e",
         "authority": "shipped-artifact",
-        "sourceOfRead": "Static instruction inspection of the current original executable; saved selector decompilation from the identical binary digest. No game execution.",
-        "documentation": "docs/liquid-refraction-evidence.md"
+        "sourceOfRead": "Static instruction inspection of the current original executable; saved selector decompilation from the identical binary digest. No game execution."
       }
     }
   ],

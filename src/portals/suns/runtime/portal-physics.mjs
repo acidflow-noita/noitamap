@@ -1,4 +1,4 @@
-// Build-specific, isolated cosmetic-particle reconstruction. See docs/portal-research.md.
+// Build-specific, isolated cosmetic-particle reconstruction.
 // No terrain, external forces, camera culling, or other entities' shared RNG calls.
 import { loopAngle } from "./loop-motion.mjs";
 const f = Math.fround;
