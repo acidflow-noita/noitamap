@@ -239,7 +239,8 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
     const waitForSwap = releaseSwap && swap;
     // Only tiles from the old cache are required for the switch. New tile
     // downloads wait for that switch too, but cannot hold it open during a pan.
-    const replacingTile = !!waitForSwap && refreshing;
+    const replacingTile = !!waitForSwap && refreshing &&
+      event.tiledImage.lastDrawn.some((entry: any) => entry.tile === event.tile);
     if (replacingTile) pendingDetails++;
     const id = ++sequence;
     let bmp: ImageBitmap | undefined;
@@ -250,14 +251,25 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
       });
       if (typeof result !== 'string') bmp = result;
       if (result === undefined || disposed || event.outdated()) return;
-      if (result === 'failed') retryDetail(event.tile);
+      if (result === 'failed') {
+        retryDetail(event.tile);
+        // The overview contains downsampled terrain as well as sky. Preserve
+        // the last sharp composite while the sky retries. A new tile already
+        // has its original capture in OSD's cache.
+        const tile = event.tile;
+        const previous = tile.getCache?.();
+        if (previous && previous !== tile.getCache(tile.originalCacheKey)) {
+          const copy = await previous.getDataAs('context2d', true);
+          if (copy && !disposed && !event.outdated()) await event.setData(copy, 'context2d');
+        }
+        return;
+      }
       const ctx = await event.getData("context2d");
       if (disposed || event.outdated()) return;
       ctx.save();
       try {
-        if (typeof result === 'string') {
-          // This capture is opaque. Keep the same seed's complete panorama
-          // visible in this tile while its detailed silhouette is unavailable.
+        if (result === 'overview') {
+          // dispatch only picks the panorama at its own resolution or coarser.
           ctx.globalCompositeOperation = "source-over";
           drawOverview?.(ctx, rect);
         } else {
@@ -285,23 +297,14 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
     if (tile.processing && captures.has(tiledImage.source?.tilesUrl))
       return tile.processingPromise;
   };
-  const refresh = (switching = false) => {
+  const refresh = () => {
     const stamp = nextInvalidation(viewer);
     for (let i = 0; i < viewer.world.getItemCount(); i++) {
       const item = viewer.world.getItemAt(i);
       const region = captures.get(item.source?.tilesUrl);
       if (!region) continue;
-      if (switching && item.lastDrawn && item.viewer?.tileCache) {
-        const drawn = new Set(item.lastDrawn.map(({ tile }: any) => tile));
-        // Off-screen composites belong to the outgoing seed. Release only
-        // these in-memory sky tiles. OSD reloads the cached original WebP
-        // through the ordinary paint hook if the user pans back.
-        for (const tile of item.viewer.tileCache.getLoadedTilesFor(item)) {
-          if (!tile.loaded || tile.processing || drawn.has(tile)) continue;
-          const rect = captureRegion(item, tile, region);
-          if (rect.y < 512 && rect.y + rect.height * rect.step > skyOverviewRect.y) tile.unload(true);
-        }
-      }
+      // Repaint sky from OSD's resident originals. A seed change must not
+      // unload captured terrain, including detail from a recently panned view.
       void item.requestInvalidate(true, false, stamp);
     }
   };
@@ -391,7 +394,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
       worker.postMessage({ type: "start", setup, ...(overviewUrl && { overviewUrl }) });
       if (hadCapture) {
         refreshing = true;
-        try { refresh(!!swap); }
+        try { refresh(); }
         finally { refreshing = false; }
       }
     },

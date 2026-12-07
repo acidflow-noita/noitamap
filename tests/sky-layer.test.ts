@@ -161,7 +161,7 @@ it('switches resident sky tiles and the overview together, even if another seed 
         if (!i && stamp !== undefined) stamps.push(stamp);
         const handler = handlers.get('tile-invalidated');
         const name = selection + i;
-        if (handler) frames.push(handler({ tiledImage: item, tile: { level: 16, x: 0, y: 0 },
+        if (handler) frames.push(handler({ tiledImage: item, tile: visibleTile,
           outdated: () => false, getData: async () => ctx }).then(() => finished.push(name)));
       },
     };
@@ -196,8 +196,7 @@ it('switches resident sky tiles and the overview together, even if another seed 
   await Promise.all(frames);
 
   select('yesterday', 2);
-  expect(hiddenTile.unload).toHaveBeenCalledExactlyOnceWith(true);
-  for (const tile of [visibleTile, undergroundTile, inProgressTile]) expect(tile.unload).not.toHaveBeenCalled();
+  for (const tile of [visibleTile, hiddenTile, undergroundTile, inProgressTile]) expect(tile.unload).not.toHaveBeenCalled();
   const loading = handlers.get('tile-loaded')!;
   // OSD can finish the first download while a newer invalidation is pending.
   // Its load handler must wait for the new pixels before admitting this tile.
@@ -237,15 +236,18 @@ it('switches resident sky tiles and the overview together, even if another seed 
   expect(mounts[3]).toHaveBeenCalledOnce();
 });
 
-it('shows the matching panorama for a failed detail and retries just that tile', async () => {
+it('keeps the sharp capture when a sky detail fails and retries just that tile', async () => {
   vi.useFakeTimers();
   const entry = getTileData('dynamic-main-branch')[0];
   const item = { source: { tilesUrl: entry.url.replace(/\.dzi$/, '_files/'), maxLevel: 16, tileOverlap: 0,
     getTileWidth: () => 256, getTileHeight: () => 256, getTileBounds: () => ({ width: 256, height: 256 }) },
     requestInvalidate: vi.fn() };
-  const tile = { loaded: true, level: 16, x: 0, y: 1 };
+  const sharpCapture = { canvas: {} };
+  const previous = { getDataAs: vi.fn(async () => sharpCapture) }, original = {};
+  const tile = { loaded: true, level: 16, x: 0, y: 1, originalCacheKey: 'original',
+    getCache: (key?: string) => key === 'original' ? original : previous };
   const ctx = { save() {}, restore() {}, drawImage: vi.fn() };
-  const event = { tile, tiledImage: item, outdated: () => false, getData: vi.fn(async () => ctx) };
+  const event = { tile, tiledImage: item, outdated: () => false, getData: vi.fn(async () => ctx), setData: vi.fn() };
   const handlers = new Map<string, Function>();
   const apply = () => handlers.get('tile-invalidated')!(event);
   const retry = vi.fn(apply);
@@ -269,11 +271,13 @@ it('shows the matching panorama for a failed detail and retries just that tile',
     deliver({ id: 1, error: 'Silhouette download interrupted' });
     await first;
     const rect = send.mock.calls.at(-1)![0].rect;
-    expect(drawOverview).toHaveBeenCalledWith(ctx, rect);
+    expect(previous.getDataAs).toHaveBeenCalledWith('context2d', true);
+    expect(event.setData).toHaveBeenCalledWith(sharpCapture, 'context2d');
+    expect(drawOverview).not.toHaveBeenCalled();
     const noSky = handlers.get('tile-invalidated')!({ ...event, tile: { ...tile, x: 1 } });
     deliver({ id: 2 });
     await noSky;
-    expect(event.getData).toHaveBeenCalledTimes(1);
+    expect(event.getData).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1000);
     expect(retry).toHaveBeenCalledWith([tile], expect.any(Number), true);
     expect(send).toHaveBeenLastCalledWith({ type: 'paint', id: 3, rect });
