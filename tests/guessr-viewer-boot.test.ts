@@ -4,7 +4,7 @@ import { gameCode } from '../src/guessr/routes';
 import { newClueProgress } from '../src/guessr/rules';
 import type { ImageGameState, ImageRoundResult } from '../src/guessr/image-game';
 
-const app = vi.hoisted(() => ({ request: vi.fn(), picker: vi.fn(), auth: vi.fn(), saved: vi.fn(), publicResult: vi.fn() }));
+const app = vi.hoisted(() => ({ request: vi.fn(), picker: vi.fn(), auth: vi.fn(), saved: vi.fn(), publicResult: vi.fn(), lobby: vi.fn() }));
 vi.mock('../src/guessr/image-game', () => ({ imageGameRequest: app.request }));
 vi.mock('../src/guessr/stream-ui', () => ({ StreamUI: class {
   constructor(private hooks: { shell(game: boolean): HTMLElement }) {}
@@ -20,7 +20,7 @@ vi.mock('../src/guessr/map-board', () => ({ MapBoard: class {
   setMarkers = map.markers;
   onPinChange() {} setLocked() {} destroy() {}
 } }));
-vi.mock('../src/guessr/lobby', () => ({ createLobby: vi.fn() }));
+vi.mock('../src/guessr/lobby', () => ({ createLobby: app.lobby }));
 vi.mock('../src/guessr/clue-view', () => ({ attachClueControls: vi.fn() }));
 vi.mock('../src/guessr/clue-viewport', () => ({ ClueViewport: class {
   constructor(mount: HTMLElement) { mount.append(document.createElement('canvas')); }
@@ -28,7 +28,7 @@ vi.mock('../src/guessr/clue-viewport', () => ({ ClueViewport: class {
 } }));
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); document.body.replaceChildren(); });
 
-it('keeps all three Demo reviews after the last guess and a reload, then starts a fresh game', async () => {
+it('keeps all three Demo reviews after reload, then lets a new game resume from the main menu', async () => {
   vi.resetModules(); vi.clearAllMocks();
   history.replaceState(null, '', '/guess/demo/');
   document.body.innerHTML = '<div id="guess-app"></div>';
@@ -81,6 +81,16 @@ it('keeps all three Demo reviews after the last guess and a reload, then starts 
   button('Play again').click();
   await vi.waitFor(() => expect(JSON.parse(saved.get(key)!).roundId).toBe('new-round'));
   expect(previews()).toHaveLength(0);
+  app.lobby.mockReturnValue(document.createElement('section'));
+  const back = document.querySelector<HTMLAnchorElement>('a.map-return')!;
+  expect(back.title).toBe('Back to main menu');
+  back.click();
+  expect(location.pathname).toBe('/guess/');
+  const { resume } = app.lobby.mock.lastCall![0];
+  expect(resume.continueLabel).toBe('Continue demo');
+  expect(JSON.parse(saved.get(key)!).roundId).toBe('new-round');
+  resume.action();
+  expect(button('Submit guess')).toBeDefined();
 });
 
 it.each(['/guess/?channel=wuote#clue=snapshot', '/guess/stream/wuote/#clue=snapshot'])('opens %s without restoring a saved demo or requesting Pro authentication', async (url) => {

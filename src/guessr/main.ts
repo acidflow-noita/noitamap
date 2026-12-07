@@ -229,8 +229,7 @@ function shell(game = false): HTMLElement {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (target.label === 'Back to main menu') {
       event.preventDefault();
-      const exit = actions.querySelector<HTMLButtonElement>('.guessr-exit');
-      if (exit) exit.click(); else home();
+      home();
     }
   };
   identity.append(back);

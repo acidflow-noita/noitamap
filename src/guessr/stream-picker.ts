@@ -560,8 +560,8 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
       && !publishedResult && live.phase !== 'complete' && live.streaming !== false && live.timing?.phase === 'play'
       && live.timing.chatRound === null && live.timing.hostRound === live.totalRounds;
     // The coordinator sends the timing snapshot before the round's score table.
-    const until = live?.phase === 'reveal' && !finalHostTurn && !live.ended &&
-      live.timing?.hostRound !== live.totalRounds ? live.timing?.resultsUntil : undefined;
+    const finalReview = live?.totalRounds !== undefined && (live.timing?.hostRound ?? live.round) === live.totalRounds;
+    const until = live?.phase === 'reveal' && !finalHostTurn && !finalReview && !live.ended ? live.timing?.resultsUntil : undefined;
     const reviewSeconds = until ? Math.max(0, Math.ceil((Math.max(until, live?.timing?.deadline ?? 0) - gameNow()) / 1000)) : undefined;
     showSharedResults(finalHostTurn, reviewSeconds);
     if (progress) updateRoundIndicators(layout, progress,
