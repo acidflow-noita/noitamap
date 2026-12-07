@@ -2,6 +2,9 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createCanvas, type Canvas } from '@napi-rs/canvas';
 import definitions from '../src/data/tilesources.json';
+import { attachSkyImage } from '../src/sky/overview-layer';
+import { skyOverviewRect } from '../src/sky/overview';
+import type { MatteRect } from '../src/sky/matte';
 import { installStaticBackgroundResidency } from '../src/osd-static-background';
 import { addBakedDZIsToOSD } from '../src/telescope/baked-dzi-loader';
 
@@ -322,4 +325,74 @@ it('drops pending overview work on map removal and ignores the old in-flight res
     expect(viewer.tileCache.getLoadedTilesFor(f.requests[0].tile.tiledImage)).toHaveLength(0);
     expect(viewer.staticBackgroundResidency.readyTiles).toBe(0);
   } finally { warning.mockRestore(); f.complete(); f.close(); }
+});
+
+it('changes the sky across three capture worlds in one draw and preserves the foreground at native zoom', async () => {
+  const f = await appFixture(), { viewer } = f;
+  const bounds = new Map(f.sources.map(source => [source.tilesUrl,
+    { x: +source.Image.TopLeft.X, width: +source.Image.Size.Width }]));
+  const cleanup: (() => void)[] = [];
+  const bitmap = (rect: MatteRect, color: string) => {
+    const image = createCanvas(rect.width, rect.height), ctx = image.getContext('2d');
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, rect.width, rect.height);
+    // A 256-world-pixel opaque landmark through the middle of the silhouette.
+    ctx.clearRect((-128 - rect.x) / rect.step, 0, 256 / rect.step, rect.height);
+    return Object.assign(image, { close: vi.fn() }) as unknown as ImageBitmap;
+  };
+  const sample = (xs: number[]) => xs.map(x => {
+    const { x: px, y: py } = viewer.viewport.pixelFromPoint(new OSD.Point(x, -12000), true);
+    return [...viewer.drawer.context.getImageData(Math.floor(px), Math.floor(py), 1, 1).data];
+  });
+  const orange = [96, 112, 176, 255], green = [48, 144, 176, 255];
+  const wide = [-40000, 0, 40000], close = [-350, 0, 350];
+  let resume!: () => void;
+  const held = new Promise<void>(resolve => { resume = resolve; });
+  let pending = 0;
+  try {
+    viewer.viewport.fitBounds(new OSD.Rect(-53760, -65760, 107520, 107520), true);
+    let firstReady = false;
+    const removeFirst = attachSkyImage(viewer, bitmap(skyOverviewRect, '#300000'), bounds,
+      async r => bitmap(r, '#300000'), () => { firstReady = true; });
+    cleanup.push(removeFirst);
+    await vi.waitFor(() => {
+      draw(viewer);
+      expect(firstReady).toBe(true);
+      expect(sample(wide)).toEqual([orange, color, orange]);
+    });
+    viewer.viewport.fitBounds(new OSD.Rect(-512, -12512, 1024, 1024), true);
+    await vi.waitFor(() => { draw(viewer); expect(sample(close)).toEqual([orange, color, orange]); });
+    const old = viewer.world.getItemAt(viewer.world.getItemCount() - 1);
+    await vi.waitFor(() => { draw(viewer); expect(old.getFullyLoaded()).toBe(true); });
+
+    let switched = false;
+    cleanup.push(attachSkyImage(viewer, bitmap(skyOverviewRect, '#002000'), bounds, async r => {
+      pending++; await held; return bitmap(r, '#002000');
+    }, () => { switched = true; removeFirst(); }));
+    await vi.waitFor(() => { draw(viewer); expect(pending).toBeGreaterThan(0); });
+    expect(switched).toBe(false);
+    expect(sample(close)).toEqual([orange, color, orange]);
+    const frames: number[][][] = [];
+    // Zoom out while the incoming native tiles are still in flight. Both
+    // parallel worlds must switch along with the newly exposed middle tiles.
+    viewer.viewport.fitBounds(new OSD.Rect(-53760, -65760, 107520, 107520), true);
+    await vi.waitFor(() => {
+      draw(viewer);
+      frames.push(sample(wide));
+      expect(switched).toBe(true);
+      expect(frames.at(-1)).toEqual([green, color, green]);
+    });
+    for (const pixels of frames) {
+      expect([orange, green]).toContainEqual(pixels[0]);
+      expect(pixels).toEqual([pixels[0], color, pixels[0]]);
+    }
+    resume();
+    // Returning to levels visited before the swap must never restore their
+    // old sky, even for the first draw before new native tiles finish.
+    for (const width of [1024, 8192, 32768, 1024, 107520]) {
+      viewer.viewport.fitBounds(new OSD.Rect(-width / 2, -12000 - width / 2, width, width), true);
+      draw(viewer);
+      expect(sample([-width / 3, 0, width / 3])).toEqual([green, color, green]);
+    }
+  } finally { resume(); for (const remove of cleanup) remove(); f.close(); }
 });

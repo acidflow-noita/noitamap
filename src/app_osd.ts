@@ -227,12 +227,7 @@ export class AppOSD {
   }
 
   private static getTileSources(mapName: MapName): DziTileSource[] {
-    let entries = getTileData(mapName);
-    // Light mode on the dynamic map: skip left/right PW backgrounds, keep only middle.
-    if (isDynamicMap(mapName) && isLightMode()) {
-      entries = entries.filter(({ url }) => !/-left\.|-right\./.test(url));
-    }
-    return entries.map(({ url, dziContent }) => {
+    return getTileData(mapName, isLightMode()).map(({ url, dziContent }) => {
       // Preserve OSD's URL, geometry and overlap interpretation, using the
       // exact descriptor already captured by the map-definition build.
       const options = OpenSeadragon.DziTileSource.prototype.configure(JSON.parse(dziContent), url);
@@ -259,12 +254,7 @@ export class AppOSD {
   private static async getSimplisticSources(mapName: MapName): Promise<any[]> {
     const { w } = await this.loadBgNatural();
     const displayW = w * CHUNK_SIZE;
-    let data = getTileData(mapName);
-    // Match getTileSources light-mode parity: drop left/right PW backgrounds.
-    if (isDynamicMap(mapName) && isLightMode()) {
-      data = data.filter(d => !/-left\.|-right\./.test(d.url));
-    }
-    return data.map(d => {
+    return getTileData(mapName, isLightMode()).map(d => {
       const dz = JSON.parse(d.dziContent).Image;
       return {
         // `__simplisticBase` marks this as a persistent base layer so the
@@ -465,8 +455,11 @@ export class AppOSD {
       const level = mapName === NG_PLUS_MAP ? (route.ngPlus ?? 1) : 0;
       const mode = skyMode(dynamicGameMode(mapName), level);
       primeSeededSky(this, mode);
-      const usesFixedBake = mode === 'nightmare' && route.seed === NIGHTMARE_DEFAULT_SEED;
-      if (route.seed !== undefined && (level > 1 || (!usesFixedBake && !route.dailySeed) || !shouldUseBakedTerrain(window.location.search)))
+      // A seed-only link can still resolve to today's or yesterday's bake.
+      // Prepare its artwork now, then display the authoritative opening clock.
+      const liveOnly = level > 1 || (mode === 'nightmare' && route.seed !== NIGHTMARE_DEFAULT_SEED)
+        || !shouldUseBakedTerrain(window.location.search);
+      if (route.seed !== undefined && liveOnly)
         showSeededSky(this, route.seed, level, Date.now(), undefined, mode);
     }
     const opened = this.openSources(sources);

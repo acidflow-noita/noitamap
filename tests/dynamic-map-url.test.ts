@@ -288,6 +288,25 @@ describe('URL seed request ownership', () => {
     }
   });
 
+  it.each([true, false])('shows only the resolved sky clock on a seed-only Daily link (manifest clock %s)', async hasClock => {
+    const frame = livePipeline(), pipeline = await import('../src/dynamic-map'), viewer = {};
+    const sky = vi.spyOn(await import('../src/sky/layer'), 'showSeededSky').mockImplementation(() => {});
+    vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
+    const published = Date.UTC(2026, 11, 1, 7), fromGeneration = Date.UTC(2026, 11, 1, 5);
+    const clock = hasClock ? { skyStartedAt: published } : {};
+    vi.mocked(probeBakedDZIs).mockImplementationOnce(async (_prefix, _seed, _signal, onSky) => {
+      onSky?.(today, clock, '2026-12-01T11:00:00Z');
+      return { baked: true, prefix: 'daily', renderId: 'test', placements: [],
+        decorationsBaked: true, fullPixelsBaked: true, ...clock };
+    });
+    vi.mocked(fetchBakedGeneration).mockResolvedValueOnce({ seed: today, tileLayers: [], poisByPW: {}, pixelScenesByPW: {},
+      skyStartedAt: fromGeneration } as any);
+    try {
+      await pipeline.runDynamicMap(today, false, { viewer });
+      expect(new Set(sky.mock.calls.map(call => call[3]))).toEqual(new Set([hasClock ? published : fromGeneration]));
+    } finally { pipeline.clearDynamicMap(viewer); sky.mockRestore(); frame.mockRestore(); }
+  });
+
   it.each([false, true])('keeps a deep link on baked Daily pixels with current or legacy crystal artwork (%s)', async current => {
     const frame = livePipeline(), pipeline = await import('../src/dynamic-map');
     const sky = vi.spyOn(await import('../src/sky/layer'), 'showSeededSky').mockImplementation(() => {});

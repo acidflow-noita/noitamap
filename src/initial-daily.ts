@@ -39,7 +39,7 @@ export function startInitialDaily(route: URLState, opening: Promise<{ osd: AppOS
   const prefix = dailyMapPrefix('daily', mapName === NG_PLUS_MAP ? 1 : 0);
   const startSky = (seed: number, sky: BakedSky, generatedAt?: string) => {
     void opening.then(({ osd, map }) => {
-      if (token === generationToken && map === mapName && !isSimplisticBackground())
+      if (sky.skyStartedAt !== undefined && token === generationToken && map === mapName && !isSimplisticBackground())
         showSeededSky(osd, seed, mapName === NG_PLUS_MAP ? 1 : 0, skyStartTime(sky, generatedAt, Date.now()), sky.skyOverviewUrl);
     }).catch(() => {});
   };

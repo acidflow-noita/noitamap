@@ -386,7 +386,7 @@ async function runDynamicMapRequest(
       const initial = prefix === "daily" || prefix === "ng-plus-daily" ? await initialDaily?.tiles : null;
       if (myToken !== generationToken) return null;
       const startSky = (bakedSeed: number, sky: BakedSky, stamp?: string) => {
-        if (showSky && myToken === generationToken)
+        if (showSky && sky.skyStartedAt !== undefined && myToken === generationToken)
           showSeededSky(viewer, bakedSeed, ngPlus, skyStartTime(sky, stamp, skySelectedAt), sky.skyOverviewUrl, modeSky);
       };
       let probe = initial ?? await probeBakedDZIs(prefix, seed, undefined, startSky);
@@ -479,7 +479,10 @@ async function runDynamicMapRequest(
     if (showSky && !noBaked) {
       const publication = bakedData?.probe.baked ? bakedData.probe : undefined;
       const stamp = publication?.placements.find(placement => placement.pw === 0)?.bust;
-      const clock = skyStartTime(bakedData?.generation ?? publication ?? null, stamp, skySelectedAt);
+      // The middle manifest owns the published sky. Legacy bakes supply
+      // their clock through the matching generation metadata instead.
+      const timing = publication?.skyStartedAt !== undefined ? publication : bakedData?.generation;
+      const clock = skyStartTime(timing ?? null, stamp, skySelectedAt);
       showSeededSky(viewer, seed, ngPlus, clock, publication?.skyOverviewUrl, modeSky);
     }
     if (bakeOnly && !bakedData?.generation) {

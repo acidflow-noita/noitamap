@@ -57,7 +57,10 @@ export const assertMapName = (name: string): MapName => {
 };
 export const asMapName = (name: string | undefined): MapName | undefined => (isValidMapName(name) ? name : undefined);
 
-export const getTileData = (name: MapName): TileData[] => tileSources[name];
+export function getTileData(name: MapName, mainWorldOnly = false): TileData[] {
+  const entries = tileSources[name];
+  return mainWorldOnly && isDynamicMap(name) ? entries.filter(({ url }) => !/-left\.|-right\./.test(url)) : entries;
+}
 
 /**
  * Fetches map versions for a given map name.

@@ -141,6 +141,18 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
     camera?: SkyCamera, atmosphere: SkyAtmosphere = {}) {
     if (mask.length !== width * height) throw new Error('Wrong sky mask dimensions');
     const rgba = new Uint8ClampedArray(width * height * 4);
+    const fog = clamp(atmosphere.fog ?? state.fog, 0, 1);
+    // At full fog the final shader replaces every panorama sample with the
+    // same value. Only silhouette coverage and the later biome grade survive.
+    if (!camera && fog === 1) {
+      for (let i = 0; i < mask.length; i++) {
+        if (!mask[i]) continue;
+        const pixel = i * 4;
+        rgba[pixel] = rgba[pixel + 1] = rgba[pixel + 2] = fogColor;
+        rgba[pixel + 3] = mask[i];
+      }
+      return rgba;
+    }
     const viewWidth = gameView.width;
     const resolution = camera?.resolution ?? stockResolution;
     // 0x6afedb scales the foreground transform by internal W / virtual W.
@@ -152,7 +164,6 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
     const frameLeft = view.x - centerX;
     const surface = camera ? undefined : surfaceColumns(x, step, width, undefined, worldWidth);
     const clouds = clamp(atmosphere.clouds ?? state.clouds, 0, 1);
-    const fog = clamp(atmosphere.fog ?? state.fog, 0, 1);
     const stormY = 130 - 90 * clouds;
     const layers = sprites.flatMap(layer => {
       let opacity = 1;

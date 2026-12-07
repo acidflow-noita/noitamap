@@ -9,6 +9,8 @@ import * as overview from '../src/sky/overview-layer';
 import * as masks from '../src/sky/mask';
 import { startingSky } from '../src/sky/start-state';
 
+vi.mock('../src/light-mode', () => ({ isLightMode: () => false }));
+
 const instant = Date.UTC(2026, 11, 1, 18);
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -77,218 +79,91 @@ it('preserves captured landmarks and blends partial coverage into the first view
   expect([...pixels.slice(0, 12)]).toEqual([96, 64, 127, 255, 100, 90, 80, 255, 70, 75, 80, 255]);
 });
 
-it('holds incoming sky tiles until the whole overview is ready and releases work on map change', async () => {
-  const tileSize = 512;
-  const entry = getTileData('dynamic-main-branch')[0], image = JSON.parse(entry.dziContent).Image;
-  const capture = { source: { tilesUrl: entry.url.replace(/\.dzi$/, '_files/'),
-    getTileWidth: () => tileSize, getTileHeight: () => tileSize, tileOverlap: +image.Overlap, maxLevel: 16,
-    getTileBounds: () => ({ width: 516, height: 516 }) }, requestInvalidate: vi.fn() };
-  const terrain = { source: { tilesUrl: 'generated' }, requestInvalidate: vi.fn() };
-  const handlers = new Map();
-  const viewer = { world: { getItemCount: () => 2, getItemAt: (i: number) => [capture, terrain][i] },
-    addHandler: (name: string, f: Function) => handlers.set(name, f),
-    removeHandler: (name: string) => handlers.delete(name) };
-  const postMessage = vi.fn(), terminate = vi.fn();
+function skyFixture() {
+  const handlers = new Map<string, Function>();
+  const viewer = { world: {}, addHandler: (event: string, fn: Function) => handlers.set(event, fn),
+    removeHandler: (event: string) => handlers.delete(event) };
+  const send = vi.fn(), terminate = vi.fn();
   let deliver!: (data: object) => void;
   vi.stubGlobal('Worker', class {
-    postMessage = postMessage; terminate = terminate; onmessage!: Function;
+    postMessage = send; terminate = terminate; onmessage!: Function;
     constructor() { deliver = data => this.onmessage({ data }); }
   });
   vi.stubGlobal('OffscreenCanvas', class {});
-  let overviewLoaded!: (draw?: overview.DrawSkyOverview) => void;
-  const removeOverview = vi.fn();
-  vi.spyOn(overview, 'attachSkyOverview').mockImplementation((_v, _bitmap, _captures, loaded) => {
-    overviewLoaded = loaded;
-    return removeOverview;
-  });
-  primeSeededSky(viewer);
-  expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: "prime", mode: "regular" });
-  postMessage.mockClear();
-  const ctx = { save: vi.fn(), restore: vi.fn(), drawImage: vi.fn(), globalCompositeOperation: '' };
-  const event = { tile: { level: 15, x: 3, y: 2 }, tiledImage: capture, outdated: () => false, getData: vi.fn().mockResolvedValue(ctx) };
-  const frame = handlers.get('tile-invalidated')(event);
-  await handlers.get('tile-invalidated')({ ...event, tile: { ...event.tile, y: 40 } });
-  expect(postMessage).not.toHaveBeenCalled();
-  showSeededSky(viewer, 8, 0, instant);
-  expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'start', setup: { seed: 8, ngPlus: 0, startedAt: instant } });
-  deliver({ ready: true });
-  deliver({ overview: {} });
-  expect(postMessage).toHaveBeenCalledTimes(1);
-  expect(event.getData).not.toHaveBeenCalled();
-  expect(capture.requestInvalidate).toHaveBeenCalledOnce();
-  expect(terrain.requestInvalidate).not.toHaveBeenCalled();
-  const drawOverview = vi.fn();
-  overviewLoaded(drawOverview);
-  expect(postMessage).toHaveBeenLastCalledWith({ type: 'paint', id: 1,
-    rect: { x: +image.TopLeft.X + (3 * tileSize - +image.Overlap) * 2,
-      y: +image.TopLeft.Y + (2 * tileSize - +image.Overlap) * 2, width: 516, height: 516, step: 2 } });
-  const bitmap = { close: vi.fn() };
-  deliver({ id: 1, bitmap }); await frame;
-  expect(ctx.drawImage).toHaveBeenCalledWith(bitmap, 0, 0);
-  expect(ctx.globalCompositeOperation).toBe('lighter');
-  expect(bitmap.close).toHaveBeenCalledOnce();
-  const coarse = { ...event, tile: { level: 10, x: 0, y: 0 } };
-  const paints = postMessage.mock.calls.length;
-  await handlers.get('tile-invalidated')(coarse);
-  expect(drawOverview).toHaveBeenCalledWith(ctx, expect.objectContaining({ step: skyOverviewRect.step }));
-  expect(postMessage).toHaveBeenCalledTimes(paints);
-  const queued = handlers.get('tile-invalidated')(event);
-  clearSeededSky(viewer); await queued;
-  expect(terminate).toHaveBeenCalledOnce();
-  expect(removeOverview).toHaveBeenCalledOnce();
-  expect(handlers.size).toBe(0);
-  expect(capture.requestInvalidate).toHaveBeenCalledTimes(2);
-});
-
-it('switches resident sky tiles and the overview together, even if another seed interrupts a switch', async () => {
-  vi.spyOn(Date, 'now').mockReturnValue(instant);
-  const stamps: number[] = [];
-  const handlers = new Map<string, Function>();
-  const finished: string[] = [];
-  const frames: Promise<void>[] = [];
-  const ctx = { save() {}, restore() {}, drawImage() {} };
-  let selection = '';
-  const cachedTile = (y: number) => ({ level: 16, x: 0, y, loaded: true, processing: false, unload: vi.fn() });
-  const visibleTile = cachedTile(0), hiddenTile = cachedTile(2), undergroundTile = cachedTile(180);
-  const inProgressTile = { ...cachedTile(4), processing: true };
-  const captures = getTileData('dynamic-main-branch').map((entry, i) => {
-    const item = {
-      lastDrawn: [{ tile: visibleTile }],
-      viewer: { tileCache: { getLoadedTilesFor: () => i ? [] : [visibleTile, hiddenTile, undergroundTile, inProgressTile] } },
-      source: { tilesUrl: entry.url.replace(/\.dzi$/, '_files/'), maxLevel: 16, tileOverlap: 0,
-        getTileWidth: () => 256, getTileHeight: () => 256, getTileBounds: () => ({ width: 256, height: 256 }) },
-      requestInvalidate(_restore?: boolean, _viewportOnly?: boolean, stamp?: number) {
-        if (!i && stamp !== undefined) stamps.push(stamp);
-        const handler = handlers.get('tile-invalidated');
-        const name = selection + i;
-        if (handler) frames.push(handler({ tiledImage: item, tile: visibleTile,
-          outdated: () => false, getData: async () => ctx }).then(() => finished.push(name)));
-      },
-    };
-    return item;
-  });
-  expect(captures).toHaveLength(3);
-  const viewer = { world: { getItemCount: () => captures.length, getItemAt: (i: number) => captures[i] },
-    addHandler: (name: string, handler: Function) => handlers.set(name, handler),
-    removeHandler: (name: string) => handlers.delete(name) };
-  const mounts: ReturnType<typeof vi.fn>[] = [];
-  vi.spyOn(overview, 'attachSkyOverview').mockImplementation((_v, _bmp, _captures, ready) => {
+  const mounted: { remove: ReturnType<typeof vi.fn>; paint?: Parameters<typeof overview.attachSkyImage>[3];
+    present?: () => void }[] = [];
+  const attach = vi.spyOn(overview, 'attachSkyImage').mockImplementation((_viewer, _image, _captures, paint, present) => {
     const remove = vi.fn();
-    mounts.push(remove);
-    ready();
+    mounted.push({ remove, paint, present });
     return remove;
   });
-  let deliver!: (data: object) => void;
-  vi.stubGlobal('Worker', class {
-    onmessage!: Function; postMessage() {} terminate() {}
-    constructor() { deliver = data => this.onmessage({ data }); }
-  });
-  vi.stubGlobal('OffscreenCanvas', class {});
-  function select(name: string, seed: number) {
-    selection = name;
-    showSeededSky(viewer, seed, 0, instant);
-    deliver({ ready: true });
-    deliver({ overview: {} });
-  }
-  function paint(id: number) { deliver({ id, bitmap: { close() {} } }); }
-  select('today', 1);
-  paint(1); paint(2); paint(3);
-  await Promise.all(frames);
+  primeSeededSky(viewer);
+  return { viewer, handlers, send, terminate, mounted, attach, deliver };
+}
 
-  select('yesterday', 2);
-  for (const tile of [visibleTile, hiddenTile, undergroundTile, inProgressTile]) expect(tile.unload).not.toHaveBeenCalled();
-  const loading = handlers.get('tile-loaded')!;
-  // OSD can finish the first download while a newer invalidation is pending.
-  // Its load handler must wait for the new pixels before admitting this tile.
-  const currentPaint = Promise.all(frames.slice(3, 6));
-  expect(loading({ tiledImage: captures[0], tile: { processing: 2, processingPromise: currentPaint } })).toBe(currentPaint);
-  expect(loading({ tiledImage: captures[0], tile: { processing: false } })).toBeUndefined();
-  expect(stamps).toEqual([instant, instant + 1]);
-  // A fresh download while panning must wait for the old tiles, but it must
-  // not delay the swap when its own paint is still in progress.
-  selection = 'incoming';
-  captures[0].requestInvalidate();
-  paint(1); paint(2);
-  await new Promise<void>(resolve => setTimeout(resolve, 0));
-  expect(finished).toEqual(['today0', 'today1', 'today2']);
-  expect(mounts[0]).not.toHaveBeenCalled();
-  paint(3);
-  await Promise.all(frames.slice(3, 6));
-  expect(finished.slice(3)).toEqual(['yesterday0', 'yesterday1', 'yesterday2']);
-  expect(mounts[0]).toHaveBeenCalledOnce();
-  paint(4);
-  await frames[6];
-
-  select('interrupted', 3);
-  paint(1);
-  const obsoleteWorker = deliver;
-  select('latest', 4);
-  expect(mounts[1]).not.toHaveBeenCalled();
-  expect(mounts[2]).toHaveBeenCalledOnce();
-  const late = { close: vi.fn() };
-  obsoleteWorker({ overview: late });
-  expect(late.close).toHaveBeenCalledOnce();
-  paint(1); paint(2); paint(3);
-  await Promise.all(frames);
-  expect(mounts[1]).toHaveBeenCalledOnce();
-  expect(mounts[3]).not.toHaveBeenCalled();
+it('switches the whole sky only when ready and keeps the original three capture worlds resident', () => {
+  const { viewer, send, deliver, mounted, attach, handlers, terminate } = skyFixture();
+  primeSeededSky(viewer);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: 'prime', mode: 'regular' });
+  deliver({ background: {} });
+  const captures = attach.mock.calls[0][2];
+  expect([...captures.keys()]).toEqual(getTileData('dynamic-main-branch').map(e => e.url.replace(/\.dzi$/, '_files/')));
+  expect([...handlers.keys()].sort()).toEqual(['before-destroy', 'map-change-start']);
+  showSeededSky(viewer, 1, 0, instant);
+  showSeededSky(viewer, 1, 0, instant + 1);
+  expect(send).toHaveBeenCalledTimes(2);
+  deliver({ selection: 1, overview: {} });
+  mounted[1].present!();
+  showSeededSky(viewer, 630330, 0, instant);
+  deliver({ selection: 2, overview: {} });
+  expect(mounted[1].remove).not.toHaveBeenCalled();
+  mounted[2].present!();
+  expect(mounted[1].remove).toHaveBeenCalledOnce();
+  expect(mounted[0].remove).not.toHaveBeenCalled();
+  expect(terminate).not.toHaveBeenCalled();
+  handlers.get('map-change-start')!();
   clearSeededSky(viewer);
-  expect(mounts[3]).toHaveBeenCalledOnce();
+  expect(terminate).toHaveBeenCalledOnce();
+  expect(mounted.every(m => m.remove.mock.calls.length === 1)).toBe(true);
+  expect(handlers.size).toBe(0);
 });
 
-it('keeps the sharp capture when a sky detail fails and retries just that tile', async () => {
-  vi.useFakeTimers();
-  const entry = getTileData('dynamic-main-branch')[0];
-  const item = { source: { tilesUrl: entry.url.replace(/\.dzi$/, '_files/'), maxLevel: 16, tileOverlap: 0,
-    getTileWidth: () => 256, getTileHeight: () => 256, getTileBounds: () => ({ width: 256, height: 256 }) },
-    requestInvalidate: vi.fn() };
-  const sharpCapture = { canvas: {} };
-  const previous = { getDataAs: vi.fn(async () => sharpCapture) }, original = {};
-  const tile = { loaded: true, level: 16, x: 0, y: 1, originalCacheKey: 'original',
-    getCache: (key?: string) => key === 'original' ? original : previous };
-  const ctx = { save() {}, restore() {}, drawImage: vi.fn() };
-  const event = { tile, tiledImage: item, outdated: () => false, getData: vi.fn(async () => ctx), setData: vi.fn() };
-  const handlers = new Map<string, Function>();
-  const apply = () => handlers.get('tile-invalidated')!(event);
-  const retry = vi.fn(apply);
-  const viewer = { world: { getItemCount: () => 1, getItemAt: () => item, requestTileInvalidateEvent: retry },
-    addHandler: (name: string, fn: Function) => handlers.set(name, fn),
-    removeHandler: (name: string) => handlers.delete(name) };
-  let deliver!: (data: object) => void;
-  const send = vi.fn(), drawOverview = vi.fn();
-  vi.stubGlobal('Worker', class {
-    onmessage!: Function; postMessage = send; terminate() {}
-    constructor() { deliver = data => this.onmessage({ data }); }
-  });
-  vi.stubGlobal('OffscreenCanvas', class {});
-  vi.spyOn(overview, 'attachSkyOverview').mockImplementation((_viewer, _image, _regions, ready) => {
-    ready(drawOverview); return vi.fn();
-  });
-  try {
-    showSeededSky(viewer, 420807399, 0, instant);
-    deliver({ ready: true }); deliver({ overview: {} });
-    const first = apply();
-    deliver({ id: 1, error: 'Silhouette download interrupted' });
-    await first;
-    const rect = send.mock.calls.at(-1)![0].rect;
-    expect(previous.getDataAs).toHaveBeenCalledWith('context2d', true);
-    expect(event.setData).toHaveBeenCalledWith(sharpCapture, 'context2d');
-    expect(drawOverview).not.toHaveBeenCalled();
-    const noSky = handlers.get('tile-invalidated')!({ ...event, tile: { ...tile, x: 1 } });
-    deliver({ id: 2 });
-    await noSky;
-    expect(event.getData).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1000);
-    expect(retry).toHaveBeenCalledWith([tile], expect.any(Number), true);
-    expect(send).toHaveBeenLastCalledWith({ type: 'paint', id: 3, rect });
-    const bitmap = { close: vi.fn() };
-    deliver({ id: 3, bitmap });
-    await retry.mock.results[0].value;
-    expect(ctx.drawImage).toHaveBeenCalledWith(bitmap, 0, 0);
-    await vi.advanceTimersByTimeAsync(60000);
-    expect(retry).toHaveBeenCalledTimes(1);
-  } finally {
-    clearSeededSky(viewer);
-    vi.useRealTimers();
-  }
+it('discards a superseded panorama, mask job, and weather frame before they reach the map', async () => {
+  const { viewer, send, deliver, mounted } = skyFixture();
+  const rect = { x: 512, y: -512, width: 512, height: 512, step: 1 };
+  showSeededSky(viewer, 1, 0, instant);
+  deliver({ selection: 1, overview: {} });
+  mounted[0].present!();
+  showSeededSky(viewer, 2, 0, instant);
+  deliver({ selection: 2, overview: {} });
+  const waiting = mounted[1].paint!(rect);
+  expect(send).toHaveBeenLastCalledWith({ type: 'paint', selection: 2, id: 1, rect });
+  showSeededSky(viewer, 3, 0, instant);
+  // Zooming can request a previously unseen level of the currently displayed
+  // first seed while the third seed prepares its own panorama.
+  const outgoing = mounted[0].paint!(rect);
+  expect(send).toHaveBeenLastCalledWith({ type: 'paint', selection: 1, id: 2, rect });
+  const zoomTile = { close: vi.fn() };
+  deliver({ selection: 1, id: 2, bitmap: zoomTile });
+  expect(await outgoing).toBe(zoomTile);
+  await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mounted[1].remove).toHaveBeenCalledOnce();
+  const old = { close: vi.fn() }, late = { close: vi.fn() }, rain = { close: vi.fn() };
+  deliver({ selection: 2, overview: old });
+  deliver({ selection: 2, id: 1, bitmap: late });
+  deliver({ selection: 2, weather: 'frame', bitmap: rain });
+  expect([old, late, rain].every(image => image.close.mock.calls.length === 1)).toBe(true);
+  mounted[1].present!();
+  expect(mounted[0].remove).not.toHaveBeenCalled();
+  deliver({ selection: 3, overview: {} });
+  const detail = mounted[2].paint!(rect);
+  const current = { close: vi.fn() };
+  deliver({ selection: 3, id: 3, bitmap: current });
+  expect(await detail).toBe(current);
+  mounted[2].present!();
+  expect(mounted[0].remove).toHaveBeenCalledOnce();
+  const failed = mounted[2].paint!(rect);
+  deliver({ selection: 3, id: 4, error: 'Silhouette temporarily unavailable' });
+  await expect(failed).rejects.toThrow('Silhouette temporarily unavailable');
+  clearSeededSky(viewer);
 });
