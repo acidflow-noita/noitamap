@@ -16,7 +16,7 @@ function bridgeLifecycle(dependencies: Record<string, unknown>) {
     minesEntranceTiles: () => [], buildSceneBitmaps: async () => null, clearLiquidWobble: vi.fn(), ...dependencies,
   };
   const source = createSourceFile('bridge.ts', readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8'), ScriptTarget.Latest);
-  const names = ['clearInstantTerrain', 'beginMarkerRequest', 'cancelPendingDynamicTerrain', 'clearDynamicOverlays', 'renderGenerationResult', 'rebuildAltLayers'];
+  const names = ['sceneFilterConfig', 'clearInstantTerrain', 'beginMarkerRequest', 'cancelPendingDynamicTerrain', 'clearDynamicOverlays', 'renderGenerationResult', 'rebuildAltLayers'];
   if (!dependencies.isDynamicSeedItem) names.push('isDynamicSeedItem');
   if (!dependencies.addOrbOverlays) names.push('addOrbOverlays');
   const functions = source.statements.filter(statement =>
