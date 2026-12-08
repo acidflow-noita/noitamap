@@ -15,16 +15,18 @@ it('uses original device coordinates for settled sprites and complete world cove
     set onmessage(fn: (event: unknown) => void) { report = fn; }
   });
   const screen = { width: 200, height: 100 };
-  const matrix = new DOMMatrix([0.2, 0, 0, 0.2, -7.25, 14.5]);
+  const camera = [0.2, 0, 0, 0.2, -7.25003064, 14.50000872];
+  const matrix = new DOMMatrix(camera.map(Math.fround));
   const context = { canvas: screen, getTransform: () => matrix, resetTransform: vi.fn(), transform: vi.fn(),
     globalAlpha: 1, save: vi.fn(), restore: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
   const art = createMarkerArt(2048, 128, {} as HTMLImageElement, async () => new Float64Array(7), vi.fn());
   const image = { close: vi.fn() }, world = { close: vi.fn() }, next = { close: vi.fn() };
   try {
-    const ready = art.prime(matrix as unknown as globalThis.DOMMatrix, screen);
+    const ready = art.prime(context, new DOMMatrix(camera) as unknown as globalThis.DOMMatrix);
     await vi.waitFor(() => expect(posted).toHaveBeenCalledTimes(2));
     const { view, world: navigation } = posted.mock.calls[1][0];
-    expect(view.matrix.slice(4)).toEqual([-7.25, 14.5]);
+    expect(view.matrix).toEqual(camera.map(Math.fround));
+    expect(view.matrix).not.toEqual(camera);
     expect(navigation.width).toBeGreaterThan(screen.width);
     report!({ data: { image, world } }); await ready;
     expect(art.draw(context, () => false)).toBe(true);

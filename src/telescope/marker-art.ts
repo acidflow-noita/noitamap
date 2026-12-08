@@ -81,8 +81,15 @@ export function createMarkerArt(width: number, height: number, sheet: HTMLImageE
     return ready;
   }
   return {
-    prime(matrix: DOMMatrix, screen: { width: number; height: number }) {
-      const plan = planFor(matrix, width, height, screen);
+    prime(ctx: CanvasRenderingContext2D, matrix: DOMMatrix) {
+      // Use the drawer's own transform precision and existing flip. Firefox
+      // rounds its Canvas2D matrix before drawing the first marker frame.
+      ctx.save();
+      let plan: Request | undefined;
+      try {
+        ctx.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
+        plan = planFor(ctx.getTransform(), width, height, ctx.canvas);
+      } finally { ctx.restore(); }
       if (plan && !disabled) return request(plan);
     },
     draw(ctx: CanvasRenderingContext2D, moving: () => boolean) {

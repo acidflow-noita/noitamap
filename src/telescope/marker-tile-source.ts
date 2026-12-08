@@ -156,8 +156,8 @@ export function createMarkerTileSource(markerData: MarkerData): any {
   }
   source.prepareOverview = (viewer: any, signal: AbortSignal) => {
     const osd = viewer.viewer ?? viewer, vp = osd.viewport;
-    const screen = osd.drawer?.context?.canvas;
-    if (signal.aborted || !screen || osd.drawer?.getType?.() !== 'canvas' || !vp?.pixelFromPoint || !useWorker) return;
+    const context = osd.drawer?.context;
+    if (signal.aborted || !context?.canvas || osd.drawer.getType?.() !== 'canvas' || !vp?.pixelFromPoint || !useWorker) return;
     redraw = () => { if (!destroyed && !signal.aborted) osd.forceRedraw(); };
     detach?.();
     const dispose = () => { redraw = undefined; art?.dispose(); };
@@ -165,8 +165,8 @@ export function createMarkerTileSource(markerData: MarkerData): any {
     detach = () => signal.removeEventListener('abort', dispose);
     const pixel = (x: number, y: number) => vp.pixelFromPoint(new OpenSeadragon.Point(originX + x, originY + y), true);
     const p = pixel(0, 0), px = pixel(1, 0), py = pixel(0, 1), r = OpenSeadragon.pixelDensityRatio || 1;
-    return markerArt()?.prime(new DOMMatrix([(px.x - p.x) * r, (px.y - p.y) * r, (py.x - p.x) * r,
-      (py.y - p.y) * r, p.x * r, p.y * r]), screen);
+    return markerArt()?.prime(context, new DOMMatrix([(px.x - p.x) * r, (px.y - p.y) * r, (py.x - p.x) * r,
+      (py.y - p.y) * r, p.x * r, p.y * r]));
   };
   source.destroy = () => { destroyed = true; detach?.(); art?.dispose(); };
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
