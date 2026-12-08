@@ -22,6 +22,57 @@ export async function readWorldPart<T>(world: string, part: string): Promise<T |
   catch (error) { warnCacheFailure("[World cache] Read failed", error); }
 }
 
+/** Read many native patches in a single transaction. Empty patches are valid hits. */
+export async function readWorldParts<T>(world: string, prefix: string, keys: string[]): Promise<Map<string, T>> {
+  const hits = new Map<string, T>();
+  if (!keys.length || typeof indexedDB === 'undefined') return hits;
+  try {
+    const db = await storage.open(), store = db.transaction('parts').objectStore('parts');
+    await Promise.all(keys.map(async key => {
+      const value = await storage.read<T | undefined>(store.get([world, prefix + key]));
+      if (value !== undefined) hits.set(key, value);
+    }));
+    if (hits.size) performance.mark?.('noitamap.world.restore.' + prefix.split('/')[0]);
+  } catch (error) { warnCacheFailure('[World cache] Read failed', error); }
+  return hits;
+}
+
+async function storeParts<T>(db: IDBDatabase, world: string, values: Iterable<[string, T]>, category: string) {
+  let tx: IDBTransaction | undefined;
+  try {
+    tx = db.transaction(["parts", "worlds"], "readwrite");
+    const done = storage.complete(tx);
+    void done.catch(() => {});
+    const parts = tx.objectStore("parts"), worlds = tx.objectStore("worlds");
+    const saved = Date.now();
+    for (const [part, value] of values) parts.put(value, [world, part]);
+    worlds.put({ saved }, world);
+    const expired = worlds.index("saved").openKeyCursor(IDBKeyRange.upperBound(saved - MAX_AGE, true));
+    expired.onsuccess = () => {
+      const row = expired.result;
+      if (!row) return;
+      // Nested arrays sort after strings, covering every part of this world.
+      parts.delete(IDBKeyRange.bound([row.primaryKey], [row.primaryKey, []]));
+      worlds.delete(row.primaryKey);
+      row.continue();
+    };
+    await done;
+    performance.mark?.("noitamap.world.saved." + category);
+  } catch (error) {
+    try { tx?.abort(); } catch { /* Already finished or aborted. */ }
+    warnCacheFailure("[World cache] Write failed", error);
+  }
+}
+
+/** Commit a region and touch the world inventory once, outside the draw path. */
+export async function saveWorldParts<T>(world: string, prefix: string, values: Map<string, T>) {
+  if (!values.size || typeof indexedDB === 'undefined') return;
+  try {
+    const records = Array.from(values, ([key, value]): [string, T] => [prefix + key, value]);
+    await storeParts(await storage.open(), world, records, prefix.split('/')[0]);
+  } catch (error) { warnCacheFailure('[World cache] Write failed', error); }
+}
+
 /** Values are complete, camera-independent buffers. A failed write is optional,
  * and IDB makes a replacement and its inventory update visible atomically. */
 export async function preparedWorldPart<T>(world: string | undefined, part: string,
@@ -37,27 +88,6 @@ export async function preparedWorldPart<T>(world: string | undefined, part: stri
     return build();
   }
   const value = await build();
-  try {
-    const tx = db.transaction(["parts", "worlds"], "readwrite");
-    const done = storage.complete(tx);
-    void done.catch(() => {});
-    const parts = tx.objectStore("parts"), worlds = tx.objectStore("worlds");
-    const saved = Date.now();
-    parts.put(value, [world, part]);
-    worlds.put({ saved }, world);
-    const expired = worlds.index("saved").openKeyCursor(IDBKeyRange.upperBound(saved - MAX_AGE, true));
-    expired.onsuccess = () => {
-      const row = expired.result;
-      if (!row) return;
-      // Nested arrays sort after strings, covering every part of this world.
-      parts.delete(IDBKeyRange.bound([row.primaryKey], [row.primaryKey, []]));
-      worlds.delete(row.primaryKey);
-      row.continue();
-    };
-    await done;
-    performance.mark?.("noitamap.world.saved." + part.split("/")[0]);
-  } catch (error) {
-    warnCacheFailure("[World cache] Write failed", error);
-  }
+  await storeParts(db, world, [[part, value]], part.split("/")[0]);
   return value;
 }

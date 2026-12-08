@@ -1,3 +1,4 @@
+import { edgeLatticeWindow } from '../src/telescope/native-edge-patch';
 import { expect, it, vi } from 'vitest';
 import { GENERATOR_CONFIG } from '../lib/noita-telescope-vm/js/generator_config.js';
 import { createMaterialField } from '../lib/noita-telescope-vm/js/engine_resolve/material_field.js';
@@ -5,10 +6,11 @@ import { CoverGrid, K, setTopo2WorldOffX } from '../lib/noita-telescope-vm/js/en
 import { createPlaneMaterialField, verticalMaterialSampler } from '../src/telescope/plane-material-field';
 import { WORLD_HEIGHT } from '../src/telescope/terrain-policy';
 import type { TileLayer } from '../src/telescope/telescope-adapter';
-import { createWorldMaterialSampler, type WorldMaterialLattice } from '../src/telescope/world-material-sampler';
+import { createWorldGridSampler, createWorldMaterialSampler, type WorldMaterialLattice } from '../src/telescope/world-material-sampler';
 import { resolveMountainStamp, mountainStampWrites } from '../src/telescope/mountain-stamp-materials';
 import { loadInstantSceneMasks } from '../src/telescope/instant-scene-masks';
 
+vi.mock('noita-telescope-full-pixels/edge_decals.js', () => import('../lib/noita-telescope-vm/js/edge_decals.js'));
 vi.mock('noita-telescope-full-pixels/generator_config.js', () => import('../lib/noita-telescope-vm/js/generator_config.js'));
 vi.mock('noita-telescope-full-pixels/engine_resolve/lattice_builder.js', () => import('../lib/noita-telescope-vm/js/engine_resolve/lattice_builder.js'));
 vi.mock('noita-telescope-full-pixels/engine_resolve/material_field.js', () => import('../lib/noita-telescope-vm/js/engine_resolve/material_field.js'));
@@ -124,6 +126,17 @@ it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world
       const y = plane * WORLD_HEIGHT + dy;
       expect(sample(x, y), `plane ${plane}, x ${x}, y ${y}`).toBe(native(x, y));
     }
+  }
+  const lattice = expected.lattice as WorldMaterialLattice;
+  for (const [x, y] of [[-worldSize * 512 - 56, -40], [38, 8], [worldSize * 512 + 488, 474],
+    [-33, -WORLD_HEIGHT], [worldSize * 512, WORLD_HEIGHT + 493]]) {
+    const part = edgeLatticeWindow(lattice, worldSize, x, y, 128, 128);
+    const index = (sx: number, sy: number) => (sy - part.top) * part.cols + sx - part.left;
+    const limited = createWorldGridSampler({ seed, worldSize, biomeData }, {
+      cval: (sx, sy) => part.cov[index(sx, sy)], mval: (sx, sy) => part.mat[index(sx, sy)],
+    }, (cx, cy) => lattice.chunkCovered[cy * worldSize + cx], true);
+    for (let py = y - 32; py < y + 160; py += 7) for (let px = x - 32; px < x + 160; px += 9)
+      expect(limited(px, py)).toBe(restored(px, py));
   }
   expect(ids.has(-1)).toBe(true);
   expect(ids.has(0)).toBe(true);

@@ -1,0 +1,34 @@
+import { EDGE_DECAL_HALO, initEdgeDecalAtlas } from 'noita-telescope-full-pixels/edge_decals.js';
+import { createEdgeMaterialReader, type edgeLatticeWindow } from './native-edge-patch';
+import { stampWorldMaterialTile, type SceneGrid } from './scene-material-edges';
+import { createWorldGridSampler } from './world-material-sampler';
+
+export async function createWorkerEdgeRaster(seed: number, worldSize: number, pixels: Uint32Array, covered: Uint8Array) {
+  await initEdgeDecalAtlas();
+  let grid: ReturnType<typeof edgeLatticeWindow>;
+  function index(x: number, y: number) {
+    const dx = x - grid.left, dy = y - grid.top;
+    if (dx < 0 || dy < 0 || dx >= grid.cols || dy >= grid.rows) throw new RangeError('Edge sample outside supplied lattice');
+    return dy * grid.cols + dx;
+  }
+  const field = { seed, worldSize, biomeData: { pixels } };
+  const materialAt = createWorldGridSampler(field, { cval: (x, y) => grid.cov[index(x, y)],
+    mval: (x, y) => grid.mat[index(x, y)] }, (cx, cy) => covered[cy * worldSize + cx], true);
+  const readMaterials = createEdgeMaterialReader(materialAt);
+  return async (x: number, y: number, width: number, height: number, window: typeof grid, scenes: SceneGrid[], current: () => boolean) => {
+    grid = window;
+    const pad = EDGE_DECAL_HALO, stride = width + 2 * pad, rows = height + 2 * pad;
+    const materials = new Int16Array(stride * rows);
+    await readMaterials(materials, x - pad, y - pad, stride, rows, current);
+    const image = new Uint8ClampedArray(width * height * 4);
+    if (!current()) return image;
+    const decals = stampWorldMaterialTile(field, materials, stride, rows, x - pad, y - pad, scenes);
+    // This layer starts transparent. Cropping a stamped native rectangle is
+    // exactly source-over onto transparent black, including partial alpha.
+    for (let row = 0; row < height; row++) {
+      const offset = ((row + pad) * stride + pad) * 4;
+      image.set(decals.subarray(offset, offset + width * 4), row * width * 4);
+    }
+    return image;
+  };
+}

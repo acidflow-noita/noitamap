@@ -22,6 +22,7 @@ let terrain: Awaited<
   ReturnType<typeof import("./cpu-terrain-core").createCpuTerrain>
 > | null = null;
 let surface: Awaited<ReturnType<typeof import('./ng-plus-surface-raster').createNGPlusSurfaceRaster>> | null = null;
+let edges: Awaited<ReturnType<typeof import('./worker-edge-raster').createWorkerEdgeRaster>> | null = null;
 const cancelled = new Set<number>();
 const active = new Set<number>();
 self.onmessage = async ({ data }) => {
@@ -36,6 +37,14 @@ self.onmessage = async ({ data }) => {
       // lattice before loading a different one; never multiply it by all planes.
       terrain = null;
       surface = null;
+      edges = null;
+      if (data.generation.kind === 'world-edges') {
+        const { seed, worldSize, pixels, covered } = data.generation;
+        const { createWorkerEdgeRaster } = await import('./worker-edge-raster');
+        edges = await createWorkerEdgeRaster(seed, worldSize, pixels, covered);
+        self.postMessage({ id, type: 'ready' });
+        return;
+      }
       if (data.generation.kind === 'ng-plus-surface') {
         const [{ createNGPlusSurfaceRaster }, { loadNGPlusSurfaceLandmarkMasks }] = await Promise.all([
           import('./ng-plus-surface-raster'), import('./ng-plus-surface-landmarks'),
@@ -67,7 +76,7 @@ self.onmessage = async ({ data }) => {
         stats: terrain.stats,
       });
     } else if (type === "render" || type === "present") {
-      if (!terrain && !surface) throw new Error("CPU terrain resources are not ready");
+      if (!edges && !terrain && !surface) throw new Error("CPU terrain resources are not ready");
       const { x, y, width, height, step = 1 } = data;
       if (
         ![x, y, width, height].every(Number.isSafeInteger) ||
@@ -80,6 +89,12 @@ self.onmessage = async ({ data }) => {
         throw new Error("Invalid CPU terrain tile dimensions");
       }
       active.add(id);
+      if (edges) {
+        const image = await edges(x, y, width, height, data.window, data.scenes, () => !cancelled.has(id));
+        if (cancelled.has(id)) self.postMessage({ id, type: 'cancelled' });
+        else self.postMessage({ id, type: 'tile', width, height, pixels: image.buffer }, [image.buffer]);
+        return;
+      }
       const pixels =
         type === "present"
           ? new Uint8ClampedArray(data.pixels)

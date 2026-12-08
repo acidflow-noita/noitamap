@@ -21,7 +21,7 @@ const params = WANG_PARAMS_BY_ID.map(
 );
 const materialParams = (id: number) => params[id];
 const MIXED = -2;
-const BIOME_FILL = -1;
+export const BIOME_FILL = -1;
 
 /** Classify four-by-four lattice cells together. For warp scales up to one,
  * lookupCoord displaces either axis by less than two cells. Its simplex
@@ -29,7 +29,7 @@ const BIOME_FILL = -1;
  * Nearest-cell rounding and edge sampling each need one more cell.
  * A uniform halo therefore gives the exact same material and coverage at
  * every sample position. Mixed areas still use the original resolver. */
-function uniformBlocks(grid: Grid) {
+export function uniformBlocks(grid: Grid) {
   const row = new Map<number, number>();
   let lastY = NaN, lastX = NaN, lastValue = MIXED;
   function classify(blockX: number, blockY: number) {

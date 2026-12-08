@@ -2058,6 +2058,12 @@ function entranceLayers(part: PixelScene) {
   return { ...pixelSceneConfig.layers, ...pixelSceneConfig.layerOverrides[part.key.slice(0, -MINE_ENTRANCE_SUFFIX.length)] };
 }
 
+function sceneFilterConfig(result: GenerationResult) {
+  if (!result.worldCacheKey || (pixelSceneConfig.skipFn && pixelSceneConfig.skipFn !== defaultSceneFilter)) return;
+  return [!!pixelSceneConfig.skipFn, pixelSceneConfig.enabled, pixelSceneConfig.categories,
+    [...pixelSceneConfig.skipNames].sort(), [...pixelSceneConfig.skipBiomes].sort(), isSimplisticBackground()];
+}
+
 async function worldEdgesFor(result: GenerationResult, current: () => boolean) {
   const [{ createSceneEdgeWorld }, { sceneMaterialGrid }] = await Promise.all([
     import('./scene-material-edges'), import('./scene-material-grid'),
@@ -2851,8 +2857,11 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
     const current = () => currentGenerationId === generationId;
     const redraw = () => (viewer.viewer ?? viewer).forceRedraw?.();
     let world: Promise<SceneEdgeWorld> | undefined;
+    const filter = detailOnTop && sceneFilterConfig(worldResult);
+    const edgeConfig = filter ? 'native-edges/v1/' + JSON.stringify([...filter, pixelSceneConfig.layers,
+      pixelSceneConfig.layerOverrides]) + '/' : undefined;
     const edges = detailOnTop ? (await import('./world-edge-detail')).createWorldEdgeDetail(worldResult,
-      () => world ??= worldEdgesFor(worldResult, current), () => capturedSceneMasks(worldResult), redraw) : undefined;
+      () => world ??= worldEdgesFor(worldResult, current), () => capturedSceneMasks(worldResult), redraw, edgeConfig) : undefined;
     if (edges) {
       const viewport = (viewer.viewer ?? viewer).viewport;
       const rect = viewport.getBounds(true), camera = rect.getBoundingBox?.() ?? rect, screen = viewport.getContainerSize();
@@ -5533,12 +5542,8 @@ export async function renderGenerationResult(
         preparedScenes = { result: sceneResult, work };
       }
       // Scene filters change clipping. A caller-supplied predicate cannot be serialized.
-      const cacheableFilter = result.worldCacheKey && (!pixelSceneConfig.skipFn || pixelSceneConfig.skipFn === defaultSceneFilter);
-      const filter = cacheableFilter && result.worldCacheKey ? JSON.stringify([
-        !!pixelSceneConfig.skipFn,
-        pixelSceneConfig.enabled, pixelSceneConfig.categories, [...pixelSceneConfig.skipNames].sort(),
-        [...pixelSceneConfig.skipBiomes].sort(), isSimplisticBackground(),
-      ]) : undefined;
+      const config = sceneFilterConfig(result);
+      const filter = config && JSON.stringify(config);
       const maskPart = filter && "masks/" + filter;
       const loadMasks = () => maskPart ? preparedWorldPart(result.worldCacheKey, maskPart, () => instantSceneMasks(result))
         : instantSceneMasks(result);

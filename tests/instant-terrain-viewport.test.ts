@@ -152,6 +152,37 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(vp.zoomSpring.update).toBe(nativeSpring);
   });
 
+  it('requests the destination resolution first for an immediate zoom and reuses it on return', async () => {
+    const tick = frameClock(), f = fixture(undefined, undefined, false, false, false, undefined, true);
+    const vp = f.viewport;
+    await drain(); f.image(); await drain(); f.draw(); await drain();
+    const destination = 1 / 32;
+    vp.zoomTo(destination, null, true);
+    await drain();
+    expect(f.renders.at(-1)!.plan).toMatchObject({ x: -16, width: 32, scale: 1 });
+    f.image(undefined, '#ca5020'); await drain(); tick(); vp.update(); f.draw(); await drain();
+    expect(vp.getZoom(true)).toBe(destination);
+    vp.zoomTo(1 / 320, null, true); tick(); vp.update(); f.draw(); await drain();
+    const calls = f.renders.length;
+    vp.zoomTo(destination, null, true); tick(); vp.update(); f.draw(); await drain();
+    expect(vp.getZoom(true)).toBe(destination);
+    expect(f.renders).toHaveLength(calls);
+  });
+
+  it('drops a pending jump when the user grabs the map', async () => {
+    const tick = frameClock(), f = fixture(undefined, undefined, false, false, false, undefined, true);
+    const vp = f.viewport;
+    await drain(); f.image(); await drain(); f.draw(); await drain();
+    vp.zoomTo(1 / 32, null, true); await drain();
+    tick(); vp.update(); f.draw(); await drain();
+    const shown = vp.getZoom(true);
+    f.viewer.raiseEvent('canvas-press', {});
+    f.image(); await drain();
+    tick(); vp.update(); f.draw();
+    expect(vp.getZoom(true)).toBe(shown);
+    expect(vp.getZoom(false)).toBe(shown);
+  });
+
   it('accepts a pan immediately and discards a late render from the old camera', async () => {
     const f = fixture(undefined, 0, false, false, false, undefined, true);
     const vp = f.viewport;

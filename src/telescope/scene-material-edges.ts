@@ -4,12 +4,14 @@ import { EDGE_DECAL_HALO, initEdgeDecalAtlas, stampEdgeDecals } from 'noita-tele
 import { sceneMaterialGrid } from './scene-material-grid';
 import { createGenerationCheckpoint } from './generation-task';
 import type { GenerationResult } from './telescope-adapter';
+import type { WorldMaterialLattice } from './world-material-sampler';
 import Flatbush from 'flatbush';
 
 export type SceneGrid = ReturnType<typeof sceneMaterialGrid> & { clip?: {x:number; y:number; width:number; height:number} };
 export type EdgePlacement = TerrainScene & { entranceOrigin?: {x: number; y: number} };
 type EdgeField = { seed: number; worldSize: number; biomeData: {pixels: ArrayLike<number>} };
 export type SceneEdgeWorld = EdgeField & {
+  lattice?: WorldMaterialLattice;
   materialAt(x: number, y: number): number;
   readMaterials?(cells: Int16Array, x: number, y: number, width: number, height: number, current: () => boolean): Promise<void>;
   current(): boolean;
@@ -40,7 +42,7 @@ export async function createSceneEdgeWorld(result: GenerationResult, current = (
   for (const s of placements) index!.add(s.x, s.y, s.x + s.width, s.y + s.height);
   index?.finish();
   const grids = new Map<number, Promise<SceneGrid | undefined>>();
-  return { seed: result.seed, worldSize: result.worldSize, biomeData: result.biomeData,
+  return { lattice, seed: result.seed, worldSize: result.worldSize, biomeData: result.biomeData,
     materialAt: createWorldMaterialSampler(result, lattice), current,
     async nearby(x, y, w, h, local) {
       const ids = index?.search(x, y, x + w, y + h).sort((a, b) => a - b) ?? [];

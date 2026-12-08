@@ -6,13 +6,21 @@ export function paceTerrainZoom(viewer: any, sharpRoom: () => number, destinatio
   if (!spring?.update || !spring._exponential) return;
   const update = spring.update, zoomTo = viewport.zoomTo;
   let last = performance.now(), flying = false, gesture = false;
-  let approachingSince = 0;
+  let approachingSince = 0, direct = false;
   function step(this: any) {
     const before = this.current.value, now = performance.now();
     const dt = Math.min(32, Math.max(1, now - last));
     last = now;
     const target = this.target.value;
-    if (before === target) return update.call(this);
+    if (before === target) {
+      direct = flying = false;
+      return update.call(this);
+    }
+    if (direct && destinationReady()) {
+      direct = flying = false;
+      this.resetTo(target);
+      return true;
+    }
     const room = target > before ? sharpRoom() : Infinity;
     const remaining = Math.log(target / before);
     const approaching = flying && remaining > .0001 && remaining < .01;
@@ -39,28 +47,36 @@ export function paceTerrainZoom(viewer: any, sharpRoom: () => number, destinatio
   }
   function pacedZoomTo(this: any, zoom: number, anchor?: any, immediately?: boolean) {
     const factor = zoom / this.getZoom(true);
+    direct = !gesture && !!immediately && factor > 2;
     flying = !gesture && factor > 2 && (!immediately || factor > sharpRoom());
-    // A large uncached teleport follows the same anchored route as an
-    // animated zoom. No current-position getters are replaced.
-    return zoomTo.call(this, zoom, anchor, immediately && !flying);
+    // An explicit jump requests its destination immediately. The spring
+    // applies the ready zoom inside OSD's own pointer-anchor adjustment.
+    return zoomTo.call(this, zoom, anchor, immediately && !flying && !direct);
+  }
+  function cancelDirect() {
+    if (direct) zoomTo.call(viewport, viewport.getZoom(true), null, true);
+    direct = flying = false;
+    gesture = true;
+    queueMicrotask(() => { gesture = false; });
   }
   const reverse = ({ scroll, preventDefaultAction }: { scroll: number; preventDefaultAction: boolean }) => {
     if (preventDefaultAction || !scroll) return;
-    flying = false;
-    gesture = true;
-    queueMicrotask(() => { gesture = false; });
+    cancelDirect();
     const current = viewport.getZoom(true);
     if ((viewport.getZoom(false) - current) * scroll < 0) zoomTo.call(viewport, current, null, true);
   };
   viewport.zoomTo = pacedZoomTo;
   spring.update = step;
   viewer.addHandler('canvas-scroll', reverse);
-  return () => {
+  for (const name of ['canvas-press', 'canvas-pinch']) viewer.addHandler(name, cancelDirect);
+  function dispose() {
     if (spring.update === step) {
       if (!spring.isAtTargetValue()) zoomTo.call(viewport, viewport.getZoom(true), null, true);
       spring.update = update;
     }
     if (viewport.zoomTo === pacedZoomTo) viewport.zoomTo = zoomTo;
     viewer.removeHandler('canvas-scroll', reverse);
-  };
+    for (const name of ['canvas-press', 'canvas-pinch']) viewer.removeHandler(name, cancelDirect);
+  }
+  return { get direct() { return direct; }, dispose };
 }

@@ -5,8 +5,8 @@ import { createMaterialField } from 'noita-telescope-full-pixels/engine_resolve/
 import { resolveCellFull } from 'noita-telescope-full-pixels/engine_resolve/chunk_wobble.js';
 import { engineBiomeForColor, selectComponentForCell } from 'noita-telescope-full-pixels/engine_resolve/band_select.js';
 import { WANG_PARAMS_BY_ID } from 'noita-telescope-full-pixels/engine_resolve/engine_data.js';
-import { DEFAULT_PARAMS, K, resolvePixel, setTopo2WorldOffX } from 'noita-telescope-full-pixels/engine_resolve/topo2_resolve.js';
-import { verticalMaterialSampler } from './plane-material-field';
+import { computeMaterialNoiseDensity, DEFAULT_PARAMS, K, resolvePixel, setTopo2WorldOffX } from 'noita-telescope-full-pixels/engine_resolve/topo2_resolve.js';
+import { BIOME_FILL, uniformBlocks, verticalMaterialSampler } from './plane-material-field';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-policy';
 
 type SeedTerrain = Pick<GenerationResult, 'tileLayers' | 'biomeData' | 'worldSize' | 'seed'>;
@@ -96,6 +96,13 @@ export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, s
   } : fallback!.grid;
   const covered = prepared ? (x: number, y: number) => prepared.chunkCovered[y * worldSize + x]
     : (x: number, y: number) => fallback!.chunk(x, y).covered;
+  return createWorldGridSampler({ biomeData, worldSize, seed }, grid, covered);
+}
+
+export function createWorldGridSampler({ biomeData, worldSize, seed }: Omit<SeedTerrain, 'tileLayers'>,
+  grid: { cval(x: number, y: number): number; mval(x: number, y: number): number },
+  covered: (x: number, y: number) => boolean | number, classifyUniform = false) {
+  const height = biomeData.pixels.length / worldSize;
   const map = { w: worldSize, colorAt: (x: number, y: number) => biomeData.pixels[y * worldSize + x] & 0xffffff };
   const cell = { cx: 0, cy: 0, color: 0 };
   // Procedural mountain/surface cells do not use Wang coverage.
@@ -106,6 +113,7 @@ export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, s
   let surface: ReturnType<typeof createMaterialField>;
   try { surface = createMaterialField([], biomeData, {}, worldSize, seed, { lattice }); }
   finally { setTopo2WorldOffX(previous); }
+  const uniform = classifyUniform ? uniformBlocks(grid) : undefined;
   const vertical = new Map<number, (x: number, y: number) => number>();
   function at(x: number, y: number): number {
     const plane = Math.floor((y - WORLD_TOP) / WORLD_HEIGHT);
@@ -115,7 +123,7 @@ export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, s
       if (!resolve) {
         const row = plane < 0 ? 0 : height - 1;
         resolve = verticalMaterialSampler(grid, (cx: number) => biomeData.pixels[row * worldSize + cx] & 0xffffff,
-          worldSize);
+          worldSize, uniform);
         vertical.set(plane, resolve);
       }
       return resolve(x, y);
@@ -125,6 +133,12 @@ export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, s
     if (!biome?.supported) return -1;
     if (biome.topo !== 2) return surface.materialAt(x, y);
     if (!covered(cell.cx, cell.cy)) return -1;
+    if (uniform) {
+      const same = uniform(x, y);
+      if (same >= 0) return same;
+      if (same === BIOME_FILL)
+        return Math.max(0, selectComponentForCell(biome, x, y, computeMaterialNoiseDensity(x, y, 1)));
+    }
     const hit = resolvePixel(grid, x, y, wangParams);
     if (hit.status === 1) return 0;
     if (hit.status === 2) return hit.mat;

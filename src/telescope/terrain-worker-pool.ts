@@ -99,8 +99,8 @@ export class TerrainWorkerPool {
       completed: this.completed,
     };
   }
-  ready(context: TerrainWorkerContext, signal: AbortSignal): Promise<any> {
-    return this.enqueue(context, undefined, signal, () => -1);
+  ready(context: TerrainWorkerContext, signal: AbortSignal, priority = -1): Promise<any> {
+    return this.enqueue(context, undefined, signal, () => priority);
   }
   render(
     context: TerrainWorkerContext,

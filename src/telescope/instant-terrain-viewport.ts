@@ -300,7 +300,7 @@ export function createInstantTerrainViewport(options: {
   const events = ['pan', 'zoom', 'viewport-change', 'animation', 'animation-finish', 'resize', 'rotate', 'flip'];
   const cameraInputs = ['pan', 'zoom', 'resize', 'rotate', 'flip'];
   const vp = osd.viewport;
-  let releaseZoom: ReturnType<typeof paceTerrainZoom>;
+  let navigation: ReturnType<typeof paceTerrainZoom>;
   const targetPlan = () => planInstantTerrainViewport(vp, bounds, false);
   function zoomPlan(factor: number, anchor = vp.zoomPoint ?? vp.getCenter(true)) {
     const area = vp.getBounds(true);
@@ -341,15 +341,20 @@ export function createInstantTerrainViewport(options: {
       const current = planInstantTerrainViewport(vp, bounds);
       if (!current || current.scale <= 1 || signal.aborted || active || pending || destroyed ||
         Math.abs(vp.getZoom(true) / vp.getZoom(false) - 1) > .001) return;
-      const scale = current.scale / 2;
-      const pixels = current.pixelWidth * current.pixelHeight * 4;
-      // Keep one finer level around the resting view. Large displays prepare
-      // the central part within the same decoded-image budget.
-      const fraction = Math.min(1, Math.sqrt(Math.min(maxRetainedPixels, 3 * 1024 * 1024) / pixels));
-      if (!fraction) return;
-      const region = planArea({ x: current.x + current.width * (1 - fraction) / 2,
-        y: current.y + current.height * (1 - fraction) / 2,
-        width: current.width * fraction, height: current.height * fraction }, bounds, 1 / scale);
+      // A reversal about a different cursor can expose the adjacent part of
+      // the coarser level. Retain that parent before refining the center.
+      const parent = planArea({ x: current.x - current.width / 2, y: current.y - current.height / 2,
+        width: current.width * 2, height: current.height * 2 }, bounds, 1 / (current.scale * 2));
+      let region = parent && !hasDetail(parent) ? parent : null;
+      if (!region) {
+        const scale = current.scale / 2;
+        const pixels = current.pixelWidth * current.pixelHeight * 4;
+        const fraction = Math.min(1, Math.sqrt(Math.min(maxRetainedPixels, 3 * 1024 * 1024) / pixels));
+        if (!fraction) return;
+        region = planArea({ x: current.x + current.width * (1 - fraction) / 2,
+          y: current.y + current.height * (1 - fraction) / 2,
+          width: current.width * fraction, height: current.height * fraction }, bounds, 1 / scale);
+      }
       if (!region || hasDetail(region)) return;
       const version = revision(), key = requestKey(region, version);
       if (key === preloadedKey) return;
@@ -501,8 +506,8 @@ export function createInstantTerrainViewport(options: {
   }
 
   function stop(): void {
-    releaseZoom?.();
-    releaseZoom = undefined;
+    navigation?.dispose();
+    navigation = undefined;
     edges?.setNavigation(false);
     edges = undefined;
     clearTimeout(saveTimer);
@@ -589,7 +594,7 @@ export function createInstantTerrainViewport(options: {
     try {
       const target = painted ? targetPlan() : planInstantTerrainViewport(vp, bounds);
       let plan = target;
-      if (releaseZoom && target) {
+      if (navigation && !navigation.direct && target) {
         const current = planInstantTerrainViewport(vp, bounds);
         const pitch = Math.abs(vp.deltaPixelsFromPointsNoRotate(new OpenSeadragon.Point(1, 0), true).x) * density();
         if (current && target.scale < current.scale) {
@@ -640,7 +645,7 @@ export function createInstantTerrainViewport(options: {
         if (options.padNavigation) region = navigationRegion(plan, bounds, 96);
       } else {
         region = (options.cacheWideWorld && wideWorldRegion(plan, bounds, maxRetainedPixels))
-          || (options.padNavigation && (moving || frame) ? navigationRegion(plan, bounds) : plan);
+          || (options.padNavigation && (moving || frame) ? navigationRegion(plan, bounds, navigation?.direct ? 384 : 256) : plan);
       }
       if (missing?.length && missing.length <= 8 && region.scale === plan.scale) {
         // A reversal often exposes just a narrow strip beside an existing
@@ -720,7 +725,7 @@ export function createInstantTerrainViewport(options: {
     }
     if (!painted && !signal.aborted && drawn) {
       painted = true;
-      releaseZoom = paceTerrainZoom(osd, sharpRoom, destinationReady);
+      navigation = paceTerrainZoom(osd, sharpRoom, destinationReady);
       if (vp.update) {
         // Artwork for the incoming seed is attached before first paint. The
         // outgoing seed can still be present until the first-paint callback.
