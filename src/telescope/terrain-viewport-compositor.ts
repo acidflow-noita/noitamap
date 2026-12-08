@@ -54,22 +54,28 @@ export function terrainViewportStrips(plan: TerrainViewportPlan, center: number)
   return strips;
 }
 
-/** Large software-GPU readbacks stay bounded. Assemble strips in the worker
- * on the original camera grid and transfer only the completed immutable image. */
-export async function renderWorkerViewport(plan: TerrainViewportPlan,
-  draw: (part: TerrainViewportPlan) => OffscreenCanvas, nextStrip: () => Promise<void>): Promise<ImageBitmap> {
+/** Split long draws without changing any sample's original camera coordinates. */
+export function* terrainViewportBands(plan: TerrainViewportPlan) {
   const { pixelWidth, pixelHeight, scale } = plan;
   const rows = Math.max(1, Math.floor((256 * 1024) / pixelWidth));
-  if (pixelHeight <= rows) return draw(plan).transferToImageBitmap();
-  const surface = new OffscreenCanvas(pixelWidth, pixelHeight);
+  if (pixelHeight <= rows) { yield { row: 0, part: plan }; return; }
+  const samplingPlan = plan.samplingPlan ?? { x: plan.x, y: plan.y, pixelWidth, pixelHeight };
+  for (let row = 0; row < pixelHeight; row += rows) {
+    const height = Math.min(rows, pixelHeight - row);
+    yield { row, part: { ...plan, y: plan.y + row * scale, height: height * scale, pixelHeight: height, samplingPlan } };
+  }
+}
+
+/** The 2D fallback assembles the same strips off the UI thread. */
+export async function renderWorkerViewport(plan: TerrainViewportPlan,
+  draw: (part: TerrainViewportPlan) => OffscreenCanvas, nextStrip: () => Promise<void>): Promise<ImageBitmap> {
+  if (plan.pixelWidth * plan.pixelHeight <= 256 * 1024) return draw(plan).transferToImageBitmap();
+  const surface = new OffscreenCanvas(plan.pixelWidth, plan.pixelHeight);
   try {
     const output = surface.getContext('2d', { willReadFrequently: true })!;
-    const samplingPlan = plan.samplingPlan ?? { x: plan.x, y: plan.y, pixelWidth, pixelHeight };
-    for (let row = 0; row < pixelHeight; row += rows) {
+    for (const { row, part } of terrainViewportBands(plan)) {
       if (row) await nextStrip();
-      const height = Math.min(rows, pixelHeight - row);
-      const strip = draw({ ...plan, y: plan.y + row * scale, height: height * scale,
-        pixelHeight: height, samplingPlan }).transferToImageBitmap();
+      const strip = draw(part).transferToImageBitmap();
       try { output.drawImage(strip, 0, row); } finally { strip.close(); }
     }
     return surface.transferToImageBitmap();

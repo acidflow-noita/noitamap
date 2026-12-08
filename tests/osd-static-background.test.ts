@@ -139,6 +139,33 @@ it('reports current tile loading to late subscribers, including an already paint
   } finally { f.close(); }
 });
 
+it('loads native destination tiles while displaying a wide view and releases navigation after a missing tile', async () => {
+  const f = await appFixture(), { viewer } = f;
+  const pending: any[] = [];
+  try {
+    const vp = viewer.viewport, residency = viewer.staticBackgroundResidency;
+    vp.fitBounds(new OSD.Rect(-25000, -20000, 50000, 50000), true);
+    await vi.waitFor(() => { draw(viewer); expect(residency.readyTiles).toBe(21); });
+    for (const source of f.sources) source.downloadTileStart = (job: any) => {
+      if (job.tile.level === source.maxLevel) pending.push(job);
+      else paint(job);
+    };
+    const close = new OSD.Rect(14400, 6800, 512, 512);
+    vp.fitBounds(close, false);
+    residency.prepareCamera();
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0));
+    expect(vp.getBounds(true).width).toBeGreaterThan(40000);
+    vp.fitBounds(close, true);
+    expect(residency.cameraReady()).toBe(false);
+    for (const source of f.sources) source.downloadTileStart = paint;
+    const missing = pending.shift();
+    missing.fail('Missing background tile');
+    for (const job of pending) paint(job);
+    await vi.waitFor(() => expect(residency.cameraReady()).toBe(true));
+    expect(missing.tile.exists).toBe(false);
+  } finally { f.close(); }
+});
+
 it('keeps every static world covered after a deep-link open and through unrelated cache eviction', async () => {
   const f = await appFixture(), { viewer } = f;
   try {

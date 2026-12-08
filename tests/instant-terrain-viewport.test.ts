@@ -20,12 +20,14 @@ afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number, initialOverview = false, padNavigation = false,
-  cacheWideWorld = false, restoreFrame?: Parameters<typeof createInstantTerrainViewport>[0]['restoreFrame']) {
+  cacheWideWorld = false, restoreFrame?: Parameters<typeof createInstantTerrainViewport>[0]['restoreFrame'], realCamera = false) {
   OSD.pixelDensityRatio = 1;
   const viewer: any = new OSD.EventSource(), world: any = new OSD.EventSource();
   const items: any[] = [], canvas = createCanvas(32, 24), lifetime = new AbortController();
   let area = new OSD.Rect(0, 0, 32, 24), angle = 0, flip = false, version = 0;
-  const viewport = {
+  const viewport = realCamera ? new OSD.Viewport({
+    containerSize: new OSD.Point(32, 24), contentSize: new OSD.Point(bounds.width, bounds.height), degrees: 0,
+  }) : {
     getBounds: () => area.rotate(-angle),
     getBoundsWithMargins: () => area.rotate(-angle),
     getBoundsNoRotate: () => area,
@@ -45,6 +47,12 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
   });
   Object.assign(viewer, { world, viewport, forceRedraw: vi.fn(), isAnimating: () => false,
     tileCache: new OSD.TileCache({ maxImageCacheCount: 20 }), tileRetryMax: 0 });
+  if (realCamera) {
+    viewport.viewer = viewer;
+    viewport.panTo(new OSD.Point(0, 0), true);
+    viewport.zoomTo(1 / 320, null, true);
+    viewport.update();
+  }
   const drawer = Object.create(OSD.CanvasDrawer.prototype);
   Object.assign(drawer, { _renderingTarget: canvas, context: canvas.getContext('2d'),
     sketchCanvas: null, sketchContext: null, viewport, viewer, _imageSmoothingEnabled: false,
@@ -93,6 +101,62 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
 }
 
 describe('direct viewport terrain with installed OSD and native canvas', () => {
+  it('keeps the whole map and pointer on sharp frames during an anchored zoom, even with no spare cache', async () => {
+    const f = fixture(undefined, 0, false, false, false, undefined, true);
+    const vp = f.viewport, originalUpdate = vp.update, originalZoomTo = vp.zoomTo;
+    const point = new OSD.Point(22, 14), anchor = vp.pointFromPixel(point, true);
+    await drain();
+    expect(f.renders[0].plan.scale).toBe(8);
+    const wideImage = f.image(undefined, '#ca5020');
+    await drain(); f.draw(); await drain();
+    vp.zoomTo(1 / 8, anchor, true);
+    vp.update(); f.draw(); await drain();
+    expect(vp.getZoom(false)).toBe(1 / 8);
+    expect(vp.getZoom(true)).toBeGreaterThan(1 / 320);
+    expect(vp.getZoom(true) * 32 * 8).toBeLessThanOrEqual(1);
+    expect(vp.pixelFromPoint(anchor, true).distanceTo(point)).toBeLessThan(1e-6);
+    expect(f.pixel(16, 12)).toEqual([202,80,32,255]);
+    expect(f.renders.at(-1)!.plan.scale).toBe(1);
+    f.image(undefined, '#247ec2'); await drain();
+    // The worker can finish between OSD's update and draw. The old pixels
+    // must survive eviction until a draw at the new camera can replace them.
+    f.draw();
+    expect(f.pixel(2, 3)).toEqual([202,80,32,255]);
+    expect(wideImage.close).not.toHaveBeenCalled();
+    vp.update(); f.draw();
+    expect(vp.getZoom(true)).toBe(1 / 8);
+    expect(vp.pixelFromPoint(anchor, true).distanceTo(point)).toBeLessThan(1e-6);
+    expect(f.pixel(2, 3)).toEqual([36,126,194,255]);
+    expect(wideImage.close).toHaveBeenCalledOnce();
+    f.lifetime.abort();
+    expect(vp.update).toBe(originalUpdate);
+    expect(vp.zoomTo).toBe(originalZoomTo);
+  });
+
+  it('accepts a new pan while zoom detail is in flight and discards a late result from the superseded destination', async () => {
+    const f = fixture(undefined, 0, false, false, false, undefined, true);
+    const vp = f.viewport;
+    await drain(); f.image(undefined, '#ca5020'); await drain(); f.draw();
+    vp.zoomTo(1 / 32, null, true);
+    vp.update(); f.draw(); await drain();
+    const waiting = f.renders.at(-1)!;
+    vp.panTo(new OSD.Point(600, 500), true);
+    vp.update(); f.draw(); await drain();
+    expect(waiting.signal.aborted).toBe(true);
+    expect(vp.getCenter(false)).toEqual(new OSD.Point(600, 500));
+    const stale = f.image(f.renders.indexOf(waiting), '#ff00ff');
+    await drain();
+    expect(stale.close).toHaveBeenCalledOnce();
+    expect(f.pixel(16, 12)).toEqual([202,80,32,255]);
+    const latest = f.renders.at(-1)!;
+    expect(latest.plan).toMatchObject({x:584,y:488,scale:1});
+    f.image(undefined, '#247ec2'); await drain();
+    vp.update(); f.draw(); await drain();
+    expect(vp.getCenter(true)).toEqual(new OSD.Point(600, 500));
+    expect(f.pixel(16, 12)).toEqual([36,126,194,255]);
+    expect(f.failure).not.toHaveBeenCalled();
+  });
+
   it('starts preparing a drag on pan input before OSD enters its draw loop', async () => {
     const f=fixture(); await drain(); expect(f.layer.source.isInstantTerrainBusy()).toBe(true);
     f.image(); await drain(); f.draw(); await drain();

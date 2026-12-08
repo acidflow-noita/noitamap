@@ -1,6 +1,6 @@
 import { preparedWorldPart } from "./prepared-world-cache";
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
-import { terrainViewportStrips } from './terrain-viewport-compositor';
+import { renderWorkerViewport, terrainViewportBands, terrainViewportStrips } from './terrain-viewport-compositor';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-policy';
 import { createGenerationCheckpoint } from './generation-task';
 import { linkTerrainProgram } from './terrain-shader-program';
@@ -177,53 +177,77 @@ export async function createGPUViewportCompositor(
     configure(color);
     const uniforms = Object.fromEntries(['color','data','dataWidth','gridSize','gridOrigin','originInt','originFrac','size','scale']
       .map(name => [name, gl.getUniformLocation(program, 'u_' + name)]));
+    type Resources = { setPlane(plane: -1 | 0 | 1): void; render(view: any): any };
+    function begin(plan: TerrainViewportPlan) {
+      if (disposed) throw new DOMException('Terrain view disposed', 'AbortError');
+      if (plan.pixelWidth > maximum || plan.pixelHeight > maximum) throw new Error('Terrain viewport exceeds GPU capacity');
+      frameWidth = plan.pixelWidth; frameHeight = plan.pixelHeight;
+      const key = [plan.x, plan.y, plan.scale, frameWidth, frameHeight, JSON.stringify(plan.samplingPlan)].join('/');
+      if (camera === key) return key;
+      // A cancelled partial upload no longer contains the previous camera.
+      camera = '';
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
+      if (capacityWidth < frameWidth || capacityHeight < frameHeight || capacityWidth * capacityHeight > frameWidth * frameHeight * 4) {
+        capacityWidth = Math.min(maximum, Math.ceil(frameWidth / 128) * 128);
+        capacityHeight = Math.min(maximum, Math.ceil(frameHeight / 128) * 128);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, capacityWidth, capacityHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        // Each plane copies only its own rows. Initialize the full allocation
+        // on the GPU before the first partial copy, including its padding.
+        const previousTarget = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, clearTarget);
+        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+        gl.clearBufferfv(gl.COLOR, 0, transparent);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousTarget);
+      }
+      return key;
+    }
+    function upload(resources: Resources, part: TerrainViewportPlan, row: number) {
+      for (const { plane, offsetY, view } of terrainViewportStrips(part, inputs.center)) {
+        resources.setPlane(plane);
+        if (!resources.render(view)) throw new Error('GPU terrain draw unavailable');
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
+        gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, frameHeight - row - offsetY - view.height, 0, 0, view.width, view.height);
+      }
+    }
+    function composite(plan: TerrainViewportPlan) {
+      if (renderer.canvas.width !== frameWidth) renderer.canvas.width = frameWidth;
+      if (renderer.canvas.height !== frameHeight) renderer.canvas.height = frameHeight;
+      gl.viewport(0, 0, frameWidth, frameHeight);
+      gl.useProgram(program);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
+      gl.activeTexture(gl.TEXTURE0 + 1); gl.bindTexture(gl.TEXTURE_2D, data);
+      gl.uniform1i(uniforms.color, 0); gl.uniform1i(uniforms.data, 1);
+      gl.uniform1i(uniforms.dataWidth, width);
+      gl.uniform2i(uniforms.gridSize, packed.columns, packed.rows);
+      gl.uniform2i(uniforms.gridOrigin, packed.left, packed.top);
+      gl.uniform2i(uniforms.originInt, Math.floor(plan.x), Math.floor(plan.y));
+      gl.uniform2f(uniforms.originFrac, plan.x - Math.floor(plan.x), plan.y - Math.floor(plan.y));
+      gl.uniform2f(uniforms.size, frameWidth, frameHeight);
+      gl.uniform1f(uniforms.scale, plan.scale);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return renderer.canvas as CanvasImageSource;
+    }
+    function render(resources: Resources, plan: TerrainViewportPlan) {
+      const key = begin(plan);
+      if (camera !== key) { upload(resources, plan, 0); camera = key; }
+      return composite(plan);
+    }
     return {
-      bytes: payload.byteLength,
-      render(resources: { setPlane(plane: -1 | 0 | 1): void; render(view: any): any }, plan: TerrainViewportPlan) {
-        if (disposed) throw new DOMException('Terrain view disposed', 'AbortError');
-        if (plan.pixelWidth > maximum || plan.pixelHeight > maximum) throw new Error('Terrain viewport exceeds GPU capacity');
-        const key = [plan.x, plan.y, plan.scale, plan.pixelWidth, plan.pixelHeight, JSON.stringify(plan.samplingPlan)].join('/');
-        frameWidth = plan.pixelWidth; frameHeight = plan.pixelHeight;
+      bytes: payload.byteLength, render, dispose,
+      async renderBitmap(resources: Resources, plan: TerrainViewportPlan, checkpoint: () => Promise<void>) {
+        if (plan.pixelHeight > maximum) return renderWorkerViewport(plan, part => render(resources, part) as OffscreenCanvas, checkpoint);
+        const key = begin(plan);
         if (camera !== key) {
-          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
-          if (capacityWidth < frameWidth || capacityHeight < frameHeight || capacityWidth * capacityHeight > frameWidth * frameHeight * 4) {
-            capacityWidth = Math.min(maximum, Math.ceil(frameWidth / 128) * 128);
-            capacityHeight = Math.min(maximum, Math.ceil(frameHeight / 128) * 128);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, capacityWidth, capacityHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-            // Each plane copies only its own rows. Initialize the full allocation
-            // on the GPU before the first partial copy, including its padding.
-            const previousTarget = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, clearTarget);
-            gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
-            gl.clearBufferfv(gl.COLOR, 0, transparent);
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousTarget);
-          }
-          for (const { plane, offsetY, view } of terrainViewportStrips(plan, inputs.center)) {
-            resources.setPlane(plane);
-            if (!resources.render(view)) throw new Error('GPU terrain draw unavailable');
-            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
-            gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, frameHeight - offsetY - view.height, 0, 0, view.width, view.height);
+          // Keep the entire image in one GPU texture. Each band can yield to a
+          // newer wheel gesture without a GPU-to-2D copy or a partial display.
+          for (const { row, part } of terrainViewportBands(plan)) {
+            if (row) await checkpoint();
+            upload(resources, part, row);
           }
           camera = key;
         }
-        if (renderer.canvas.width !== frameWidth) renderer.canvas.width = frameWidth;
-        if (renderer.canvas.height !== frameHeight) renderer.canvas.height = frameHeight;
-        gl.viewport(0, 0, frameWidth, frameHeight);
-        gl.useProgram(program);
-        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
-        gl.activeTexture(gl.TEXTURE0 + 1); gl.bindTexture(gl.TEXTURE_2D, data);
-        gl.uniform1i(uniforms.color, 0); gl.uniform1i(uniforms.data, 1);
-        gl.uniform1i(uniforms.dataWidth, width);
-        gl.uniform2i(uniforms.gridSize, packed.columns, packed.rows);
-        gl.uniform2i(uniforms.gridOrigin, packed.left, packed.top);
-        gl.uniform2i(uniforms.originInt, Math.floor(plan.x), Math.floor(plan.y));
-        gl.uniform2f(uniforms.originFrac, plan.x - Math.floor(plan.x), plan.y - Math.floor(plan.y));
-        gl.uniform2f(uniforms.size, frameWidth, frameHeight);
-        gl.uniform1f(uniforms.scale, plan.scale);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        return renderer.canvas as CanvasImageSource;
+        return (composite(plan) as OffscreenCanvas).transferToImageBitmap();
       },
-      dispose,
     };
   } catch (error) { dispose(); throw error; }
 }

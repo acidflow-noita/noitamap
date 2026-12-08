@@ -13,6 +13,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   const maxBytes = Math.max(0, options.maxBytes ?? 24 * 1024 * 1024);
   const images = new Map<any, Entry[]>(), pinned = new Set<any>(), active = new Set<any>();
   const recent = new Map<any, Detail[]>();
+  const destination = new Map<any, any>();
+  const loadingDestination = new Map<any, any>();
   let queue: Entry[] = [], bytes = 0, disposed = false, scheduled = false;
   const originalFree = cache._freeOldRecordRoutine;
   const protectedFree = function(this: any, ...args: any[]) {
@@ -60,9 +62,62 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       }
     }
   }
+
+  // OSD chooses detail levels from the displayed zoom, even when it loads
+  // tile coordinates from the destination. Request the destination level
+  // explicitly so a zoom never has to enlarge the static overview to start it.
+  function visitCamera(current: boolean, visit: (item: any, level: number, x: number, y: number) => boolean) {
+    for (const item of images.keys()) {
+      const source = item.source;
+      if (!source.__staticBackground || !item.opacity) continue;
+      const area = current ? item.getDrawArea() : item.getLoadArea();
+      if (!area) continue;
+      const pitch = viewer.viewport.deltaPixelsFromPointsNoRotate(source.getPixelRatio(source.maxLevel), current).x
+        * item.getBoundsNoRotate(true).width;
+      const downsample = Math.max(0, Math.ceil(Math.log2(item.minPixelRatio / pitch)));
+      const level = Math.max(item.savedCutOffLevel, source.minLevel, source.maxLevel - downsample);
+      if (!item._visitTiles(level, area, (x: number, y: number) => visit(item, level, x, y))) return false;
+    }
+    return true;
+  }
+  let cameraScheduled = false;
+  function prepareCamera() {
+    if (cameraScheduled || disposed) return;
+    cameraScheduled = true;
+    queueMicrotask(() => {
+      cameraScheduled = false;
+      if (disposed) return;
+      destination.clear();
+      visitCamera(false, (item, level, x, y) => {
+        const tile = item._getTile(x, y, level, OpenSeadragon.now(), item.source.getNumTiles(level));
+        if (tile.exists && !tile.loaded && !tile.loading) destination.set(tile, item);
+        return true;
+      });
+      if (destination.size) schedule();
+    });
+  }
+  function cameraReady() {
+    const ready = visitCamera(true, (item, level, x, y) => {
+      const tile = item.tilesMatrix[level]?.[x]?.[y];
+      // A missing tile has exhausted OSD's retries. It must not prevent
+      // navigation through the rest of the map.
+      return !!tile && (tile.loaded || !tile.exists);
+    });
+    // Version refreshes and evictions can replace tiles after the input event.
+    if (!ready) prepareCamera();
+    return ready;
+  }
+
   function pump(): void {
     scheduled = false;
     if (disposed) return;
+    for (const [tile, item] of destination) {
+      if (loadingDestination.size >= 8 || item._imageLoader.canAcceptNewJob?.() === false) break;
+      destination.delete(tile);
+      if (!tile.exists || tile.loaded || tile.loading || item._tryFindTileCacheRecord(tile)) continue;
+      loadingDestination.set(tile, item);
+      item._loadTile(tile, OpenSeadragon.now());
+    }
     if (recent.size) restoreDetails();
     while (active.size < 2 && queue.length) {
       const entry = queue.shift()!, { item, tile } = entry;
@@ -90,7 +145,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   }
   function settled({ tile }: any): void {
     active.delete(tile);
-    if (queue.length || recent.size) schedule();
+    loadingDestination.delete(tile);
+    if (destination.size || queue.length || recent.size) schedule();
   }
   function add({ item }: any): void {
     // AppOSD's later add-item handler identifies static base sources; the baked
@@ -136,6 +192,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       bytes -= entry.bytes; pinned.delete(entry.tile); active.delete(entry.tile);
     }
     images.delete(item);
+    for (const [tile, owner] of destination) if (owner === item) destination.delete(tile);
+    for (const [tile, owner] of loadingDestination) if (owner === item) loadingDestination.delete(tile);
     recent.delete(item);
     queue = queue.filter(entry => entry.item !== item);
     schedule();
@@ -145,11 +203,12 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     add(event);
   }
   const stats = {
+    prepareCamera, cameraReady,
     get images() { return images.size; }, get tiles() { return pinned.size; },
     get readyTiles() { return [...pinned].filter(tile => tile.loaded).length; },
     get reservedBytes() { return bytes; },
     get decodedBytes() { return [...images.values()].flat().reduce((sum, entry) => sum + (entry.tile.loaded ? entry.bytes : 0), 0); },
-    get pending() { return queue.length + active.size; },
+    get pending() { return queue.length + active.size + destination.size + loadingDestination.size; },
   };
   viewer.staticBackgroundResidency = stats;
   viewer.world.addHandler('add-item', add);
@@ -176,7 +235,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     document.removeEventListener('visibilitychange', onHidden);
     if (cache._freeOldRecordRoutine === protectedFree) cache._freeOldRecordRoutine = originalFree;
     if (viewer.staticBackgroundResidency === stats) delete viewer.staticBackgroundResidency;
-    images.clear(); recent.clear(); pinned.clear(); active.clear(); queue = []; bytes = 0;
+    images.clear(); recent.clear(); destination.clear(); loadingDestination.clear();
+    pinned.clear(); active.clear(); queue = []; bytes = 0;
   }
   return dispose;
 }

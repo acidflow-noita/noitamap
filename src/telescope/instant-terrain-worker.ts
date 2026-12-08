@@ -215,15 +215,14 @@ self.onmessage = ({ data }) => {
         if (!presentation) throw new Error('Viewport masks are not ready');
         const started = performance.now();
         const compositor = presentation;
-        const bitmap = await renderWorkerViewport(data.plan, part => {
-          const canvas = compositor.render(resources, part);
-          if (renderer.gl.getError()) throw new Error('GPU viewport draw failed');
-          return canvas as unknown as OffscreenCanvas;
-        }, async () => {
+        const checkpoint = async () => {
           self.postMessage({ id, progress: true });
           await new Promise(resolve => setTimeout(resolve, 0));
           if (cancelled.has(id) || token !== latestToken) throw new DOMException('Obsolete terrain frame', 'AbortError');
-        });
+        };
+        const bitmap = 'renderBitmap' in compositor ? await compositor.renderBitmap(resources, data.plan, checkpoint)
+          : await renderWorkerViewport(data.plan, part => compositor.render(resources, part) as unknown as OffscreenCanvas, checkpoint);
+        if (renderer.gl.getError()) { bitmap.close(); throw new Error('GPU viewport draw failed'); }
         self.postMessage({ id, bitmap, renderMs: performance.now() - started }, [bitmap]);
       } else if (type === "render") {
         if (token !== activeToken || token !== latestToken)
