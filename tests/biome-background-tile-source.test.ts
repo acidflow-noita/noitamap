@@ -36,7 +36,7 @@ const bridgeCode = transpileModule(bridgeSource.statements.filter(statement =>
   compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.CommonJS },
 }).outputText;
 const createBridge = new Function('exports', 'attachBiomeBackgroundLayer', '_bgLayer', `
-  let _bgEpoch = 0, currentGenerationId = 0, currentMarkerRequestId = 0, pendingMarkerProgressGeneration;
+  let _bgEpoch = 0, currentGenerationId = 0, markerController, pendingMarkerProgressGeneration;
   const dynamicTiledImages = new Set();
   let dynamicOverlayElements = [], dynamicBlobUrls = [], activeOrbTargets = [];
   const isGLTerrainEnabled = () => false, isInstantTerrainEnabled = () => false, isLightMode = () => false;
@@ -262,10 +262,10 @@ describe("native biome backgrounds through installed OSD and native canvas", () 
       pixelCheck(drawer.context, 257, 64, offset);
       expect(download).not.toHaveBeenCalled();
 
-      const bridge = createBridge({}, attachBiomeBackgroundLayer, layer);
       // Ground backgrounds must survive the real bridge's seed cleanup; a
       // baked outgoing layer must remain above them until that same handoff.
       for (const baked of [false, true]) {
+        const bridge = createBridge({}, attachBiomeBackgroundLayer, layer);
         if (baked) clearBiomeBackgroundLayers(viewer);
         const source = new OSD.TileSource({ width: f.width, height: f.height, tileSize: 1024 });
         source.__bakedDzi = baked;
@@ -277,13 +277,14 @@ describe("native biome backgrounds through installed OSD and native canvas", () 
           width: f.width, success() {} });
         const replaced = items.at(-1);
         const paint = vi.fn(), pending = bridge.render(viewer, {}, undefined, false, paint);
+        await bridge.ready;
         for (const item of items) item.update(true);
         drawer.draw(items);
         expect([...drawer.context.getImageData(12, 12, 1, 1).data]).toEqual([192, 32, 64, 255]);
         const backgrounds = items.filter(item => item.source.__biomeBg);
         expect(backgrounds).toHaveLength(3);
         expect(paint).not.toHaveBeenCalled();
-        await bridge.ready; bridge.finish(); await pending;
+        bridge.finish(); await pending;
         expect(paint).toHaveBeenCalledOnce();
         expect(items).not.toContain(replaced);
         expect(items.filter(item => item.source.__biomeBg)).toEqual(backgrounds);

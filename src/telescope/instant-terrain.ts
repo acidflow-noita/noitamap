@@ -825,6 +825,7 @@ export async function addInstantTerrain(
         } : undefined,
         viewer: osd, bounds, signal: lifetime.signal,
         initialOverview: true,
+        preloadZoom: true,
         emptyView() {
           if (emptyViewReported || checkingEmptyView) return;
           checkingEmptyView = true;

@@ -224,7 +224,7 @@ describe('independent live-map startup work', () => {
     expect(loading.mock.calls).toEqual([[true], [true], [false]]);
   });
 
-  it('stops outgoing terrain work before replacement preparation while leaving its displayed overlays attached', async () => {
+  it('removes the outgoing seed immediately and keeps its shared background before starting replacement work', async () => {
     vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
     vi.mocked(getCachedGeneration).mockResolvedValue(generated);
     vi.mocked(hasDynamicOverlays).mockReturnValue(true);
@@ -237,19 +237,19 @@ describe('independent live-map startup work', () => {
     // Re-selecting the actual current map must leave its cooker alive.
     expect(await runDynamicMap(42, true, { viewer: {} })).toBe(generated);
     expect(cancelPendingDynamicTerrain).not.toHaveBeenCalled();
+    expect(clearDynamicOverlays).not.toHaveBeenCalled();
     const assets = barrier(), replacement = { ...generated, seed: 43 };
     vi.mocked(initTelescope).mockReturnValue(assets.promise);
     vi.mocked(getCachedGeneration).mockResolvedValue(replacement);
     const next = runDynamicMap(43, true, { viewer: {} });
-    expect(cancelPendingDynamicTerrain).toHaveBeenCalledOnce();
-    expect(clearDynamicOverlays).not.toHaveBeenCalled();
+    expect(clearDynamicOverlays).toHaveBeenCalledExactlyOnceWith({}, true);
     expect(prepareInstantTerrainResources).not.toHaveBeenCalled();
     expect(renderGenerationResult).not.toHaveBeenCalled();
     assets.resolve();
     expect(await next).toBe(replacement);
-    expect(cancelPendingDynamicTerrain).toHaveBeenCalledOnce();
+    expect(clearDynamicOverlays).toHaveBeenCalledOnce();
     expect(prepareInstantTerrainResources).toHaveBeenCalledWith(replacement, expect.any(Function));
-    expect(vi.mocked(cancelPendingDynamicTerrain).mock.invocationCallOrder[0])
+    expect(vi.mocked(clearDynamicOverlays).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(prepareInstantTerrainResources).mock.invocationCallOrder[0]);
   });
 });

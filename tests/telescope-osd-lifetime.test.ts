@@ -17,6 +17,7 @@ function bridgeLifecycle(dependencies: Record<string, unknown>) {
   };
   const source = createSourceFile('bridge.ts', readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8'), ScriptTarget.Latest);
   const names = ['clearInstantTerrain', 'beginMarkerRequest', 'cancelPendingDynamicTerrain', 'clearDynamicOverlays', 'renderGenerationResult', 'rebuildAltLayers'];
+  if (!dependencies.isDynamicSeedItem) names.push('isDynamicSeedItem');
   if (!dependencies.addOrbOverlays) names.push('addOrbOverlays');
   const functions = source.statements.filter(statement =>
     isFunctionDeclaration(statement) && names.includes(statement.name?.text ?? ''));
@@ -110,7 +111,7 @@ function presentationFixture(instant = true) {
     instantTerrainModule: module, loadInstantTerrain: async () => module,
     clearPortalAnimations: vi.fn(), clearTerrainPngEncoders: vi.fn(), window: { dispatchEvent: vi.fn() },
     setTimeout: vi.fn((callback: () => void, delay: number) => { if (delay === 0) queueMicrotask(callback); }),
-    isDynamicSeedItem: () => true, isGLTerrainEnabled: () => false, isInstantTerrainEnabled: () => instant,
+    isGLTerrainEnabled: () => false, isInstantTerrainEnabled: () => instant,
     isRepeatedTempleTemplate, addBiomeBgToOSD: vi.fn(), ensureTelescopeModules: async () => {},
     instantSceneMasks: async () => [], glTerrainDeps: {},
     addBiomeLayersProgressively: vi.fn(async (_viewer: any, _result: any, _id: number, paint: () => void) => paint()),
@@ -139,6 +140,27 @@ function presentationFixture(instant = true) {
 }
 
 describe('terrain before live POIs', () => {
+  it('removes only seed-owned layers on a regular reseed, including a baked layer still attaching', () => {
+    const f = presentationFixture();
+    const base = { source: { tilesUrl: 'https://dynamic-main-branch-middle.acidflow.stream/map_files/' } };
+    const sky = { source: { __seededSkyOverview: true } };
+    const biome = { source: { __biomeBg: true } };
+    const terrain = { source: { __instantViewport: true } }, scenes = { source: { __pixelScenes: true } };
+    const markers = { source: {}, _isMarkerLayer: true };
+    const bake = { source: { tilesUrl: 'https://daily-middle.acidflow.stream/map_files/' } };
+    const items = [base, sky, biome, terrain, scenes, markers, bake];
+    const viewer = { world: { getItemCount: () => items.length, getItemAt: (i: number) => items[i],
+      removeItem: (item: typeof items[number]) => items.splice(items.indexOf(item), 1) }, forceRedraw: vi.fn() };
+    f.bridge.clearDynamicOverlays(viewer, true);
+    expect(items).toEqual([base, sky, biome]);
+    expect(viewer.forceRedraw).toHaveBeenCalledOnce();
+    expect(f.resetPersistentBiomeBackgrounds).not.toHaveBeenCalled();
+    expect(f.module.clearInstantTerrain).toHaveBeenCalledOnce();
+    f.bridge.clearDynamicOverlays(viewer);
+    expect(items).toEqual([base, sky]);
+    expect(f.clearBiomeBackgroundLayers).toHaveBeenCalledOnce();
+  });
+
   it('prepares artwork while terrain setup waits, then attaches it above terrain before publishing', async () => {
     const f = presentationFixture(), terrainSetup = barrier();
     const install = f.module.addInstantTerrain.getMockImplementation()!;
@@ -152,6 +174,13 @@ describe('terrain before live POIs', () => {
     terrainSetup.resolve();
     await vi.waitFor(() => expect(f.addPixelScenes).toHaveBeenCalledOnce());
     expect((f.addPixelScenes.mock.calls[0] as any)[3]).toBe(f.buildSceneBitmaps.mock.results[0].value);
+    const canDraw = (f.addPixelScenes.mock.calls[0] as any)[5];
+    expect(canDraw()).toBe(false);
+    let hasDrawn = false;
+    f.calls[0][5]({ source: { canPresentTerrain: () => hasDrawn } });
+    expect(canDraw()).toBe(false);
+    hasDrawn = true; // The terrain drawer ran earlier in this same OSD frame.
+    expect(canDraw()).toBe(true);
     f.artwork.resolve(); await f.calls[0][9]; f.calls[0][6](); await pending;
     expect((await f.buildSceneBitmaps.mock.results[0].value).release).not.toHaveBeenCalled();
   });

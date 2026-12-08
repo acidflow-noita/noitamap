@@ -97,8 +97,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       if (destination.size) schedule();
     });
   }
-  function cameraReady() {
-    const ready = visitCamera(true, (item, level, x, y) => {
+  function cameraReady(current = true) {
+    const ready = visitCamera(current, (item, level, x, y) => {
       const tile = item.tilesMatrix[level]?.[x]?.[y];
       // A missing tile has exhausted OSD's retries. It must not prevent
       // navigation through the rest of the map.

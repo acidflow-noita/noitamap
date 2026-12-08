@@ -519,23 +519,21 @@ export function cancelPendingDynamicTerrain(): void {
 /**
  * Remove all dynamic map overlays from the viewer.
  */
-export function clearDynamicOverlays(viewer: any): void {
+export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false): void {
   resetPOICardContext(viewer);
   suspendedMarkerContext = null;
   clearLiquidWobble();
   clearPortalAnimations();
-  // Invalidate any in-flight async generation so it won't render on top of the new map
-  currentGenerationId++;
-  markerController?.abort();
-  pendingMarkerProgressGeneration = undefined;
+  cancelPendingDynamicTerrain();
   liveSceneBitmaps.clear();
-  resetPersistentBiomeBackgrounds();
-  clearBiomeBackgroundLayers(viewer);
+  if (!keepBiomeBackgrounds) {
+    resetPersistentBiomeBackgrounds();
+    clearBiomeBackgroundLayers(viewer);
+  }
 
   // Drop the GL terrain's GPU resources: they are keyed to the outgoing seed's
   // layer buffers, and the atlas alone is several MiB of texture.
   clearGLTerrain();
-  clearInstantTerrain();
   clearTerrainPngEncoders();
 
   markerTiledImage = null;
@@ -551,12 +549,13 @@ export function clearDynamicOverlays(viewer: any): void {
       // simplistic flat-PNG background. isDynamicSeedItem also matches baked
       // DZIs by worker hostname, so in-flight items whose success callback
       // hasn't yet set __bakedDzi still get cleaned up.
-      if (item && isDynamicSeedItem(item)) {
+      if (item && isDynamicSeedItem(item) && !(keepBiomeBackgrounds && item.source.__biomeBg)) {
         world.removeItem(item);
       }
     }
   } catch {}
   dynamicTiledImages.clear();
+  (viewer.viewer ?? viewer).forceRedraw?.();
 
   for (const el of dynamicOverlayElements) {
     try {
@@ -2760,7 +2759,7 @@ async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: 
   }));
 }
 
-async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number) {
+async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number, canDraw?: () => boolean) {
   const pieces = minesEntranceScenes(result, true);
   if (!pieces.length) return;
   const { createPixelSceneTileSource } = await import('./pixel-scene-tile-source');
@@ -2777,14 +2776,15 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
       items.push({ osdX: scene.x, osdY: scene.y, w: scene.width, h: scene.height, sceneKey });
     }
     if (currentGenerationId !== generationId) { release(); return; }
-    const tiles = createPixelSceneTileSource({ items, bitmapByKey, generationId, maxCacheBytes: 4 * 1024 * 1024, releaseBitmaps: release });
+    const tiles = createPixelSceneTileSource({ items, bitmapByKey, generationId, maxCacheBytes: 4 * 1024 * 1024,
+      releaseBitmaps: release, canDraw });
     tiles.source.getTileUrl = (level: number, x: number, y: number) => `mines-backdrop://${generationId}/${level}/${x}/${y}`;
     await attachSceneTiles(viewer, generationId, tiles);
   } catch (error) { release(); throw error; }
 }
 
 export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult, generationId: number,
-  prepared?: ReturnType<typeof buildSceneBitmaps>, worldResult = result): Promise<void> {
+  prepared?: ReturnType<typeof buildSceneBitmaps>, worldResult = result, canDraw?: () => boolean): Promise<void> {
   if (!pixelSceneConfig.enabled) {
     void prepared?.then(built => built?.release(), () => {});
     return;
@@ -2864,7 +2864,7 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
     }
     if (!current()) { edges?.dispose(); built.release(); return; }
     const tiles = createPixelSceneTileSource({
-      items, bitmapByKey, generationId, releaseBitmaps: built.release, redraw, edges,
+      items, bitmapByKey, generationId, releaseBitmaps: built.release, redraw, edges, canDraw,
     });
 
     // Complete attachment before the first atomic terrain/art frame is released.
@@ -5329,6 +5329,10 @@ export async function renderGenerationResult(
   let completeTerrainDraw!: (drawn: boolean) => void;
   const terrainDrawn = new Promise<boolean>(resolve => { completeTerrainDraw = resolve; });
   let terrainPainted = false;
+  let terrainViewport: { canPresentTerrain(): boolean } | undefined;
+  const canDrawScenes = () => terrainPainted || (currentGenerationId === generationId && terrainViewport?.canPresentTerrain() === true);
+  const useInstantTerrain = !bakedDZIs?.length && isInstantTerrainEnabled() && !forceApproximateTerrain &&
+    (result.worldSize === 70 || result.isNGP || result.gameMode === 'nightmare');
   let fallbackRender: Promise<void> | undefined;
   clearLiquidWobble();
   clearPortalAnimations();
@@ -5380,7 +5384,7 @@ export async function renderGenerationResult(
     addBiomeBgToOSD(viewer);
   }
   if (keepBiomeBackgrounds && pixelSceneConfig.enabled && pixelSceneConfig.layers.background)
-    await addMinesEntranceBackdrops(viewer, result, generationId);
+    await addMinesEntranceBackdrops(viewer, result, generationId, useInstantTerrain ? canDrawScenes : undefined);
   if (currentGenerationId !== generationId) return;
 
   // Correct the captured base beneath both live terrain and archived Daily
@@ -5434,6 +5438,7 @@ export async function renderGenerationResult(
     if (currentGenerationId !== generationId || terrainPainted) return;
     terrainPainted = true;
     cleanupOldItems();
+    (viewer.viewer ?? viewer).forceRedraw?.();
     try {
       onFirstPaint?.();
     } catch (e) {
@@ -5513,7 +5518,7 @@ export async function renderGenerationResult(
   } else {
     // Adding biomes initializes the OSD viewport bounds.
     let instant = false;
-    if (isInstantTerrainEnabled() && !forceApproximateTerrain && (result.worldSize === 70 || result.isNGP || result.gameMode === "nightmare")) {
+    if (useInstantTerrain) {
       await ensureTelescopeModules();
       if (currentGenerationId !== generationId) return;
       if (!bakedDecorations && !isGLTerrainEnabled()) {
@@ -5545,7 +5550,10 @@ export async function renderGenerationResult(
       if (currentGenerationId !== generationId) return;
       if (glTerrainDeps) instant = await addInstantTerrain(viewer, result, glTerrainDeps,
         masks, () => currentGenerationId === generationId,
-        item => dynamicTiledImages.add(item), wrappedOnFirstPaint,
+        item => {
+          dynamicTiledImages.add(item);
+          if (item.source?.canPresentTerrain) terrainViewport = item.source;
+        }, wrappedOnFirstPaint,
         error => {
           if (currentGenerationId !== generationId) return;
           console.warn('[OSD Bridge] GPU terrain failed; rebuilding approximate layers:', error);
@@ -5572,14 +5580,14 @@ export async function renderGenerationResult(
             && (!isGLTerrainEnabled() || scene.key.startsWith('static_tile/')))])),
       } : result;
       if (awaitingTerrainDraw && preparedScenes) {
-        await addPixelScenes(viewer, preparedScenes.result, generationId, preparedScenes.work, result);
+        await addPixelScenes(viewer, preparedScenes.result, generationId, preparedScenes.work, result, canDrawScenes);
         scenesAttached = true; // The installed scene layer now owns its leases.
       } else {
         // Unsupported GPU paths still need their repeated temple templates.
         // Finish/release the subset first; the decoded cache reuses its art.
         if (preparedScenes) await preparedScenes.work;
         discardPreparedScenes();
-        await addPixelScenes(viewer, sceneResult, generationId, undefined, result);
+        await addPixelScenes(viewer, sceneResult, generationId, undefined, result, awaitingTerrainDraw ? canDrawScenes : undefined);
       }
       if (currentGenerationId !== generationId) return fallbackRender;
     }

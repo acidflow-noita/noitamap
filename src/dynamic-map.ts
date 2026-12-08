@@ -264,6 +264,7 @@ async function runDynamicMapRequest(
   if (gameMode === "nightmare" && parseURL().dailySeed) updateURLWithSeed(seed, false);
   const ngPlus = gameMode === "nightmare" ? 0 : opts.ngPlus ?? 0;
   const modeChanged = currentGameMode !== gameMode || ngPlus !== currentNGPlus;
+  const changingWorld = currentSeed !== null && (modeChanged || seed !== currentSeed);
   if (modeChanged || seed !== currentSeed || !skySelectedAt) {
     skySelectedAt = Date.now();
   }
@@ -278,11 +279,13 @@ async function runDynamicMapRequest(
   const noBaked = ngPlus > 1 || !shouldUseBakedTerrain(window.location.search) || (gameMode === "nightmare" && seed !== NIGHTMARE_DEFAULT_SEED);
   if (showSky && noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt, undefined, modeSky);
   // These changes already require replacement, before Daily detection can
-  // await the network. Stop old cooking/late attachments, retain drawn frames.
+  // await the network. On a different seed, remove its foreground in the same input task.
   const retiredEarly = modeChanged || seed !== currentSeed || currentAllowsBaked !== !noBaked || !dynamicRendered;
   if (retiredEarly) {
     dynamicRendered = false; // returning to this seed must restart its stopped renderer
-    cancelPendingDynamicTerrain();
+    if (changingWorld) {
+      clearDynamicOverlays(viewer, !modeChanged && gameMode === 'normal' && ngPlus === 0);
+    } else cancelPendingDynamicTerrain();
   }
   if (noBaked && isInstantTerrainEnabled()) {
     prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode);
@@ -354,9 +357,8 @@ async function runDynamicMapRequest(
   // replacement completes, lastResult still belongs to the outgoing map.
   dynamicRendered = false;
 
-  // Early GPU preparation replaces the shared renderer before the new map
-  // reaches presentation. Retire the old cooker and lazy plane requests first;
-  // its displayed frames remain attached until the replacement first paints.
+  // Daily detection can also change the renderer for the same seed. Stop its
+  // old requests before preparing the replacement resources.
   if (!retiredEarly) cancelPendingDynamicTerrain();
 
   onLoadingChange?.(true);
@@ -552,7 +554,9 @@ async function runDynamicMapRequest(
     const skyStartedAt = skySelectedAt ?? Date.now();
     const worldCacheKey = worldIdentity(skyStartedAt);
     if (instant) recentScenes = restoreRecentSceneBitmaps(cacheKey, () => myToken === generationToken);
-    const savedView = instant ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);
+    // A reload can paint its saved camera while the UI starts. On a live seed
+    // switch the incoming terrain layer takes the snapshot in normal map order.
+    const savedView = instant && !changingWorld ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);
     let warming = false;
     const warmMissingTerrain = () => {
       if (!instant || warming || myToken !== generationToken) return;

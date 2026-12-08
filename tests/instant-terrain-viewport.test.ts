@@ -101,87 +101,96 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
 }
 
 describe('direct viewport terrain with installed OSD and native canvas', () => {
-  it('keeps the whole map and pointer on sharp frames during an anchored zoom, even with no spare cache', async () => {
+  function frameClock() {
+    let now = 2000;
+    const osdTime = vi.spyOn(OSD, 'now').mockImplementation(() => now);
+    const frameTime = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    cleanups.push(() => { osdTime.mockRestore(); frameTime.mockRestore(); });
+    return () => { now += 16; };
+  }
+
+  it('keeps moving around the visible cursor when wheel input reverses while the worker is busy', async () => {
+    const tick = frameClock();
     const f = fixture(undefined, 0, false, false, false, undefined, true);
-    const vp = f.viewport, originalUpdate = vp.update, originalZoomTo = vp.zoomTo;
-    const point = new OSD.Point(22, 14), anchor = vp.pointFromPixel(point, true);
-    await drain();
-    expect(f.renders[0].plan.scale).toBe(8);
-    const wideImage = f.image(undefined, '#ca5020');
-    await drain(); f.draw(); await drain();
-    vp.zoomTo(1 / 8, anchor, true);
-    vp.update(); f.draw(); await drain();
-    expect(vp.getZoom(false)).toBe(1 / 8);
-    expect(vp.getZoom(true)).toBeGreaterThan(1 / 320);
-    expect(vp.getZoom(true) * 32 * 8).toBeLessThanOrEqual(1);
-    expect(vp.pixelFromPoint(anchor, true).distanceTo(point)).toBeLessThan(1e-6);
-    expect(f.pixel(16, 12)).toEqual([202,80,32,255]);
-    expect(f.renders.at(-1)!.plan.scale).toBe(1);
-    f.image(undefined, '#247ec2'); await drain();
-    // The worker can finish between OSD's update and draw. The old pixels
-    // must survive eviction until a draw at the new camera can replace them.
-    f.draw();
-    expect(f.pixel(2, 3)).toEqual([202,80,32,255]);
-    expect(wideImage.close).not.toHaveBeenCalled();
-    vp.update(); f.draw();
-    expect(vp.getZoom(true)).toBe(1 / 8);
-    expect(vp.pixelFromPoint(anchor, true).distanceTo(point)).toBeLessThan(1e-6);
-    expect(f.pixel(2, 3)).toEqual([36,126,194,255]);
-    expect(wideImage.close).toHaveBeenCalledOnce();
-    f.lifetime.abort();
-    expect(vp.update).toBe(originalUpdate);
-    expect(vp.zoomTo).toBe(originalZoomTo);
+    const vp = f.viewport, nativeUpdate = vp.update, nativeZoom = vp.zoomTo, nativeSpring = vp.zoomSpring.update;
+    const getCenter = vp.getCenter, getZoom = vp.getZoom;
+    await drain(); f.image(undefined, '#ca5020'); await drain(); f.draw(); await drain();
+    function wheel(scroll: number, pixel: any, factor = 1.5) {
+      const anchor = vp.pointFromPixel(pixel, true);
+      f.viewer.raiseEvent('canvas-scroll', { scroll, position: pixel });
+      vp.zoomBy(factor ** scroll, anchor);
+      return anchor;
+    }
+    async function advance(pixel: any, anchor: any, direction: number) {
+      for (let i = 0; i < 5; i++) {
+        const before = vp.getZoom(true);
+        tick(); vp.update(); f.draw(); await drain();
+        const movement = Math.log(vp.getZoom(true) / before) * direction;
+        expect(movement).toBeGreaterThan(0);
+        expect(movement).toBeLessThan(.065);
+        expect(vp.pixelFromPoint(anchor, true).distanceTo(pixel)).toBeLessThan(1e-7);
+      }
+    }
+    const right = new OSD.Point(25, 8);
+    const initial = vp.getZoom(true), anchor = wheel(1, right, 4);
+    await advance(right, anchor, 1);
+    await advance(right, anchor, 1);
+    await advance(right, anchor, 1);
+    // Still crosses the first sampling boundary while the worker is stalled.
+    expect(vp.getZoom(true) / initial).toBeGreaterThan(1.3);
+    expect(f.layer.source.isInstantTerrainBusy()).toBe(true);
+    const left = new OSD.Point(7, 18);
+    await advance(left, wheel(-1, left), -1);
+    expect(vp.getCenter).toBe(getCenter);
+    expect(vp.getZoom).toBe(getZoom);
+    const center = vp.getCenter(true), zoom = vp.getZoom(true);
+    f.lifetime.abort(); tick(); vp.update(); f.draw();
+    expect(vp.getZoom(true)).toBe(zoom);
+    expect(vp.getCenter(true).distanceTo(center)).toBeLessThan(1e-9);
+    expect(vp.update).toBe(nativeUpdate);
+    expect(vp.zoomTo).toBe(nativeZoom);
+    expect(vp.zoomSpring.update).toBe(nativeSpring);
   });
 
-  it('accepts a new pan while zoom detail is in flight and discards a late result from the superseded destination', async () => {
+  it('accepts a pan immediately and discards a late render from the old camera', async () => {
     const f = fixture(undefined, 0, false, false, false, undefined, true);
     const vp = f.viewport;
     await drain(); f.image(undefined, '#ca5020'); await drain(); f.draw();
-    vp.zoomTo(1 / 32, null, true);
-    vp.update(); f.draw(); await drain();
+    vp.panTo(new OSD.Point(-500, -500), true); vp.update(); f.draw(); await drain();
     const waiting = f.renders.at(-1)!;
-    vp.panTo(new OSD.Point(600, 500), true);
-    vp.update(); f.draw(); await drain();
+    const target = new OSD.Point(600, 500);
+    vp.panTo(target, true); vp.update(); f.draw(); await drain();
+    expect(vp.getCenter(true)).toEqual(target);
     expect(waiting.signal.aborted).toBe(true);
-    expect(vp.getCenter(false)).toEqual(new OSD.Point(600, 500));
     const stale = f.image(f.renders.indexOf(waiting), '#ff00ff');
-    await drain();
+    await drain(); f.draw();
     expect(stale.close).toHaveBeenCalledOnce();
-    expect(f.pixel(16, 12)).toEqual([202,80,32,255]);
-    const latest = f.renders.at(-1)!;
-    expect(latest.plan).toMatchObject({x:584,y:488,scale:1});
-    f.image(undefined, '#247ec2'); await drain();
-    vp.update(); f.draw(); await drain();
-    expect(vp.getCenter(true)).toEqual(new OSD.Point(600, 500));
-    expect(f.pixel(16, 12)).toEqual([36,126,194,255]);
+    expect(f.pixel(16, 12)).not.toEqual([255, 0, 255, 255]);
+    f.image(undefined, '#247ec2'); await drain(); f.draw();
+    expect(f.pixel(16, 12)).toEqual([36, 126, 194, 255]);
     expect(f.failure).not.toHaveBeenCalled();
   });
 
-  it('presents the destination terrain together with its native cave-edge artwork', async () => {
+  it('prepares the destination cave artwork without blocking navigation on its promise', async () => {
+    const tick = frameClock();
     const f = fixture(undefined, 0, false, false, false, undefined, true);
-    let finished = false, finish!: () => void;
-    const work = new Promise<void>(resolve => { finish = () => { finished = true; resolve(); }; });
-    const edges = {
-      setNavigation: vi.fn(),
-      prepare: vi.fn((area: { left: number; right: number }) => area.right - area.left < 100 ? work : Promise.resolve()),
-      ready: (area: { left: number; right: number }) => area.right - area.left >= 100 || finished,
-    };
+    let finish!: () => void;
+    const work = new Promise<void>(resolve => { finish = resolve; });
+    const edges = { setNavigation: vi.fn(), prepare: vi.fn(() => work), ready: () => false };
     const artwork = new OSD.TileSource({ width: 2000, height: 2000, tileSize: 512 });
     artwork.__worldEdgeDetail = edges;
     artwork.__drawViewport = () => true;
     f.attach(artwork);
-    await drain(); f.image(undefined, '#204080'); await drain(); f.draw(); await drain();
+    await drain(); f.image(); await drain(); f.draw(); await drain();
     const vp = f.viewport;
-    vp.zoomTo(1 / 32, null, true);
-    await drain(); f.image(undefined, '#80c0e0'); await drain(); vp.update(); f.draw(); await drain();
-    expect(edges.prepare.mock.calls.at(-1)![0]).toMatchObject({left:-16,right:16});
-    expect(vp.getZoom(true)).toBeLessThan(vp.getZoom(false));
-    expect(f.pixel(8, 8)).toEqual([32,64,128,255]);
-    finish(); await drain(); vp.update(); f.draw();
-    expect(vp.getZoom(true)).toBe(vp.getZoom(false));
-    expect(f.pixel(8, 8)).toEqual([128,192,224,255]);
+    vp.zoomTo(1 / 32, null, true); await drain();
+    expect(edges.prepare).toHaveBeenCalledWith(expect.objectContaining({ left: -16, right: 16 }), 32, 24, expect.any(Function));
+    const widths: number[] = [];
+    for (let i = 0; i < 10; i++) { tick(); vp.update(); f.draw(); widths.push(vp.getBounds(true).width); }
+    expect(widths.every((width, i) => width < (i ? widths[i - 1] : 320))).toBe(true);
+    finish(); await drain();
     f.lifetime.abort();
-    expect(edges.setNavigation.mock.calls).toEqual([[true],[false]]);
+    expect(edges.setNavigation.mock.calls).toEqual([[true], [false]]);
   });
 
   it('starts preparing a drag on pan input before OSD enters its draw loop', async () => {
@@ -398,16 +407,18 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     const old = f.image(0); await drain();
     expect(f.renders).toHaveLength(2);
     expect(f.renders[1].plan.x).toBe(100);
-    // Same-revision old-camera pixels remain available while the latest view
-    // renders; they are reprojected, never stretched over the new world area.
+    // The first frame must cover the actual camera. Keep these pixels cached
+    // without exposing a partial new seed over the background.
     f.navigate(8); f.draw();
-    expect(f.pixel(0, 12)).toEqual([224, 64, 32, 255]);
+    expect(f.pixel(0, 12)[3]).toBe(0);
     expect(f.pixel(30, 12)[3]).toBe(0);
     const second = f.image(1, '#20c060'); await drain();
     expect(old.close).not.toHaveBeenCalled();
     expect(f.renders).toHaveLength(3);
     expect(f.renders[2].plan.x).toBe(8);
-    f.image(2); await drain();
+    f.image(2); await drain(); f.draw(); await drain();
+    expect(f.pixel(0, 12)).toEqual([224, 64, 32, 255]);
+    expect(f.firstPaint).toHaveBeenCalledOnce();
     expect(second.close).not.toHaveBeenCalled();
     expect(f.layer.isBusy()).toBe(false);
   });

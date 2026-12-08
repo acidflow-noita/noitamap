@@ -129,7 +129,9 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
     let done!: (bitmap: ImageBitmap) => void;
     const load = vi.fn(() => new Promise<ImageBitmap>(resolve => { done = resolve; }));
     const hidden = vi.fn(), redraw = vi.fn();
-    const { source } = createPixelSceneTileSource({ bitmapByKey: images, generationId: 8, redraw, items: [
+    let terrainReady = false;
+    const { source } = createPixelSceneTileSource({ bitmapByKey: images, generationId: 8, redraw,
+      canDraw: () => terrainReady, items: [
       { sceneKey: 'room', previewKey: 'preview', loadBitmap: load, osdX: 0, osdY: 0, w: 8, h: 8 },
       { sceneKey: 'west', previewKey: 'preview', loadBitmap: hidden, osdX: 250, osdY: 0, w: 8, h: 8 },
     ] });
@@ -137,6 +139,10 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
       const ctx = createCanvas(10, 10).getContext('2d');
       const draw = () => source.__drawViewport(ctx, { imageToViewportCoordinates: (x: number, y: number) => ({ x, y }) },
         { pixelFromPoint: (p: { x: number; y: number }) => ({ x: p.x - 50, y: p.y - 50 }) });
+      draw();
+      expect(ctx.getImageData(2, 2, 1, 1).data[3]).toBe(0);
+      expect(load).not.toHaveBeenCalled();
+      terrainReady = true;
       draw(); draw();
       expect(load).toHaveBeenCalledOnce();
       expect(hidden).not.toHaveBeenCalled();

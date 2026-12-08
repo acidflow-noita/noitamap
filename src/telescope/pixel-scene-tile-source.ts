@@ -26,6 +26,7 @@ export function createPixelSceneTileSource(options: {
   /** Shared decoded artwork is released by its layer's lease owner. */
   releaseBitmaps?: () => void;
   redraw?: () => void;
+  canDraw?: () => boolean;
   edges?: WorldEdgeDetail;
 }) {
   const { items, bitmapByKey, generationId, edges } = options;
@@ -71,7 +72,7 @@ export function createPixelSceneTileSource(options: {
     cache.has(source.getTileUrl(tile.level, tile.x, tile.y));
   source.hasTransparency = () => true;
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
-    if (destroyed) return true;
+    if (destroyed || options.canDraw?.() === false) return true;
     return drawViewportArt(context, item, viewport, width, height, bounds => {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
