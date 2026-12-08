@@ -132,6 +132,9 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
     overlay.style.pointerEvents = 'none'; overlay.style.imageRendering = 'pixelated';
     overlay.getContext('2d')!.drawImage(image, 0, 0);
     osd.addOverlay({ element: overlay, location: new OpenSeadragon.Rect(p.x, p.y, p.width, p.height), checkResize: false });
+    // OSD wraps the canvas in a viewport-sized div. Both elements must let
+    // the map underneath receive pointer input while this snapshot is shown.
+    overlay.parentElement?.style.setProperty('pointer-events', 'none');
     performance.mark('noitamap.generated-view.restored');
     return p;
   })().catch(() => { close(); return undefined; });

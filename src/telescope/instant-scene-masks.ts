@@ -1,5 +1,6 @@
-import { staticSceneBits, type StaticTerrainMask } from "./static-terrain-mask";
+import { prepareStaticSceneBits, type StaticTerrainMask } from "./static-terrain-mask";
 import { prepareAssetJobs } from "./background-idle";
+import { createGenerationCheckpoint } from "./generation-task";
 
 interface Placement {
   key: string;
@@ -29,6 +30,7 @@ export async function loadInstantSceneMasks(
 ): Promise<StaticTerrainMask[]> {
   const keys = [...new Set(placements.map((scene) => scene.key))];
   const byKey = new Map<string, MaskPixels>();
+  const checkpoint = createGenerationCheckpoint();
   await prepareAssetJobs(keys, async key => {
     const raw = await load(key);
     if (
@@ -47,8 +49,7 @@ export async function loadInstantSceneMasks(
       mask = {
         width: raw.width,
         height: raw.height,
-        bits: staticSceneBits(pixels, false, mountain ? (await import('./mountain-stamp-materials')).mountainStampWrites : undefined),
-        airBits: staticSceneBits(pixels, true),
+        ...await prepareStaticSceneBits(pixels, mountain ? (await import('./mountain-stamp-materials')).mountainStampWrites : undefined, checkpoint),
       };
       cache.set(pixels, { byteLength: pixels.byteLength, mask });
     }

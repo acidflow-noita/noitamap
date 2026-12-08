@@ -24,7 +24,8 @@ it('shares one decode with the exact terrain drawer and preserves its ownership 
   const draw = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: draw } as any);
   get.mockResolvedValue({ meta: plan, blob: new Blob() });
-  const v = { viewport: { getBounds: () => plan }, addOverlay: vi.fn(), removeOverlay: vi.fn(),
+  const wrapper = document.createElement('div');
+  const v = { viewport: { getBounds: () => plan }, addOverlay: ({ element }: { element: HTMLElement }) => wrapper.appendChild(element), removeOverlay: vi.fn(),
     addHandler: vi.fn(), removeHandler: vi.fn() };
   const restored = restoreTerrainView(v, 'seed');
   expect(await readTerrainView('seed', { ...plan, x: plan.x + 1 }, v)).toBeUndefined();
@@ -33,6 +34,7 @@ it('shares one decode with the exact terrain drawer and preserves its ownership 
   expect(get).toHaveBeenCalledOnce();
   expect(createImageBitmap).toHaveBeenCalledOnce();
   expect(draw).toHaveBeenCalledWith(image, 0, 0);
+  expect(wrapper.style.pointerEvents).toBe('none');
   clearSavedTerrainView(v);
   expect(v.removeOverlay).toHaveBeenCalledOnce();
   expect(image.close).not.toHaveBeenCalled();
@@ -74,5 +76,66 @@ it('decodes only the last matching seed’s cached artwork and releases a decode
   await restoreRecentSceneBitmaps('regular', () => true).ready;
   const lease = liveSceneBitmaps.acquire(key);
   expect(lease?.bitmap).toBe(ready);
+  lease?.release();
+});
+
+it('takes ownership of worker-decoded artwork and closes stale transfers', async () => {
+  const key = 'shop', image = bitmap(), stale = bitmap();
+  const terminate = vi.fn();
+  let current = true;
+  vi.stubGlobal('createImageBitmap', vi.fn());
+  vi.stubGlobal('Worker', class {
+    terminate = terminate;
+    onmessage!: (event: { data: unknown }) => void;
+    postMessage({ keys, budget }: { keys: string[]; budget: number }) {
+      expect(keys).toEqual([key]);
+      expect(budget).toBeGreaterThan(0);
+      queueMicrotask(() => this.onmessage({ data: { images: [[key, current ? image : stale]] } }));
+    }
+  });
+  restoreRecentSceneBitmaps('seed', () => true).remember([key]);
+  await restoreRecentSceneBitmaps('seed', () => current).ready;
+  const lease = liveSceneBitmaps.acquire(key);
+  expect(lease?.bitmap).toBe(image);
+  lease?.release();
+  liveSceneBitmaps.clear();
+  const next = restoreRecentSceneBitmaps('seed', () => current);
+  current = false;
+  await next.ready;
+  expect(stale.close).toHaveBeenCalledOnce();
+  expect(liveSceneBitmaps.acquire(key)).toBeUndefined();
+  expect(terminate).toHaveBeenCalledTimes(2);
+  expect(getCachedSceneBitmapsBulk).not.toHaveBeenCalled();
+});
+
+it('immediately stops the worker when the user switches seeds', async () => {
+  const terminate = vi.fn(), signal = new AbortController();
+  const late = bitmap();
+  let deliver!: () => void;
+  vi.stubGlobal('createImageBitmap', vi.fn());
+  vi.stubGlobal('Worker', class {
+    terminate = terminate;
+    onmessage!: (event: { data: unknown }) => void;
+    postMessage() { deliver = () => this.onmessage({ data: { images: [['room', late]] } }); }
+  });
+  restoreRecentSceneBitmaps('seed', () => true).remember(['room']);
+  const opening = restoreRecentSceneBitmaps('seed', () => !signal.signal.aborted, signal.signal);
+  signal.abort();
+  deliver();
+  await opening.ready;
+  expect(terminate).toHaveBeenCalledOnce();
+  expect(late.close).toHaveBeenCalledOnce();
+  expect(getCachedSceneBitmapsBulk).not.toHaveBeenCalled();
+});
+
+it('uses the in-page decoder when a worker cannot start', async () => {
+  vi.stubGlobal('Worker', class { constructor() { throw new Error('unavailable'); } });
+  const art = bitmap();
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => art));
+  getCachedSceneBitmapsBulk.mockResolvedValue(new Map([['room', { key: 'room', width: 8, height: 4, blob: new Blob() }]]));
+  restoreRecentSceneBitmaps('seed', () => true).remember(['room']);
+  await restoreRecentSceneBitmaps('seed', () => true).ready;
+  const lease = liveSceneBitmaps.acquire('room');
+  expect(lease?.bitmap).toBe(art);
   lease?.release();
 });

@@ -49,6 +49,16 @@ it('follows camera animation while the pointer remains stationary', () => {
   expect(text()).toBe('(512, 1024)<br>chunk: (1, 2)');
 });
 
+it('reuses the map bounds during zoom and remeasures when the map moves on the page', () => {
+  pointer();
+  for (let i = 0; i < 12; i++) emit('viewport-change');
+  expect(map.getBoundingClientRect).toHaveBeenCalledTimes(1);
+  vi.mocked(map.getBoundingClientRect).mockReturnValue(new DOMRect(105, 220, 400, 300));
+  window.dispatchEvent(new Event('scroll'));
+  expect(projection).toHaveBeenLastCalledWith(expect.objectContaining({ x: 25, y: 30 }), true);
+  expect(map.getBoundingClientRect).toHaveBeenCalledTimes(2);
+});
+
 it('keeps tracking across replacement children and handlers that stop bubbling', () => {
   pointer(); overlay.replaceWith(document.createElement('div'));
   const child = map.firstElementChild!;

@@ -157,6 +157,14 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     loadingDestination.delete(tile);
     if (destination.size || queue.length || recent.size) schedule();
   }
+  function decodeStaticTile({ tile, tiledImage }: any): Promise<void> | undefined {
+    if (!tiledImage.source.__staticBackground && !tiledImage.source.__bakedDzi) return;
+    const record = tile.getCache(tile.originalCacheKey);
+    if (record?.type !== 'image' || typeof record.data?.decode !== 'function') return;
+    // On Firefox a loaded WebP can still be compressed. OSD's canvas drawer
+    // immediately copies it into a 2D context after tile invalidation finishes.
+    return record.data.decode().catch(() => {});
+  }
   function add({ item }: any): void {
     // AppOSD's later add-item handler identifies static base sources; the baked
     // loader tags daily/previous-daily sources in its success callback. Wait for
@@ -226,6 +234,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   viewer.staticBackgroundResidency = stats;
   viewer.world.addHandler('add-item', add);
   viewer.world.addHandler('remove-item', remove);
+  viewer.addHandler('tile-invalidated', decodeStaticTile, null, 10);
   viewer.addHandler('tile-loaded', settled);
   viewer.addHandler('tile-load-failed', settled);
   viewer.addHandler('update-viewport', schedule);
@@ -239,6 +248,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     disposed = true;
     viewer.world.removeHandler('add-item', add);
     viewer.world.removeHandler('remove-item', remove);
+    viewer.removeHandler('tile-invalidated', decodeStaticTile);
     viewer.removeHandler('tile-loaded', settled);
     viewer.removeHandler('tile-load-failed', settled);
     viewer.removeHandler('update-viewport', schedule);

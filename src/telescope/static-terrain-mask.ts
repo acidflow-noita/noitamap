@@ -11,24 +11,45 @@ export interface StaticTerrainMask {
   /** FORCE AIR removes generated cells but still reveals the biome backdrop. */
   airBits?: Uint8Array;
 }
-export function staticSceneBits(
-  data: Uint8Array | Uint8ClampedArray,
-  forceAir = false,
+function packSceneRange(
+  pixels: Uint8Array | Uint8ClampedArray, first: number, end: number,
+  material: Uint8Array | undefined, air: Uint8Array | undefined,
   writesMaterial?: (rgb: number) => boolean,
-): Uint8Array {
-  const bits = new Uint8Array(Math.ceil(data.length / 4 / 8));
-  for (let p = 0; p < data.length / 4; p++) {
+): void {
+  for (let p = first; p < end; p++) {
     const i = p * 4;
-    const air = data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 66;
-    if (
-      data[i + 3] &&
-      (data[i] || data[i + 1] || data[i + 2]) &&
-      air === forceAir &&
-      (!writesMaterial || writesMaterial(data[i] << 16 | data[i + 1] << 8 | data[i + 2]))
-    )
-      bits[p >> 3] |= 1 << (p & 7);
+    if (!pixels[i + 3]) continue;
+    const rgb = pixels[i] << 16 | pixels[i + 1] << 8 | pixels[i + 2];
+    if (rgb === 66) {
+      if (air) air[p >> 3] |= 1 << (p & 7);
+    } else if (material && rgb && (!writesMaterial || writesMaterial(rgb))) {
+      material[p >> 3] |= 1 << (p & 7);
+    }
   }
+}
+
+export function staticSceneBits(data: Uint8Array | Uint8ClampedArray, forceAir = false, writesMaterial?: (rgb: number) => boolean): Uint8Array {
+  const count = data.length >>> 2, bits = new Uint8Array(Math.ceil(count / 8));
+  if (!forceAir || !writesMaterial || writesMaterial(66))
+    packSceneRange(data, 0, count, forceAir ? undefined : bits, forceAir ? bits : undefined, writesMaterial);
   return bits;
+}
+
+/** Pack both masks in a single scan. Large captured mountain images must
+ * give input and painting time even on the first load after a cache update. */
+export async function prepareStaticSceneBits(
+  pixels: Uint8Array, writesMaterial: ((rgb: number) => boolean) | undefined,
+  checkpoint: () => Promise<void> | undefined,
+): Promise<{ bits: Uint8Array; airBits: Uint8Array }> {
+  const count = pixels.length >>> 2;
+  const bits = new Uint8Array(Math.ceil(count / 8)), airBits = new Uint8Array(bits.length);
+  for (let first = 0; first < count; first += 32768) {
+    const pause = checkpoint();
+    if (pause) await pause;
+    const end = Math.min(count, first + 32768);
+    packSceneRange(pixels, first, end, bits, airBits, writesMaterial);
+  }
+  return { bits, airBits };
 }
 
 /** Keep authored static scene pixels in the base map, including the part of

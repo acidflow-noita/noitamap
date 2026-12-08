@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
   createStaticTerrainMask,
+  prepareStaticSceneBits,
   staticSceneBits,
 } from "../src/telescope/static-terrain-mask";
 describe("authored static scene mask", () => {
+  it('yields between blocks without losing material or FORCE AIR at a block boundary', async () => {
+    const data = new Uint8Array(32771 * 4);
+    data.set([0, 0, 66, 255, 6, 5, 4, 255, 1, 2, 3, 255, 0, 0, 66, 0], 32767 * 4);
+    const accepts = (rgb: number) => rgb === 0x060504;
+    let resume!: () => void, passes = 0;
+    const masks = prepareStaticSceneBits(data, accepts, () => ++passes === 2
+      ? new Promise<void>(resolve => { resume = resolve; }) : undefined);
+    expect(passes).toBe(2);
+    resume();
+    const { bits, airBits } = await masks;
+    expect(bits.slice(-2)).toEqual(new Uint8Array([0, 1]));
+    expect(airBits.slice(-2)).toEqual(new Uint8Array([128, 0]));
+  });
+
   it("preserves material and force-air but not untouched pixels or the entire bbox", () => {
     const data = new Uint8Array([
       0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 66, 255, 0, 0, 0, 255,

@@ -2568,17 +2568,28 @@ export async function prepareTerrainSceneData(result: GenerationResult): Promise
 function capturedSceneMasks(result: GenerationResult,
   generated = pixelSceneConfig.enabled ? minesEntranceScenes(result).filter(p => entranceLayers(p).mid) : []) {
   const keyAt = (key: string, point: {x: number; y: number}) => key + '|' + point.x + ',' + point.y;
-  const crops = new Map<string, PixelScene[]>();
-  for (const scene of generated) {
-    const key = keyAt(scene.key.split('#')[0], scene.entranceOrigin!);
-    const list = crops.get(key);
-    if (list) list.push(scene); else crops.set(key, [scene]);
-  }
-  const captured = new Map<string, PixelScene>();
-  for (const scene of Object.values(result.pixelScenesByPW).flat())
-    if (isCapturedPixelScene(scene, result)) captured.set(keyAt(scene.key, scene), scene);
-  return loadInstantSceneMasks([...captured.values()], key => ensurePixelSceneData(key, { art: false }),
-    scene => crops.get(keyAt(scene.key, scene)));
+  const build = () => {
+    const crops = new Map<string, PixelScene[]>();
+    for (const scene of generated) {
+      const key = keyAt(scene.key.split('#')[0], scene.entranceOrigin!);
+      const list = crops.get(key);
+      if (list) list.push(scene); else crops.set(key, [scene]);
+    }
+    const captured = new Map<string, PixelScene>();
+    for (const scenes of Object.values(result.pixelScenesByPW)) {
+      for (const scene of scenes) {
+        if (isCapturedPixelScene(scene, result)) captured.set(keyAt(scene.key, scene), scene);
+      }
+    }
+    return loadInstantSceneMasks([...captured.values()], key => ensurePixelSceneData(key, { art: false }),
+      scene => crops.get(keyAt(scene.key, scene)));
+  };
+  // These masks only protect captured artwork. Entrance cutouts vary by
+  // placement and by which middle layers are enabled.
+  const config = sceneFilterConfig(result);
+  if (!config) return build();
+  const cutouts = generated.map(s => [s.key, s.entranceOrigin!.x, s.entranceOrigin!.y, s.x, s.y, s.width, s.height]);
+  return preparedWorldPart(result.worldCacheKey, 'captured-masks/v1/' + JSON.stringify([config, cutouts]), build);
 }
 
 /** Reuse raw scene pixels already loaded by the generator. Only the mask is

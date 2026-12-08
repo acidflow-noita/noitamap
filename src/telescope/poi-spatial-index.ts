@@ -55,7 +55,13 @@ async function loadSpritesheet(): Promise<HTMLImageElement> {
     } catch { /* Sites restricting fetch can still permit same-origin images. */ }
     const image = (url: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image();
-      img.onload = () => resolve(img);
+      // Firefox can fire load with the entire sheet still compressed. A
+      // synchronous first draw then blocks the visible map on PNG decoding.
+      img.decoding = 'async';
+      img.onload = async () => {
+        try { await img.decode?.(); } catch { /* A loaded image may still be drawable. */ }
+        resolve(img);
+      };
       img.onerror = reject;
       img.src = url;
     });

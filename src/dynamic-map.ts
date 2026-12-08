@@ -553,7 +553,7 @@ async function runDynamicMapRequest(
     ]) : undefined;
     const skyStartedAt = skySelectedAt ?? Date.now();
     const worldCacheKey = worldIdentity(skyStartedAt);
-    if (instant) recentScenes = restoreRecentSceneBitmaps(cacheKey, () => myToken === generationToken);
+    if (instant) recentScenes = restoreRecentSceneBitmaps(cacheKey, () => myToken === generationToken, signal);
     // A reload can paint its saved camera while the UI starts. On a live seed
     // switch the incoming terrain layer takes the snapshot in normal map order.
     const savedView = instant && !changingWorld ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);

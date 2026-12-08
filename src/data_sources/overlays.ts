@@ -66,6 +66,7 @@ export type AreaOfInterest = {
 type OSDOverlay = {
   element: HTMLElement;
   location: Rect | Point;
+  checkResize?: boolean;
   name?: string;
 };
 
@@ -621,6 +622,9 @@ function createPOI(poi: PointOfInterest, overlayType?: OverlayKey): OSDOverlay {
   return {
     element: el,
     location: new Point(x, y),
+    // OSD anchors the pin at its top left. CSS centers the actual marker,
+    // including when the icon loads or the popup changes size.
+    checkResize: false,
   };
 }
 
