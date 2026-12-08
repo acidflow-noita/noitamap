@@ -10,12 +10,20 @@ type ViewPlan = InstantTerrainViewportPlan;
 const pending = new WeakMap<object, {
   key: string;
   take(plan: ViewPlan): Promise<ImageBitmap | undefined>;
+  takeRegion(): Promise<{ plan: ViewPlan; image: ImageBitmap } | undefined>;
   close(): void;
 }>();
 
 function sameGrid(a: ViewPlan, b: ViewPlan) {
   return a.x === b.x && a.y === b.y && a.scale === b.scale &&
     a.pixelWidth === b.pixelWidth && a.pixelHeight === b.pixelHeight;
+}
+
+function cropGrid(stored: ViewPlan, wanted: ViewPlan) {
+  if (stored.scale !== wanted.scale) return;
+  const x = (wanted.x - stored.x) / stored.scale, y = (wanted.y - stored.y) / stored.scale;
+  if (Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 &&
+    x + wanted.pixelWidth <= stored.pixelWidth && y + wanted.pixelHeight <= stored.pixelHeight) return { x, y };
 }
 
 async function decode(blob: Blob, plan: ViewPlan): Promise<ImageBitmap | undefined> {
@@ -30,27 +38,55 @@ export async function readTerrainView(key: string, plan: ViewPlan, viewer?: obje
   if (opening?.key === key) return opening.take(plan);
   try {
     const stored = await frames.get(keyFor(key));
-    if (stored && sameGrid(stored.meta, plan)) return await decode(stored.blob, plan);
+    if (!stored) return;
+    if (sameGrid(stored.meta, plan)) return await decode(stored.blob, plan);
+    const crop = cropGrid(stored.meta, plan);
+    if (crop) return await createImageBitmap(stored.blob, crop.x, crop.y, plan.pixelWidth, plan.pixelHeight);
   } catch { /* An unreadable optional snapshot falls back to the seed renderer. */ }
 }
 
-export function saveTerrainView(key: string, plan: InstantTerrainViewportPlan, image: CanvasImageSource): void {
-  const saved = Date.now();
-  // Capture the current terrain buffer while it is valid. The GPU can discard it
-  // after this paint. Only the original pixel grid can satisfy a reload. The
-  // image store bounds the compressed PNG bytes regardless of display size.
+/** The viewport owns its live image. Give the encoder an independent handle
+ * so navigation and a new seed can retire the displayed frame immediately. */
+export function saveTerrainView(key: string, plan: ViewPlan, image: CanvasImageSource): void {
+  const saved = Date.now(), revision = keyFor(key);
+  if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function') {
+    void createImageBitmap(image).then(bitmap => {
+      let worker: Worker;
+      try { worker = new Worker(new URL('./generated-view-encoder.ts', import.meta.url), { type: 'module' }); }
+      catch { bitmap.close(); return; }
+      const timer = setTimeout(() => worker.terminate(), 30000);
+      const finish = () => { clearTimeout(timer); worker.terminate(); };
+      worker.onerror = worker.onmessageerror = finish;
+      worker.onmessage = ({ data }) => {
+        finish();
+        if (data instanceof Blob) void frames.put(revision, data, plan, saved);
+      };
+      try { worker.postMessage(bitmap, [bitmap]); }
+      catch { bitmap.close(); finish(); }
+    }).catch(() => {});
+    return;
+  }
   let canvas: HTMLCanvasElement;
   if (image instanceof HTMLCanvasElement) canvas = image;
   else {
     canvas = document.createElement('canvas');
     canvas.width = plan.pixelWidth;
     canvas.height = plan.pixelHeight;
-    const context = canvas.getContext('2d')!;
-    context.imageSmoothingEnabled = false;
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    canvas.getContext('2d')!.drawImage(image, 0, 0);
   }
-  const revision = keyFor(key);
   canvas.toBlob(blob => { if (blob) void frames.put(revision, blob, plan, saved); }, 'image/png');
+}
+
+/** Hand off the actual stored rectangle even if a wheel event already changed
+ * the camera. The drawing layer always anchors it to its original world grid. */
+export async function takeSavedTerrainRegion(key: string, viewer: object) {
+  const opening = pending.get(viewer);
+  if (opening?.key === key) return opening.takeRegion();
+  const stored = await frames.get(keyFor(key));
+  if (stored) {
+    const image = await decode(stored.blob, stored.meta);
+    if (image) return { plan: stored.meta, image };
+  }
 }
 
 export function clearSavedTerrainView(viewer: any): void {
@@ -99,9 +135,20 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
     performance.mark('noitamap.generated-view.restored');
     return p;
   })().catch(() => { close(); return undefined; });
-  pending.set(osd, { key, close, async take(plan) {
+  pending.set(osd, { key, close, async takeRegion() {
+    const plan = await ready;
+    if (!plan || closed || !bitmap) return;
+    const image = bitmap;
+    bitmap = undefined;
+    return { plan, image };
+  }, async take(plan) {
     const p = await ready;
-    if (!p || closed || !sameGrid(p, plan)) return;
+    if (!p || closed || !bitmap) return;
+    if (!sameGrid(p, plan)) {
+      const crop = cropGrid(p, plan);
+      if (crop) return createImageBitmap(bitmap, crop.x, crop.y, plan.pixelWidth, plan.pixelHeight);
+      return;
+    }
     const image = bitmap;
     bitmap = undefined;
     return image;

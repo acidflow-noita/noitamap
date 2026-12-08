@@ -2,7 +2,7 @@ import { readWorldPart } from "./prepared-world-cache";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
-import { createTerrainViewportCompositor } from './terrain-viewport-compositor';
+import { createTerrainViewportCompositor, renderWorkerViewport } from './terrain-viewport-compositor';
 import type { createGPUViewportCompositor } from './gpu-viewport-compositor';
 
 if (typeof window === "undefined") (globalThis as any).window = self;
@@ -214,9 +214,16 @@ self.onmessage = ({ data }) => {
           throw new DOMException('Obsolete terrain generation', 'AbortError');
         if (!presentation) throw new Error('Viewport masks are not ready');
         const started = performance.now();
-        const canvas = presentation.render(resources, data.plan);
-        if (renderer.gl.getError()) throw new Error('GPU viewport draw failed');
-        const bitmap = (canvas as unknown as OffscreenCanvas).transferToImageBitmap();
+        const compositor = presentation;
+        const bitmap = await renderWorkerViewport(data.plan, part => {
+          const canvas = compositor.render(resources, part);
+          if (renderer.gl.getError()) throw new Error('GPU viewport draw failed');
+          return canvas as unknown as OffscreenCanvas;
+        }, async () => {
+          self.postMessage({ id, progress: true });
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (cancelled.has(id) || token !== latestToken) throw new DOMException('Obsolete terrain frame', 'AbortError');
+        });
         self.postMessage({ id, bitmap, renderMs: performance.now() - started }, [bitmap]);
       } else if (type === "render") {
         if (token !== activeToken || token !== latestToken)

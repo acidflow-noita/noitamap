@@ -20,8 +20,8 @@ if (
       workerScript: new URL(import.meta.url),
     });
     const create = document.createElement.bind(document);
-    const gpuCanvas = () => {
-      const canvas = graphics.createCanvas();
+    const gpuCanvas = (width = 1, height = 1) => {
+      const canvas = graphics.createCanvas(width, height);
       canvas.transferToImageBitmap = () => {
         // N-API canvas owns an external ArrayBuffer; Node cannot transfer it.
         const pixels = new Uint8ClampedArray(
@@ -29,7 +29,11 @@ if (
             .getContext("2d")
             .getImageData(0, 0, canvas.width, canvas.height).data,
         );
-        return { width: canvas.width, height: canvas.height, pixels };
+        const bitmap = createCanvas(canvas.width, canvas.height);
+        bitmap.getContext('2d').putImageData(new ImageData(pixels, canvas.width, canvas.height), 0, 0);
+        bitmap.pixels = pixels;
+        bitmap.close = () => { bitmap.width = bitmap.height = 0; };
+        return bitmap;
       };
       return canvas;
     };
@@ -37,8 +41,8 @@ if (
       tag === "canvas" ? gpuCanvas() : create(tag);
     if (workerData.role === "web-worker") {
       globalThis.OffscreenCanvas = class {
-        constructor() {
-          return gpuCanvas();
+        constructor(width, height) {
+          return gpuCanvas(width, height);
         }
       };
       let archivesAllowed = false;
@@ -51,7 +55,11 @@ if (
         return fetch(url, ...args);
       };
       globalThis.postMessage = (data, transfer = []) => {
-        if (data.bitmap) transfer = [data.bitmap.pixels.buffer];
+        if (data.bitmap) {
+          const { width, height, pixels } = data.bitmap;
+          data.bitmap = { width, height, pixels };
+          transfer = [pixels.buffer];
+        }
         parentPort.postMessage(data, transfer);
       };
       await import(pathToFileURL(workerData.entry).href);

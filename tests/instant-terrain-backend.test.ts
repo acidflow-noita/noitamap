@@ -707,43 +707,24 @@ it("cancels an entire viewport frame and closes the late transfer without cancel
   releaseInstantTerrainBackend();
 });
 
-it.each([false, true])('assembles large worker frames on the parent grid and releases every transfer (abort %s)', async cancel => {
+it.each([false, true])('receives only the complete large frame and observes strip progress (abort %s)', async cancel => {
   const { prepareInstantTerrain } = await import('../src/telescope/instant-terrain-backend');
   const handle = await prepareInstantTerrain(generation(), deps());
   await handle.configureViewport(viewportInputs());
-  const drawImage = vi.fn(), finished = { close: vi.fn() }, transfer = vi.fn(() => finished);
-  vi.stubGlobal('OffscreenCanvas', class {
-    constructor(public width: number, public height: number) {}
-    getContext() { return { drawImage }; }
-    transferToImageBitmap = transfer;
-  });
+  const finished = { close: vi.fn() }, createSurface = vi.fn();
+  vi.stubGlobal('OffscreenCanvas', createSurface);
   const plan = { x: -44100, y: 7200, width: 2048, height: 1200, scale: 2, pixelWidth: 1024, pixelHeight: 600 };
   const controller = new AbortController(), worker = TestWorker.instances[0];
   const drawing = handle.renderViewport(plan, controller.signal);
   const result = cancel ? expect(drawing).rejects.toMatchObject({ name: 'AbortError' }) : expect(drawing).resolves.toBe(finished);
-  let rows = 0, strips = 0;
-  while (rows < plan.pixelHeight) {
-    const request = worker.sent.at(-1), part = request.plan, bitmap = { close: vi.fn() };
-    expect(request.type).toBe('frame');
-    expect(part).toMatchObject({ x: plan.x, y: plan.y + rows * plan.scale, pixelWidth: plan.pixelWidth,
-      scale: plan.scale, samplingPlan: { x: plan.x, y: plan.y, pixelWidth: plan.pixelWidth, pixelHeight: plan.pixelHeight } });
-    expect(transfer).not.toHaveBeenCalled();
-    if (cancel && strips === 1) {
-      controller.abort();
-      worker.reply({ id: request.id, bitmap });
-      expect(bitmap.close).toHaveBeenCalledOnce();
-      break;
-    }
-    worker.reply({ id: request.id, bitmap });
-    await Promise.resolve(); await Promise.resolve();
-    expect(drawImage).toHaveBeenLastCalledWith(bitmap, 0, rows);
-    expect(bitmap.close).toHaveBeenCalledOnce();
-    rows += part.pixelHeight;
-    strips++;
-  }
+  const request = worker.sent.at(-1);
+  expect(request).toMatchObject({ type: 'frame', plan });
+  worker.reply({ id: request.id, progress: true });
+  if (cancel) controller.abort();
+  worker.reply({ id: request.id, bitmap: finished });
   await result;
-  expect(transfer).toHaveBeenCalledTimes(cancel ? 0 : 1);
-  if (!cancel) { expect(rows).toBe(plan.pixelHeight); expect(strips).toBeGreaterThan(1); }
+  expect(finished.close).toHaveBeenCalledTimes(cancel ? 1 : 0);
+  expect(createSurface).not.toHaveBeenCalled();
 });
 
 it("rejects a previous seed's viewport frame and closes it when reseeding finishes first", async () => {

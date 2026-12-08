@@ -105,6 +105,7 @@ import {
 import { getCurrentIsDaily, getCurrentDynamicSeed } from '../dynamic-map';
 import {
   buildMarkerData,
+  canPrepareMarkersInWorker,
   getAtlas,
   getSpritesheet,
   getSpriteKey,
@@ -483,16 +484,18 @@ let dynamicBlobUrls: string[] = [];
  * if a newer generation starts while we're awaiting async operations.
  */
 let currentGenerationId = 0;
-let currentMarkerRequestId = 0;
+let markerController: AbortController | undefined;
 let pendingMarkerProgressGeneration: number | undefined;
 
 /** Unlock variants share terrain, but only the latest marker request may publish. */
 function beginMarkerRequest(generationId: number) {
-  const requestId = ++currentMarkerRequestId;
+  markerController?.abort();
+  markerController = new AbortController();
+  const { signal } = markerController;
   if (pendingMarkerProgressGeneration !== generationId) pendingMarkerProgressGeneration = undefined;
-  const isCurrent = () => currentGenerationId === generationId && currentMarkerRequestId === requestId;
+  const isCurrent = () => currentGenerationId === generationId && !signal.aborted;
   return {
-    isCurrent,
+    isCurrent, signal,
     // An unlock refresh inherits an initial marker layer's unfinished progress.
     // Ordinary unlock changes do not open a new loading interval.
     completeProgress: () => {
@@ -508,6 +511,7 @@ export function cancelPendingDynamicTerrain(): void {
   // A retired presentation may still be waiting for modules or scene masks,
   // before addInstantTerrain creates the lifetime that clear can abort.
   currentGenerationId++;
+  markerController?.abort();
   pendingMarkerProgressGeneration = undefined;
   clearInstantTerrain();
 }
@@ -522,6 +526,7 @@ export function clearDynamicOverlays(viewer: any): void {
   clearPortalAnimations();
   // Invalidate any in-flight async generation so it won't render on top of the new map
   currentGenerationId++;
+  markerController?.abort();
   pendingMarkerProgressGeneration = undefined;
   liveSceneBitmaps.clear();
   resetPersistentBiomeBackgrounds();
@@ -5437,12 +5442,13 @@ export async function renderGenerationResult(
     completeTerrainDraw(true);
   };
 
-  // Bakes already contain terrain and sprites. Live POI preparation waits for
-  // the visible terrain, so atlas/index work cannot hold up its first frame.
-  const prepareMarkers = () => buildMarkerData(result).then(
+  // Prepare the world-wide hit targets alongside terrain in their own worker.
+  // Local fallback stays behind the first terrain frame.
+  const prepareMarkers = () => buildMarkerData(result, markerRequest.signal, true).then(
     value => ({ value }), error => ({ error }),
   );
-  const markerDataReady = bakedDZIs?.length ? prepareMarkers() : undefined;
+  const markerDataReady = bakedDZIs?.length || (typeof Worker !== 'undefined' && canPrepareMarkersInWorker(result))
+    ? prepareMarkers() : undefined;
 
   // Biome layer: prefer baked DZIs from CF Static Assets workers when the
   // probe in dynamic-map.ts already validated them for this seed. Falls back
@@ -5628,6 +5634,8 @@ export async function renderGenerationResult(
         // 2. Add as a custom OSD tiled layer
         if (bakedDecorations && bakedDZIs) clipLegacyStatueNuggets(bakedDZIs, visibleMarkerData.items);
         const markerTileSource = createMarkerTileSource(visibleMarkerData);
+        await markerTileSource.prepareOverview?.(viewer, markerRequest.signal);
+        if (!markerRequest.isCurrent()) { markerTileSource.destroy?.(); return; }
         viewer.addTiledImage({
           tileSource: markerTileSource,
           x: visibleMarkerData.originX,
@@ -5720,7 +5728,7 @@ export async function rebuildAltLayers(
     if (!markerRequest.isCurrent()) return;
 
     // 4. Build new marker data
-    markerData = await buildMarkerData(result);
+    markerData = await buildMarkerData(result, markerRequest.signal);
   } catch (error) {
     if (!markerRequest.isCurrent()) return;
     markerRequest.completeProgress();
@@ -5730,6 +5738,8 @@ export async function rebuildAltLayers(
 
   // 5. Add as a custom OSD tiled layer
   const markerTileSource = createMarkerTileSource(markerData);
+  await markerTileSource.prepareOverview?.(viewer, markerRequest.signal);
+  if (!markerRequest.isCurrent()) { markerTileSource.destroy?.(); return; }
   installClickHandler(viewer, markerData);
   activeMarkerData = markerData;
   rebuildHighValueOverlays();

@@ -24,7 +24,7 @@ import { parseURL, updateURLWithSeed, clearSeedParams } from "./data_sources/url
 import { getCachedGeneration, cacheGeneration } from "./telescope/tile-cache";
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, type GenerationResult } from "./telescope/telescope-adapter";
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
-import { prewarmInstantTerrain, releaseInstantTerrainBackend, usesDirectTerrainGPU } from "./telescope/instant-terrain-backend";
+import { prewarmInstantTerrain, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
 import { getUnlocksFromURL, unlocksChanged, UNLOCK_KEYS, getUrlUnlockKind } from "./unlocks";
 import { getPillarFlagsFromURL } from "./pillars-unlocks";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
@@ -588,7 +588,7 @@ async function runDynamicMapRequest(
       // free for its artwork. A missing snapshot still starts preparation early.
       if (usable && myToken === generationToken && isInstantTerrainEnabled())
         void savedView.then(visible => {
-          if (myToken === generationToken && !(visible && usesDirectTerrainGPU()))
+          if (myToken === generationToken && !visible)
             return prepareInstantTerrainResources(usable, () => myToken === generationToken);
         }).catch(error =>
           console.warn("[DynamicMap] Terrain preparation unavailable:", error));

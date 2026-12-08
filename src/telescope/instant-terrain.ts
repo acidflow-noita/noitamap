@@ -1,5 +1,6 @@
 import { preparedWorldPart } from "./prepared-world-cache";
-import { readTerrainView, saveTerrainView } from './generated-view-cache';
+import { waitForGenerationWork } from './generation-task';
+import { readTerrainView, saveTerrainView, takeSavedTerrainRegion } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
 import { createInstantClip } from "./instant-terrain-clip";
 import { createInstantTerrainViewport } from "./instant-terrain-viewport";
@@ -17,12 +18,12 @@ import {
 import type { StaticTerrainMask } from "./static-terrain-mask";
 import { scheduleTerrainWork, wakeTerrainWorkQueue } from "./terrain-work-queue";
 import { setTerrainPlane } from "./instant-terrain-plane";
-import { prepareInstantTerrain, usesDirectTerrainGPU } from "./instant-terrain-backend";
+import { prepareInstantTerrain } from "./instant-terrain-backend";
 import { smoothInstantTile } from "../osd-pixel-rendering";
 import { InstantTerrainCache, copyTerrainContext } from "./instant-terrain-cache";
 import { createInstantCoverage, INSTANT_COVERAGE_EXTRA_LEVELS } from "./instant-terrain-coverage";
 import { RetainedTerrain, retainedTerrainIdentityAsync, type RetainedTerrainRegion, type RetainedTile } from './retained-terrain';
-import { copyTerrainFrame } from './terrain-frame';
+import { releaseTerrainImage, copyTerrainFrame } from './terrain-frame';
 import { createInstantTerrainCooker } from './instant-terrain-cooker';
 export { smoothInstantTile } from "../osd-pixel-rendering";
 
@@ -697,7 +698,7 @@ export async function addInstantTerrain(
     const canvasViewport = osd.drawer?.getType?.() === 'canvas' && typeof osd.drawer._drawTiles === 'function';
     // A saved camera has already been shaded and clipped. Its original terrain
     // layer needs neither the driver's shader nor the world's cutout masks.
-    const restoreDirectView = canvasViewport && restoreTerrain && !!generationKey && usesDirectTerrainGPU();
+    const restoreViewport = canvasViewport && restoreTerrain && !!generationKey;
     async function loadInputs() {
       const masks = typeof sceneMasks === 'function' ? await sceneMasks() : sceneMasks;
       lifetime.signal.throwIfAborted();
@@ -715,9 +716,9 @@ export async function addInstantTerrain(
     }
     let inputsReady: ReturnType<typeof loadInputs> | undefined;
     const getInputs = () => inputsReady ??= loadInputs();
-    let mainRenderer = restoreDirectView ? undefined : (await Promise.all([getRenderer(0), getInputs()]))[0];
+    let mainRenderer = restoreViewport ? undefined : (await Promise.all([getRenderer(0), getInputs()]))[0];
     lifetime.signal.throwIfAborted();
-    const direct = restoreDirectView || (canvasViewport && typeof mainRenderer.configureViewport === 'function');
+    const direct = restoreViewport || (canvasViewport && typeof mainRenderer.configureViewport === 'function');
     const retentionIdentity = direct ? undefined : await retainedTerrainIdentityAsync(gen, (await getInputs()).masks, lifetime.signal);
     let configuring: Promise<any> | undefined;
     const readyRenderer = () => configuring ??= Promise.all([getRenderer(0), getInputs()]).then(async ([renderer, inputs]) => {
@@ -726,7 +727,7 @@ export async function addInstantTerrain(
       if (direct) await renderer.configureViewport(inputs);
       lifetime.signal.throwIfAborted();
       mainRenderer = renderer;
-      if (restoreDirectView) {
+      if (restoreViewport) {
         osd.forceRedraw?.();
         if (painted) console.info('[Instant terrain] Live renderer ready', {
           backend: stats.backend, shaderWarmupMs: stats.shaderWarmupMs, sinceRequestMs: Math.round(performance.now() - generationStartedAt),
@@ -734,7 +735,7 @@ export async function addInstantTerrain(
       }
       return renderer;
     });
-    if (!restoreDirectView) await readyRenderer();
+    if (!restoreViewport) await readyRenderer();
     if (!isCurrent() || lifetime.signal.aborted)
       throw new DOMException('Obsolete terrain generation', 'AbortError');
     osd.addHandler("tile-drawn", onDraw);
@@ -808,13 +809,22 @@ export async function addInstantTerrain(
       const bounds = { x: minX, y: WORLD_TOP - WORLD_HEIGHT, width: maxX - minX, height: 3 * WORLD_HEIGHT };
 
       let emptyViewReported = false, checkingEmptyView = false;
-      let savedViewKey = restoreTerrain ? generationKey : undefined;
       let savedFrame: ImageBitmap | undefined;
       viewport = createInstantTerrainViewport({
         saveRestingFrame: generationKey ? (plan, image) => saveTerrainView(generationKey, plan, image) : undefined,
         isSavedFrame: image => image === savedFrame,
+        restoreFrame: restoreViewport && generationKey ? async () => {
+          const region = await takeSavedTerrainRegion(generationKey, osd).catch(() => undefined);
+          if (!region) return;
+          try {
+            await waitForGenerationWork(presentationReady, lifetime.signal);
+            lifetime.signal.throwIfAborted();
+            savedFrame = region.image;
+            return region;
+          } catch (error) { region.image.close(); throw error; }
+        } : undefined,
         viewer: osd, bounds, signal: lifetime.signal,
-        get initialOverview() { return !restoreDirectView || !!mainRenderer; },
+        initialOverview: true,
         emptyView() {
           if (emptyViewReported || checkingEmptyView) return;
           checkingEmptyView = true;
@@ -827,7 +837,8 @@ export async function addInstantTerrain(
             firstPaint();
           }).catch(fail);
         },
-        get renderFrameNow() { return mainRenderer?.renderViewportSync; },
+        padNavigation: true,
+        cacheWideWorld: !!generationKey,
         async renderFrame(plan, signal, preparingOverview) {
           const waitForArtwork = () => preparingOverview ? Promise.resolve() : new Promise<void>((resolve, reject) => {
             const abort = () => reject(signal.reason);
@@ -836,45 +847,48 @@ export async function addInstantTerrain(
             presentationReady.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
           });
           signal.throwIfAborted();
-          if (savedViewKey && !preparingOverview) {
-            const key = savedViewKey;
-            savedViewKey = undefined;
-            const saved = await readTerrainView(key, plan, osd);
+          const coversWorld = generationKey && plan.x <= bounds.x && plan.y <= bounds.y && plan.x + plan.width >= bounds.x + bounds.width
+            && plan.y + plan.height >= bounds.y + bounds.height;
+          const cacheKey = generationKey && (preparingOverview ? generationKey + '|terrain-overview'
+            : coversWorld ? generationKey + '|terrain-level/' + plan.scale : undefined);
+          if (cacheKey && restoreViewport) {
+            const saved = await readTerrainView(cacheKey, plan);
             if (saved) {
-              try { await waitForArtwork(); signal.throwIfAborted(); savedFrame = saved; return saved; }
+              try { await waitForArtwork(); signal.throwIfAborted(); return saved; }
               catch (error) { saved.close(); throw error; }
             }
-            signal.throwIfAborted();
           }
           const renderer = mainRenderer ?? await readyRenderer();
           signal.throwIfAborted();
           if (renderer.renderViewportSync) {
-            // All terrain inputs and cutouts are already configured. Warm the
-            // real requested frame while artwork finishes, then publish only
-            // after both are ready. A separate world overview adds no coverage
-            // to this synchronous navigation path.
+            // Submit the real frame before artwork is ready. Keep the wait and
+            // the copy out of the viewer's input and drawing callbacks.
             renderer.renderViewportSync(plan);
             await Promise.all([renderer.waitForViewport(signal), waitForArtwork()]);
             signal.throwIfAborted();
             // Republish from retained GPU textures after the wait: WebGL may
             // discard its default drawing buffer between animation frames.
             const image = renderer.renderViewportSync(plan);
-            const canvas = document.createElement('canvas');
-            canvas.width = plan.pixelWidth; canvas.height = plan.pixelHeight;
-            canvas.getContext('2d')!.drawImage(image, 0, 0);
-            return canvas;
+            const owned = typeof createImageBitmap === 'function' ? await createImageBitmap(image)
+              : copyTerrainFrame(image, plan.pixelWidth, plan.pixelHeight);
+            if (cacheKey && !signal.aborted) saveTerrainView(cacheKey, plan, owned);
+            return owned;
           }
-          await waitForArtwork();
-          signal.throwIfAborted();
           if (!clip!.hasTerrain({ x: plan.x, y: plan.y, scale: plan.scale, width: plan.pixelWidth, height: plan.pixelHeight })) {
+            await waitForArtwork();
+            signal.throwIfAborted();
             const empty = document.createElement('canvas');
             empty.width = plan.pixelWidth; empty.height = plan.pixelHeight;
             return empty.getContext('2d')!.canvas;
           }
           const image = await renderer.renderViewport(plan, signal);
-          if (image instanceof HTMLCanvasElement)
-            return copyTerrainFrame(image, plan.pixelWidth, plan.pixelHeight);
-          return image;
+          const owned = image instanceof HTMLCanvasElement ? copyTerrainFrame(image, plan.pixelWidth, plan.pixelHeight) : image;
+          try {
+            await waitForArtwork(); signal.throwIfAborted();
+            if (cacheKey) saveTerrainView(cacheKey, plan, owned);
+            return owned;
+          }
+          catch (error) { releaseTerrainImage(owned); throw error; }
         },
         firstPaint(image) {
           if (painted || !isCurrent() || lifetime.signal.aborted) return;
@@ -884,13 +898,13 @@ export async function addInstantTerrain(
           savedFrame = undefined;
           if (!emptyViewReported) firstPaint();
           console.info('[Instant terrain] First complete viewport drawn', { ...stats, firstFrameSource });
-          if (restoreDirectView && !configuring) setTimeout(() => {
+          if (restoreViewport && !configuring) setTimeout(() => {
             if (!lifetime.signal.aborted && isCurrent()) void readyRenderer().catch(fail);
           }, 0);
         },
         onFailure: fail,
       });
-      Object.assign(stats, { presentation: restoreDirectView || mainRenderer?.renderViewportSync ? 'gpu-viewport' : 'viewport',
+      Object.assign(stats, { presentation: restoreViewport || mainRenderer?.renderViewportSync ? 'gpu-viewport' : 'viewport',
         viewport: viewport.stats, cooking: { state: 'not-needed', total: 0, complete: 0 } });
       viewport.source.instantStats = stats;
       const source = viewport.source;

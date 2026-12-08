@@ -1,4 +1,4 @@
-import { collectPortals, type PortalSeed } from './placements';
+import { collectPortals, type PortalPlacement, type PortalSeed } from './placements';
 import type { MarkerItem } from '../telescope/poi-spatial-index';
 
 const portalItems = new Set([
@@ -30,9 +30,9 @@ export function usesDustAnimation(poi: {
  * They belong only to the marker index, never the seed's loot/search/report data.
  * Existing room markers retain their IDs, titles and more specific Wiki links.
  */
-export function createPortalCardMarkers(seed: PortalSeed, existing: readonly MarkerItem[]): MarkerItem[] {
+export function createPortalCardMarkers(seed: PortalSeed, existing: readonly MarkerItem[], portals: PortalPlacement[] = collectPortals(seed)): MarkerItem[] {
   const known = existing.filter(marker => usesDustAnimation(marker.poi));
-  return collectPortals(seed).flatMap(portal => {
+  return portals.flatMap(portal => {
     if (known.some(marker => Math.hypot(marker.osdX - portal.x, marker.osdY - portal.y) <= 8)) return [];
     const pw = seed.worldSize > 0 ? Math.floor((portal.x / 512 + seed.worldCenter) / seed.worldSize) : 0;
     return [{

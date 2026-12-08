@@ -12,12 +12,13 @@ import type { TerrainViewportPlan } from './terrain-viewport-compositor';
 type Pending = {
   resolve: (value: any) => void;
   reject: (error: unknown) => void;
+  progress: () => void;
   cleanup: () => void;
   cancelled: boolean;
 };
 
 export const INSTANT_RENDER_TIMEOUT_MS = 10_000;
-const MAX_WORKER_FRAME_PIXELS = 256 * 1024;
+
 
 /** The worker owns its context across seeds. It transfers only finished tiles,
  * leaving 50+ MB lattices, uploads, compilation and GPU waits off the UI thread. */
@@ -39,6 +40,10 @@ export class InstantTerrainWorkerClient {
       const entry = this.pending.get(data.id);
       if (!entry) {
         data.bitmap?.close();
+        return;
+      }
+      if (data.progress === true) {
+        if (!entry.cancelled) entry.progress();
         return;
       }
       this.pending.delete(data.id);
@@ -82,15 +87,17 @@ export class InstantTerrainWorkerClient {
           this.dispose(error);
         }
       };
-      const timeout = setTimeout(
+      const startTimeout = () => setTimeout(
         () => this.dispose(new Error(`Terrain worker ${type} timed out`)),
         type === "render" || type === "frame" ? this.renderTimeoutMs : this.timeoutMs,
       );
+      let timeout = startTimeout();
+      const progress = () => { clearTimeout(timeout); timeout = startTimeout(); };
       const cleanup = () => {
         clearTimeout(timeout);
         signal?.removeEventListener("abort", abort);
       };
-      this.pending.set(id, { resolve, reject, cleanup, cancelled: false });
+      this.pending.set(id, { resolve, reject, progress, cleanup, cancelled: false });
       signal?.addEventListener("abort", abort, { once: true });
       try {
         this.worker.postMessage({ id, type, ...payload }, transfer);
@@ -155,13 +162,6 @@ export async function getWorldMaterialGrid(gen: GLTerrainGeneration) {
     const { lattice } = await base.worker.request("material-grid", { token });
     return lattice;
   });
-}
-
-/** Selecting the drawer must not submit a shader ahead of a saved Canvas frame. */
-export function usesDirectTerrainGPU(): boolean {
-  const slot = getSlot();
-  selectDirectContext(slot);
-  return slot.direct === true;
 }
 
 export async function getInstantLiquidClipping(seed: number): Promise<import('./terrain-viewport-compositor').TerrainViewportInputs | null> {
@@ -583,28 +583,9 @@ export async function prepareInstantTerrain(
           current();
           renderSignal?.throwIfAborted();
           if (base.worker) {
-            const request = async (part: TerrainViewportPlan): Promise<ImageBitmap> => {
-              const { bitmap } = await base.worker!.request('frame', { token, plan: part }, renderSignal);
-              try { current(); renderSignal?.throwIfAborted(); return bitmap; }
-              catch (error) { bitmap.close(); throw error; }
-            };
-            const { pixelWidth, pixelHeight, scale } = plan;
-            if (pixelWidth * pixelHeight <= MAX_WORKER_FRAME_PIXELS) return request(plan);
-            // Bound each GPU readback on slow adapters. Publish a single finished
-            // image and keep every strip on the original viewport's sample grid.
-            const surface = new OffscreenCanvas(pixelWidth, pixelHeight);
-            const output = surface.getContext('2d', { willReadFrequently: true })!;
-            const rows = Math.max(1, Math.floor(MAX_WORKER_FRAME_PIXELS / pixelWidth));
-            const samplingPlan = plan.samplingPlan ?? { x: plan.x, y: plan.y, pixelWidth, pixelHeight };
-            try {
-              for (let row = 0; row < pixelHeight; row += rows) {
-                const height = Math.min(rows, pixelHeight - row);
-                const strip = await request({ ...plan, y: plan.y + row * scale, height: height * scale,
-                  pixelHeight: height, samplingPlan });
-                try { output.drawImage(strip, 0, row); } finally { strip.close(); }
-              }
-              return surface.transferToImageBitmap();
-            } finally { surface.width = surface.height = 0; }
+            const { bitmap } = await base.worker.request('frame', { token, plan }, renderSignal);
+            try { current(); renderSignal?.throwIfAborted(); return bitmap; }
+            catch (error) { bitmap.close(); throw error; }
           }
           if (!base.presentation) throw new Error('Viewport masks are not ready');
           return base.presentation.render(base.resources, plan);

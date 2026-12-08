@@ -168,15 +168,15 @@ function viewer() {
 describe("display-resolution GPU terrain (native canvas, no browser)", () => {
   it('paints the exact saved camera with its artwork before starting uploads, and shades a new camera normally', async () => {
     const backend = await import('../src/telescope/instant-terrain-backend');
-    const direct = vi.spyOn(backend, 'usesDirectTerrainGPU').mockReturnValue(true);
     let finishUpload!: (renderer: any) => void, finishArt!: () => void;
     const prepare = vi.spyOn(backend, 'prepareInstantTerrain').mockImplementation(() =>
       new Promise(resolve => { finishUpload = resolve; }));
     const viewport = vi.spyOn(await import('../src/telescope/instant-terrain-viewport'), 'createInstantTerrainViewport')
       .mockReturnValue({ source: {}, stats: {}, refresh() {} } as any);
     const saved = createCanvas(32, 24) as unknown as ImageBitmap;
-    const read = vi.spyOn(await import('../src/telescope/generated-view-cache'), 'readTerrainView').mockResolvedValue(saved);
-    onTestFinished(() => { direct.mockRestore(); prepare.mockRestore(); viewport.mockRestore(); read.mockRestore(); });
+    const plan = { x: 10, y: 0, width: 32, height: 24, pixelWidth: 32, pixelHeight: 24, scale: 1 };
+    const read = vi.spyOn(await import('../src/telescope/generated-view-cache'), 'takeSavedTerrainRegion').mockResolvedValue({ plan, image: saved });
+    onTestFinished(() => { prepare.mockRestore(); viewport.mockRestore(); read.mockRestore(); });
     const v = viewer(), painted = vi.fn(), fail = vi.fn();
     v.drawer = { getType: () => 'canvas', _drawTiles() {} };
     const art = new Promise<void>(resolve => { finishArt = resolve; });
@@ -184,9 +184,8 @@ describe("display-resolution GPU terrain (native canvas, no browser)", () => {
     expect(await addInstantTerrain(v, gen, deps, masks, () => true, vi.fn(), painted, fail,
       performance.now(), art, undefined, true, '42-all')).toBe(true);
     const options = viewport.mock.calls[0][0];
-    const plan = { x: 10, y: 0, width: 32, height: 24, pixelWidth: 32, pixelHeight: 24, scale: 1 };
-    const present = options.renderFrame(plan, options.signal).then(image => { options.firstPaint(image); return image; });
-    await vi.waitFor(() => expect(read).toHaveBeenCalledWith('42-all', plan, v));
+    const present = options.restoreFrame!().then(region => { options.firstPaint(region!.image); return region!.image; });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledWith('42-all', v));
     expect(prepare).not.toHaveBeenCalled();
     expect(masks).not.toHaveBeenCalled();
     expect(painted).not.toHaveBeenCalled();
@@ -196,13 +195,12 @@ describe("display-resolution GPU terrain (native canvas, no browser)", () => {
     const next = options.renderFrame({ ...plan, x: 1000 }, options.signal);
     await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce());
     expect(masks).toHaveBeenCalledOnce();
-    expect(options.renderFrameNow).toBeUndefined();
     const draw = vi.fn(() => createCanvas(32, 24));
     finishUpload({ configureViewport: vi.fn(), backend: 'main-gpu', renderViewportSync: draw,
       waitForViewport: vi.fn(), invalidate: vi.fn() });
     expect(await next).not.toBe(saved);
     expect(draw).toHaveBeenCalledWith(expect.objectContaining({ x: 1000 }));
-    expect(options.renderFrameNow).toBe(draw);
+    expect(options).not.toHaveProperty('renderFrameNow');
     expect(read).toHaveBeenCalledOnce();
     expect(fail).not.toHaveBeenCalled();
   });

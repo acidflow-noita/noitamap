@@ -7,7 +7,10 @@
  */
 
 import { MarkerData } from "./poi-spatial-index";
-import { applySpoilerFree } from "../spoiler-free";
+import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
+import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
+import { createMarkerArt } from './marker-art';
+import { paintMarkerSprite } from './marker-paint';
 import { drawViewportArt } from "./viewport-art";
 
 declare const OpenSeadragon: any;
@@ -74,85 +77,105 @@ export function createMarkerTileSource(markerData: MarkerData): any {
     return results.length > 0;
   };
 
-  function drawMarkers(ctx: CanvasRenderingContext2D, results: number[], bx: number, by: number, drawScale: number, minPixels: number) {
-    for (const idx of results) {
-      const item = items[idx];
-      if (!item) continue;
+  type DrawSprite = (sx: number, sy: number, w: number, h: number, x: number, y: number, dw: number, dh: number, rotated: boolean) => void;
+  function markerSprites(item: MarkerData['items'][number], bx: number, by: number, drawScale: number, minPixels: number, emit: DrawSprite) {
+    const rawKeysRaw = Array.isArray(item.spriteKey) ? item.spriteKey : [item.spriteKey];
+    const rootKey = rawKeysRaw[0];
+    const atlasKeyScrubbed = applySpoilerFree(rootKey, atlas);
+    const drawKeys = (atlasKeyScrubbed !== rootKey) ? [atlasKeyScrubbed] : rawKeysRaw;
 
-      const rawKeysRaw = Array.isArray(item.spriteKey) ? item.spriteKey : [item.spriteKey];
-      const rootKey = rawKeysRaw[0];
-      const atlasKeyScrubbed = applySpoilerFree(rootKey, atlas);
-      const drawKeys = (atlasKeyScrubbed !== rootKey) ? [atlasKeyScrubbed] : rawKeysRaw;
+    // "Alive" wands (Taikasauva): wand atlas sprites are baked tip-up, so an
+    // extra 90deg CCW rotation makes the in-world sprite point left, marking
+    // it as alive while keeping the real wand graphic.
+    const isTaikasauva = !!(item.poi && (item.poi as any).isTaikasauva);
 
-      // "Alive" wands (Taikasauva): wand atlas sprites are baked tip-up, so an
-      // extra 90deg CCW rotation makes the in-world sprite point left, marking
-      // it as alive while keeping the real wand graphic.
-      const isTaikasauva = !!(item.poi && (item.poi as any).isTaikasauva);
+    let isMain = true;
+    let rootW = 0;
+    let rootH = 0;
+    let rootOX = 0;
+    let rootOY = 0;
 
-      let isMain = true;
-      let rootW = 0;
-      let rootH = 0;
-      let rootOX = 0;
-      let rootOY = 0;
+    for (const k of drawKeys) {
+      const atlasEntry = atlas[k];
+      if (!atlasEntry) continue;
 
-      for (const k of drawKeys) {
-        const atlasEntry = atlas[k];
-        if (!atlasEntry) continue;
+      const srcW = atlasEntry.w;
+      const srcH = atlasEntry.h;
 
-        const srcW = atlasEntry.w;
-        const srcH = atlasEntry.h;
-
-        if (isMain) {
-          isMain = false;
-          // When spoiler-free swaps the sprite, use the replacement sprite's
-          // own pixel dimensions (item.w/h are pixel dims from the original atlas entry).
-          rootW = atlasKeyScrubbed !== rootKey ? srcW : item.w;
-          rootH = atlasKeyScrubbed !== rootKey ? srcH : item.h;
-          rootOX = atlasEntry.ox ?? rootW / 2;
-          rootOY = atlasEntry.oy ?? rootH / 2;
-        }
-
-        const l_ox = atlasEntry.ox ?? srcW / 2;
-        const l_oy = atlasEntry.oy ?? srcH / 2;
-        const itemLocalX = item.osdX - originX + (l_ox - rootOX);
-        const itemLocalY = item.osdY - originY + (l_oy - rootOY);
-
-        const drawX = (itemLocalX - bx - l_ox) * drawScale;
-        const drawY = (itemLocalY - by - l_oy) * drawScale;
-        const drawW = srcW * drawScale;
-        const drawH = srcH * drawScale;
-
-        // Tiled overviews retain their historical cutoff; viewport art uses exact dimensions.
-        if (drawW < minPixels || drawH < minPixels) continue;
-
-        if (isTaikasauva) {
-          const cx = drawX + drawW / 2;
-          const cy = drawY + drawH / 2;
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate(-Math.PI / 2); // tip-up -> tip-left
-          ctx.drawImage(
-            spritesheet,
-            atlasEntry.x, atlasEntry.y, srcW, srcH,
-            -drawW / 2, -drawH / 2, drawW, drawH,
-          );
-          ctx.restore();
-        } else {
-          ctx.drawImage(
-            spritesheet,
-            atlasEntry.x, atlasEntry.y, srcW, srcH,
-            drawX, drawY, drawW, drawH,
-          );
-        }
+      if (isMain) {
+        isMain = false;
+        // When spoiler-free swaps the sprite, use the replacement sprite's
+        // own pixel dimensions (item.w/h are pixel dims from the original atlas entry).
+        rootW = atlasKeyScrubbed !== rootKey ? srcW : item.w;
+        rootH = atlasKeyScrubbed !== rootKey ? srcH : item.h;
+        rootOX = atlasEntry.ox ?? rootW / 2;
+        rootOY = atlasEntry.oy ?? rootH / 2;
       }
+
+      const l_ox = atlasEntry.ox ?? srcW / 2;
+      const l_oy = atlasEntry.oy ?? srcH / 2;
+      const itemLocalX = item.osdX - originX + (l_ox - rootOX);
+      const itemLocalY = item.osdY - originY + (l_oy - rootOY);
+
+      const drawX = (itemLocalX - bx - l_ox) * drawScale;
+      const drawY = (itemLocalY - by - l_oy) * drawScale;
+      const drawW = srcW * drawScale;
+      const drawH = srcH * drawScale;
+
+      // Tiled overviews retain their historical cutoff; viewport art uses exact dimensions.
+      if (drawW < minPixels || drawH < minPixels) continue;
+
+      emit(atlasEntry.x, atlasEntry.y, srcW, srcH, drawX, drawY, drawW, drawH, isTaikasauva);
     }
   }
 
+  function drawMarkers(ctx: CanvasRenderingContext2D, results: number[], bx: number, by: number, scale: number, minimum: number) {
+    const emit: DrawSprite = (...args) => paintMarkerSprite(ctx, spritesheet, ...args);
+    for (const id of results) if (items[id]) markerSprites(items[id], bx, by, scale, minimum, emit);
+  }
+
   let destroyed = false;
-  source.destroy = () => { destroyed = true; };
+  let art: ReturnType<typeof createMarkerArt> | undefined, spoiler: boolean | undefined;
+  let redraw: (() => void) | undefined;
+  let detach: (() => void) | undefined;
+  const useWorker = items.length >= 4096 && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
+    && typeof createImageBitmap === 'function' && typeof DOMMatrix !== 'undefined';
+  function markerArt() {
+    if (!useWorker || !redraw || destroyed) return;
+    const current = isSpoilerFree();
+    if (spoiler !== current) { art?.dispose(); art = undefined; spoiler = current; }
+    return art ??= createMarkerArt(bboxWidth, bboxHeight, spritesheet, async signal => {
+      const commands: number[] = [], checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
+      const emit: DrawSprite = (sx, sy, w, h, x, y, _dw, _dh, rotated) => { commands.push(sx, sy, w, h, x, y, Number(rotated)); };
+      for (const item of items) {
+        const pause = checkpoint(); if (pause) await pause;
+        markerSprites(item, 0, 0, 1, 0, emit);
+      }
+      return new Float64Array(commands);
+    }, () => redraw?.());
+  }
+  source.prepareOverview = (viewer: any, signal: AbortSignal) => {
+    const osd = viewer.viewer ?? viewer, vp = osd.viewport;
+    const screen = osd.drawer?.context?.canvas;
+    if (signal.aborted || !screen || osd.drawer?.getType?.() !== 'canvas' || !vp?.pixelFromPoint || !useWorker) return;
+    redraw = () => { if (!destroyed && !signal.aborted) osd.forceRedraw(); };
+    detach?.();
+    const dispose = () => { redraw = undefined; art?.dispose(); };
+    signal.addEventListener('abort', dispose, { once: true });
+    detach = () => signal.removeEventListener('abort', dispose);
+    const pixel = (x: number, y: number) => vp.pixelFromPoint(new OpenSeadragon.Point(originX + x, originY + y), true);
+    const p = pixel(0, 0), px = pixel(1, 0), py = pixel(0, 1), r = OpenSeadragon.pixelDensityRatio || 1;
+    return markerArt()?.prime(new DOMMatrix([(px.x - p.x) * r, (px.y - p.y) * r, (py.x - p.x) * r,
+      (py.y - p.y) * r, p.x * r, p.y * r]), screen);
+  };
+  source.destroy = () => { destroyed = true; detach?.(); art?.dispose(); };
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (destroyed) return true;
     return drawViewportArt(context, item, viewport, bboxWidth, bboxHeight, bounds => {
+      if (markerArt()?.draw(context, () => {
+        const current = viewport.getCenter(true), target = viewport.getCenter(false);
+        return viewport.getZoom(true) !== viewport.getZoom(false) || current.x !== target.x || current.y !== target.y;
+      })) return;
       // Expand for atlas hotspot offsets, replacements, and rotated wands.
       const hits = index.search(bounds.left - maxMarkerDim, bounds.top - maxMarkerDim,
         bounds.right + maxMarkerDim, bounds.bottom + maxMarkerDim).sort((a, b) => a - b);

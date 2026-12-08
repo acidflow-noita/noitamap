@@ -24,7 +24,7 @@ function bridgeLifecycle(dependencies: Record<string, unknown>) {
   const js = transpileModule(functions.map(statement => statement.getText(source).replace(/^export /, '')).join('\n'),
     { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
   return new Function(...Object.keys(dependencies), `
-    let currentGenerationId = 0, currentMarkerRequestId = 0, pendingMarkerProgressGeneration;
+    let currentGenerationId = 0, markerController, pendingMarkerProgressGeneration;
     let dynamicOverlayElements = [], dynamicBlobUrls = [], activeOrbTargets = [];
     let activeMarkerData, markerTiledImage, suspendedMarkerContext;
     const dynamicTiledImages = new Set();

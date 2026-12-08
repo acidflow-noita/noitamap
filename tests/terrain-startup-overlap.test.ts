@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createCanvas } from '@napi-rs/canvas';
+import { releaseTerrainImage } from '../src/telescope/terrain-frame';
 import { createSourceFile, isMethodDeclaration, ScriptTarget, transpileModule, type Node } from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -25,8 +26,10 @@ function fixture(direct = true) {
   context.fillStyle = '#20c060'; context.fillRect(0, 0, 8, 4);
   const renderViewport = vi.fn(async () => image);
   const renderer = { renderViewport, ...(direct ? { renderViewportSync: vi.fn(() => image), waitForViewport: vi.fn(() => gpu.promise) } : {}) };
-  const render = new Function('mainRenderer', 'presentationReady', 'clip', 'document', 'HTMLCanvasElement', 'savedViewKey', `${js}; return startup.renderFrame;`)(
-    renderer, artwork.promise, { hasTerrain: () => true }, { createElement: () => createCanvas(1, 1) }, class {}, undefined);
+  const render = new Function('mainRenderer', 'presentationReady', 'clip', 'document', 'HTMLCanvasElement', 'generationKey', 'copyTerrainFrame', 'releaseTerrainImage', `${js}; return startup.renderFrame;`)(
+    renderer, artwork.promise, { hasTerrain: () => true }, { createElement: () => createCanvas(1, 1) }, class {}, undefined, (src: any, w: number, h: number) => {
+      const copy = createCanvas(w, h); copy.getContext('2d').drawImage(src, 0, 0); return copy;
+    }, releaseTerrainImage);
   return { artwork, gpu, lifetime, renderer, renderViewport, render, image };
 }
 describe('first terrain frame startup', () => {
@@ -50,9 +53,11 @@ describe('first terrain frame startup', () => {
     f.gpu.release(); f.artwork.release(); await flush();
     expect((f.renderer as any).renderViewportSync).toHaveBeenCalledOnce();
   });
-  it('retains the async fallback artwork barrier and private overview behavior', async () => {
+  it('shades worker frames while artwork loads and publishes the finished layers together', async () => {
     const f = fixture(false), pending = f.render(plan, f.lifetime.signal, false);
-    expect(f.renderViewport).not.toHaveBeenCalled();
+    expect(f.renderViewport).toHaveBeenCalledOnce();
+    let published = false; void pending.then(() => { published = true; });
+    await flush(); expect(published).toBe(false);
     f.artwork.release(); await pending;
     expect(f.renderViewport).toHaveBeenCalledOnce();
     const overview = fixture(false);

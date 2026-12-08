@@ -1,9 +1,9 @@
-/** Software/unknown adapters retain worker presentation. The diagnostic URL
- * can exercise the exact GPU path on a software test machine explicitly. */
+/** Use off-thread presentation when available. The diagnostic URL can select
+ * the main-thread GPU path on either a hardware or software adapter. */
 function probe(): any | undefined {
   if (typeof WebGL2RenderingContext === 'undefined' || typeof Worker === 'undefined' || typeof document === 'undefined') return;
   const preference = new URLSearchParams(globalThis.location?.search ?? '').get('terrain-presentation');
-  if (preference === 'worker') return;
+  if (preference === 'worker' || (preference !== 'gpu' && typeof OffscreenCanvas !== 'undefined')) return;
   const canvas = document.createElement('canvas');
   const attributes: WebGLContextAttributes = { alpha: true, antialias: false, depth: false,
     stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false,

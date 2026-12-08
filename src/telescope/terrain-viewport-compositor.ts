@@ -54,6 +54,28 @@ export function terrainViewportStrips(plan: TerrainViewportPlan, center: number)
   return strips;
 }
 
+/** Large software-GPU readbacks stay bounded. Assemble strips in the worker
+ * on the original camera grid and transfer only the completed immutable image. */
+export async function renderWorkerViewport(plan: TerrainViewportPlan,
+  draw: (part: TerrainViewportPlan) => OffscreenCanvas, nextStrip: () => Promise<void>): Promise<ImageBitmap> {
+  const { pixelWidth, pixelHeight, scale } = plan;
+  const rows = Math.max(1, Math.floor((256 * 1024) / pixelWidth));
+  if (pixelHeight <= rows) return draw(plan).transferToImageBitmap();
+  const surface = new OffscreenCanvas(pixelWidth, pixelHeight);
+  try {
+    const output = surface.getContext('2d', { willReadFrequently: true })!;
+    const samplingPlan = plan.samplingPlan ?? { x: plan.x, y: plan.y, pixelWidth, pixelHeight };
+    for (let row = 0; row < pixelHeight; row += rows) {
+      if (row) await nextStrip();
+      const height = Math.min(rows, pixelHeight - row);
+      const strip = draw({ ...plan, y: plan.y + row * scale, height: height * scale,
+        pixelHeight: height, samplingPlan }).transferToImageBitmap();
+      try { output.drawImage(strip, 0, row); } finally { strip.close(); }
+    }
+    return surface.transferToImageBitmap();
+  } finally { surface.width = surface.height = 0; }
+}
+
 /** Runs in the GPU worker. Mask expansion, clipping and all-plane composition
  * finish there before a single transferable frame reaches the UI thread. */
 export function createTerrainViewportCompositor(inputs: TerrainViewportInputs) {

@@ -84,8 +84,8 @@ it.skipIf(process.platform !== "linux")(
       expect(result.viewport.comparedBytes).toBeGreaterThan(1_000_000);
       expect(result.viewport.mismatches).toBe(0);
       expect(result.viewport.visible).toBeGreaterThan(1000);
-      // Each 1080p frame crosses the worker boundary in eight bounded strips.
-      expect(result.viewport.measuredFrameRequests).toBe(16);
+      // All bounded strips finish in the worker. Only two complete frames cross back.
+      expect(result.viewport.measuredFrameRequests).toBe(2);
       expect(result.viewport.measuredTileRequests).toBe(24);
       expect(result.viewport.croppedViews).toBe(54);
       expect(result.viewport.warm1080pFrameTransferMs).toHaveLength(2);

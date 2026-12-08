@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { clearSavedTerrainView, readTerrainView, restoreTerrainView } from '../src/telescope/generated-view-cache';
+import { clearSavedTerrainView, readTerrainView, restoreTerrainView, takeSavedTerrainRegion } from '../src/telescope/generated-view-cache';
 import { liveSceneBitmaps, restoreRecentSceneBitmaps } from '../src/telescope/recent-scene-bitmaps';
 
 const { get, getCachedSceneBitmapsBulk } = vi.hoisted(() => ({ get: vi.fn(), getCachedSceneBitmapsBulk: vi.fn() }));
@@ -36,6 +36,24 @@ it('shares one decode with the exact terrain drawer and preserves its ownership 
   clearSavedTerrainView(v);
   expect(v.removeOverlay).toHaveBeenCalledOnce();
   expect(image.close).not.toHaveBeenCalled();
+});
+
+it('restores the original world rectangle once when the user zooms during reload', async () => {
+  vi.stubGlobal('OpenSeadragon', { Rect: class {} });
+  const image = bitmap();
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => image));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as any);
+  get.mockResolvedValue({ meta: plan, blob: new Blob() });
+  const bounds = vi.fn(() => plan);
+  const viewer = { viewport: { getBounds: bounds }, addOverlay: vi.fn(), removeOverlay: vi.fn(),
+    addHandler: vi.fn(), removeHandler: vi.fn() };
+  expect(await restoreTerrainView(viewer, 'seed')).toBe(true);
+  bounds.mockReturnValue({ ...plan, x: 70, width: 32 });
+  expect(await takeSavedTerrainRegion('seed', viewer)).toEqual({ plan, image });
+  expect(await takeSavedTerrainRegion('seed', viewer)).toBeUndefined();
+  clearSavedTerrainView(viewer);
+  expect(image.close).not.toHaveBeenCalled();
+  expect(createImageBitmap).toHaveBeenCalledOnce();
 });
 
 it('decodes only the last matching seed’s cached artwork and releases a decode that finishes after replacement', async () => {

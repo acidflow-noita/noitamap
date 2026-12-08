@@ -19,7 +19,8 @@ afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); OSD.pixel
 afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
-function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number, initialOverview = false, renderFrameNow?: (plan: InstantTerrainViewportPlan) => CanvasImageSource) {
+function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number, initialOverview = false, padNavigation = false,
+  cacheWideWorld = false, restoreFrame?: Parameters<typeof createInstantTerrainViewport>[0]['restoreFrame']) {
   OSD.pixelDensityRatio = 1;
   const viewer: any = new OSD.EventSource(), world: any = new OSD.EventSource();
   const items: any[] = [], canvas = createCanvas(32, 24), lifetime = new AbortController();
@@ -55,7 +56,7 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
   const renderFrame = vi.fn((plan: InstantTerrainViewportPlan, signal: AbortSignal, _preparingOverview?: boolean) =>
     new Promise<any>((resolve, reject) => renders.push({ plan, signal, resolve, reject })));
   const layer = createInstantTerrainViewport({ viewer, bounds, signal: lifetime.signal,
-    renderFrame, firstPaint, onFailure: failure, revision: () => version, maxRetainedPixels, initialOverview, renderFrameNow });
+    renderFrame, firstPaint, onFailure: failure, revision: () => version, maxRetainedPixels, initialOverview, padNavigation, cacheWideWorld, restoreFrame });
   function attach(source: any = layer.source) {
     const item = new OSD.TiledImage({ source, viewer, viewport, drawer, tileCache: viewer.tileCache,
       imageLoader: new OSD.ImageLoader({ jobLimit: 2 }), width: source.width, x: bounds.x, y: bounds.y,
@@ -158,6 +159,48 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     f.image(); await drain(); f.draw(); await drain();
     expect(f.renderFrame).toHaveBeenCalledOnce();
     expect(f.firstPaint).toHaveBeenCalledOnce();
+  });
+
+  it('keeps drawing the outgoing world at the live camera while the next seed starts', async () => {
+    const f = fixture({ x: -96, y: -32, width: 192, height: 96 }, 512, true);
+    await drain(); f.image(0, '#743000'); await drain(); f.image(1, '#2040c0'); await drain();
+    f.draw();
+    expect(f.pixel(16, 8)).toEqual([32, 64, 192, 255]);
+    f.lifetime.abort();
+    f.navigate(-64);
+    f.draw();
+    expect(f.pixel(16, 8)).toEqual([116, 48, 0, 255]);
+    expect(f.renders).toHaveLength(2);
+  });
+
+  it('renders a wide world on its native grid once while the user pans through generation', async () => {
+    const f = fixture({ x: -15, y: -1, width: 54, height: 25 }, 2048, true, true, true);
+    f.navigate(0, 64); await drain();
+    expect(f.renders[0].plan).toMatchObject({ x: -16, y: -2, scale: 2, pixelWidth: 28, pixelHeight: 13 });
+    f.navigate(-12, 64); await drain(); f.image(); await drain(); f.draw(); await drain();
+    f.navigate(-16, 64); f.draw(); await drain();
+    expect(f.firstPaint).toHaveBeenCalledOnce();
+    expect(f.renders).toHaveLength(1);
+    expect(f.pixel(8, 4)).toEqual([224, 64, 32, 255]);
+  });
+
+  it('can pan a saved native frame while unvisited world coverage is still being prepared', async () => {
+    const image = createCanvas(64, 24);
+    const ctx = image.getContext('2d');
+    ctx.fillStyle = '#2040c0'; ctx.fillRect(0, 0, 64, 24);
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    const f = fixture(undefined, undefined, true, true, false, async () => {
+      await ready;
+      return { plan: { x: 0, y: 0, width: 64, height: 24, scale: 1, pixelWidth: 64, pixelHeight: 24 }, image: image as any };
+    });
+    await drain(); expect(f.renders).toHaveLength(1);
+    f.navigate(8); release(); await drain(); f.draw(); await drain();
+    expect(f.firstPaint).toHaveBeenCalledOnce();
+    expect(f.pixel(10, 8)).toEqual([32, 64, 192, 255]);
+    f.image(0, '#743000'); await drain(); f.draw();
+    expect(f.pixel(10, 8)).toEqual([32, 64, 192, 255]);
+    expect(f.renders).toHaveLength(1);
   });
 
   it('prepares only the latest camera after navigation during the overview render', async () => {
@@ -300,8 +343,10 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     const f = fixture(undefined, 32 * 24); await drain();
     const overview = f.image(); await drain();
     const detailFrames: any[] = [];
+    let x = 0;
     for (const width of [28, 24, 20, 16, 12, 8]) {
-      f.navigate(0, width); await drain();
+      f.navigate(--x, width); // Expose one new column to exercise actual eviction.
+      await drain();
       detailFrames.push(f.image()); await drain();
       expect((f.layer.stats as any).retainedBytes).toBeLessThanOrEqual(32 * 24 * 4);
       expect((f.layer.stats as any).retainedFrames).toBe(1);
@@ -490,42 +535,29 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
 });
 
 
-it('draws newly exposed terrain synchronously without a coarse frame and freezes only on seed retirement', async () => {
-  const originalCreate = document.createElement.bind(document);
-  const create = vi.spyOn(document, 'createElement').mockImplementation(((tag: string, ...args: any[]) =>
-    tag === 'canvas' ? createCanvas(1, 1) : (originalCreate as any)(tag, ...args)) as any);
-  const gpu: any = createCanvas(32, 24);
-  const immediate = vi.fn((plan: InstantTerrainViewportPlan) => {
-    gpu.width = plan.pixelWidth; gpu.height = plan.pixelHeight;
-    const context = gpu.getContext('2d');
-    context.fillStyle = plan.x < 0 ? '#e04020' : '#20c060';
-    context.fillRect(0, 0, gpu.width, gpu.height);
-    return gpu;
-  });
-  try {
-    const f = fixture(undefined, undefined, true, immediate);
-    await drain();
-    // Even when the caller requests fallback coverage, direct GPU rendering
-    // starts at the actual camera instead of rendering the entire map first.
-    expect(f.renders[0].plan).toMatchObject({ x: 0, y: 0, width: 32, height: 24, scale: 1 });
-    expect(f.renderFrame.mock.calls[0][2]).toBe(false);
-    f.image(); await drain(); f.draw(); await drain();
-    expect(f.firstPaint).toHaveBeenCalledOnce();
-    f.navigate(-10); f.draw();
-    expect(f.pixel(0, 8)).toEqual([224, 64, 32, 255]);
-    expect(f.pixel(31, 8)).toEqual([224, 64, 32, 255]);
-    f.navigate(20, 64); f.draw();
-    expect(f.pixel(0, 8)).toEqual([32, 192, 96, 255]);
-    expect(f.pixel(31, 8)).toEqual([32, 192, 96, 255]);
-    expect(f.renderFrame).toHaveBeenCalledOnce();
-    expect(f.layer.source.isInstantTerrainBusy()).toBe(false);
-    f.lifetime.abort();
-    const count = immediate.mock.calls.length;
-    gpu.width = gpu.height = 0; // The old GPU context can now be recycled.
-    f.draw();
-    expect(f.pixel(20, 8)).toEqual([32, 192, 96, 255]);
-    expect(immediate).toHaveBeenCalledTimes(count);
-    expect(f.firstPaint).toHaveBeenCalledOnce();
-    expect(f.failure).not.toHaveBeenCalled();
-  } finally { create.mockRestore(); }
+it('commits a finished native region while the camera is moving and draws only resident pixels on input', async () => {
+  const f = fixture(undefined, undefined, true, true);
+  await drain();
+  f.image(0); await drain(); // Whole-world coverage, from this seed only.
+  f.navigate(40);
+  f.image(1); await drain();
+  const region = f.renders.at(-1)!.plan;
+  expect(region.x).toBeLessThan(40);
+  f.navigate(41); // The requested camera moved again before its GPU render completed.
+  const detail = f.image(undefined, '#20c060'); await drain();
+  f.draw(); await drain();
+  expect(f.firstPaint).toHaveBeenCalledExactlyOnceWith(detail);
+  expect(f.pixel(0, 8)).toEqual([32, 192, 96, 255]);
+  expect(f.pixel(31, 8)).toEqual([32, 192, 96, 255]);
+  f.navigate(98);
+  f.draw();
+  expect(f.renderFrame).toHaveBeenCalledTimes(3); // A draw callback never starts shading or copying.
+  expect(f.pixel(12, 8)).toEqual([224, 64, 32, 255]);
+  await drain();
+  expect(f.renders).toHaveLength(4);
+  f.lifetime.abort();
+  const late = f.image(3); await drain();
+  expect(late.close).toHaveBeenCalledOnce();
+  expect(f.firstPaint).toHaveBeenCalledOnce();
+  expect(f.failure).not.toHaveBeenCalled();
 });
