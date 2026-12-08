@@ -109,47 +109,48 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     return () => { now += 16; };
   }
 
-  it('keeps moving around the visible cursor when wheel input reverses while the worker is busy', async () => {
+  it('follows an unmodified OpenSeadragon camera through wheel reversals, pinch, drag and seed retirement', async () => {
     const tick = frameClock();
     const f = fixture(undefined, 0, false, false, false, undefined, true);
-    const vp = f.viewport, nativeUpdate = vp.update, nativeZoom = vp.zoomTo, nativeSpring = vp.zoomSpring.update;
-    const getCenter = vp.getCenter, getZoom = vp.getZoom;
-    await drain(); f.image(undefined, '#ca5020'); await drain(); f.draw(); await drain();
-    function wheel(scroll: number, pixel: any, factor = 1.5) {
-      const anchor = vp.pointFromPixel(pixel, true);
-      f.viewer.raiseEvent('canvas-scroll', { scroll, position: pixel });
-      vp.zoomBy(factor ** scroll, anchor);
-      return anchor;
-    }
-    async function advance(pixel: any, anchor: any, direction: number) {
-      for (let i = 0; i < 5; i++) {
-        const before = vp.getZoom(true);
-        tick(); vp.update(); f.draw(); await drain();
-        const movement = Math.log(vp.getZoom(true) / before) * direction;
-        expect(movement).toBeGreaterThan(0);
-        expect(movement).toBeLessThan(.065);
-        expect(vp.pixelFromPoint(anchor, true).distanceTo(pixel)).toBeLessThan(1e-7);
+    const vp = f.viewport;
+    const native = new OSD.Viewport({ containerSize: new OSD.Point(32, 24), contentSize: new OSD.Point(2000, 2000), degrees: 0 });
+    native.panTo(new OSD.Point(0, 0), true);
+    native.zoomTo(1 / 320, null, true);
+    native.update();
+    await drain(); f.image(); await drain(); f.draw(); await drain();
+    const methods = () => {
+      for (const name of ['zoomBy', 'zoomTo', 'panTo', 'update', 'getZoom', 'getCenter'])
+        expect(vp[name]).toBe(native[name]);
+      expect(vp.zoomSpring.update).toBe(native.zoomSpring.update);
+    };
+    methods();
+    async function frames(count: number) {
+      for (let i = 0; i < count; i++) {
+        tick(); native.update(); vp.update(); f.draw(); await drain();
+        for (const current of [true, false]) {
+          expect(vp.getZoom(current)).toBe(native.getZoom(current));
+          expect(vp.getCenter(current).distanceTo(native.getCenter(current))).toBeLessThan(1e-9);
+        }
       }
     }
-    const right = new OSD.Point(25, 8);
-    const initial = vp.getZoom(true), anchor = wheel(1, right, 4);
-    await advance(right, anchor, 1);
-    await advance(right, anchor, 1);
-    await advance(right, anchor, 1);
-    // Still crosses the first sampling boundary while the worker is stalled.
-    expect(vp.getZoom(true) / initial).toBeGreaterThan(1.3);
-    expect(f.layer.source.isInstantTerrainBusy()).toBe(true);
-    const left = new OSD.Point(7, 18);
-    await advance(left, wheel(-1, left), -1);
-    expect(vp.getCenter).toBe(getCenter);
-    expect(vp.getZoom).toBe(getZoom);
-    const center = vp.getCenter(true), zoom = vp.getZoom(true);
-    f.lifetime.abort(); tick(); vp.update(); f.draw();
-    expect(vp.getZoom(true)).toBe(zoom);
-    expect(vp.getCenter(true).distanceTo(center)).toBeLessThan(1e-9);
-    expect(vp.update).toBe(nativeUpdate);
-    expect(vp.zoomTo).toBe(nativeZoom);
-    expect(vp.zoomSpring.update).toBe(nativeSpring);
+    async function wheel(scroll: number, cursor: any) {
+      f.viewer.raiseEvent('canvas-scroll', { scroll, position: cursor });
+      for (const camera of [native, vp]) camera.zoomBy(1.5 ** scroll, camera.pointFromPixel(cursor, true));
+      await frames(3);
+    }
+    await wheel(1, new OSD.Point(25, 8));
+    await wheel(-1, new OSD.Point(7, 18));
+    f.viewer.raiseEvent('canvas-pinch', {});
+    for (const camera of [native, vp]) camera.zoomTo(1 / 64, camera.pointFromPixel(new OSD.Point(12, 7), true), true);
+    await frames(1);
+    f.viewer.raiseEvent('canvas-press', {});
+    for (const camera of [native, vp]) camera.panTo(new OSD.Point(-310, 220));
+    await frames(2);
+    for (const camera of [native, vp]) camera.zoomBy(2);
+    await frames(2);
+    f.lifetime.abort();
+    methods();
+    await frames(5);
   });
 
   it('requests the destination resolution first for an immediate zoom and reuses it on return', async () => {
@@ -158,6 +159,7 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     await drain(); f.image(); await drain(); f.draw(); await drain();
     const destination = 1 / 32;
     vp.zoomTo(destination, null, true);
+    expect(vp.getZoom(true)).toBe(destination);
     await drain();
     expect(f.renders.at(-1)!.plan).toMatchObject({ x: -16, width: 32, scale: 1 });
     f.image(undefined, '#ca5020'); await drain(); tick(); vp.update(); f.draw(); await drain();
@@ -167,20 +169,6 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     vp.zoomTo(destination, null, true); tick(); vp.update(); f.draw(); await drain();
     expect(vp.getZoom(true)).toBe(destination);
     expect(f.renders).toHaveLength(calls);
-  });
-
-  it('drops a pending jump when the user grabs the map', async () => {
-    const tick = frameClock(), f = fixture(undefined, undefined, false, false, false, undefined, true);
-    const vp = f.viewport;
-    await drain(); f.image(); await drain(); f.draw(); await drain();
-    vp.zoomTo(1 / 32, null, true); await drain();
-    tick(); vp.update(); f.draw(); await drain();
-    const shown = vp.getZoom(true);
-    f.viewer.raiseEvent('canvas-press', {});
-    f.image(); await drain();
-    tick(); vp.update(); f.draw();
-    expect(vp.getZoom(true)).toBe(shown);
-    expect(vp.getZoom(false)).toBe(shown);
   });
 
   it('accepts a pan immediately and discards a late render from the old camera', async () => {
@@ -203,7 +191,7 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
   });
 
   it('prepares the destination cave artwork without blocking navigation on its promise', async () => {
-    const tick = frameClock();
+    frameClock();
     const f = fixture(undefined, 0, false, false, false, undefined, true);
     let finish!: () => void;
     const work = new Promise<void>(resolve => { finish = resolve; });
@@ -216,9 +204,10 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     const vp = f.viewport;
     vp.zoomTo(1 / 32, null, true); await drain();
     expect(edges.prepare).toHaveBeenCalledWith(expect.objectContaining({ left: -16, right: 16 }), 32, 24, expect.any(Function));
-    const widths: number[] = [];
-    for (let i = 0; i < 10; i++) { tick(); vp.update(); f.draw(); widths.push(vp.getBounds(true).width); }
-    expect(widths.every((width, i) => width < (i ? widths[i - 1] : 320))).toBe(true);
+    expect(vp.getBounds(true).width).toBe(32);
+    vp.panTo(new OSD.Point(550, -400), true);
+    vp.update(); f.draw();
+    expect(vp.getCenter(true)).toEqual(new OSD.Point(550, -400));
     finish(); await drain();
     f.lifetime.abort();
     expect(edges.setNavigation.mock.calls).toEqual([[true], [false]]);

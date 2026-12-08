@@ -1,5 +1,4 @@
 import { releaseTerrainImage } from "./terrain-frame";
-import { paceTerrainZoom } from "./terrain-navigation";
 import type { WorldEdgeDetail } from "./world-edge-detail";
 
 declare const OpenSeadragon: any;
@@ -300,36 +299,10 @@ export function createInstantTerrainViewport(options: {
   const events = ['pan', 'zoom', 'viewport-change', 'animation', 'animation-finish', 'resize', 'rotate', 'flip'];
   const cameraInputs = ['pan', 'zoom', 'resize', 'rotate', 'flip'];
   const vp = osd.viewport;
-  let navigation: ReturnType<typeof paceTerrainZoom>;
   const targetPlan = () => planInstantTerrainViewport(vp, bounds, false);
-  function zoomPlan(factor: number, anchor = vp.zoomPoint ?? vp.getCenter(true)) {
-    const area = vp.getBounds(true);
-    const visible = area.getBoundingBox?.() ?? area;
-    const pitch = Math.abs(vp.deltaPixelsFromPointsNoRotate(new OpenSeadragon.Point(1, 0), true).x) * density();
-    return planArea({ x: anchor.x + (visible.x - anchor.x) / factor, y: anchor.y + (visible.y - anchor.y) / factor,
-      width: visible.width / factor, height: visible.height / factor }, bounds, pitch * factor);
-  }
   let edges: WorldEdgeDetail | undefined;
   let edgeRequest: Promise<void> | undefined, artScheduled = false;
   const edgeArea = (p: InstantTerrainViewportPlan) => ({ left: p.x, top: p.y, right: p.x + p.width, bottom: p.y + p.height });
-  function sharpRoom() {
-    const current = planInstantTerrainViewport(vp, bounds);
-    if (!current) return Infinity;
-    if (!hasDetail(current)) return 1;
-    if (current.scale <= 1) return Infinity;
-    const pitch = Math.abs(vp.deltaPixelsFromPointsNoRotate(new OpenSeadragon.Point(1, 0), true).x) * density();
-    const boundary = Math.max(1, 1 / (current.scale * pitch));
-    // Zooming inward about a point on the screen produces nested rectangles.
-    // A finished region at the next boundary covers every pose up to it.
-    return hasDetail(zoomPlan(boundary * (1 + 1e-6))) ? Infinity : boundary;
-  }
-  function destinationReady() {
-    const p = targetPlan();
-    if (!p) return true;
-    if (!hasDetail(p) || osd.staticBackgroundResidency?.cameraReady(false) === false) return false;
-    const size = vp.getContainerSize(), ratio = density();
-    return !edges || edges.ready(edgeArea(p), size.x * ratio, size.y * ratio);
-  }
   const requestKey = (plan: InstantTerrainViewportPlan, version: number) =>
     [plan.x, plan.y, plan.pixelWidth, plan.pixelHeight, plan.scale, version].join('/');
   let preloadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -506,8 +479,6 @@ export function createInstantTerrainViewport(options: {
   }
 
   function stop(): void {
-    navigation?.dispose();
-    navigation = undefined;
     edges?.setNavigation(false);
     edges = undefined;
     clearTimeout(saveTimer);
@@ -592,21 +563,7 @@ export function createInstantTerrainViewport(options: {
   function refresh(): void {
     if (destroyed || failed || signal.aborted) return;
     try {
-      const target = painted ? targetPlan() : planInstantTerrainViewport(vp, bounds);
-      let plan = target;
-      if (navigation && !navigation.direct && target) {
-        const current = planInstantTerrainViewport(vp, bounds);
-        const pitch = Math.abs(vp.deltaPixelsFromPointsNoRotate(new OpenSeadragon.Point(1, 0), true).x) * density();
-        if (current && target.scale < current.scale) {
-          // Cover the entire view as it crosses each sampling level. A bitmap
-          // of only the final close-up cannot carry the intervening animation.
-          if (!hasDetail(current)) plan = current;
-          else for (let scale = current.scale; scale > target.scale; scale /= 2) {
-            const bridge = zoomPlan(Math.max(1, (1 + 1e-6) / (scale * pitch)));
-            if (bridge && !hasDetail(bridge)) { plan = bridge; break; }
-          }
-        }
-      }
+      const plan = painted ? targetPlan() : planInstantTerrainViewport(vp, bounds);
       desiredPlan = plan;
       if (!plan) {
         pending = undefined; desiredKey = undefined;
@@ -639,14 +596,8 @@ export function createInstantTerrainViewport(options: {
         if (!active) queueMicrotask(pump);
         return;
       }
-      let region = plan;
-      if (plan !== target) {
-        // Leave space on each side for changing the wheel anchor mid-flight.
-        if (options.padNavigation) region = navigationRegion(plan, bounds, 96);
-      } else {
-        region = (options.cacheWideWorld && wideWorldRegion(plan, bounds, maxRetainedPixels))
-          || (options.padNavigation && (moving || frame) ? navigationRegion(plan, bounds, navigation?.direct ? 384 : 256) : plan);
-      }
+      let region = (options.cacheWideWorld && wideWorldRegion(plan, bounds, maxRetainedPixels))
+        || (options.padNavigation && (moving || frame) ? navigationRegion(plan, bounds) : plan);
       if (missing?.length && missing.length <= 8 && region.scale === plan.scale) {
         // A reversal often exposes just a narrow strip beside an existing
         // full-detail frame. Shade that strip instead of the whole screen.
@@ -725,7 +676,6 @@ export function createInstantTerrainViewport(options: {
     }
     if (!painted && !signal.aborted && drawn) {
       painted = true;
-      navigation = paceTerrainZoom(osd, sharpRoom, destinationReady);
       if (vp.update) {
         // Artwork for the incoming seed is attached before first paint. The
         // outgoing seed can still be present until the first-paint callback.
