@@ -1,5 +1,6 @@
 import { releaseTerrainImage } from "./terrain-frame";
 import { followTerrainCamera } from "./terrain-navigation";
+import type { WorldEdgeDetail } from "./world-edge-detail";
 
 declare const OpenSeadragon: any;
 
@@ -289,7 +290,33 @@ export function createInstantTerrainViewport(options: {
   const events = ['pan', 'zoom', 'viewport-change', 'animation', 'animation-finish', 'resize', 'rotate', 'flip'];
   const cameraInputs = ['pan', 'zoom', 'resize', 'rotate', 'flip'];
   let navigation: ReturnType<typeof followTerrainCamera<InstantTerrainViewportPlan | null>>;
-  const prepareStatic = () => osd.staticBackgroundResidency?.prepareCamera();
+  let edges: WorldEdgeDetail | undefined;
+  let edgeRequest: Promise<void> | undefined, artScheduled = false;
+  const edgeArea = (p: InstantTerrainViewportPlan) => ({ left: p.x, top: p.y, right: p.x + p.width, bottom: p.y + p.height });
+  function prepareArt() {
+    osd.staticBackgroundResidency?.prepareCamera();
+    if (!edges || artScheduled) return;
+    artScheduled = true;
+    queueMicrotask(() => {
+      artScheduled = false;
+      const plan = navigation?.targetPlan();
+      if (!edges || !plan) return;
+      const size = osd.viewport.getContainerSize(), ratio = density();
+      const request = edges.prepare(edgeArea(plan), size.x * ratio, size.y * ratio, () => !signal.aborted);
+      if (edgeRequest === request) return;
+      edgeRequest = request;
+      void request.catch(error => { if (!signal.aborted) console.warn('[Terrain edges] Detail unavailable', error); })
+        .then(() => { if (!signal.aborted && edgeRequest === request) osd.forceRedraw?.(); });
+    });
+  }
+  function readyToShow(plan: InstantTerrainViewportPlan | null) {
+    if (!hasDetail(plan) || osd.staticBackgroundResidency?.cameraReady() === false) return false;
+    if (!edges || !plan) return true;
+    const size = osd.viewport.getContainerSize(), ratio = density();
+    const ready = edges.ready(edgeArea(plan), size.x * ratio, size.y * ratio);
+    if (!ready) prepareArt();
+    return ready;
+  }
 
   const availableFrames = () => frame ? [...evicted, ...retained, frame] : [];
   function hasDetail(plan: InstantTerrainViewportPlan | null): boolean {
@@ -373,13 +400,15 @@ export function createInstantTerrainViewport(options: {
   function stop(): void {
     navigation?.dispose();
     navigation = undefined;
+    edges?.setNavigation(false);
+    edges = undefined;
     clearTimeout(saveTimer);
     osd.removeHandler?.('animation-finish', scheduleSave);
     osd.removeHandler?.('viewport-change', scheduleSave);
     pending = undefined;
     controller?.abort();
     for (const name of events) osd.removeHandler?.(name, refresh);
-    for (const name of cameraInputs) osd.removeHandler?.(name, prepareStatic);
+    for (const name of cameraInputs) osd.removeHandler?.(name, prepareArt);
     signal.removeEventListener('abort', stop);
   }
   function fail(error: unknown): void {
@@ -560,11 +589,15 @@ export function createInstantTerrainViewport(options: {
     }
     if (!painted && !signal.aborted && drawn) {
       painted = true;
-      navigation = followTerrainCamera(osd.viewport, current => planInstantTerrainViewport(osd.viewport, bounds, current),
-        plan => hasDetail(plan) && (osd.staticBackgroundResidency?.cameraReady() ?? true));
+      navigation = followTerrainCamera(osd.viewport, current => planInstantTerrainViewport(osd.viewport, bounds, current), readyToShow);
       if (navigation) {
-        for (const name of cameraInputs) osd.addHandler?.(name, prepareStatic);
-        prepareStatic();
+        // Artwork for the incoming seed is attached before first paint. The
+        // outgoing seed can still be present until the first-paint callback.
+        for (const registered of layerHooks.get(osd)!.sources.keys())
+          if (registered.__worldEdgeDetail) edges = registered.__worldEdgeDetail;
+        edges?.setNavigation(true);
+        for (const name of cameraInputs) osd.addHandler?.(name, prepareArt);
+        prepareArt();
       }
       if (options.isSavedFrame?.(drawn.image)) savedCamera = drawn.key;
       else scheduleSave();

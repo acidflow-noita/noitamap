@@ -157,6 +157,33 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(f.failure).not.toHaveBeenCalled();
   });
 
+  it('presents the destination terrain together with its native cave-edge artwork', async () => {
+    const f = fixture(undefined, 0, false, false, false, undefined, true);
+    let finished = false, finish!: () => void;
+    const work = new Promise<void>(resolve => { finish = () => { finished = true; resolve(); }; });
+    const edges = {
+      setNavigation: vi.fn(),
+      prepare: vi.fn((area: { left: number; right: number }) => area.right - area.left < 100 ? work : Promise.resolve()),
+      ready: (area: { left: number; right: number }) => area.right - area.left >= 100 || finished,
+    };
+    const artwork = new OSD.TileSource({ width: 2000, height: 2000, tileSize: 512 });
+    artwork.__worldEdgeDetail = edges;
+    artwork.__drawViewport = () => true;
+    f.attach(artwork);
+    await drain(); f.image(undefined, '#204080'); await drain(); f.draw(); await drain();
+    const vp = f.viewport;
+    vp.zoomTo(1 / 32, null, true);
+    await drain(); f.image(undefined, '#80c0e0'); await drain(); vp.update(); f.draw(); await drain();
+    expect(edges.prepare.mock.calls.at(-1)![0]).toMatchObject({left:-16,right:16});
+    expect(vp.getZoom(true)).toBeLessThan(vp.getZoom(false));
+    expect(f.pixel(8, 8)).toEqual([32,64,128,255]);
+    finish(); await drain(); vp.update(); f.draw();
+    expect(vp.getZoom(true)).toBe(vp.getZoom(false));
+    expect(f.pixel(8, 8)).toEqual([128,192,224,255]);
+    f.lifetime.abort();
+    expect(edges.setNavigation.mock.calls).toEqual([[true],[false]]);
+  });
+
   it('starts preparing a drag on pan input before OSD enters its draw loop', async () => {
     const f=fixture(); await drain(); expect(f.layer.source.isInstantTerrainBusy()).toBe(true);
     f.image(); await drain(); f.draw(); await drain();

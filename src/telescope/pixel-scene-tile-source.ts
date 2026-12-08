@@ -63,6 +63,7 @@ export function createPixelSceneTileSource(options: {
   source.instantCoverageExtraLevels = 1;
   source.instantCoverageTileBytes = () => tileSize * tileSize * 4;
   source.__pixelScenes = true;
+  if (edges) source.__worldEdgeDetail = edges;
   Object.defineProperty(source, "sceneTileStats", { get: () => ({ ...cache.stats, rendered, renderMs, chunks, maxChunkMs }) });
   source.getTileUrl = (level: number, x: number, y: number) =>
     `pixel-scene-tile://${generationId}/${level}/${x}/${y}`;

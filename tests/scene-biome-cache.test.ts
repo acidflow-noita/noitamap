@@ -64,7 +64,7 @@ it.each([true, false])('preserves shop variants, Holy Mountain exit layers and l
     expect(result.edges.caveRock).toBeGreaterThan(0);
     expect(result.edges.caveBrown).toBeGreaterThan(0);
     expect(result.detail.main).toEqual(result.edges);
-    expect(result.detail).toMatchObject({ viewportMatchesTile: true, minifiedMatchesTile: true, reusedAcrossZoom: true });
+    expect(result.detail).toMatchObject({ viewportMatchesTile: true, minifiedMatchesTile: true, reusedAcrossZoom: true, nativeEdgesReady: true });
     for (const probe of result.detail.tileChecks) {
       expect(probe.changed, JSON.stringify(probe)).toBeGreaterThan(0);
       expect(probe.differences, JSON.stringify(probe)).toBe(0);

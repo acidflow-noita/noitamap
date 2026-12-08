@@ -11,6 +11,7 @@ export type EdgePlacement = TerrainScene & { entranceOrigin?: {x: number; y: num
 type EdgeField = { seed: number; worldSize: number; biomeData: {pixels: ArrayLike<number>} };
 export type SceneEdgeWorld = EdgeField & {
   materialAt(x: number, y: number): number;
+  readMaterials?(cells: Int16Array, x: number, y: number, width: number, height: number, current: () => boolean): Promise<void>;
   current(): boolean;
   nearby?(x: number, y: number, width: number, height: number, local: SceneGrid[]): Promise<SceneGrid[]>;
 };
@@ -78,12 +79,14 @@ export async function paintWorldSceneEdges(pixels: Uint8ClampedArray, stride: nu
   const cells = new Int16Array(padded * rows), left = x - pad, top = y - pad;
   const scenes = world.nearby ? await world.nearby(left, top, padded, rows, local) : local;
   const checkpoint = createGenerationCheckpoint();
-  for (let row = 0; row < rows; row++) {
+  if (world.readMaterials) await world.readMaterials(cells, left, top, padded, rows, world.current);
+  else for (let row = 0; row < rows; row++) {
     if (!world.current()) return;
     for (let col = 0; col < padded; col++) cells[row * padded + col] = world.materialAt(left + col, top + row);
     const pause = checkpoint();
     if (pause) await pause;
   }
+  if (!world.current()) return;
   // Keep the complete halo for each strip. Slice the input because painting a
   // scene changes its underlying cells; the next strip needs untouched input.
   for (let row = 0; row < height; row += 64) {

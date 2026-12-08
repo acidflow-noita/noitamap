@@ -136,8 +136,10 @@ export async function run() {
       const view = new OffscreenCanvas(128, 128).getContext('2d')!;
       const area = { left: -512, top: 512, right: -384, bottom: 640 };
       const show = (scale: number) => detailLayer.viewport(view as any, area, scale, area.left, area.top);
+      const preparingEdges = !detailLayer.ready(area, 128, 128);
       show(0.5);
       await rendered;
+      const nativeEdgesReady = preparingEdges && detailLayer.ready(area, 128, 128);
       const readyLoads = worldLoads;
       show(1);
       const visible = view.getImageData(0, 0, 128, 128).data;
@@ -174,7 +176,7 @@ export async function run() {
         }
         tileChecks.push({x,y,changed,differences});
       }
-      detail = {main, tileChecks, viewportMatchesTile, minifiedMatchesTile, reusedAcrossZoom};
+      detail = {main, tileChecks, viewportMatchesTile, minifiedMatchesTile, reusedAcrossZoom, nativeEdgesReady};
     } finally { detailLayer.dispose(); }
     return { references, differentPixels, cold, coldComposites, warm, warmComposites, shared, disk, diskComposites,
       roof, opening, edges, detail, capsules, hallWater: await checkMountainHallWater(),
