@@ -375,19 +375,31 @@ it('changes the sky across three capture worlds in one draw and preserves the fo
   const wide = [-40000, 0, 40000], close = [-350, 0, 350];
   let resume!: () => void;
   const held = new Promise<void>(resolve => { resume = resolve; });
+  let finishMask!: () => void, maskRequests = 0;
+  const mask = new Promise<void>(resolve => { finishMask = resolve; });
   let pending = 0;
   try {
+    const closeView = new OSD.Rect(-512, -12512, 1024, 1024);
+    viewer.viewport.fitBounds(closeView, true);
+    await vi.waitFor(() => { draw(viewer); expect(viewer.staticBackgroundResidency.cameraReady()).toBe(true); });
     viewer.viewport.fitBounds(new OSD.Rect(-53760, -65760, 107520, 107520), true);
     let firstReady = false;
     const removeFirst = attachSkyImage(viewer, bitmap(skyOverviewRect, '#300000'), bounds,
-      async r => bitmap(r, '#300000'), () => { firstReady = true; });
+      async r => { maskRequests++; await mask; return bitmap(r, '#300000'); }, () => { firstReady = true; });
     cleanup.push(removeFirst);
     await vi.waitFor(() => {
       draw(viewer);
       expect(firstReady).toBe(true);
       expect(sample(wide)).toEqual([orange, color, orange]);
     });
-    viewer.viewport.fitBounds(new OSD.Rect(-512, -12512, 1024, 1024), true);
+    viewer.viewport.fitBounds(closeView, false);
+    viewer.staticBackgroundResidency.prepareCamera();
+    await vi.waitFor(() => expect(maskRequests).toBeGreaterThan(0));
+    viewer.viewport.fitBounds(closeView, true);
+    // The mountain pixels are cached, but their sky mask is still 1:64.
+    expect(viewer.staticBackgroundResidency.cameraReady()).toBe(false);
+    finishMask();
+    await vi.waitFor(() => { draw(viewer); expect(viewer.staticBackgroundResidency.cameraReady()).toBe(true); });
     await vi.waitFor(() => { draw(viewer); expect(sample(close)).toEqual([orange, color, orange]); });
     const old = viewer.world.getItemAt(viewer.world.getItemCount() - 1);
     await vi.waitFor(() => { draw(viewer); expect(old.getFullyLoaded()).toBe(true); });
@@ -421,5 +433,5 @@ it('changes the sky across three capture worlds in one draw and preserves the fo
       draw(viewer);
       expect(sample([-width / 3, 0, width / 3])).toEqual([green, color, green]);
     }
-  } finally { resume(); for (const remove of cleanup) remove(); f.close(); }
+  } finally { finishMask(); resume(); for (const remove of cleanup) remove(); f.close(); }
 });

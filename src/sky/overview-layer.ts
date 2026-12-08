@@ -43,6 +43,7 @@ export function attachSkyImage(viewer: any, bitmap: ImageBitmap, captures: Captu
     // The neutral image ends at 1:64. Its DZI scale still refers to world pixels.
     source.getLevelScale = (level: number) => 2 ** (level - maxLevel);
     source.__seededSkyOverview = true;
+    source.__seededSkyDetail = !!paint;
     source.hasTransparency = () => false;
     source.getTileUrl = (level: number, x: number, y: number) => `sky-${id}/${level}/${x}_${y}`;
     function tileRect(tile: any): MatteRect {

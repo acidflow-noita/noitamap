@@ -12,6 +12,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   if (!cache || typeof cache._freeOldRecordRoutine !== 'function') return () => {};
   const maxBytes = Math.max(0, options.maxBytes ?? 24 * 1024 * 1024);
   const images = new Map<any, Entry[]>(), pinned = new Set<any>(), active = new Set<any>();
+  const cameraImages = new Set<any>();
   const recent = new Map<any, Detail[]>();
   const destination = new Map<any, any>();
   const loadingDestination = new Map<any, any>();
@@ -67,9 +68,9 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   // tile coordinates from the destination. Request the destination level
   // explicitly so a zoom never has to enlarge the static overview to start it.
   function visitCamera(current: boolean, visit: (item: any, level: number, x: number, y: number) => boolean) {
-    for (const item of images.keys()) {
+    for (const item of cameraImages) {
       const source = item.source;
-      if (!source.__staticBackground || !item.opacity) continue;
+      if (!item.opacity) continue;
       const area = current ? item.getDrawArea() : item.getLoadArea();
       if (!area) continue;
       const pitch = viewer.viewport.deltaPixelsFromPointsNoRotate(source.getPixelRatio(source.maxLevel), current).x
@@ -111,10 +112,18 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   function pump(): void {
     scheduled = false;
     if (disposed) return;
+    // Mask tiles are painted by a local worker. Let it run while the browser
+    // fetches the capture tiles for the same destination.
+    let masks = 0;
+    for (const owner of loadingDestination.values()) if (owner.source.__seededSkyDetail) masks++;
+    let captures = loadingDestination.size - masks;
     for (const [tile, item] of destination) {
-      if (loadingDestination.size >= 8 || item._imageLoader.canAcceptNewJob?.() === false) break;
+      if (item._imageLoader.canAcceptNewJob?.() === false) break;
+      const mask = item.source.__seededSkyDetail;
+      if (mask ? masks >= 4 : captures >= 8) continue;
       destination.delete(tile);
       if (!tile.exists || tile.loaded || tile.loading || item._tryFindTileCacheRecord(tile)) continue;
+      if (mask) masks++; else captures++;
       loadingDestination.set(tile, item);
       item._loadTile(tile, OpenSeadragon.now());
     }
@@ -153,9 +162,12 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     // loader tags daily/previous-daily sources in its success callback. Wait for
     // both to apply asset versions before materializing any tile URL.
     queueMicrotask(() => {
-      if (disposed || !(item.source?.__staticBackground || item.source?.__bakedDzi) || images.has(item)
-        || viewer.world.getIndexOfItem(item) < 0) return;
+      if (disposed || viewer.world.getIndexOfItem(item) < 0) return;
       const source = item.source, entries: Entry[] = [];
+      // The seeded sky has its own coverage mask over the static foreground.
+      // A sharp mountain with a magnified mask still has a blocky silhouette.
+      if (source.__staticBackground || source.__seededSkyDetail) cameraImages.add(item);
+      if (!(source.__staticBackground || source.__bakedDzi) || images.has(item)) return;
       images.set(item, entries);
       try {
         const stored = JSON.parse(localStorage.getItem(historyKey(source)) ?? 'null');
@@ -186,14 +198,15 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     });
   }
   function remove({ item }: any): void {
+    cameraImages.delete(item);
+    for (const [tile, owner] of destination) if (owner === item) destination.delete(tile);
+    for (const [tile, owner] of loadingDestination) if (owner === item) loadingDestination.delete(tile);
     const entries = images.get(item);
     if (!entries) return;
     for (const entry of entries) {
       bytes -= entry.bytes; pinned.delete(entry.tile); active.delete(entry.tile);
     }
     images.delete(item);
-    for (const [tile, owner] of destination) if (owner === item) destination.delete(tile);
-    for (const [tile, owner] of loadingDestination) if (owner === item) loadingDestination.delete(tile);
     recent.delete(item);
     queue = queue.filter(entry => entry.item !== item);
     schedule();
@@ -235,7 +248,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     document.removeEventListener('visibilitychange', onHidden);
     if (cache._freeOldRecordRoutine === protectedFree) cache._freeOldRecordRoutine = originalFree;
     if (viewer.staticBackgroundResidency === stats) delete viewer.staticBackgroundResidency;
-    images.clear(); recent.clear(); destination.clear(); loadingDestination.clear();
+    images.clear(); cameraImages.clear(); recent.clear(); destination.clear(); loadingDestination.clear();
     pinned.clear(); active.clear(); queue = []; bytes = 0;
   }
   return dispose;
