@@ -105,8 +105,10 @@ it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world
   biomeData.pixels.fill(0xff208080, 13 * worldSize, 14 * worldSize); // mountain surface above the Mines
   const seed = worldSize === 8 ? 786433191 : 453975114;
   const expected = createMaterialField(layers, biomeData, GENERATOR_CONFIG, worldSize, seed);
-  const sample = createWorldMaterialSampler({ tileLayers: layers as unknown as TileLayer[], biomeData, worldSize, seed });
-  const restored = createWorldMaterialSampler({ tileLayers: layers as unknown as TileLayer[], biomeData, worldSize, seed }, expected.lattice as WorldMaterialLattice);
+  const terrain = { tileLayers: layers as unknown as TileLayer[], biomeData, worldSize, seed };
+  const sample = createWorldMaterialSampler(terrain);
+  const worker = createWorldMaterialSampler(terrain, undefined, true);
+  const restored = createWorldMaterialSampler(terrain, expected.lattice as WorldMaterialLattice);
   const ids = new Set<number>();
   for (const pw of [-1, 0, 1]) for (const cx of [3, 4, 5, 6, 7]) {
     const origin = (pw * worldSize - worldSize / 2 + cx) * 512;
@@ -114,6 +116,7 @@ it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world
       const id = sample(origin + dx, y);
       ids.add(id);
       expect(restored(origin + dx, y)).toBe(id);
+      expect(worker(origin + dx, y)).toBe(id);
       expect(id, `pw ${pw}, x ${origin + dx}, y ${y}`).toBe(expected.materialAt(origin + dx, y));
     }
   }
@@ -125,6 +128,7 @@ it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world
     for (const x of [-worldSize * 512, -513, 10, 511, worldSize * 512 + 90]) for (const dy of [0, 12, 130, 513]) {
       const y = plane * WORLD_HEIGHT + dy;
       expect(sample(x, y), `plane ${plane}, x ${x}, y ${y}`).toBe(native(x, y));
+      expect(worker(x, y)).toBe(native(x, y));
     }
   }
   const lattice = expected.lattice as WorldMaterialLattice;

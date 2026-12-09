@@ -137,6 +137,7 @@ interface Slot {
   seed?: number;
   key?: string;
   prepared?: Promise<any>;
+  materialsReady?: boolean;
   preparing?: Set<{ signal?: AbortSignal }>;
   handles: Map<VerticalPlane, Promise<any>>;
 }
@@ -152,9 +153,10 @@ function selectDirectContext(slot: Slot) {
   return slot.probe;
 }
 
-export async function getWorldMaterialGrid(gen: GLTerrainGeneration) {
+export async function getWorldMaterialGrid(gen: GLTerrainGeneration, waitForUpload = true) {
   const slot = sharedSlot;
   if (!slot?.prepared || slot.layers !== gen.tileLayers || slot.biomes !== gen.biomeData) return;
+  if (!waitForUpload && !slot.materialsReady) return;
   const token = slot.token;
   return slot.materialGrid ??= slot.prepared.then(async base => {
     if (slot.token !== token || slot.released) return;
@@ -338,6 +340,7 @@ export async function prepareInstantTerrain(
     !slot.prepared
   ) {
     const token = ++nextToken;
+    slot.materialsReady = false;
     slot.materialGrid = undefined;
     slot.token = token;
     slot.layers = gen.tileLayers;
@@ -501,6 +504,7 @@ export async function prepareInstantTerrain(
   if (!handle) {
     handle = slot.prepared!.then((base) => {
       current();
+      slot.materialsReady = true;
       let selectedPlane = plane;
       return {
         backend: base.backend,
@@ -596,6 +600,7 @@ export async function prepareInstantTerrain(
           if (slot.token !== token) return;
           slot.token = ++nextToken;
           slot.prepared = undefined;
+          slot.layers = slot.biomes = slot.materialGrid = undefined;
           slot.handles.clear();
           if (base.worker)
             void base.worker.request("invalidate", { token }).catch(() => {});

@@ -16,7 +16,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function setup(options: { saveData?: boolean; busy?: boolean } = {}) {
+function setup(options: { saveData?: boolean; busy?: boolean; noLocks?: boolean;
+  dynamic?: Parameters<typeof scheduleMapAssetWarmup>[2] } = {}) {
   vi.useFakeTimers();
   const visible = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   vi.stubGlobal('Worker', class {});
@@ -24,19 +25,57 @@ function setup(options: { saveData?: boolean; busy?: boolean } = {}) {
   vi.stubGlobal('BroadcastChannel', undefined);
   const connection = Object.assign(new EventTarget(), { saveData: Boolean(options.saveData) });
   const request = vi.fn(async (_name, _options, callback) => callback());
-  vi.stubGlobal('navigator', { locks: { request }, connection, onLine: true });
+  vi.stubGlobal('navigator', { locks: options.noLocks ? undefined : { request }, connection, onLine: true });
   vi.mocked(prepareDailyAssetsOffThread).mockImplementation((_request, signal) =>
     new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })));
   const map = new EventTarget();
   const loader = { jobsInProgress: 0 };
   const generationBusy = vi.fn(() => Boolean(options.busy));
+  const bakedItem = { source: { __bakedDzi: true }, getDrawArea: () => ({}), getFullyLoaded: vi.fn(() => true) };
   const handle = scheduleMapAssetWarmup({
     addHandler: map.addEventListener.bind(map), removeHandler: map.removeEventListener.bind(map), imageLoader: loader,
-  }, generationBusy);
+    world: { getItemCount: () => 1, getItemAt: () => bakedItem },
+  }, generationBusy, options.dynamic);
   cleanups.push(handle.dispose);
-  return { map, loader, connection, request, visible, generationBusy, handle };
+  return { map, loader, connection, request, visible, generationBusy, handle, bakedItem };
 }
 const idle = () => vi.advanceTimersByTimeAsync(1600);
+
+it('warms the generator once after visible Daily tiles finish even without download locks', async () => {
+  const dynamic = { dailyView: vi.fn((): 'baked' | undefined => undefined), warm: vi.fn(async () => {}) };
+  const { handle, bakedItem } = setup({ noLocks: true, dynamic });
+  await idle();
+  expect(dynamic.warm).not.toHaveBeenCalled();
+  dynamic.dailyView.mockReturnValue('baked');
+  bakedItem.getFullyLoaded.mockReturnValue(false);
+  handle.changed(); await idle();
+  expect(dynamic.warm).not.toHaveBeenCalled();
+  bakedItem.getFullyLoaded.mockReturnValue(true);
+  await idle(); handle.changed(); await idle();
+  expect(dynamic.warm).toHaveBeenCalledOnce();
+  expect(prepareDailyAssetsOffThread).not.toHaveBeenCalled();
+});
+
+it('stops a Daily warmup on input and gives a foreground seed priority', async () => {
+  const dynamic = { dailyView: () => 'baked' as const, warm: vi.fn((signal: AbortSignal) => new Promise<void>(resolve =>
+    signal.addEventListener('abort', () => resolve(), { once: true }))) };
+  const { map, handle, generationBusy } = setup({ dynamic });
+  await idle(); map.dispatchEvent(new Event('zoom'));
+  expect(dynamic.warm.mock.calls[0][0].aborted).toBe(true);
+  generationBusy.mockReturnValue(true);
+  handle.changed(); await idle();
+  expect(dynamic.warm).toHaveBeenCalledTimes(1);
+  generationBusy.mockReturnValue(false); handle.changed(); await idle();
+  expect(dynamic.warm).toHaveBeenCalledTimes(2);
+});
+
+it('warms a completed live Daily without requiring a baked tile source', async () => {
+  const dynamic = { dailyView: () => 'live' as const, warm: vi.fn(async () => {}) };
+  const { bakedItem } = setup({ dynamic });
+  bakedItem.source.__bakedDzi = false;
+  await idle();
+  expect(dynamic.warm).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), 'live');
+});
 
 it('waits for foreground work and takes one shared download lock on an idle map', async () => {
   const { request, loader, generationBusy, handle } = setup({ busy: true });

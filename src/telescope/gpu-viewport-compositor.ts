@@ -109,6 +109,7 @@ void main() {
   if (any(lessThan(delta, ivec2(0))) || any(greaterThanEqual(cell, u_gridSize))) return;
   if (word((cell.y * u_gridSize.x + cell.x) * 4) == 0u) return;
   color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0);
+  if (color == vec4(0.0)) return;
   vec2 halfPixel = vec2(u_scale * 0.5);
   ivec2 lo = max(ivec2(0), (u_originInt + ivec2(floor(world - halfPixel)) - u_gridOrigin) / 512);
   ivec2 hi = min(u_gridSize - 1, (u_originInt + ivec2(floor(world + halfPixel)) - u_gridOrigin) / 512);
@@ -140,6 +141,39 @@ void main() {
     }
   }
 }`;
+
+/** Bound each run of occupied chunk columns in screen pixels. Include the
+ * boundary pixels for fractional scales. Nearby runs share one GPU draw. */
+function ownedTerrainRects(grid: Awaited<ReturnType<typeof packViewportClipping>>,
+  view: { x: number; y: number; width: number; height: number; scale: number }) {
+  const { data, left, top, columns, rows } = grid;
+  const { x, y, width, height, scale } = view;
+  const firstX = Math.max(0, Math.floor((x - left - 1) / 512));
+  const endX = Math.min(columns, Math.ceil((x + width * scale - left + 1) / 512));
+  const firstY = Math.max(0, Math.floor((y - top - 1) / 512));
+  const endY = Math.min(rows, Math.ceil((y + height * scale - top + 1) / 512));
+  const rects: { x: number; y: number; width: number; height: number }[] = [];
+  for (let col = firstX; col < endX; col++) {
+    let min = endY, max = firstY - 1;
+    for (let row = firstY; row < endY; row++) {
+      if (data[(row * columns + col) * 4]) { min = Math.min(min, row); max = row; }
+    }
+    if (max < min) continue;
+    const x0 = Math.max(0, Math.floor((left + col * 512 - x) / scale) - 1);
+    const x1 = Math.min(width, Math.ceil((left + (col + 1) * 512 - x) / scale) + 1);
+    const y0 = Math.max(0, Math.floor((top + min * 512 - y) / scale) - 1);
+    const y1 = Math.min(height, Math.ceil((top + (max + 1) * 512 - y) / scale) + 1);
+    if (x1 <= x0 || y1 <= y0) continue;
+    const last = rects.at(-1);
+    if (last && x0 - (last.x + last.width) < 64) {
+      const bottom = Math.max(last.y + last.height, y1);
+      last.y = Math.min(last.y, y0);
+      last.height = bottom - last.y;
+      last.width = x1 - last.x;
+    } else rects.push({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+  }
+  return rects;
+}
 
 /** Compose the same procedural samples and authored-scene cutouts entirely on
  * the GPU. Navigation performs no PNG encoding, bitmap transfer or readPixels. */
@@ -203,10 +237,20 @@ export async function createGPUViewportCompositor(
     }
     function upload(resources: Resources, part: TerrainViewportPlan, row: number) {
       for (const { plane, offsetY, view } of terrainViewportStrips(part, inputs.center)) {
+        // The compositing shader discards every unowned chunk. Avoid shading
+        // those same pixels in the expensive terrain pass. Keep the original
+        // camera and sample offsets so that noise is identical at each seam.
+        const rectangles = ownedTerrainRects(packed, view);
+        if (!rectangles.length) continue;
         resources.setPlane(plane);
-        if (!resources.render(view)) throw new Error('GPU terrain draw unavailable');
-        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
-        gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, frameHeight - row - offsetY - view.height, 0, 0, view.width, view.height);
+        for (const { x, y, width, height } of rectangles) {
+          const crop = { ...view, width, height,
+            sampleWidth: view.sampleWidth ?? view.width, sampleHeight: view.sampleHeight ?? view.height,
+            sampleOffsetX: (view.sampleOffsetX ?? 0) + x, sampleOffsetY: (view.sampleOffsetY ?? 0) + y };
+          if (!resources.render(crop)) throw new Error('GPU terrain draw unavailable');
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
+          gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, x, frameHeight - row - offsetY - y - height, 0, 0, width, height);
+        }
       }
     }
     function composite(plan: TerrainViewportPlan) {

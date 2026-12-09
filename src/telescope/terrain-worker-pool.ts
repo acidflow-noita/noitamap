@@ -183,6 +183,7 @@ export class TerrainWorkerPool {
         let slot = this.slots.find(
           (s) => !s.job && s.contextId === job.context.id,
         );
+        slot ??= this.slots.find((s) => !s.job && s.contextId === undefined);
         // Keep existing planes warm if the total pool still has headroom.
         if (!slot && this.slots.length < this.limit) {
           try {
@@ -311,7 +312,16 @@ export class TerrainWorkerPool {
     this.slots = this.slots.filter((s) => s !== slot);
     this.finish(slot, error);
   }
-  release(context: TerrainWorkerContext, error: unknown = cancelled()): void {
+  private releaseIdle(): void {
+    for (const slot of [...this.slots]) {
+      if (!slot.job) this.breakWorker(slot, cancelled());
+    }
+  }
+  dispose(): void {
+    for (const context of this.contexts) this.release(context);
+    this.releaseIdle();
+  }
+  release(context: TerrainWorkerContext, error: unknown = cancelled(), keepIdle = false): void {
     if (context.released) return;
     context.released = true;
     this.contexts.delete(context);
@@ -322,15 +332,20 @@ export class TerrainWorkerPool {
       job.reject(error);
     }
     for (const slot of [...this.slots]) {
-      if (
-        slot.job?.context === context ||
-        (!slot.job && slot.contextId === context.id)
-      )
+      if (keepIdle && !slot.job && slot.contextId === context.id) {
+        // No calculation is in flight. Drop this world's arrays while
+        // retaining the worker's decoded decal atlas for the next seed.
+        slot.contextId = undefined;
+        try {
+          slot.worker.postMessage({ type: "reset" });
+        } catch {
+          this.breakWorker(slot, error);
+        }
+      } else if (slot.job?.context === context || (!slot.job && slot.contextId === context.id)) {
         this.breakWorker(slot, error);
+      }
     }
-    // No orphan workers are allowed to outlive the last map renderer.
-    if (!this.contexts.size)
-      for (const slot of [...this.slots]) this.breakWorker(slot, error);
+    if (!this.contexts.size && !keepIdle) this.releaseIdle();
     this.pump();
   }
 }

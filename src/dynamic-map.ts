@@ -2,7 +2,9 @@ import { provenance as sceneRevision } from "virtual:noitamap-telescope-asset-id
 import { telescopeCacheKey } from "./telescope/cache-identity";
 import { clearSavedTerrainView, restoreTerrainView } from './telescope/generated-view-cache';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
+import { releaseCpuTerrainWorkers } from './telescope/cpu-terrain-client';
 import { dailyMapPrefix } from "./telescope/daily-bake-status";
+import type { DailyWarmupView } from './telescope/daily-asset-prewarm';
 import { NIGHTMARE_DEFAULT_SEED, type DynamicGameMode } from "./data_sources/tile_data";
 import { isInstantTerrainEnabled, shouldUseBakedTerrain } from "./renderer_settings";
 /**
@@ -44,6 +46,7 @@ import {
   resetPersistentBiomeBackgrounds,
   prefetchAllSceneBitmaps,
   prepareInstantTerrainResources,
+  warmCustomMapArtwork,
   prewarmMapPresentation,
 } from "./telescope/telescope-osd-bridge";
 import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult, type BakedSky, type WorldRenderIds } from "./telescope/baked-dzi-loader";
@@ -137,6 +140,42 @@ function generationCacheKey(seed: number, unlockKey: string, isDaily: boolean, m
 }
 export function dailyCacheKey(seed: number): string {
   return generationCacheKey(seed, `all${isLightMode() ? "|lm" : ""}|p-`, currentGameMode === "normal", currentGameMode, currentNGPlus);
+}
+
+/** Exercise the custom-seed path without changing the Daily's URL, layers,
+ * unlock selection or progress indicator. Its workers and program survive a reseed. */
+export async function warmCustomMapFromDaily(signal: AbortSignal, view: DailyWarmupView = 'baked'): Promise<void> {
+  signal.throwIfAborted();
+  const seed = 786433191, light = isLightMode();
+  const key = generationCacheKey(seed, `all${light ? "|lm" : ""}|p-`, false, "normal");
+  const instant = isInstantTerrainEnabled();
+  const started = performance.now();
+  console.info(`[Dynamic warmup] Starting custom seed ${seed}`);
+  const gpu = view === 'baked' && instant && new URLSearchParams(location.search).get('terrain-presentation') !== 'gpu'
+    ? prewarmInstantTerrain({ workerOnly: true }) : Promise.resolve(false);
+  const assets = view === 'baked' ? prewarmMapPresentation() : undefined;
+  prewarmParallelWorlds(light ? [0] : undefined);
+  const [cached] = await Promise.all([
+    ensureTelescopeCacheVersion().then(() => getCachedGeneration(key)),
+    initTelescope({ background: true, workerLayout: true }),
+  ]);
+  signal.throwIfAborted();
+  const hit = !!cached?.tileLayers?.length;
+  const result = hit ? cached : await generateDynamicMap({
+    seed, dailySeed: false, unlocks: null, parallelWorlds: light ? [0] : undefined,
+    workerLayout: true, signal,
+  });
+  signal.throwIfAborted();
+  if (instant) result.worldCacheKey = JSON.stringify([telescopeCacheKey(key, true), sceneRevision, result.skyStartedAt ?? 'legacy']);
+  await Promise.all([
+    assets,
+    !hit && cacheGeneration(key, seed, result),
+    // A live Daily already owns a hot renderer. Keep its graphics context
+    // bound to that world while preparing the custom seed's generation data.
+    view === 'baked' && warmCustomMapArtwork(result, gpu, signal),
+  ]);
+  signal.throwIfAborted();
+  console.info(`[Dynamic warmup] Ready for custom seeds in ${((performance.now() - started) / 1000).toFixed(2)}s`, { seed, cachedGeneration: hit });
 }
 
 // Dedupe concurrent requests for the same seed; serialize the heavy
@@ -557,7 +596,15 @@ async function runDynamicMapRequest(
     // A reload can paint its saved camera while the UI starts. On a live seed
     // switch the incoming terrain layer takes the snapshot in normal map order.
     const savedView = instant && !changingWorld ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);
+    // On reload the saved image and the input handlers can start while the
+    // worker links its program. Waiting until that image was handed to the
+    // drawer delayed the first new zoom by the entire restore path.
     let warming = false;
+    if (instant && !changingWorld && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
+      && new URLSearchParams(location.search).get('terrain-presentation') !== 'gpu') {
+      warming = true;
+      void prewarmInstantTerrain({ workerOnly: true });
+    }
     const warmMissingTerrain = () => {
       if (!instant || warming || myToken !== generationToken) return;
       warming = true;
@@ -810,6 +857,7 @@ export function clearDynamicMap(viewer: any): void {
   releaseParallelWorlds();
   releaseInstantTerrainBackend();
   clearDynamicOverlays(viewer);
+  releaseCpuTerrainWorkers();
   resetPersistentBiomeBackgrounds();
   currentGameMode = "normal";
   currentNGPlus = 0;

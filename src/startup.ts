@@ -1,6 +1,50 @@
 // Optional startup metadata must not leave the application waiting forever.
 export const STARTUP_REQUEST_TIMEOUT_MS = 5000;
 
+/** Measure a real reload locally. A cache hit or first map draw says nothing
+ * about whether the browser could dispatch the visitor's wheel gesture. */
+export function measureMapReload(viewer: any): void {
+  const nav = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+  if (nav?.type !== 'reload' || document.hidden) return;
+  const start = performance.now();
+  let last = start, maxGap = 0, gapStart = start;
+  let wheel: number | undefined, dispatch: number | undefined, zoom: number | undefined, firstZoom: number | undefined;
+  const scroll = (event: { originalEvent?: WheelEvent }) => {
+    if (wheel !== undefined || !event.originalEvent) return;
+    wheel = event.originalEvent.timeStamp;
+    dispatch = performance.now();
+    zoom = viewer.viewport.getZoom(true);
+  };
+  const mark = (name: string) => Math.round(performance.getEntriesByName(name, 'mark')[0]?.startTime) || undefined;
+  let frame: number;
+  function stop() {
+    cancelAnimationFrame(frame);
+    viewer.removeHandler('canvas-scroll', scroll);
+    viewer.removeHandler('before-destroy', stop);
+    document.removeEventListener('visibilitychange', stop);
+  }
+  const sample = () => {
+    const now = performance.now();
+    if (now - last > maxGap) { maxGap = now - last; gapStart = last; }
+    last = now;
+    if (wheel !== undefined && firstZoom === undefined && zoom !== viewer.viewport?.getZoom(true)) firstZoom = now;
+    if (now < start + 10000) { frame = requestAnimationFrame(sample); return; }
+    stop();
+    console.info('[DynamicMap] Reload interaction (ms)', {
+      responseStart: Math.round(nav!.responseStart), viewerCreated: Math.round(start),
+      savedTerrain: mark('noitamap.generated-view.restored'), liveTerrain: mark('noitamap.terrain.live-ready'),
+      longestFrameGap: Math.round(maxGap), gapStarted: Math.round(gapStart),
+      firstWheel: wheel === undefined ? undefined : Math.round(wheel),
+      wheelDispatchDelay: dispatch === undefined ? undefined : Math.round(dispatch - wheel!),
+      wheelToZoomFrame: firstZoom === undefined ? undefined : Math.round(firstZoom - wheel!),
+    });
+  };
+  viewer.addHandler('canvas-scroll', scroll);
+  viewer.addHandler('before-destroy', stop);
+  document.addEventListener('visibilitychange', stop);
+  frame = requestAnimationFrame(sample);
+}
+
 /** Reveal after the resolved map controls and event handlers are installed.
  * Locale downloads, terrain generation and auth must remain independent. */
 export function finishNavbarStartup(): void {

@@ -155,10 +155,12 @@ describe('terrain before live POIs', () => {
     expect(items).toEqual([base, sky, biome]);
     expect(viewer.forceRedraw).toHaveBeenCalledOnce();
     expect(f.resetPersistentBiomeBackgrounds).not.toHaveBeenCalled();
+    expect(f.liveSceneBitmaps.clear).not.toHaveBeenCalled();
     expect(f.module.clearInstantTerrain).toHaveBeenCalledOnce();
     f.bridge.clearDynamicOverlays(viewer);
     expect(items).toEqual([base, sky]);
     expect(f.clearBiomeBackgroundLayers).toHaveBeenCalledOnce();
+    expect(f.liveSceneBitmaps.clear).toHaveBeenCalledOnce();
   });
 
   it('prepares artwork while terrain setup waits, then attaches it above terrain before publishing', async () => {

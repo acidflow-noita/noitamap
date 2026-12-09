@@ -28,12 +28,14 @@ import {
   runDynamicMap,
   clearDynamicMap,
   getCurrentDynamicSeed,
+  getCompletedDynamicSeed,
   getCurrentIsDaily,
   getCurrentNGPlus,
   getLastGenerationResult,
   buildPOIName,
   dailyCacheKey,
   ensureSeedCached,
+  warmCustomMapFromDaily,
 } from "./dynamic-map";
 import type { DynamicPOI } from "./dynamic-map";
 import {
@@ -521,13 +523,22 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
 
   let reportHighlights: ReportMapHighlights | null = null;
   let reportMapLoading = false;
-  const assetWarmup = scheduleMapAssetWarmup(osd, () => reportMapLoading);
+  let dynamicRequestPending = false;
+  const assetWarmup = scheduleMapAssetWarmup(osd, () => reportMapLoading || dynamicRequestPending, {
+    dailyView: () => {
+      if (app.getMap() !== 'dynamic-main-branch' || getCompletedDynamicSeed() === null) return;
+      if (bakedViewActive) return 'baked';
+      if (getCurrentIsDaily()) return 'live';
+    },
+    warm: warmCustomMapFromDaily,
+  });
   if (!isDynamicMap(openedMap)) setTimeout(refreshVisitedBakes, 4000);
   let poiContextReady = false;
   let initialTargetSeedStarted = false;
   let spawnSharing: ReturnType<typeof createCreatureSpawnSharing> | undefined;
   app.osd.addHandler('map-change-start', (event: { mapName?: string }) => {
     if (isDynamicMap(app.getMap()) && event.mapName !== app.getMap()) {
+      dynamicRequestPending = false;
       beginDynamicRequest();
       cancelPendingDynamicTerrain();
     }
@@ -546,11 +557,13 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     get ngPlus() { return ngPlusForMap(app.getMap(), new URLSearchParams(location.search).get("ng")); },
     viewer: app.osd,
     onRequestStateChange: (pending: boolean) => {
+      dynamicRequestPending = pending;
       setDynamicUIBusy(pending, true);
       if (pending) {
         bakedViewActive = false;
         loadingProgress.start();
       } else loadingProgress.settle();
+      assetWarmup.changed();
     },
     onGenerationCacheHit: () => loadingProgress.restoreGeneration(),
     onMapReplacementStart: () => {

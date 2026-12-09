@@ -1,9 +1,13 @@
 import { EDGE_DECAL_HALO, initEdgeDecalAtlas } from 'noita-telescope-full-pixels/edge_decals.js';
 import { createEdgeMaterialReader, type edgeLatticeWindow } from './native-edge-patch';
 import { stampWorldMaterialTile, type SceneGrid } from './scene-material-edges';
-import { createWorldGridSampler } from './world-material-sampler';
+import { createWorldGridSampler, createWorldMaterialSampler } from './world-material-sampler';
+import type { TileLayer } from './telescope-adapter';
 
-export async function createWorkerEdgeRaster(seed: number, worldSize: number, pixels: Uint32Array, covered: Uint8Array) {
+export { initEdgeDecalAtlas };
+
+export async function createWorkerEdgeRaster(seed: number, worldSize: number, pixels: Uint32Array,
+  source: { covered: Uint8Array } | { layers: TileLayer[] }) {
   await initEdgeDecalAtlas();
   let grid: ReturnType<typeof edgeLatticeWindow>;
   function index(x: number, y: number) {
@@ -12,8 +16,10 @@ export async function createWorkerEdgeRaster(seed: number, worldSize: number, pi
     return dy * grid.cols + dx;
   }
   const field = { seed, worldSize, biomeData: { pixels } };
-  const materialAt = createWorldGridSampler(field, { cval: (x, y) => grid.cov[index(x, y)],
-    mval: (x, y) => grid.mat[index(x, y)] }, (cx, cy) => covered[cy * worldSize + cx], true);
+  const materialAt = 'layers' in source
+    ? createWorldMaterialSampler({ ...field, tileLayers: source.layers }, undefined, true)
+    : createWorldGridSampler(field, { cval: (x, y) => grid.cov[index(x, y)],
+      mval: (x, y) => grid.mat[index(x, y)] }, (cx, cy) => source.covered[cy * worldSize + cx], true);
   const readMaterials = createEdgeMaterialReader(materialAt);
   return async (x: number, y: number, width: number, height: number, window: typeof grid, scenes: SceneGrid[], current: () => boolean) => {
     grid = window;

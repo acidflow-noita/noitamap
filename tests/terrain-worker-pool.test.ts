@@ -184,6 +184,28 @@ describe("page-wide terrain worker pool", () => {
     expect(workers[0].terminated).toBe(true);
     expect(pool.stats.busy).toBe(0);
   });
+  it("retains only idle workers between seeds and releases every worker on exit", async () => {
+    const { pool, contexts, workers, render } = fixture(2);
+    const idle = render(), busy = render();
+    const rejected = expect(busy).rejects.toMatchObject({ name: "AbortError" });
+    workers.forEach(w => w.ready());
+    workers[0].tile();
+    await idle;
+    pool.release(contexts[0], undefined, true);
+    await rejected;
+    expect(workers[0].messages.at(-1)?.data.type).toBe("reset");
+    expect(workers[1].terminated).toBe(true);
+    const next = render(contexts[1]);
+    expect(workers).toHaveLength(2);
+    expect(workers[0].messages.at(-1)?.data.generation).toBe(contexts[1].generation);
+    workers[0].ready();
+    workers[0].tile();
+    await next;
+    pool.release(contexts[1], undefined, true);
+    pool.dispose();
+    expect(workers.every(w => w.terminated)).toBe(true);
+    expect(pool.stats.workers).toBe(0);
+  });
 });
 describe("hardware/memory worker budget", () => {
   beforeEach(() => vi.stubGlobal("navigator", {}));

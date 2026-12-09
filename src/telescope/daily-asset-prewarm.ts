@@ -4,15 +4,18 @@ import { useRenderPerfGeneration } from '../renderer_settings';
 
 const QUIET_MS = 1500;
 type Connection = EventTarget & { saveData?: boolean };
+export type DailyWarmupView = 'baked' | 'live';
 
 /** One visible tab downloads the next missing source file after the map is
  * quiet. Foreground map requests never acquire or wait for this lock. */
-export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolean) {
+export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolean,
+  dynamic?: { dailyView(): DailyWarmupView | undefined; warm(signal: AbortSignal, view: DailyWarmupView): Promise<void> }) {
   const osd = viewer.viewer ?? viewer;
   const connection = (navigator as Navigator & { connection?: Connection }).connection;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let attempt: AbortController | undefined;
-  let finished = false, disposed = false, dragging = false, suspended = false;
+  let downloadsDone = !navigator.locks || typeof caches === 'undefined', dynamicDone = false;
+  let disposed = false, dragging = false, suspended = false;
   let retryMs = QUIET_MS;
   let channel: BroadcastChannel | undefined;
   try { channel = new BroadcastChannel('noitamap-map-activity'); } catch { /* Optional cross-tab signals. */ }
@@ -23,8 +26,9 @@ export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolea
     attempt?.abort();
     attempt = undefined;
   }
+  function dailyView() { return dynamicDone ? undefined : dynamic?.dailyView(); }
   function eligible() {
-    return !disposed && !finished && !suspended && !document.hidden && !dragging &&
+    return !disposed && (!downloadsDone || dailyView()) && !suspended && !document.hidden && !dragging &&
       navigator.onLine !== false && !connection?.saveData && !generationBusy();
   }
   function busy() {
@@ -32,6 +36,16 @@ export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolea
     for (let i = 0; i < (osd.world?.getItemCount?.() ?? 0); i++)
       if (osd.world.getItemAt(i)?.source?.isInstantTerrainBusy?.()) return true;
     return false;
+  }
+  function bakedTilesReady() {
+    let attached = false;
+    for (let i = 0; i < osd.world.getItemCount(); i++) {
+      const item = osd.world.getItemAt(i);
+      if (!item.source?.__bakedDzi) continue;
+      attached = true;
+      if (item.getDrawArea() && !item.getFullyLoaded()) return false;
+    }
+    return attached;
   }
   function schedule(delay = QUIET_MS) {
     if (eligible() && !timer && !attempt) timer = setTimeout(start, delay);
@@ -54,16 +68,27 @@ export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolea
     try {
       await backgroundAssetYield(signal);
       if (signal.aborted || !eligible() || busy()) return;
+      const view = dailyView();
+      if (dynamic && view) {
+        if (view === 'baked' && !bakedTilesReady()) return;
+        await dynamic.warm(signal, view);
+        if (signal.aborted) return;
+        dynamicDone = true;
+      }
+      if (downloadsDone) return;
       await navigator.locks.request('noitamap-source-download', { signal }, async () => {
         if (signal.aborted || !eligible() || busy()) return;
         const result = await prepareDailyAssetsOffThread({
           baseUrl: new URL('./', document.baseURI).href, fullPixels: useRenderPerfGeneration(),
         }, signal, error => console.debug('[Map asset cache]', error));
-        if (!signal.aborted) finished = result.failures === 0;
-        if (!finished) retryMs = Math.min(Math.max(15000, retryMs * 2), 300000);
+        if (!signal.aborted) downloadsDone = result.failures === 0;
+        if (!downloadsDone) retryMs = Math.min(Math.max(15000, retryMs * 2), 300000);
       });
-    } catch {
-      if (!signal.aborted) retryMs = Math.min(Math.max(15000, retryMs * 2), 300000);
+    } catch (error) {
+      if (!signal.aborted) {
+        console.warn('[Map warmup] Preparation failed, will retry', error);
+        retryMs = Math.min(Math.max(15000, retryMs * 2), 300000);
+      }
     } finally {
       if (attempt === owner) { attempt = undefined; schedule(retryMs); }
     }
@@ -87,7 +112,7 @@ export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolea
     window.removeEventListener('pagehide', leave); window.removeEventListener('pageshow', enter);
     connection?.removeEventListener('change', local);
   }
-  if (!navigator.locks || typeof Worker === 'undefined' || typeof caches === 'undefined') {
+  if (typeof Worker === 'undefined' || (downloadsDone && !dynamic)) {
     dispose();
     return { changed: local, dispose };
   }

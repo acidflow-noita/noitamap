@@ -30,10 +30,11 @@ export function stampWorldMaterialTile(field: EdgeField, materials: Int16Array, 
 }
 
 export async function createSceneEdgeWorld(result: GenerationResult, current = () => true,
-  placements: EdgePlacement[] = [], load?: (scene: EdgePlacement) => Promise<SceneGrid | undefined>): Promise<SceneEdgeWorld> {
+  placements: EdgePlacement[] = [], load?: (scene: EdgePlacement) => Promise<SceneGrid | undefined>,
+  waitForUpload = true): Promise<SceneEdgeWorld> {
   const [{ createWorldMaterialSampler }, lattice] = await Promise.all([
     import('./world-material-sampler'),
-    result.worldCacheKey ? import('./instant-terrain-backend').then(api => api.getWorldMaterialGrid(result))
+    result.worldCacheKey ? import('./instant-terrain-backend').then(api => api.getWorldMaterialGrid(result, waitForUpload))
       .catch(() => undefined) : undefined,
   ]);
   // Index placements, not decoded images. A close-up only needs the rooms

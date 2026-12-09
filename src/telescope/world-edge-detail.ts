@@ -10,6 +10,7 @@ import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.j
 import { createMountainTerrainBorders } from './mountain-terrain-border';
 import { createEdgeMaterialReader, edgeLatticeWindow } from './native-edge-patch';
 import { sharedCpuTerrainPool } from './cpu-terrain-client';
+import { serializeTileLayer } from './tile-layer-cache';
 import type { TerrainWorkerContext } from './terrain-worker-pool';
 import { readWorldParts, saveWorldParts } from './prepared-world-cache';
 import { createGenerationCheckpoint } from './generation-task';
@@ -69,7 +70,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   let fallbackQueue = Promise.resolve();
   function context(field: SceneEdgeWorld) {
     return workerContext ??= pool!.context({ kind: 'world-edges', seed: field.seed, worldSize: field.worldSize,
-      pixels: field.biomeData.pixels, covered: field.lattice!.chunkCovered });
+      pixels: field.biomeData.pixels, covered: field.lattice?.chunkCovered,
+      layers: field.lattice ? undefined : result.tileLayers.map(serializeTileLayer) });
   }
   let warmed = false;
   function warm() {
@@ -78,7 +80,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     const prepare = async () => {
       if (disposed) return;
       const field = await load();
-      if (!field.lattice || disposed || !field.current() || workerContext) return;
+      if (disposed || !field.current() || workerContext) return;
       const slot = context(field);
       await Promise.all(Array.from({ length: pool.limit }, () => pool.ready(slot, lifetime.signal, 1000)));
     };
@@ -163,9 +165,9 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       });
     };
     let data: Uint8ClampedArray<ArrayBuffer> | undefined;
-    if (field.lattice && pool && !workerFailed) {
+    if ((field.lattice || result.worldCacheKey) && pool && !workerFailed) {
       const request = { x, y, width: size, height: size, scenes,
-        window: edgeLatticeWindow(field.lattice, field.worldSize, x, y, size, size) };
+        window: field.lattice ? edgeLatticeWindow(field.lattice, field.worldSize, x, y, size, size) : undefined };
       try {
         const output = await pool.render(context(field), request, lifetime.signal, () => {
           if (!wanted()) throw new DOMException('Obsolete edge patch', 'AbortError');
@@ -368,7 +370,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       for (const canvas of decoded.values()) canvas.width = canvas.height = 0;
       for (const { canvas } of overview.values()) canvas.width = canvas.height = 0;
       lifetime.abort();
-      if (workerContext) pool?.release(workerContext);
+      if (workerContext) pool?.release(workerContext, undefined, !!result.worldCacheKey);
       fallbackReader = undefined;
       cached.clear(); decoded.clear(); overview.clear();
     },

@@ -16,7 +16,7 @@ vi.mock('../src/unlocks-toggle', () => ({ beginAltSeed: vi.fn(), prewarmAlt: vi.
 vi.mock('../src/light-mode', () => ({ isLightMode: () => false }));
 vi.mock('../src/telescope/telescope-osd-bridge', () => ({
   renderGenerationResult: vi.fn(), clearDynamicOverlays: vi.fn(), cancelPendingDynamicTerrain: vi.fn(), getAllPOIsFlat: vi.fn(),
-  hasDynamicOverlays: vi.fn(), ensurePersistentBiomeBackgrounds: vi.fn(),
+  hasDynamicOverlays: vi.fn(), ensurePersistentBiomeBackgrounds: vi.fn(), warmCustomMapArtwork: vi.fn(),
   resetPersistentBiomeBackgrounds: vi.fn(), prefetchAllSceneBitmaps: vi.fn(), prepareInstantTerrainResources: vi.fn(), prewarmMapPresentation: vi.fn(),
 }));
 vi.mock('../src/telescope/baked-dzi-loader', async importOriginal => ({
@@ -43,6 +43,40 @@ import { cacheGeneration, getCachedGeneration } from '../src/telescope/tile-cach
 import { renderGenerationResult, prefetchAllSceneBitmaps, hasDynamicOverlays, prepareInstantTerrainResources, getAllPOIsFlat, cancelPendingDynamicTerrain, clearDynamicOverlays, prewarmMapPresentation } from '../src/telescope/telescope-osd-bridge';
 
 const today = 1216316599, previous = 1344443116;
+it.each([true, false])('prepares the default custom seed in isolation with a cache hit of %s', async hit => {
+  const { warmCustomMapFromDaily, getCurrentDynamicSeed } = await import('../src/dynamic-map');
+  const { warmCustomMapArtwork } = await import('../src/telescope/telescope-osd-bridge');
+  const seed = 786433191, signal = new AbortController().signal;
+  const world = { seed, gameMode: 'normal', ngPlus: 0, tileLayers: [{}] } as any;
+  const key = seed + '-all|p-', url = location.href, previousSeed = getCurrentDynamicSeed();
+  vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+  vi.mocked(getCachedGeneration).mockResolvedValue(hit ? world : null);
+  vi.mocked(generateDynamicMap).mockResolvedValue(world);
+  vi.mocked(prewarmInstantTerrain).mockResolvedValue(true);
+  await warmCustomMapFromDaily(signal);
+  expect(getCachedGeneration).toHaveBeenCalledWith(key);
+  expect(initTelescope).toHaveBeenCalledWith({ background: true, workerLayout: true });
+  if (hit) expect(generateDynamicMap).not.toHaveBeenCalled();
+  else {
+    expect(generateDynamicMap).toHaveBeenCalledWith(expect.objectContaining({ seed, dailySeed: false, signal }));
+    expect(cacheGeneration).toHaveBeenCalledWith(key, seed, world);
+  }
+  expect(warmCustomMapArtwork).toHaveBeenCalledExactlyOnceWith(world, expect.any(Promise), signal);
+  expect(renderGenerationResult).not.toHaveBeenCalled();
+  expect(getCurrentDynamicSeed()).toBe(previousSeed);
+  expect(location.href).toBe(url);
+});
+it('leaves the graphics worker of a generated Daily available for its own camera', async () => {
+  const { warmCustomMapFromDaily } = await import('../src/dynamic-map');
+  const { warmCustomMapArtwork } = await import('../src/telescope/telescope-osd-bridge');
+  vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+  vi.mocked(getCachedGeneration).mockResolvedValue(null);
+  vi.mocked(generateDynamicMap).mockResolvedValue({ tileLayers: [{}] } as any);
+  await warmCustomMapFromDaily(new AbortController().signal, 'live');
+  expect(cacheGeneration).toHaveBeenCalledOnce();
+  expect(prewarmInstantTerrain).not.toHaveBeenCalled();
+  expect(warmCustomMapArtwork).not.toHaveBeenCalled();
+});
 beforeEach(() => {
   vi.resetModules(); vi.clearAllMocks();
   history.replaceState(null, '', '/?m=dy');

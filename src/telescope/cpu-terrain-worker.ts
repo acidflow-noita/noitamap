@@ -27,6 +27,10 @@ const cancelled = new Set<number>();
 const active = new Set<number>();
 self.onmessage = async ({ data }) => {
   const { id, type } = data;
+  if (type === 'reset') {
+    terrain = null; surface = null; edges = null;
+    return;
+  }
   if (type === "cancel") {
     if (active.has(id)) cancelled.add(id);
     return;
@@ -38,10 +42,16 @@ self.onmessage = async ({ data }) => {
       terrain = null;
       surface = null;
       edges = null;
+      if (data.generation.kind === 'edge-art') {
+        await (await import('./worker-edge-raster')).initEdgeDecalAtlas();
+        self.postMessage({ id, type: 'ready' });
+        return;
+      }
       if (data.generation.kind === 'world-edges') {
-        const { seed, worldSize, pixels, covered } = data.generation;
+        const { seed, worldSize, pixels, covered, layers } = data.generation;
         const { createWorkerEdgeRaster } = await import('./worker-edge-raster');
-        edges = await createWorkerEdgeRaster(seed, worldSize, pixels, covered);
+        edges = await createWorkerEdgeRaster(seed, worldSize, pixels,
+          covered ? { covered } : { layers: layers.map(restoreTileLayer) });
         self.postMessage({ id, type: 'ready' });
         return;
       }

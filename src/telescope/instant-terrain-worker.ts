@@ -2,6 +2,7 @@ import { readWorldPart } from "./prepared-world-cache";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
+import { waitForTerrainGPU } from './terrain-gpu-ready';
 import { createTerrainViewportCompositor, renderWorkerViewport } from './terrain-viewport-compositor';
 import type { createGPUViewportCompositor } from './gpu-viewport-compositor';
 
@@ -215,15 +216,25 @@ self.onmessage = ({ data }) => {
         if (!presentation) throw new Error('Viewport masks are not ready');
         const started = performance.now();
         const compositor = presentation;
-        const checkpoint = async () => {
-          self.postMessage({ id, progress: true });
-          await new Promise(resolve => setTimeout(resolve, 0));
+        const yieldWorker = async () => {
+          await new Promise(resolve => setTimeout(resolve, 4));
           if (cancelled.has(id) || token !== latestToken) throw new DOMException('Obsolete terrain frame', 'AbortError');
+        };
+        // A worker shares the GPU with Firefox's compositor. Yielding JS
+        // alone can leave an entire viewport of terrain ahead of the next
+        // scroll frame. Keep at most one band of unfinished GPU work.
+        const checkpoint = async () => {
+          await waitForTerrainGPU(renderer.gl, undefined, yieldWorker);
+          self.postMessage({ id, progress: true });
+          await yieldWorker();
         };
         const bitmap = 'renderBitmap' in compositor ? await compositor.renderBitmap(resources, data.plan, checkpoint)
           : await renderWorkerViewport(data.plan, part => compositor.render(resources, part) as unknown as OffscreenCanvas, checkpoint);
-        if (renderer.gl.getError()) { bitmap.close(); throw new Error('GPU viewport draw failed'); }
-        self.postMessage({ id, bitmap, renderMs: performance.now() - started }, [bitmap]);
+        try {
+          await waitForTerrainGPU(renderer.gl, undefined, yieldWorker);
+          if (renderer.gl.getError()) throw new Error('GPU viewport draw failed');
+          self.postMessage({ id, bitmap, renderMs: performance.now() - started }, [bitmap]);
+        } catch (error) { bitmap.close(); throw error; }
       } else if (type === "render") {
         if (token !== activeToken || token !== latestToken)
           throw new DOMException("Obsolete terrain generation", "AbortError");

@@ -366,8 +366,6 @@ export function updateDynamicUIVisibility(currentMap: string): void {
   updateOverflowMenu(currentMap);
 
   if (isDynamic) {
-    // Do not initialize the generator on baked views. runDynamicMap loads it
-    // on demand for a custom seed; an idle prewarm still starves daily tiles.
     // Only populate seedInput from last-known seed if the input is empty.
     // setSeedParams may have already written the pending seed here;
     // overwriting it with getCurrentDynamicSeed() would show the OLD seed.

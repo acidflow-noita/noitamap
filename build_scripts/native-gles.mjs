@@ -36,6 +36,11 @@ const C = {
   RGBA8UI: 0x8d7c,
   RGBA_INTEGER: 0x8d99,
   RG_INTEGER: 0x8228,
+  SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
+  SYNC_FLUSH_COMMANDS_BIT: 1,
+  ALREADY_SIGNALED: 0x911a,
+  CONDITION_SATISFIED: 0x911c,
+  WAIT_FAILED: 0x911d,
   TEXTURE0: 0x84c0,
   TEXTURE_2D: 0x0de1,
   TEXTURE_MAG_FILTER: 0x2800,
@@ -215,6 +220,12 @@ export function createNativeGLES({ requireHardware = false, softwareOnly = false
     };
   }
   gl.getError = getError;
+  const currentContext = egl.func("void *eglGetCurrentContext()");
+  gl.isContextLost = () => !currentContext();
+  gl.fenceSync = lib.func("void *glFenceSync(uint condition, uint flags)");
+  gl.clientWaitSync = lib.func("uint glClientWaitSync(void *sync, uint flags, uint64 timeout)");
+  gl.deleteSync = lib.func("void glDeleteSync(void *sync)");
+  gl.flush = lib.func("void glFlush()");
   gl.getParameter = (name) => {
     const value = [0];
     getInt(name, value);

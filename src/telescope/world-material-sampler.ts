@@ -84,7 +84,7 @@ export function createWorldWangGrid(tileLayers: TileLayer[], worldSize: number, 
 
 /** Resolve the native material underneath placed scenes without allocating
  * the full world lattice. Parallel worlds retain their absolute noise phase. */
-export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, seed }: SeedTerrain, prepared?: WorldMaterialLattice) {
+export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, seed }: SeedTerrain, prepared?: WorldMaterialLattice, classifyUniform = false) {
   const height = biomeData.pixels.length / worldSize;
   // The interactive renderer already generated the global lattice. Scene edges
   // can read those exact same materials in any PW without cooking a Wang chunk.
@@ -96,7 +96,7 @@ export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, s
   } : fallback!.grid;
   const covered = prepared ? (x: number, y: number) => prepared.chunkCovered[y * worldSize + x]
     : (x: number, y: number) => fallback!.chunk(x, y).covered;
-  return createWorldGridSampler({ biomeData, worldSize, seed }, grid, covered);
+  return createWorldGridSampler({ biomeData, worldSize, seed }, grid, covered, classifyUniform);
 }
 
 export function createWorldGridSampler({ biomeData, worldSize, seed }: Omit<SeedTerrain, 'tileLayers'>,

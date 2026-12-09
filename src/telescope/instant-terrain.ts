@@ -699,6 +699,13 @@ export async function addInstantTerrain(
     // A saved camera has already been shaded and clipped. Its original terrain
     // layer needs neither the driver's shader nor the world's cutout masks.
     const restoreViewport = canvasViewport && restoreTerrain && !!generationKey;
+    const workerViewport = canvasViewport && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
+    let retentionIdentity: string | undefined;
+    if (!canvasViewport) {
+      if (typeof sceneMasks === 'function') sceneMasks = await sceneMasks();
+      retentionIdentity = await retainedTerrainIdentityAsync(gen, sceneMasks, lifetime.signal);
+      lifetime.signal.throwIfAborted();
+    }
     async function loadInputs() {
       const masks = typeof sceneMasks === 'function' ? await sceneMasks() : sceneMasks;
       lifetime.signal.throwIfAborted();
@@ -716,10 +723,11 @@ export async function addInstantTerrain(
     }
     let inputsReady: ReturnType<typeof loadInputs> | undefined;
     const getInputs = () => inputsReady ??= loadInputs();
-    let mainRenderer = restoreViewport ? undefined : (await Promise.all([getRenderer(0), getInputs()]))[0];
+    let mainRenderer = restoreViewport || workerViewport ? undefined : (await Promise.all([getRenderer(0), getInputs()]))[0];
     lifetime.signal.throwIfAborted();
-    const direct = restoreViewport || (canvasViewport && typeof mainRenderer.configureViewport === 'function');
-    const retentionIdentity = direct ? undefined : await retainedTerrainIdentityAsync(gen, (await getInputs()).masks, lifetime.signal);
+    const direct = restoreViewport || workerViewport || (canvasViewport && typeof mainRenderer.configureViewport === 'function');
+    if (!direct && retentionIdentity === undefined)
+      retentionIdentity = await retainedTerrainIdentityAsync(gen, (await getInputs()).masks, lifetime.signal);
     let configuring: Promise<any> | undefined;
     const readyRenderer = () => configuring ??= Promise.all([getRenderer(0), getInputs()]).then(async ([renderer, inputs]) => {
       lifetime.signal.throwIfAborted();
@@ -728,6 +736,7 @@ export async function addInstantTerrain(
       lifetime.signal.throwIfAborted();
       mainRenderer = renderer;
       if (restoreViewport) {
+        performance.mark?.('noitamap.terrain.live-ready');
         osd.forceRedraw?.();
         if (painted) console.info('[Instant terrain] Live renderer ready', {
           backend: stats.backend, shaderWarmupMs: stats.shaderWarmupMs, sinceRequestMs: Math.round(performance.now() - generationStartedAt),
@@ -735,7 +744,11 @@ export async function addInstantTerrain(
       }
       return renderer;
     });
-    if (!restoreViewport) await readyRenderer();
+    // Install the camera layer immediately. Scene installation can proceed
+    // while the worker uploads the seed and configures its clipping masks.
+    // renderFrame still awaits the complete renderer and authored artwork.
+    if (!restoreViewport && workerViewport) void readyRenderer().catch(fail);
+    else if (!restoreViewport) await readyRenderer();
     if (!isCurrent() || lifetime.signal.aborted)
       throw new DOMException('Obsolete terrain generation', 'AbortError');
     osd.addHandler("tile-drawn", onDraw);

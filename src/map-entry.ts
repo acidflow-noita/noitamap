@@ -3,12 +3,13 @@ import type { MapName } from './data_sources/tile_data';
 import { parseURL } from './data_sources/url';
 import { startInitialDaily } from './initial-daily';
 import { getStoredRenderer } from './renderer_settings';
-import { showStartupFailure, startWhenReady } from './startup';
+import { measureMapReload, showStartupFailure, startWhenReady } from './startup';
 import { negotiateTabHandoff } from './tab-coordinator';
 import { assertElementById } from './util';
 
 async function openViewer(mount: HTMLElement, map: MapName, pos?: ZoomPos) {
   const osd = new AppOSD(mount, getStoredRenderer() === 'webgl');
+  if (map === 'dynamic-main-branch') measureMapReload(osd.viewer);
   try {
     await osd.openBaseMap(map, pos);
     document.getElementById('loadingIndicator')?.style.setProperty('display', 'none');

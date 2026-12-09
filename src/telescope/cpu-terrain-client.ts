@@ -20,6 +20,25 @@ export function liveTerrainWorkerStats() {
   return pool?.stats;
 }
 
+export function releaseCpuTerrainWorkers() {
+  pool?.dispose();
+  pool = undefined;
+}
+
+/** Load the shared worker modules and immutable atlas without binding a seed. */
+export async function warmEdgeWorkers(signal: AbortSignal) {
+  signal.throwIfAborted();
+  const workers = sharedCpuTerrainPool();
+  const context = workers.context({ kind: "edge-art" });
+  let ready = false;
+  try {
+    await Promise.all(Array.from({ length: workers.limit }, () => workers.ready(context, signal, 1000)));
+    ready = true;
+  } finally {
+    workers.release(context, undefined, ready && !signal.aborted);
+  }
+}
+
 /** A lightweight plane handle into the page-wide worker pool. Main-plane GPU
  * finishing and vertical CPU renderers share the same hardware/memory budget. */
 export class CpuTerrainRenderer {

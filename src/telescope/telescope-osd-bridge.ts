@@ -441,6 +441,36 @@ export async function prepareInstantTerrainResources(
   if (isCurrent() && glTerrainDeps) await prepareInstantTerrain(terrain, glTerrainDeps, 0);
 }
 
+/** Prepare reusable scene artwork and exercise the real GPU program while
+ * the baked map keeps ownership of every visible layer. */
+export async function warmCustomMapArtwork(result: GenerationResult, gpu: Promise<boolean>, signal: AbortSignal) {
+  await ensureTelescopeModules();
+  signal.throwIfAborted();
+  // Seed-specific geometry and cutouts are already generated. Only keep
+  // decoded artwork that can be used as-is by a different custom seed.
+  const sceneResult = { ...result, pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW)
+    .map(([pw, scenes]) => [pw, scenes.filter(s => !isRepeatedTempleTemplate(s) && sceneRenderKey(s, result.seed) === s.key
+      && !exitCapsuleBackgrounds.has(s.key) && !biomeShopVisualPath(s.key) && s.key !== 'general/orbroom')])) };
+  const scenes = buildSceneBitmaps(sceneResult, currentGenerationId, [], true, result, undefined, signal)
+    .then(built => built?.release());
+  const terrain = gpu.then(async ready => {
+    if (!ready || !glTerrainDeps || signal.aborted) return;
+    const renderer = await prepareInstantTerrain(result, glTerrainDeps, 0, signal);
+    try {
+      if (renderer.backend !== 'worker') return;
+      const image = await renderer.render({
+        width: 64, height: 64, camX: result.worldCenter * 512, camY: 7168 + 491,
+        camZ: 1, pw: 0, pwVertical: 0, edgeNoise: true, materialTextures: true, engineTerrain: true,
+      }, signal);
+      image.close();
+    } finally { renderer.invalidate(); }
+  });
+  const edgeWorkers = gpu.then(async ready => {
+    if (ready && !signal.aborted) await (await import('./cpu-terrain-client')).warmEdgeWorkers(signal);
+  });
+  await Promise.all([scenes, terrain, edgeWorkers]);
+}
+
 /** Start independent presentation downloads alongside generation. */
 export function prewarmMapPresentation(gameMode = "normal"): Promise<PromiseSettledResult<unknown>[]> {
   return Promise.allSettled([loadSpritesheetAndAtlas(), getScenePngIndex(),
@@ -525,8 +555,8 @@ export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false):
   clearLiquidWobble();
   clearPortalAnimations();
   cancelPendingDynamicTerrain();
-  liveSceneBitmaps.clear();
   if (!keepBiomeBackgrounds) {
+    liveSceneBitmaps.clear();
     resetPersistentBiomeBackgrounds();
     clearBiomeBackgroundLayers(viewer);
   }
@@ -2064,10 +2094,19 @@ function sceneFilterConfig(result: GenerationResult) {
     [...pixelSceneConfig.skipNames].sort(), [...pixelSceneConfig.skipBiomes].sort(), isSimplisticBackground()];
 }
 
-async function worldEdgesFor(result: GenerationResult, current: () => boolean) {
+async function worldEdgesFor(result: GenerationResult, current: () => boolean, restoring = false) {
   const [{ createSceneEdgeWorld }, { sceneMaterialGrid }] = await Promise.all([
     import('./scene-material-edges'), import('./scene-material-grid'),
   ]);
+  // On refresh, edge workers can sample the saved Wang layers immediately
+  // while the graphics worker links its program on a different thread.
+  const waitForUpload = !restoring || typeof Worker === 'undefined';
+  if (waitForUpload && result.worldCacheKey && typeof Worker !== 'undefined' && isInstantTerrainEnabled()) {
+    await prepareInstantTerrainResources(result, current).catch(error => {
+      if (current()) console.warn('[Terrain edges] Worker materials unavailable', error);
+    });
+    if (!current()) throw new DOMException('Obsolete edge generation', 'AbortError');
+  }
   const placements = [...renderableScenes(result).filter(s => !s.key.startsWith('static_tile/')), ...minesEntranceScenes(result)];
   return createSceneEdgeWorld(result, current, placements, async scene => {
     if (scene.entranceOrigin) {
@@ -2083,7 +2122,7 @@ async function worldEdgesFor(result: GenerationResult, current: () => boolean) {
     if (!style.mid) return;
     return sceneMaterialGrid(scene, { width: raw.width, height: raw.height, data: raw.imgElement,
       skipEdgeTextures: !!raw.skipEdgeTextures, visualArt: style.visual ? raw.visualArt : null });
-  });
+  }, waitForUpload);
 }
 
 /**
@@ -2606,6 +2645,7 @@ async function buildSceneBitmaps(
   detailOnTop = false,
   worldResult = result,
   recent?: ReturnType<typeof restoreRecentSceneBitmaps>,
+  background?: AbortSignal,
 ) {
   const contextKey = [worldResult.worldSize, worldResult.gameMode || 'normal', worldResult.ngPlus,
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
@@ -2636,7 +2676,7 @@ async function buildSceneBitmaps(
   if (validScenes.length === 0) return { validScenes, bitmapByKey, release, renderKey, loadFloor: undefined };
   // Offline decoration exports keep their existing, individually owned images.
   const memory = generationId === null ? undefined : liveSceneBitmaps;
-  const current = () => !released && (generationId === null || currentGenerationId === generationId);
+  const current = () => !released && !background?.aborted && (generationId === null || currentGenerationId === generationId);
   let world: Promise<SceneEdgeWorld> | undefined;
   const edgeWorld = () => world ??= worldEdgesFor(worldResult, current);
   const remember = (key: string, bitmap: ImageBitmap) => {
@@ -2717,8 +2757,8 @@ async function buildSceneBitmaps(
         );
       }
     };
-    await prepareAssetJobs(keyArr, ([rk, scene]) => loadBitmap(rk, scene, bulkSceneCache.get(rk)));
-    if (generationId !== null && currentGenerationId !== generationId) {
+    await prepareAssetJobs(keyArr, ([rk, scene]) => loadBitmap(rk, scene, bulkSceneCache.get(rk)), background);
+    if (!current()) {
       release();
       return null;
     }
@@ -2801,7 +2841,7 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
 }
 
 export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult, generationId: number,
-  prepared?: ReturnType<typeof buildSceneBitmaps>, worldResult = result, canDraw?: () => boolean): Promise<void> {
+  prepared?: ReturnType<typeof buildSceneBitmaps>, worldResult = result, canDraw?: () => boolean, restoring = false): Promise<void> {
   if (!pixelSceneConfig.enabled) {
     void prepared?.then(built => built?.release(), () => {});
     return;
@@ -2827,13 +2867,36 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
 
   const detailOnTop = !!worldResult.tileLayers.length && !isGLTerrainEnabled();
   const bitmapWork = prepared ?? buildSceneBitmaps(result, generationId, isGLTerrainEnabled() ? [] : minesEntranceTiles(result), detailOnTop, worldResult);
-  const sourceWork = import('./pixel-scene-tile-source').catch(error => {
-    // A failed module download must also release images still being prepared.
+  const current = () => currentGenerationId === generationId;
+  const osd = viewer.viewer ?? viewer;
+  const redraw = () => osd.forceRedraw?.();
+  const prepareCamera = (edges: import('./world-edge-detail').WorldEdgeDetail) => {
+    const rect = osd.viewport.getBounds(true), camera = rect.getBoundingBox?.() ?? rect;
+    const screen = osd.viewport.getContainerSize(), density = OpenSeadragon.pixelDensityRatio || 1;
+    return edges.prepare({ left: camera.x, top: camera.y, right: camera.x + camera.width,
+      bottom: camera.y + camera.height }, screen.x * density, screen.y * density, current);
+  };
+  const edgeWork = detailOnTop ? import('./world-edge-detail').then(async api => {
+    if (!current()) return;
+    let world: Promise<SceneEdgeWorld> | undefined;
+    const filter = sceneFilterConfig(worldResult);
+    const edgeConfig = filter ? 'native-edges/v1/' + JSON.stringify([...filter, pixelSceneConfig.layers,
+      pixelSceneConfig.layerOverrides]) + '/' : undefined;
+    const edges = api.createWorldEdgeDetail(worldResult, () => world ??= worldEdgesFor(worldResult, current, restoring),
+      () => capturedSceneMasks(worldResult), redraw, edgeConfig);
+    try { await prepareCamera(edges); return edges; }
+    catch (error) { edges.dispose(); throw error; }
+  }) : Promise.resolve(undefined);
+  // Neither immutable scene PNGs nor the edge workers need the other's
+  // output. Join both only when the complete artwork can attach to OSD.
+  const [built, { createPixelSceneTileSource }, edges] = await Promise.all([
+    bitmapWork, import('./pixel-scene-tile-source'), edgeWork,
+  ]).catch(error => {
     void bitmapWork.then(built => built?.release(), () => {});
+    void edgeWork.then(edges => edges?.dispose(), () => {});
     throw error;
   });
-  const [built, { createPixelSceneTileSource }] = await Promise.all([bitmapWork, sourceWork]);
-  if (!built) return; // cancelled
+  if (!built || !current()) { edges?.dispose(); built?.release(); return; }
   const { validScenes, bitmapByKey } = built;
   if (validScenes.length === 0 && !detailOnTop) { built.release(); return; }
 
@@ -2848,11 +2911,6 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
 
   console.log(`[OSD Bridge] Pixel scenes: ${allScenes.length} total, ${validScenes.length} valid`);
 
-  if (currentGenerationId !== generationId) {
-    built.release();
-    return;
-  }
-
   const items: SceneTileItem[] = [];
   for (const scene of validScenes) {
     const rk = built.renderKey(scene);
@@ -2865,23 +2923,7 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
   }
   if (items.length === 0 && !detailOnTop) { built.release(); return; }
   try {
-    const current = () => currentGenerationId === generationId;
-    const redraw = () => (viewer.viewer ?? viewer).forceRedraw?.();
-    let world: Promise<SceneEdgeWorld> | undefined;
-    const filter = detailOnTop && sceneFilterConfig(worldResult);
-    const edgeConfig = filter ? 'native-edges/v1/' + JSON.stringify([...filter, pixelSceneConfig.layers,
-      pixelSceneConfig.layerOverrides]) + '/' : undefined;
-    const edges = detailOnTop ? (await import('./world-edge-detail')).createWorldEdgeDetail(worldResult,
-      () => world ??= worldEdgesFor(worldResult, current), () => capturedSceneMasks(worldResult), redraw, edgeConfig) : undefined;
-    if (edges) {
-      const viewport = (viewer.viewer ?? viewer).viewport;
-      const rect = viewport.getBounds(true), camera = rect.getBoundingBox?.() ?? rect, screen = viewport.getContainerSize();
-      const density = OpenSeadragon.pixelDensityRatio || 1;
-      try {
-        await edges.prepare({ left: camera.x, top: camera.y, right: camera.x + camera.width,
-          bottom: camera.y + camera.height }, screen.x * density, screen.y * density, current);
-      } catch (error) { edges.dispose(); throw error; }
-    }
+    if (edges) await prepareCamera(edges); // The camera may have moved while the PNGs decoded.
     if (!current()) { edges?.dispose(); built.release(); return; }
     const tiles = createPixelSceneTileSource({
       items, bitmapByKey, generationId, releaseBitmaps: built.release, redraw, edges, canDraw,
@@ -2892,6 +2934,7 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
 
     console.log(`[OSD Bridge] Added ${items.length} pixel scenes as single tile source`);
   } catch (error) {
+    edges?.dispose();
     built.release();
     throw error;
   }
@@ -5558,10 +5601,9 @@ export async function renderGenerationResult(
       const maskPart = filter && "masks/" + filter;
       const loadMasks = () => maskPart ? preparedWorldPart(result.worldCacheKey, maskPart, () => instantSceneMasks(result))
         : instantSceneMasks(result);
-      // A fresh generation needs its masks before taking ownership of the
-      // drawer. Only a saved generation can supply an already-clipped frame.
+      const canPrepareInWorker = typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
       const [{ addInstantTerrain }, masks] = await Promise.all([
-        loadInstantTerrain(), restoreTerrain && cacheKey ? loadMasks : loadMasks(),
+        loadInstantTerrain(), (restoreTerrain && cacheKey) || canPrepareInWorker ? loadMasks : loadMasks(),
       ]);
       if (currentGenerationId !== generationId) return;
       if (glTerrainDeps) instant = await addInstantTerrain(viewer, result, glTerrainDeps,
@@ -5596,7 +5638,7 @@ export async function renderGenerationResult(
             && (!isGLTerrainEnabled() || scene.key.startsWith('static_tile/')))])),
       } : result;
       if (awaitingTerrainDraw && preparedScenes) {
-        await addPixelScenes(viewer, preparedScenes.result, generationId, preparedScenes.work, result, canDrawScenes);
+        await addPixelScenes(viewer, preparedScenes.result, generationId, preparedScenes.work, result, canDrawScenes, restoreTerrain);
         scenesAttached = true; // The installed scene layer now owns its leases.
       } else {
         // Unsupported GPU paths still need their repeated temple templates.
