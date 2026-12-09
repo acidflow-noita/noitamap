@@ -837,7 +837,6 @@ export async function addInstantTerrain(
           } catch (error) { releaseTerrainImage(region.image); throw error; }
         } : undefined,
         viewer: osd, bounds, signal: lifetime.signal,
-        initialOverview: true,
         preloadZoom: true,
         emptyView() {
           if (emptyViewReported || checkingEmptyView) return;
@@ -853,18 +852,12 @@ export async function addInstantTerrain(
         },
         padNavigation: true,
         cacheWideWorld: !!generationKey,
-        async renderFrame(plan, signal, preparingOverview) {
-          const waitForArtwork = () => preparingOverview ? Promise.resolve() : new Promise<void>((resolve, reject) => {
-            const abort = () => reject(signal.reason);
-            if (signal.aborted) { abort(); return; }
-            signal.addEventListener('abort', abort, { once: true });
-            presentationReady.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
-          });
+        async renderFrame(plan, signal) {
+          const waitForArtwork = () => waitForGenerationWork(presentationReady, signal);
           signal.throwIfAborted();
           const coversWorld = generationKey && plan.x <= bounds.x && plan.y <= bounds.y && plan.x + plan.width >= bounds.x + bounds.width
             && plan.y + plan.height >= bounds.y + bounds.height;
-          const cacheKey = generationKey && (preparingOverview ? generationKey + '|terrain-overview'
-            : coversWorld ? generationKey + '|terrain-level/' + plan.scale : undefined);
+          const cacheKey = coversWorld ? generationKey + '|terrain-level/' + plan.scale : undefined;
           if (cacheKey && restoreViewport) {
             const saved = await readTerrainView(cacheKey, plan);
             if (saved) {

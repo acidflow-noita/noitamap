@@ -75,6 +75,26 @@ it('restores the original world rectangle once when the user zooms during reload
   expect(createImageBitmap).not.toHaveBeenCalled();
 });
 
+it('only presents a saved wide view at a zoom that can use its pixels, including during a reload', async () => {
+  vi.stubGlobal('OpenSeadragon', { Rect: class {}, Point: class {}, pixelDensityRatio: 2 });
+  const image = savedImage();
+  const wide = { ...plan, width: 512, height: 256, scale: 64 };
+  get.mockResolvedValue({ meta: wide, blob: new Blob() });
+  let pixelsPerWorld = 1, change: (() => void) | undefined;
+  const viewer = { viewport: { getBounds: () => wide, deltaPixelsFromPointsNoRotate: () => ({ x: pixelsPerWorld }) },
+    addOverlay: vi.fn(), removeOverlay: vi.fn(), removeHandler: vi.fn(),
+    addHandler: (event: string, handle: () => void) => { if (event === 'viewport-change') change = handle; } };
+  expect(await restoreTerrainView(viewer, 'seed')).toBe(false);
+  expect(image.style.visibility).toBe('hidden');
+  pixelsPerWorld = 1 / 128; change!();
+  expect(image.style.visibility).toBe('visible');
+  pixelsPerWorld *= 2; change!();
+  expect(image.style.visibility).toBe('hidden');
+  expect(await takeSavedTerrainRegion('seed', viewer)).toEqual({ plan: wide, image });
+  clearSavedTerrainView(viewer);
+  expect(viewer.removeHandler).toHaveBeenCalledWith('viewport-change', change);
+});
+
 it('discards a pending image decode when the user switches seeds', async () => {
   const element = savedImage();
   let finish!: () => void;

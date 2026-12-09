@@ -1,6 +1,7 @@
 import { MapImageCache } from './map-image-cache';
 import { telescopeCacheKey } from './cache-identity';
 import { TELESCOPE_VERSION } from './telescope-cache-version';
+import { terrainViewportScale } from '../osd-pixel-rendering';
 import type { InstantTerrainViewportPlan } from './instant-terrain-viewport';
 
 declare const OpenSeadragon: any;
@@ -102,6 +103,10 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
   if (!osd.viewport || !osd.addOverlay) return false;
   let closed = false, claimed = false;
   let overlay: HTMLImageElement | undefined, objectURL: string | undefined;
+  let storedScale = 1;
+  const updateVisibility = () => {
+    if (overlay) overlay.style.visibility = storedScale === 1 || storedScale <= terrainViewportScale(osd.viewport) ? 'visible' : 'hidden';
+  };
   const close = () => {
     if (closed) return;
     closed = true;
@@ -110,6 +115,7 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
     if (objectURL) URL.revokeObjectURL(objectURL);
     osd.removeHandler('before-destroy', close);
     osd.removeHandler('map-change-start', close);
+    osd.removeHandler('viewport-change', updateVisibility);
     pending.delete(osd);
   };
   osd.addHandler('before-destroy', close);
@@ -138,11 +144,14 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
       return;
     }
     overlay = image;
+    storedScale = p.scale;
+    updateVisibility();
+    osd.addHandler('viewport-change', updateVisibility);
     osd.addOverlay({ element: overlay, location: new OpenSeadragon.Rect(p.x, p.y, p.width, p.height), checkResize: false });
     // OSD wraps the image in a viewport-sized div. Both elements must let
     // the map underneath receive pointer input while this snapshot is shown.
     overlay.parentElement?.style.setProperty('pointer-events', 'none');
-    performance.mark('noitamap.generated-view.restored');
+    if (overlay.style.visibility === 'visible') performance.mark('noitamap.generated-view.restored');
     return p;
   })().catch(() => { close(); return undefined; });
   pending.set(osd, { key, close, async takeRegion() {
@@ -163,5 +172,5 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
     if (closed) { image.close(); return; }
     return image;
   } });
-  return !!(await ready);
+  return !!(await ready) && overlay?.style.visibility === 'visible';
 }

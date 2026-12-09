@@ -1,5 +1,13 @@
 declare const OpenSeadragon: any;
 
+/** World pixels per terrain sample. Only original game pixels may be magnified. */
+export function terrainViewportScale(viewport: any, current = true): number {
+  const density = OpenSeadragon.pixelDensityRatio || globalThis.devicePixelRatio || 1;
+  const pixelsPerWorld = Math.abs(viewport.deltaPixelsFromPointsNoRotate(new OpenSeadragon.Point(1, 0), current).x) * density;
+  return pixelsPerWorld > 0 && Number.isFinite(pixelsPerWorld)
+    ? Math.max(1, 2 ** Math.floor(Math.log2(1 / pixelsPerWorld))) : NaN;
+}
+
 /** Request the level nearest the destination zoom first. OSD's default instead
  * prioritizes a coarse overview, producing a blurry-to-sharp sequence on every
  * uncached zoom, including static map images. Existing cached tiles still draw. */
