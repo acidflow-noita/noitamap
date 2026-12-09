@@ -115,6 +115,26 @@ describe("production delivery output", () => {
     expect(headers).toContain('Content-Security-Policy:');
   });
 
+  it("keeps versioned viewer scripts and styles usable on a normal reload without revalidation", async () => {
+    const root = await fixture();
+    const script = '/vendor/openseadragon-6.1.0/openseadragon.min.js';
+    const style = '/fonts/inter-4.1/inter.css';
+    const icons = '/vendor/bootstrap-icons-1.13.1/bootstrap-icons.min.css';
+    for (const asset of [script, style, icons]) {
+      const file = join(root, 'public', asset);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, '');
+    }
+    await writeFile(join(root, 'index.html'), `<head><script defer src="${script}"></script>
+      <link rel="stylesheet" href="${style}"><link rel="stylesheet" href="${icons}"></head>
+      <body><script type="module" src="/main.js"></script></body>`);
+    await compile(root);
+    const headers = await readFile(join(root, 'dist/_headers'), 'utf8');
+    for (const asset of [script, style, icons])
+      expect(headers).toContain(dirname(asset) + '/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable');
+    expect(headers).not.toContain('/vendor/*');
+  });
+
   it("leaves native bake and custom JavaScript entry builds alone", async () => {
     const root = await fixture();
     await compile(root, "main.js");

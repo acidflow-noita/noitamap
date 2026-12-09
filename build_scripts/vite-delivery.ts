@@ -69,6 +69,14 @@ export function deliveryPlugin(): Plugin {
         headers += '/\n  Cache-Control: no-cache\n/build/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n';
         headers += '/build/404\n  ! Cache-Control\n  Cache-Control: no-store\n';
         headers += '/game-assets/assets-*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n';
+        // Firefox revalidates ordinary assets on F5. The viewer, stylesheets
+        // and their font files live under versioned package directories.
+        const pinnedDirectories = new Set(documents.flatMap(html => Array.from(
+          html.matchAll(/(?:src|href)="(\/(?:vendor|fonts)\/[\w-]+-\d+(?:\.\d+)+)\/[\w.-]+\.(?:js|css)"/g),
+          match => match[1],
+        )));
+        for (const directory of pinnedDirectories)
+          headers += `${directory}/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n`;
       }
       await writeFile(headersPath, headers.trimStart());
     },

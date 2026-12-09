@@ -809,7 +809,7 @@ export async function addInstantTerrain(
       const bounds = { x: minX, y: WORLD_TOP - WORLD_HEIGHT, width: maxX - minX, height: 3 * WORLD_HEIGHT };
 
       let emptyViewReported = false, checkingEmptyView = false;
-      let savedFrame: ImageBitmap | undefined;
+      let savedFrame: CanvasImageSource | undefined;
       viewport = createInstantTerrainViewport({
         saveRestingFrame: generationKey ? (plan, image) => saveTerrainView(generationKey, plan, image) : undefined,
         isSavedFrame: image => image === savedFrame,
@@ -821,7 +821,7 @@ export async function addInstantTerrain(
             lifetime.signal.throwIfAborted();
             savedFrame = region.image;
             return region;
-          } catch (error) { region.image.close(); throw error; }
+          } catch (error) { releaseTerrainImage(region.image); throw error; }
         } : undefined,
         viewer: osd, bounds, signal: lifetime.signal,
         initialOverview: true,

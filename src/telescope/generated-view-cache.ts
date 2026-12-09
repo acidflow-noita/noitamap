@@ -10,7 +10,7 @@ type ViewPlan = InstantTerrainViewportPlan;
 const pending = new WeakMap<object, {
   key: string;
   take(plan: ViewPlan): Promise<ImageBitmap | undefined>;
-  takeRegion(): Promise<{ plan: ViewPlan; image: ImageBitmap } | undefined>;
+  takeRegion(): Promise<{ plan: ViewPlan; image: HTMLImageElement } | undefined>;
   close(): void;
 }>();
 
@@ -100,16 +100,14 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
   const osd = viewer.viewer || viewer;
   clearSavedTerrainView(viewer);
   if (!osd.viewport || !osd.addOverlay) return false;
-  let closed = false, bitmap: ImageBitmap | undefined, overlay: HTMLCanvasElement | undefined;
+  let closed = false, claimed = false;
+  let overlay: HTMLImageElement | undefined, objectURL: string | undefined;
   const close = () => {
     if (closed) return;
     closed = true;
-    if (overlay) {
-      osd.removeOverlay(overlay);
-      overlay.width = overlay.height = 0;
-    }
-    bitmap?.close();
-    bitmap = undefined;
+    if (overlay) osd.removeOverlay(overlay);
+    overlay = undefined;
+    if (objectURL) URL.revokeObjectURL(objectURL);
     osd.removeHandler('before-destroy', close);
     osd.removeHandler('map-change-start', close);
     pending.delete(osd);
@@ -122,17 +120,26 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
     const p = stored.meta, view = osd.viewport.getBounds(true);
     if (view.x + view.width <= p.x || view.x >= p.x + p.width ||
       view.y + view.height <= p.y || view.y >= p.y + p.height) return;
-    const image = await decode(stored.blob, p);
-    if (!image) return;
-    if (closed) { image.close(); return; }
-    bitmap = image;
-    overlay = document.createElement('canvas');
-    overlay.width = p.pixelWidth; overlay.height = p.pixelHeight;
-    overlay.setAttribute('aria-hidden', 'true');
-    overlay.style.pointerEvents = 'none'; overlay.style.imageRendering = 'pixelated';
-    overlay.getContext('2d')!.drawImage(image, 0, 0);
+    // Firefox can block input copying a full saved viewport into Canvas2D.
+    // Let the browser present the decoded PNG directly, then hand that same
+    // image to the terrain layer for drawing at the native camera position.
+    const image = new Image();
+    image.decoding = 'async';
+    image.draggable = false;
+    image.alt = '';
+    image.setAttribute('aria-hidden', 'true');
+    image.style.pointerEvents = 'none'; image.style.imageRendering = 'pixelated';
+    objectURL = URL.createObjectURL(stored.blob);
+    image.src = objectURL;
+    await image.decode();
+    if (closed) return;
+    if (image.naturalWidth !== p.pixelWidth || image.naturalHeight !== p.pixelHeight) {
+      close();
+      return;
+    }
+    overlay = image;
     osd.addOverlay({ element: overlay, location: new OpenSeadragon.Rect(p.x, p.y, p.width, p.height), checkResize: false });
-    // OSD wraps the canvas in a viewport-sized div. Both elements must let
+    // OSD wraps the image in a viewport-sized div. Both elements must let
     // the map underneath receive pointer input while this snapshot is shown.
     overlay.parentElement?.style.setProperty('pointer-events', 'none');
     performance.mark('noitamap.generated-view.restored');
@@ -140,20 +147,20 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
   })().catch(() => { close(); return undefined; });
   pending.set(osd, { key, close, async takeRegion() {
     const plan = await ready;
-    if (!plan || closed || !bitmap) return;
-    const image = bitmap;
-    bitmap = undefined;
-    return { plan, image };
+    if (!plan || closed || claimed || !overlay) return;
+    claimed = true;
+    return { plan, image: overlay };
   }, async take(plan) {
-    const p = await ready;
-    if (!p || closed || !bitmap) return;
-    if (!sameGrid(p, plan)) {
-      const crop = cropGrid(p, plan);
-      if (crop) return createImageBitmap(bitmap, crop.x, crop.y, plan.pixelWidth, plan.pixelHeight);
-      return;
-    }
-    const image = bitmap;
-    bitmap = undefined;
+    const stored = await ready;
+    if (!stored || closed || claimed || !overlay) return;
+    const full = sameGrid(stored, plan);
+    const crop = full ? undefined : cropGrid(stored, plan);
+    if (!full && !crop) return;
+    if (full) claimed = true;
+    const image = crop
+      ? await createImageBitmap(overlay, crop.x, crop.y, plan.pixelWidth, plan.pixelHeight)
+      : await createImageBitmap(overlay);
+    if (closed) { image.close(); return; }
     return image;
   } });
   return !!(await ready);
