@@ -231,7 +231,13 @@ export class AppOSD {
       // Preserve OSD's URL, geometry and overlap interpretation, using the
       // exact descriptor already captured by the map-definition build.
       const options = OpenSeadragon.DziTileSource.prototype.configure(JSON.parse(dziContent), url);
-      return new OpenSeadragon.DziTileSource(options);
+      // Request the static captures as blobs too. OSD can decode a blob into
+      // an ImageBitmap in its worker. With <img>, Firefox can defer the WebP
+      // decode until CanvasDrawer copies a whole batch on the input thread.
+      return {
+        tileSource: new OpenSeadragon.DziTileSource(options),
+        loadTilesWithAjax: typeof createImageBitmap === 'function',
+      };
     });
   }
 

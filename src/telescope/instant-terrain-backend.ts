@@ -138,7 +138,7 @@ interface Slot {
   key?: string;
   prepared?: Promise<any>;
   materialsReady?: boolean;
-  preparing?: Set<{ signal?: AbortSignal }>;
+  preparing?: Set<{ signal?: AbortSignal; workerOnly: boolean }>;
   handles: Map<VerticalPlane, Promise<any>>;
 }
 let sharedSlot: Slot | undefined;
@@ -326,11 +326,16 @@ export async function prepareInstantTerrain(
   deps: GLTerrainDeps,
   plane: VerticalPlane = 0,
   signal?: AbortSignal,
+  { workerOnly = false } = {},
 ): Promise<any> {
   signal?.throwIfAborted();
   if (plane !== -1 && plane !== 0 && plane !== 1)
     throw new Error("Invalid terrain plane");
   const slot = getSlot();
+  // The optional Daily draw can reuse its warmed worker. It must never
+  // open a graphics context on the thread handling the published map.
+  if (workerOnly && (!slot.worker || !slot.workerWarm || slot.main || slot.direct))
+    throw new Error("Background terrain worker unavailable");
   const key = `${gen.isNGP}:${gen.gameMode ?? "normal"}`;
   if (
     slot.layers !== gen.tileLayers ||
@@ -348,7 +353,7 @@ export async function prepareInstantTerrain(
     slot.seed = gen.seed;
     slot.key = key;
     slot.handles.clear();
-    const preparing = (slot.preparing = new Set<{ signal?: AbortSignal }>());
+    const preparing = (slot.preparing = new Set<{ signal?: AbortSignal; workerOnly: boolean }>());
     const current = () => {
       if (slot.released || slot.token !== token)
         throw new DOMException("Obsolete terrain generation", "AbortError");
@@ -361,7 +366,7 @@ export async function prepareInstantTerrain(
     slot.prepared = (async () => {
       const [prepared] = await Promise.all([
         prepareTerrainPlane(gen, 0),
-        warmSlot(slot, deps),
+        workerOnly ? slot.workerWarm : warmSlot(slot, deps),
       ]);
       current();
       let upload: any;
@@ -425,6 +430,7 @@ export async function prepareInstantTerrain(
           slot.worker = undefined;
           slot.workerWarm = undefined;
           slot.warm = undefined;
+          if (![...preparing].some(caller => !caller.workerOnly && !caller.signal?.aborted)) throw error;
           const [{ prewarmTerrainShader }] = await Promise.all([
             import("./terrain-shader-prewarm"),
             deps.initMaterialAtlas(),
@@ -493,7 +499,7 @@ export async function prepareInstantTerrain(
     });
   }
   const preparing = slot.preparing!;
-  const caller = { signal };
+  const caller = { signal, workerOnly };
   preparing.add(caller);
   const token = slot.token;
   const current = () => {

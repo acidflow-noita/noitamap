@@ -58,7 +58,7 @@ it.each([true, false])('prepares the default custom seed in isolation with a cac
   expect(initTelescope).toHaveBeenCalledWith({ background: true, workerLayout: true });
   if (hit) expect(generateDynamicMap).not.toHaveBeenCalled();
   else {
-    expect(generateDynamicMap).toHaveBeenCalledWith(expect.objectContaining({ seed, dailySeed: false, signal }));
+    expect(generateDynamicMap).toHaveBeenCalledWith(expect.objectContaining({ seed, dailySeed: false, workerLayout: 'required', signal }));
     expect(cacheGeneration).toHaveBeenCalledWith(key, seed, world);
   }
   expect(warmCustomMapArtwork).toHaveBeenCalledExactlyOnceWith(world, expect.any(Promise), signal);

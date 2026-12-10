@@ -201,6 +201,21 @@ it.each([
   expect(localStorage.getItem(key)).toBe(saved);
 });
 
+it('leaves a fresh map interactive until the visitor chooses the unread release in More', async () => {
+  const page = new DOMParser().parseFromString(readFileSync(resolve(__dirname, '../index.html'), 'utf8'), 'text/html');
+  document.body.append(document.importNode(page.querySelector('#more-menu')!, true));
+  const c = initializeMapChangelog()!; controllers.push(c);
+  window.dispatchEvent(new Event('pageshow'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  await flush();
+  expect(dialog()).toBeNull();
+  const badge = document.querySelector<HTMLElement>('#map-changelog-button [data-unread]')!;
+  expect(badge.hidden).toBe(false);
+  document.getElementById('map-changelog-button')!.click(); await flush();
+  expect(dialog()?.open).toBe(true);
+  expect(badge.hidden).toBe(true);
+});
+
 it('opens from the map’s mobile overflow menu after the navbar closes and returns focus to its toggle', async () => {
   const page = new DOMParser().parseFromString(readFileSync(resolve(__dirname, '../index.html'), 'utf8'), 'text/html');
   document.body.append(document.importNode(page.querySelector('.mapNavbar')!, true));

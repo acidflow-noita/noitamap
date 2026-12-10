@@ -455,7 +455,7 @@ export async function warmCustomMapArtwork(result: GenerationResult, gpu: Promis
     .then(built => built?.release());
   const terrain = gpu.then(async ready => {
     if (!ready || !glTerrainDeps || signal.aborted) return;
-    const renderer = await prepareInstantTerrain(result, glTerrainDeps, 0, signal);
+    const renderer = await prepareInstantTerrain(result, glTerrainDeps, 0, signal, { workerOnly: true });
     try {
       if (renderer.backend !== 'worker') return;
       const image = await renderer.render({
@@ -464,6 +464,9 @@ export async function warmCustomMapArtwork(result: GenerationResult, gpu: Promis
       }, signal);
       image.close();
     } finally { renderer.invalidate(); }
+  }).catch(error => {
+    signal.throwIfAborted();
+    console.debug('[Dynamic warmup] Skipped optional terrain draw:', error);
   });
   const edgeWorkers = gpu.then(async ready => {
     if (ready && !signal.aborted) await (await import('./cpu-terrain-client')).warmEdgeWorkers(signal);

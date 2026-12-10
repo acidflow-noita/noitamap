@@ -31,20 +31,26 @@ export function initializeMapChangelog() {
   const more = document.getElementById('moreMenuButton');
   if (!entry || !more) return;
   const changelog = createMapChangelog();
+  const badge = entry.querySelector<HTMLElement>('[data-unread]');
+  const refreshBadge = () => { if (badge) badge.hidden = !changelog.hasUnread(); };
+  // Opening the map must leave it interactive, including on a fresh private visit.
+  // Advertise unread releases in the menu. Only an explicit click opens the dialog.
+  refreshBadge();
+  more.addEventListener('show.bs.menu', refreshBadge);
+  const show = (trigger: HTMLElement) => { void changelog.show(trigger).then(refreshBadge); };
   entry.addEventListener('click', () => {
     void Menu.getInstance(more)?.hide();
     const drawer = entry.closest<HTMLDialogElement>('dialog.drawer[open]');
-    if (!drawer) { void changelog.show(more); return; }
+    if (!drawer) { show(more); return; }
     const navbarToggle = document.querySelector<HTMLElement>('[data-bs-target="#collapsibleMapMenu"]');
     const hideDrawer = () => { void Drawer.getOrCreateInstance(drawer).hide(); };
     // Bootstrap ignores hide() while the mobile navbar is still opening.
     drawer.addEventListener('shown.bs.drawer', hideDrawer, { once: true });
     drawer.addEventListener('hidden.bs.drawer', () => {
       drawer.removeEventListener('shown.bs.drawer', hideDrawer);
-      void changelog.show(navbarToggle ?? more);
+      show(navbarToggle ?? more);
     }, { once: true });
     hideDrawer();
   });
-  changelog.setSafe(true);
   return changelog;
 }

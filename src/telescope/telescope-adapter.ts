@@ -200,8 +200,8 @@ export interface GenerationResult {
 }
 
 export interface GenerateOptions {
-  /** Interactive viewers run layout and all three spawn planes off the UI thread. */
-  workerLayout?: boolean;
+  /** Foreground maps prefer a worker. A speculative Daily generation requires one. */
+  workerLayout?: boolean | 'required';
   seed: number;
   /** A terrain patch retains the original sky clock independently of the game calendar. */
   skyStartedAt?: number;
@@ -479,7 +479,7 @@ export async function generateDynamicMap(opts: GenerateOptions): Promise<Generat
   // starting workers in the new pool after the dynamic map has closed.
   const workerPool = parallelWorldWorkerPool;
   prewarmParallelWorlds(opts.parallelWorlds ?? captureWorlds(opts.gameMode, (opts.ngPlus ?? 0) > 0));
-  await initTelescope({ workerLayout: opts.workerLayout });
+  await initTelescope({ workerLayout: !!opts.workerLayout, background: opts.workerLayout === 'required' });
 
   return runGenerationTask(() => generatePreparedMap(opts, workerPool));
 }
@@ -650,6 +650,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
         pixels: biomeData.pixels, w, h, seed, ngPlus, gameMode }, opts.signal);
     } catch (error) {
       opts.signal?.throwIfAborted();
+      if (opts.workerLayout === 'required') throw error;
       console.warn("[Telescope] Layout worker unavailable, using the local generator:", error);
       await initTelescope();
     }
@@ -703,6 +704,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   }, undefined, opts.signal);
   const centerScan = layout && mainWorlds.length ? scanOnWorker(0).catch(error => {
     opts.signal?.throwIfAborted();
+    if (opts.workerLayout === 'required') throw error;
     console.warn("[Telescope] Center-world worker unavailable, using the local scanner:", error);
     return undefined;
   }) : undefined;

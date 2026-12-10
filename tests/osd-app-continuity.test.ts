@@ -255,11 +255,12 @@ it('presents finished worker frames through real AppOSD across all nine regions'
     expect(source.instantStats.cooking).toMatchObject({ total: 0, state: 'not-needed' });
     expect(backend.configureViewport.mock.calls[0]).toBeDefined();
     for (let i = 0; i < 3; i++) { viewer.forceRedraw(); runFrame(); }
-    // The private initial overview may prepare while artwork loads, but must
-    // never complete visible readiness before the requested detailed view.
+    // The worker can finish its overview before the artwork. The viewer
+    // holds that frame until it can present the complete map.
     await vi.waitFor(() => expect(pending).toHaveLength(1));
     finish(pending[0]);
-    await vi.waitFor(() => expect(source.instantStats.viewport.frames).toBe(1));
+    await Promise.resolve();
+    expect(source.instantStats.viewport.frames).toBe(0);
     expect(backend.render).not.toHaveBeenCalled();
     expect(firstPaint).not.toHaveBeenCalled();
     expect(viewer.imageLoader.jobsInProgress).toBe(0);
@@ -268,10 +269,8 @@ it('presents finished worker frames through real AppOSD across all nine regions'
     viewer.forceRedraw(); runFrame();
     release();
     await vi.waitFor(() => expect(pending).toHaveLength(2));
-    // This frame was queued before the camera change while artwork waited.
-    // It must not announce first paint for the newer close-up.
-    finish(pending[1]);
-    await Promise.resolve();
+    // Releasing the old overview must not announce first paint for the
+    // close-up while the worker is still drawing that destination.
     expect(firstPaint).not.toHaveBeenCalled();
     // A frame may use several cropped GPU requests when reusing pan overlap.
     // Complete those real requests, rather than equating one request to a frame.
@@ -280,7 +279,7 @@ it('presents finished worker frames through real AppOSD across all nine regions'
       viewer.forceRedraw(); runFrame();
       expect(firstPaint).toHaveBeenCalledOnce();
     });
-    expect(source.instantStats.viewport.frames).toBeGreaterThanOrEqual(2);
+    expect(source.instantStats.viewport.frames).toBeGreaterThanOrEqual(1);
     expect([...viewer.drawer.context.getImageData(128, 128, 1, 1).data]).toEqual([240, 128, 32, 255]);
     expect(backend.render).not.toHaveBeenCalled();
     expect(viewer.imageLoader.jobsInProgress).toBe(0);

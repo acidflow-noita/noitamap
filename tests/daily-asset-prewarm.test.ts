@@ -77,6 +77,17 @@ it('warms a completed live Daily without requiring a baked tile source', async (
   expect(dynamic.warm).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), 'live');
 });
 
+it('yields to toolbar input while the map is stationary and resumes after quiet', async () => {
+  const warm = vi.fn((signal: AbortSignal) => new Promise<void>(done => signal.addEventListener('abort', () => done(), { once: true })));
+  setup({ dynamic: { dailyView: () => 'baked', warm } });
+  await idle();
+  const key = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
+  expect(document.body.dispatchEvent(key)).toBe(true);
+  expect(warm.mock.calls[0][0].aborted).toBe(true);
+  await idle();
+  expect(warm).toHaveBeenCalledTimes(2);
+});
+
 it('waits for foreground work and takes one shared download lock on an idle map', async () => {
   const { request, loader, generationBusy, handle } = setup({ busy: true });
   await idle();

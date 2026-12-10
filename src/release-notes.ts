@@ -227,6 +227,7 @@ export function createReleaseNotes<F extends string>(options: Options<F>) {
   document.addEventListener('close', check, true);
   window.addEventListener('pageshow', check);
   return {
+    hasUnread: () => history.latest().through < newest,
     setSafe(value: boolean) {
       safe = value;
       if (safe) check();

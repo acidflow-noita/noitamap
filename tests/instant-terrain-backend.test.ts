@@ -764,6 +764,19 @@ it("does not turn failed daily worker-only prewarming into archive loading or ma
   } finally { fetch.mockRestore(); }
 });
 
+it("keeps a failed Daily terrain upload off the input thread and lets the next foreground map recover", async () => {
+  const { prewarmInstantTerrain, prepareInstantTerrain, releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
+  const d = deps(), gen = generation();
+  expect(await prewarmInstantTerrain({ workerOnly: true })).toBe(true);
+  TestWorker.initError = true;
+  await expect(prepareInstantTerrain(gen, d, 0, undefined, { workerOnly: true })).rejects.toThrow('WebGL2 unavailable');
+  expect(d.renderers).toHaveLength(0);
+  expect(TestWorker.instances[0].terminate).toHaveBeenCalledOnce();
+  TestWorker.initError = false;
+  expect((await prepareInstantTerrain(gen, d)).backend).toBe('worker');
+  releaseInstantTerrainBackend();
+});
+
 it("shares one pending daily shader warmup with foreground generation and handles release without resurrection", async () => {
   const { prewarmInstantTerrain, prepareInstantTerrain, releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
   TestWorker.holdPrewarm = true;

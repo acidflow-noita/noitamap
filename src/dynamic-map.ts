@@ -163,7 +163,7 @@ export async function warmCustomMapFromDaily(signal: AbortSignal, view: DailyWar
   const hit = !!cached?.tileLayers?.length;
   const result = hit ? cached : await generateDynamicMap({
     seed, dailySeed: false, unlocks: null, parallelWorlds: light ? [0] : undefined,
-    workerLayout: true, signal,
+    workerLayout: 'required', signal,
   });
   signal.throwIfAborted();
   if (instant) result.worldCacheKey = JSON.stringify([telescopeCacheKey(key, true), sceneRevision, result.skyStartedAt ?? 'legacy']);
@@ -728,7 +728,10 @@ async function runDynamicMapRequest(
       // data only once per verified set of world publications.
       const regions = bakedData.probe.placements.map(p => p.publication);
       const publication = regions.length && regions.every(Boolean) ? JSON.stringify(regions) : undefined;
-      void cacheGeneration(cacheKey, seed, result, publication).catch(() => {});
+      // A fresh private profile has no version marker. Finish any required
+      // invalidation before saving this Daily, or the custom-seed warmup will
+      // erase the snapshot we just wrote and the next reload must write it again.
+      void ensureTelescopeCacheVersion().then(() => cacheGeneration(cacheKey, seed, result, publication)).catch(() => {});
     }
 
     // 5. Render onto OSD (skeleton placeholders are removed inside after real biome backgrounds load)

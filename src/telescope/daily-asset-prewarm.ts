@@ -99,6 +99,7 @@ export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolea
   const release = () => { dragging = false; changed(); };
   const leave = () => { suspended = true; cancel(); };
   const enter = () => { suspended = false; local(); };
+  const inputEvents = ['pointerdown', 'wheel', 'keydown'] as const;
   const handlers: [string, () => void][] = [
     ['pan', changed], ['zoom', changed], ['resize', changed], ['animation-start', changed],
     ['animation-finish', changed], ['map-change-start', changed], ['canvas-press', press],
@@ -107,6 +108,7 @@ export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolea
   function dispose() {
     disposed = true; cancel(); channel?.close();
     for (const [name, fn] of handlers) osd.removeHandler?.(name, fn);
+    for (const name of inputEvents) document.removeEventListener(name, changed, true);
     document.removeEventListener('visibilitychange', local);
     window.removeEventListener('offline', local); window.removeEventListener('online', local);
     window.removeEventListener('pagehide', leave); window.removeEventListener('pageshow', enter);
@@ -117,6 +119,9 @@ export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolea
     return { changed: local, dispose };
   }
   for (const [name, fn] of handlers) osd.addHandler?.(name, fn);
+  // Menus and search receive input outside OSD. Yield background work as
+  // soon as the visitor acts, including while the camera stays still.
+  for (const name of inputEvents) document.addEventListener(name, changed, { capture: true, passive: true });
   if (channel) channel.onmessage = local;
   document.addEventListener('visibilitychange', local);
   window.addEventListener('offline', local); window.addEventListener('online', local);
