@@ -5,10 +5,7 @@ import {
   MATERIAL_TYPE_BY_NAME,
   MATERIAL_TYPE_KEYS,
 } from "../lib/noita-telescope-vm/js/engine_resolve/edge_data.js";
-import { describe, it, expect, vi } from "vitest";
-vi.mock("noita-telescope-full-pixels/engine_resolve/engine_data.js", () => ({
-  MATERIAL_NAMES_BY_ID: [],
-}));
+import { describe, it, expect } from "vitest";
 import {
   liquidMaterialIds,
   findLiquidSurfaces,
