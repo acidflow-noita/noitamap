@@ -217,7 +217,7 @@
   "sourceChecks": [
     {
       "path": "src/liquids/static-sources.json",
-      "sha256": "1d156d096734f85914f9605656b0d3be6b9488d9a5aecad56f5f1be110f9aeea"
+      "sha256": "4f94e92797bec53d96892270c59b1e780c5083902952808b86ee222a87b57161"
     },
     {
       "path": "lib/noita-telescope-vm/data/biome_maps/biome_map_nightmare.png",

@@ -40,7 +40,7 @@ it('matches OSD discovery for every bundled map, including edge tiles, overlaps,
     expect(OSD.makeAjaxRequest).toHaveBeenCalledTimes(before);
     expect(bundled).toHaveLength(records.length);
     for (let i = 0; i < records.length; i++) {
-      const original = await fromUrl(records[i].url), current = bundled[i];
+      const original = await fromUrl(records[i].url), current = bundled[i].tileSource;
       for (const key of ['width', 'height', 'tileOverlap', 'minLevel', 'maxLevel', 'tilesUrl', 'fileFormat', 'queryParams', 'Image'])
         expect(current[key], `${mapName} ${key}`).toEqual(original[key]);
       for (let level = 0; level <= original.maxLevel; level++) {
@@ -62,6 +62,6 @@ it('keeps light mode limited to the dynamic middle world', () => {
   settings.light = true;
   const dynamic = AppOSD.getTileSources('dynamic-main-branch');
   expect(dynamic).toHaveLength(1);
-  expect(dynamic[0].tilesUrl).toContain('-middle.');
+  expect(dynamic[0].tileSource.tilesUrl).toContain('-middle.');
   expect(AppOSD.getTileSources('regular-main-branch')).toHaveLength(definitions['regular-main-branch'].length);
 });

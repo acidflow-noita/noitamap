@@ -3,12 +3,17 @@ import { localeAssetsPlugin } from "./build_scripts/vite-locales.ts";
 import { packedTerrainTexturesPlugin } from "./build_scripts/vite-terrain-textures.ts";
 import { atlasChunksPlugin } from "./build_scripts/vite-atlas-chunks.ts";
 import { configDefaults, defineConfig, type Plugin } from "vitest/config";
+import { resolve } from "node:path";
 import { resolveLocalPro } from "./build_scripts/local-pro";
 
 export default defineConfig({
   // Vitest bundles Vite 7 while production uses Vite 8. Both expose these asset hooks.
   plugins: [telescopeScenesPlugin(import.meta.dirname) as unknown as Plugin, localeAssetsPlugin(import.meta.dirname), atlasChunksPlugin(import.meta.dirname), packedTerrainTexturesPlugin(import.meta.dirname)],
-  resolve: { alias: resolveLocalPro(import.meta.dirname).aliases },
+  resolve: { alias: {
+    ...resolveLocalPro(import.meta.dirname).aliases,
+    "noita-telescope-full-pixels": resolve(import.meta.dirname, "lib/noita-telescope-vm/js"),
+    "noita-telescope": resolve(import.meta.dirname, "lib/noita-telescope/js"),
+  } },
   server: {
     fs: { allow: [".."] },
   },

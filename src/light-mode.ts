@@ -18,8 +18,11 @@ const defaultEnabled =
   typeof window.matchMedia === "function" &&
   window.matchMedia("(max-width: 768px)").matches;
 
-const stored = localStorage.getItem(STORAGE_KEY);
-let _enabled: boolean = stored === null ? defaultEnabled : stored === "1";
+let _enabled = defaultEnabled;
+try {
+  const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
+  if (stored != null) _enabled = stored === "1";
+} catch { /* Storage can be blocked in private sessions and embedded maps. */ }
 
 const _listeners: ((enabled: boolean) => void)[] = [];
 
@@ -29,7 +32,7 @@ export function isLightMode(): boolean {
 
 export function setLightMode(enabled: boolean): void {
   _enabled = enabled;
-  localStorage.setItem(STORAGE_KEY, enabled ? "1" : "0");
+  try { globalThis.localStorage?.setItem(STORAGE_KEY, enabled ? "1" : "0"); } catch { /* Keep the in-memory setting. */ }
   for (const fn of _listeners) fn(enabled);
 }
 

@@ -199,6 +199,9 @@ export function installNativeTerrainEnvironment({
     requestAnimationFrame: (fn) => setTimeout(() => fn(performance.now()), 0),
     cancelAnimationFrame: clearTimeout,
     document: {
+      // The native baker has no interactive DOM. Bootstrap's data API must
+      // remain subscribed to DOMContentLoaded, never scan this canvas shim.
+      readyState: "loading",
       createElement: element,
       createElementNS: (_ns, tag) => element(tag),
       getElementById: (id) => elements.get(id) ?? null,
