@@ -1,7 +1,7 @@
 import { MapImageCache } from './map-image-cache';
 import { telescopeCacheKey } from './cache-identity';
 import { TELESCOPE_VERSION } from './telescope-cache-version';
-import { terrainViewportScale } from '../osd-pixel-rendering';
+import { terrainTransitionScale } from '../osd-pixel-rendering';
 import type { InstantTerrainViewportPlan } from './instant-terrain-viewport';
 
 declare const OpenSeadragon: any;
@@ -105,7 +105,7 @@ export async function restoreTerrainView(viewer: any, key: string): Promise<bool
   let overlay: HTMLImageElement | undefined, objectURL: string | undefined;
   let storedScale = 1;
   const updateVisibility = () => {
-    if (overlay) overlay.style.visibility = storedScale === 1 || storedScale <= terrainViewportScale(osd.viewport) ? 'visible' : 'hidden';
+    if (overlay) overlay.style.visibility = storedScale === 1 || storedScale <= terrainTransitionScale(osd.viewport) ? 'visible' : 'hidden';
   };
   const close = () => {
     if (closed) return;

@@ -4,7 +4,6 @@ import { clearSavedTerrainView, restoreTerrainView } from './telescope/generated
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
 import { releaseCpuTerrainWorkers } from './telescope/cpu-terrain-client';
 import { dailyMapPrefix } from "./telescope/daily-bake-status";
-import type { DailyWarmupView } from './telescope/daily-asset-prewarm';
 import { NIGHTMARE_DEFAULT_SEED, type DynamicGameMode } from "./data_sources/tile_data";
 import { isInstantTerrainEnabled, shouldUseBakedTerrain } from "./renderer_settings";
 /**
@@ -46,7 +45,6 @@ import {
   resetPersistentBiomeBackgrounds,
   prefetchAllSceneBitmaps,
   prepareInstantTerrainResources,
-  warmCustomMapArtwork,
   prewarmMapPresentation,
 } from "./telescope/telescope-osd-bridge";
 import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult, type BakedSky, type WorldRenderIds } from "./telescope/baked-dzi-loader";
@@ -140,42 +138,6 @@ function generationCacheKey(seed: number, unlockKey: string, isDaily: boolean, m
 }
 export function dailyCacheKey(seed: number): string {
   return generationCacheKey(seed, `all${isLightMode() ? "|lm" : ""}|p-`, currentGameMode === "normal", currentGameMode, currentNGPlus);
-}
-
-/** Exercise the custom-seed path without changing the Daily's URL, layers,
- * unlock selection or progress indicator. Its workers and program survive a reseed. */
-export async function warmCustomMapFromDaily(signal: AbortSignal, view: DailyWarmupView = 'baked'): Promise<void> {
-  signal.throwIfAborted();
-  const seed = 786433191, light = isLightMode();
-  const key = generationCacheKey(seed, `all${light ? "|lm" : ""}|p-`, false, "normal");
-  const instant = isInstantTerrainEnabled();
-  const started = performance.now();
-  console.info(`[Dynamic warmup] Starting custom seed ${seed}`);
-  const gpu = view === 'baked' && instant && new URLSearchParams(location.search).get('terrain-presentation') !== 'gpu'
-    ? prewarmInstantTerrain({ workerOnly: true }) : Promise.resolve(false);
-  const assets = view === 'baked' ? prewarmMapPresentation() : undefined;
-  prewarmParallelWorlds(light ? [0] : undefined);
-  const [cached] = await Promise.all([
-    ensureTelescopeCacheVersion().then(() => getCachedGeneration(key)),
-    initTelescope({ background: true, workerLayout: true }),
-  ]);
-  signal.throwIfAborted();
-  const hit = !!cached?.tileLayers?.length;
-  const result = hit ? cached : await generateDynamicMap({
-    seed, dailySeed: false, unlocks: null, parallelWorlds: light ? [0] : undefined,
-    workerLayout: 'required', signal,
-  });
-  signal.throwIfAborted();
-  if (instant) result.worldCacheKey = JSON.stringify([telescopeCacheKey(key, true), sceneRevision, result.skyStartedAt ?? 'legacy']);
-  await Promise.all([
-    assets,
-    !hit && cacheGeneration(key, seed, result),
-    // A live Daily already owns a hot renderer. Keep its graphics context
-    // bound to that world while preparing the custom seed's generation data.
-    view === 'baked' && warmCustomMapArtwork(result, gpu, signal),
-  ]);
-  signal.throwIfAborted();
-  console.info(`[Dynamic warmup] Ready for custom seeds in ${((performance.now() - started) / 1000).toFixed(2)}s`, { seed, cachedGeneration: hit });
 }
 
 // Dedupe concurrent requests for the same seed; serialize the heavy
@@ -729,8 +691,8 @@ async function runDynamicMapRequest(
       const regions = bakedData.probe.placements.map(p => p.publication);
       const publication = regions.length && regions.every(Boolean) ? JSON.stringify(regions) : undefined;
       // A fresh private profile has no version marker. Finish any required
-      // invalidation before saving this Daily, or the custom-seed warmup will
-      // erase the snapshot we just wrote and the next reload must write it again.
+      // invalidation before saving this Daily so a later live seed can reuse
+      // the same cache without erasing the freshly written snapshot.
       void ensureTelescopeCacheVersion().then(() => cacheGeneration(cacheKey, seed, result, publication)).catch(() => {});
     }
 

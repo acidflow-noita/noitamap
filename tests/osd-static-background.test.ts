@@ -72,7 +72,7 @@ function paint(job: any, tint = color, transparentHalf = false) {
   }
   queueMicrotask(() => job.finish(context, null, 'context2d'));
 }
-async function appFixture(options: { hold?: boolean; loaderLimit?: number } = {}) {
+async function appFixture(options: { hold?: boolean; loaderLimit?: number; ajax?: boolean } = {}) {
   const mount = document.createElement('div'); document.body.appendChild(mount);
   const app = new AppOSD(mount, false), viewer = app.viewer, requests: any[] = [];
   let hold = !!options.hold;
@@ -87,7 +87,7 @@ async function appFixture(options: { hold?: boolean; loaderLimit?: number } = {}
   });
   // Keep actual AppOSD setMap/version binding/add-item placement and the real
   // Viewer/OSD loader/cache/drawer. Only DZI discovery and tile I/O are local.
-  app.open = () => viewer.open(sources);
+  app.open = () => viewer.open(options.ajax ? sources.map(tileSource => ({ tileSource, loadTilesWithAjax: true })) : sources);
   await app.setMap('dynamic-main-branch', { x: 0, y: 5120, zoom: 1 / 1024 });
   viewer.autoResize = false;
   return { app, viewer, requests, sources,
@@ -119,6 +119,31 @@ it('opens and requests map pixels while version metadata is pending, then refres
     expect(f.app.getZoomPos()).toEqual(position);
     expect(f.viewer.staticBackgroundResidency.reservedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
   } finally { versionRequest.pending = undefined; f.close(); }
+});
+
+it('preserves in-flight static tiles when a new profile learns the published version', async () => {
+  let publish!: (versions: Record<string, string>) => void;
+  versionRequest.pending = new Promise(resolve => { publish = resolve; });
+  const fetchTile = vi.spyOn(globalThis, 'fetch').mockImplementation((_url, options) =>
+    new Promise((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(options.signal!.reason), { once: true })));
+  const f = await appFixture({ ajax: true });
+  try {
+    await vi.waitFor(() => expect(fetchTile).toHaveBeenCalled());
+    expect(fetchTile.mock.calls.some(([, options]) => options?.cache === 'no-cache')).toBe(true);
+    const item = f.viewer.world.getItemAt(0), source = item.source;
+    const level = source.getClosestLevel(), count = source.getNumTiles(level);
+    const first = item._getTile(0, 0, level, OSD.now(), count);
+    const reset = vi.spyOn(item, 'reset');
+    publish(Object.fromEntries(definitions['dynamic-main-branch'].map(entry => [new URL(entry.url).origin, 'published'])));
+    await vi.waitFor(() => expect(source.queryParams).toBe('?v=published'));
+    expect(reset).not.toHaveBeenCalled();
+    expect(item._getTile(0, 0, level, OSD.now(), count)).toBe(first);
+    expect(source.getTileUrl(level, 0, 0)).toContain('?v=published');
+  } finally {
+    versionRequest.pending = undefined;
+    f.close();
+    fetchTile.mockRestore();
+  }
 });
 
 it('reports current tile loading to late subscribers, including an already painted map', async () => {

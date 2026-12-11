@@ -42,11 +42,6 @@ self.onmessage = async ({ data }) => {
       terrain = null;
       surface = null;
       edges = null;
-      if (data.generation.kind === 'edge-art') {
-        await (await import('./worker-edge-raster')).initEdgeDecalAtlas();
-        self.postMessage({ id, type: 'ready' });
-        return;
-      }
       if (data.generation.kind === 'world-edges') {
         const { seed, worldSize, pixels, covered, layers } = data.generation;
         const { createWorkerEdgeRaster } = await import('./worker-edge-raster');

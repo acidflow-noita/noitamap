@@ -1,3 +1,4 @@
+import type { ImageJob } from 'openseadragon';
 import { CAPTURE_X_LIMIT } from "./telescope/world-coverage";
 import { fetchMapVersions, getCachedMapVersions, getTileData, isDynamicMap, dynamicGameMode, NG_PLUS_MAP, NIGHTMARE_DEFAULT_SEED, MapName } from './data_sources/tile_data';
 import { isLightMode } from './light-mode';
@@ -5,7 +6,7 @@ import { isSimplisticBackground } from './simplistic-background';
 
 import { CHUNK_SIZE } from './constants';
 import { cameraPixelDelta, readCameraMatrix } from './portals/geometry';
-import { PIXEL_MAP_DRAW_OPTIONS } from './osd-pixel-rendering';
+import { loadRasterTile, PIXEL_MAP_DRAW_OPTIONS } from './osd-pixel-rendering';
 import { installTileContinuity } from './osd-tile-continuity';
 import { installTerrainAdmission } from './osd-terrain-admission';
 import { installStaticBackgroundResidency } from './osd-static-background';
@@ -365,7 +366,9 @@ export class AppOSD {
     if (this.mapName === null) throw new Error('this.mapName should not be null');
     if (this.cacheBustHandler) this.world.removeHandler('add-item', this.cacheBustHandler);
     const mapName = this.mapName, revision = ++this.cacheBustRevision;
-    const versions = getCachedMapVersions(mapName);
+    const unconfirmed = new Set<string>();
+    const versions = getCachedMapVersions(mapName, unconfirmed);
+    const openingQueries = new WeakMap<object, string>();
     this.cacheBustHandler = (event: any) => {
       const source = event.item.source as any;
       if (mapName === "nightmare-dynamic-main-branch" || mapName === "new-game-plus-dynamic-main-branch") {
@@ -385,13 +388,30 @@ export class AppOSD {
       if (source.__bakedDzi || source.__bakedBust) return;
       if (typeof source.tilesUrl === 'string') {
         try {
-          const version = versions[new URL(source.tilesUrl).origin];
+          const origin = new URL(source.tilesUrl).origin;
+          const version = versions[origin];
           // Only bust origins we have a real version for. Unknown origins
           // (e.g. the daily workers) would otherwise get a constant
           // "?v=undefined" that never changes across bakes -> stale tiles.
           if (version !== undefined) {
             source.queryParams = `?v=${encodeURIComponent(version)}`;
             if (isDynamicMap(mapName)) source.__staticBackground = true;
+            if (unconfirmed.has(origin) && event.item.loadTilesWithAjax &&
+              navigator.onLine !== false && typeof AbortSignal.any === 'function') {
+              // Revalidate provisional URLs on their first request. Discovering the
+              // published version can then keep every loaded or pending tile.
+              const query = source.queryParams;
+              openingQueries.set(source, query);
+              const download = source.downloadTileStart;
+              source.downloadTileStart = function(job: ImageJob) {
+                if (!job.src.endsWith(query)) return download.call(this, job);
+                return loadRasterTile(job, async signal => {
+                  const response = await fetch(job.src, { cache: 'no-cache', signal });
+                  if (!response.ok) throw new Error(`Static tile returned HTTP ${response.status}`);
+                  return response.blob();
+                });
+              };
+            }
           }
         } catch (e) {}
       }
@@ -402,6 +422,7 @@ export class AppOSD {
     void fetchMapVersions(mapName).then(fresh => {
       if (revision !== this.cacheBustRevision || mapName !== this.mapName || !this.viewer.world) return;
       Object.assign(versions, fresh);
+      unconfirmed.clear();
       for (const item of this.getAllItems()) {
         const source = item.source;
         if (source.__bakedDzi || source.__bakedBust || typeof source.tilesUrl !== 'string') continue;
@@ -411,7 +432,9 @@ export class AppOSD {
         if (version === undefined) continue;
         const query = `?v=${encodeURIComponent(version)}`;
         if (source.queryParams === query) continue;
+        const validatedOnLoad = openingQueries.get(source) === source.queryParams;
         source.queryParams = query;
+        if (validatedOnLoad) continue;
         // Keep the item, camera, clipping and overlay order. OSD caches each
         // tile's URL separately, so resetting pixels alone keeps the old URL.
         item.reset();

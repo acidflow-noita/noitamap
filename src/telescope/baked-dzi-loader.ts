@@ -1,3 +1,4 @@
+import { loadRasterTile } from '../osd-pixel-rendering';
 import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
 import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
@@ -348,22 +349,6 @@ async function readVersionedTile(src: string, query: string | undefined, read: t
   }
 }
 
-async function loadVersionedTile(job: ImageJob, versionQuery: string, read = fetchBakedTile) {
-  const request = new AbortController();
-  // OSD's TileSource.downloadTileAbort calls userData.request.abort().
-  job.userData.request = request;
-  try {
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(job.timeout)]);
-    const blob = await readVersionedTile(job.src, versionQuery, read, signal, job.tries > 1);
-    if (job.jobId && job.userData.request === request && !request.signal.aborted)
-      job.finish(blob, null, 'rasterBlob');
-  } catch (error) {
-    if (job.jobId && job.userData.request === request && !request.signal.aborted)
-      job.fail(String(error), null);
-  } finally {
-    if (job.userData.request === request) delete job.userData.request;
-  }
-}
 
 // The first Daily tiles can paint before the marker index is ready, or vice versa.
 const updateStatueTiles = new WeakMap<BakedDziPlacement, () => void>();
@@ -542,7 +527,8 @@ export function addBakedDZIsToOSD(
           // Older archives can supply only a seed. A second bake of that seed
           // can change its pixels without changing its URL, so revalidate it.
           if (exactBake)
-            event.item.source.downloadTileStart = (job: ImageJob) => loadVersionedTile(job, versionQuery, reader);
+            event.item.source.downloadTileStart = (job: ImageJob) => loadRasterTile(job,
+              signal => readVersionedTile(job.src, versionQuery, reader ?? fetchBakedTile, signal, job.tries > 1));
         } catch {}
         try {
           onAdded?.(event.item, p);

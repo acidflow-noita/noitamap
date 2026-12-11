@@ -33,15 +33,21 @@ const versionCache = new Map<string, string>();
 const VERSION_KEY = 'noitamap-map-version:';
 const fallbackVersion = typeof __BUILD_VERSION__ === 'undefined' ? 'startup' : __BUILD_VERSION__;
 
+function confirmedMapVersion(origin: string): string | undefined {
+  const version = versionCache.get(origin);
+  if (version) return version;
+  try {
+    const stored = localStorage.getItem(VERSION_KEY + origin);
+    if (stored && /^[A-Za-z0-9_.:-]{1,128}$/.test(stored)) return stored;
+  } catch { /* Storage is optional. */ }
+}
+
 /** Open from bundled geometry and a stable cached version, without a network gate. */
-export function getCachedMapVersions(mapName: MapName): Record<string, string> {
+export function getCachedMapVersions(mapName: MapName, unconfirmed?: Set<string>): Record<string, string> {
   return Object.fromEntries(tileSources[mapName].map(({ url }) => {
     const origin = new URL(url).origin;
-    let version = versionCache.get(origin);
-    if (!version) try {
-      const stored = localStorage.getItem(VERSION_KEY + origin);
-      if (stored && /^[A-Za-z0-9_.:-]{1,128}$/.test(stored)) version = stored;
-    } catch { /* Storage is optional. */ }
+    const version = confirmedMapVersion(origin);
+    if (!version) unconfirmed?.add(origin);
     return [origin, version ?? fallbackVersion];
   }));
 }

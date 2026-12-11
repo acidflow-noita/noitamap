@@ -441,39 +441,6 @@ export async function prepareInstantTerrainResources(
   if (isCurrent() && glTerrainDeps) await prepareInstantTerrain(terrain, glTerrainDeps, 0);
 }
 
-/** Prepare reusable scene artwork and exercise the real GPU program while
- * the baked map keeps ownership of every visible layer. */
-export async function warmCustomMapArtwork(result: GenerationResult, gpu: Promise<boolean>, signal: AbortSignal) {
-  await ensureTelescopeModules();
-  signal.throwIfAborted();
-  // Seed-specific geometry and cutouts are already generated. Only keep
-  // decoded artwork that can be used as-is by a different custom seed.
-  const sceneResult = { ...result, pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW)
-    .map(([pw, scenes]) => [pw, scenes.filter(s => !isRepeatedTempleTemplate(s) && sceneRenderKey(s, result.seed) === s.key
-      && !exitCapsuleBackgrounds.has(s.key) && !biomeShopVisualPath(s.key) && s.key !== 'general/orbroom')])) };
-  const scenes = buildSceneBitmaps(sceneResult, currentGenerationId, [], true, result, undefined, signal)
-    .then(built => built?.release());
-  const terrain = gpu.then(async ready => {
-    if (!ready || !glTerrainDeps || signal.aborted) return;
-    const renderer = await prepareInstantTerrain(result, glTerrainDeps, 0, signal, { workerOnly: true });
-    try {
-      if (renderer.backend !== 'worker') return;
-      const image = await renderer.render({
-        width: 64, height: 64, camX: result.worldCenter * 512, camY: 7168 + 491,
-        camZ: 1, pw: 0, pwVertical: 0, edgeNoise: true, materialTextures: true, engineTerrain: true,
-      }, signal);
-      image.close();
-    } finally { renderer.invalidate(); }
-  }).catch(error => {
-    signal.throwIfAborted();
-    console.debug('[Dynamic warmup] Skipped optional terrain draw:', error);
-  });
-  const edgeWorkers = gpu.then(async ready => {
-    if (ready && !signal.aborted) await (await import('./cpu-terrain-client')).warmEdgeWorkers(signal);
-  });
-  await Promise.all([scenes, terrain, edgeWorkers]);
-}
-
 /** Start independent presentation downloads alongside generation. */
 export function prewarmMapPresentation(gameMode = "normal"): Promise<PromiseSettledResult<unknown>[]> {
   return Promise.allSettled([loadSpritesheetAndAtlas(), getScenePngIndex(),
@@ -632,7 +599,9 @@ export async function ensurePersistentBiomeBackgrounds(viewer: any, isCurrent = 
   const epoch = _bgEpoch;
   _bgLayer = await prepareBiomeBackgroundLayer();
   if (epoch !== _bgEpoch || !isCurrent()) return;
-  addBiomeBgToOSD(viewer, isCurrent);
+  // Once accepted, the ordinary background belongs to the map mode. A new
+  // seed can arrive before OSD attaches it. Hard navigation retires its epoch.
+  addBiomeBgToOSD(viewer);
 }
 
 /** Keep original textures and bounded tiles ready when returning to dynamic. */

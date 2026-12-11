@@ -1,11 +1,22 @@
+import type { ImageJob } from "openseadragon";
+
 declare const OpenSeadragon: any;
 
-/** World pixels per terrain sample. Only original game pixels may be magnified. */
-export function terrainViewportScale(viewport: any, current = true): number {
+function worldPixelsPerDisplayPixel(viewport: any, current: boolean): number {
   const density = OpenSeadragon.pixelDensityRatio || globalThis.devicePixelRatio || 1;
-  const pixelsPerWorld = Math.abs(viewport.deltaPixelsFromPointsNoRotate(new OpenSeadragon.Point(1, 0), current).x) * density;
-  return pixelsPerWorld > 0 && Number.isFinite(pixelsPerWorld)
-    ? Math.max(1, 2 ** Math.floor(Math.log2(1 / pixelsPerWorld))) : NaN;
+  const pitch = Math.abs(viewport.deltaPixelsFromPointsNoRotate(new OpenSeadragon.Point(1, 0), current).x) * density;
+  return pitch > 0 && Number.isFinite(pitch) ? 1 / pitch : NaN;
+}
+
+/** Sample fresh views on a world-aligned grid at display or game resolution. */
+export function terrainViewportScale(viewport: any, current = true): number {
+  return Math.max(1, 2 ** Math.floor(Math.log2(worldPixelsPerDisplayPixel(viewport, current))));
+}
+
+/** A retained sample may bridge one zoom level, up to two physical pixels.
+ * Original game pixels can be enlarged at every zoom. */
+export function terrainTransitionScale(viewport: any): number {
+  return Math.max(1, 2 * worldPixelsPerDisplayPixel(viewport, true));
 }
 
 /** Request the level nearest the destination zoom first. OSD's default instead
@@ -63,4 +74,21 @@ export function smoothInstantTile(event: any): void {
   event.context.imageSmoothingEnabled = Number.isFinite(sourceWidth)
     && Number.isFinite(displayWidth) && displayWidth < sourceWidth;
   event.context.imageSmoothingQuality = 'low';
+}
+
+export async function loadRasterTile(job: ImageJob, read: (signal: AbortSignal) => Promise<Blob>) {
+  const request = new AbortController();
+  // OSD's TileSource.downloadTileAbort calls userData.request.abort().
+  job.userData.request = request;
+  try {
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(job.timeout)]);
+    const blob = await read(signal);
+    if (job.jobId && job.userData.request === request && !request.signal.aborted)
+      job.finish(blob, null, 'rasterBlob');
+  } catch (error) {
+    if (job.jobId && job.userData.request === request && !request.signal.aborted)
+      job.fail(String(error), null);
+  } finally {
+    if (job.userData.request === request) delete job.userData.request;
+  }
 }

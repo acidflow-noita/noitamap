@@ -449,6 +449,20 @@ export function releaseParallelWorlds(): void {
   parallelWorldWorkerPool = new ParallelWorldWorkerPool(() => new PwWorker());
 }
 
+/** A published Daily can prepare the same worker the next custom seed will use.
+ * Only this cancellable job owns its initialization. It leaves the Daily's
+ * page thread, renderer and generation queue available for navigation. */
+export async function warmGenerationWorker(signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  if (typeof Worker === 'undefined') return;
+  console.info('[Dynamic warmup] Starting generation worker');
+  await parallelWorldWorkerPool.run({
+    pw: 0, fullPixels: useRenderPerfGeneration(), gameMode: 'normal',
+    prepareOnly: true, warmLayout: true,
+  }, undefined, signal);
+  console.info('[Dynamic warmup] Generation worker ready');
+}
+
 /** Load side-world worker assets concurrently with the main thread. Single-world
  * callers (including the baker) do not allocate the extra scene tables. */
 export function prewarmParallelWorlds(worlds: number[] = [-1, 0, 1]): void {

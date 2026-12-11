@@ -89,6 +89,8 @@ it('only presents a saved wide view at a zoom that can use its pixels, including
   pixelsPerWorld = 1 / 128; change!();
   expect(image.style.visibility).toBe('visible');
   pixelsPerWorld *= 2; change!();
+  expect(image.style.visibility).toBe('visible');
+  pixelsPerWorld *= 1.1; change!();
   expect(image.style.visibility).toBe('hidden');
   expect(await takeSavedTerrainRegion('seed', viewer)).toEqual({ plan: wide, image });
   clearSavedTerrainView(viewer);

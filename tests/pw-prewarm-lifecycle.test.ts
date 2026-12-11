@@ -18,7 +18,7 @@ vi.mock('../src/telescope/pw-worker?worker', () => ({ default: class {
   postMessage(data: any) { this.messages.push(data); }
 } }));
 import { getDataZip } from '../src/data-archive';
-import { prewarmParallelWorlds, releaseParallelWorlds } from '../src/telescope/telescope-adapter';
+import { prewarmParallelWorlds, releaseParallelWorlds, warmGenerationWorker } from '../src/telescope/telescope-adapter';
 
 function archiveBarrier() {
   let resolve!: (value: any) => void;
@@ -41,6 +41,40 @@ describe('side-world prewarm archive/lifecycle ordering', () => {
     await Promise.resolve();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('prepares one seed-independent worker that foreground generation reuses', async () => {
+    const warm = warmGenerationWorker(new AbortController().signal);
+    expect(getDataZip).not.toHaveBeenCalled();
+    expect(state.workers).toHaveLength(1);
+    const worker = state.workers[0], job = worker.messages[0];
+    expect(job).toMatchObject({ prepareOnly: true, warmLayout: true });
+    expect(job).not.toHaveProperty('seed');
+    const done = (worker: any) => worker.onmessage({ data: { ...worker.messages.at(-1), success: true, pois: [], pixelScenes: [] } });
+    done(worker);
+    await warm;
+    const archive = archiveBarrier();
+    prewarmParallelWorlds();
+    archive.resolve({});
+    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
+    expect(state.workers).toHaveLength(2);
+    expect(worker.terminate).not.toHaveBeenCalled();
+    state.workers.forEach(done);
+  });
+
+  it('immediately terminates an interrupted Daily warmup and can retry on a new worker', async () => {
+    const controller = new AbortController();
+    const pending = warmGenerationWorker(controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(state.workers[0].terminate).toHaveBeenCalledOnce();
+    expect(state.workers[0].onmessage).toBeNull();
+    await expect(warmGenerationWorker(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(state.workers).toHaveLength(1);
+    const retry = warmGenerationWorker(new AbortController().signal);
+    const worker = state.workers[1];
+    worker.onmessage({ data: { ...worker.messages[0], success: true, pois: [], pixelScenes: [] } });
+    await retry;
   });
 
   it('creates no workers until the cold archive cache write finishes', async () => {

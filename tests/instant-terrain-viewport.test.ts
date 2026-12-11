@@ -84,8 +84,8 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
     request.resolve(pixels);
     return pixels;
   }
-  function navigate(x: number, width = area.width, rotation = angle, event = 'viewport-change') {
-    area = new OSD.Rect(x, area.y, width, width * 24 / 32);
+  function navigate(x: number, width = area.width, rotation = angle, event = 'viewport-change', y = area.y) {
+    area = new OSD.Rect(x, y, width, width * 24 / 32);
     angle = rotation;
     viewer.raiseEvent(event, {});
   }
@@ -434,6 +434,54 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(f.renderFrame).toHaveBeenCalledTimes(2);
     expect(native.close).not.toHaveBeenCalled();
     expect(broad.close).not.toHaveBeenCalled();
+  });
+
+  it('keeps already drawn terrain across a sampling boundary and removes no native air', async () => {
+    const f = fixture();
+    f.navigate(0, 66); await drain();
+    const previous = f.image(0, '#2060f0'); await drain(); f.draw(); await drain();
+    expect(f.renders[0].plan.scale).toBe(2);
+    f.navigate(0, 60); f.draw(); await drain();
+    expect(f.pixel(8, 8)).toEqual([32, 96, 240, 255]);
+    const native = f.image(1, '#20c060');
+    native.getContext('2d').clearRect(0, 0, 24, 24);
+    await drain(); f.draw();
+    expect(f.pixel(8, 8)).toEqual([0, 0, 0, 0]);
+    expect(f.pixel(22, 8)).toEqual([32, 192, 96, 255]);
+    expect(previous.close).not.toHaveBeenCalled();
+  });
+
+  it('prepares actual game pixels at the resting focus before a multi-level zoom', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(undefined, 4096, { preloadZoom: true, padNavigation: true });
+      f.navigate(0, 128); await drain();
+      f.image(0); await drain(); f.draw(); await drain();
+      await vi.advanceTimersByTimeAsync(41);
+      const native = f.renders[1];
+      expect(native.plan).toMatchObject({ x: 48, y: 36, width: 32, height: 24, scale: 1 });
+      f.image(1, '#2060f0'); await drain();
+      f.navigate(48, 32, 0, 'viewport-change', 36); f.draw(); await drain();
+      expect(f.pixel(16, 8)).toEqual([32, 96, 240, 255]);
+      expect(f.renders).toHaveLength(2);
+      expect(native.signal.aborted).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('uses the native OSD wheel reference point to prepare off-centre pixels', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(undefined, 4096, { preloadZoom: true });
+      f.navigate(0, 128); await drain(); f.image(0); await drain(); f.draw(); await drain();
+      const point = new OSD.Point(112, 48);
+      f.viewer.raiseEvent('zoom', { refPoint: point });
+      await vi.advanceTimersByTimeAsync(41);
+      expect(f.renders[1].plan).toMatchObject({ x: 84, y: 36, width: 32, height: 24, scale: 1 });
+      f.image(1, '#2060f0'); await drain();
+      f.navigate(84, 32, 0, 'viewport-change', 36); f.draw(); await drain();
+      expect(f.pixel(16, 8)).toEqual([32, 96, 240, 255]);
+      expect(f.renders).toHaveLength(2);
+    } finally { vi.useRealTimers(); }
   });
 
   it('never stretches a distant view into blocks beside a native cave, even while its new render is pending', async () => {

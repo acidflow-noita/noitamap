@@ -282,7 +282,13 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   function prepare(area: Bounds, displayWidth: number, displayHeight: number, currentSeed = () => true): Promise<void> {
     const region = regionFor(area, displayWidth, displayHeight);
     if (disposed || !region || contains(complete, region)) { preparation = undefined; return nothingPending; }
-    if (preparation && contains(preparation.area, region)) return preparation.done;
+    if (preparation && contains(preparation.area, region)) {
+      const pending = preparation.area;
+      const pixels = (region.right - region.left) * (region.bottom - region.top);
+      // A zoom can narrow a running overview to a handful of patches. Publish
+      // the destination as soon as those patches finish, using the same cache.
+      if ((pending.right - pending.left) * (pending.bottom - pending.top) <= pixels * 2) return preparation.done;
+    }
     const ready = tiles(region);
     const wanted = () => !disposed && currentSeed() && preparation?.area === region;
     let added = false;
@@ -324,6 +330,14 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     bounds,
     borders,
     prepare,
+    async prefetch(area: Bounds, displayWidth: number, displayHeight: number, wanted: () => boolean) {
+      if (!pool || workerFailed || disposed || !wanted()) return;
+      const region = regionFor(area, displayWidth, displayHeight);
+      if (!region || contains(complete, region) || contains(preparation?.area, region)) return;
+      // Warm original edge samples alongside the matching native terrain. Keep
+      // them out of the displayed overview until an actual camera needs them.
+      await preparePatches(tiles(region), () => !disposed && wanted());
+    },
     setNavigation(enabled: boolean) {
       navigation = enabled;
       if (enabled) warm();

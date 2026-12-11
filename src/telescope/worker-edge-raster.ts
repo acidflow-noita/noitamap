@@ -4,8 +4,6 @@ import { stampWorldMaterialTile, type SceneGrid } from './scene-material-edges';
 import { createWorldGridSampler, createWorldMaterialSampler } from './world-material-sampler';
 import type { TileLayer } from './telescope-adapter';
 
-export { initEdgeDecalAtlas };
-
 export async function createWorkerEdgeRaster(seed: number, worldSize: number, pixels: Uint32Array,
   source: { covered: Uint8Array } | { layers: TileLayer[] }) {
   await initEdgeDecalAtlas();

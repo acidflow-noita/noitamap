@@ -35,7 +35,6 @@ import {
   buildPOIName,
   dailyCacheKey,
   ensureSeedCached,
-  warmCustomMapFromDaily,
 } from "./dynamic-map";
 import type { DynamicPOI } from "./dynamic-map";
 import {
@@ -530,7 +529,12 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       if (bakedViewActive) return 'baked';
       if (getCurrentIsDaily()) return 'live';
     },
-    warm: warmCustomMapFromDaily,
+    warm: async (signal, view) => {
+      if (view === 'baked') {
+        const { warmGenerationWorker } = await import('./telescope/telescope-adapter');
+        await warmGenerationWorker(signal);
+      }
+    },
   });
   if (!isDynamicMap(openedMap)) setTimeout(refreshVisitedBakes, 4000);
   let poiContextReady = false;

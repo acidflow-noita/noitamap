@@ -112,6 +112,12 @@ async function generateParallelWorld(e: MessageEvent) {
       scenesReady.add(!!e.data.fullPixels);
     }
     if (e.data.prepareOnly) {
+      if (e.data.warmLayout) {
+        phase = "loading Wang templates";
+        // Background mode decodes one template at a time. The pool terminates
+        // this entire worker immediately when the Daily receives input.
+        await loadWangTemplates(modules.genConfigMod.GENERATOR_CONFIG, modules.pngSanitizerMod.loadPNG, new AbortController().signal);
+      }
       self.postMessage({ success: true, requestId: e.data.requestId, pw, pois: [], pixelScenes: [] });
       return;
     }

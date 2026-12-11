@@ -1,6 +1,6 @@
 import { releaseTerrainImage } from "./terrain-frame";
 import type { WorldEdgeDetail } from "./world-edge-detail";
-import { terrainViewportScale } from '../osd-pixel-rendering';
+import { terrainTransitionScale, terrainViewportScale } from '../osd-pixel-rendering';
 
 declare const OpenSeadragon: any;
 
@@ -287,30 +287,59 @@ export function createInstantTerrainViewport(options: {
   let preloadTimer: ReturnType<typeof setTimeout> | undefined;
   let preloadCamera: string | undefined;
   const attemptedPreloads = new Set<string>();
+  let wheelFocus: InstantTerrainViewportPlan | null = null;
+  function prepareZoomFocus(event: { refPoint?: { x: number; y: number } }) {
+    const point = event.refPoint;
+    if (!point || !painted || !options.preloadZoom) return;
+    if (vp.getZoom(false) < vp.getZoom(true)) { wheelFocus = null; return; }
+    const rect = vp.getBounds(false), view = rect.getBoundingBox?.() ?? rect;
+    const width = vp.getBoundsNoRotate(false).width, size = vp.getContainerSize();
+    const budget = Math.min(maxRetainedPixels, 3 * 1024 * 1024);
+    // OSD owns the spring and reference point. Prepare the native pixels at
+    // that point even when a wheel gesture starts away from the resting focus.
+    const fraction = Math.min(1, size.x * density() / width, Math.sqrt(budget / (view.width * view.height)));
+    wheelFocus = planArea({ x: point.x - (point.x - view.x) * fraction,
+      y: point.y - (point.y - view.y) * fraction, width: view.width * fraction,
+      height: view.height * fraction }, bounds, 1);
+    schedulePreload();
+  }
   function schedulePreload() {
     if (!options.preloadZoom || !painted || preloadTimer || active || pending || signal.aborted) return;
     preloadTimer = setTimeout(() => {
       preloadTimer = undefined;
       const current = planInstantTerrainViewport(vp, bounds);
-      if (!current || signal.aborted || active || pending || destroyed ||
-        Math.abs(vp.getZoom(true) / vp.getZoom(false) - 1) > .001) return;
+      if (!current || signal.aborted || active || pending || destroyed) return;
+      const moving = Math.abs(vp.getZoom(true) / vp.getZoom(false) - 1) > .001;
+      if (moving && !wheelFocus) return;
       const version = revision(), camera = requestKey(current, version);
       if (camera !== preloadCamera) { preloadCamera = camera; attemptedPreloads.clear(); }
       const candidates: Array<InstantTerrainViewportPlan | null> = [];
-      if (current.scale > 1) {
-        // Prepare the next zoom-out and zoom-in on their own sample grids.
+      if (wheelFocus && (wheelFocus.x >= current.x + current.width || wheelFocus.y >= current.y + current.height ||
+        wheelFocus.x + wheelFocus.width <= current.x || wheelFocus.y + wheelFocus.height <= current.y)) wheelFocus = null;
+      if (wheelFocus) {
+        for (const part of missingAtScale(wheelFocus)) candidates.push(planArea(part, bounds, 1));
+      }
+      if (!moving && current.scale > 1) {
+        // Give a zoom-in its real pixels before spending worker time on
+        // the wider view. Include native samples at the resting focus so a
+        // wheel burst can cross more than one level without losing terrain.
+        const budget = Math.min(maxRetainedPixels, current.pixelWidth * current.pixelHeight, 3 * 1024 * 1024);
+        const focus = (scale: number) => {
+          const fraction = Math.min(1, scale / current.scale * Math.sqrt(budget / (current.pixelWidth * current.pixelHeight)));
+          return planArea({ x: current.x + current.width * (1 - fraction) / 2,
+            y: current.y + current.height * (1 - fraction) / 2,
+            width: current.width * fraction, height: current.height * fraction }, bounds, scale);
+        };
+        if (budget > 0) {
+          candidates.push(focus(1));
+          for (let scale = current.scale / 2; scale > 1; scale /= 2) candidates.push(focus(scale));
+        }
         candidates.push(planArea({ x: current.x - current.width / 2, y: current.y - current.height / 2,
           width: current.width * 2, height: current.height * 2 }, bounds, current.scale * 2));
-        const scale = current.scale / 2;
-        const pixels = current.pixelWidth * current.pixelHeight * 4;
-        const fraction = Math.min(1, Math.sqrt(Math.min(maxRetainedPixels, 3 * 1024 * 1024) / pixels));
-        candidates.push(planArea({ x: current.x + current.width * (1 - fraction) / 2,
-          y: current.y + current.height * (1 - fraction) / 2,
-          width: current.width * fraction, height: current.height * fraction }, bounds, scale));
       }
       // Shade just the uncovered strips around a resting camera. A short drag
       // can then expose finished pixels even at native zoom, with no new draw.
-      if (options.padNavigation) {
+      if (!moving && options.padNavigation) {
         const padded = navigationRegion(current, bounds);
         if (padded.pixelWidth * padded.pixelHeight <= maxRetainedPixels)
           for (const part of missingAtScale(padded)) candidates.push(planArea(part, bounds, current.scale));
@@ -320,6 +349,12 @@ export function createInstantTerrainViewport(options: {
         const key = requestKey(plan, version);
         if (attemptedPreloads.has(key)) continue;
         attemptedPreloads.add(key);
+        if (edges && current.scale > 1 && plan.scale === 1) {
+          const size = vp.getContainerSize(), ratio = density();
+          const wanted = () => !signal.aborted && !destroyed && !failed && desiredKey === camera;
+          void edges.prefetch(edgeArea(plan), size.x * ratio, size.y * ratio, wanted)
+            .catch(error => { if (wanted()) console.warn('[Terrain edges] Focus pixels unavailable', error); });
+        }
         pending = { plan, key, revision: version, ahead: true };
         pump();
         break;
@@ -470,6 +505,7 @@ export function createInstantTerrainViewport(options: {
     edges = undefined;
     clearTimeout(saveTimer);
     clearTimeout(preloadTimer);
+    osd.removeHandler?.('zoom', prepareZoomFocus);
     osd.removeHandler?.('animation-finish', scheduleSave);
     osd.removeHandler?.('viewport-change', scheduleSave);
     pending = undefined;
@@ -565,8 +601,11 @@ export function createInstantTerrainViewport(options: {
       const complete = coveringFrame(plan);
       const missing = !complete && painted && options.padNavigation ? missingAtScale(plan) : undefined;
       if (complete || missing?.length === 0) { pending = undefined; schedulePreload(); return; }
+      // A finer in-flight focus patch can cover the next wheel step. Let
+      // overlapping work finish once instead of restarting it on every event.
       if (active?.ahead && !coversCamera(active.plan, plan)) {
-        controller?.abort();
+        const p = active.plan, cx = plan.x + plan.width / 2, cy = plan.y + plan.height / 2;
+        if (p.scale > plan.scale || cx < p.x || cy < p.y || cx >= p.x + p.width || cy >= p.y + p.height) controller?.abort();
       }
       if (active?.revision === version && !controller?.signal.aborted && coversCamera(active.plan, plan)) {
         pending = undefined;
@@ -607,13 +646,16 @@ export function createInstantTerrainViewport(options: {
     const complete = plan && coveringFrame(plan);
     if (complete) complete.ahead = false;
     const target = plan?.scale;
-    // A zoomed-out sample may stand for hundreds of different world pixels.
-    // Never enlarge one to fill a hole, even for a single animation frame.
+    // The camera moves continuously between power-of-two sample grids. A
+    // completed neighbouring level still carries useful pixels across that
+    // boundary. Only bridge one level, and only with this seed's valid data.
+    // Native frames always win; distant overviews never become giant squares.
+    const ratio = density();
+    const maxScale = painted && target ? terrainTransitionScale(viewport) : target;
     const frames = complete ? [complete] : availableFrames().filter(entry => entry.revision === revision()
-      && target !== undefined && entry.plan.scale <= target).sort((a, b) =>
+      && maxScale !== undefined && entry.plan.scale <= maxScale).sort((a, b) =>
       Number(a.plan.scale === target) - Number(b.plan.scale === target) || b.plan.scale - a.plan.scale);
     const visibleFrames = new Set<Frame>();
-    const ratio = density();
     const point = (x: number, y: number) => viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true);
     for (let index = 0; index < frames.length; index++) {
       const { plan: sourcePlan, image } = frames[index];
@@ -710,6 +752,7 @@ export function createInstantTerrainViewport(options: {
       osd.addHandler?.('animation-finish', scheduleSave);
       osd.addHandler?.('viewport-change', scheduleSave);
     }
+    if (options.preloadZoom) osd.addHandler?.('zoom', prepareZoomFocus);
     for (const name of events) osd.addHandler?.(name, refresh);
     // Try the saved camera before dispatching an identical render.
     startRestore();
