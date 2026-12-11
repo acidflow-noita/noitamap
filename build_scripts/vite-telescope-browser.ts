@@ -128,12 +128,22 @@ export async function browserTelescopeSource(code: string, id: string) {
   if (id.endsWith("/gl/terrain_renderer.js")) {
     // Partial viewport draws retain the parent's camera/pixel origin. Merely
     // moving camX/camY changes float rounding at cell and texture boundaries.
+    // The viewport compositor draws owned rectangles straight into its color
+    // attachment. A crop must neither resize the canvas nor clear its neighbors.
+    replaceExpected(/if \(this\.canvas\.width !== width \|\| this\.canvas\.height !== height\) \{/,
+      'if (!view.target && (this.canvas.width !== width || this.canvas.height !== height)) {', 'terrain render target size');
+    replaceExpected(/gl\.viewport\(0, 0, width, height\);\n        gl\.clearColor\(0, 0, 0, 0\);\n        gl\.clear\(gl\.COLOR_BUFFER_BIT\);/,
+      `gl.viewport(view.target?.x ?? 0, view.target?.y ?? 0, width, height);
+        if (!view.target) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }`, 'terrain target viewport');
+    replaceExpected(/const q = this\.gpuTimerBegin\(\);\n        gl\.drawArrays\(gl\.TRIANGLES, 0, 3\);/,
+      `const q = this.gpuTimerBegin();
+        if (view.target) view.target.draw(); else gl.drawArrays(gl.TRIANGLES, 0, 3);`, 'owned terrain draws');
     replaceExpected(/camX - \(width \/ 2\) \/ camZ/,
       'camX - ((view.sampleWidth ?? width) / 2) / camZ', 'cropped terrain camera X');
     replaceExpected(/camY - \(height \/ 2\) \/ camZ/,
       'camY - ((view.sampleHeight ?? height) / 2) / camZ', 'cropped terrain camera Y');
     replaceExpected(/gl\.uniform2i\(u\.u_vpOrigin, 0, 0\);\n        gl\.uniform1i\(u\.u_materialIdOut, 0\);/,
-      'gl.uniform2i(u.u_vpOrigin, -(view.sampleOffsetX ?? 0), view.sampleOffsetY ?? 0);\n        gl.uniform1i(u.u_materialIdOut, 0);', 'cropped terrain pixel origin');
+      'gl.uniform2i(u.u_vpOrigin, (view.target?.x ?? 0) - (view.sampleOffsetX ?? 0), (view.target?.y ?? 0) + (view.sampleOffsetY ?? 0));\n        gl.uniform1i(u.u_materialIdOut, 0);', 'cropped terrain pixel origin');
     // This host replaces Telescope's app and never enables its standalone HUD.
     // Upstream's permanent poller captures each renderer, retaining contexts
     // and lattices after our seed lifecycle releases them. Keep host metrics

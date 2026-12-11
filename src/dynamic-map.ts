@@ -558,15 +558,9 @@ async function runDynamicMapRequest(
     // A reload can paint its saved camera while the UI starts. On a live seed
     // switch the incoming terrain layer takes the snapshot in normal map order.
     const savedView = instant && !changingWorld ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);
-    // On reload the saved image and the input handlers can start while the
-    // worker links its program. Waiting until that image was handed to the
-    // drawer delayed the first new zoom by the entire restore path.
+    // Give a restored view the first paint. The live layer starts the display
+    // shader afterwards; a cache miss can start it alongside generation.
     let warming = false;
-    if (instant && !changingWorld && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
-      && new URLSearchParams(location.search).get('terrain-presentation') !== 'gpu') {
-      warming = true;
-      void prewarmInstantTerrain({ workerOnly: true });
-    }
     const warmMissingTerrain = () => {
       if (!instant || warming || myToken !== generationToken) return;
       warming = true;

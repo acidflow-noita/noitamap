@@ -142,8 +142,8 @@ void main() {
   }
 }`;
 
-/** Bound each run of occupied chunk columns in screen pixels. Include the
- * boundary pixels for fractional scales. Nearby runs share one GPU draw. */
+/** Merge matching runs of occupied chunks in adjacent rows. Include the
+ * boundary pixels touched by fractional scales in each draw rectangle. */
 function ownedTerrainRects(grid: Awaited<ReturnType<typeof packViewportClipping>>,
   view: { x: number; y: number; width: number; height: number; scale: number }) {
   const { data, left, top, columns, rows } = grid;
@@ -153,24 +153,26 @@ function ownedTerrainRects(grid: Awaited<ReturnType<typeof packViewportClipping>
   const firstY = Math.max(0, Math.floor((y - top - 1) / 512));
   const endY = Math.min(rows, Math.ceil((y + height * scale - top + 1) / 512));
   const rects: { x: number; y: number; width: number; height: number }[] = [];
-  for (let col = firstX; col < endX; col++) {
-    let min = endY, max = firstY - 1;
-    for (let row = firstY; row < endY; row++) {
-      if (data[(row * columns + col) * 4]) { min = Math.min(min, row); max = row; }
+  let previous = new Map<number, typeof rects[number]>();
+  for (let row = firstY; row < endY; row++) {
+    const runs = new Map<number, typeof rects[number]>();
+    const y0 = Math.max(0, Math.floor((top + row * 512 - y) / scale) - 1);
+    const y1 = Math.min(height, Math.ceil((top + (row + 1) * 512 - y) / scale) + 1);
+    let col = firstX;
+    while (col < endX && y1 > y0) {
+      if (!data[(row * columns + col) * 4]) { col++; continue; }
+      const start = col++;
+      while (col < endX && data[(row * columns + col) * 4]) col++;
+      const x0 = Math.max(0, Math.floor((left + start * 512 - x) / scale) - 1);
+      const x1 = Math.min(width, Math.ceil((left + col * 512 - x) / scale) + 1);
+      if (x1 <= x0) continue;
+      const key = start * (columns + 1) + col;
+      const rect = previous.get(key) ?? { x: x0, y: y0, width: x1 - x0, height: 0 };
+      if (!rect.height) rects.push(rect);
+      rect.height = y1 - rect.y;
+      runs.set(key, rect);
     }
-    if (max < min) continue;
-    const x0 = Math.max(0, Math.floor((left + col * 512 - x) / scale) - 1);
-    const x1 = Math.min(width, Math.ceil((left + (col + 1) * 512 - x) / scale) + 1);
-    const y0 = Math.max(0, Math.floor((top + min * 512 - y) / scale) - 1);
-    const y1 = Math.min(height, Math.ceil((top + (max + 1) * 512 - y) / scale) + 1);
-    if (x1 <= x0 || y1 <= y0) continue;
-    const last = rects.at(-1);
-    if (last && x0 - (last.x + last.width) < 64) {
-      const bottom = Math.max(last.y + last.height, y1);
-      last.y = Math.min(last.y, y0);
-      last.height = bottom - last.y;
-      last.width = x1 - last.x;
-    } else rects.push({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+    previous = runs;
   }
   return rects;
 }
@@ -191,11 +193,11 @@ export async function createGPUViewportCompositor(
   const payload = new Uint32Array(width * height * 4); payload.set(packed.data);
   const program = gl.createProgram()!;
   const data = gl.createTexture()!, color = gl.createTexture()!;
-  const clearTarget = gl.createFramebuffer()!, transparent = new Float32Array(4);
+  const terrainTarget = gl.createFramebuffer()!, transparent = new Float32Array(4);
   let disposed = false, frameWidth = 0, frameHeight = 0, capacityWidth = 0, capacityHeight = 0, camera = '';
   const dispose = () => {
     if (disposed) return; disposed = true;
-    gl.deleteProgram(program); gl.deleteTexture(data); gl.deleteTexture(color); gl.deleteFramebuffer(clearTarget);
+    gl.deleteProgram(program); gl.deleteTexture(data); gl.deleteTexture(color); gl.deleteFramebuffer(terrainTarget);
   };
   try {
     await linkTerrainProgram(gl, program, vertex, fragment, signal);
@@ -225,17 +227,16 @@ export async function createGPUViewportCompositor(
         capacityWidth = Math.min(maximum, Math.ceil(frameWidth / 128) * 128);
         capacityHeight = Math.min(maximum, Math.ceil(frameHeight / 128) * 128);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, capacityWidth, capacityHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        // Each plane copies only its own rows. Initialize the full allocation
-        // on the GPU before the first partial copy, including its padding.
+        // Unowned cells and unused padding start transparent.
         const previousTarget = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, clearTarget);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, terrainTarget);
         gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
         gl.clearBufferfv(gl.COLOR, 0, transparent);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousTarget);
       }
       return key;
     }
-    function upload(resources: Resources, part: TerrainViewportPlan, row: number) {
+    function shade(resources: Resources, part: TerrainViewportPlan, row: number) {
       for (const { plane, offsetY, view } of terrainViewportStrips(part, inputs.center)) {
         // The compositing shader discards every unowned chunk. Avoid shading
         // those same pixels in the expensive terrain pass. Keep the original
@@ -243,15 +244,24 @@ export async function createGPUViewportCompositor(
         const rectangles = ownedTerrainRects(packed, view);
         if (!rectangles.length) continue;
         resources.setPlane(plane);
-        for (const { x, y, width, height } of rectangles) {
-          const crop = { ...view, width, height,
-            sampleWidth: view.sampleWidth ?? view.width, sampleHeight: view.sampleHeight ?? view.height,
-            sampleOffsetX: (view.sampleOffsetX ?? 0) + x, sampleOffsetY: (view.sampleOffsetY ?? 0) + y };
-          if (!resources.render(crop)) throw new Error('GPU terrain draw unavailable');
-          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
-          gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, x, frameHeight - row - offsetY - y - height, 0, 0, width, height);
-        }
+        const bufferY = frameHeight - row - offsetY - view.height;
+        const draw = () => {
+          gl.enable(gl.SCISSOR_TEST);
+          try {
+            for (const rect of rectangles) {
+              gl.scissor(rect.x, bufferY + view.height - rect.y - rect.height, rect.width, rect.height);
+              gl.drawArrays(gl.TRIANGLES, 0, 3);
+            }
+          } finally { gl.disable(gl.SCISSOR_TEST); }
+        };
+        if (!resources.render({ ...view, target: { x: 0, y: bufferY, draw } })) throw new Error('GPU terrain draw unavailable');
       }
+    }
+    function upload(resources: Resources, part: TerrainViewportPlan, row: number) {
+      const previousTarget = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, terrainTarget);
+      try { shade(resources, part, row); }
+      finally { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousTarget); }
     }
     function composite(plan: TerrainViewportPlan) {
       if (renderer.canvas.width !== frameWidth) renderer.canvas.width = frameWidth;

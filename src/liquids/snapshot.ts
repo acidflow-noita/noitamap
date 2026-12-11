@@ -1,3 +1,4 @@
+import type { DrawMapSurface } from '../telescope/terrain-display';
 import { LIQUID_MAX_FRAME_PIXELS } from './geometry';
 
 type SnapshotCanvas = HTMLCanvasElement | OffscreenCanvas;
@@ -18,7 +19,7 @@ export class LiquidSnapshot {
     }),
   ) {}
   async capture(source: SnapshotCanvas, x: number, y: number, width: number, height: number,
-    renderWidth = width, renderHeight = height): Promise<ImageBitmap> {
+    renderWidth = width, renderHeight = height, drawMap?: DrawMapSurface): Promise<ImageBitmap> {
     if (this.destroyed) throw new DOMException('Liquid snapshot disposed', 'AbortError');
     if (this.busy) throw new Error('A liquid snapshot is already being captured');
     if (![x, y, width, height, renderWidth, renderHeight].every(Number.isSafeInteger) || x < 0 || y < 0 ||
@@ -38,7 +39,15 @@ export class LiquidSnapshot {
       context.globalCompositeOperation = 'copy';
       // This synchronous copy also freezes a WebGL drawer before its backing
       // buffer can be cleared by presentation. No crop metadata is left over.
-      context.drawImage(source, x, y, width, height, 0, 0, renderWidth, renderHeight);
+      if (drawMap) {
+        context.clearRect(0, 0, renderWidth, renderHeight);
+        context.globalCompositeOperation = 'source-over';
+        context.save();
+        try {
+          context.scale(renderWidth / width, renderHeight / height); context.translate(-x, -y);
+          drawMap(context);
+        } finally { context.restore(); }
+      } else context.drawImage(source, x, y, width, height, 0, 0, renderWidth, renderHeight);
       const bitmap = await this.bitmap(canvas);
       if (this.destroyed) { bitmap.close(); throw new DOMException('Liquid snapshot disposed', 'AbortError'); }
       if (bitmap.width !== renderWidth || bitmap.height !== renderHeight) {

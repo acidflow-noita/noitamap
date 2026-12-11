@@ -850,6 +850,12 @@ export async function addInstantTerrain(
             firstPaint();
           }).catch(fail);
         },
+        liveReady: () => !!mainRenderer?.renderViewportSync,
+        waitForLiveFrame: signal => mainRenderer.waitForViewport(signal),
+        liveFrame(plan) {
+          if (!mainRenderer?.renderViewportSync || lifetime.signal.aborted) return;
+          return mainRenderer.renderViewportSync(plan);
+        },
         padNavigation: true,
         cacheWideWorld: !!generationKey,
         async renderFrame(plan, signal) {
@@ -926,8 +932,8 @@ export async function addInstantTerrain(
           lifetime.signal.throwIfAborted();
           const renderer = mainRenderer ?? await readyRenderer();
           signal.throwIfAborted();
-          const image = renderer.renderViewportSync
-            ? renderer.renderViewportSync(plan) : await renderer.renderViewport(plan, signal);
+          if (renderer.renderViewportSync) return renderer.readViewportBitmap(plan, viewport?.getLivePlan());
+          const image = await renderer.renderViewport(plan, signal);
           return image instanceof ImageBitmap ? image : createImageBitmap(image);
         }, signal, () => 10000, { background: true });
       };

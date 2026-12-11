@@ -36,6 +36,7 @@ const C = {
   RGBA8UI: 0x8d7c,
   RGBA_INTEGER: 0x8d99,
   RG_INTEGER: 0x8228,
+  SCISSOR_TEST: 0x0c11,
   SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
   SYNC_FLUSH_COMMANDS_BIT: 1,
   ALREADY_SIGNALED: 0x911a,
@@ -189,6 +190,8 @@ export function createNativeGLES({ requireHardware = false, softwareOnly = false
     deleteProgram: "void glDeleteProgram(uint program)",
     deleteShader: "void glDeleteShader(uint shader)",
     disable: "void glDisable(uint capability)",
+    enable: "void glEnable(uint capability)",
+    scissor: "void glScissor(int x, int y, int width, int height)",
     getUniformLocation:
       "int glGetUniformLocation(uint program, const char *name)",
     linkProgram: "void glLinkProgram(uint program)",

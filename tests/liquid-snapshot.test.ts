@@ -53,6 +53,17 @@ describe('standalone liquid snapshot crops', () => {
     expect(f.create).toHaveBeenCalledOnce();
     f.capture.destroy(); expect(f.canvases[0].width * f.canvases[0].height).toBe(1);
   });
+  it('crops composited terrain and overlaid artwork at the same map coordinates', async () => {
+    const f = fixture();
+    const result = await f.capture.capture(f.source, 48, 24, 16, 16, 8, 8, context => {
+      context.fillStyle = '#0000ff'; context.fillRect(48, 24, 16, 16);
+      context.fillStyle = '#ff0000'; context.fillRect(56, 32, 8, 8);
+    });
+    const bytes = (result as any).pixels;
+    expect([...bytes.slice(0, 4)]).toEqual([0, 0, 255, 255]);
+    expect([...bytes.slice(-4)]).toEqual([255, 0, 0, 255]);
+    result.close(); f.capture.destroy();
+  });
   it('replaces transparent pixels when reusing a same-sized scratch surface', async () => {
     const f = fixture();
     (await f.capture.capture(f.source, 0, 0, 20, 10)).close();

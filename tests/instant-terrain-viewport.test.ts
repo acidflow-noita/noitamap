@@ -20,7 +20,7 @@ afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number,
-  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom'> & { realCamera?: boolean } = {}) {
+  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady'> & { realCamera?: boolean; display?: boolean } = {}) {
   OSD.pixelDensityRatio = 1;
   const viewer: any = new OSD.EventSource(), world: any = new OSD.EventSource();
   const items: any[] = [], canvas = createCanvas(32, 24), lifetime = new AbortController();
@@ -54,7 +54,13 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
     viewport.update();
   }
   const drawer = Object.create(OSD.CanvasDrawer.prototype);
-  Object.assign(drawer, { _renderingTarget: canvas, context: canvas.getContext('2d'),
+  const target = options.display ? document.createElement('canvas') : canvas;
+  if (target instanceof HTMLCanvasElement) {
+    target.width = canvas.width; target.height = canvas.height;
+    const parent = document.createElement('div'); parent.append(target); document.body.append(parent);
+    cleanups.push(() => parent.remove());
+  }
+  Object.assign(drawer, { _renderingTarget: target, context: canvas.getContext('2d'),
     sketchCanvas: null, sketchContext: null, viewport, viewer, _imageSmoothingEnabled: false,
     options: { usePrivateCache: false }, getDataToDraw: (tile: any) => tile.pixels });
   viewer.drawer = drawer;
@@ -101,6 +107,33 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
 }
 
 describe('direct viewport terrain with installed OSD and native canvas', () => {
+  it('projects the first visit to a distant area on the current draw and keeps its artwork above the world', async () => {
+    const gpu = document.createElement('canvas');
+    const liveFrame = vi.fn((plan: InstantTerrainViewportPlan) => {
+      gpu.width = plan.pixelWidth; gpu.height = plan.pixelHeight;
+      return gpu;
+    });
+    const f = fixture(undefined, undefined, { display: true, liveReady: () => true, liveFrame });
+    await drain(); f.image(); await drain(); f.draw(); await drain();
+    f.navigate(-890, 64, 0, 'pan', 415);
+    f.draw();
+    const plan = liveFrame.mock.calls.at(-1)![0];
+    expect(plan.x).toBeLessThanOrEqual(-890);
+    expect(plan.x + plan.width).toBeGreaterThanOrEqual(-826);
+    expect(plan.y).toBeLessThanOrEqual(415);
+    expect(plan.y + plan.height).toBeGreaterThanOrEqual(463);
+    expect(f.drawer.canvas.previousSibling).toBe(gpu);
+    expect(gpu.previousSibling).toBeInstanceOf(HTMLCanvasElement);
+    expect(f.renderFrame).toHaveBeenCalledTimes(1);
+    const submitted = liveFrame.mock.calls.length;
+    f.navigate(-886, 60, 0, 'zoom', 417); f.draw();
+    expect(liveFrame).toHaveBeenCalledTimes(submitted);
+    expect(f.viewport.getBounds(true).x).toBe(-886);
+    f.layer.source.destroy();
+    expect(gpu.parentElement).toBeNull();
+    expect(f.drawer.canvas.previousSibling).toBeNull();
+  });
+
   function frameClock() {
     let now = 2000;
     const osdTime = vi.spyOn(OSD, 'now').mockImplementation(() => now);

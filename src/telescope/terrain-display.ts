@@ -1,0 +1,103 @@
+import type { InstantTerrainViewportPlan, ViewportTerrainBounds } from './instant-terrain-viewport';
+
+declare const OpenSeadragon: any;
+
+type Frame = { plan: InstantTerrainViewportPlan; canvas: HTMLCanvasElement; bounds: ViewportTerrainBounds };
+type PrepareFrame = (viewport: any) => Frame | undefined;
+type SurfaceContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+export type DrawMapSurface = (context: SurfaceContext) => void;
+
+type Display = { sources: Map<any, PrepareFrame>; snapshot?: DrawMapSurface; dispose: () => void };
+const displays = new WeakMap<object, Display>();
+
+/** Capture the same ordered surfaces as the browser, in the drawer's pixel coordinates. */
+export function mapSurfaceSnapshot(drawer: object): DrawMapSurface | undefined {
+  return displays.get(drawer)?.snapshot;
+}
+
+function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined {
+  const background = document.createElement('canvas');
+  const context = background.getContext('2d');
+  if (!context) return;
+  background.style.cssText = top.style.cssText;
+  background.setAttribute('aria-hidden', 'true');
+  // CanvasDrawer still handles tile opacity, blending, flip, rotation and the
+  // sketch canvas. Give its lower pass a separate drawing target and scratch.
+  const below = Object.assign(Object.create(drawer), { _renderingTarget: background, context, sketchCanvas: null, sketchContext: null });
+  const original = drawer.draw;
+  let terrain: HTMLCanvasElement | undefined;
+  const hide = () => {
+    background.remove(); terrain?.remove(); terrain = undefined;
+    display.snapshot = undefined;
+  };
+  const display: Display = { sources: new Map(), dispose() {
+    if (drawer.draw === draw) drawer.draw = original;
+    hide(); background.width = background.height = 1;
+    displays.delete(drawer);
+  } };
+  // Keep one hook per drawer, including while an old seed and its replacement
+  // coexist. Reuse the same lower and upper canvases for the whole generation.
+  function draw(this: any, items: any[]) {
+    let index = items.length, frame: Frame | undefined;
+    while (index-- > 0) {
+      const item = items[index];
+      if (item.opacity > 0 && (frame = display.sources.get(item.source)?.(this.viewport))) break;
+    }
+    if (!frame) { if (terrain) hide(); return original.call(this, items); }
+    const { plan, canvas, bounds } = frame;
+    if (terrain !== canvas) {
+      terrain?.remove(); terrain = canvas;
+      terrain.setAttribute('aria-hidden', 'true');
+      terrain.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none';
+      top.before(background, terrain);
+    }
+    const vp = this.viewport;
+    const point = (x: number, y: number) => {
+      const pos = vp.pixelFromPoint(new OpenSeadragon.Point(x, y), true);
+      return { x: vp.getFlip() ? vp.getContainerSize().x - pos.x : pos.x, y: pos.y };
+    };
+    const a = point(plan.x, plan.y), b = point(plan.x + plan.width, plan.y), c = point(plan.x, plan.y + plan.height);
+    const matrix: [number, number, number, number, number, number] = [(b.x - a.x) / plan.pixelWidth, (b.y - a.y) / plan.pixelWidth,
+      (c.x - a.x) / plan.pixelHeight, (c.y - a.y) / plan.pixelHeight, a.x, a.y];
+    const density = OpenSeadragon.pixelDensityRatio || 1, opacity = items[index].opacity;
+    const smoothing = Math.hypot(matrix[0], matrix[1]) * density < 1;
+    terrain.style.transform = `matrix(${matrix.join(',')})`;
+    terrain.style.imageRendering = smoothing ? 'auto' : 'pixelated';
+    terrain.style.opacity = String(opacity);
+    const left = Math.max(0, (bounds.x - plan.x) / plan.scale), upper = Math.max(0, (bounds.y - plan.y) / plan.scale);
+    const right = Math.max(0, (plan.x + plan.width - bounds.x - bounds.width) / plan.scale);
+    const bottom = Math.max(0, (plan.y + plan.height - bounds.y - bounds.height) / plan.scale);
+    const clipped = !!(left || upper || right || bottom);
+    terrain.style.clipPath = clipped ? `inset(${upper}px ${right}px ${bottom}px ${left}px)` : '';
+    original.call(below, items.slice(0, index));
+    original.call(this, items.slice(index + 1));
+    display.snapshot = output => {
+      output.drawImage(background, 0, 0);
+      output.save();
+      output.scale(density, density); output.transform(...matrix);
+      if (clipped) {
+        output.beginPath(); output.rect(left, upper, plan.pixelWidth - left - right, plan.pixelHeight - upper - bottom); output.clip();
+      }
+      output.imageSmoothingEnabled = smoothing; output.globalAlpha *= opacity;
+      output.drawImage(canvas, 0, 0);
+      output.restore(); output.drawImage(top, 0, 0);
+    };
+  }
+  drawer.draw = draw;
+  displays.set(drawer, display);
+  return display;
+}
+
+/** Present the resident world through WebGL without a synchronous readback
+ * into Canvas2D. OSD owns the camera and the order of all the map artwork. */
+export function installTerrainDisplay(osd: any, source: any, prepare: PrepareFrame) {
+  const drawer = osd.drawer, top = drawer.canvas as HTMLCanvasElement | undefined;
+  if (!top?.parentElement) return;
+  const display = displays.get(drawer) ?? createDisplay(drawer, top);
+  if (!display) return;
+  display.sources.set(source, prepare);
+  return () => {
+    display.sources.delete(source);
+    if (!display.sources.size) display.dispose();
+  };
+}

@@ -1,3 +1,4 @@
+import { installTerrainDisplay } from './terrain-display';
 import { releaseTerrainImage } from "./terrain-frame";
 import type { WorldEdgeDetail } from "./world-edge-detail";
 import { terrainTransitionScale, terrainViewportScale } from '../osd-pixel-rendering';
@@ -220,6 +221,9 @@ export function createInstantTerrainViewport(options: {
   signal: AbortSignal;
   renderFrame: (plan: InstantTerrainViewportPlan, signal: AbortSignal) => Promise<CanvasImageSource>;
   firstPaint: (image: CanvasImageSource) => void;
+  liveReady?: () => boolean;
+  waitForLiveFrame?: (signal: AbortSignal) => Promise<void>;
+  liveFrame?: (plan: InstantTerrainViewportPlan) => HTMLCanvasElement | undefined;
   restoreFrame?: () => Promise<{ plan: InstantTerrainViewportPlan; image: CanvasImageSource } | undefined>;
   saveRestingFrame?: (plan: InstantTerrainViewportPlan, image: CanvasImageSource) => void;
   isSavedFrame?: (image: CanvasImageSource) => boolean;
@@ -306,7 +310,7 @@ export function createInstantTerrainViewport(options: {
     schedulePreload();
   }
   function schedulePreload() {
-    if (!options.preloadZoom || !painted || preloadTimer || active || pending || signal.aborted) return;
+    if (!options.preloadZoom || !painted || (disposeDisplay && options.liveReady?.()) || preloadTimer || active || pending || signal.aborted) return;
     preloadTimer = setTimeout(() => {
       preloadTimer = undefined;
       const current = planInstantTerrainViewport(vp, bounds);
@@ -586,6 +590,7 @@ export function createInstantTerrainViewport(options: {
   }
   function refresh(): void {
     if (destroyed || failed || signal.aborted) return;
+    if (painted && disposeDisplay && options.liveReady?.()) { pending = undefined; return; }
     try {
       const plan = painted ? targetPlan() : planInstantTerrainViewport(vp, bounds);
       desiredPlan = plan;
@@ -741,9 +746,56 @@ export function createInstantTerrainViewport(options: {
     }
     return true;
   };
+  let livePlan: InstantTerrainViewportPlan | undefined, liveCanvas: HTMLCanvasElement | undefined;
+  let savingLive: InstantTerrainViewportPlan | undefined;
+  function saveLiveView(plan: InstantTerrainViewportPlan, image: HTMLCanvasElement) {
+    if (!captureNext || !options.saveRestingFrame || !options.waitForLiveFrame) return;
+    captureNext = false;
+    const key = requestKey(plan, revision());
+    if (savingLive === plan || key === savedCamera) return;
+    savingLive = plan;
+    void options.waitForLiveFrame(signal).then(() => {
+      if (signal.aborted || destroyed || livePlan !== plan || osd.isAnimating?.()) return;
+      options.saveRestingFrame!(plan, image);
+      savedCamera = key;
+    }).catch(() => {}).finally(() => { if (savingLive === plan) savingLive = undefined; });
+  }
+  const disposeDisplay = options.liveFrame && installTerrainDisplay(osd, source, view => {
+    if (!painted || signal.aborted || !options.liveReady?.()) { livePlan = undefined; return; }
+    const box = (current: boolean) => { const r = view.getBounds(current); return r.getBoundingBox?.() ?? r; };
+    const visible = box(true), destination = box(false);
+    const screen = view.getContainerSize(), pixels = Math.max(1, screen.x * density());
+    const pitch = view.getBoundsNoRotate(true).width / pixels;
+    // Keep enough real samples for the following zoom steps without resubmitting
+    // the procedural shader as the spring advances through the same world area.
+    const level = Math.min(2, Math.sqrt((8 * 1024 * 1024) / (pixels * screen.y * density())));
+    const scale = Math.max(1, Math.ceil(pitch / Math.max(1, level)));
+    const coverage = planArea(visible, bounds, scale);
+    if (!coverage) { livePlan = undefined; return; }
+    if (livePlan && livePlan.scale <= Math.max(1, pitch * 1.15) && livePlan.x <= coverage.x && livePlan.y <= coverage.y
+      && livePlan.x + livePlan.width >= coverage.x + coverage.width && livePlan.y + livePlan.height >= coverage.y + coverage.height && liveCanvas) {
+      saveLiveView(livePlan, liveCanvas);
+      return { canvas: liveCanvas, plan: livePlan, bounds };
+    }
+    // Cover one native spring step in a single render. OSD still moves its
+    // own camera on every animation frame, including over the padding.
+    const dx = Math.min(visible.width * .18, Math.max(0, visible.x - destination.x));
+    const dy = Math.min(visible.height * .18, Math.max(0, visible.y - destination.y));
+    const right = Math.min(visible.width * .18, Math.max(0, destination.x + destination.width - visible.x - visible.width));
+    const bottom = Math.min(visible.height * .18, Math.max(0, destination.y + destination.height - visible.y - visible.height));
+    const margin = 32 * scale;
+    const region = planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
+      width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!;
+    try {
+      const canvas = options.liveFrame!(region);
+      if (canvas) { livePlan = region; liveCanvas = canvas; scheduleSave(); return { canvas, plan: region, bounds }; }
+    } catch (error) { queueMicrotask(() => { if (!destroyed && !signal.aborted) fail(error); }); }
+    livePlan = undefined;
+  });
   source.destroy = () => {
     if (destroyed) return;
     destroyed = true;
+    disposeDisplay?.();
     stop();
     if (frame) releaseImage(frame.image);
     frame = undefined;
@@ -773,5 +825,5 @@ export function createInstantTerrainViewport(options: {
     refresh();
   }
   return { source, refresh, isBusy: () => !!active || !!pending,
-    hasVisibleTerrain: () => desiredKey !== undefined, stats };
+    getLivePlan: () => livePlan, hasVisibleTerrain: () => desiredKey !== undefined, stats };
 }

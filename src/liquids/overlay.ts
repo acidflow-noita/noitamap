@@ -1,3 +1,4 @@
+import { mapSurfaceSnapshot } from '../telescope/terrain-display';
 import { readCameraMatrix, type CameraMatrix } from '../portals/geometry';
 import { liquidBoundsContain, liquidBoundsOverlap, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds } from './geometry';
 import type { MaskBounds } from './mask-index';
@@ -71,7 +72,7 @@ export class LiquidOverlay {
     this.bitmap = deps?.bitmap ? ((source, x, y, width, height, renderWidth, renderHeight) =>
       deps.bitmap!(source, x, y, width, height, { resizeWidth: renderWidth, resizeHeight: renderHeight, resizeQuality: 'pixelated' }))
       : ((source, x, y, width, height, renderWidth, renderHeight) =>
-        (this.snapshot ??= new LiquidSnapshot()).capture(source, x, y, width, height, renderWidth, renderHeight));
+        (this.snapshot ??= new LiquidSnapshot()).capture(source, x, y, width, height, renderWidth, renderHeight, mapSurfaceSnapshot(this.osd.drawer)));
     this.canvas.className = 'noitamap-liquid-wobble'; this.canvas.setAttribute('aria-hidden', 'true');
     Object.assign(this.canvas.style, { position: 'absolute', pointerEvents: 'none', imageRendering: 'auto',
       transformOrigin: '0 0', willChange: 'transform' });
