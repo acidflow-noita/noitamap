@@ -8,7 +8,7 @@ vi.mock('../src/telescope/immutable-assets', () => ({ immutableTelescopeAssets: 
 
 const pixels = new Uint8Array(256).fill(42);
 function pack() {
-  const data = { one: encodeScenePixelRuns(pixels, 8, 8), two: encodeScenePixelRuns(pixels.slice().fill(9), 8, 8) };
+  const data = { one: { ...encodeScenePixelRuns(pixels, 8, 8), bits: new Uint8Array(8).fill(255), airBits: new Uint8Array(8) }, two: encodeScenePixelRuns(pixels.slice().fill(9), 8, 8) };
   const bytes = encodeScenePack({ version: 1, fullPixels: true, data, spawns: { one: [], two: [] } }, 'revision');
   fixture.packs.pixels.bytes = bytes.byteLength;
   return bytes;
@@ -68,4 +68,17 @@ describe('optional prepared scene pixels', () => {
     expect(target.imgElement).toBeNull();
     expect(fixture.fetch).toHaveBeenCalledOnce();expect(warning).toHaveBeenCalledOnce();
   });
+});
+
+it('serves coverage without expanding RGBA and rejects mismatched or incomplete masks', async () => {
+  fixture.fetch.mockResolvedValue(new Response(pack().buffer as ArrayBuffer));
+  const m = await import('../src/telescope/prepared-scene-pixels');
+  const source = { width: 8, height: 8 };
+  expect(m.preparedSceneMask('one', source)).toBeUndefined();
+  const data = await m.prepareScenePixelInputs();
+  expect(m.preparedSceneMask('one', source)?.bits).toEqual(new Uint8Array(8).fill(255));
+  expect(m.preparedSceneMask('one', { width: 16, height: 4 })).toBeUndefined();
+  expect(m.preparedSceneMask('two', source)).toBeUndefined();
+  Object.assign(data!.one, { airBits: new Uint8Array(7) });
+  expect(m.preparedSceneMask('one', source)).toBeUndefined();
 });

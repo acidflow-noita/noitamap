@@ -27,11 +27,17 @@ export async function loadInstantSceneMasks(
   placements: readonly Placement[],
   load: (key: string) => Promise<ScenePixels | null | undefined>,
   generatedCrops?: (scene: Placement) => readonly Rect[] | undefined,
+  prepared?: (key: string) => MaskPixels | undefined,
 ): Promise<StaticTerrainMask[]> {
   const keys = [...new Set(placements.map((scene) => scene.key))];
   const byKey = new Map<string, MaskPixels>();
   const checkpoint = createGenerationCheckpoint();
   await prepareAssetJobs(keys, async key => {
+    const packed = prepared?.(key);
+    if (packed) {
+      byKey.set(key, packed);
+      return;
+    }
     const raw = await load(key);
     if (
       !raw?.imgElement ||

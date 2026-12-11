@@ -16,6 +16,8 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
     "build_scripts/vite-telescope-browser.ts",
     "src/telescope/scene-pack.ts",
     "src/telescope/scene-pixel-runs.ts",
+    "src/telescope/static-terrain-mask.ts",
+    "src/telescope/mountain-stamp-materials.ts",
     "src/telescope/worker-scenes.ts",
     "src/telescope/telescope-asset-paths.ts",
     "src/telescope/telescope-assets.ts",

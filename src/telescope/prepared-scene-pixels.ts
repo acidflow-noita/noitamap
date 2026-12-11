@@ -5,7 +5,21 @@ import SceneWorker from './prepared-scenes-worker?worker';
 import { decodeScenePixelRuns, type ScenePixelRuns } from './scene-pixel-runs';
 
 let pending: Promise<Record<string, ScenePixelRuns> | null> | undefined;
-let ready: Record<string, ScenePixelRuns> | undefined;
+type PreparedPixels = ScenePixelRuns & { bits?: Uint8Array; airBits?: Uint8Array };
+let ready: Record<string, PreparedPixels> | undefined;
+
+/** Never wait for the optional download or substitute a different source.
+ * The fallback reads the authoritative pixels when this scene isn't packed. */
+export function preparedSceneMask(key: string, scene: { width: number; height: number } | null) {
+  const record = ready?.[key];
+  if (!scene || !record || record.width !== scene.width || record.height !== scene.height ||
+      record.width < 2 || record.height < 2) return;
+  const { width, height, bits, airBits } = record;
+  const expected = Math.ceil(width * height / 8);
+  if (!(bits instanceof Uint8Array) || !(airBits instanceof Uint8Array)
+    || bits.length !== expected || airBits.length !== expected) return;
+  return { width, height, bits, airBits };
+}
 
 /** Optional fast path: the original PNG decoder remains available if this
  * asset cannot load. A failure is shared, never retried once per scene. */

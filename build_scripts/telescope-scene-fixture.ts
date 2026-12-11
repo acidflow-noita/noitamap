@@ -73,6 +73,8 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
   let pixelPack: Uint8Array | undefined;
   let pixelBytes = 0;
   if (fullPixels) {
+    const { prepareStaticSceneBits } = await import('../src/telescope/static-terrain-mask');
+    const { mountainStampWrites } = await import('../src/telescope/mountain-stamp-materials');
     const data: Record<string, any> = {}, spawns: Record<string, any[]> = {};
     for (const [key, scene] of Object.entries(modules.pixelSceneMod.PIXEL_SCENE_DATA) as [string, any][]) {
       await modules.pixelSceneMod.ensureScenePixels(scene, { art: false });
@@ -81,7 +83,12 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
       if (restored.constructor !== scene.imgElement.constructor
         || restored.some((value, i) => value !== scene.imgElement[i]))
         throw new Error(`Prepared scene material pixels differ: ${key}`);
-      data[key] = record; spawns[key] = [];
+      // Coverage is invariant across placements. Crop copies at runtime for
+      // the seed-specific entrance instead of expanding every source to RGBA.
+      const writes = key.startsWith('mountain/') ? mountainStampWrites : undefined;
+      const pixels = new Uint8Array(restored.buffer, restored.byteOffset, restored.byteLength);
+      data[key] = { ...record, ...await prepareStaticSceneBits(pixels, writes, () => undefined) };
+      spawns[key] = [];
       pixelBytes += restored.byteLength;
     }
     const source = { version: 1 as const, fullPixels: true, data, spawns };

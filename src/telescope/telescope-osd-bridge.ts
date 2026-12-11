@@ -18,7 +18,7 @@ import { mountPOICardPlacement, type CardAnchor } from './poi-card-placement';
 import { POICardLifecycle, type POICardOwner, type POICardRequest } from './poi-card-lifecycle';
 import Flatbush from "flatbush";
 import { CONTAINER_TYPES } from "./poi-containers";
-import { prepareScenePixelInputs } from './prepared-scene-pixels';
+import { preparedSceneMask, prepareScenePixelInputs } from './prepared-scene-pixels';
 import { EGG_SPAWNS } from './egg-spawns';
 import { getPOISpawnDetails } from './poi-spawn-details';
 import { prepareAssetJobs } from './background-idle';
@@ -2576,6 +2576,10 @@ export async function prepareTerrainSceneData(result: GenerationResult): Promise
   return { sources, staticMasks, scenes: placements };
 }
 
+function packedMask(key: string) {
+  return useRenderPerfGeneration() ? preparedSceneMask(key, getPixelSceneData(key)) : undefined;
+}
+
 function capturedSceneMasks(result: GenerationResult,
   generated = pixelSceneConfig.enabled ? minesEntranceScenes(result).filter(p => entranceLayers(p).mid) : []) {
   const keyAt = (key: string, point: {x: number; y: number}) => key + '|' + point.x + ',' + point.y;
@@ -2593,7 +2597,7 @@ function capturedSceneMasks(result: GenerationResult,
       }
     }
     return loadInstantSceneMasks([...captured.values()], key => ensurePixelSceneData(key, { art: false }),
-      scene => crops.get(keyAt(scene.key, scene)));
+      scene => crops.get(keyAt(scene.key, scene)), packedMask);
   };
   // These masks only protect captured artwork. Entrance cutouts vary by
   // placement and by which middle layers are enabled.
@@ -2607,7 +2611,8 @@ function capturedSceneMasks(result: GenerationResult,
  * needed by the display-resolution GPU path; existing scene layers paint art. */
 async function instantSceneMasks(result: GenerationResult): Promise<StaticTerrainMask[]> {
   const captured = Object.values(result.pixelScenesByPW).flat().filter(scene => isCapturedPixelScene(scene, result));
-  return loadInstantSceneMasks([...renderableScenes(result), ...captured], key => ensurePixelSceneData(key, { art: false }));
+  return loadInstantSceneMasks([...renderableScenes(result), ...captured],
+    key => ensurePixelSceneData(key, { art: false }), undefined, packedMask);
 }
 
 async function buildSceneBitmaps(

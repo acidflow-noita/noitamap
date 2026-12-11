@@ -209,3 +209,18 @@ it('yields only the regenerated part of a captured template, preserving other pl
   });
   expect(masks.map(m => [m.x, m.bits[0], m.airBits?.[0]])).toEqual([[0, 0, 2], [20, 1, 2]]);
 });
+
+it('shares prepared masks but crops only the placed copy and falls back for unpacked keys', async () => {
+  const source = { bits: new Uint8Array([15]), airBits: new Uint8Array([0]), width: 2, height: 2 };
+  const load = vi.fn(async () => raw());
+  const masks = await loadInstantSceneMasks([
+    { key: 'prepared', x: 0, y: 0 }, { key: 'prepared', x: 5, y: 0 },
+    { key: 'unpacked', x: 10, y: 0 },
+  ], load, scene => scene.x === 0 ? [{ x: 0, y: 0, width: 1, height: 1 }] : [],
+  key => key === 'prepared' ? source : undefined);
+  expect(load).toHaveBeenCalledExactlyOnceWith('unpacked');
+  expect(masks[0].bits[0]).toBe(14);
+  expect(masks[1].bits).toBe(source.bits);
+  expect(source.bits[0]).toBe(15);
+  expect(masks[2].bits[0]).toBe(1);
+});
