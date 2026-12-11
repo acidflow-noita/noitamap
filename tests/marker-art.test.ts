@@ -42,3 +42,38 @@ it('uses original device coordinates for settled sprites and complete world cove
   for (const bitmap of [image, world, next]) expect(bitmap.close).toHaveBeenCalledOnce();
   expect(terminate).toHaveBeenCalledOnce();
 });
+
+it('keeps regional sprites at the live camera throughout a zoom and caches only the settled artwork', async () => {
+  vi.stubGlobal('DOMMatrix', DOMMatrix);
+  vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
+  const posted = vi.fn();
+  let report: (event: unknown) => void;
+  vi.stubGlobal('Worker', class {
+    postMessage = posted;
+    terminate() {}
+    set onmessage(fn: (event: unknown) => void) { report = fn; }
+  });
+  const matrix = new DOMMatrix([0.25, 0, 0, 0.25, -8192, -2048]);
+  const context = { canvas: { width: 1200, height: 800 }, getTransform: () => matrix, resetTransform: vi.fn(),
+    transform: vi.fn(), globalAlpha: 1, save: vi.fn(), restore: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
+  const art = createMarkerArt(100000, 70000, {} as HTMLImageElement, async () => new Float64Array(7), vi.fn());
+  try {
+    expect(art.prime(context, matrix as unknown as globalThis.DOMMatrix)).toBeUndefined();
+    await vi.waitFor(() => expect(posted).toHaveBeenCalledTimes(2));
+    expect(posted.mock.calls[1][0].world).toBeUndefined();
+    const image = { close: vi.fn() };
+    report!({ data: { image } });
+    expect(art.draw(context, () => false)).toBe(true);
+    matrix.a = matrix.d = 0.3;
+    expect(art.draw(context, () => true)).toBe(false);
+    matrix.e -= 50;
+    expect(art.draw(context, () => true)).toBe(false);
+    expect(posted).toHaveBeenCalledTimes(2);
+    expect(art.draw(context, () => false)).toBe(false);
+    const next = { close: vi.fn() };
+    report!({ data: { image: next } });
+    expect(art.draw(context, () => false)).toBe(true);
+    expect(context.drawImage).toHaveBeenLastCalledWith(next, 0, 0);
+    expect(image.close).toHaveBeenCalledOnce();
+  } finally { art.dispose(); }
+});

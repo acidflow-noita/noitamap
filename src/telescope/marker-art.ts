@@ -1,6 +1,6 @@
 type Matrix = [number, number, number, number, number, number];
 type Plan = { width: number; height: number; matrix: Matrix };
-type Request = { view: Plan; world: Plan };
+type Request = { view: Plan; world?: Plan };
 
 function planFor(m: DOMMatrix, width: number, height: number, screen: { width: number; height: number }): Request | undefined {
   const { a, b, c, d, e, f } = m;
@@ -9,13 +9,14 @@ function planFor(m: DOMMatrix, width: number, height: number, screen: { width: n
   const top = Math.floor(f + Math.min(0, by) + Math.min(0, dy)) - 1;
   const w = Math.ceil(e + Math.max(0, ax) + Math.max(0, cx)) + 1 - left;
   const h = Math.ceil(f + Math.max(0, by) + Math.max(0, dy)) + 1 - top;
-  if (!(w > 0 && h > 0 && w <= 4096 && h <= 4096 && w * h <= 6 * 1024 * 1024)) return;
+  const wholeWorld = w <= 4096 && h <= 4096 && w * h <= 6 * 1024 * 1024;
+  if (!wholeWorld && Math.hypot(a, b) >= 0.5) return;
   // Firefox rounds tiny antialiased sprites differently after even an integer
   // translation. The settled image must use the original device coordinates.
   const vw = Math.min(screen.width, w + left), vh = Math.min(screen.height, h + top);
-  if (vw <= 0 || vh <= 0 || vw * vh > 16 * 1024 * 1024) return;
+  if (vw <= Math.max(0, left) || vh <= Math.max(0, top) || vw * vh > 16 * 1024 * 1024) return;
   return { view: { width: vw, height: vh, matrix: [a, b, c, d, e, f] },
-    world: { width: w, height: h, matrix: [a, b, c, d, e - left, f - top] } };
+    world: wholeWorld ? { width: w, height: h, matrix: [a, b, c, d, e - left, f - top] } : undefined };
 }
 
 function same(a: Plan | undefined, b: Plan) {
@@ -65,7 +66,7 @@ export function createMarkerArt(width: number, height: number, sheet: HTMLImageE
               data.image?.close(); data.world?.close(); dispose(); redraw(); return;
             }
             clearTimeout(timer);
-            if (data.world) world = { inverse: new DOMMatrix(active.world.matrix).inverse(), image: data.world };
+            if (data.world && active.world) world = { inverse: new DOMMatrix(active.world.matrix).inverse(), image: data.world };
             if (!frame || (pending && same(active.view, pending.view))) {
               frame?.image.close();
               frame = { plan: active.view, image: data.image };
@@ -90,12 +91,17 @@ export function createMarkerArt(width: number, height: number, sheet: HTMLImageE
         ctx.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
         plan = planFor(ctx.getTransform(), width, height, ctx.canvas);
       } finally { ctx.restore(); }
-      if (plan && !disabled) return request(plan);
+      if (plan && !disabled) {
+        const ready = request(plan);
+        if (plan.world) return ready;
+      }
     },
     draw(ctx: CanvasRenderingContext2D, moving: () => boolean) {
       if (disabled || ctx.globalAlpha !== 1) return false;
       const plan = planFor(ctx.getTransform(), width, height, ctx.canvas);
-      if (!plan) { pending = undefined; return false; }
+      // Regional images are exact only at their original camera. A scaled or
+      // translated bitmap can lose tiny sprites between device pixels.
+      if (!plan || (!plan.world && moving())) { pending = undefined; return false; }
       request(plan);
       const exact = same(frame?.plan, plan.view);
       // Once a camera settles, draw its original sprites until the exact bitmap

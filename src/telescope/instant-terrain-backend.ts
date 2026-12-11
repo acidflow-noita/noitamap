@@ -589,13 +589,19 @@ export async function prepareInstantTerrain(
             current(); return base.gpuPresentation.render(base.resources, plan);
           } : undefined;
         },
+        cachedDisplayView(area: TerrainViewportPlan, maxScale: number) {
+          current(); return base.gpuPresentation?.covering(area, maxScale);
+        },
+        presentViewport(plan: TerrainViewportPlan) {
+          current(); return base.gpuPresentation.present(base.resources, plan);
+        },
         readViewportBitmap(plan: TerrainViewportPlan, display?: TerrainViewportPlan) {
           current();
           // The shared shader's default canvas can be on screen. Sample the
           // weather query into the independent 2D compositor and restore the
           // displayed GPU texture in this task, before the browser presents.
           try { return createImageBitmap(base.presentation.render(base.resources, plan)); }
-          finally { if (display) base.gpuPresentation.render(base.resources, display); }
+          finally { if (display) base.gpuPresentation.present(base.resources, display); }
         },
         async renderViewport(plan: TerrainViewportPlan, renderSignal?: AbortSignal) {
           current();

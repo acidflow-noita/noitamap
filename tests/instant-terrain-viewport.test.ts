@@ -118,6 +118,9 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     f.navigate(-890, 64, 0, 'pan', 415);
     f.draw();
     const plan = liveFrame.mock.calls.at(-1)![0];
+    // This viewport spans 64 world pixels across 32 device pixels. Each
+    // sample already covers a physical display pixel at this camera.
+    expect(plan.scale).toBe(2);
     expect(plan.x).toBeLessThanOrEqual(-890);
     expect(plan.x + plan.width).toBeGreaterThanOrEqual(-826);
     expect(plan.y).toBeLessThanOrEqual(415);
@@ -126,8 +129,10 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(gpu.previousSibling).toBeInstanceOf(HTMLCanvasElement);
     expect(f.renderFrame).toHaveBeenCalledTimes(1);
     const submitted = liveFrame.mock.calls.length;
-    f.navigate(-886, 60, 0, 'zoom', 417); f.draw();
+    f.navigate(-886, 64, 0, 'pan', 417); f.draw();
     expect(liveFrame).toHaveBeenCalledTimes(submitted);
+    f.navigate(-886, 60, 0, 'zoom', 417); f.draw();
+    expect(liveFrame.mock.calls.at(-1)![0].scale).toBe(1);
     expect(f.viewport.getBounds(true).x).toBe(-886);
     f.layer.source.destroy();
     expect(gpu.parentElement).toBeNull();

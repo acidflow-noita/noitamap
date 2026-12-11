@@ -222,6 +222,7 @@ export function createInstantTerrainViewport(options: {
   renderFrame: (plan: InstantTerrainViewportPlan, signal: AbortSignal) => Promise<CanvasImageSource>;
   firstPaint: (image: CanvasImageSource) => void;
   liveReady?: () => boolean;
+  cachedLiveFrame?: (area: InstantTerrainViewportPlan, maxScale: number) => InstantTerrainViewportPlan | undefined;
   waitForLiveFrame?: (signal: AbortSignal) => Promise<void>;
   liveFrame?: (plan: InstantTerrainViewportPlan) => HTMLCanvasElement | undefined;
   restoreFrame?: () => Promise<{ plan: InstantTerrainViewportPlan; image: CanvasImageSource } | undefined>;
@@ -766,13 +767,14 @@ export function createInstantTerrainViewport(options: {
     const visible = box(true), destination = box(false);
     const screen = view.getContainerSize(), pixels = Math.max(1, screen.x * density());
     const pitch = view.getBoundsNoRotate(true).width / pixels;
-    // Keep enough real samples for the following zoom steps without resubmitting
-    // the procedural shader as the spring advances through the same world area.
-    const level = Math.min(2, Math.sqrt((8 * 1024 * 1024) / (pixels * screen.y * density())));
-    const scale = Math.max(1, Math.ceil(pitch / Math.max(1, level)));
+    // Sample the current display at device resolution. On a wheel zoom include
+    // the next step's density so its intermediate frames can reuse the pixels.
+    const destinationPitch = view.getBoundsNoRotate(false).width / pixels;
+    const scale = Math.max(1, Math.floor(Math.min(pitch, Math.max(pitch / 1.25, destinationPitch))));
     const coverage = planArea(visible, bounds, scale);
     if (!coverage) { livePlan = undefined; return; }
-    if (livePlan && livePlan.scale <= Math.max(1, pitch * 1.15) && livePlan.x <= coverage.x && livePlan.y <= coverage.y
+    const maxScale = Math.max(1, pitch);
+    if (livePlan && livePlan.scale <= maxScale && livePlan.x <= coverage.x && livePlan.y <= coverage.y
       && livePlan.x + livePlan.width >= coverage.x + coverage.width && livePlan.y + livePlan.height >= coverage.y + coverage.height && liveCanvas) {
       saveLiveView(livePlan, liveCanvas);
       return { canvas: liveCanvas, plan: livePlan, bounds };
@@ -784,7 +786,7 @@ export function createInstantTerrainViewport(options: {
     const right = Math.min(visible.width * .18, Math.max(0, destination.x + destination.width - visible.x - visible.width));
     const bottom = Math.min(visible.height * .18, Math.max(0, destination.y + destination.height - visible.y - visible.height));
     const margin = 32 * scale;
-    const region = planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
+    const region = options.cachedLiveFrame?.(coverage, maxScale) ?? planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
       width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!;
     try {
       const canvas = options.liveFrame!(region);

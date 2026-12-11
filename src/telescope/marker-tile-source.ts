@@ -134,6 +134,7 @@ export function createMarkerTileSource(markerData: MarkerData): any {
     for (const id of results) if (items[id]) markerSprites(items[id], bx, by, scale, minimum, emit);
   }
 
+  let viewportSprites: { commands: Float64Array; offsets: Uint32Array } | undefined;
   let destroyed = false;
   let art: ReturnType<typeof createMarkerArt> | undefined, spoiler: boolean | undefined;
   let redraw: (() => void) | undefined;
@@ -143,15 +144,23 @@ export function createMarkerTileSource(markerData: MarkerData): any {
   function markerArt() {
     if (!useWorker || !redraw || destroyed) return;
     const current = isSpoilerFree();
-    if (spoiler !== current) { art?.dispose(); art = undefined; spoiler = current; }
+    if (spoiler !== current) { art?.dispose(); art = undefined; viewportSprites = undefined; spoiler = current; }
     return art ??= createMarkerArt(bboxWidth, bboxHeight, spritesheet, async signal => {
       const commands: number[] = [], checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
       const emit: DrawSprite = (sx, sy, w, h, x, y, _dw, _dh, rotated) => { commands.push(sx, sy, w, h, x, y, Number(rotated)); };
-      for (const item of items) {
+      const offsets = new Uint32Array(items.length + 1);
+      for (let i = 0; i < items.length; ++i) {
         const pause = checkpoint(); if (pause) await pause;
-        markerSprites(item, 0, 0, 1, 0, emit);
+        offsets[i] = commands.length;
+        markerSprites(items[i], 0, 0, 1, 0, emit);
       }
-      return new Float64Array(commands);
+      signal.throwIfAborted();
+      offsets[items.length] = commands.length;
+      const compiled = new Float64Array(commands);
+      viewportSprites = { commands: compiled, offsets };
+      // The worker takes ownership of its buffer. Retain the original for
+      // painting native sprites in spatial-index order during a gesture.
+      return compiled.slice();
     }, () => redraw?.());
   }
   source.prepareOverview = (viewer: any, signal: AbortSignal) => {
@@ -168,7 +177,7 @@ export function createMarkerTileSource(markerData: MarkerData): any {
     return markerArt()?.prime(context, new DOMMatrix([(px.x - p.x) * r, (px.y - p.y) * r, (py.x - p.x) * r,
       (py.y - p.y) * r, p.x * r, p.y * r]));
   };
-  source.destroy = () => { destroyed = true; detach?.(); art?.dispose(); };
+  source.destroy = () => { destroyed = true; detach?.(); art?.dispose(); viewportSprites = undefined; };
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (destroyed) return true;
     return drawViewportArt(context, item, viewport, bboxWidth, bboxHeight, bounds => {
@@ -179,7 +188,15 @@ export function createMarkerTileSource(markerData: MarkerData): any {
       // Expand for atlas hotspot offsets, replacements, and rotated wands.
       const hits = index.search(bounds.left - maxMarkerDim, bounds.top - maxMarkerDim,
         bounds.right + maxMarkerDim, bounds.bottom + maxMarkerDim).sort((a, b) => a - b);
-      drawMarkers(context, hits, 0, 0, 1, 0);
+      if (!viewportSprites) { drawMarkers(context, hits, 0, 0, 1, 0); return; }
+      const { commands, offsets } = viewportSprites;
+      for (const id of hits) {
+        for (let i = offsets[id]; i < offsets[id + 1]; i += 7) {
+          const w = commands[i + 2], h = commands[i + 3];
+          paintMarkerSprite(context, spritesheet, commands[i], commands[i + 1], w, h,
+            commands[i + 4], commands[i + 5], w, h, !!commands[i + 6]);
+        }
+      }
     });
   };
 

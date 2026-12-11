@@ -9,7 +9,7 @@ import { linkTerrainProgram } from './terrain-shader-program';
  * and packed material/air bits. No RGBA scene expansion occurs during navigation. */
 export async function packViewportClipping(inputs: TerrainViewportInputs,
   bounds: { x: number; y: number; width: number; height: number }, signal: AbortSignal) {
-  return preparedWorldPart(inputs.worldCacheKey, "clipping/" + JSON.stringify([bounds, inputs.clippingVariant]), () =>
+  return preparedWorldPart(inputs.worldCacheKey, "clipping/v2/" + JSON.stringify([bounds, inputs.clippingVariant]), () =>
     buildClipping(inputs, bounds, signal));
 }
 
@@ -24,6 +24,9 @@ async function buildClipping(inputs: TerrainViewportInputs,
   const columns = Math.ceil((right - left) / 512), rows = Math.ceil((bottom - top) / 512);
   if (columns * rows > 1_000_000) throw new Error('Terrain clipping grid exceeds its allocation limit');
   const lists: number[][] = Array.from({ length: columns * rows }, () => []);
+  // One bit per 64 × 128 world pixels rules out scene lookups for most
+  // terrain samples, including empty areas of chunks that contain a scene.
+  const sceneCells = new Uint32Array(columns * rows);
   const bitPlanes: Uint32Array[] = [], offsets: number[] = [];
   const known = new Map<Uint8Array, Map<Uint8Array | undefined, number>>();
   let bitWords = 0;
@@ -46,6 +49,14 @@ async function buildClipping(inputs: TerrainViewportInputs,
     for (let y = Math.max(0, Math.floor((mask.y - top) / 512)); y < Math.min(rows, Math.ceil((mask.y + mask.height - top) / 512)); y++)
       for (let x = Math.max(0, Math.floor((mask.x - left) / 512)); x < Math.min(columns, Math.ceil((mask.x + mask.width - left) / 512)); x++)
         lists[y * columns + x].push(id);
+    // Inclusive far edges also belong to a mask when Canvas samples an exact
+    // pixel tie. Expand by one world pixel to cover float-coordinate rounding.
+    const x0 = Math.max(0, Math.floor((mask.x - left - 1) / 64));
+    const x1 = Math.min(columns * 8 - 1, Math.floor((mask.x + mask.width - left + 1) / 64));
+    const y0 = Math.max(0, Math.floor((mask.y - top - 1) / 128));
+    const y1 = Math.min(rows * 4 - 1, Math.floor((mask.y + mask.height - top + 1) / 128));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++)
+      sceneCells[(y >> 2) * columns + (x >> 3)] |= 1 << ((y & 3) * 8 + (x & 7));
   }
   const records = columns * rows * 4, bits = records + inputs.masks.length * 8;
   const listStart = bits + bitWords;
@@ -62,6 +73,7 @@ async function buildClipping(inputs: TerrainViewportInputs,
       const cx = owner ? ((Math.floor((left + x * 512 + owner.width * 256) / 512) % owner.width) + owner.width) % owner.width : 0;
       data[i * 4] = owner && owner.owners[cy * owner.width + cx] >= 0 ? 1 : 0;
       data[i * 4 + 1] = cursor; data[i * 4 + 2] = lists[i].length;
+      data[i * 4 + 3] = sceneCells[i];
       for (const id of lists[i]) data[cursor++] = records + id * 8;
     }
   }
@@ -87,6 +99,7 @@ precision highp float;
 precision highp int;
 precision highp usampler2D;
 uniform sampler2D u_color;
+uniform bool u_cached;
 uniform usampler2D u_data;
 uniform int u_dataWidth;
 uniform ivec2 u_gridSize;
@@ -100,22 +113,29 @@ uint word(int index) {
   int texel = index / 4;
   return texelFetch(u_data, ivec2(texel % u_dataWidth, texel / u_dataWidth), 0)[index % 4];
 }
+uvec4 chunk(ivec2 cell) {
+  int index = cell.y * u_gridSize.x + cell.x;
+  return texelFetch(u_data, ivec2(index % u_dataWidth, index / u_dataWidth), 0);
+}
 void main() {
+  if (u_cached) { color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0); return; }
   vec2 pixel = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y);
   vec2 world = u_originFrac + pixel * u_scale;
   ivec2 delta = u_originInt + ivec2(floor(world)) - u_gridOrigin;
   ivec2 cell = delta / 512;
   color = vec4(0.0);
   if (any(lessThan(delta, ivec2(0))) || any(greaterThanEqual(cell, u_gridSize))) return;
-  if (word((cell.y * u_gridSize.x + cell.x) * 4) == 0u) return;
+  uvec4 info = chunk(cell);
+  if (info.x == 0u) return;
   color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0);
-  if (color == vec4(0.0)) return;
+  ivec2 sub = (delta % 512) / ivec2(64, 128);
+  if ((info.w & (1u << uint(sub.y * 8 + sub.x))) == 0u || color == vec4(0.0)) return;
   vec2 halfPixel = vec2(u_scale * 0.5);
   ivec2 lo = max(ivec2(0), (u_originInt + ivec2(floor(world - halfPixel)) - u_gridOrigin) / 512);
   ivec2 hi = min(u_gridSize - 1, (u_originInt + ivec2(floor(world + halfPixel)) - u_gridOrigin) / 512);
   for (int y = lo.y; y <= hi.y; y++) for (int x = lo.x; x <= hi.x; x++) {
-    int entry = (y * u_gridSize.x + x) * 4;
-    int start = int(word(entry + 1)), count = int(word(entry + 2));
+    uvec4 entry = chunk(ivec2(x, y));
+    int start = int(entry.y), count = int(entry.z);
     for (int n = 0; n < count; n++) {
       int meta = int(word(start + n));
       vec2 at = vec2(uintBitsToFloat(word(meta)), uintBitsToFloat(word(meta + 1))) - vec2(u_originInt);
@@ -194,10 +214,16 @@ export async function createGPUViewportCompositor(
   const program = gl.createProgram()!;
   const data = gl.createTexture()!, color = gl.createTexture()!;
   const terrainTarget = gl.createFramebuffer()!, transparent = new Float32Array(4);
+  const viewTarget = gl.createFramebuffer();
+  const views = new Map<TerrainViewportPlan, { texture: WebGLTexture; pixels: number }>();
+  let retainedPixels = 0;
   let disposed = false, frameWidth = 0, frameHeight = 0, capacityWidth = 0, capacityHeight = 0, camera = '';
   const dispose = () => {
     if (disposed) return; disposed = true;
-    gl.deleteProgram(program); gl.deleteTexture(data); gl.deleteTexture(color); gl.deleteFramebuffer(terrainTarget);
+    for (const view of views.values()) gl.deleteTexture(view.texture);
+    views.clear();
+    gl.deleteProgram(program); gl.deleteTexture(data); gl.deleteTexture(color);
+    gl.deleteFramebuffer(terrainTarget); gl.deleteFramebuffer(viewTarget);
   };
   try {
     await linkTerrainProgram(gl, program, vertex, fragment, signal);
@@ -211,7 +237,7 @@ export async function createGPUViewportCompositor(
     gl.activeTexture(gl.TEXTURE0); configure(data);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, payload);
     configure(color);
-    const uniforms = Object.fromEntries(['color','data','dataWidth','gridSize','gridOrigin','originInt','originFrac','size','scale']
+    const uniforms = Object.fromEntries(['color','cached','data','dataWidth','gridSize','gridOrigin','originInt','originFrac','size','scale']
       .map(name => [name, gl.getUniformLocation(program, 'u_' + name)]));
     type Resources = { setPlane(plane: -1 | 0 | 1): void; render(view: any): any };
     function begin(plan: TerrainViewportPlan) {
@@ -263,14 +289,16 @@ export async function createGPUViewportCompositor(
       try { shade(resources, part, row); }
       finally { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousTarget); }
     }
-    function composite(plan: TerrainViewportPlan) {
+    function composite(plan: TerrainViewportPlan, texture = color) {
+      const { pixelWidth: frameWidth, pixelHeight: frameHeight } = plan;
       if (renderer.canvas.width !== frameWidth) renderer.canvas.width = frameWidth;
       if (renderer.canvas.height !== frameHeight) renderer.canvas.height = frameHeight;
       gl.viewport(0, 0, frameWidth, frameHeight);
       gl.useProgram(program);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, color);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.activeTexture(gl.TEXTURE0 + 1); gl.bindTexture(gl.TEXTURE_2D, data);
       gl.uniform1i(uniforms.color, 0); gl.uniform1i(uniforms.data, 1);
+      gl.uniform1i(uniforms.cached, Number(texture !== color));
       gl.uniform1i(uniforms.dataWidth, width);
       gl.uniform2i(uniforms.gridSize, packed.columns, packed.rows);
       gl.uniform2i(uniforms.gridOrigin, packed.left, packed.top);
@@ -288,6 +316,50 @@ export async function createGPUViewportCompositor(
     }
     return {
       bytes: payload.byteLength, render, dispose,
+      covering(area: { x: number; y: number; width: number; height: number }, maxScale: number) {
+        let match: TerrainViewportPlan | undefined;
+        for (const plan of views.keys()) {
+          if (plan.scale <= maxScale && (!match || plan.scale >= match.scale) && plan.x <= area.x && plan.y <= area.y &&
+            plan.x + plan.width >= area.x + area.width && plan.y + plan.height >= area.y + area.height) match = plan;
+        }
+        return match;
+      },
+      present(resources: Resources, plan: TerrainViewportPlan) {
+        if (disposed) throw new DOMException('Terrain view disposed', 'AbortError');
+        const cached = views.get(plan);
+        if (cached) {
+          views.delete(plan); views.set(plan, cached);
+          return composite(plan, cached.texture);
+        }
+        const pixels = plan.pixelWidth * plan.pixelHeight, budget = 16 * 1024 * 1024;
+        if (!viewTarget || pixels > budget) return render(resources, plan);
+        while (retainedPixels + pixels > budget) {
+          const [old, entry] = views.entries().next().value!;
+          views.delete(old); retainedPixels -= entry.pixels; gl.deleteTexture(entry.texture);
+        }
+        const key = begin(plan);
+        if (camera !== key) { upload(resources, plan, 0); camera = key; }
+        // Store the final, clipped view on the GPU. A return trip samples it
+        // directly without repeating the terrain or scene-mask shaders.
+        const texture = gl.createTexture();
+        if (!texture) return composite(plan);
+        gl.activeTexture(gl.TEXTURE0); configure(texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, frameWidth, frameHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        const previous = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, viewTarget);
+        let complete = false;
+        try {
+          gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+          complete = gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+          if (complete) composite(plan);
+        } catch (error) { gl.deleteTexture(texture); throw error; }
+        finally { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previous); }
+        // Low-memory devices can still present directly if the optional
+        // texture could not be allocated at this resolution.
+        if (!complete) { gl.deleteTexture(texture); return composite(plan); }
+        views.set(plan, { texture, pixels }); retainedPixels += pixels;
+        return composite(plan, texture);
+      },
       async renderBitmap(resources: Resources, plan: TerrainViewportPlan, checkpoint: () => Promise<void>) {
         if (plan.pixelHeight > maximum) return renderWorkerViewport(plan, part => render(resources, part) as OffscreenCanvas, checkpoint);
         const key = begin(plan);

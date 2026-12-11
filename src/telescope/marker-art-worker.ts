@@ -9,10 +9,15 @@ function render({ width, height, matrix }: MarkerPlan) {
   const context = canvas.getContext('2d')!;
   context.setTransform(...matrix);
   context.imageSmoothingEnabled = false;
+  const inverse = new DOMMatrix(matrix).inverse();
+  const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, y]) => inverse.transformPoint({ x, y }));
+  const left = Math.min(...corners.map(p => p.x)), right = Math.max(...corners.map(p => p.x));
+  const top = Math.min(...corners.map(p => p.y)), bottom = Math.max(...corners.map(p => p.y));
   for (let i = 0; i < commands.length; i += 7) {
-    const w = commands[i + 2], h = commands[i + 3];
-    paintMarkerSprite(context, sheet, commands[i], commands[i + 1], w, h,
-      commands[i + 4], commands[i + 5], w, h, !!commands[i + 6]);
+    const w = commands[i + 2], h = commands[i + 3], x = commands[i + 4], y = commands[i + 5];
+    const rotated = !!commands[i + 6], pad = rotated ? Math.abs(w - h) / 2 : 0;
+    if (x + w + pad < left || x - pad > right || y + h + pad < top || y - pad > bottom) continue;
+    paintMarkerSprite(context, sheet, commands[i], commands[i + 1], w, h, x, y, w, h, rotated);
   }
   return canvas.transferToImageBitmap();
 }

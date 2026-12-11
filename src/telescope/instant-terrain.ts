@@ -851,10 +851,11 @@ export async function addInstantTerrain(
           }).catch(fail);
         },
         liveReady: () => !!mainRenderer?.renderViewportSync,
+        cachedLiveFrame: (area, maxScale) => mainRenderer?.cachedDisplayView?.(area, maxScale),
         waitForLiveFrame: signal => mainRenderer.waitForViewport(signal),
         liveFrame(plan) {
           if (!mainRenderer?.renderViewportSync || lifetime.signal.aborted) return;
-          return mainRenderer.renderViewportSync(plan);
+          return mainRenderer.presentViewport(plan);
         },
         padNavigation: true,
         cacheWideWorld: !!generationKey,

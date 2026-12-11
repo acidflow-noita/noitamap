@@ -41,7 +41,12 @@ export async function run() {
           const plan={...first,x:vx,y:vy,width:pw*scale,height:ph*scale,pixelWidth:pw,pixelHeight:ph};
           const before=performance.now(), referenceImage=reference.render(resources,plan), referenceMs=performance.now()-before;
           const b=new Uint8ClampedArray(read(referenceImage));
-          const start=performance.now(), image=gpu.render(resources,plan), actualMs=performance.now()-start;
+          // The final pan returns to the exact first camera after four other
+          // draws. Compare its resident texture to the independent CPU clip.
+          const returning=index===positions.length-1;
+          const cached=returning ? gpu.covering(plan,plan.scale) : undefined;
+          if(returning && (!cached || cached.x!==first.x || cached.y!==first.y)) throw new Error('Missing previously drawn GPU view');
+          const start=performance.now(), image=gpu.present(resources,cached ?? plan), actualMs=performance.now()-start;
           const a=read(image);
           let differences=0,maxDifference=0,visiblePixels=0,alphaDifferences=0;
           for(let i=0;i<a.length;i++)if(a[i]!==b[i]){differences++;maxDifference=Math.max(maxDifference,Math.abs(a[i]-b[i]));if(i%4===3)alphaDifferences++;}
