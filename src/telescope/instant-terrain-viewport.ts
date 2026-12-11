@@ -249,7 +249,8 @@ export function createInstantTerrainViewport(options: {
   const stats = { frames: 0, discarded: 0, renderMs: 0, firstDrawMs: 0, shadedPixels: 0 };
   const started = performance.now();
   type Request = { plan: InstantTerrainViewportPlan; key: string; revision: number; ahead?: boolean };
-  type Frame = Request & { image: CanvasImageSource };
+  type Frame = Request & { image: CanvasImageSource; lastUsed?: number };
+  let drawNumber = 0;
   let frame: Frame | undefined;
   let restoring = !!options.restoreFrame;
   let retained: Frame[] = [];
@@ -271,6 +272,7 @@ export function createInstantTerrainViewport(options: {
   let pending: Request | undefined;
   let active: Request | undefined;
   let desiredKey: string | undefined;
+  let targetCovered = false;
   let desiredPlan: InstantTerrainViewportPlan | null = null;
   let controller: AbortController | undefined;
   let destroyed = false, failed = false, painted = false;
@@ -447,6 +449,11 @@ export function createInstantTerrainViewport(options: {
         || b.plan.width * b.plan.height - a.plan.width * a.plan.height)[0];
       ranked.unshift(...ranked.splice(ranked.indexOf(wide), 1));
     }
+    // Keep the pixels a visitor actually used ahead of predicted zooms.
+    // Partial frames from the same completed view have the same timestamp.
+    // Repeated work at one focus must not evict a complete distant view.
+    if (options.preloadZoom) ranked.sort((a, b) =>
+      (b.lastUsed ?? 0) - (a.lastUsed ?? 0) || Number(!!a.ahead) - Number(!!b.ahead));
     // A new margin or strip may own only part of the visible camera. Keep
     // its other native samples ahead of any speculative zoom-out.
     if (needed && !coversCamera(frame!.plan, needed)) {
@@ -582,6 +589,7 @@ export function createInstantTerrainViewport(options: {
     try {
       const plan = painted ? targetPlan() : planInstantTerrainViewport(vp, bounds);
       desiredPlan = plan;
+      targetCovered = false;
       if (!plan) {
         pending = undefined; desiredKey = undefined;
         options.emptyView?.();
@@ -600,7 +608,8 @@ export function createInstantTerrainViewport(options: {
       }
       const complete = coveringFrame(plan);
       const missing = !complete && painted && options.padNavigation ? missingAtScale(plan) : undefined;
-      if (complete || missing?.length === 0) { pending = undefined; schedulePreload(); return; }
+      targetCovered = !!complete || missing?.length === 0;
+      if (targetCovered) { pending = undefined; schedulePreload(); return; }
       // A finer in-flight focus patch can cover the next wheel step. Let
       // overlapping work finish once instead of restarting it on every event.
       if (active?.ahead && !coversCamera(active.plan, plan)) {
@@ -691,6 +700,11 @@ export function createInstantTerrainViewport(options: {
         context.drawImage(image, sx, sy, w, h, sx - (rect.x - sourcePlan.x) / rect.scale, sy - (rect.y - sourcePlan.y) / rect.scale, w, h);
         visibleFrames.add(frames[index]);
       } finally { context.restore(); }
+    }
+    if (options.preloadZoom && plan && !osd.isAnimating?.()
+      && (complete || (targetCovered && desiredPlan && coversCamera(desiredPlan, plan)))) {
+      const stamp = ++drawNumber;
+      for (const entry of visibleFrames) if (entry.plan.scale === plan.scale) entry.lastUsed = stamp;
     }
     if (plan) saveCamera(plan, frames, complete || undefined);
     // Readiness concerns the actual pixels drawn. A retained, finer view or

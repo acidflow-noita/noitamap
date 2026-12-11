@@ -468,6 +468,27 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('keeps the last complete distant view when a predicted zoom competes for its cache slot', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(undefined, 32 * 24, { preloadZoom: true });
+      f.navigate(-640, 64); await drain();
+      const west = f.image(0, '#2060f0');
+      west.getContext('2d').clearRect(0, 0, 8, 24);
+      await drain(); f.draw(); await drain();
+      f.navigate(512, 64); await drain();
+      f.image(1); await drain(); f.draw(); await drain();
+      await vi.advanceTimersByTimeAsync(41);
+      expect(f.renders[2].plan.scale).toBe(1);
+      f.image(2); await drain();
+      f.navigate(-640, 64); f.draw(); await drain();
+      expect(f.pixel(16, 8)).toEqual([32, 96, 240, 255]);
+      expect(f.pixel(3, 8)).toEqual([0, 0, 0, 0]);
+      expect(f.renders).toHaveLength(3);
+      expect((f.layer.stats as any).retainedBytes).toBeLessThanOrEqual(32 * 24 * 4);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('uses the native OSD wheel reference point to prepare off-centre pixels', async () => {
     vi.useFakeTimers();
     try {
