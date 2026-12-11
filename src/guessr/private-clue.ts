@@ -5,8 +5,8 @@ import {
   supportedCamera,
   type Camera,
   type ClueSource,
-} from './clue-camera';
-import { changeClue, newClueProgress, type ClueProgress } from './rules';
+} from './clue-camera.ts';
+import { changeClue, newClueProgress, type ClueProgress } from './rules.ts';
 
 export const openingCamera: Camera = { dx: 0, dy: 0, level: 0 };
 export const cameraKey = (c: Camera) => [c.dx, c.dy, c.level].join(',');

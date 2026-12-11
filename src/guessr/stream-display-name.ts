@@ -1,4 +1,4 @@
-import { publicResultReview, type StreamPlayer, type StreamResult } from './stream-types';
+import { publicResultReview, type StreamPlayer, type StreamResult } from './stream-types.ts';
 
 /** Twitch display labels may contain formatting marks. Identity is the numeric
  * Twitch ID; harmless label cleanup must never discard someone's scores. */

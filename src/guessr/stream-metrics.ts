@@ -1,5 +1,5 @@
-import { streamHostName, streamPlayerName } from './stream-display-name';
-import type { StreamPublishedResult, StreamResult } from './stream-types';
+import { streamHostName, streamPlayerName } from './stream-display-name.ts';
+import type { StreamPublishedResult, StreamResult } from './stream-types.ts';
 
 /** Compact per-game input for the leaderboard. A null comparison means either player did not compete. */
 export type PlayerMetrics = [id: string, name: string, points: number, eligible: number, won: number,

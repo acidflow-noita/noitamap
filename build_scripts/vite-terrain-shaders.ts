@@ -1,5 +1,5 @@
-import { ELEVATOR_AIR_FLAG } from "../src/telescope/terrain-elevator";
-import { SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/water-shore";
+import { ELEVATOR_AIR_FLAG } from "../src/telescope/terrain-elevator.ts";
+import { SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/water-shore.ts";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";

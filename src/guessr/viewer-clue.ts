@@ -1,6 +1,6 @@
 /** Static, current-view snapshots. Only opaque image IDs and clue-relative
  * geometry cross the fragment; a trusted caller supplies the image root. */
-import { decodeOpening, openingCamera } from './private-clue';
+import { decodeOpening, openingCamera } from './private-clue.ts';
 import {
   cameraRect,
   intersection,

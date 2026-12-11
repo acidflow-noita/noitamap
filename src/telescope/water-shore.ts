@@ -1,6 +1,6 @@
 import { resolveCellFull } from "../../lib/noita-telescope-vm/js/engine_resolve/chunk_wobble.js";
-import flags from "../../lib/noita-telescope-vm/data/biome_flags.json";
-import type { TerrainOwnership } from "./terrain-policy";
+import flags from "../../lib/noita-telescope-vm/data/biome_flags.json" with { type: "json" };
+import type { TerrainOwnership } from "./terrain-policy.ts";
 
 export const WATER_SHORE_FLAG = 1 << 13;
 export const SHORE_DONOR_FLAG = 1 << 14;
