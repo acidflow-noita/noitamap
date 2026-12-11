@@ -14,7 +14,8 @@ import { installOffscreenRedrawGuard } from './osd-offscreen-redraw';
 import { skyMode } from './sky/modes';
 import { primeSeededSky, showSeededSky } from './sky/layer';
 import { parseURL } from './data_sources/url';
-import { shouldUseBakedTerrain } from './renderer_settings';
+import { shouldUseBakedTerrain, useMapDrawer } from './renderer_settings';
+import { mapDrawer } from './telescope/map-drawer';
 
 declare const OpenSeadragon: any;
 
@@ -63,6 +64,9 @@ export class AppOSD {
       showNavigationControl: false,
       crossOriginPolicy: 'Anonymous',
       drawer: (() => {
+        if (!useWebGL && OpenSeadragon.CanvasDrawer && useMapDrawer()) {
+          return [mapDrawer(OpenSeadragon), 'canvas'];
+        }
         if (!useWebGL) {
           console.log('[OSD] Drawer: canvas');
           return 'canvas';

@@ -6,6 +6,7 @@
  * markers fall within each tile's bounds.
  */
 
+import type { SpriteBatch, SpriteRenderer } from './sprite-batch';
 import { MarkerData } from "./poi-spatial-index";
 import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
@@ -135,6 +136,24 @@ export function createMarkerTileSource(markerData: MarkerData): any {
   }
 
   let viewportSprites: { commands: Float64Array; offsets: Uint32Array } | undefined;
+  let renderer: SpriteRenderer | undefined, batch: SpriteBatch | undefined;
+  function releaseBatch() {
+    if (batch) renderer?.release(batch);
+    batch = undefined;
+  }
+  function compileBatch(): SpriteBatch {
+    const count = items.reduce((n, item) => n + (Array.isArray(item.spriteKey) ? Math.max(1, item.spriteKey.length) : 1), 0);
+    const values = new Float32Array(count * 8);
+    let used = 0;
+    const emit: DrawSprite = (sx, sy, w, h, x, y, dw, dh, rotated) => {
+      values[used++] = x; values[used++] = y; values[used++] = dw; values[used++] = dh;
+      values[used++] = sx; values[used++] = sy; values[used++] = rotated ? -w : w; values[used++] = h;
+    };
+    for (const item of items) markerSprites(item, 0, 0, 1, 0, emit);
+    spoiler = isSpoilerFree();
+    return { vertices: values.subarray(0, used), width: spritesheet.naturalWidth, height: spritesheet.naturalHeight,
+      atlas: [{ image: spritesheet, x: 0, y: 0 }] };
+  }
   let destroyed = false;
   let art: ReturnType<typeof createMarkerArt> | undefined, spoiler: boolean | undefined;
   let redraw: (() => void) | undefined;
@@ -165,6 +184,11 @@ export function createMarkerTileSource(markerData: MarkerData): any {
   }
   source.prepareOverview = (viewer: any, signal: AbortSignal) => {
     const osd = viewer.viewer ?? viewer, vp = osd.viewport;
+    if (!signal.aborted && osd.drawer?.getSpriteRenderer && items.length >= 4096) {
+      renderer = osd.drawer.getSpriteRenderer();
+      batch = compileBatch();
+      return;
+    }
     const context = osd.drawer?.context;
     if (signal.aborted || !context?.canvas || osd.drawer.getType?.() !== 'canvas' || !vp?.pixelFromPoint || !useWorker) return;
     redraw = () => { if (!destroyed && !signal.aborted) osd.forceRedraw(); };
@@ -177,10 +201,14 @@ export function createMarkerTileSource(markerData: MarkerData): any {
     return markerArt()?.prime(context, new DOMMatrix([(px.x - p.x) * r, (px.y - p.y) * r, (py.x - p.x) * r,
       (py.y - p.y) * r, p.x * r, p.y * r]));
   };
-  source.destroy = () => { destroyed = true; detach?.(); art?.dispose(); viewportSprites = undefined; };
+  source.destroy = () => { destroyed = true; releaseBatch(); detach?.(); art?.dispose(); viewportSprites = undefined; };
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (destroyed) return true;
     return drawViewportArt(context, item, viewport, bboxWidth, bboxHeight, bounds => {
+      if (renderer && batch) {
+        if (spoiler !== isSpoilerFree()) { releaseBatch(); batch = compileBatch(); }
+        if (renderer.draw(context, batch)) return;
+      }
       if (markerArt()?.draw(context, () => {
         const current = viewport.getCenter(true), target = viewport.getCenter(false);
         return viewport.getZoom(true) !== viewport.getZoom(false) || current.x !== target.x || current.y !== target.y;

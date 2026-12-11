@@ -1,3 +1,4 @@
+import { packScenes, type SpriteRenderer } from './sprite-batch';
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
 import { drawViewportArt } from './viewport-art';
@@ -28,6 +29,7 @@ export function createPixelSceneTileSource(options: {
   redraw?: () => void;
   canDraw?: () => boolean;
   edges?: WorldEdgeDetail;
+  renderer?: SpriteRenderer;
 }) {
   const { items, bitmapByKey, generationId, edges } = options;
   if (!items.length && !edges) throw new Error("Cannot tile an empty scene layer");
@@ -71,12 +73,20 @@ export function createPixelSceneTileSource(options: {
   source.hasCachedTile = (tile: { level: number; x: number; y: number }) =>
     cache.has(source.getTileUrl(tile.level, tile.x, tile.y));
   source.hasTransparency = () => true;
+  const batch = options.renderer && items.length >= 512 && items.every(s => !s.loadBitmap && bitmapByKey.has(s.sceneKey))
+    ? packScenes(items.map(s => ({ x: s.osdX - originX, y: s.osdY - originY, width: s.w, height: s.h,
+      bitmap: bitmapByKey.get(s.sceneKey)! })), 8192, 64 * 1024 * 1024)
+    : undefined;
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (destroyed || options.canDraw?.() === false) return true;
     return drawViewportArt(context, item, viewport, width, height, bounds => {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
       edges?.borders.viewport(context, area, originX, originY);
+      if (batch && options.renderer?.draw(context, batch)) {
+        edges?.viewport(context, area, bounds.scale, originX, originY);
+        return;
+      }
       // Query full scene rectangles; no padding or coarse tile rounding is
       // needed when original artwork is drawn at its exact world placement.
       const hits = index?.search(bounds.left, bounds.top, bounds.right, bounds.bottom).sort((a, b) => a - b) ?? [];
@@ -271,6 +281,7 @@ export function createPixelSceneTileSource(options: {
     for (const cancel of pending) cancel(true);
     for (const work of inflight.values()) work.aborted = true;
     inflight.clear();
+    if (batch) options.renderer?.release(batch);
     cache.clear();
     edges?.dispose();
     if (options.releaseBitmaps) options.releaseBitmaps();

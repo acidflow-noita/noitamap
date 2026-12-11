@@ -1,0 +1,190 @@
+/** Batch the actual sprite rectangles, in paint order, independently of camera
+ * and zoom. The second rectangle is in atlas pixels, with a negative width
+ * indicating a quarter turn about the centre (living wand sprites). */
+export type SpriteBatch = {
+  vertices: Float32Array;
+  atlas: Array<{ image: ImageBitmap | HTMLImageElement; x: number; y: number }>;
+  width: number;
+  height: number;
+};
+type Sprite = { x: number; y: number; width: number; height: number; bitmap: ImageBitmap };
+
+/** Shelf packing with a hard byte ceiling. Never scale or crop oversized art.
+ * Repeated instances of an image share one slot. */
+export function packScenes(sprites: Sprite[], limit: number, maxBytes: number): SpriteBatch | undefined {
+  const unique = [...new Set(sprites.map(s => s.bitmap))].sort((a, b) => b.height - a.height);
+  if (!unique.length || unique.some(i => !i.width || !i.height || i.width > limit || i.height > limit)) return;
+  const area = unique.reduce((total, image) => total + image.width * image.height, 0);
+  if (area * 4 > maxBytes) return;
+  const rowWidth = Math.min(limit, Math.max(Math.ceil(Math.sqrt(area)), ...unique.map(i => i.width)));
+  const slots = new Map<ImageBitmap, SpriteBatch['atlas'][number]>();
+  let x = 0, y = 0, width = 0, height = 0;
+  for (const image of unique) {
+    if (x + image.width > rowWidth) { x = 0; y = height; }
+    slots.set(image, { image, x, y });
+    x += image.width;
+    width = Math.max(width, x);
+    height = Math.max(height, y + image.height);
+    if (height > limit || width * height * 4 > maxBytes) return;
+  }
+  const vertices = new Float32Array(sprites.length * 8);
+  for (let i = 0; i < sprites.length; ++i) {
+    const s = sprites[i], slot = slots.get(s.bitmap)!;
+    vertices.set([s.x, s.y, s.width, s.height, slot.x, slot.y, s.bitmap.width, s.bitmap.height], i * 8);
+  }
+  return { vertices, atlas: [...slots.values()], width, height };
+}
+
+const vertex = `#version 300 es
+layout(location=0) in vec4 rect;
+layout(location=1) in vec4 region;
+uniform mat3 camera;
+out vec2 texel;
+flat out vec4 bounds;
+void main() {
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  vec2 offset = (corner - .5) * rect.zw;
+  if (region.z < 0.) offset = vec2(offset.y, -offset.x);
+  vec2 p = rect.xy + .5 * rect.zw + offset;
+  gl_Position = vec4((camera * vec3(p, 1.)).xy, 0., 1.);
+  bounds = vec4(region.xy, abs(region.zw));
+  texel = bounds.xy + corner * bounds.zw;
+}`;
+const fragment = `#version 300 es
+precision highp float;
+uniform sampler2D sheet;
+in vec2 texel;
+flat in vec4 bounds;
+out vec4 color;
+void main() {
+  ivec2 p = ivec2(clamp(floor(texel), bounds.xy, bounds.xy + bounds.zw - 1.));
+  color = texelFetch(sheet, p, 0);
+}`;
+
+/** One context per drawer. Replacing a seed releases the old vertex buffers.
+ * The 2D fallback remains available throughout a context loss or failed upload. */
+export class SpriteRenderer {
+  private canvas = document.createElement('canvas');
+  private gl: WebGL2RenderingContext | null;
+  private program?: WebGLProgram;
+  private camera?: WebGLUniformLocation;
+  private layers = new Map<SpriteBatch, { texture: WebGLTexture; buffer: WebGLBuffer }>();
+  private failed = new WeakSet<SpriteBatch>();
+
+  constructor(private redraw: () => void) {
+    this.gl = this.canvas.getContext('webgl2', {
+      alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true,
+    });
+    this.canvas.addEventListener('webglcontextlost', this.lost);
+    this.canvas.addEventListener('webglcontextrestored', this.restored);
+  }
+
+  private lost = (event: Event) => {
+    event.preventDefault();
+    this.program = this.camera = undefined;
+    this.layers.clear();
+    this.redraw();
+  };
+  private restored = () => { this.failed = new WeakSet(); this.redraw(); };
+
+  private init(gl: WebGL2RenderingContext) {
+    const program = gl.createProgram();
+    if (!program) throw Error('Could not allocate sprite program');
+    try {
+      for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+        const shader = gl.createShader(type);
+        if (!shader) throw Error('Could not allocate sprite shader');
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+        gl.deleteShader(shader);
+      }
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program) ?? 'Sprite program failed');
+      gl.useProgram(program);
+      this.camera = gl.getUniformLocation(program, 'camera')!;
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      this.program = program;
+    } catch (error) { gl.deleteProgram(program); throw error; }
+  }
+
+  private upload(gl: WebGL2RenderingContext, batch: SpriteBatch) {
+    const texture = gl.createTexture(), buffer = gl.createBuffer();
+    try {
+      if (!texture || !buffer || Math.max(batch.width, batch.height) > gl.getParameter(gl.MAX_TEXTURE_SIZE))
+        throw Error('Sprite batch exceeds device limits');
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, batch.width, batch.height);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      for (const { image, x, y } of batch.atlas)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, batch.vertices, gl.STATIC_DRAW);
+      if (gl.getError() !== gl.NO_ERROR) throw Error('Sprite batch upload failed');
+      const layer = { texture, buffer };
+      this.layers.set(batch, layer);
+      return layer;
+    } catch (error) {
+      gl.deleteBuffer(buffer);
+      gl.deleteTexture(texture);
+      throw error;
+    }
+  }
+
+  draw(ctx: CanvasRenderingContext2D, batch: SpriteBatch): boolean {
+    const gl = this.gl, { width, height } = ctx.canvas;
+    if (!gl || gl.isContextLost() || this.failed.has(batch) || !width || !height || width * height > 8 * 1024 * 1024) return false;
+    try {
+      if (!this.program) this.init(gl);
+      const layer = this.layers.get(batch) ?? this.upload(gl, batch);
+      if (this.canvas.width !== width) this.canvas.width = width;
+      if (this.canvas.height !== height) this.canvas.height = height;
+      if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) return false;
+      gl.viewport(0, 0, width, height);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindTexture(gl.TEXTURE_2D, layer.texture);
+      gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
+      for (let i = 0; i < 2; i++) {
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16);
+        gl.vertexAttribDivisor(i, 1);
+      }
+      const { a, b, c, d, e, f } = ctx.getTransform();
+      const sx = 2 / width, sy = -2 / height;
+      gl.uniformMatrix3fv(this.camera!, false, [a * sx, b * sy, 0, c * sx, d * sy, 0, e * sx - 1, f * sy + 1, 1]);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.vertices.length / 8);
+      if (gl.isContextLost()) return false;
+      // Keep clips, opacity, and the caller's exact place between other layers.
+      ctx.save();
+      try { ctx.resetTransform(); ctx.drawImage(this.canvas, 0, 0); }
+      finally { ctx.restore(); }
+      return true;
+    } catch (error) {
+      this.failed.add(batch);
+      this.release(batch);
+      console.warn('[Map drawer] Using Canvas sprites', error);
+      return false;
+    }
+  }
+
+  release(batch: SpriteBatch) {
+    const layer = this.layers.get(batch);
+    if (!layer) return;
+    this.gl?.deleteTexture(layer.texture);
+    this.gl?.deleteBuffer(layer.buffer);
+    this.layers.delete(batch);
+  }
+
+  destroy() {
+    this.canvas.removeEventListener('webglcontextlost', this.lost);
+    this.canvas.removeEventListener('webglcontextrestored', this.restored);
+    for (const batch of this.layers.keys()) this.release(batch);
+    if (this.program) this.gl?.deleteProgram(this.program);
+    this.gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    this.gl = null;
+    this.canvas.width = this.canvas.height = 1;
+  }
+}

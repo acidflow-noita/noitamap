@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { chromium, firefox } from 'playwright';
+import { createServer } from 'vite';
+
+// Only the local shader module and synthetic RGBA pixels are needed. Compare
+// against the Canvas path before/after resize and a real lost WebGL context.
+const server = await createServer({
+  configFile: false, publicDir: false, logLevel: 'error', optimizeDeps: { noDiscovery: true },
+  server: { host: '127.0.0.1', port: 0, hmr: false },
+  plugins: [{ name: 'drawer-test', configureServer(vite) {
+    vite.middlewares.use('/test', (_req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end('<!doctype html><title>Drawer regression</title>');
+    });
+  } }],
+});
+let browser;
+try {
+  await server.listen();
+  browser = process.env.PROBE_BROWSER === 'firefox'
+    ? await firefox.launch({ firefoxUserPrefs: { 'webgl.force-enabled': true } })
+    : await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
+  const page = await browser.newPage();
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/test');
+  const result = await page.evaluate(async () => {
+    const { SpriteRenderer, packScenes } = await import('/src/telescope/sprite-batch.ts');
+    const canvas = document.createElement('canvas'), source = document.createElement('canvas');
+    source.width = source.height = 4;
+    const pixels = source.getContext('2d');
+    pixels.fillStyle = '#ff3300'; pixels.fillRect(0, 0, 4, 4);
+    pixels.fillStyle = '#0033ff'; pixels.fillRect(0, 0, 2, 2);
+    const image = await createImageBitmap(source);
+    const batch = packScenes([{ bitmap: image, x: 1, y: 1, width: 4, height: 4 }], 128, 1024);
+    const context = canvas.getContext('2d');
+    let redraws = 0;
+    const renderer = new SpriteRenderer(() => redraws++);
+    const frame = (size, turn = false) => {
+      canvas.width = canvas.height = size;
+      context.setTransform(2, 0, 0, 2, 2, 4);
+      if (turn) batch.vertices[6] = -4;
+      if (!renderer.draw(context, batch)) return false;
+      const get = (x, y) => Array.from(context.getImageData(x, y, 1, 1).data).join(',');
+      return [get(5, 7), get(5, 12), get(0, 0), context.getTransform().a];
+    };
+    const initial = frame(16);
+    if (!initial) throw Error('No usable WebGL2 renderer');
+    const resized = frame(32);
+    renderer.release(batch);
+    const rotated = frame(32, true);
+    const gl = renderer.gl, extension = gl.getExtension('WEBGL_lose_context');
+    if (!extension) throw Error('Browser does not support forced context loss');
+    const wait = event => new Promise((resolve, reject) => {
+      const limit = setTimeout(() => reject(Error('Missing ' + event)), 5000);
+      gl.canvas.addEventListener(event, () => { clearTimeout(limit); resolve(); }, { once: true });
+    });
+    const loss = wait('webglcontextlost');
+    extension.loseContext();
+    await loss;
+    const lost = frame(16);
+    const restored = wait('webglcontextrestored');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    extension.restoreContext();
+    await restored;
+    const after = frame(16);
+    renderer.destroy();
+    image.close();
+    return { initial, resized, rotated, lost, after, redraws, released: !renderer.draw(context, batch) };
+  });
+  const top = ['0,51,255,255', '255,51,0,255', '0,0,0,0', 2];
+  const rotated = [top[1], top[0], top[2], 2];
+  assert.deepEqual(result, { initial: top, resized: top, rotated, lost: false, after: rotated, redraws: 2, released: true });
+  console.log('Sprite orientation, opacity, resize, context loss, recovery and disposal passed.');
+} finally {
+  await browser?.close();
+  await server.close();
+}

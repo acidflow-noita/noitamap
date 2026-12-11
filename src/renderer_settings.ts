@@ -14,6 +14,12 @@ function isLocalhost(): boolean {
   return /^(localhost|127\.0\.0\.1|dev\.noitamap\.com)$/.test(h);
 }
 
+/** Compare the resident drawer with the shipping Canvas path on the same data. */
+export function useMapDrawer(): boolean {
+  return isLocalhost() && isInstantTerrainEnabled()
+    && new URLSearchParams(window.location.search).get("map-engine") === "resident";
+}
+
 export function getStoredRenderer(): RendererType {
   // Instant terrain uses the canvas drawer's per-tile filtering and actual
   // tile-drawn lifecycle. A persisted local drawer experiment must not bypass

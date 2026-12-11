@@ -24,13 +24,14 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   // CanvasDrawer still handles tile opacity, blending, flip, rotation and the
   // sketch canvas. Give its lower pass a separate drawing target and scratch.
   const below = Object.assign(Object.create(drawer), { _renderingTarget: background, context, sketchCanvas: null, sketchContext: null });
-  const original = drawer.draw;
+  const original = drawer.drawRaster ?? drawer.draw;
   let terrain: HTMLCanvasElement | undefined;
   const hide = () => {
     background.remove(); terrain?.remove(); terrain = undefined;
     display.snapshot = undefined;
   };
   const display: Display = { sources: new Map(), dispose() {
+    if (drawer.terrainDraw === draw) drawer.terrainDraw = undefined;
     if (drawer.draw === draw) drawer.draw = original;
     hide(); background.width = background.height = 1;
     displays.delete(drawer);
@@ -83,7 +84,8 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
       output.restore(); output.drawImage(top, 0, 0);
     };
   }
-  drawer.draw = draw;
+  if (drawer.drawRaster) drawer.terrainDraw = draw;
+  else drawer.draw = draw;
   displays.set(drawer, display);
   return display;
 }

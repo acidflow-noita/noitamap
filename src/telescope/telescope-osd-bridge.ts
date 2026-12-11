@@ -2905,6 +2905,7 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
     if (!current()) { edges?.dispose(); built.release(); return; }
     const tiles = createPixelSceneTileSource({
       items, bitmapByKey, generationId, releaseBitmaps: built.release, redraw, edges, canDraw,
+      renderer: osd.drawer?.getSpriteRenderer?.(),
     });
 
     // Complete attachment before the first atomic terrain/art frame is released.
@@ -5693,6 +5694,12 @@ export async function renderGenerationResult(
       } else {
         // 2. Add as a custom OSD tiled layer
         if (bakedDecorations && bakedDZIs) clipLegacyStatueNuggets(bakedDZIs, visibleMarkerData.items);
+        const drawer = (viewer.viewer ?? viewer).drawer;
+        if (drawer?.setMarkers) {
+          markerTiledImage = drawer.setMarkers(markerTileSource, visibleMarkerData.originX, visibleMarkerData.originY, markerRequest.signal);
+          emitItemsDone();
+          return;
+        }
         viewer.addTiledImage({
           tileSource: markerTileSource,
           x: visibleMarkerData.originX,
@@ -5763,7 +5770,8 @@ export async function rebuildAltLayers(
   // 1. Remove previous marker layer
   if (markerTiledImage) {
     try {
-      viewer.world.removeItem(markerTiledImage);
+      if (markerTiledImage.dispose) markerTiledImage.dispose();
+      else viewer.world.removeItem(markerTiledImage);
     } catch {}
     dynamicTiledImages.delete(markerTiledImage);
     markerTiledImage = null;
@@ -5801,6 +5809,12 @@ export async function rebuildAltLayers(
   activeMarkerData = markerData;
   rebuildHighValueOverlays();
 
+  const drawer = (viewer.viewer ?? viewer).drawer;
+  if (drawer?.setMarkers) {
+    markerTiledImage = drawer.setMarkers(markerTileSource, markerData.originX, markerData.originY, markerRequest.signal);
+    markerRequest.completeProgress();
+    return;
+  }
   viewer.addTiledImage({
     tileSource: markerTileSource,
     x: markerData.originX,
