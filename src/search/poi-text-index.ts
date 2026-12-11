@@ -1,0 +1,88 @@
+import { Encoder, Index } from 'flexsearch';
+
+/** A creature, spell or pickup often has thousands of placements with identical
+ * translated text. Encode that text once, keeping one slot per occurrence so
+ * coordinates, IDs, filters and proximity ranking stay independent. */
+export class POITextTable {
+  private dictionary = new Map<string, number>();
+  private slots = new Map<string, number>();
+  private groups: number[] = [];
+  readonly ids: string[] = [];
+
+  add({ id, searchText }: { id: string; searchText: string }) {
+    let group = this.dictionary.get(searchText);
+    if (group === undefined) {
+      group = this.dictionary.size;
+      this.dictionary.set(searchText, group);
+    }
+    // FlexSearch updates repeated document IDs. The last occurrence wins.
+    const prior = this.slots.get(id);
+    if (prior !== undefined) this.groups[prior] = -1;
+    this.slots.set(id, this.ids.length);
+    this.ids.push(id);
+    this.groups.push(group);
+  }
+
+  finish() {
+    const texts = Array.from(this.dictionary.keys());
+    const groups = Int32Array.from(this.groups);
+    this.dictionary.clear();
+    this.slots.clear();
+    this.groups = [];
+    return { texts, groups };
+  }
+}
+
+export class POITextIndex {
+  private encoder = new Encoder();
+  private index = new Index({ tokenize: 'forward', encoder: this.encoder });
+  private members: number[][];
+
+  constructor({ texts, groups }: ReturnType<POITextTable['finish']>) {
+    this.members = texts.map((text, id) => {
+      this.index.add(id, text);
+      return [];
+    });
+    for (let slot = 0; slot < groups.length; slot++) {
+      const group = groups[slot];
+      if (group >= 0) this.members[group].push(slot);
+    }
+  }
+
+  search(terms: string[]): Uint32Array {
+    const matches = new Set<number>();
+    for (const term of terms) this.match(term, matches);
+    return Uint32Array.from(matches);
+  }
+
+  private match(term: string, result: Set<number>) {
+    // The single-field forward index visits score buckets in order. For an
+    // AND query the last matching word decides which bucket accepts the ID.
+    // Expand ties in original POI order *before* the per-term result limit.
+    const words = new Set(this.encoder.encode(term).filter(Boolean));
+    if (!words.size) return;
+    const scores = Array.from(words, word => this.index.search(word, { resolve: false }).result);
+    if (scores.some(levels => !levels?.length)) return;
+    const count = new Uint32Array(this.members.length);
+    let remaining = 10000;
+    const levels = scores.reduce((max, list) => Math.max(max, list.length), 0);
+    for (let level = 0; level < levels; ++level) {
+      for (const buckets of scores) {
+        const bucket = buckets[level];
+        if (!bucket) continue;
+        const slots: number[] = [];
+        for (const id of bucket) {
+          const group = Number(id);
+          if (++count[group] === words.size) {
+            for (const slot of this.members[group]) slots.push(slot);
+          }
+        }
+        slots.sort((a, b) => a - b);
+        for (const slot of slots) {
+          result.add(slot);
+          if (!--remaining) return;
+        }
+      }
+    }
+  }
+}

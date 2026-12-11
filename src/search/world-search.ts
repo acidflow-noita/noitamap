@@ -1,45 +1,39 @@
-import WorldSearchWorker from "./world-search-worker?worker";
+import WorldSearchWorker from './world-search-worker?worker';
+import { POITextTable } from './poi-text-index';
 
-type Row = { id: string; searchText: string };
-
-/** The query path keeps the full index on the worker that restored or built it.
- * Panning with the same query reuses its IDs and only reranks by camera distance. */
+/** Only the compact text dictionary crosses the worker boundary. Repeated
+ * queries while panning reuse matching IDs and rerank them by distance. */
 export class WorldSearch {
   private worker = new WorldSearchWorker();
-  private rows: Row[] = [];
+  private table = new POITextTable();
   private ready?: () => void;
   private query?: string;
   private matches?: string[];
-  constructor(private world: string, private refresh: () => void, failed: () => void) {
+  constructor(private refresh: () => void, failed: () => void) {
     this.worker.onmessage = ({ data }) => {
-      if (data.type === "error") failed();
-      else if (data.type === "ready") {
-        if (data.restored) performance.mark?.("noitamap.world.restore.search");
+      if (data.type === 'error') failed();
+      else if (data.type === 'ready') {
+        performance.mark?.('noitamap.search.ready', { detail: { buildMs: data.buildMs } });
         this.ready?.();
-      }
-      else if (data.type === "result" && data.query === this.query) {
-        this.matches = data.ids;
+      } else if (data.type === 'result' && data.query === this.query) {
+        this.matches = Array.from(data.slots as Uint32Array, slot => this.table.ids[slot]);
         this.refresh();
       }
     };
     this.worker.onerror = this.worker.onmessageerror = failed;
   }
-  add(row: Row): void { this.rows.push(row); }
-  flush(): void {
-    if (this.rows.length) this.worker.postMessage({ type: "rows", rows: this.rows });
-    this.rows = [];
-  }
+  add(row: { id: string; searchText: string }): void { this.table.add(row); }
   finish(ready: () => void): void {
-    this.flush();
     this.ready = ready;
-    this.worker.postMessage({ type: "finish", world: this.world });
+    const table = this.table.finish();
+    this.worker.postMessage({ type: 'build', table }, [table.groups.buffer]);
   }
   search(terms: string[]): string[] | undefined {
     const query = JSON.stringify(terms);
     if (query !== this.query) {
       this.query = query;
       this.matches = undefined;
-      this.worker.postMessage({ type: "query", query, terms });
+      this.worker.postMessage({ type: 'query', query, terms });
     }
     return this.matches;
   }

@@ -1147,12 +1147,12 @@ export class UnifiedSearch extends EventEmitter2 {
     });
 
     let worldSearch: WorldSearch | undefined;
-    if (useWorker && this.searchWorld && pois.length > 256 && typeof Worker !== "undefined") {
+    if (useWorker && pois.length > 256 && typeof Worker !== "undefined") {
       const refresh = () => { this.lastSearchText = "__force__"; this.updateSearchResults(); };
       const fallback = () => {
         if (this.worldSearch === worldSearch) this.rebuildDynamicIndex(pois, false);
       };
-      try { worldSearch = this.worldSearch = new WorldSearch(this.searchWorld, refresh, fallback); }
+      try { worldSearch = this.worldSearch = new WorldSearch(refresh, fallback); }
       catch { /* Use the time-sliced in-page index when workers are unavailable. */ }
     }
 
@@ -1447,7 +1447,6 @@ export class UnifiedSearch extends EventEmitter2 {
       const end = Math.min(next + 128, pois.length);
       try {
         do { indexPOI(pois[next++]); } while (next < end && performance.now() < until);
-        worldSearch?.flush();
       } catch (error) {
         cancel();
         this.cancelDynamicIndex = undefined;
