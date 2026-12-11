@@ -20,6 +20,15 @@ const presentation = options.terrain || 'gpu';
 if (!['gpu', 'worker'].includes(presentation)) throw Error('terrain must be gpu or worker');
 const expectedBackend = presentation === 'gpu' ? 'main-gpu' : 'worker';
 const graphicsMode = options.graphics || 'swiftshader';
+const localTile = options['background-fixture'] ? await readFile(resolve(options['background-fixture'])) : undefined;
+if (localTile && options.baked !== 'false') throw Error('A synthetic underlay cannot validate a published Daily. Pass --baked=false.');
+const profiles = { desktop: config.viewport, phone: { width: 390, height: 832 }, tablet: { width: 1024, height: 768 } };
+const profile = options.profile || 'desktop';
+if (!Object.hasOwn(profiles, profile)) throw Error('Choose a desktop, tablet or phone viewport');
+config.viewport = profiles[profile];
+config.profile = profile;
+config.modLaunch = options['mod-launch'] === 'true';
+config.syntheticBackground = Boolean(localTile);
 if (!['swiftshader', 'mesa', 'vulkan'].includes(graphicsMode)) throw Error('graphics must be swiftshader, mesa or vulkan');
 if (!['chromium', 'firefox'].includes(kind) || !variants.some(v => v.label === 'candidate')) throw Error('Invalid browser/version configuration');
 config.repeats = Number(options.repeats || config.repeats);
@@ -124,10 +133,24 @@ try {
       const file = join(out, `${variant.label}-${scenario}-${trial + 1}.json`);
       const journeyStarted = Date.now();
       console.log(`[Performance] ${variant.label}/${scenario}, trial ${trial + 1}/${config.repeats}: starting`);
+      const launching = Date.now();
       const browser = await launch();
+      result.browserStartupMs = Date.now() - launching;
       const watchdog = setTimeout(() => { result.failure = 'Trial exceeded five minutes'; void browser.close(); }, 300000);
       result.browser = `${kind} ${browser.version()}`;
-      const context = await browser.newContext({ viewport: config.viewport, deviceScaleFactor: 1, serviceWorkers: 'block' });
+      const context = await browser.newContext({ viewport: config.viewport, deviceScaleFactor: profile === 'desktop' ? 1 : 2,
+        hasTouch: profile !== 'desktop', serviceWorkers: 'block' });
+      if (localTile) {
+        // This mode measures local generation and input with synthetic raster
+        // tiles. It must never be mistaken for a network or visual accuracy test.
+        const headers = { 'access-control-allow-origin': '*' };
+        await context.route(url => url.origin !== origin, route => {
+          const path = new URL(route.request().url()).pathname;
+          if (path.endsWith('.webp')) return route.fulfill({ body: localTile, headers, contentType: 'image/webp' });
+          if (path.endsWith('.txt')) return route.fulfill({ body: path.includes('previous') ? '876311' : '876312', headers });
+          return route.fulfill({ status: 204, headers });
+        });
+      }
       if (dailyReplay) await context.addInitScript(installDailyTransport, { origin, path: fixturePath });
       context.setDefaultTimeout(15000);
       context.setDefaultNavigationTimeout(45000);
@@ -176,31 +199,55 @@ try {
       };
       let page = await context.newPage(); watch(page);
       const camera = config.camera;
-      const url = seed => `${origin}/?m=dy&se=${seed}&x=${camera.x}&y=${camera.y}&z=${camera.z}&lng=en&terrain-presentation=${presentation}`;
+      const engine = variant.label === 'candidate' && options.drawer === 'resident' ? '&map-engine=resident' : '';
+      const url = (seed, pos = camera) => `${origin}/?m=dy&se=${seed}&x=${pos.x}&y=${pos.y}&z=${pos.z}&lng=en&terrain-presentation=${presentation}${engine}`;
+      // Match noitamap-mod/noitamap/init.lua construct_url() for the dynamic
+      // host. The bit fields are fixture saves and contain no player data.
+      const modURL = (seed, pos, u = 'AQAAAAA', p = '1.AAAAAAAAAAAAAA', sun = 0) => {
+        const target = new URL(origin);
+        target.search = new URLSearchParams({ x: String(pos.x), y: String(pos.y), z: '930',
+          m: 'dynamic-main-branch', src: 'mod', se: String(seed), u, p, sun: String(sun) }).toString();
+        if (engine) target.searchParams.set('map-engine', 'resident');
+        if (presentation !== 'gpu') target.searchParams.set('terrain-presentation', presentation);
+        return target;
+      };
       const begin = () => page.evaluate(() => {
-        const p = window.__mapPerformance; p.start = performance.now(); p.logs = []; p.frames = []; p.tasks = []; p.inputs = [];
+        const p = window.__mapPerformance; p.start = performance.now(); p.logs = []; p.frames = []; p.tasks = []; p.inputs = []; p.usable = undefined;
       });
-      const ready = async seed => page.waitForFunction(seed => {
+      const ready = async seed => page.waitForFunction(({ seed, worlds }) => {
         const h = window.__noitamap, generation = window.noitamap?.getGeneration?.();
         if (h?.getSeedParams().seed !== seed || generation?.seed !== seed) return false;
         const viewer = h.osd.viewer ?? h.osd;
         const terrain = viewer.world._items.find(item => item.source?.__instantViewport);
         // Older comparison builds do not distinguish a restored snapshot from
         // a configured renderer. Report that capability separately in snapshot.
-        return (!h.getIndexingState || h.getIndexingState() === 'ready')
-          && terrain?.source.instantStats?.liveRendererReady !== false
-          && [-1, 0, 1].every(pw => generation.poisByPW?.[pw + ',0'] && generation.pixelScenesByPW?.[pw + ',0'])
-          && !document.querySelector('#dynamicGenerateButton .spinner-border')
-          && !document.getElementById('map-loading-strip')?.classList.contains('visible');
-      }, seed, { timeout: 120000, polling: 50 });
+        if ((h.getIndexingState && h.getIndexingState() !== 'ready')
+          || terrain?.source.instantStats?.liveRendererReady === false
+          || !worlds.every(pw => generation.poisByPW?.[pw + ',0'] && generation.pixelScenesByPW?.[pw + ',0'])
+          || document.querySelector('#dynamicGenerateButton .spinner-border')) return false;
+        const strip = document.getElementById('map-loading-strip');
+        const visible = strip?.classList.contains('visible');
+        if (visible && !strip.classList.contains('fade-out')) return false;
+        // Record the first usable frame separately from the end of the fade.
+        // The existing comparison still includes that animation.
+        window.__mapPerformance.usable ??= performance.now();
+        return !visible;
+      }, { seed, worlds: profile === 'phone' ? [0] : [-1, 0, 1] }, { timeout: 120000, polling: 'raf' });
       const snapshot = () => page.evaluate(() => {
         const p = window.__mapPerformance, h = window.__noitamap, viewer = h.osd.viewer ?? h.osd;
         const sources = viewer.world._items.map(i => i.source);
         const terrain = sources.filter(s => s.__instantViewport).map(s => JSON.parse(JSON.stringify(s.instantStats)));
         const generation = window.noitamap.getGeneration();
+        const firstPaint = p.logs.find(entry => entry.text.startsWith('[DynamicMap] First paint'));
         const percentile = values => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * .95) - 1] : null;
         return {
+          usableMs: p.usable == null ? null : p.usable - p.start,
+          selectedWorlds: generation.parallelWorlds,
+          drawer: viewer.drawer?.setMarkers ? 'resident' : 'standard',
           searchState: h.getIndexingState?.() ?? 'unavailable',
+          firstPaintMs: firstPaint ? firstPaint.time - p.start : null,
+          searchBuildMs: performance.getEntriesByName('noitamap.search.ready')
+            .filter(entry => entry.startTime >= p.start).at(-1)?.detail?.buildMs ?? null,
           rendererReady: terrain[0]?.liveRendererReady ?? null,
           inputToSecondFrameP95Ms: percentile(p.inputs), inputSamples: p.inputs.length,
           p95FrameGapMs: percentile(p.frames.map(f => f.ms)),
@@ -219,8 +266,9 @@ try {
         await ready(seed); const state = await snapshot();
         if (started !== undefined) state.durationMs = Date.now() - started;
         if (state.poiCount < 1000) throw Error('Incomplete POI data');
+        if (engine && state.drawer !== 'resident') throw Error('Requested drawer was not installed');
         if (baked) {
-          if (!state.baked || state.terrain.length || state.bakedSources.length !== 3) throw Error('Expected three baked worlds and no live terrain');
+          if (!state.baked || state.terrain.length || state.bakedSources.length !== (profile === 'phone' ? 1 : 3)) throw Error('Expected three baked worlds and no live terrain');
         } else if (state.baked || state.terrain[0]?.backend !== expectedBackend) throw Error('Unexpected renderer/fallback');
         // Distinguish slow boot/network work from generation/presentation.
         const startup = await page.evaluate(() => ({
@@ -237,7 +285,7 @@ try {
         return state;
       };
       const changeSeed = async (label, seed) => { await begin(); await page.evaluate(seed => window.__noitamap.setSeedParams(seed), seed); return record(label, seed); };
-      const handoff = async (label, seed, x, u, p, positionOnly = false) => {
+      const handoff = async (label, seed, x, u, p, positionOnly = false, sun = 0) => {
         const original = await snapshot(); await begin();
         const started = Date.now(), duplicate = await context.newPage();
         watch(duplicate);
@@ -250,8 +298,12 @@ try {
           });
           return 'closed';
         };
-        const target = new URL(url(seed));
-        for (const [key, value] of Object.entries({ ...config.modCamera, x, u, p, src: 'mod' })) target.searchParams.set(key, String(value));
+        const target = config.modLaunch ? modURL(seed, { ...config.modCamera, x }, u, p, sun) : new URL(url(seed));
+        if (!config.modLaunch) {
+          // Legacy CI references use the original shorthand links.
+          for (const [key, value] of Object.entries({ ...config.modCamera, x, u, p, src: 'mod' }))
+            target.searchParams.set(key, String(value));
+        }
         await duplicate.goto(target.href, { waitUntil: 'domcontentloaded' }).catch(closedDuringRead);
         // Playwright's independently-created tabs are not always script-
         // closable. Close the acknowledged placeholder before timing terrain,
@@ -271,11 +323,11 @@ try {
           }
         }
         await page.bringToFront();
-        await page.waitForFunction(({ seed, x, u, p }) => {
+        await page.waitForFunction(({ seed, x, u, p, sun }) => {
           const params = new URLSearchParams(location.search), h = window.__noitamap;
           return h?.getSeedParams().seed === seed && params.get('u') === u && params.get('p') === p
-            && Math.abs(h.osd.viewport.getCenter(true).x - x) < 1;
-        }, { seed, x, u, p }, { timeout: 120000 });
+            && (sun == null || params.get('sun') === String(sun)) && Math.abs(h.osd.viewport.getCenter(true).x - x) < 1;
+        }, { seed, x, u, p, sun: config.modLaunch ? sun : null }, { timeout: 120000 });
         const state = await record(label, seed, false, started);
         result.phases.at(-1).handoff = usedNewTab ? 'new-tab' : 'existing-tab';
         if (variant.label === 'candidate' && (state.documentId !== original.documentId || (positionOnly
@@ -283,19 +335,39 @@ try {
           throw Error('Mod launch lost the warm document or a position-only update rebuilt terrain');
       };
       try {
-        await page.goto(url(scenario === 'baked' ? daily.seed : config.seed), { waitUntil: 'domcontentloaded' });
+        const coldMod = config.modLaunch && scenario === 'direct';
+        const startURL = coldMod ? modURL(config.seed, config.modCamera).href
+          : url(scenario === 'baked' ? daily.seed : config.seed);
+        await page.goto(startURL, { waitUntil: 'domcontentloaded' });
         if (scenario === 'baked') {
           await record('baked-start', daily.seed, true);
           await changeSeed('first-dynamic', config.seed);
         } else {
-          await record('cold-start', config.seed);
+          const cold = await record(coldMod ? 'mod-browser-cold' : 'cold-start', config.seed);
+          if (coldMod) {
+            if (new URL(cold.url).searchParams.has('src')) throw Error('Mod discovery did not complete');
+            if (Math.hypot(cold.camera.center.x - config.modCamera.x, cold.camera.center.y - config.modCamera.y) > 1 ||
+                Math.abs(cold.camera.zoom / (2 ** (-config.modCamera.z / 100)) - 1) > .01) throw Error('Incorrect initial mod camera');
+            await page.close();
+            page = await context.newPage(); watch(page);
+            const other = { x: profile === 'phone' ? -123 : -29878, y: 6625, z: 930 };
+            await page.goto(modURL(config.seed, other).href, { waitUntil: 'domcontentloaded' });
+            const reopened = await record('mod-browser-reopened', config.seed);
+            if (reopened.logs.some(l => l.text.startsWith('[DynamicMap] Generating seed ')) ||
+                Math.hypot(reopened.camera.center.x - other.x, reopened.camera.center.y - other.y) > 1 ||
+                Math.abs(reopened.camera.zoom / (2 ** (-other.z / 100)) - 1) > .01)
+              throw Error('Closed-tab mod launch failed to restore the requested camera');
+          }
           await changeSeed('warm-new-seed', config.nextSeed);
           await changeSeed('cached-return', config.seed);
           await page.reload({ waitUntil: 'domcontentloaded' });
           const reload = await record('cached-reload', config.seed);
           if (reload.logs.some(l => l.text.startsWith('[DynamicMap] Generating seed '))) throw Error('Cached reload regenerated the primary map');
           // A real URL navigation, independent of in-page seed changes.
-          await page.goto(url(config.seed).replace(`x=${camera.x}&`, `x=${camera.x + 1}&`), { waitUntil: 'domcontentloaded' });
+          const revisit = new URL(url(config.seed, { ...camera, x: camera.x + 1 }));
+          if (coldMod) for (const key of ['u', 'p', 'sun'])
+            revisit.searchParams.set(key, new URL(startURL).searchParams.get(key));
+          await page.goto(revisit.href, { waitUntil: 'domcontentloaded' });
           const navigated = await record('cached-url-navigation', config.seed);
           if (navigated.logs.some(l => l.text.startsWith('[DynamicMap] Generating seed '))) throw Error('Cached URL navigation regenerated the primary map');
           if (config.handoffs) {
@@ -304,6 +376,24 @@ try {
             await handoff('mod-position-only', modSeed, config.modCamera.x + 3, 'AQAAAAA', '1.AAAAAAAAAAAAAA', true);
             await handoff('mod-unlocks', modSeed, config.modCamera.x + 4, 'AgAAAAA', '1.AAAAAAAAAAAAAA');
             await handoff('mod-pillars', modSeed, config.modCamera.x + 5, 'AgAAAAA', '1.AgAAAAAAAAAAAA');
+            if (coldMod) await handoff('mod-suns', modSeed, config.modCamera.x + 6, 'AgAAAAA', '1.AgAAAAAAAAAAAA', false, 3);
+          }
+        }
+        if (config.modLaunch) {
+          const before = await snapshot();
+          await begin();
+          const west = profile === 'phone' ? -123 : -41900;
+          await page.evaluate(x => {
+            const h = window.__noitamap, v = (h.osd.viewer ?? h.osd).viewport;
+            v.panTo({ x, y: 8567 }, true);
+            v.zoomTo(2 ** (-1357 / 100), undefined, true);
+          }, west);
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          const jumped = await record('unseen-camera', before.seed);
+          if (Math.hypot(jumped.camera.center.x - west, jumped.camera.center.y - 8567) > 1 ||
+              Math.abs(jumped.camera.zoom / (2 ** (-1357 / 100)) - 1) > .01 || jumped.poiCount !== before.poiCount ||
+              jumped.logs.some(l => /^\[DynamicMap\] (?:Generating|Rendering) seed/.test(l.text))) {
+            throw Error('Camera jump rebuilt the world or missed its target');
           }
         }
         await page.evaluate(camera => {
@@ -370,7 +460,12 @@ try {
     machine: { cpu: cpus()[0]?.model, cores: availableParallelism(), platform: process.platform } }, null, 2));
   // Only the aggregate job publishes to the workflow page. Worker tables
   // remain in their artifacts so six partial reports cannot bury the verdict.
-  const summary = dailyPreflightSummary(dailyPreflight) + markdownSummary(comparison, runs);
+  const scope = [
+    localTile && 'Synthetic background tiles and local assets. Network and static terrain accuracy are excluded.',
+    config.modLaunch && 'Browser URL replay only. No in-game keypress or OS launcher time is included.',
+    profile !== 'desktop' && 'Touch viewport emulation on a desktop host.',
+  ].filter(Boolean);
+  const summary = (scope.length ? scope.join(' ') + '\n\n' : '') + dailyPreflightSummary(dailyPreflight) + markdownSummary(comparison, runs);
   await writeFile(join(out, 'summary.txt'), summary);
   console.log(selectedTrial === null ? summary
     : `[Performance] ${kind} trial ${selectedTrial}/${config.repeats}: ${runs.filter(run => run.valid).length}/${runs.length} journeys valid; see the overall deploy verdict.`);

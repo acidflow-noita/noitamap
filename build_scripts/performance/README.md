@@ -41,3 +41,59 @@ npm test -- tests/performance-packaging.test.ts tests/performance-comparison.tes
 Actual runner-time savings and container graphics compatibility must be checked
 in the next GitHub Actions run. A local unit test or successful Pages deployment
 does not establish those results. Manual browser testing remains separate.
+
+## Engine and mod comparisons
+
+Build a clean base and candidate with the pinned submodules and production
+assets. Supply their build directories in a versions file, using the actual
+commit hashes for each build.
+
+```json
+[
+  {"label": "previous", "root": "/path/to/base/dist", "commit": "<base SHA>"},
+  {"label": "candidate", "root": "/path/to/candidate/dist", "commit": "<candidate SHA>"}
+]
+```
+
+For a local comparison with no external requests, generate a solid WebP
+underlay and run the same inputs on both builds.
+
+```sh
+node --input-type=module -e "import sharp from 'sharp'; await sharp({create:{width:516,height:516,channels:3,background:'#312744'}}).webp().toFile('/tmp/map-background.webp')"
+node build_scripts/performance/run.mjs --versions=/path/to/versions.json \
+  --baked=false --background-fixture=/tmp/map-background.webp --headless=true \
+  --browser=chromium --graphics=vulkan --repeats=3 --mod-launch=true
+```
+
+The synthetic underlay isolates the local app, generator and dynamic drawing.
+It cannot establish network costs, static tile accuracy or the appearance of
+a finished map. For published Daily checks, omit the fixture and baked
+switches. The run records browser startup separately. The mod scenarios
+replay the dynamic URL format from `noitamap-mod/noitamap/init.lua` using
+synthetic flag values. They cover a fresh document, a closed tab reopened at
+a different camera, and an existing tab. Measuring actual M-key latency also
+requires the game, companion mod, OS launch and browser handoff.
+
+- Use `--graphics=vulkan` for a supported hardware Vulkan Chromium setup.
+  The runner checks the reported renderer. The existing software modes are
+  `swiftshader` and `mesa`. Use `--browser=firefox` for Firefox.
+- Use `--drawer=resident` to opt the candidate into the experimental local
+  drawer. Reproduce it interactively with `?map-engine=resident` on localhost.
+  The regular drawing path remains the default. Run
+  `node tests/map-drawer.browser.mjs` and
+  `PROBE_BROWSER=firefox node tests/map-drawer.browser.mjs` for WebGL checks.
+- `--profile=phone` and `--profile=tablet` use touch-enabled desktop browser
+  contexts at 390 × 832 and 1024 × 768 CSS pixels with device scale factor 2.
+  The phone uses the app's default light mode. Test on physical devices as
+  well before drawing conclusions about their graphics or memory limits.
+
+Each phase records first paint, search state, renderer readiness where the
+build exposes it, selected worlds, longest frame and p95 frame gaps.
+`usableMs` records the first qualifying sample after the requested seed,
+search, world data and renderer checks pass and the loading strip begins
+fading. `durationMs` still includes the end of that fade. The
+`inputToSecondFrameP95Ms` value estimates scheduling latency from an input
+event through two animation callbacks. It cannot measure when the physical
+display scanned out the pixels. Disk transaction timing is reported
+separately. Check search and marker interactions, visual continuity and
+newly visible detail directly before accepting a renderer.
