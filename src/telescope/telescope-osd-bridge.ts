@@ -5484,9 +5484,26 @@ export async function renderGenerationResult(
 
   // Prepare the world-wide hit targets alongside terrain in their own worker.
   // Local fallback stays behind the first terrain frame.
-  const prepareMarkers = () => buildMarkerData(result, markerRequest.signal, true).then(
-    value => ({ value }), error => ({ error }),
-  );
+  const prepareMarkers = async () => {
+    try {
+      const value = await buildMarkerData(result, markerRequest.signal, true);
+      markerRequest.signal.throwIfAborted();
+      // Compile the draw commands and prime the atlas during scene composition.
+      // The source stays detached until the terrain and hit index are published.
+      const visible = bakedDecorations
+        ? legacyBakedMarkerData(value, result.bakedMimicSpritesVersionByPW, result.bakedPhysicsSpritesVersionByPW) : value;
+      if (!visible) return { value };
+      const source = createMarkerTileSource(visible);
+      try {
+        await source.prepareOverview?.(viewer, markerRequest.signal);
+        markerRequest.signal.throwIfAborted();
+        return { value, visible, source };
+      } catch (error) {
+        source.destroy?.();
+        throw error;
+      }
+    } catch (error) { return { error }; }
+  };
   const markerDataReady = bakedDZIs?.length || (typeof Worker !== 'undefined' && canPrepareMarkersInWorker(result))
     ? prepareMarkers() : undefined;
 
@@ -5663,17 +5680,13 @@ export async function renderGenerationResult(
 
       const emitItemsDone = markerRequest.completeProgress;
 
-      const visibleMarkerData = bakedDecorations
-        ? legacyBakedMarkerData(markerData, result.bakedMimicSpritesVersionByPW, result.bakedPhysicsSpritesVersionByPW) : markerData;
+      const { visible: visibleMarkerData, source: markerTileSource } = markerOutcome;
       if (!visibleMarkerData) {
         // This world's DZI already contains all current sprite artwork.
         emitItemsDone();
       } else {
         // 2. Add as a custom OSD tiled layer
         if (bakedDecorations && bakedDZIs) clipLegacyStatueNuggets(bakedDZIs, visibleMarkerData.items);
-        const markerTileSource = createMarkerTileSource(visibleMarkerData);
-        await markerTileSource.prepareOverview?.(viewer, markerRequest.signal);
-        if (!markerRequest.isCurrent()) { markerTileSource.destroy?.(); return; }
         viewer.addTiledImage({
           tileSource: markerTileSource,
           x: visibleMarkerData.originX,

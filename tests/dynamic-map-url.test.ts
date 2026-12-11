@@ -1002,7 +1002,7 @@ describe('dynamic seed URL identity', () => {
       await flushFrames();
       expect(prepareInstantTerrainResources).toHaveBeenCalledWith(live, expect.any(Function));
       expect(prefetchAllSceneBitmaps).toHaveBeenCalledOnce();
-      expect(prewarmAlt).toHaveBeenLastCalledWith(77, false, true, 'normal', 0);
+      expect(prewarmAlt).toHaveBeenLastCalledWith(77, false, false, 'normal', 0);
     } finally { pipeline.clearDynamicMap(viewer); frame.mockRestore(); }
   });
 

@@ -104,6 +104,22 @@ describe('independent live-map startup work', () => {
     expect(generateDynamicMap).toHaveBeenCalledTimes(kind === 'live hit' ? 0 : 1);
   });
 
+  it('stages search while drawing, publishes only when drawn and never blocks on storage', async () => {
+    const paint = barrier(), disk = barrier(), stage = vi.fn(), commit = vi.fn();
+    vi.mocked(renderGenerationResult).mockImplementation(async () => { await paint.promise; });
+    vi.mocked(cacheGeneration).mockReturnValue(disk.promise);
+    const request = runDynamicMap(42, true, { viewer: {}, onPreparePOIs: stage, onPOIsReady: commit });
+    try {
+      await vi.waitFor(() => expect(stage).toHaveBeenCalledOnce());
+      expect(commit).not.toHaveBeenCalled();
+      paint.resolve();
+      await vi.waitFor(() => expect(commit).toHaveBeenCalledOnce());
+      expect(commit.mock.calls[0][0]).toBe(stage.mock.calls[0][0]);
+      disk.resolve();
+      expect(await request).toBe(generated);
+    } finally { paint.resolve(); disk.resolve(); }
+  });
+
   it('starts the side worlds on a cache miss while presentation assets are loading', async () => {
     const artwork = barrier();
     vi.mocked(initTelescope).mockImplementation(options => options?.presentationOnly ? artwork.promise : Promise.resolve());

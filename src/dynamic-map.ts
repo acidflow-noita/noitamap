@@ -58,7 +58,9 @@ export interface DynamicMapOptions {
   ngPlus?: number;
   /** OSD viewer instance */
   viewer: any;
-  /** Called with flat POI list so dynamic search can index it */
+  /** Stage indexing concurrently with rendering. Visibility waits for onPOIsReady. */
+  onPreparePOIs?: (pois: DynamicPOI[], world?: string) => void;
+  /** Commit the search and interaction data for a successfully rendered world. */
   onPOIsReady?: (pois: DynamicPOI[]) => void;
   /** Invalidate outgoing interactions immediately, before seed resolution awaits network work. */
   onMapReplacementStart?: () => void;
@@ -534,8 +536,8 @@ async function runDynamicMapRequest(
     let t: number;
     let result: GenerationResult | null = null;
     let restoreTerrain = false;
-    let recentScenes: ReturnType<typeof restoreRecentSceneBitmaps> | undefined;
     let saving: Promise<void> | undefined;
+    let recentScenes: ReturnType<typeof restoreRecentSceneBitmaps> | undefined;
     // Daily equipment differs from a normal run of the same seed.
     // Keep old daily records out of this lookup without clearing terrain assets.
     let cacheKey = generationCacheKey(seed, unlockKey, isDaily, gameMode, ngPlus);
@@ -621,8 +623,11 @@ async function runDynamicMapRequest(
       console.log(`[DynamicMap] Generation: ${((performance.now() - t) / 1000).toFixed(2)}s`);
 
       result.worldCacheKey = worldCacheKey;
-      // Save alongside rendering. A reload after completion must see the committed snapshot.
-      saving = cacheGeneration(cacheKey, seed, result).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
+      // Persistence is optional. Navigation and indexing never wait for the disk.
+      const saveStarted = performance.now();
+      saving = cacheGeneration(cacheKey, seed, result).then(() => {
+        performance.measure?.("noitamap.generation.persistence", { start: saveStarted });
+      }).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
     }
     } // end telescope path
 
@@ -690,6 +695,17 @@ async function runDynamicMapRequest(
       void ensureTelescopeCacheVersion().then(() => cacheGeneration(cacheKey, seed, result, publication)).catch(() => {});
     }
 
+    // Start the search worker during artwork preparation. Only the current
+    // generation may stage results, and only a completed render publishes.
+    const world = result.worldCacheKey;
+    let prepared: DynamicPOI[] | undefined;
+    const search = onPOIsReady && opts.onPreparePOIs ? publishSearchPOIs(result, pois => {
+      opts.onPreparePOIs!(pois, world);
+      prepared = pois;
+    }, myToken).catch(error => {
+      if (myToken === generationToken) console.warn("[DynamicMap] Retrying search preparation after render:", error);
+    }) : undefined;
+
     // 5. Render onto OSD (skeleton placeholders are removed inside after real biome backgrounds load)
     t = performance.now();
     console.log(
@@ -725,11 +741,8 @@ async function runDynamicMapRequest(
     await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, cacheKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain, recentScenes);
     if (myToken !== generationToken) return null;
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);
-    if (saving) await saving;
-    if (myToken !== generationToken) return null;
     lastResult = result;
     setWeatherTerrain(viewer, result);
-    dynamicRendered = true;
 
     // Log summary of what was generated
     const allPois = Object.values(result.poisByPW).flat();
@@ -745,28 +758,33 @@ async function runDynamicMapRequest(
     // 5. Export flat POI list for search
     t = performance.now();
     if (onPOIsReady) {
-      await publishSearchPOIs(result, onPOIsReady, myToken);
+      if (search) await search;
+      if (myToken !== generationToken) return null;
+      if (prepared) onPOIsReady(prepared);
+      else await publishSearchPOIs(result, onPOIsReady, myToken);
       if (myToken !== generationToken) return null;
     }
-    console.log(`[DynamicMap] POI export + index: ${((performance.now() - t) / 1000).toFixed(2)}s`);
+    console.log(`[DynamicMap] POI publication: ${((performance.now() - t) / 1000).toFixed(2)}s`);
 
-    const warmAlternate = async (generate: boolean) => {
-      try { await prewarmAlt(seed, isDaily, generate, gameMode, ngPlus); }
-      catch (e) { console.warn("[DynamicMap] alt-unlocks pre-warm failed:", e); }
-    };
-    if (restoreTerrain || bakedData?.probe.baked) void warmAlternate(false);
+    // Keep the completion/refresh contract, but let the map and its search
+    // index serve interactions while the cache transaction finishes.
+    if (saving) await saving;
+    if (myToken !== generationToken) return null;
+    dynamicRendered = true;
+
+    // Only a previously selected unlock view warrants another generation.
+    // The card toggle calls requestVariant when the user picks something new.
+    void Promise.resolve(prewarmAlt(seed, isDaily, false, gameMode, ngPlus)).catch(error =>
+      console.warn("[DynamicMap] Selected unlock variant unavailable:", error));
     if (!bakedData?.probe.baked) {
       const lifetime = scenePrefetchLifetime = new AbortController();
       const gate = createScenePrefetchGate(viewer, lifetime.signal);
-      // An initial paint can precede a zoom or pan. Give visible tiles first
-      // use of the renderer before generating the alternate unlock state.
-      const alternate = !restoreTerrain && gate.wait().then(ready => {
-        if (ready && myToken === generationToken) return warmAlternate(true);
-      });
-      void Promise.allSettled([alternate, prefetchAllSceneBitmaps(() => myToken === generationToken, gate.wait)]).then(() => {
-        gate.dispose();
-        if (scenePrefetchLifetime === lifetime) scenePrefetchLifetime = undefined;
-      });
+      void Promise.resolve(prefetchAllSceneBitmaps(() => myToken === generationToken, gate.wait))
+        .catch(error => console.warn("[DynamicMap] Scene prefetch failed:", error))
+        .finally(() => {
+          gate.dispose();
+          if (scenePrefetchLifetime === lifetime) scenePrefetchLifetime = undefined;
+        });
     }
 
     return result;

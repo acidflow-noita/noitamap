@@ -77,6 +77,32 @@ beforeAll(async () => {
   });
 });
 describe("scheduled dynamic search indexing", () => {
+  it("holds a finished index until the matching terrain is committed and reuses its work", async () => {
+    vi.useFakeTimers();
+    const { search, indexes } = fixture(), pois = records(400);
+    search.prepareDynamicPOIs(pois, "seed-a");
+    await vi.runAllTimersAsync();
+    expect(search.getIndexingState()).toBe("indexing");
+    expect(indexes[0].add).toHaveBeenCalledTimes(pois.length + 11); // synthetic orbs
+    search.setDynamicPOIs(pois, "seed-a");
+    expect(search.getIndexingState()).toBe("ready");
+    expect(indexes).toHaveLength(1);
+  });
+
+  it("discards an obsolete candidate and waits for a pending replacement", async () => {
+    vi.useFakeTimers();
+    const { search, indexes } = fixture(), fresh = records(400, "new");
+    search.prepareDynamicPOIs(records(400, "old"), "old");
+    search.discardPreparedPOIs();
+    search.prepareDynamicPOIs(fresh, "new");
+    search.setDynamicPOIs(fresh, "new");
+    expect(search.getIndexingState()).toBe("indexing");
+    await vi.runAllTimersAsync();
+    expect(search.getIndexingState()).toBe("ready");
+    expect(indexes[0].add).not.toHaveBeenCalled();
+    expect(indexes[1].add).toHaveBeenCalledTimes(fresh.length + 11);
+  });
+
   it("yields before large builds and between bounded batches, publishing a complete index atomically", () => {
     vi.useFakeTimers();
     const { search, sink, indexes } = fixture(),

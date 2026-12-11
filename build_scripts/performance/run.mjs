@@ -20,7 +20,7 @@ const presentation = options.terrain || 'gpu';
 if (!['gpu', 'worker'].includes(presentation)) throw Error('terrain must be gpu or worker');
 const expectedBackend = presentation === 'gpu' ? 'main-gpu' : 'worker';
 const graphicsMode = options.graphics || 'swiftshader';
-if (!['swiftshader', 'mesa'].includes(graphicsMode)) throw Error('graphics must be swiftshader or mesa');
+if (!['swiftshader', 'mesa', 'vulkan'].includes(graphicsMode)) throw Error('graphics must be swiftshader, mesa or vulkan');
 if (!['chromium', 'firefox'].includes(kind) || !variants.some(v => v.label === 'candidate')) throw Error('Invalid browser/version configuration');
 config.repeats = Number(options.repeats || config.repeats);
 config.handoffs = options.handoffs !== 'false';
@@ -62,7 +62,8 @@ const launch = () => browserType.launch({
   ...(kind === 'chromium' ? { args: [
     ...(process.platform === 'linux' && options.headless !== 'true' ? ['--ozone-platform=x11'] : []),
     '--use-gl=angle',
-    ...(graphicsMode === 'mesa' ? ['--use-angle=gl', '--ignore-gpu-blocklist']
+    ...(graphicsMode === 'vulkan' ? ['--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist']
+      : graphicsMode === 'mesa' ? ['--use-angle=gl', '--ignore-gpu-blocklist']
       : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
     '--host-resolver-rules=MAP www.googletagmanager.com ~NOTFOUND,MAP static.cloudflareinsights.com ~NOTFOUND',
   ] } : {}),
@@ -131,7 +132,15 @@ try {
       context.setDefaultTimeout(15000);
       context.setDefaultNavigationTimeout(45000);
       await context.addInitScript(() => {
-        const probe = window.__mapPerformance = { documentId: Math.random().toString(36), logs: [], frames: [], tasks: [], start: 0 };
+        const probe = window.__mapPerformance = { documentId: Math.random().toString(36), logs: [], frames: [], tasks: [], inputs: [], start: 0 };
+        // Double rAF includes a paint opportunity. This is a latency proxy,
+        // not a hardware input-to-scanout timestamp.
+        for (const type of ['wheel', 'pointerdown', 'pointermove', 'touchmove']) {
+          addEventListener(type, event => {
+            const time = event.timeStamp, inputs = probe.inputs;
+            requestAnimationFrame(() => requestAnimationFrame(() => inputs.push(performance.now() - time)));
+          }, { capture: true, passive: true });
+        }
         let previous = performance.now();
         requestAnimationFrame(function tick(t) { probe.frames.push({ start: previous, end: t, ms: t - previous }); previous = t; requestAnimationFrame(tick); });
         if (PerformanceObserver.supportedEntryTypes.includes('longtask')) new PerformanceObserver(list => {
@@ -169,11 +178,18 @@ try {
       const camera = config.camera;
       const url = seed => `${origin}/?m=dy&se=${seed}&x=${camera.x}&y=${camera.y}&z=${camera.z}&lng=en&terrain-presentation=${presentation}`;
       const begin = () => page.evaluate(() => {
-        const p = window.__mapPerformance; p.start = performance.now(); p.logs = []; p.frames = []; p.tasks = [];
+        const p = window.__mapPerformance; p.start = performance.now(); p.logs = []; p.frames = []; p.tasks = []; p.inputs = [];
       });
       const ready = async seed => page.waitForFunction(seed => {
         const h = window.__noitamap, generation = window.noitamap?.getGeneration?.();
-        return h?.getSeedParams().seed === seed && generation?.seed === seed
+        if (h?.getSeedParams().seed !== seed || generation?.seed !== seed) return false;
+        const viewer = h.osd.viewer ?? h.osd;
+        const terrain = viewer.world._items.find(item => item.source?.__instantViewport);
+        // Older comparison builds do not distinguish a restored snapshot from
+        // a configured renderer. Report that capability separately in snapshot.
+        return (!h.getIndexingState || h.getIndexingState() === 'ready')
+          && terrain?.source.instantStats?.liveRendererReady !== false
+          && [-1, 0, 1].every(pw => generation.poisByPW?.[pw + ',0'] && generation.pixelScenesByPW?.[pw + ',0'])
           && !document.querySelector('#dynamicGenerateButton .spinner-border')
           && !document.getElementById('map-loading-strip')?.classList.contains('visible');
       }, seed, { timeout: 120000, polling: 50 });
@@ -182,7 +198,15 @@ try {
         const sources = viewer.world._items.map(i => i.source);
         const terrain = sources.filter(s => s.__instantViewport).map(s => JSON.parse(JSON.stringify(s.instantStats)));
         const generation = window.noitamap.getGeneration();
-        return { documentId: p.documentId, durationMs: performance.now() - p.start, seed: generation.seed, baked: h.isBakedSeed(), terrain,
+        const percentile = values => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * .95) - 1] : null;
+        return {
+          searchState: h.getIndexingState?.() ?? 'unavailable',
+          rendererReady: terrain[0]?.liveRendererReady ?? null,
+          inputToSecondFrameP95Ms: percentile(p.inputs), inputSamples: p.inputs.length,
+          p95FrameGapMs: percentile(p.frames.map(f => f.ms)),
+          persistenceMs: performance.getEntriesByName('noitamap.generation.persistence')
+            .filter(entry => entry.startTime >= p.start).at(-1)?.duration ?? null,
+          documentId: p.documentId, durationMs: performance.now() - p.start, seed: generation.seed, baked: h.isBakedSeed(), terrain,
           // A stable semantic state check, independent of console wording.
           poiCount: Object.values(generation.poisByPW).reduce((n, list) => n + list.length, 0),
           bakedSources: sources.filter(s => /(?:daily|previous-daily)-(?:left|middle|right)\./.test(String(s.tilesUrl ?? ''))).map(s => s.tilesUrl),
@@ -323,7 +347,7 @@ try {
           return { webgl2: true, renderer: gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER), pixel: [...pixel], error: gl.getError() };
         });
         if (!result.graphics.webgl2 || result.graphics.error || result.graphics.pixel.join() !== '255,0,255,255') throw Error('Graphics probe failed');
-        if (kind === 'chromium' && !new RegExp(graphicsMode === 'mesa' ? 'llvmpipe|softpipe' : 'SwiftShader', 'i').test(result.graphics.renderer))
+        if (kind === 'chromium' && !new RegExp(graphicsMode === 'vulkan' ? '^(?!.*(?:SwiftShader|llvmpipe|softpipe)).*Vulkan' : graphicsMode === 'mesa' ? 'llvmpipe|softpipe' : 'SwiftShader', 'i').test(result.graphics.renderer))
           throw Error(`Unexpected graphics driver for ${graphicsMode}: ${result.graphics.renderer}`);
         if (result.errors.length || result.requestErrors.length) throw Error('Browser or required asset errors; see report');
         if (result.logs.some(l => /Pipeline failed|Using approximate terrain|worker timed out|backend.*failed/i.test(l))) throw Error('Terrain failed or fell back');

@@ -98,6 +98,20 @@ describe('POI refresh after background unlock generation', () => {
     expect(f.unifiedSearch.setDynamicPOIs).not.toHaveBeenCalled();
   });
 
+  it('generates only an explicit selection, including on a restored view', async () => {
+    const f = await fixture('&u=AQAAAAA');
+    await f.prewarmAlt(92, false, false);
+    expect(generate).not.toHaveBeenCalled();
+    f.setActiveDescriptor('none');
+    await Promise.all([f.prewarmAlt(92, false, false), f.requestVariant('none')]);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(f.isVariantReady('none')).toBe(true);
+    expect(f.isVariantReady('all')).toBe(false);
+    await f.prewarmAlt(93, false, false);
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(f.isVariantReady('none', 93)).toBe(true);
+  });
+
   it('applies a selected pending variant once, ignoring the other variant finishing later', async () => {
     const f = await fixture('&u=AQAAAAA');
     f.setActiveDescriptor('all');

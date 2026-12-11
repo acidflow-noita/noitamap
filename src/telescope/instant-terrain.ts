@@ -596,6 +596,7 @@ export async function addInstantTerrain(
   let failed = false,
     painted = false;
   const stats = {
+    liveRendererReady: false,
     backend: "pending",
     shaderWarmupMs: null as number | null,
     resourceMs: 0,
@@ -735,6 +736,7 @@ export async function addInstantTerrain(
       if (direct) await renderer.configureViewport(inputs);
       lifetime.signal.throwIfAborted();
       mainRenderer = renderer;
+      stats.liveRendererReady = true;
       if (restoreViewport) {
         performance.mark?.('noitamap.terrain.live-ready');
         osd.forceRedraw?.();

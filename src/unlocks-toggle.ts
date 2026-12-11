@@ -14,9 +14,7 @@
  *   - no `?u=`  → "all"
  *   - with `?u=`→ "mod"
  *
- * Non-primary variants are generated in the background after the primary
- * render finishes (biome layout is identical between variants, so the cost
- * is just POI/wand/chest rolls). POI tooltip cards swap their contents
+ * The map requests only the selected variant. POI tooltip cards swap their contents
  * instantly once the requested variant is ready; until then they show an
  * "indexing" placeholder on the lock button.
  *
@@ -296,7 +294,13 @@ function ensureVariant(seed: number, isDaily: boolean, desc: UnlockDescriptor): 
  *  don't thrash telescope's PRNG / cache. */
 export async function prewarmAlt(seed: number, isDaily: boolean, generate = true, gameMode: DynamicGameMode = "normal", ngPlus = 0): Promise<void> {
   beginAltSeed(seed, gameMode, ngPlus);
-  if (!generate) return; // Baked maps generate an alternate only when explicitly requested.
+  if (isDaily) return;
+  if (!generate) {
+    // A saved non-primary view is a real request, including after a reload.
+    const selected = getActiveDescriptor();
+    if (selected !== primaryDescriptor()) await ensureVariant(seed, false, selected);
+    return;
+  }
   const lifetime = altLifetime;
   const primary = primaryDescriptor();
   for (const desc of availableDescriptors()) {

@@ -596,6 +596,7 @@ export class UnifiedSearch extends EventEmitter2 {
   private getTelescopeSearchUrl?: (query: string) => string | undefined;
   private dynamicPOIs: DynamicPOI[] = [];
   private searchWorld?: string;
+  private stagedPOIs?: DynamicPOI[];
   private worldSearch?: WorldSearch;
   private dynamicIndex: any = null; // FlexSearch.Document index for dynamic POIs
   private dynamicPOIMap: Map<string, DynamicPOI> = new Map(); // fast id→POI lookup
@@ -1050,8 +1051,36 @@ export class UnifiedSearch extends EventEmitter2 {
     }
   }
 
-  /** Replace the dynamic POI index (called by the generation pipeline). */
+  /** A prepared index may finish before its terrain and click targets.
+   * Keep both nearest and text queries behind the existing indexing state. */
+  prepareDynamicPOIs(pois: DynamicPOI[], world?: string): void {
+    this.stagedPOIs = pois;
+    this.setIndexingState("indexing");
+    this.installDynamicPOIs(pois, world);
+  }
+
+  discardPreparedPOIs(): void {
+    if (!this.stagedPOIs) return;
+    this.stagedPOIs = undefined;
+    this.cancelDynamicIndex?.();
+    this.cancelDynamicIndex = undefined;
+    this.worldSearch?.dispose();
+    this.worldSearch = undefined;
+    this.dynamicIndexPending = false;
+    this.dynamicPOIs = [];
+    this.dynamicPOIMap.clear();
+    this.dynamicIndex = null;
+    this.searchWorld = undefined;
+  }
+
   setDynamicPOIs(pois: DynamicPOI[], world?: string): void {
+    const staged = this.stagedPOIs === pois && this.searchWorld === world;
+    this.stagedPOIs = undefined;
+    if (staged) this.setIndexingState("ready");
+    else this.installDynamicPOIs(pois, world);
+  }
+
+  private installDynamicPOIs(pois: DynamicPOI[], world?: string): void {
     this.searchWorld = world;
     // Append the true-orb synthetic POIs (see getTrueOrbPOIs) unless the
     // generation already carries real orb POIs (NG+ maps, where
@@ -1073,7 +1102,7 @@ export class UnifiedSearch extends EventEmitter2 {
   setIndexingState(state: "idle" | "indexing" | "ready"): void {
     // The map pipeline can finish before the task-sliced search index. Publish
     // ready only with the complete selected-seed index, never a partial one.
-    if (state === "ready" && this.dynamicIndexPending) return;
+    if (state === "ready" && (this.dynamicIndexPending || this.stagedPOIs)) return;
     const prev = this.indexingState;
     this.indexingState = state;
     if (prev !== state) {

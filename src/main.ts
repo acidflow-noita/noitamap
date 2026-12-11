@@ -556,6 +556,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     reportHighlights?.clear(false);
     resetPOICardContext(app.osd);
   });
+  let stagedSearch: { source: DynamicPOI[]; skip: boolean; filtered: DynamicPOI[] } | undefined;
+  const searchPOIs = (pois: DynamicPOI[], skip: boolean) => skip
+    ? pois.filter(p => p.type !== "entity" && p.type !== "enemies" && p.type !== "props")
+    : pois;
   const dynamicOpts = {
     get gameMode() { return dynamicGameMode(app.getMap()); },
     get ngPlus() { return ngPlusForMap(app.getMap(), new URLSearchParams(location.search).get("ng")); },
@@ -566,11 +570,19 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       if (pending) {
         bakedViewActive = false;
         loadingProgress.start();
-      } else loadingProgress.settle();
+      } else {
+        if (stagedSearch) {
+          unifiedSearch.discardPreparedPOIs();
+          stagedSearch = undefined;
+        }
+        loadingProgress.settle();
+      }
       assetWarmup.changed();
     },
     onGenerationCacheHit: () => loadingProgress.restoreGeneration(),
     onMapReplacementStart: () => {
+      unifiedSearch.discardPreparedPOIs();
+      stagedSearch = undefined;
       poiContextReady = false;
       spawnSharing?.setMapReady(false);
       clearCreatureSpawnBiomeFocus(osdRootElement);
@@ -603,6 +615,11 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       updateMapSelectorText(app.getMap());
       sessionSeeds.set(app.getMap(), { seed, daily: isDaily, ngPlus: dynamicOpts.ngPlus });
     },
+    onPreparePOIs: (pois: DynamicPOI[], world?: string) => {
+      const skip = isSkipCreatures(), filtered = searchPOIs(pois, skip);
+      unifiedSearch.prepareDynamicPOIs(filtered, world);
+      stagedSearch = { source: pois, skip, filtered };
+    },
     onPOIsReady: (pois: DynamicPOI[]) => {
       restorePOICardContext(app.osd);
       poiContextReady = true;
@@ -614,9 +631,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       // unwrapped from "enemies"/"props" containers carry type "entity" and
       // would otherwise still surface in search even though the map filter
       // hides them. Bosses use boss_* types and pass through.
-      const filtered = isSkipCreatures()
-        ? pois.filter((p) => p.type !== "entity" && p.type !== "enemies" && p.type !== "props")
-        : pois;
+      const skip = isSkipCreatures();
+      const filtered = stagedSearch?.source === pois && stagedSearch.skip === skip
+        ? stagedSearch.filtered : searchPOIs(pois, skip);
+      stagedSearch = undefined;
       _currentDynamicPOIs = filtered;
       unifiedSearch.setDynamicPOIs(filtered, getLastGenerationResult()?.worldCacheKey);
       unifiedSearch.setIndexingState('ready');
