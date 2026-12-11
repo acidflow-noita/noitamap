@@ -1,3 +1,12 @@
+import type { ViewportArtBounds } from './viewport-art';
+
+/** A small view only touches a handful of indexed sprites. Avoid submitting
+ * the whole world and copying a screen-sized surface for a close-up. */
+export function useSpriteBatch(bounds: ViewportArtBounds, width: number, height: number) {
+  const area = (bounds.right - bounds.left) * (bounds.bottom - bounds.top);
+  return area * 32 >= width * height;
+}
+
 /** Batch the actual sprite rectangles, in paint order, independently of camera
  * and zoom. The second rectangle is in atlas pixels, with a negative width
  * indicating a quarter turn about the centre (living wand sprites). */
@@ -65,16 +74,13 @@ void main() {
  * The 2D fallback remains available throughout a context loss or failed upload. */
 export class SpriteRenderer {
   private canvas = document.createElement('canvas');
-  private gl: WebGL2RenderingContext | null;
+  private gl?: WebGL2RenderingContext | null;
   private program?: WebGLProgram;
   private camera?: WebGLUniformLocation;
   private layers = new Map<SpriteBatch, { texture: WebGLTexture; buffer: WebGLBuffer }>();
   private failed = new WeakSet<SpriteBatch>();
 
   constructor(private redraw: () => void) {
-    this.gl = this.canvas.getContext('webgl2', {
-      alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true,
-    });
     this.canvas.addEventListener('webglcontextlost', this.lost);
     this.canvas.addEventListener('webglcontextrestored', this.restored);
   }
@@ -135,8 +141,15 @@ export class SpriteRenderer {
   }
 
   draw(ctx: CanvasRenderingContext2D, batch: SpriteBatch): boolean {
-    const gl = this.gl, { width, height } = ctx.canvas;
-    if (!gl || gl.isContextLost() || this.failed.has(batch) || !width || !height || width * height > 8 * 1024 * 1024) return false;
+    const { width, height } = ctx.canvas;
+    if (this.failed.has(batch) || !width || !height || width * height > 8 * 1024 * 1024) return false;
+    if (this.gl === undefined) {
+      this.gl = this.canvas.getContext('webgl2', {
+        alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true,
+      });
+    }
+    const gl = this.gl;
+    if (!gl || gl.isContextLost()) return false;
     try {
       if (!this.program) this.init(gl);
       const layer = this.layers.get(batch) ?? this.upload(gl, batch);

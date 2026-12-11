@@ -6,7 +6,7 @@
  * markers fall within each tile's bounds.
  */
 
-import type { SpriteBatch, SpriteRenderer } from './sprite-batch';
+import { useSpriteBatch, type SpriteBatch, type SpriteRenderer } from './sprite-batch';
 import { MarkerData } from "./poi-spatial-index";
 import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
@@ -205,7 +205,7 @@ export function createMarkerTileSource(markerData: MarkerData): any {
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (destroyed) return true;
     return drawViewportArt(context, item, viewport, bboxWidth, bboxHeight, bounds => {
-      if (renderer && batch) {
+      if (renderer && batch && useSpriteBatch(bounds, bboxWidth, bboxHeight)) {
         if (spoiler !== isSpoilerFree()) { releaseBatch(); batch = compileBatch(); }
         if (renderer.draw(context, batch)) return;
       }

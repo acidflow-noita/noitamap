@@ -1,4 +1,4 @@
-import { packScenes, type SpriteRenderer } from './sprite-batch';
+import { packScenes, useSpriteBatch, type SpriteRenderer } from './sprite-batch';
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
 import { drawViewportArt } from './viewport-art';
@@ -83,7 +83,7 @@ export function createPixelSceneTileSource(options: {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
       edges?.borders.viewport(context, area, originX, originY);
-      if (batch && options.renderer?.draw(context, batch)) {
+      if (batch && useSpriteBatch(bounds, width, height) && options.renderer?.draw(context, batch)) {
         edges?.viewport(context, area, bounds.scale, originX, originY);
         return;
       }
