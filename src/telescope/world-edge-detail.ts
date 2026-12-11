@@ -1,6 +1,6 @@
 import { createPixelTerrainOwnership } from './mountain-terrain-ownership';
 import type { GenerationResult } from './telescope-adapter';
-import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from './terrain-policy';
+import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from './terrain-metadata';
 import { prepareTerrainPlane, planeAtWorldY } from './terrain-planes';
 import { createStaticTerrainMask, type StaticTerrainMask } from './static-terrain-mask';
 import { SCENE_UNTOUCHED } from './scene-material-grid';

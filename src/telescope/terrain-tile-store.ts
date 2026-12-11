@@ -1,4 +1,4 @@
-import { TERRAIN_VERSION, TERRAIN_PIXEL_REVISION } from "./terrain-policy";
+import { TERRAIN_VERSION, TERRAIN_PIXEL_REVISION } from "./terrain-metadata";
 /** Persistent completed tiles only. Browsing another zoom level must not
  * regenerate thousands of world pixels that were already rendered. */
 let database: Promise<IDBDatabase | null> | undefined;

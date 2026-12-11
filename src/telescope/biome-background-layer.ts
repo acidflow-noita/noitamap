@@ -1,6 +1,6 @@
 import { biomeBackgroundRevisions } from 'virtual:noitamap-data-archives';
 import { getZip } from '../data-archive';
-import { BIOME_BACKGROUND_MAP, NG_PLUS_ORB_BACKGROUNDS, NG_PLUS_WALL_TEXTURE, STATIC_TERRAIN_BIOMES, CARVED_ROOM_BIOMES, WORLD_HEIGHT } from './terrain-policy';
+import { BIOME_BACKGROUND_MAP, NG_PLUS_ORB_BACKGROUNDS, NG_PLUS_WALL_TEXTURE, STATIC_TERRAIN_BIOMES, CARVED_ROOM_BIOMES, WORLD_HEIGHT } from './terrain-metadata';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
 import { createBiomeBackgroundTiles, type BiomeBackgroundRegion } from './biome-background-tile-source';
 import { installViewportLayerDrawing } from './instant-terrain-viewport';

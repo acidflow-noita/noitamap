@@ -1,7 +1,7 @@
 import type { GenerationResult, PixelScene } from './telescope-adapter';
 import type { ScenePixels, TerrainSceneSource } from './terrain-scenes';
 import { decodePngToRgba } from './png-decode';
-import { WORLD_TOP } from './terrain-policy';
+import { WORLD_TOP } from './terrain-metadata';
 import type { SceneEdgeWorld } from './scene-material-edges';
 
 export const MINE_ENTRANCE_SUFFIX = '#mine-entrance';

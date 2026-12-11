@@ -1,4 +1,4 @@
-import { WORLD_HEIGHT, WORLD_TOP } from "./terrain-policy";
+import { WORLD_HEIGHT, WORLD_TOP } from "./terrain-metadata";
 import { getTerrainTileAdmission } from "../osd-terrain-admission";
 
 declare const OpenSeadragon: any;

@@ -1,7 +1,7 @@
 import { preparedWorldPart } from "./prepared-world-cache";
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 import { renderWorkerViewport, terrainViewportBands, terrainViewportStrips } from './terrain-viewport-compositor';
-import { WORLD_HEIGHT, WORLD_TOP } from './terrain-policy';
+import { WORLD_HEIGHT, WORLD_TOP } from './terrain-metadata';
 import { createGenerationCheckpoint } from './generation-task';
 import { linkTerrainProgram } from './terrain-shader-program';
 

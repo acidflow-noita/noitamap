@@ -1,4 +1,4 @@
-import { TERRAIN_VERSION } from "./terrain-policy";
+import { TERRAIN_VERSION } from "./terrain-metadata";
 import { useRenderPerfGeneration } from "../renderer_settings";
 
 /** Separate raw generations AND fallback biome renders from the legacy fork. */

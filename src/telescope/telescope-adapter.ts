@@ -5,7 +5,7 @@ import { captureWorlds } from "./world-coverage";
 import { finalizeGeneration } from "./finalize-generation";
 import { scaleStones } from "./scale-stones";
 import { bottomElevatorColumns } from "./terrain-elevator";
-import { biomeShopVisualPath, changedNGPlusWalls } from "./terrain-policy";
+import { biomeShopVisualPath, changedNGPlusWalls } from "./terrain-metadata";
 import { decodePngToRgba } from "./png-decode";
 import { changedNGPlusSurfaceCells } from "./ng-plus-surface-layout";
 import { loadTelescopeModules } from "./load-telescope";

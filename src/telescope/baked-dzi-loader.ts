@@ -7,7 +7,7 @@ import { MOON_LAYER_VERSION } from "./quest-moon";
 import { bakedWorldSpan } from "./world-coverage";
 import { takeInitialDailyResponse } from '../data_sources/daily_seed';
 import { isGLTerrainEnabled } from "../renderer_settings";
-import { TERRAIN_VERSION } from "./terrain-policy";
+import { TERRAIN_VERSION } from "./terrain-metadata";
 import { beginDailyBakeCheck, type DailyMapPrefix } from './daily-bake-status';
 import { CAPTURED_FLUID_VERSION } from '../liquids/mask-codec';
 import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';

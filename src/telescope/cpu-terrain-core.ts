@@ -2,7 +2,7 @@ import { cacheMaterialAt } from "./material-cache";
 import { bottomElevatorColumns, elevatorInteriorCells, ELEVATOR_AIR_FLAG } from "./terrain-elevator";
 import { createTerrainComposition } from "./terrain-composition";
 import { createPlaneMaterialField } from "./plane-material-field";
-import { WORLD_HEIGHT } from "./terrain-policy";
+import { WORLD_HEIGHT } from "./terrain-metadata";
 import { compositeTerrain } from "./terrain-backgrounds";
 /** CPU execution of render-perf's material resolver and legacy shader fallbacks.
  * Imported only in the terrain worker after Telescope's data shims are installed.

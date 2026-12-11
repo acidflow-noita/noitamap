@@ -111,3 +111,5 @@ export async function addFullPixelLayers(
     }
   }
 }
+
+export { clearGLTerrain };

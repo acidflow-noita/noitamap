@@ -3,7 +3,7 @@ import type {
   GLTerrainDeps,
   GLTerrainGeneration,
 } from "./gl-terrain-tile-source";
-import { WORLD_TOP, WORLD_HEIGHT, type VerticalPlane } from "./terrain-policy";
+import { WORLD_TOP, WORLD_HEIGHT, type VerticalPlane } from "./terrain-metadata";
 import { prepareTerrainPlane } from "./terrain-planes";
 import { serializeTileLayer } from "./tile-layer-cache";
 import { scheduleTerrainWork } from "./terrain-work-queue";

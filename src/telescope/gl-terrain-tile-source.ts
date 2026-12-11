@@ -6,7 +6,7 @@ import {
   readTerrainTile,
   writeTerrainTile,
 } from "./terrain-tile-store";
-import { WORLD_HEIGHT, type VerticalPlane } from "./terrain-policy";
+import { WORLD_HEIGHT, type VerticalPlane } from "./terrain-metadata";
 import { createTerrainRenderer } from "./terrain-context";
 import { isGLTerrainEnabled } from "../renderer_settings";
 import { PixelPyramid, type PyramidTile } from "./pixel-pyramid";

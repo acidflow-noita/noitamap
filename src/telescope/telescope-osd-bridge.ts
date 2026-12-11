@@ -28,7 +28,7 @@ import { isSimplisticBackground } from '../simplistic-background';
 import { GOLD_ROOM_KEY, GOLD_ROOM_REPAIR_KEY, isCapturedGoldRoom, capturedGoldRepairs, capturedGoldRepairPixels } from './captured-gold-room';
 import type { TerrainSceneData, TerrainSceneSource } from "./terrain-scenes";
 import { questMoonEffect } from './quest-moon';
-import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-policy";
+import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-metadata";
 import { loadTelescopeModules } from "./load-telescope";
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
 import { prepareInstantTerrain } from './instant-terrain-backend';
@@ -86,10 +86,7 @@ import {
 } from './tile-cache';
 import i18next from '../i18n';
 import { attachAlwaysCastPopover, attachWikiLinkPopover, dismissPopovers } from '../popover-util';
-import {
-  clearGLTerrain,
-  type GLTerrainDeps,
-} from './gl-terrain-tile-source';
+import type { GLTerrainDeps } from './gl-terrain-tile-source';
 import {
   getActiveDescriptor,
   getActiveSunUnlocks,
@@ -174,6 +171,9 @@ let BIOME_COLOR_LOOKUP: any;
 let createTileOverlaysCheap: any;
 let getWorldSize: any;
 /** Set only when the aliased telescope fork ships js/gl/ (vitaminmoo render-perf). */
+// A baked Daily never creates a native pyramid. Avoid importing the engine
+// and all its material tables just to run an empty cleanup handler.
+let clearGLTerrain: (() => void) | undefined;
 let glTerrainDeps: GLTerrainDeps | null = null;
 let _telescopeModulesLoaded = false;
 
@@ -533,7 +533,7 @@ export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false):
 
   // Drop the GL terrain's GPU resources: they are keyed to the outgoing seed's
   // layer buffers, and the atlas alone is several MiB of texture.
-  clearGLTerrain();
+  clearGLTerrain?.();
   clearTerrainPngEncoders();
 
   markerTiledImage = null;
@@ -699,7 +699,8 @@ async function addBiomeLayersProgressively(
 
   if (isGLTerrainEnabled()) {
     if (!glTerrainDeps) throw new Error("Full-resolution terrain modules are missing");
-    const { addFullPixelLayers } = await import('./full-pixel-layers');
+    const { addFullPixelLayers, clearGLTerrain: dispose } = await import('./full-pixel-layers');
+    clearGLTerrain = dispose;
     const sceneData = await prepareTerrainSceneData(result);
     await addFullPixelLayers(viewer, { ...result, sceneData }, glTerrainDeps,
       () => currentGenerationId === generationId,

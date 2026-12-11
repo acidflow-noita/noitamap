@@ -1,5 +1,5 @@
 import { createGenerationCheckpoint } from './generation-task';
-import { WORLD_TOP, type TerrainOwnership } from './terrain-policy';
+import { WORLD_TOP, type TerrainOwnership } from './terrain-metadata';
 import type { SceneEdgeWorld } from './scene-material-edges';
 import type { createStaticTerrainMask } from './static-terrain-mask';
 import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrain-backgrounds';

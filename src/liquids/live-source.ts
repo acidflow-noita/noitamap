@@ -3,7 +3,7 @@ import { getInstantLiquidClipping, resolveInstantLiquidMaterials } from '../tele
 import { loadLiquidMaterialIds } from '../telescope/liquid-surfaces';
 import { sceneMaterialGrid, SCENE_UNTOUCHED } from '../telescope/scene-material-grid';
 import type { TerrainScene, TerrainSceneSource } from '../telescope/terrain-scenes';
-import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from '../telescope/terrain-policy';
+import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from '../telescope/terrain-metadata';
 import type { MaskBounds } from './mask-index';
 
 export interface LiveLiquidInput {

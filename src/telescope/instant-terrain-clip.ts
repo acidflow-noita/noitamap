@@ -1,5 +1,5 @@
 import Flatbush from "flatbush";
-import { WORLD_TOP, WORLD_HEIGHT, type TerrainOwnership } from "./terrain-policy";
+import { WORLD_TOP, WORLD_HEIGHT, type TerrainOwnership } from "./terrain-metadata";
 import type { StaticTerrainMask } from "./static-terrain-mask";
 
 export interface InstantClipView {

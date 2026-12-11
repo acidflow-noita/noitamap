@@ -1,5 +1,5 @@
 import { OptionalCacheDatabase } from "./cache-storage";
-import { TERRAIN_VERSION, TERRAIN_PIXEL_REVISION } from "./terrain-policy";
+import { TERRAIN_VERSION, TERRAIN_PIXEL_REVISION } from "./terrain-metadata";
 import type { GLTerrainGeneration } from "./gl-terrain-tile-source";
 import type { StaticTerrainMask } from "./static-terrain-mask";
 import { createGenerationCheckpoint } from "./generation-task";

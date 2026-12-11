@@ -7,7 +7,7 @@ import { engineBiomeForColor, selectComponentForCell } from 'noita-telescope-ful
 import { WANG_PARAMS_BY_ID } from 'noita-telescope-full-pixels/engine_resolve/engine_data.js';
 import { computeMaterialNoiseDensity, DEFAULT_PARAMS, K, resolvePixel, setTopo2WorldOffX } from 'noita-telescope-full-pixels/engine_resolve/topo2_resolve.js';
 import { BIOME_FILL, uniformBlocks, verticalMaterialSampler } from './plane-material-field';
-import { WORLD_HEIGHT, WORLD_TOP } from './terrain-policy';
+import { WORLD_HEIGHT, WORLD_TOP } from './terrain-metadata';
 
 type SeedTerrain = Pick<GenerationResult, 'tileLayers' | 'biomeData' | 'worldSize' | 'seed'>;
 export interface WorldMaterialLattice {

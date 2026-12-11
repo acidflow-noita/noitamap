@@ -8,7 +8,7 @@ import {
   WORLD_TOP,
   WORLD_HEIGHT,
   type VerticalPlane,
-} from "./terrain-policy";
+} from "./terrain-metadata";
 
 /** Exactly one seed/POI generation. Main and vertical terrain data are exported
  * read-only to all native renderer workers rather than regenerated per tile. */

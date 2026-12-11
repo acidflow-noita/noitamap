@@ -1,5 +1,5 @@
 import { NG_PLUS_SURFACE_TOP } from './ng-plus-surface-layout';
-import { WORLD_TOP } from './terrain-policy';
+import { WORLD_TOP } from './terrain-metadata';
 import { createMaterialField } from 'noita-telescope-full-pixels/engine_resolve/material_field.js';
 import { computeMaterialNoiseDensity, engineBiomeForColor, selectComponentForCell } from 'noita-telescope-full-pixels/engine_resolve/band_select.js';
 import type { NGPlusSurfaceLandmarkMask } from './ng-plus-surface-landmarks';

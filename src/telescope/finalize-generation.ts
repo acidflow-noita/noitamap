@@ -3,7 +3,7 @@ import { reconcileScaleStones } from "./scale-stones";
 import type { GenerationResult } from "./telescope-adapter";
 import { completeGenerationBossPOIs } from "./boss-pois";
 import { normalizeScenePOIs } from "./scene-pois";
-import { withOrbRoomBiome } from "./terrain-policy";
+import { withOrbRoomBiome } from "./terrain-metadata";
 import { CAPTURE_X_LIMIT } from "./world-coverage";
 
 type WorldRecords = Pick<GenerationResult, "gameMode" | "worldSize" | "worldCenter" | "biomeData" | "poisByPW" | "pixelScenesByPW"> & Partial<Pick<GenerationResult, "isNGP">>;

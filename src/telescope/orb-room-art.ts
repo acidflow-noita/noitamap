@@ -3,7 +3,7 @@ import { decodePngToRgba } from './png-decode';
 import { readTelescopeAsset } from './telescope-assets';
 import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrain-backgrounds';
 import { loadSceneMaterialPainter, readRGBA, writeRGBA, type ScenePixels } from './terrain-scenes';
-import { NG_PLUS_ORB_BACKGROUNDS, WORLD_TOP } from './terrain-policy';
+import { NG_PLUS_ORB_BACKGROUNDS, WORLD_TOP } from './terrain-metadata';
 import type { SceneEdgeWorld } from './scene-material-edges';
 
 const roomKey = 'general/orbroom';

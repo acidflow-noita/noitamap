@@ -1,5 +1,5 @@
 import type { GLTerrainGeneration } from "./gl-terrain-tile-source";
-import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from "./terrain-policy";
+import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from "./terrain-metadata";
 
 const planes = new WeakMap<any[], Map<number, GLTerrainGeneration>>();
 /** The captured game repeats the MAIN wang geometry in vertical worlds. Only

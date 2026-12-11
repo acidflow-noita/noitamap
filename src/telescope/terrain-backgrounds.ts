@@ -1,5 +1,5 @@
 import { decodePngToRgba } from "./png-decode";
-import { BIOME_BACKGROUND_MAP, NG_PLUS_ORB_BACKGROUNDS } from "./terrain-policy";
+import { BIOME_BACKGROUND_MAP, NG_PLUS_ORB_BACKGROUNDS } from "./terrain-metadata";
 export interface TerrainTexture {
   data: Uint8ClampedArray;
   width: number;

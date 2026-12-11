@@ -1,6 +1,6 @@
 import { EDGE_DECAL_HALO } from 'noita-telescope-full-pixels/edge_decals.js';
 import { createGenerationCheckpoint } from './generation-task';
-import { WORLD_TOP } from './terrain-policy';
+import { WORLD_TOP } from './terrain-metadata';
 import type { WorldMaterialLattice } from './world-material-sampler';
 
 /** Each slot only needs the lattice under this native patch and its halo.

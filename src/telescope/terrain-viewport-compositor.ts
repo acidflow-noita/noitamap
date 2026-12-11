@@ -1,5 +1,5 @@
 import { createInstantClip } from './instant-terrain-clip';
-import { WORLD_HEIGHT, WORLD_TOP, type TerrainOwnership, type VerticalPlane } from './terrain-policy';
+import { WORLD_HEIGHT, WORLD_TOP, type TerrainOwnership, type VerticalPlane } from './terrain-metadata';
 import type { StaticTerrainMask } from './static-terrain-mask';
 
 export interface TerrainViewportPlan {
