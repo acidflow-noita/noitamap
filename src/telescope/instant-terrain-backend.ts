@@ -7,7 +7,7 @@ import { WORLD_TOP, WORLD_HEIGHT, type VerticalPlane } from "./terrain-metadata"
 import { prepareTerrainPlane } from "./terrain-planes";
 import { serializeTileLayer } from "./tile-layer-cache";
 import { scheduleTerrainWork } from "./terrain-work-queue";
-import type { TerrainViewportPlan } from './terrain-viewport-compositor';
+import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 
 type Pending = {
   resolve: (value: any) => void;
@@ -138,12 +138,38 @@ interface Slot {
   key?: string;
   prepared?: Promise<any>;
   materialsReady?: boolean;
+  clippingToken?: number;
   preparing?: Set<{ signal?: AbortSignal; workerOnly: boolean }>;
   handles: Map<VerticalPlane, Promise<any>>;
 }
 let sharedSlot: Slot | undefined;
 let nextToken = 0;
 const fallbackSignal = new AbortController().signal;
+
+function viewportBounds(gen: GLTerrainGeneration, deps: GLTerrainDeps) {
+  const worlds = (gen as GLTerrainGeneration & {parallelWorlds?: number[]}).parallelWorlds ?? [0, -1, 1];
+  const worldWidth = deps.getWorldSize(gen.isNGP, gen.gameMode) * 512;
+  const bounds = { x: (Math.min(...worlds) - .5) * worldWidth, y: WORLD_TOP - WORLD_HEIGHT,
+    width: (Math.max(...worlds) - Math.min(...worlds) + 1) * worldWidth, height: WORLD_HEIGHT * 3 };
+  return bounds;
+}
+
+// The CPU worker can pack the placement masks during the GPU texture upload.
+// Bind the reply to the actual inputs and the worker's active generation token.
+const clippingJobs = new WeakMap<TerrainViewportInputs, {
+  token: number;
+  job: Promise<{ packed: Awaited<ReturnType<typeof import('./gpu-viewport-compositor').packViewportClipping>> } | undefined>;
+}>();
+export function primeViewportClipping(gen: GLTerrainGeneration, deps: GLTerrainDeps,
+  inputs: TerrainViewportInputs, signal: AbortSignal) {
+  const slot = sharedSlot;
+  if (!slot?.direct || !slot.worker || slot.released || slot.token !== slot.clippingToken ||
+      slot.layers !== gen.tileLayers || slot.biomes !== gen.biomeData || slot.seed !== gen.seed || signal.aborted) return;
+  const token = slot.token;
+  const job = slot.worker.request('clip-data', { token, inputs, bounds: viewportBounds(gen, deps) }, signal)
+    .catch(() => undefined); // The owning renderer can still prepare the masks normally.
+  clippingJobs.set(inputs, { token, job });
+}
 
 function selectDirectContext(slot: Slot) {
   if (slot.direct === undefined) {
@@ -396,6 +422,7 @@ export async function prepareInstantTerrain(
           if (!data.upload) throw new Error('GPU terrain preparation returned no resource data');
           upload = data.upload;
         }
+        slot.clippingToken = token;
         if (slot.bareMain) { slot.main = Object.assign(new deps.GLTerrainRenderer(), slot.main); slot.bareMain = false; }
       } else if (slot.worker) {
         const worker = slot.worker;
@@ -552,14 +579,13 @@ export async function prepareInstantTerrain(
         },
         async configureViewport(inputs: import('./terrain-viewport-compositor').TerrainViewportInputs) {
           current();
+          const primed = clippingJobs.get(inputs);
+          clippingJobs.delete(inputs);
           // TerrainOwnership also exposes an at() helper. Only its compact
           // typed arrays cross the worker boundary, never executable methods.
           inputs = { ...inputs, owners: inputs.owners.map(({ width, owners }) => ({ width, owners })) };
           base.liquidClipInputs = inputs;
-          const worlds = (gen as GLTerrainGeneration & {parallelWorlds?: number[]}).parallelWorlds ?? [0, -1, 1];
-          const worldWidth = deps.getWorldSize(gen.isNGP, gen.gameMode) * 512;
-          const bounds = { x: (Math.min(...worlds) - .5) * worldWidth, y: WORLD_TOP - WORLD_HEIGHT,
-            width: (Math.max(...worlds) - Math.min(...worlds) + 1) * worldWidth, height: WORLD_HEIGHT * 3 };
+          const bounds = viewportBounds(gen, deps);
           if (base.worker) {
             await base.worker.request('presentation', { token, inputs, bounds });
           } else {
@@ -571,7 +597,9 @@ export async function prepareInstantTerrain(
           if (base.direct) {
             const { createGPUViewportCompositor } = await import('./gpu-viewport-compositor');
             current();
-            const { packed } = await base.cpuWorker.request('clip-data', { token, inputs, bounds });
+            const ready = primed?.token === token ? await primed.job : undefined;
+            current();
+            const { packed } = ready ?? await base.cpuWorker.request('clip-data', { token, inputs, bounds });
             current();
             const next = await createGPUViewportCompositor(base.renderer, inputs, bounds, fallbackSignal, packed);
             try { current(); } catch (error) { next.dispose(); throw error; }

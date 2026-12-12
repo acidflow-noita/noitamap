@@ -1,4 +1,3 @@
-import { preparedWorldPart } from "./prepared-world-cache";
 import { waitForGenerationWork } from './generation-task';
 import { readTerrainView, saveTerrainView, takeSavedTerrainRegion } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
@@ -18,7 +17,7 @@ import {
 import type { StaticTerrainMask } from "./static-terrain-mask";
 import { scheduleTerrainWork, wakeTerrainWorkQueue } from "./terrain-work-queue";
 import { setTerrainPlane } from "./instant-terrain-plane";
-import { prepareInstantTerrain } from "./instant-terrain-backend";
+import { prepareInstantTerrain, primeViewportClipping } from "./instant-terrain-backend";
 import { smoothInstantTile } from "../osd-pixel-rendering";
 import { InstantTerrainCache, copyTerrainContext } from "./instant-terrain-cache";
 import { createInstantCoverage, INSTANT_COVERAGE_EXTRA_LEVELS } from "./instant-terrain-coverage";
@@ -711,16 +710,19 @@ export async function addInstantTerrain(
       const masks = typeof sceneMasks === 'function' ? await sceneMasks() : sceneMasks;
       lifetime.signal.throwIfAborted();
       if (!isCurrent()) throw new DOMException("Obsolete terrain generation", "AbortError");
-      const owners = await preparedWorldPart(gen.worldCacheKey, "ownership", async () =>
-        ([-1, 0, 1] as const).map(plane => {
-          const pixels = plane < 0 ? gen.biomeData.heavenPixels : plane > 0 ? gen.biomeData.hellPixels : gen.biomeData.pixels;
-          const { owners } = createPlaneOwnership(gen.tileLayers, gen.biomeData.pixels, pixels ?? gen.biomeData.pixels,
-            deps.GENERATOR_CONFIG, width, gen.biomeData.ngPlusWallCells, plane);
-          return { width, owners };
-        }));
+      // Three tiny owner tables are faster to derive from the resident
+      // chunk buffers than to serialize in a separate IndexedDB transaction.
+      const owners = ([-1, 0, 1] as const).map(plane => {
+        const pixels = plane < 0 ? gen.biomeData.heavenPixels : plane > 0 ? gen.biomeData.hellPixels : gen.biomeData.pixels;
+        const { owners } = createPlaneOwnership(gen.tileLayers, gen.biomeData.pixels, pixels ?? gen.biomeData.pixels,
+          deps.GENERATOR_CONFIG, width, gen.biomeData.ngPlusWallCells, plane);
+        return { width, owners };
+      });
       lifetime.signal.throwIfAborted();
       clip = createInstantClip(owners, masks);
-      return { owners, masks, worldCacheKey: clippingVariant ? gen.worldCacheKey : undefined, clippingVariant, center: deps.getWorldCenter(gen.isNGP, gen.gameMode) };
+      const inputs = { owners, masks, worldCacheKey: clippingVariant ? gen.worldCacheKey : undefined, clippingVariant, center: deps.getWorldCenter(gen.isNGP, gen.gameMode) };
+      if (workerViewport && gen.worldCacheKey) primeViewportClipping(gen, deps, inputs, lifetime.signal);
+      return inputs;
     }
     let inputsReady: ReturnType<typeof loadInputs> | undefined;
     const getInputs = () => inputsReady ??= loadInputs();
@@ -749,7 +751,7 @@ export async function addInstantTerrain(
     // Install the camera layer immediately. Scene installation can proceed
     // while the worker uploads the seed and configures its clipping masks.
     // renderFrame still awaits the complete renderer and authored artwork.
-    if (!restoreViewport && workerViewport) void readyRenderer().catch(fail);
+    if (workerViewport) void readyRenderer().catch(fail);
     else if (!restoreViewport) await readyRenderer();
     if (!isCurrent() || lifetime.signal.aborted)
       throw new DOMException('Obsolete terrain generation', 'AbortError');
