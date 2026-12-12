@@ -1,3 +1,4 @@
+import { packGenerationPage, unpackGenerationPage, type GenerationPage } from './generation-page';
 import type { OptionalCacheDatabase } from './cache-storage';
 
 // Array keys cannot collide with the string keys used by older builds. Keep
@@ -28,7 +29,7 @@ interface Header<T extends GenerationEntry> {
   value: T;
   arrays: ArrayPlan[];
 }
-interface Page { cacheKey: PageKey; timestamp: number; values: unknown[] }
+interface Page { cacheKey: PageKey; timestamp: number; values: GenerationPage }
 const key = (cacheKey: string, page: number): PageKey => [FORMAT, cacheKey, page];
 const range = (cacheKey: string, first = -1, last = Number.MAX_SAFE_INTEGER) =>
   IDBKeyRange.bound(key(cacheKey, first), key(cacheKey, last));
@@ -45,7 +46,7 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T): Ge
       arrays.push({ section, world, length: values.length });
       for (let offset = 0; offset < values.length; offset += PAGE_ITEMS) {
         yield { cacheKey: key(entry.cacheKey, page++), timestamp: entry.timestamp,
-          values: values.slice(offset, offset + PAGE_ITEMS) };
+          values: packGenerationPage(values.slice(offset, offset + PAGE_ITEMS), world, offset) };
       }
     }
   }
@@ -146,10 +147,11 @@ export async function readGenerationCache<T extends GenerationEntry>(
       if (!batch.length) batch = await storage.read<Page[]>(
         store.getAll(range(cacheKey, page, page + READ_BATCH - 1)), GENERATION_READ_WAIT_MS);
       const record = batch.shift();
-      if (!record || record.cacheKey?.[2] !== page++ || record.timestamp !== header.timestamp || !Array.isArray(record.values)
-        || record.values.length !== Math.min(header.pageItems, length - offset)) return;
-      value[section][world].push(...record.values);
-      offset += record.values.length;
+      if (!record || record.cacheKey?.[2] !== page++ || record.timestamp !== header.timestamp) return;
+      const values = unpackGenerationPage(record.values, world, offset, Math.min(header.pageItems, length - offset));
+      if (!values) return;
+      value[section][world].push(...values);
+      offset += values.length;
     }
   }
   for (const section of sections) for (const world of Object.keys(value[section] ?? {}))
