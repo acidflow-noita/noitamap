@@ -1,6 +1,6 @@
 import { clearCache } from "./tile-cache";
 
-export const TELESCOPE_VERSION = "2026-11-24-telescope-70b9007-render-perf-229a7eb-wang-628d14c";
+export const TELESCOPE_VERSION = "2026-12-12-telescope-70b9007-render-perf-229a7eb-coordinate-zero-v1";
 let pending: Promise<void> | undefined;
 
 /** Share this barrier between asset initialization and generation-cache reads.

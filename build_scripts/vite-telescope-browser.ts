@@ -17,6 +17,16 @@ export function compactTelescopeTranslations(csv: string): string {
  * the upstream Node entrypoints intact for tools importing them outside Vite. */
 export async function browserTelescopeSource(code: string, id: string) {
   let source = code;
+  if (id.endsWith('/nolla_prng.js')) {
+    // Noita 9dbd52c SetRandomSeed calls the same integer conversion on
+    // both coordinate products. 0xdfde89 returns 0 for either signed zero.
+    // The pinned forks substitute 2 in the forward Y and both inverse words.
+    const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
+    if (hash !== 'b1ec3e634e8f8edbc77c6e026e2bc02ae93c268d20800a5afd4dc5dc96fc7cdb')
+      throw new Error(`Review changed Telescope coordinate seeding: ${id}`);
+    source = source.replace(/let ([ef]) = r \? \(r & 0xffffffff\) >>> 0 : 2;/g, 'let $1 = r >>> 0;');
+    return { code: source, map: null };
+  }
   if (id.endsWith('/image_processing.js')) {
     const writes = /ctx\.putImageData\((outImageData|imageData), 0, 0\);/g;
     const count = [...source.matchAll(writes)].length;
@@ -317,7 +327,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
 const browserModules = [
   'image_processing', 'translations', 'png_sanitizer', 'utils', 'pixel_scene_generation',
   'icon_sheets', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer',
-  'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves',
+  'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng',
 ];
 export const telescopeBrowserFilter = new RegExp(`/(?:${browserModules.join('|')})\\.js$`);
 

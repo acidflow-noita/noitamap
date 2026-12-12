@@ -94,9 +94,8 @@ export class NollaPrng {
             r = y_;
         }
 
-        //let f = NollaPrng.Helper1(r);
-        // Again fix edge case
-        let f = r ? (r & 0xffffffff) >>> 0 : 2;
+        // Native coordinate conversion preserves zero on both axes.
+        let f = r >>> 0;
         let g = NollaPrng.Helper2(e, f, ws);
         let s = g;
         s /= 4294967295.0;
@@ -169,7 +168,7 @@ export class NollaPrng {
         let r = x_ * 134217727.0;
         //let e = NollaPrng.Helper1(r);
         // Turns out this is a much simpler way to get the same result, with some edge cases fixed
-        let e = r ? (r & 0xffffffff) >>> 0 : 2;
+        let e = r >>> 0;
 
         let _x = NollaPrng.f2i(x_) & 0x7fffffffffffffffn;
         let _y = NollaPrng.f2i(y_) & 0x7fffffffffffffffn;
@@ -183,9 +182,7 @@ export class NollaPrng {
             r = y_;
         }
 
-        //let f = NollaPrng.Helper1(r);
-        // Again fix edge case
-        let f = r ? (r & 0xffffffff) >>> 0 : 2;
+        let f = r >>> 0;
         return {e, f};
     }
 
