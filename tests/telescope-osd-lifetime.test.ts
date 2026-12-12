@@ -124,7 +124,7 @@ function presentationFixture(instant = true) {
     getActiveSunUnlocks: vi.fn(() => ['sun', 'dark_sun']), getActiveDescriptor: () => 'all',
     isSimplisticBackground: () => false, capturedWaterMap: () => 'dynamic-main-branch',
     renderableScenes: () => [], ensurePixelSceneData: vi.fn(), liquidMarkerExclusions: vi.fn(() => []),
-    resetPOICardContext: vi.fn(), liveSceneBitmaps: { clear: vi.fn() },
+    resetPOICardContext: vi.fn(), releaseSceneArtists: vi.fn(), liveSceneBitmaps: { clear: vi.fn() },
     resetPersistentBiomeBackgrounds: vi.fn(), clearBiomeBackgroundLayers: vi.fn(),
     clearGLTerrain: vi.fn(), clearHighValueOverlays: vi.fn(),
     legacyBakedMarkerData: () => null,
@@ -161,6 +161,7 @@ describe('terrain before live POIs', () => {
     expect(items).toEqual([base, sky]);
     expect(f.clearBiomeBackgroundLayers).toHaveBeenCalledOnce();
     expect(f.liveSceneBitmaps.clear).toHaveBeenCalledOnce();
+    expect(f.releaseSceneArtists).toHaveBeenCalledOnce();
   });
 
   it('prepares artwork while terrain setup waits, then attaches it above terrain before publishing', async () => {

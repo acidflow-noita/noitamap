@@ -13,7 +13,17 @@ type Job = { id: number; input: ParallelWorldRequest; scenes?: () => WorkerScene
   cleanup?: () => void; resolve: (result: any) => void; reject: (error: Error) => void };
 type Slot = { worker: ParallelWorldWorker; fork: boolean; initialized: boolean; job?: Job; timer?: ReturnType<typeof setTimeout> };
 
-/** Two persistent PW workers, each with one immutable scene snapshot. Jobs on
+/** Size the full-pixel pool to scan west, centre and east simultaneously on
+ * capable desktops. Keep the historical ceiling on small or unknown devices,
+ * where retaining an additional copy of the engine tables is expensive. */
+export function worldScanLimit(hardware: { hardwareConcurrency?: number; deviceMemory?: number; maxTouchPoints?: number } | undefined) {
+  if ((hardware?.hardwareConcurrency ?? 0) < 8) return 2;
+  const memory = hardware?.deviceMemory;
+  if (memory == null ? hardware?.maxTouchPoints !== 0 : memory < 8) return 2;
+  return 3;
+}
+
+/** Persistent PW workers, each with one immutable scene snapshot. Jobs on
  * a worker stay serial because Telescope's RNG/unlock/settings state is global.
  * Changing fork retires an idle slot rather than retaining both large tables. */
 export class ParallelWorldWorkerPool {
@@ -26,7 +36,7 @@ export class ParallelWorldWorkerPool {
   private prewarming = new Map<boolean, Promise<void>>();
 
   constructor(private readonly createWorker: () => ParallelWorldWorker, private readonly limit = 2) {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 2) throw new Error('PW worker limit must be 1 or 2');
+    if (!Number.isInteger(limit) || limit < 1 || limit > 3) throw new Error('PW worker limit must be between 1 and 3');
   }
 
   get stats() { return { workers: this.slots.length, busy: this.slots.filter(slot => slot.job).length,

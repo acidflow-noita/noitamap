@@ -102,7 +102,8 @@ export function minesEntranceScenes({ biomeData, worldSize, worldCenter, paralle
 
 /** Apply all overlapping stamps to the same neighborhood before presenting it.
  * Both the live decoration layer and the baker draw these same chunk crops. */
-export function minesEntranceTiles(result: GenerationResult): PixelScene[] {
+export type EntranceWorld = Grid & Pick<GenerationResult, 'seed' | 'gameMode' | 'ngPlus' | 'dailySeed' | 'tileLayers'>;
+export function minesEntranceTiles(result: EntranceWorld): PixelScene[] {
   const groups = new Map<string, PixelScene[]>();
   for (const piece of minesEntranceScenes(result)) {
     const key = Math.floor(piece.x / 512) + ',' + Math.floor(piece.y / 512);
@@ -181,7 +182,7 @@ export function entranceMaterialSource(name: string): Promise<TerrainSceneSource
 }
 
 // Keep original dimensions and the Lua origin when resolving a partial stamp.
-export async function entranceTileSource(scene: Pick<PixelScene, 'name' | 'x' | 'y' | 'width' | 'height' | 'entranceOrigin'>, visual: boolean, result: GenerationResult): Promise<TerrainSceneSource> {
+export async function entranceTileSource(scene: Pick<PixelScene, 'name' | 'x' | 'y' | 'width' | 'height' | 'entranceOrigin'>, visual: boolean, result: EntranceWorld): Promise<TerrainSceneSource> {
   const [raw, { resolveMountainStamp }] = await Promise.all([
     entranceMaterialSource(scene.name), import('./mountain-stamp-materials'),
   ]);
@@ -199,7 +200,9 @@ export function entranceTileKey(parts: PixelScene[], tile: { variantKey?: string
   return ['mountain/entrance-materials-v2', seed, tile.variantKey, tile.x, tile.y, ...draws].join('|');
 }
 
-export async function renderEntranceTile(tile: PixelScene, layers: Layers, result: GenerationResult, world?: SceneEdgeWorld) {
+type PersistEntrance = (blob: Blob, width: number, height: number) => Promise<void>;
+export async function renderEntranceTile(tile: PixelScene, layers: Layers, result: EntranceWorld,
+  world?: SceneEdgeWorld, persist?: PersistEntrance) {
   const [{ loadSceneMaterialPainter, readRGBA, writeRGBA }, { sceneMaterialGrid }, { paintWorldSceneEdges }, { EDGE_DECAL_HALO: pad }] = await Promise.all([
     import('./terrain-scenes'), import('./scene-material-grid'), import('./scene-material-edges'),
     import('noita-telescope-full-pixels/edge_decals.js'),
@@ -236,20 +239,29 @@ export async function renderEntranceTile(tile: PixelScene, layers: Layers, resul
     await paintWorldSceneEdges(pixels, width, top * width + left, tile.x + left, tile.y + top,
       right - left, bottom - top, world, grids, i => !!footprints[i]);
   }
-  return !world || world.current() ? entranceBitmap(width, height, pixels) : null;
+  return !world || world.current() ? entranceBitmap(width, height, pixels, persist) : null;
 }
 
-async function entranceBitmap(width: number, height: number, pixels: Uint8ClampedArray) {
+async function entranceBitmap(width: number, height: number, pixels: Uint8ClampedArray, persist?: PersistEntrance) {
   const canvas = new OffscreenCanvas(width, height);
+  let saving = false;
+  const release = () => { canvas.width = canvas.height = 0; };
   try {
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     const image = ctx.createImageData(width, height);
     image.data.set(pixels);
     ctx.putImageData(image, 0, 0);
     const bitmap = await createImageBitmap(canvas);
-    const blob = await canvas.convertToBlob({ type: 'image/png' }).catch(() => null);
-    return { bitmap, blob, width, height, kind: 'composite' as const };
+    const encoding = canvas.convertToBlob({ type: 'image/png' }).catch(() => null);
+    if (persist) {
+      // The complete bitmap is already drawable. Keep the source alive only
+      // for encoding, independently of the caller's IndexedDB transaction.
+      saving = true;
+      void encoding.finally(release).then(blob => blob && persist(blob, width, height)).catch(() => {});
+      return { bitmap, blob: null, width, height, kind: 'composite' as const };
+    }
+    return { bitmap, blob: await encoding, width, height, kind: 'composite' as const };
   } finally {
-    canvas.width = canvas.height = 0;
+    if (!saving) release();
   }
 }

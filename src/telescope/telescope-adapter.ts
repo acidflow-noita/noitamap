@@ -1,15 +1,16 @@
 import { scanWorldSpawns } from "./scan-world-spawns";
-import { nightmarePitScenes, pitPart, pitBackground, loadPitMaterials } from "./nightmare-lava-pit";
+import { nightmarePitScenes } from "./nightmare-lava-pit";
 import { templeCrystals } from "./temple-crystals";
 import { captureWorlds } from "./world-coverage";
 import { finalizeGeneration } from "./finalize-generation";
 import { scaleStones } from "./scale-stones";
 import { bottomElevatorColumns } from "./terrain-elevator";
-import { biomeShopVisualPath, changedNGPlusWalls } from "./terrain-metadata";
-import { decodePngToRgba } from "./png-decode";
+import { changedNGPlusWalls } from "./terrain-metadata";
 import { changedNGPlusSurfaceCells } from "./ng-plus-surface-layout";
 import { loadTelescopeModules } from "./load-telescope";
-import { restorePreparedScenePixels } from './prepared-scene-pixels';
+import { bindSceneInputs, getPixelSceneData } from './scene-inputs';
+export { getPixelSceneData, getPixelSceneImgElement, ensurePixelSceneData, getAllPixelSceneKeys,
+  recolorPixelSceneForBiome, recolorPixelScene, MATERIAL_COLOR_CONVERSION } from './scene-inputs';
 import { useRenderPerfGeneration } from "../renderer_settings";
 /**
  * telescope-adapter.ts
@@ -30,10 +31,14 @@ import {
   PILLAR_BASE,
 } from "../data/pillars";
 import PwWorker from "./pw-worker?worker";
-import { ParallelWorldWorkerPool } from "./pw-worker-pool";
+import { ParallelWorldWorkerPool, worldScanLimit } from "./pw-worker-pool";
 import { loadWangTemplates } from "./wang-templates";
 import { createGenerationCheckpoint, runGenerationTask, waitForGenerationWork, yieldGenerationTask } from "./generation-task";
-let parallelWorldWorkerPool = new ParallelWorldWorkerPool(() => new PwWorker());
+function createWorldPool() {
+  const count = typeof window === 'undefined' || !useRenderPerfGeneration() ? 2 : worldScanLimit(globalThis.navigator);
+  return new ParallelWorldWorkerPool(() => new PwWorker(), count);
+}
+let parallelWorldWorkerPool = createWorldPool();
 
 // Telescope modules
 let generateBiomeData: any;
@@ -42,70 +47,13 @@ let generateBiomeTiles: any;
 let scanSpawnFunctions: any;
 let getSpecialPoIs: any;
 let prescanSpawnFunctions: any;
-let PIXEL_SCENE_DATA: any;
-let ensureScenePixels: any;
-/**
- * Get the raw pixel scene image data from telescope's internal cache.
- * Telescope's refactored loadPixelScene/loadRandomPixelScene no longer set
- * imgElement on returned scene objects, but the data still exists in
- * PIXEL_SCENE_DATA[key].imgElement.
- */
-export function getPixelSceneImgElement(key: string): Uint8Array | null {
-  if (!PIXEL_SCENE_DATA || !PIXEL_SCENE_DATA[key]) return null;
-  return PIXEL_SCENE_DATA[key].imgElement || null;
-}
-
 function restoreSceneImages(scenes: PixelScene[]): void {
   for (const scene of scenes) {
-    if (scene && scene.imgElement === undefined && scene.key && PIXEL_SCENE_DATA?.[scene.key])
-      scene.imgElement = PIXEL_SCENE_DATA[scene.key].imgElement || null;
+    if (scene && scene.imgElement === undefined && scene.key && getPixelSceneData(scene.key))
+      scene.imgElement = getPixelSceneData(scene.key).imgElement || null;
   }
 }
 
-/** Returns the full pixel-scene record (imgElement, width, height, name, etc). */
-export function getPixelSceneData(key: string): any | null {
-  if (!PIXEL_SCENE_DATA || !PIXEL_SCENE_DATA[key]) return null;
-  return PIXEL_SCENE_DATA[key];
-}
-
-/** Decode only scenes used by the host; the legacy fork already holds pixels. */
-export async function ensurePixelSceneData(
-  key: string,
-  options: { art?: boolean } = {},
-): Promise<any | null> {
-  const part = pitPart(key);
-  if (part >= 0) {
-    const existing = getPixelSceneData(key);
-    if (existing) return existing;
-    const materials = await loadPitMaterials();
-    return PIXEL_SCENE_DATA[key] = { width: 512, height: 512, imgElement: materials[part],
-      backgroundArt: pitBackground(part) };
-  }
-  const data = getPixelSceneData(key);
-  if (data && ensureScenePixels && useRenderPerfGeneration() && !ArrayBuffer.isView(data.imgElement)) {
-    restorePreparedScenePixels(key, data);
-  }
-  if (data && ensureScenePixels) await ensureScenePixels(data, options);
-  if (data && options.art !== false && !data.visualArt) {
-    const path = biomeShopVisualPath(key);
-    if (path) {
-      const file = (await getDataZip())?.file(path);
-      if (!file) throw new Error(`Missing biome shop shelf artwork: ${path}`);
-      data.visualArt = decodePngToRgba(await file.async('arraybuffer'));
-    }
-  }
-  return data;
-}
-
-/** Returns every pixel scene key telescope has loaded (after initTelescope). */
-export function getAllPixelSceneKeys(): string[] {
-  if (!PIXEL_SCENE_DATA) return [];
-  return Object.keys(PIXEL_SCENE_DATA);
-}
-let loadPixelSceneData: any;
-export let recolorPixelSceneForBiome: any;
-export let recolorPixelScene: any;
-export let MATERIAL_COLOR_CONVERSION: Record<number, number> = {};
 let GENERATOR_CONFIG: any;
 let UNLOCKABLES: any;
 let setUnlocks: any;
@@ -369,12 +317,6 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   scanSpawnFunctions = poiScannerMod.scanSpawnFunctions;
   getSpecialPoIs = poiScannerMod.getSpecialPoIs;
   prescanSpawnFunctions = poiScannerMod.prescanSpawnFunctions;
-  PIXEL_SCENE_DATA = pixelSceneMod.PIXEL_SCENE_DATA;
-  ensureScenePixels = pixelSceneMod.ensureScenePixels;
-  loadPixelSceneData = pixelSceneMod.loadPixelSceneData;
-  recolorPixelSceneForBiome = pixelSceneMod.recolorPixelSceneForBiome;
-  recolorPixelScene = pixelSceneMod.recolorPixelScene;
-  MATERIAL_COLOR_CONVERSION = potionConfigMod.MATERIAL_COLOR_CONVERSION;
   GENERATOR_CONFIG = genConfigMod.GENERATOR_CONFIG;
   UNLOCKABLES = unlocksMod.UNLOCKABLES;
   setUnlocks = unlocksMod.setUnlocks;
@@ -427,7 +369,7 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   const artwork = loadTimed("pixel-scenes", async () => {
     const { installPreparedScenes } = await preparedScenes;
     await installPreparedScenes(pixelSceneMod, useRenderPerfGeneration());
-    PIXEL_SCENE_DATA = pixelSceneMod.PIXEL_SCENE_DATA;
+    bindSceneInputs(pixelSceneMod, potionConfigMod);
   });
   // Failed assets may be retried by a later Generate or restored map.
   void artwork.catch(() => { presentationInit = null; });
@@ -446,7 +388,7 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
  * Reseeding keeps these workers warm; a later visit starts with a fresh pool. */
 export function releaseParallelWorlds(): void {
   parallelWorldWorkerPool.dispose();
-  parallelWorldWorkerPool = new ParallelWorldWorkerPool(() => new PwWorker());
+  parallelWorldWorkerPool = createWorldPool();
 }
 
 /** A published Daily can prepare the same worker the next custom seed will use.
@@ -704,7 +646,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   const mainWorlds = parallelWorlds.filter((w) => w === 0);
   const backgroundWorlds = parallelWorlds.filter((w) => w !== 0);
 
-  // Persist two workers across seeds. They prepare immutable scenes directly
+  // Reuse isolated workers across seeds. They prepare immutable scenes directly
   // from the compact asset pack while the main thread initializes, avoiding
   // hundreds of MB of main-thread structured cloning per seed.
   const worldInput = (pw: number) => ({

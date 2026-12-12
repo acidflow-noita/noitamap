@@ -20,7 +20,9 @@ const archive = { zip: null as any };
 /** Exercise the actual bridge compositor with game PNGs and native Canvas,
  * without booting the browser UI or substituting a scene-rendering mock. */
 function functions(path: string, names: string[], dependencies: Record<string, unknown>, setup = '') {
-  const source = createSourceFile(path, readFileSync(path, 'utf8'), ScriptTarget.Latest);
+  const content = readFileSync(path, 'utf8') + (path.endsWith('telescope-osd-bridge.ts')
+    ? '\n' + readFileSync('src/telescope/scene-art.ts', 'utf8') : '');
+  const source = createSourceFile(path, content, ScriptTarget.Latest);
   const selected = source.statements.filter(statement =>
     isFunctionDeclaration(statement) ? names.includes(statement.name?.text ?? '') :
       isVariableStatement(statement) && statement.declarationList.declarations.some(declaration => names.includes(declaration.name.getText(source))));

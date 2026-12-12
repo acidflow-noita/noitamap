@@ -1,30 +1,10 @@
+import './worker-dom';
 import { loadWangTemplates } from "./wang-templates";
 import { installWorkerScenes } from "./worker-scenes";
 import { scanWorldSpawns } from "./scan-world-spawns";
 import { loadWorkerTelescopeModules } from "./load-worker-telescope";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor, installImageSrcInterceptor } from "./telescope-data-bridge";
-
-// Setup fake DOM and Window for telescope exports
-if (typeof document === "undefined") {
-  (globalThis as any).document = {
-    createElement: (tag: string) => {
-      if (tag === "canvas" && typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(1, 1);
-      const el: any = { style: {}, children: [] };
-      el.appendChild = (child: any) => el.children.push(child);
-      el.setAttribute = () => {};
-      el.remove = () => {};
-      return el;
-    },
-    getElementById: () => null,
-    body: {
-      appendChild: () => {}
-    }
-  };
-}
-if (typeof window === "undefined") {
-  (globalThis as any).window = self;
-}
 
 // We MUST install shims synchronously BEFORE any dynamic imports hit top-level await!
 installTelescopeShim();

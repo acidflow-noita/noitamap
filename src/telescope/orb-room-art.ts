@@ -1,4 +1,5 @@
-import { ensurePixelSceneData, type PixelScene } from './telescope-adapter';
+import type { PixelScene } from './telescope-adapter';
+import { ensurePixelSceneData } from './scene-inputs';
 import { decodePngToRgba } from './png-decode';
 import { readTelescopeAsset } from './telescope-assets';
 import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrain-backgrounds';

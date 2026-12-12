@@ -1,5 +1,6 @@
 import { provenance as sceneRevision } from "virtual:noitamap-telescope-asset-identity";
 import { telescopeCacheKey } from "./telescope/cache-identity";
+import { sceneArtists, releaseSceneArtists } from './telescope/scene-art-client';
 import { clearSavedTerrainView, restoreTerrainView } from './telescope/generated-view-cache';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
 import { releaseCpuTerrainWorkers } from './telescope/cpu-terrain-client';
@@ -542,6 +543,7 @@ async function runDynamicMapRequest(
     // Keep old daily records out of this lookup without clearing terrain assets.
     let cacheKey = generationCacheKey(seed, unlockKey, isDaily, gameMode, ngPlus);
 
+    if (bakedData?.probe.baked || lightMode) releaseSceneArtists();
     if (bakedData?.generation) {
       result = bakedData.generation;
       // Daily/previous-daily artifacts remain daily even when ds=1 was omitted.
@@ -563,12 +565,12 @@ async function runDynamicMapRequest(
     // Give a restored view the first paint. The live layer starts the display
     // shader afterwards; a cache miss can start it alongside generation.
     let warming = false;
-    const warmMissingTerrain = () => {
+    const warmTerrain = () => {
       if (!instant || warming || myToken !== generationToken) return;
       warming = true;
       void prewarmInstantTerrain();
     };
-    void savedView.then(visible => { if (!visible) warmMissingTerrain(); });
+    void savedView.then(warmTerrain);
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
@@ -585,7 +587,10 @@ async function runDynamicMapRequest(
       console.log(`[DynamicMap] Generation cache: ${((performance.now() - lookupStarted) / 1000).toFixed(2)}s (${usable ? "HIT" : "MISS"})`);
       if (usable) { usable.worldCacheKey = worldIdentity(usable.skyStartedAt); opts.onGenerationCacheHit?.(); }
       if (!usable) {
-        warmMissingTerrain();
+        warmTerrain();
+        // The independent painters load their catalogues during generation.
+        // Never start them speculatively for a baked Daily or a cache hit.
+        if (instant && !lightMode) sceneArtists();
         prewarmParallelWorlds(lightMode ? [0] : undefined);
       }
       const legacyNG = usable && ngPlus > 0 && !usable.biomeData.ngPlusWallCells;
@@ -593,11 +598,11 @@ async function runDynamicMapRequest(
         await initTelescope({ workerLayout: typeof Worker !== "undefined" });
         if (legacyNG && myToken === generationToken) restoreNGPlusTerrainCells(ngPlus, usable.biomeData);
       }
-      // A saved camera can paint without a new upload. Leave the page thread
-      // free for its artwork. A missing snapshot still starts preparation early.
+      // Let the saved camera paint first. Then the live renderer must be
+      // ready to leave that camera without waiting for a second startup.
       if (usable && myToken === generationToken && isInstantTerrainEnabled())
-        void savedView.then(visible => {
-          if (myToken === generationToken && !visible)
+        void savedView.then(() => {
+          if (myToken === generationToken)
             return prepareInstantTerrainResources(usable, () => myToken === generationToken);
         }).catch(error =>
           console.warn("[DynamicMap] Terrain preparation unavailable:", error));
@@ -615,7 +620,8 @@ async function runDynamicMapRequest(
       result = await generateDynamicMap({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
         onTerrainReady: isInstantTerrainEnabled() && !bakedData?.probe.baked ? terrain => {
           if (myToken !== generationToken) return;
-          void prepareInstantTerrainResources({ ...terrain, worldCacheKey }, () => myToken === generationToken).catch(error =>
+          void prepareInstantTerrainResources({ ...terrain, worldCacheKey }, () => myToken === generationToken,
+            { ...terrain, dailySeed: isDaily }).catch(error =>
             console.warn("[DynamicMap] Early terrain preparation unavailable:", error));
         } : undefined,
       });

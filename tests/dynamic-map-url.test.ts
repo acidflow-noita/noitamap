@@ -674,21 +674,27 @@ describe('pending map replacement ownership', () => {
     } finally { artwork.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
-  it('leaves the GPU idle when a direct viewport can open from disk', async () => {
+  it('primes the live renderer only after the saved viewport has opened', async () => {
     const f = fixture();
     const pipeline = await import('../src/dynamic-map');
-    const snapshot = vi.spyOn(await import('../src/telescope/generated-view-cache'), 'restoreTerrainView').mockResolvedValue(true);
+    const shown = barrier();
+    const snapshot = vi.spyOn(await import('../src/telescope/generated-view-cache'), 'restoreTerrainView')
+      .mockImplementationOnce(async () => { await shown.promise; return true; });
     try {
       const saved = await pipeline.runDynamicMap(71, false, f);
       pipeline.clearDynamicMap(f.viewer);
       vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
       vi.mocked(prewarmInstantTerrain).mockClear();
       vi.mocked(prepareInstantTerrainResources).mockClear();
-      expect(await pipeline.runDynamicMap(71, false, f)).toBe(saved);
-      expect(snapshot).toHaveBeenCalledOnce();
+      const opening = pipeline.runDynamicMap(71, false, f);
+      await vi.waitFor(() => expect(snapshot).toHaveBeenCalledOnce());
       expect(prewarmInstantTerrain).not.toHaveBeenCalled();
       expect(prepareInstantTerrainResources).not.toHaveBeenCalled();
-    } finally { snapshot.mockRestore(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
+      shown.resolve();
+      expect(await opening).toBe(saved);
+      await vi.waitFor(() => expect(prepareInstantTerrainResources).toHaveBeenCalledWith(saved, expect.any(Function)));
+      expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
+    } finally { shown.resolve(); snapshot.mockRestore(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
   it('paints while the generation is saving and reports completion after its transaction settles', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ParallelWorldWorkerPool } from '../src/telescope/pw-worker-pool';
+import { ParallelWorldWorkerPool, worldScanLimit } from '../src/telescope/pw-worker-pool';
 
-function harness() {
+function harness(limit = 2) {
   const workers: any[] = [];
   const factory = () => {
     const worker: any = { onmessage: null, onerror: null, terminate: vi.fn(), messages: [],
@@ -12,7 +12,7 @@ function harness() {
       } };
     workers.push(worker); return worker;
   };
-  const pool = new ParallelWorldWorkerPool(factory);
+  const pool = new ParallelWorldWorkerPool(factory, limit);
   const scenes = vi.fn(() => ({ version: 1 as const, fullPixels: false, data: { a: {} }, spawns: { a: [] } }));
   return { pool, workers, scenes };
 }
@@ -89,4 +89,19 @@ describe('persistent parallel-world worker pool', () => {
     expect(pool.stats.workers).toBe(0); expect(pool.stats.queued).toBe(0);
     await expect(pool.run({ pw: 1, fullPixels: false }, scenes)).rejects.toThrow('disposed');
   });
+});
+
+it('starts three independent worlds together only with enough capacity', async () => {
+  expect(worldScanLimit(undefined)).toBe(2);
+  expect(worldScanLimit({ hardwareConcurrency: 4, deviceMemory: 8 })).toBe(2);
+  expect(worldScanLimit({ hardwareConcurrency: 8, deviceMemory: 4 })).toBe(2);
+  expect(worldScanLimit({ hardwareConcurrency: 8, maxTouchPoints: 5 })).toBe(2);
+  const limit = worldScanLimit({ hardwareConcurrency: 8, deviceMemory: 8 });
+  expect(limit).toBe(3);
+  const { pool, workers } = harness(limit);
+  const work = [0, -1, 1].map(pw => pool.run({ pw, fullPixels: true }));
+  expect(workers.map(w => w.messages[0].pw)).toEqual([0, -1, 1]);
+  for (const worker of workers.reverse()) worker.done();
+  expect((await Promise.all(work)).map(r => r.pw)).toEqual([0, -1, 1]);
+  pool.dispose();
 });

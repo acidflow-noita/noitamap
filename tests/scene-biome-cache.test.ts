@@ -9,9 +9,10 @@ it.each([true, false])('preserves shop variants, Holy Mountain exit layers and l
   try {
     await build({ configFile: resolve(root, 'vite.config.ts'), publicDir: false, logLevel: 'error',
       plugins: [{ name: 'scene-biome-cache-fixture', enforce: 'pre', transform(code, id) {
-        if (id === root + '/src/telescope/telescope-osd-bridge.ts') return code + `
+        if (id === root + '/src/telescope/scene-art.ts') return code + `
           const __originalComposite = compositeSceneBitmap;
-          compositeSceneBitmap = (...args) => { globalThis.__sceneComposites++; return __originalComposite(...args); };
+          compositeSceneBitmap = (...args) => { globalThis.__sceneComposites++; return __originalComposite(...args); };`;
+        if (id === root + '/src/telescope/telescope-osd-bridge.ts') return code + `
           export { sceneRenderKey, compositeSceneBitmap, getScenePngIndex, worldEdgesFor, capturedSceneMasks };
           export function __clearSceneMemory() { liveSceneBitmaps.clear(); }
           export function __warmSceneBuild(result, entrance = [], detailOnTop = false) { currentGenerationId++; return buildSceneBitmaps(result, currentGenerationId, entrance, detailOnTop); }`;

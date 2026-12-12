@@ -23,7 +23,7 @@ export function preparedSceneMask(key: string, scene: { width: number; height: n
 
 /** Optional fast path: the original PNG decoder remains available if this
  * asset cannot load. A failure is shared, never retried once per scene. */
-export function prepareScenePixelInputs(): Promise<Record<string, ScenePixelRuns> | null> {
+export function prepareScenePixelInputs(inline = false): Promise<Record<string, ScenePixelRuns> | null> {
   return pending ??= (async () => {
     const pack = packs.pixels;
     const response = await immutableTelescopeAssets.fetch('prepared-scenes/pixels', provenance,
@@ -31,7 +31,10 @@ export function prepareScenePixelInputs(): Promise<Record<string, ScenePixelRuns
         cache: 'force-cache', signal: AbortSignal.timeout(30000),
       }));
     if (!response.ok) throw new Error(`Prepared scene pixels: HTTP ${response.status}`);
-    const result = await loadSceneInputsOffThread(await response.arrayBuffer(), pack.bytes, provenance, () => new SceneWorker());
+    const data = await response.arrayBuffer();
+    const result = inline
+      ? await (await import('./unpack-scene-inputs')).unpackSceneInputs(data, pack.bytes, provenance)
+      : await loadSceneInputsOffThread(data, pack.bytes, provenance, () => new SceneWorker());
     if (!result.fullPixels || Object.keys(result.data).length !== pack.scenes)
       throw new Error('Prepared scene pixel count differs');
     ready = result.data as Record<string, ScenePixelRuns>;
