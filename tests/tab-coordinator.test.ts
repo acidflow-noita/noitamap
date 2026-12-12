@@ -124,6 +124,27 @@ describe('warm mod tab handoff', () => {
       expect(await pending).toBe(true); expect(sender.close).not.toHaveBeenCalled(); b.close();
     }
   });
+  it('shortens only confirmed empty discovery and still accepts an unadvertised tab', async () => {
+    const b = tabs(); cleanup = b.close;
+    const standalone = b.tab('alone', true, async () => false);
+    const pending = standalone.negotiate();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(standalone.replace).toHaveBeenCalledOnce();
+    expect(await pending).toBe(true);
+    const unavailable = b.tab('unknown', true, async () => { throw Error('denied'); });
+    const fallback = unavailable.negotiate();
+    await vi.advanceTimersByTimeAsync(199);
+    expect(unavailable.replace).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await fallback).toBe(true);
+    const receiver = b.tab('older'), accept = vi.fn(() => true);
+    receiver.register(accept);
+    const sender = b.tab('sender', true, async () => false);
+    const handoff = sender.negotiate(); await flush();
+    expect(await handoff).toBe(false);
+    expect(sender.close).toHaveBeenCalledOnce();
+    expect(accept).toHaveBeenCalledOnce();
+  });
   it('does not restart discovery when the presence probe answers after its deadline', async () => {
     const b = tabs(); cleanup = b.close;
     let answer!: (present: boolean) => void;

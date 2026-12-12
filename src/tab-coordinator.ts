@@ -2,6 +2,9 @@
  * keeping its renderer alive; only close the duplicate after acceptance. */
 const CHANNEL_NAME = 'noitamap-tabs';
 const DISCOVERY_TIMEOUT_MS = 200;
+// A complete, empty lock snapshot rules out a registered busy tab. Still
+// allow a broadcast round trip for older tabs and concurrent registration.
+const EMPTY_DISCOVERY_TIMEOUT_MS = 50;
 // A ready but busy/backgrounded tab may not service BroadcastChannel within
 // 200ms. Only wait longer when a live document advertises its ready lock.
 const BUSY_DISCOVERY_TIMEOUT_MS = 5000;
@@ -14,7 +17,7 @@ interface CoordinatorOptions {
   href(): string;
   replaceURL(url: string): void;
   closeDuplicate(): void;
-  receiverPresent?(): Promise<boolean>;
+  receiverPresent?(): Promise<boolean | undefined>;
   id?: string;
   now?: () => number;
 }
@@ -93,18 +96,19 @@ export function createTabCoordinator(options: CoordinatorOptions) {
           resolve(!accepted);
         } };
         let discovered = false;
-        const discover = (present: boolean) => {
+        const discover = (present?: boolean) => {
           if (discovered || pending?.sourceId !== sourceId) return;
           discovered = true;
-          const deadline = present ? BUSY_DISCOVERY_TIMEOUT_MS : DISCOVERY_TIMEOUT_MS;
+          const deadline = present ? BUSY_DISCOVERY_TIMEOUT_MS
+            : present === false ? EMPTY_DISCOVERY_TIMEOUT_MS : DISCOVERY_TIMEOUT_MS;
           arm(deadline);
           if (!post({ type: 'handoff-v2-request', sourceId, url, until: now() + deadline })) pending?.done(false);
         };
         if (options.receiverPresent) {
           // A broken presence API must not prevent a standalone tab loading.
-          timer = setTimeout(() => discover(false), DISCOVERY_TIMEOUT_MS);
-          Promise.resolve().then(options.receiverPresent).then(discover, () => discover(false));
-        } else discover(false);
+          timer = setTimeout(() => discover(), DISCOVERY_TIMEOUT_MS);
+          Promise.resolve().then(options.receiverPresent).then(discover, () => discover());
+        } else discover();
       });
       return negotiation;
     },
@@ -131,7 +135,8 @@ const tabId = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).sl
 const coordinator = createTabCoordinator({ channel, id: tabId, href: () => window.location.href,
   receiverPresent: async () => {
     const snapshot = await navigator.locks?.query();
-    return snapshot?.held?.some(lock => lock.name?.startsWith(READY_LOCK_PREFIX)) ?? false;
+    if (!snapshot?.held || !snapshot.pending) return;
+    return [...snapshot.held, ...snapshot.pending].some(lock => lock.name?.startsWith(READY_LOCK_PREFIX));
   },
   replaceURL: href => history.replaceState(history.state, '', href), closeDuplicate });
 export const negotiateTabHandoff = () => coordinator.negotiate();
