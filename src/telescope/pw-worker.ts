@@ -2,6 +2,7 @@ import './worker-dom';
 import { loadWangTemplates } from "./wang-templates";
 import { installWorkerScenes } from "./worker-scenes";
 import { scanWorldSpawns } from "./scan-world-spawns";
+import { packWorkerSpawns, unpackWorkerSpawns } from "./worker-spawns";
 import { loadWorkerTelescopeModules } from "./load-worker-telescope";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor, installImageSrcInterceptor } from "./telescope-data-bridge";
@@ -77,8 +78,9 @@ async function generateParallelWorld(e: MessageEvent) {
       await loadWangTemplates(config, modules.pngSanitizerMod.loadPNG);
       const { pixels, w, h } = e.data;
       const layers = await modules.tileGenMod.generateBiomeTiles(pixels, w, h, config, seed, ngPlus, 0, gameMode);
-      const spawns = modules.poiScannerMod.prescanSpawnFunctions(layers, ngPlus > 0, gameMode);
+      const spawns = packWorkerSpawns(modules.poiScannerMod.prescanSpawnFunctions(layers, ngPlus > 0, gameMode));
       const transfer = new Set<ArrayBuffer>();
+      if (!Array.isArray(spawns)) transfer.add(spawns.rows.buffer as ArrayBuffer);
       for (const layer of layers) {
         if (layer.buffer?.buffer) transfer.add(layer.buffer.buffer);
         if (layer.tileIndices?.buffer) transfer.add(layer.tileIndices.buffer);
@@ -125,7 +127,7 @@ async function generateParallelWorld(e: MessageEvent) {
     }
     phase = "scanning main-plane spawns";
     const { pois: combinedPois, pixelScenes, surfaceSceneCount } = await scanWorldSpawns(
-      { biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns },
+      { biomeData, tileSpawns: unpackWorkerSpawns(tileSpawns), seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns },
       { scanSpawnFunctions, getSpecialPoIs, addStaticPixelScenes },
     );
 

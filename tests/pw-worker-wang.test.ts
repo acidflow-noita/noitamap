@@ -20,7 +20,7 @@ async function worker() {
   vi.stubGlobal('self', host);
   const modules = {
     genConfigMod: { GENERATOR_CONFIG: inputs.config }, pngSanitizerMod: { loadPNG: inputs.loadPNG },
-    tileGenMod: { generateBiomeTiles: inputs.generate }, poiScannerMod: { prescanSpawnFunctions: () => [] },
+    tileGenMod: { generateBiomeTiles: inputs.generate }, poiScannerMod: { prescanSpawnFunctions: (): unknown[] => [] },
     staticSpawnsMod: {}, settingsMod: { updateSettings() {} }, pixelSceneMod: {},
     unlocksMod: { setUnlocks() {}, UNLOCKABLES: {} },
   };
@@ -69,4 +69,17 @@ it('retries missing template data after a failed optional preload', async () => 
   expect(inputs.loadPNG).toHaveBeenCalledTimes(2);
   expect(inputs.config.example.wangData).toEqual({ width: 2 });
   expect(inputs.generate).toHaveBeenCalledOnce();
+});
+
+it('transfers the packed spawn buffer with the layout instead of cloning the object list', async () => {
+  const { send, host, modules } = await worker();
+  inputs.loadPNG.mockResolvedValue({ width: 1 });
+  vi.spyOn(modules.poiScannerMod, 'prescanSpawnFunctions').mockReturnValue([
+    { sourceBiome: 'coalmine', x: -513, y: 771, spawnFunctionIndex: 2 },
+  ]);
+  await send({ requestId: 1, kind: 'layout' });
+  const [layout, transfers] = host.postMessage.mock.calls[0];
+  expect(layout.spawns.biomes).toEqual(['coalmine']);
+  expect(layout.spawns.rows).toEqual(new Int32Array([0, -513, 771, 2]));
+  expect(transfers).toContain(layout.spawns.rows.buffer);
 });

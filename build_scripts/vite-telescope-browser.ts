@@ -140,6 +140,41 @@ export async function browserTelescopeSource(code: string, id: string) {
       .replace('const index = getSpawnFunctionIndex(sourceBiome, colorInt);',
         'const index = indexByColor.get(colorInt) ?? null;');
     source = source.replace(original, indexed);
+
+    // The gate and projection are identical in both pinned forks. Preserve
+    // their per-world seam test, including the short NG+/Nightmare stride.
+    const gate = /function getChunkBasesForTileIndexAxis\([\s\S]*?function passesSpawnChunkGate\([\s\S]*?\n\}/;
+    const projection = /let detectedSpawns = tileSpawns\.map\([\s\S]*?gameMode\)\);/;
+    const fingerprint = (pattern: RegExp) => createHash('sha256')
+      .update((source.match(pattern)?.[0] ?? '').replace(/\r\n/g, '\n')).digest('hex');
+    if (fingerprint(gate) !== 'add088cac06cf12dba7827a7dc2e3000c4e3755abb085b06c3fe8f4a6a79468f' ||
+        fingerprint(projection) !== '3532fbf8f3c88deee09d935cb327ed9432d0c8855db6089cc8a1ccfe50ff27f5')
+      throw new Error(`Review changed Telescope spawn projection: ${id}`);
+    // Only the chunk containing the emitted pixel can pass. The upstream
+    // candidate interval starts ahead of the pixel and has exactly TILE_SIZE
+    // integer positions. It contains one point aligned to that chunk's grid
+    // iff its start is at or before the chunk's last aligned sample.
+    replaceExpected(gate, `function passesSpawnAxis(position, offset) {
+    const base = Math.floor(position / CHUNK_SIZE) * CHUNK_SIZE;
+    const cell = Math.round((position + TILE_SIZE / 2 + offset) / TILE_SIZE);
+    const start = cell * TILE_SIZE - offset;
+    const last = Math.floor((CHUNK_SIZE - 1) / TILE_SIZE) * TILE_SIZE;
+    return position < base + CHUNK_SIZE - 1 && start <= base + last;
+}
+function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
+    return passesSpawnAxis(emitX, getWorldCenter(isNGP, gameMode) * CHUNK_SIZE) &&
+           passesSpawnAxis(emitY, WORLD_CHUNK_CENTER_Y * CHUNK_SIZE);
+}`, 'spawn chunk gate');
+    replaceExpected(projection, `let detectedSpawns = [];
+    const shiftX = pwIndex * getWorldSize(ngPlusCount > 0, gameMode) * 512 -
+        ((ngPlusCount > 0 || gameMode === 'nightmare') ? 8 * pwIndex : 0);
+    const shiftY = pwIndexVertical * 24570;
+    for (const spawn of tileSpawns) {
+        const x = spawn.x + shiftX;
+        const y = spawn.y + shiftY;
+        if (passesSpawnChunkGate(x, y, ngPlusCount > 0, gameMode))
+            detectedSpawns.push({sourceBiome: spawn.sourceBiome, x, y, spawnFunctionIndex: spawn.spawnFunctionIndex, fromPixelScene: false});
+    }`, 'spawn projection');
   }
   if (id.endsWith("/engine_resolve/bitmap_caves.js")) {
     const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');

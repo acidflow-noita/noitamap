@@ -32,6 +32,7 @@ import {
 } from "../data/pillars";
 import PwWorker from "./pw-worker?worker";
 import { ParallelWorldWorkerPool, worldScanLimit } from "./pw-worker-pool";
+import { unpackWorkerSpawns, type WorkerSpawns } from "./worker-spawns";
 import { loadWangTemplates } from "./wang-templates";
 import { createGenerationCheckpoint, runGenerationTask, waitForGenerationWork, yieldGenerationTask } from "./generation-task";
 function createWorldPool() {
@@ -627,7 +628,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   const elevatorColumns = bottomElevatorColumns(tileLayers, biomeData.pixels, worldSize);
 
   // Step 3: Prescan spawn functions (once per seed, reused across PWs)
-  const tileSpawns = layout?.spawns ?? prescanSpawnFunctions(tileLayers, isNGP, gameMode);
+  const tileSpawns: WorkerSpawns = layout?.spawns ?? prescanSpawnFunctions(tileLayers, isNGP, gameMode);
   await yieldGenerationTask(opts.signal);
 
   // Step 4: Scan each PW
@@ -650,10 +651,10 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   // from the compact asset pack while the main thread initializes, avoiding
   // hundreds of MB of main-thread structured cloning per seed.
   const worldInput = (pw: number) => ({
-    biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes: false, dailySeed, elevatorColumns,
+    biomeData, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes: false, dailySeed, elevatorColumns,
   });
   const scanOnWorker = (pw: number) => workerPool.run({
-    ...worldInput(pw), unlocks: dailySeed || opts.unlocks == null ? null : opts.unlocks, fullPixels: useRenderPerfGeneration(),
+    ...worldInput(pw), tileSpawns, unlocks: dailySeed || opts.unlocks == null ? null : opts.unlocks, fullPixels: useRenderPerfGeneration(),
     ...(pw === 0 && { recolor: { w, h, recolorOffscreenBuffer: telescopeApp.recolorOffscreenBuffer,
       recolorOffscreenHeavenBuffer: telescopeApp.recolorOffscreenHeavenBuffer,
       recolorOffscreenHellBuffer: telescopeApp.recolorOffscreenHellBuffer } }),
@@ -675,7 +676,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
     const pwKey = `${pw},0`; // vertical PW always 0 for noitamap
 
     const workerResult = centerScan && await waitForGenerationWork(centerScan, opts.signal);
-    const scanned = workerResult ?? await scanWorldSpawns(worldInput(pw),
+    const scanned = workerResult ?? await scanWorldSpawns({ ...worldInput(pw), tileSpawns: unpackWorkerSpawns(tileSpawns) },
       { scanSpawnFunctions, getSpecialPoIs, addStaticPixelScenes }, () => yieldGenerationTask(opts.signal));
     let combinedPois = scanned.pois;
     pixelScenesByPW[pwKey] = scanned.pixelScenes;

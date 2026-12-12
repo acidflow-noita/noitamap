@@ -1,4 +1,5 @@
 import type { WorkerScenes } from './worker-scenes';
+import { isWorkerSpawns, type WorkerSpawns } from './worker-spawns';
 
 export type ParallelWorldWorker = Pick<Worker, 'onmessage' | 'onerror' | 'terminate'> & {
   postMessage(data: any): void;
@@ -42,7 +43,7 @@ export class ParallelWorldWorkerPool {
   get stats() { return { workers: this.slots.length, busy: this.slots.filter(slot => slot.job).length,
     queued: this.queue.length, sceneSnapshots: this.sceneSnapshots, completed: this.completed }; }
 
-  runLayout(input: ParallelWorldRequest, signal?: AbortSignal): Promise<{ layers: import("./telescope-adapter").TileLayer[]; spawns: any[] }> {
+  runLayout(input: ParallelWorldRequest, signal?: AbortSignal): Promise<{ layers: import("./telescope-adapter").TileLayer[]; spawns: WorkerSpawns }> {
     return this.enqueue({ ...input, kind: "layout" }, undefined, signal);
   }
 
@@ -145,7 +146,7 @@ export class ParallelWorldWorkerPool {
       if (data.stack) error.stack += `\nWorker stack:\n${data.stack}`;
       this.fail(slot, error); return;
     }
-    const valid = job.input.kind === "layout" ? Array.isArray(data.layers) && Array.isArray(data.spawns)
+    const valid = job.input.kind === "layout" ? Array.isArray(data.layers) && isWorkerSpawns(data.spawns)
       : Array.isArray(data.pois) && Array.isArray(data.pixelScenes);
     if (!valid) {
       this.fail(slot, new Error('Invalid PW worker result')); return;
