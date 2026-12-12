@@ -9,17 +9,21 @@ const fixedEdges = new Set(flags.biomes
   .map(biome => Number(biome.color)));
 const hasEdgeNoise = (color: number) => !fixedEdges.has(color);
 
-/** A Water cell keeps its captured liquid. An adjacent Wang region can still
- * own individual shore pixels under the game's biome-edge rule. */
-export function withWaterShores(terrain: TerrainOwnership, pixels: Uint32Array, waterColor?: number): TerrainOwnership {
-  if (waterColor === undefined) return terrain;
+/** Captured Water and the scene-only Water Cave have no Wang region of their
+ * own. A neighboring region can still paint individual wobbled pixels. Its
+ * material is subject to the ordinary scene masks, including FORCE AIR. */
+export function withWaterShores(terrain: TerrainOwnership, pixels: Uint32Array, waterColor?: number,
+  waterCaveColor?: number): TerrainOwnership {
+  if (waterColor === undefined && waterCaveColor === undefined) return terrain;
   const { width, owners, names } = terrain;
-  const water = waterColor & 0xffffff;
+  const water = waterColor === undefined ? -1 : waterColor & 0xffffff;
+  const cave = waterCaveColor === undefined ? -1 : waterCaveColor & 0xffffff;
   const height = owners.length / width;
   const shore = names.length, wall = names.indexOf("solid_wall");
   const isWangOwner = (id: number) => id >= 0 && id !== shore && id !== wall;
   for (let i = 0; i < owners.length; i++) {
-    if (owners[i] >= 0 || (pixels[i] & 0xffffff) !== water) continue;
+    const color = pixels[i] & 0xffffff;
+    if (owners[i] >= 0 || (color !== water && color !== cave)) continue;
     const col = i % width, row = Math.floor(i / width);
     for (let y = Math.max(0, row - 1); y <= Math.min(height - 1, row + 1) && owners[i] < 0; y++) {
       for (let x = col - 1; x <= col + 1; x++) {

@@ -26,6 +26,7 @@ import {
 } from "./terrain-backgrounds";
 import { createTerrainScenes, readRGBA, writeRGBA } from "./terrain-scenes";
 import { CEILING_PLANT_ID, PYRAMID_COLOR, pyramidPlants } from "./pyramid-plants";
+import { GRASS_ID, mineGrassAt } from "./mine-grass";
 import type { GLTerrainGeneration } from "./gl-terrain-tile-source";
 
 /** Sample a native material, including materials with a flat color or partial opacity. */
@@ -101,6 +102,7 @@ export async function createTerrainComposition(
     width * 512,
   );
   const materialColor = terrainMaterialColors(getMaterialAtlas()!);
+  const grassOwner = offsetY === 0 ? ownership.names.indexOf("coalmine_alt") : -1;
   const pyramidOwner = offsetY === 0 ? ownership.names.indexOf("pyramid") : -1;
   const plants = pyramidOwner >= 0 ? new Map<number, ReturnType<typeof pyramidPlants>>() : undefined;
   function paintPlants(pixels: Uint8ClampedArray, x: number, y: number, w: number, h: number) {
@@ -215,6 +217,12 @@ export async function createTerrainComposition(
             if (owner < 0) pixels.fill(0, start, start + length * 4);
             const texture = backgroundTextures[backgroundOwnership.owners[cell]];
             if (texture) copyTextureRow(background, start, texture, sx, sy, length);
+            if (owner >= 0 && owner === grassOwner) {
+              for (let i = start, wx = x + col; wx < x + end; i += 4, wx++) {
+                if (!pixels[i + 3] && mineGrassAt(wx, wy, edges.sample))
+                  writeRGBA(pixels, i, materialColor(GRASS_ID, wx, wy));
+              }
+            }
             col = end;
           }
         }

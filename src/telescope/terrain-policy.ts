@@ -90,7 +90,7 @@ export function createPlaneOwnership(
       const id = source.names.push('solid_wall') - 1;
       for (const i of ngPlusWallCells) source.owners[i] = id;
     }
-    return plane === 0 ? withWaterShores(source, sourcePixels, config.water?.color) : source;
+    return plane === 0 ? withWaterShores(source, sourcePixels, config.water?.color, config.watercave?.color) : source;
   }
   const nameByColor = new Map<number, string>();
   for (const [name, cfg] of Object.entries(config))
@@ -142,7 +142,21 @@ export function createBackgroundOwnership(
   plane: VerticalPlane,
   isNGP = false,
 ): TerrainOwnership {
-  if (plane === 0 && !isNGP) return terrain;
+  if (plane === 0 && !isNGP) {
+    if (terrain.waterShore === undefined || !config.watercave) return terrain;
+    // Water Cave's authored background stays behind the donor's solid
+    // pixels. A neighboring mine's air must not paint its own backdrop.
+    const cave = config.watercave.color & 0xffffff;
+    const width = terrain.width;
+    return {
+      ...terrain,
+      at(x, y) {
+        const cx = Math.floor((x + width * 256) / 512);
+        const i = Math.floor((y - WORLD_TOP) / 512) * width + ((cx % width + width) % width);
+        return (pixels[i] & 0xffffff) === cave ? -1 : terrain.at(x, y);
+      },
+    };
+  }
   const names = plane === 0 ? [...terrain.names] : [],
     ids = new Map<number, number>();
   for (const [name, conf] of Object.entries(config)) {

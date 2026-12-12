@@ -8,6 +8,7 @@ import {
   isHDRendererEnabled,
 } from "../src/renderer_settings";
 import { telescopeCacheKey } from "../src/telescope/cache-identity";
+import { TERRAIN_PIXEL_REVISION } from "../src/telescope/terrain-metadata";
 import {
   serializeTileLayer,
   restoreTileLayer,
@@ -132,6 +133,7 @@ describe("full-pixel mode", () => {
   });
   it("cannot confuse legacy/daily and full-pixel generation or fallback images", () => {
     expect(telescopeCacheKey("42-all", false)).toBe("42-all");
+    expect(telescopeCacheKey("42-all", true).split("|")).toContain(TERRAIN_PIXEL_REVISION);
     expect(telescopeCacheKey("42-all", true)).not.toBe(
       telescopeCacheKey("42-all", false),
     );

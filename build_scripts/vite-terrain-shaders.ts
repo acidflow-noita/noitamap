@@ -1,5 +1,6 @@
 import { ELEVATOR_AIR_FLAG } from "../src/telescope/terrain-elevator.ts";
 import { PLANT_ROW_SHIFT } from "../src/telescope/plant-table.ts";
+import { COLLAPSED_MINES_SLOT, GRASS_ID, SAND_STATIC_ID, SOIL_ID } from "../src/telescope/mine-grass.ts";
 import { SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/water-shore.ts";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
@@ -188,22 +189,43 @@ void main() {
   const end = source.indexOf('        if (u_materialIdOut) {', start);
   if (start < 0 || end < 0) throw new Error('Review changed shared terrain material resolve');
   const resolve = source.slice(start, end);
-  // Keep one expensive topology call site. Only an air pixel BELOW a pool's
-  // level needs a second sample, to prove the same liquid exists beneath it.
+  // Keep one topology call site. A leveled pool can sample its source below.
+  // Only air in a covered Collapsed Mines chunk can probe the grass support.
   source = source.slice(0, start) + `        // Noitamap: resolve once for color and material-id output.
         ivec2 originalW = w;
         ivec3 liquid = nmLiquidSurface(w);
         int mat = -1;
-        for (int pass = 0; pass < 2; pass++) {
+        bool grass = false;
+        for (int pass = 0; pass < 4; pass++) {
             if (pass != 0) {
+                mat = -1;
                 cell = engResolveCell(w, physicalInfo);
                 info = engInfoAt(cell.x, cell.y);
                 mode = (info >> 8) & 3u;
             }
 ${resolve.slice(resolve.indexOf('        if ((info & 2048u)')).trimEnd()}
+            if (grass) {
+                if (pass == 1) {
+                    if (mat == ${SOIL_ID}) { mat = ${GRASS_ID}; break; }
+                    if (mat != ${SAND_STATIC_ID}) { mat = 0; break; }
+                    w.x--; // left of the support
+                } else {
+                    if (mat <= 0) { mat = 0; break; }
+                    if (pass == 3) { mat = ${GRASS_ID}; break; }
+                    w.x += 2; // right of the support
+                }
+                continue;
+            }
             if (pass != 0) {
                 mat = mat == liquid.y ? liquid.y : 0;
                 break;
+            }
+            if (mat == 0 && (physicalInfo & 1023u) == ${256 + COLLAPSED_MINES_SLOT}u &&
+                u_verticalPlane == 0 && !u_materialIdOut && liquid.y == 0 &&
+                (w.x & 511) > 0 && (w.x & 511) < 511 && (w.y & 511) < 511) {
+                grass = true;
+                w.y++;
+                continue;
             }
             if (liquid.y == 0 || (mat != 0 && mat != liquid.y)) break;
             if (w.y < liquid.x) { mat = 0; break; }
