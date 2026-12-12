@@ -2,9 +2,11 @@ import { createCanvas, ImageData } from '@napi-rs/canvas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changedNGPlusSurfaceCells, ngPlusSurfaceLayout } from '../src/telescope/ng-plus-surface-layout';
 import { addNGPlusSurface } from '../src/telescope/ng-plus-surface-tiles';
+import { selectedSky } from '../src/sky/layer';
 
 const pool = vi.hoisted(() => ({ context: vi.fn(), render: vi.fn(), release: vi.fn() }));
 vi.mock('../src/telescope/cpu-terrain-client', () => ({ sharedCpuTerrainPool: () => pool }));
+vi.mock('../src/sky/layer', () => ({ selectedSky: vi.fn() }));
 const width = 64, hill = 14 * width + 20, sky = 5 * width + 16;
 
 it('uses the final seeded grid on every seventh level and preserves authored cells and existing biomes', () => {
@@ -34,6 +36,7 @@ it('omits the captured high sky and clips repeated regions at the DZI boundaries
 describe('the surface tile source', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(selectedSky).mockReset();
     pool.context.mockImplementation(generation => ({ generation, released: false }));
     pool.release.mockImplementation(context => { context.released = true; });
     pool.render.mockImplementation(async (_context, t) => ({ pixels: new Uint8ClampedArray(t.width * t.height * 4).fill(255).buffer }));
@@ -48,14 +51,60 @@ describe('the surface tile source', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   function open() {
-    const viewer = { addTiledImage: vi.fn(), world: { removeItem: vi.fn() } };
+    const handlers = new Map<string, Function>();
+    const viewer = { addTiledImage: vi.fn(), world: { removeItem: vi.fn() },
+      addHandler: (name: string, fn: Function) => handlers.set(name, fn),
+      removeHandler: (name: string) => handlers.delete(name) };
     const added = vi.fn();
     let current = true;
     const wait = addNGPlusSurface(viewer, 1244794027, new Uint32Array(width * 48), Uint16Array.of(hill), width,
       [-1, 0, 1], () => current, added);
     const options = viewer.addTiledImage.mock.calls[0][0];
-    return { viewer, options, added, source: options.tileSource, leave: () => { current = false; }, wait: wait! };
+    return { viewer, options, added, handlers, source: options.tileSource, leave: () => { current = false; }, wait: wait! };
   }
+
+  it('repaints only the replacement surface on changed sky and retries an in-flight tile with the new sky', async () => {
+    const sky = { seed: 1244794027, ngPlus: 7, startedAt: Date.UTC(2026, 11, 12) };
+    vi.mocked(selectedSky).mockReturnValue(sky);
+    const { handlers, source, options } = open();
+    const item = { requestInvalidate: vi.fn() };
+    options.success({ item });
+    const refresh = handlers.get('seeded-sky-presented')!;
+    const repaint = handlers.get('tile-invalidated')!;
+    const tile = { level: source.maxLevel, x: 0, y: 0 };
+    const url = () => source.getTileUrl(tile.level, 0, 0);
+    const original = url();
+    const event = { tile, tiledImage: item, setData: vi.fn(), outdated: () => false };
+    await source.downloadTileStart({ tile, finish: vi.fn() });
+    await repaint(event);
+    refresh();
+    expect(item.requestInvalidate).not.toHaveBeenCalled();
+    expect(pool.render).toHaveBeenCalledOnce();
+    let reject!: (error: Error) => void;
+    pool.render.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    const download = { tile: { ...tile, x: 1 }, finish: vi.fn(), fail: vi.fn() };
+    const pending = source.downloadTileStart(download);
+    const next = { ...sky, weatherAt: sky.startedAt + 3600000 };
+    vi.mocked(selectedSky).mockReturnValue(next);
+    refresh();
+    expect(item.requestInvalidate).toHaveBeenCalledExactlyOnceWith(false);
+    expect(url()).not.toBe(original);
+    expect(pool.release).toHaveBeenCalledOnce();
+    reject(new Error('old context released'));
+    await pending;
+    expect(download.fail).not.toHaveBeenCalled();
+    expect(download.finish).toHaveBeenCalledOnce();
+    expect(pool.render.mock.lastCall![0].generation.sky).toBe(next);
+    await repaint({ ...event, tiledImage: {} });
+    await repaint({ ...event, tile: download.tile });
+    expect(event.setData).not.toHaveBeenCalled();
+    await repaint(event);
+    expect(event.setData).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'context2d');
+    expect(pool.render.mock.lastCall![0].generation.sky).toBe(next);
+    source.destroy();
+    expect(handlers.size).toBe(0);
+    expect(pool.release).toHaveBeenCalledTimes(2);
+  });
 
   it.each(['loaded', 'underground', 'reseed', 'removed'])('holds publication until the visible surface is complete or retired (%s)', async how => {
     const { options, wait, source, leave } = open();

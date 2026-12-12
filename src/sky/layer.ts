@@ -149,7 +149,10 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
         cells?.length ? import('../telescope/ng-plus-surface-landmarks').then(m => m.loadNGPlusSurfaceLandmarkMasks()) : undefined,
       ]);
       if (disposed || current !== selection) return;
-      weather = attachWeather(viewer, worker, seed, rain, { ...terrain, landmarks, capture: mode }, selected);
+      // A deferred attachment can finish in a hidden tab. The particle layer
+      // starts its own pause clock now, so account for the earlier pause here.
+      const start = hiddenSince === undefined ? selected : selected + (performance.now() - hiddenSince);
+      weather = attachWeather(viewer, worker, seed, rain, { ...terrain, landmarks, capture: mode }, start);
     } catch (error) { console.warn('[Weather] Cannot start precipitation', error); }
     finally { if (current === selection) attaching = false; }
   }
@@ -212,6 +215,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
         displayed = { selection: current, remove: pending! };
         pending = undefined;
         overviewReady = true;
+        if (mode === 'ng-plus') (viewer.viewer ?? viewer).raiseEvent?.('seeded-sky-presented');
         void startWeather();
       });
     } else if (data.ready) {

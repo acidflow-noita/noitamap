@@ -3,11 +3,12 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getTileData } from '../src/data_sources/tile_data';
 import { painterFromArchive } from '../src/sky/art';
-import { clearSeededSky, primeSeededSky, showSeededSky, skyStartTime } from '../src/sky/layer';
+import { clearSeededSky, primeSeededSky, setWeatherTerrain, showSeededSky, skyStartTime } from '../src/sky/layer';
 import { paintSkyOverview, skyOverviewRect } from '../src/sky/overview';
 import * as overview from '../src/sky/overview-layer';
 import * as masks from '../src/sky/mask';
 import { startingSky } from '../src/sky/start-state';
+import type { GenerationResult } from '../src/telescope/telescope-adapter';
 
 vi.mock('../src/light-mode', () => ({ isLightMode: () => false }));
 
@@ -229,5 +230,63 @@ it('rejects a clear baked fallback in a snowy hour and preserves an explicit loc
     vi.advanceTimersByTime(10 * 3600000);
     window.dispatchEvent(new Event('pageshow'));
     expect(send).toHaveBeenCalledTimes(calls);
+  } finally { clearSeededSky(viewer); vi.useRealTimers(); }
+});
+
+it.each([
+  [16, Date.UTC(2026, 11, 1), 'clear', 'snow'],
+  [3, Date.UTC(2027, 2, 1), 'snow', 'clear'],
+] as const)('updates seed %i at the UTC winter boundary without changing the baked calendar', (seed, boundary, before, after) => {
+  vi.useFakeTimers();
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
+  vi.stubGlobal('window', new EventTarget());
+  vi.setSystemTime(boundary - 1);
+  const { viewer, send } = skyFixture();
+  try {
+    showSeededSky(viewer, seed, 0, boundary - 1);
+    vi.advanceTimersByTime(1);
+    const starts = send.mock.calls.map(([m]) => m).filter(m => m.type === 'start');
+    expect(starts.map(({ setup }) => {
+      expect(setup.startedAt).toBe(boundary - 1);
+      return startingSky(seed, 0, new Date(setup.startedAt), true, undefined, new Date(setup.weatherAt)).type;
+    })).toEqual([before, after]);
+  } finally { clearSeededSky(viewer); vi.useRealTimers(); }
+});
+
+it('excludes time hidden before the first finite rain layer attaches', async () => {
+  const weather = await import('../src/sky/weather-layer');
+  const activeAges: number[] = [];
+  vi.spyOn(weather, 'attachWeather').mockImplementation((_viewer, _worker, _seed, _settings, _terrain, selected) => {
+    activeAges.push(performance.now() - selected);
+    return { receive: vi.fn(), dispose: vi.fn() };
+  });
+  vi.useFakeTimers();
+  vi.setSystemTime(instant);
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('requestIdleCallback', (run: () => void) => run());
+  const { viewer, deliver, mounted } = skyFixture();
+  const seed = 63, rain = startingSky(seed, 0, new Date(instant)).precipitation;
+  try {
+    expect(rain).toMatchObject({ type: 'rain', duration: 14400 });
+    showSeededSky(viewer, seed, 0, instant);
+    deliver({ selection: 1, ready: true, rain });
+    deliver({ selection: 1, overview: {} });
+    mounted[0].present!();
+    vi.advanceTimersByTime(10_000);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    // The terrain finishes in the background after the four-minute rain
+    // duration. The visitor has seen only ten seconds of this run.
+    vi.advanceTimersByTime(300_000);
+    setWeatherTerrain(viewer, {
+      seed, ngPlus: 0, worldSize: 70, biomeData: { pixels: new Uint32Array(70 * 48) },
+    } as GenerationResult);
+    await vi.dynamicImportSettled();
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.dynamicImportSettled();
+    expect(activeAges).toEqual([10_000]);
   } finally { clearSeededSky(viewer); vi.useRealTimers(); }
 });
