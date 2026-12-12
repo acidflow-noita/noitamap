@@ -28,6 +28,10 @@ it.skipIf(process.platform !== 'linux')('levels the reported live pools with the
     expect(result.cases).toHaveLength(2);
     for (const c of result.cases) {
       expect(c.samples).toHaveLength(9);
+      if (c.seed === 195331) {
+        expect(c.banks).toHaveLength(2);
+        for (const bank of c.banks) expect(bank.actual, JSON.stringify(bank)).toEqual(bank.expected);
+      }
       expect(c.samples.filter((s: any) => s.plane === 0).every((s: any) => s.changed > 100)).toBe(true);
       for (const s of c.samples) {
         expect(s.alphaDifferences, JSON.stringify(s)).toBe(0);

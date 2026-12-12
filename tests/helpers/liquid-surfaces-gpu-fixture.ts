@@ -78,7 +78,15 @@ async function inspect(seed: number, area: { x: number; y: number; w: number; h:
       }) : [];
       samples.push({ plane, pw, changed, alphaDifferences, untouchedDifferences, changedColorMaxError, materialIdDifferences, seamDifferences, examples, surfaceAlpha });
     }
-    return { seed: gen.seed, samples, resourceStats: resources.stats, surfaces: surfaces.length };
+    // Both sites fall inside a pool correction band. One is above the
+    // waterline, the other has no matching liquid support beneath it.
+    const grass = atlas.entryByMaterial.get('grass');
+    const banks = seed === 195331 ? [[-1216, 605], [-945, 647]].map(([x, y]) => {
+      const texel = materialTexelRGBA(atlas, grass, x, y);
+      return { x, y, expected: [texel >> 16 & 255, texel >> 8 & 255, texel & 255, 255],
+        actual: [...read(x, y, 1, 1, 0, true)] };
+    }) : [];
+    return { seed: gen.seed, samples, resourceStats: resources.stats, surfaces: surfaces.length, banks };
   } finally { resources.invalidate(); releaseParallelWorlds(); }
 }
 

@@ -195,8 +195,10 @@ void main() {
         ivec2 originalW = w;
         ivec3 liquid = nmLiquidSurface(w);
         int mat = -1;
-        bool grass = false;
-        for (int pass = 0; pass < 4; pass++) {
+        bool mine = (physicalInfo & 1023u) == ${256 + COLLAPSED_MINES_SLOT}u &&
+            u_verticalPlane == 0 && !u_materialIdOut;
+        int grassProbe = 0;
+        for (int pass = 0; pass < 5; pass++) {
             if (pass != 0) {
                 mat = -1;
                 cell = engResolveCell(w, physicalInfo);
@@ -204,33 +206,34 @@ void main() {
                 mode = (info >> 8) & 3u;
             }
 ${resolve.slice(resolve.indexOf('        if ((info & 2048u)')).trimEnd()}
-            if (grass) {
-                if (pass == 1) {
+            if (grassProbe != 0) {
+                if (grassProbe == 1) {
                     if (mat == ${SOIL_ID}) { mat = ${GRASS_ID}; break; }
                     if (mat != ${SAND_STATIC_ID}) { mat = 0; break; }
                     w.x--; // left of the support
                 } else {
                     if (mat <= 0) { mat = 0; break; }
-                    if (pass == 3) { mat = ${GRASS_ID}; break; }
+                    if (grassProbe == 3) { mat = ${GRASS_ID}; break; }
                     w.x += 2; // right of the support
                 }
+                grassProbe++;
                 continue;
             }
             if (pass != 0) {
-                mat = mat == liquid.y ? liquid.y : 0;
+                // A failed pool fill leaves the original air available to grass.
+                if (mat == liquid.y) break;
+                w = originalW;
+                mat = 0;
+            } else if (mat != 0) {
+                if (mat == liquid.y && w.y < liquid.x) mat = 0;
                 break;
-            }
-            if (mat == 0 && (physicalInfo & 1023u) == ${256 + COLLAPSED_MINES_SLOT}u &&
-                u_verticalPlane == 0 && !u_materialIdOut && liquid.y == 0 &&
-                (w.x & 511) > 0 && (w.x & 511) < 511 && (w.y & 511) < 511) {
-                grass = true;
-                w.y++;
+            } else if (liquid.y != 0 && w.y >= liquid.x && nmLiquidOwned(ivec2(w.x, liquid.z))) {
+                w.y = liquid.z;
                 continue;
             }
-            if (liquid.y == 0 || (mat != 0 && mat != liquid.y)) break;
-            if (w.y < liquid.x) { mat = 0; break; }
-            if (mat != 0 || !nmLiquidOwned(ivec2(w.x, liquid.z))) break;
-            w.y = liquid.z;
+            if (!mine || (w.x & 511) == 0 || (w.x & 511) == 511 || (w.y & 511) == 511) break;
+            grassProbe = 1;
+            w.y++;
         }
         w = originalW;
         if (mat == 0 && u_verticalPlane == 0 && u_liquidRow > 0) {
