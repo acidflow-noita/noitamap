@@ -73,6 +73,7 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
   const snapshotRestoredBytes = [...buffers].reduce((sum, buffer) => sum + buffer.byteLength, 0);
   let pixelPack: Uint8Array | undefined;
   let pixelBytes = 0;
+  let pixelScenes = 0;
   if (fullPixels) {
     const { prepareStaticSceneBits } = await import('../src/telescope/static-terrain-mask');
     const { mountainStampWrites } = await import('../src/telescope/mountain-stamp-materials');
@@ -108,6 +109,7 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
     pixelPack = encodeScenePack(source, provenance);
     const roundtrip = decodeScenePack(pixelPack.buffer as ArrayBuffer, provenance);
     compare(source, roundtrip, 'pixel-runs');
+    pixelScenes = Object.keys(roundtrip.data).length;
   }
   return {
     bytes,
@@ -115,6 +117,7 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
     sourceBytes: snapshotSourceBytes,
     restoredBytes: snapshotRestoredBytes,
     pixelPack,
+    pixelScenes,
     pixelBytes,
   };
 }

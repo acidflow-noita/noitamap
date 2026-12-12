@@ -104,12 +104,12 @@ try {
         const compressedPixels = gzipSync(result.pixelPack, { level: 9 });
         await writeFile(resolve(target, 'pixels.bin.gz'), compressedPixels);
         manifest.packs.pixels = {
-          file: 'pixels.bin.gz', scenes: result.scenes,
+          file: 'pixels.bin.gz', scenes: result.pixelScenes,
           packedBytes: result.pixelPack.length, compressedBytes: compressedPixels.length,
           decodedPixelBytes: result.pixelBytes,
           sha256: createHash('sha256').update(compressedPixels).digest('hex'),
         };
-        console.log(`[scene assets] pixels: ${result.scenes} scenes; ${compressedPixels.length} compressed bytes; ${result.pixelBytes} decoded bytes verified, expanded only on demand`);
+        console.log(`[scene assets] pixels: ${result.pixelScenes} scenes; ${compressedPixels.length} compressed bytes; ${result.pixelBytes} decoded bytes verified, expanded only on demand`);
       }
       console.log(
         `[scene assets] ${key}: ${result.scenes} scenes; ${result.bytes.length} packed bytes, ${compressed.length} compressed bytes, ${result.restoredBytes} retained bytes; every scene byte/metadata field verified`,

@@ -9,6 +9,8 @@ import { resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { deserialize } from "node:v8";
 import { decodePngToRgba } from "../src/telescope/png-decode";
+import { unpackSceneInputs } from "../src/telescope/unpack-scene-inputs";
+import { templeExitMask } from "../src/telescope/temple-mask-placements";
 import { writeBakedWorldMetadata, readBakedWorldMetadata, REPORT_INVENTORY_VERSION } from "../build_scripts/baked-world-metadata.mjs";
 import { hydrateBakedGeneration } from "../src/telescope/baked-generation";
 import { createReportInventorySnapshot, readReportInventorySnapshot, reportFindInventory, reportInventoryCount } from "../src/report-inventory";
@@ -79,13 +81,26 @@ it("prepares missing scene assets and the CI seed through the actual native bake
     const manifest = JSON.parse(await readFile(resolve(scenes, "manifest.json"), "utf8"));
     expect(manifest.version).toBe(1);
     expect(Object.keys(manifest.packs).sort()).toEqual(["approx", "full", "pixels"]);
-    expect(manifest.packs.pixels.scenes).toBe(manifest.packs.full.scenes);
     expect(manifest.packs.pixels.decodedPixelBytes).toBeGreaterThan(manifest.packs.pixels.packedBytes);
     const sceneFiles = ["manifest.json"];
     for (const pack of Object.values(manifest.packs) as any[]) {
       expect(pack.scenes).toBeGreaterThan(0);
       const bytes = await readFile(resolve(scenes, pack.file));
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(pack.sha256);
+      // A mask can exist without a spawn record. Using the metadata count for
+      // both would silently force the browser back to decoding every PNG.
+      if (pack === manifest.packs.pixels || pack === manifest.packs.full) {
+        const { data } = await unpackSceneInputs(Uint8Array.from(bytes).buffer, pack.packedBytes, manifest.provenance);
+        expect(Object.keys(data)).toHaveLength(pack.scenes);
+        const exit = data[templeExitMask.key];
+        if (pack === manifest.packs.pixels) {
+          expect(exit).toMatchObject({ width: templeExitMask.width, height: templeExitMask.height });
+          const air: Uint8Array = exit.airBits;
+          expect(air.reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, "").length, 0)).toBe(3163);
+        } else {
+          expect(exit).toBeUndefined();
+        }
+      }
       sceneFiles.push(pack.file);
     }
     const sceneTimes = await Promise.all(sceneFiles.map(async file => (await stat(resolve(scenes, file))).mtimeMs));
