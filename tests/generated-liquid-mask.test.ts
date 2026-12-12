@@ -44,7 +44,7 @@ vi.mock("noita-telescope-full-pixels/gl/engine_resources.js", () => ({ buildMatC
 import JSZip from "jszip";
 import { createTerrainEdges } from "../src/telescope/terrain-edges";
 import { clearStaticLiquidMask } from "../src/telescope/terrain-composition";
-import { liquidMaterialIds, createLiquidSurfacePainter } from "../src/telescope/liquid-surfaces";
+import { liquidMaterialIds, loadLiquidMaterialIds, createLiquidSurfacePainter } from "../src/telescope/liquid-surfaces";
 import { MATERIAL_NAMES_BY_ID, WANG_COLOR_TO_ID } from "../lib/noita-telescope-vm/js/engine_resolve/engine_data.js";
 import { GENERATOR_CONFIG } from "../lib/noita-telescope-vm/js/generator_config.js";
 import { applyFlatLiquidArt } from "../src/telescope/scene-liquid-art";
@@ -69,6 +69,10 @@ beforeAll(async () => {
 });
 
 describe("generated liquid masks from actual material composition", () => {
+  it("uses exactly the game archive's inherited liquid classes for terrain", async () => {
+    expect([...await loadLiquidMaterialIds()]).toEqual([...ids]);
+  });
+
   it("preserves the water beneath the Mountain Hall artwork at its authored coordinate", async () => {
     expect(liquidPalette.ids).toEqual([...ids]);
     const dir = "data/biome_impl/mountain/hall";

@@ -1,18 +1,14 @@
 import Flatbush from "flatbush";
-import { MATERIAL_NAMES_BY_ID } from "noita-telescope-full-pixels/engine_resolve/engine_data.js";
+import liquidPalette from './scene-liquid-palette.json';
 import { writeRGBA } from "./terrain-scenes";
 
-import { liquidMaterialIds } from "../liquids/materials";
 export { liquidMaterialIds } from "../liquids/materials";
 
+// The scene palette already contains every liquid ID, including opaque
+// liquids. Verify it against the game archive when preparing the build.
 let liquids: Promise<Set<number>> | undefined;
 export function loadLiquidMaterialIds(): Promise<Set<number>> {
-  return (liquids ??= (async () => {
-    const { getZip } = await import("../data-archive");
-    const xml = (await getZip("main"))?.file("data/materials.xml");
-    if (!xml) throw new Error("Missing liquid/powder material physics");
-    return liquidMaterialIds(await xml.async("string"), MATERIAL_NAMES_BY_ID);
-  })());
+  return liquids ??= Promise.resolve(new Set(liquidPalette.ids));
 }
 export interface LiquidSurface {
   left: number;

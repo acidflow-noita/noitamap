@@ -30,7 +30,7 @@
     "generate": "node ./src/data/data_generators/map_definitions_maker.cjs",
     "test-telescope": "vitest run tests/telescope-integration.test.ts tests/telescope-wang-tiles.test.ts",
     "update-and-build": "node scripts/update-telescope.cjs",
-    "prepare-telescope-scenes": "node build_scripts/build-telescope-scenes.mjs",
+    "prepare-telescope-scenes": "node --import tsx build_scripts/generate-scene-liquid-palette.mts --check && node build_scripts/build-telescope-scenes.mjs",
     "prepare-guessr-hosting": "node --import tsx build_scripts/guessr/prepare-hosting.mts",
     "predev": "npm run prepare-telescope-scenes"
   },
