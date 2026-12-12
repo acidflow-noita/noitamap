@@ -125,6 +125,7 @@ export async function expireGenerationCache(
  * pages are cache misses, never partially usable generation results. */
 export async function readGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, cacheKey: string,
+  onHeader?: (header: Readonly<T>) => void,
 ): Promise<T | undefined> {
   const transaction = db.transaction(storeName, 'readonly');
   const store = transaction.objectStore(storeName);
@@ -133,6 +134,9 @@ export async function readGenerationCache<T extends GenerationEntry>(
   if (header.format !== FORMAT || header.value?.cacheKey !== cacheKey || !Array.isArray(header.arrays)
     || !Number.isSafeInteger(header.pageItems) || header.pageItems < 1) return;
   const value = header.value;
+  // Only a hint for independent reads. Never await a consumer inside this
+  // snapshot transaction, and still require every page before returning.
+  onHeader?.(value);
   const seen = new Set<string>();
   let page = 0;
   let batch: Page[] = [];

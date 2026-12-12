@@ -172,6 +172,56 @@ it('restores the live cave texture for the requested seed without a new terrain 
   } finally { releaseInstantTerrainBackend(); }
 });
 
+it('overlaps a matching stored upload with startup and reuses its worker token for clipping', async () => {
+  const d = deps(); directContext(d);
+  const { prewarmInstantTerrain, primeTerrainRestore, prepareInstantTerrain, primeViewportClipping,
+    releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
+  const lifetime = new AbortController(), gen = { ...generation(0), worldCacheKey: 'A' };
+  try {
+    expect(primeTerrainRestore('A', 0, lifetime.signal)).toBeUndefined();
+    expect(TestWorker.instances).toHaveLength(0);
+    const warming = prewarmInstantTerrain();
+    primeTerrainRestore('A', 0, lifetime.signal);
+    const worker = TestWorker.instances[0], request = worker.sent[0];
+    expect(request).toMatchObject({ type: 'restore-upload', seed: 0, limit: 4096, world: 'A' });
+    const preparing = prepareInstantTerrain(gen, d);
+    lifetime.abort(); // a new caller already owns the shared read
+    worker.reply({ id: request.id, upload: { fixture: true } });
+    await warming;
+    expect((await preparing).backend).toBe('main-gpu');
+    expect(worker.sent).toHaveLength(1);
+    expect(d.build).toHaveBeenCalledWith(expect.any(Array), expect.any(Object),
+      expect.objectContaining({ seed: 0, upload: { fixture: true } }));
+    primeViewportClipping(gen, d, {} as any, new AbortController().signal);
+    expect(worker.sent[1]).toMatchObject({ type: 'clip-data', token: request.token });
+    worker.reply({ id: worker.sent[1].id });
+  } finally { releaseInstantTerrainBackend(); }
+});
+
+it.each(['cancel', 'world', 'seed', 'limit'])('never consumes a stale primed terrain upload after a %s change', async change => {
+  const d = deps(); directContext(d);
+  const { prewarmInstantTerrain, primeTerrainRestore, prepareInstantTerrain, releaseInstantTerrainBackend } =
+    await import('../src/telescope/instant-terrain-backend');
+  const lifetime = new AbortController();
+  try {
+    await prewarmInstantTerrain();
+    primeTerrainRestore('A', 1, lifetime.signal);
+    const worker = TestWorker.instances[0], request = worker.sent[0];
+    if (change === 'cancel') lifetime.abort();
+    if (change === 'limit') liquidSetup.probe.mock.results[0].value.gl.getParameter = () => 8192;
+    const gen = { ...generation(change === 'seed' ? 2 : 1), worldCacheKey: change === 'world' ? 'B' : 'A' };
+    const preparing = prepareInstantTerrain(gen, d);
+    worker.reply({ id: request.id, upload: { stale: true } });
+    await vi.waitFor(() => expect(worker.sent.filter(item => item.type === 'restore-upload')).toHaveLength(2));
+    const next = worker.sent.at(-1);
+    expect(next).toMatchObject({ seed: gen.seed, world: gen.worldCacheKey, limit: change === 'limit' ? 8192 : 4096 });
+    worker.reply({ id: next.id, upload: { fresh: true } });
+    await preparing;
+    expect(d.build).toHaveBeenCalledExactlyOnceWith(expect.any(Array), expect.any(Object),
+      expect.objectContaining({ upload: { fresh: true } }));
+  } finally { releaseInstantTerrainBackend(); }
+});
+
 it('registers liquid clipping for tiled drawers without preparing a direct viewport', async () => {
   const d = deps();
   const { prepareInstantTerrain, getInstantLiquidClipping, releaseInstantTerrainBackend } =

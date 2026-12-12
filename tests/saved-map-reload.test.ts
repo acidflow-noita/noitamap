@@ -134,6 +134,38 @@ it('decodes only the last matching seed’s cached artwork and releases a decode
   lease?.release();
 });
 
+it('restores only missing artwork on a confirmed revisit, even with a full bitmap cache', async () => {
+  const shared = bitmap(), old = { ...bitmap(), width: 4096 * 4096 - 32, height: 1 }, replacement = bitmap();
+  liveSceneBitmaps.adopt('shared', shared as any).release();
+  const lease = liveSceneBitmaps.adopt('old', old as any);
+  expect(liveSceneBitmaps.stats.bytes).toBe(liveSceneBitmaps.maxBytes);
+  restoreRecentSceneBitmaps('world-A', () => true).remember(['shared', 'missing', 'shared']);
+  restoreRecentSceneBitmaps('world-B', () => true).remember(['old']);
+  const opening = restoreRecentSceneBitmaps('world-A', () => true);
+  expect(getCachedSceneBitmapsBulk).not.toHaveBeenCalled();
+  getCachedSceneBitmapsBulk.mockResolvedValue(new Map([['missing', { key: 'missing', width: 8, height: 4, blob: new Blob() }]]));
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => replacement));
+  opening.onGenerationHeader();
+  await opening.ready;
+  expect(getCachedSceneBitmapsBulk).toHaveBeenCalledExactlyOnceWith(['missing']);
+  expect(liveSceneBitmaps.stats.entries).toBe(2);
+  expect(liveSceneBitmaps.acquire('old')).toBeUndefined();
+  expect(shared.close).not.toHaveBeenCalled();
+  expect(old.close).not.toHaveBeenCalled();
+  lease.release();
+  expect(old.close).toHaveBeenCalledOnce();
+});
+
+it('bounds in-tab scene hints and persists only the most recent draw list', async () => {
+  for (const seed of ['alpha', 'beta', 'gamma', 'delta'])
+    restoreRecentSceneBitmaps(seed, () => true).remember([seed]);
+  expect(JSON.parse(localStorage.getItem('noitamap-last-scene-bitmaps')!)).toEqual({ generation: 'delta', keys: ['delta'] });
+  const opening = restoreRecentSceneBitmaps('alpha', () => true);
+  opening.onGenerationHeader();
+  await opening.ready;
+  expect(getCachedSceneBitmapsBulk).not.toHaveBeenCalled();
+});
+
 it('takes ownership of worker-decoded artwork and closes stale transfers', async () => {
   const key = 'shop', image = bitmap(), stale = bitmap();
   const terminate = vi.fn();

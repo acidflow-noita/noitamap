@@ -179,11 +179,18 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
  * Retrieve a cached generation, or null if not found / expired.
  * Restores raw data only — no blob deserialization needed.
  */
-export async function getCachedGeneration(cacheKey: string): Promise<any | null> {
+export async function getCachedGeneration(cacheKey: string,
+  onTerrain?: (identity: Pick<CachedGeneration, 'seed' | 'skyStartedAt' | 'gameMode' | 'ngPlus'>) => void,
+): Promise<any | null> {
   cacheKey = telescopeCacheKey(cacheKey);
   try {
     const db = await openDB();
-    const entry = await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey);
+    const entry = await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey, header => {
+      if (!onTerrain || header.bakedPublication || !header.tileLayers?.length ||
+          !(Date.now() - header.timestamp <= MAX_AGE_MS)) return;
+      const { seed, skyStartedAt, gameMode, ngPlus } = header;
+      onTerrain({ seed, skyStartedAt, gameMode, ngPlus });
+    });
 
     if (!entry) return null;
     if (Date.now() - entry.timestamp > MAX_AGE_MS) {

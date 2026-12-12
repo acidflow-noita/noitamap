@@ -34,45 +34,63 @@ function readInWorker(keys: string[], budget: number, signal?: AbortSignal): Pro
 
 export const liveSceneBitmaps = new SceneBitmapCache();
 const recent = 'noitamap-last-scene-bitmaps';
+// A revisit can start decoding the old seed's evicted images before loading
+// thousands of placements. Keep just draw keys here, never decoded images.
+const history = new Map<string, string[]>();
+const maxHintChars = 128 * 1024;
+
+function lastKeys(generation: string): string[] | undefined {
+  try {
+    const text = localStorage.getItem(recent);
+    if (!text || text.length > maxHintChars) return;
+    const hint = JSON.parse(text);
+    if (hint?.generation === generation && Array.isArray(hint.keys) && hint.keys.length <= 1024 &&
+        hint.keys.every((key: unknown) => typeof key === 'string')) return hint.keys;
+  } catch { /* The normal decoder works without a hint. */ }
+}
 
 /** The last seed's draw list lets PNG decoding overlap the generation-cache
  * lookup on reload. The renderer still resolves and validates its own keys. */
 export function restoreRecentSceneBitmaps(generation: string, current: () => boolean, signal?: AbortSignal) {
-  async function restore() {
-    const hint = JSON.parse(localStorage.getItem(recent) ?? 'null');
-    if (hint?.generation !== generation || !Array.isArray(hint.keys) || hint.keys.length > 1024 ||
-      !hint.keys.every((key: unknown) => typeof key === 'string')) return;
-    const missing = (hint.keys as string[]).filter(key => {
+  const active = () => !signal?.aborted && current();
+  async function restore(keys: string[]) {
+    if (!active()) return;
+    let budget = liveSceneBitmaps.maxBytes;
+    const missing = [...new Set(keys)].filter(key => {
       const hit = liveSceneBitmaps.acquire(key);
-      hit?.release();
-      return !hit;
+      if (!hit) return true;
+      // Touch all shared artwork so that only old, unrelated keys can be
+      // displaced by the incoming images, even when the cache is full.
+      budget -= hit.bitmap.width * hit.bitmap.height * 4;
+      hit.release();
+      return false;
     });
-    if (!missing.length) return;
+    if (!missing.length || budget <= 0) return;
     const started = performance.now();
     const report = (count: number) => {
       if (count && current()) console.info(`[OSD Bridge] Restored ${count} scene bitmaps during startup in ${((performance.now() - started) / 1000).toFixed(2)}s`);
     };
     if (typeof Worker !== 'undefined' && typeof createImageBitmap === 'function') {
       try {
-        const images = await readInWorker(missing, liveSceneBitmaps.maxBytes - liveSceneBitmaps.stats.bytes, signal);
+        const images = await readInWorker(missing, budget, signal);
         for (const [key, image] of images) {
-          if (current() && !signal?.aborted) liveSceneBitmaps.adopt(key, image).release();
+          if (active()) liveSceneBitmaps.adopt(key, image).release();
           else image.close();
         }
         if (!signal?.aborted) report(images.length);
         return;
       } catch { /* Restricted workers use the regular bounded decoder. */ }
     }
-    if (!current()) return;
+    if (!active()) return;
     const entries = await getCachedSceneBitmapsBulk(missing);
-    let bytes = liveSceneBitmaps.stats.bytes, restored = 0;
+    let restored = 0;
     await prepareAssetJobs([...entries.values()], async entry => {
       const size = entry.width * entry.height * 4;
-      if (!current() || bytes + size > liveSceneBitmaps.maxBytes) return;
-      bytes += size;
+      if (!active() || size > budget) return;
+      budget -= size;
       try {
         const image = await createImageBitmap(entry.blob);
-        if (current()) {
+        if (active()) {
           liveSceneBitmaps.adopt(entry.key, image).release();
           restored++;
         } else image.close();
@@ -80,11 +98,24 @@ export function restoreRecentSceneBitmaps(generation: string, current: () => boo
     });
     report(restored);
   }
+  const last = lastKeys(generation);
+  let running = last && restore(last).catch(() => {});
   return {
-    ready: restore().catch(() => {}),
+    get ready() { return running ?? Promise.resolve(); },
+    onGenerationHeader() {
+      // Avoid starting a worker on guesses about previously visited seeds.
+      const keys = history.get(generation);
+      if (keys) running ??= restore(keys).catch(() => {});
+    },
     remember(keys: Iterable<string>) {
-      if (!current()) return;
-      try { localStorage.setItem(recent, JSON.stringify({ generation, keys: [...keys] })); }
+      if (!active()) return;
+      const list = [...keys];
+      const text = JSON.stringify({ generation, keys: list });
+      history.delete(generation);
+      if (list.length > 1024 || text.length > maxHintChars) return;
+      history.set(generation, list);
+      if (history.size > 3) history.delete(history.keys().next().value!);
+      try { localStorage.setItem(recent, text); }
       catch { /* Scene rendering does not require persistent storage. */ }
     },
   };

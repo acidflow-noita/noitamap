@@ -26,7 +26,7 @@ import { parseURL, updateURLWithSeed, clearSeedParams } from "./data_sources/url
 import { getCachedGeneration, cacheGeneration } from "./telescope/tile-cache";
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, type GenerationResult } from "./telescope/telescope-adapter";
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
-import { prewarmInstantTerrain, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
+import { prewarmInstantTerrain, primeTerrainRestore, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
 import { getUnlocksFromURL, unlocksChanged, UNLOCK_KEYS, getUrlUnlockKind } from "./unlocks";
 import { getPillarFlagsFromURL } from "./pillars-unlocks";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
@@ -574,19 +574,33 @@ async function runDynamicMapRequest(
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
-    const cacheReady = ensureTelescopeCacheVersion().then(() => getCachedGeneration(cacheKey));
+    let reading = true, cancelRestore: (() => void) | undefined;
+    const cacheReady = ensureTelescopeCacheVersion().then(() => !instant
+      ? getCachedGeneration(cacheKey)
+      : getCachedGeneration(cacheKey, header => {
+          if (header.seed !== seed || (header.gameMode ?? 'normal') !== gameMode || header.ngPlus !== ngPlus) return;
+          recentScenes?.onGenerationHeader();
+          // Let the saved frame paint first. Once its GPU exists, overlap
+          // the upload read with the remaining POI and placement pages.
+          void savedView.then(() => {
+            if (reading && myToken === generationToken)
+              cancelRestore = primeTerrainRestore(worldIdentity(header.skyStartedAt)!, seed, signal);
+          }).catch(() => {}); // The normal terrain path still handles failures.
+        }));
     const assetsReady = earlyInit
       ? earlyInit.then(failure => { if (failure) throw failure.error; })
       : prepareArtwork();
     // A cache miss can start the generator and side workers while artwork is
     // loading. A usable stored HD map only needs presentation.
     const generatorReady = cacheReady.then(async cached => {
-      if (myToken !== generationToken) return null;
+      reading = false;
+      if (myToken !== generationToken) { cancelRestore?.(); return null; }
       const usable = cached?.tileLayers?.length && (cached.gameMode ?? "normal") === gameMode && cached.ngPlus === ngPlus
         ? cached : null;
       console.log(`[DynamicMap] Generation cache: ${((performance.now() - lookupStarted) / 1000).toFixed(2)}s (${usable ? "HIT" : "MISS"})`);
       if (usable) { usable.worldCacheKey = worldIdentity(usable.skyStartedAt); opts.onGenerationCacheHit?.(); }
       if (!usable) {
+        cancelRestore?.();
         warmTerrain();
         // The independent painters load their catalogues during generation.
         // Never start them speculatively for a baked Daily or a cache hit.
@@ -604,7 +618,7 @@ async function runDynamicMapRequest(
         void savedView.then(() => {
           if (myToken === generationToken)
             return prepareInstantTerrainResources(usable, () => myToken === generationToken);
-        }).catch(error =>
+        }).finally(cancelRestore).catch(error =>
           console.warn("[DynamicMap] Terrain preparation unavailable:", error));
       return usable;
     });

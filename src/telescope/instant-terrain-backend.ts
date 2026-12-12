@@ -139,6 +139,13 @@ interface Slot {
   prepared?: Promise<any>;
   materialsReady?: boolean;
   clippingToken?: number;
+  restore?: {
+    world: string; seed: number; limit: number; token: number;
+    worker: InstantTerrainWorkerClient;
+    result: Promise<any>;
+    detach(): void;
+    cancel(): void;
+  };
   preparing?: Set<{ signal?: AbortSignal; workerOnly: boolean }>;
   handles: Map<VerticalPlane, Promise<any>>;
 }
@@ -231,7 +238,7 @@ function warmWorker(slot: Slot): Promise<boolean> {
   if (slot.main || typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined")
     return Promise.resolve(false);
   return slot.workerWarm ??= (async () => {
-    slot.worker = new InstantTerrainWorkerClient();
+    slot.worker ??= new InstantTerrainWorkerClient();
     await slot.worker.request("prewarm");
     if (slot.released) throw new DOMException("Terrain backend released", "AbortError");
     return true;
@@ -266,6 +273,7 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
         return;
       } catch (error) {
         slot.direct = false;
+        slot.restore?.cancel();
         if (!probe.gl.isContextLost()) probe.gl.getExtension('WEBGL_lose_context')?.loseContext();
         if (slot.released) throw error;
       } finally { slot.probe = undefined; }
@@ -326,12 +334,42 @@ export function prewarmInstantTerrain(options: { workerOnly?: boolean } = {}): P
   });
 }
 
+/** Read one candidate upload while the rest of a generation is still in IDB.
+ * This never starts a renderer. Only a complete matching generation can use
+ * the upload, with its original worker token for later clipping requests. */
+export function primeTerrainRestore(world: string, seed: number, signal: AbortSignal) {
+  const slot = sharedSlot;
+  if (!slot?.direct || slot.released || slot.preparing?.size || signal.aborted) return;
+  const gl = (slot.probe ?? slot.main)?.gl;
+  if (!gl || gl.isContextLost?.()) return;
+  slot.restore?.cancel();
+  const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  if (!limit) return;
+  const token = ++nextToken, controller = new AbortController();
+  const worker = slot.worker ??= new InstantTerrainWorkerClient();
+  const result = worker.request('restore-upload', { token, limit, world, seed }, controller.signal)
+    .catch(() => undefined); // Failed speculation retries the regular restore path.
+  const detach = () => {
+    if (slot.restore?.token === token) slot.restore = undefined;
+    signal.removeEventListener('abort', cancel);
+  };
+  const cancel = () => {
+    if (slot.restore?.token !== token) return;
+    detach();
+    controller.abort();
+  };
+  slot.restore = { world, seed, limit, token, worker, result, detach, cancel };
+  signal.addEventListener('abort', cancel, { once: true });
+  return cancel;
+}
+
 /** Release persistent worker contexts when leaving dynamic maps, including a
  * prewarm which started before any seed finished. Normal reseeds keep them. */
 export function releaseInstantTerrainBackend(): void {
   const slot = sharedSlot;
   if (slot) {
     slot.released = true;
+    slot.restore?.cancel();
     slot.token = ++nextToken;
     slot.worker?.dispose(
       new DOMException("Terrain backend released", "AbortError"),
@@ -370,7 +408,14 @@ export async function prepareInstantTerrain(
     slot.key !== key ||
     !slot.prepared
   ) {
-    const token = ++nextToken;
+    const pending = slot.restore;
+    const restore = pending && slot.direct && pending.world === gen.worldCacheKey &&
+      pending.seed === gen.seed && pending.worker === slot.worker ? pending : undefined;
+    // Shared callers now own the request. Its original signal must not be
+    // able to abort another plane that is still waiting for the same data.
+    if (restore) restore.detach();
+    else pending?.cancel();
+    const token = restore?.token ?? ++nextToken;
     slot.materialsReady = false;
     slot.materialGrid = undefined;
     slot.token = token;
@@ -397,10 +442,14 @@ export async function prepareInstantTerrain(
       current();
       let upload: any;
       if (slot.direct) {
-        slot.worker ??= new InstantTerrainWorkerClient();
         const limit = slot.main.gl.getParameter(slot.main.gl.MAX_TEXTURE_SIZE);
+        const early = restore?.limit === limit && restore?.worker === slot.worker
+          ? await restore?.result : undefined;
+        current();
+        if (slot.worker?.failed) slot.worker = undefined;
+        slot.worker ??= new InstantTerrainWorkerClient();
         if (gen.worldCacheKey) {
-          const hit = await slot.worker.request("restore-upload", { token, limit, world: gen.worldCacheKey, seed: gen.seed });
+          const hit = early ?? await slot.worker.request("restore-upload", { token, limit, world: gen.worldCacheKey, seed: gen.seed });
           current();
           upload = hit.upload;
           if (upload) performance.mark?.("noitamap.world.restore.terrain");

@@ -40,6 +40,19 @@ it.each([0, 1, 1023, 1024, 1025, 4097])('round-trips %i POIs, metadata, undefine
   expect(pages.every(page => page.values.length <= 1024)).toBe(true);
 });
 
+it('exposes a read hint before the pages are filled but never accepts a truncated generation', async () => {
+  const fixture = generationCacheDB(), storage = owner(), value = entry(1025);
+  const hint = vi.fn((header: typeof value) => header.poisByPW['0,0'].length);
+  expect(await readGenerationCache(storage, fixture.db, 'generations', value.cacheKey, hint)).toBeUndefined();
+  expect(hint).not.toHaveBeenCalled();
+  await writeGenerationCache(storage, fixture.db, 'generations', value);
+  expect(await readGenerationCache(storage, fixture.db, 'generations', value.cacheKey, hint)).toEqual(value);
+  expect(hint).toHaveReturnedWith(0);
+  for (const [key, record] of fixture.records) if (record.cacheKey[2] === 1) fixture.records.delete(key);
+  expect(await readGenerationCache(storage, fixture.db, 'generations', value.cacheKey, hint)).toBeUndefined();
+  expect(hint).toHaveBeenCalledTimes(2);
+});
+
 it('reads an untouched legacy generation and replaces it atomically with pages', async () => {
   const fixture = generationCacheDB(), storage = owner(), original = entry(4);
   fixture.records.set(original.cacheKey, structuredClone(original));

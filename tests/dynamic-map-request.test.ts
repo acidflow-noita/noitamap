@@ -5,7 +5,7 @@ vi.mock('../src/data_sources/daily_seed', () => ({ fetchDailySeed: vi.fn(), fetc
 vi.mock('../src/data_sources/url', () => ({ parseURL: vi.fn(), updateURLWithSeed: vi.fn(), clearSeedParams: vi.fn() }));
 vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn(), cacheGeneration: vi.fn() }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ ensureTelescopeCacheVersion: vi.fn(async () => {}) }));
-vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(), releaseInstantTerrainBackend: vi.fn() }));
+vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(), primeTerrainRestore: vi.fn(), releaseInstantTerrainBackend: vi.fn() }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ generateDynamicMap: vi.fn(), initTelescope: vi.fn(), prewarmParallelWorlds: vi.fn(), releaseParallelWorlds: vi.fn() }));
 vi.mock('../src/unlocks', () => ({ getUnlocksFromURL: vi.fn(), unlocksChanged: vi.fn(), UNLOCK_KEYS: [], getUrlUnlockKind: vi.fn() }));
 vi.mock('../src/pillars-unlocks', () => ({ getPillarFlagsFromURL: vi.fn() }));
@@ -26,7 +26,7 @@ import { updateURLWithSeed } from '../src/data_sources/url';
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds } from '../src/telescope/telescope-adapter';
 import { isInstantTerrainEnabled } from '../src/renderer_settings';
 import { ensureTelescopeCacheVersion } from '../src/telescope/telescope-cache-version';
-import { prewarmInstantTerrain } from '../src/telescope/instant-terrain-backend';
+import { prewarmInstantTerrain, primeTerrainRestore } from '../src/telescope/instant-terrain-backend';
 import { cacheGeneration, getCachedGeneration } from '../src/telescope/tile-cache';
 import { cancelPendingDynamicTerrain, clearDynamicOverlays, hasDynamicOverlays, ensurePersistentBiomeBackgrounds, prefetchAllSceneBitmaps, prepareInstantTerrainResources, renderGenerationResult } from '../src/telescope/telescope-osd-bridge';
 
@@ -140,6 +140,28 @@ describe('independent live-map startup work', () => {
     expect(initTelescope).toHaveBeenCalledWith({ presentationOnly: true });
     expect(prewarmParallelWorlds).not.toHaveBeenCalled();
     expect(generateDynamicMap).not.toHaveBeenCalled();
+  });
+
+  it('starts only the matching header read, discarding it when the remaining pages fail', async () => {
+    const pages = barrier(), cancel = vi.fn();
+    vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+    vi.mocked(primeTerrainRestore).mockReturnValueOnce(cancel);
+    vi.mocked(getCachedGeneration).mockImplementationOnce(async (_, preview) => {
+      preview?.({ seed: 42, ngPlus: 3 });
+      preview?.({ seed: 42, ngPlus: 0, gameMode: 'nightmare' });
+      preview?.({ seed: 12, ngPlus: 0 });
+      preview?.({ seed: 42, ngPlus: 0, skyStartedAt: 123 });
+      await pages.promise;
+      return null;
+    });
+    const opening = runDynamicMap(42, true, { viewer: {} });
+    await vi.waitFor(() => expect(primeTerrainRestore).toHaveBeenCalledOnce());
+    expect(JSON.parse(vi.mocked(primeTerrainRestore).mock.calls[0][0]).at(-1)).toBe(123);
+    expect(renderGenerationResult).not.toHaveBeenCalled();
+    pages.resolve();
+    await opening;
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(generateDynamicMap).toHaveBeenCalledOnce();
   });
 
   it('cancels a waiting scene prefetch before a new seed lookup finishes', async () => {
