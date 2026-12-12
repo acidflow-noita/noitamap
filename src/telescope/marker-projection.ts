@@ -404,8 +404,8 @@ function addMarkerItem(
   pw: number,
   worldCenter: number,
   atlas: Record<string, AtlasEntry>,
+  keyRaw = getSpriteKey(poi, atlas),
 ): void {
-  const keyRaw = getSpriteKey(poi, atlas);
   if (!keyRaw) return;
   const rootKey = Array.isArray(keyRaw) ? keyRaw[0] : keyRaw;
   if (!atlas[rootKey]) return;
@@ -463,10 +463,6 @@ const BOSS_DROP_TYPES = new Set([
 /** Enemy/prop spawn containers: spread inner items to avoid overlap. */
 const ENEMY_SPAWN_TYPES = new Set(["enemies", "props"]);
 
-function isEntity(poi: POI, entity: string): boolean {
-  return poi.type === 'entity' && canonicalEntityId(poi.entity || '') === entity;
-}
-
 /** ghost_crystal.lua creates one Houre immediately, not when broken. Draw it
  * beside its crystal even when Telescope only emits the crystal. The display
  * projection replaces surplus ghost siblings in that same spawn group only;
@@ -481,9 +477,77 @@ function addCrystalHoure(items: MarkerItem[], crystal: POI, pw: number,
   }, pw, worldCenter, atlas);
 }
 
+// The common enemy container has no marker of its own. Preserve its slot,
+// the order of children, and the unrounded coordinates used for horde offsets.
+// Custom fields and other POI types continue through normal structured cloning.
+export type MarkerBatch = POI[] | { raw: POI[]; names: string[]; rows: Float64Array };
+
+function canPackEnemies(poi: POI): poi is POI & { biome: string } {
+  if (poi.type !== 'enemies' || typeof poi.x !== 'number' || typeof poi.y !== 'number' ||
+      typeof poi.biome !== 'string' || !Array.isArray(poi.items)) return false;
+  const fields = Object.keys(poi).length;
+  if (fields !== 5 && !(fields === 8 && typeof poi.originalBiome === 'string' &&
+      typeof poi.originalX === 'number' && typeof poi.originalY === 'number')) return false;
+  for (const child of poi.items) {
+    if (child?.type !== 'entity' || typeof child.entity !== 'string' ||
+        typeof child.x !== 'number' || typeof child.y !== 'number' || Object.keys(child).length !== 4) return false;
+  }
+  return true;
+}
+
+export function packMarkerBatch(batch: POI[]): MarkerBatch {
+  const raw = new Array<POI>(batch.length), rows: number[] = [];
+  const names: string[] = [], ids = new Map<string, number>();
+  const intern = (value: string) => {
+    let id = ids.get(value);
+    if (id === undefined) { id = names.length; names.push(value); ids.set(value, id); }
+    return id;
+  };
+  for (let i = 0; i < batch.length; i++) {
+    const poi = batch[i];
+    if (!canPackEnemies(poi)) { raw[i] = poi; continue; }
+    rows.push(i, poi.x, poi.y, intern(poi.biome), poi.items.length);
+    if (poi.originalBiome === undefined) rows.push(-1);
+    else rows.push(intern(poi.originalBiome), poi.originalX, poi.originalY);
+    for (const item of poi.items) rows.push(intern(item.entity), item.x, item.y);
+  }
+  return rows.length ? { raw, names, rows: new Float64Array(rows) } : batch;
+}
+
+export function unpackMarkerBatch(batch: MarkerBatch): POI[] {
+  if (Array.isArray(batch)) return batch;
+  const { raw, names, rows } = batch;
+  for (let i = 0; i < rows.length;) {
+    const index = rows[i++], x = rows[i++], y = rows[i++], biome = names[rows[i++]];
+    const items = new Array<POI>(rows[i++]), original = rows[i++];
+    const poi: POI = { type: 'enemies', items, x, y, biome };
+    if (original >= 0) {
+      poi.originalBiome = names[original];
+      poi.originalX = rows[i++];
+      poi.originalY = rows[i++];
+    }
+    for (let j = 0; j < items.length; j++)
+      items[j] = { type: 'entity', entity: names[rows[i++]], x: rows[i++], y: rows[i++] };
+    raw[index] = poi;
+  }
+  return raw;
+}
+
 export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: number, atlas: Record<string, AtlasEntry>,
   skipCreatures: boolean, checkpoint?: () => Promise<void> | undefined, origins?: WeakMap<POI, POI>): Promise<MarkerItem[]> {
   const items: MarkerItem[] = [];
+  // Many spawn containers refer to the same species. Its canonical id and
+  // sprite depend only on the raw entity name and this projection's atlas.
+  const entities = new Map<string, { id: string; key: ReturnType<typeof getSpriteKey> }>();
+  const entity = (item: POI) => {
+    if (item.type !== 'entity') return;
+    let record = entities.get(item.entity);
+    if (!record) {
+      record = { id: canonicalEntityId(item.entity || ''), key: getSpriteKey(item, atlas) };
+      entities.set(item.entity, record);
+    }
+    return record;
+  };
   for (const poi of pois) {
     const pause = checkpoint?.();
     if (pause) await pause;
@@ -497,22 +561,24 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
       // background — add only an invisible click target so the card opens on
       // map click.
       addClickOnlyMarker(items, poi, pw);
-    } else {
+    } else if (!ENEMY_SPAWN_TYPES.has(poi.type)) {
       addMarkerItem(items, poi, pw, worldCenter, atlas);
-      if (!skipCreatures && isEntity(poi, 'ghost_crystal'))
+      if (!skipCreatures && entity(poi)?.id === 'ghost_crystal')
         addCrystalHoure(items, poi, pw, worldCenter, atlas);
     }
 
     // Unwrap container contents as separate markers (except chest types which just show the chest icon)
     if (CONTAINER_TYPES.has(poi.type) && !CHEST_ONLY_TYPES.has(poi.type) && poi.items && Array.isArray(poi.items)) {
-      const siblings = poi.items.filter((i: any) => !i.ignore);
-      const hasCrystal = siblings.some((item: POI) => isEntity(item, 'ghost_crystal'));
-      const innerItems = hasCrystal ? siblings.filter((item: POI) => !isEntity(item, 'ghost')) : siblings;
+      const siblings = poi.items.length === 1 && poi.items[0] && !poi.items[0].ignore
+        ? poi.items : poi.items.filter((i: any) => !i.ignore);
+      const hasCrystal = siblings.length > 1 && siblings.some((item: POI) => entity(item)?.id === 'ghost_crystal');
+      const innerItems = hasCrystal ? siblings.filter((item: POI) => entity(item)?.id !== 'ghost') : siblings;
       const count = innerItems.length;
       const isBoss = BOSS_DROP_TYPES.has(poi.type);
       for (let ci = 0; ci < count; ci++) {
         const innerItem = innerItems[ci];
-        if (isEntity(innerItem, 'ghost_crystal')) {
+        const species = entity(innerItem);
+        if (species?.id === 'ghost_crystal') {
           const crystal = { ...innerItem, biome: innerItem.biome || poi.biome,
             x: Number.isFinite(innerItem.x) ? innerItem.x : poi.x,
             y: Number.isFinite(innerItem.y) ? innerItem.y : poi.y };
@@ -557,7 +623,7 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
             y: innerItem.y + Math.sin(angle) * radius,
           };
           origins?.set(offsetPoi, innerItem);
-          addMarkerItem(items, offsetPoi, pw, worldCenter, atlas);
+          addMarkerItem(items, offsetPoi, pw, worldCenter, atlas, species?.key);
         } else {
           addMarkerItem(items, innerItem, pw, worldCenter, atlas);
         }

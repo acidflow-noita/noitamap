@@ -18,7 +18,7 @@ import { url as markerAtlasUrl, revision as markerAtlasRevision } from 'virtual:
 import { readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type PackedMarkers } from './marker-records';
 import { collectPortals } from '../portals/placements';
-import { FIRST_FRAME_SIZE, fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
+import { FIRST_FRAME_SIZE, fixedMarkers, packMarkerBatch, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 
 export { FIRST_FRAME_SIZE, getSpriteKey, perkAtlasKey, resolveSpellKey, type AtlasEntry, type MarkerItem } from './marker-projection';
 export { CONTAINER_TYPES, CHEST_ONLY_TYPES } from './poi-containers';
@@ -131,7 +131,8 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
         const pw = parseInt(key);
         for (let offset = 0; offset < pois.length; offset += 256) {
           const pause = checkpoint(); if (pause) await pause;
-          active.postMessage({ type: 'group', pw, group, offset, batch: pois.slice(offset, offset + 256) });
+          const batch = packMarkerBatch(pois.slice(offset, offset + 256));
+          active.postMessage({ type: 'group', pw, group, offset, batch }, Array.isArray(batch) ? [] : [batch.rows.buffer]);
         }
       }
       active.postMessage({ type: 'finish', portals });
