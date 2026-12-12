@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, it, vi } from 'vitest';
+import { parseURL } from '../src/data_sources/url';
+import { NIGHTMARE_DEFAULT_SEED } from '../src/data_sources/tile_data';
+import { fetchDailySeed, fetchPreviousDailySeed } from '../src/data_sources/daily_seed';
+import { beginDynamicRequest, generationToken } from '../src/initial-daily';
+import { generationSettings, startInitialGeneration, takeInitialGeneration } from '../src/initial-generation';
+import { getCachedGeneration } from '../src/telescope/tile-cache';
+import { initTelescope } from '../src/telescope/telescope-adapter';
+import { encodePillarFlags, PILLAR_FLAG_ORDER } from '../src/pillars-unlocks';
+
+vi.mock('../src/data_sources/daily_seed', () => ({
+  fetchDailySeed: vi.fn(async () => 100), fetchPreviousDailySeed: vi.fn(async () => 99),
+}));
+vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn() }));
+vi.mock('../src/telescope/telescope-cache-version', () => ({ TELESCOPE_VERSION: 'current' }));
+vi.mock('../src/telescope/telescope-adapter', () => ({ initTelescope: vi.fn(async () => {}) }));
+
+const read = vi.mocked(getCachedGeneration);
+const viewer = {} as import('../src/app_osd').AppOSD;
+function start(url: string, osd = viewer) {
+  history.replaceState(null, '', '/?' + url);
+  const route = parseURL();
+  return startInitialGeneration(route, Promise.resolve({ osd, map: route.map ?? 'dynamic-main-branch' }), generationToken);
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  read.mockReset().mockResolvedValue(null);
+  localStorage.clear();
+  localStorage.setItem('noitamap-telescope-version', 'current');
+});
+
+it.each([
+  'm=regular-main-branch&se=42', 'm=dy', 'se=42&ds=1', 'se=42&terrain=approx',
+  'se=42&bake=local', 'm=dy&se=100', 'm=dy&se=99', 'm=dngp&ng=1&se=99',
+  'm=nightmare-dynamic-main-branch&se=' + NIGHTMARE_DEFAULT_SEED,
+])('leaves a static, Daily or non-live request alone (%s)', async url => {
+  await start(url);
+  expect(read).not.toHaveBeenCalled();
+  expect(initTelescope).not.toHaveBeenCalled();
+});
+
+it('does not read a stale cache or guess when yesterday’s publication is unknown', async () => {
+  localStorage.setItem('noitamap-telescope-version', 'stale');
+  await start('m=dy&se=42');
+  expect(fetchDailySeed).not.toHaveBeenCalled();
+  localStorage.setItem('noitamap-telescope-version', 'current');
+  vi.mocked(fetchPreviousDailySeed).mockResolvedValueOnce(null);
+  await start('m=dy&se=42');
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('starts the exact NG+ read while controls load and passes the same pending snapshot to the first request', async () => {
+  const key = '42-sea_lava|p1:' + PILLAR_FLAG_ORDER[0] + '|ng-plus-7';
+  const flags = encodePillarFlags([PILLAR_FLAG_ORDER[0]]);
+  const header = { seed: 42, ngPlus: 7, skyStartedAt: 123 };
+  let complete!: (value: object) => void;
+  read.mockImplementationOnce(async (_, observe) => {
+    observe?.(header);
+    return new Promise(resolve => { complete = resolve; });
+  });
+  await start('m=dngp&se=42&u=AQAAAAA&p=' + flags + '&ng=7');
+  expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function));
+  await vi.waitFor(() => expect(initTelescope).toHaveBeenCalledExactlyOnceWith({ presentationOnly: true }));
+  expect(fetchPreviousDailySeed).not.toHaveBeenCalled();
+  expect(localStorage.getItem('noitamap-unlocks')).toBeNull();
+  expect(generationSettings(false).unlockKey).toBe('sea_lava|p1:' + PILLAR_FLAG_ORDER[0]);
+  expect(localStorage.getItem('noitamap-unlocks')).toBe('AQAAAAA');
+  const notify = vi.fn(), token = beginDynamicRequest();
+  const selected = takeInitialGeneration(viewer, token, key)(key, notify);
+  expect(notify).toHaveBeenCalledExactlyOnceWith(header);
+  const generation = { ...header, tileLayers: [{}] };
+  complete(generation);
+  expect(await selected).toBe(generation);
+  expect(read).toHaveBeenCalledOnce();
+  expect(takeInitialGeneration(viewer, token, key)).toBe(getCachedGeneration);
+});
+
+it('forwards a late header to its owner, including on a custom Nightmare seed', async () => {
+  let report!: NonNullable<Parameters<typeof getCachedGeneration>[1]>;
+  read.mockImplementationOnce(async (_, observe) => { report = observe!; return null; });
+  await start('m=nightmare-dynamic-main-branch&se=0&u=none');
+  const key = '0-|p-|nightmare-wang-v3';
+  expect(fetchDailySeed).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function));
+  const notify = vi.fn();
+  const restoring = takeInitialGeneration(viewer, beginDynamicRequest(), key)(key, notify);
+  report({ seed: 0, gameMode: 'nightmare', ngPlus: 0 });
+  expect(notify).toHaveBeenCalledOnce();
+  expect(await restoring).toBeNull();
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it('never reads if another request wins during Daily discovery or the viewer falls back', async () => {
+  const pending = start('m=dy&se=42');
+  beginDynamicRequest();
+  await pending;
+  await startInitialGeneration(parseURL(), Promise.resolve({ osd: viewer, map: 'regular-main-branch' }), generationToken);
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('discards the early snapshot for a different viewer, key or request owner', async () => {
+  const key = '42-all|p-';
+  await start('m=dy&se=42');
+  const token = beginDynamicRequest();
+  expect(takeInitialGeneration({}, token, key)).toBe(getCachedGeneration);
+  expect(takeInitialGeneration(viewer, token, key + '|lm')).toBe(getCachedGeneration);
+  await start('m=dy&se=42');
+  beginDynamicRequest();
+  expect(takeInitialGeneration(viewer, beginDynamicRequest(), key)).toBe(getCachedGeneration);
+});

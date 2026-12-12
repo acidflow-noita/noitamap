@@ -1,7 +1,7 @@
 import { AppOSD, type ZoomPos } from './app_osd';
-import type { MapName } from './data_sources/tile_data';
+import { isDynamicMap, type MapName } from './data_sources/tile_data';
 import { parseURL } from './data_sources/url';
-import { startInitialDaily } from './initial-daily';
+import { generationToken, startInitialDaily } from './initial-daily';
 import { getStoredRenderer } from './renderer_settings';
 import { measureMapReload, showStartupFailure, startWhenReady } from './startup';
 import { negotiateTabHandoff } from './tab-coordinator';
@@ -30,6 +30,11 @@ startWhenReady(async () => {
     return openViewer(mount, 'regular-main-branch', route.pos);
   });
   const daily = startInitialDaily(route, opening);
+  if (!daily && route.seed !== undefined && !route.dailySeed && isDynamicMap(route.map ?? 'dynamic-main-branch')) {
+    const token = generationToken;
+    void import('./initial-generation').then(api => api.startInitialGeneration(route, opening, token))
+      .catch(() => {}); // Optional lookup; normal startup still checks the cache.
+  }
   const [{ initializeMapUI, reportMapStartupFailure }, opened] = await Promise.all([import('./main'), opening]);
   await initializeMapUI(opened.osd, opened.map, route, daily).catch(reportMapStartupFailure);
 }, showStartupFailure);

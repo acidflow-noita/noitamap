@@ -27,8 +27,8 @@ import { getCachedGeneration, cacheGeneration } from "./telescope/tile-cache";
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, type GenerationResult } from "./telescope/telescope-adapter";
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
 import { prewarmInstantTerrain, primeTerrainRestore, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
-import { getUnlocksFromURL, unlocksChanged, UNLOCK_KEYS, getUrlUnlockKind } from "./unlocks";
-import { getPillarFlagsFromURL } from "./pillars-unlocks";
+import { UNLOCK_KEYS } from "./unlocks";
+import { generationCacheKey, generationSettings, takeInitialGeneration } from "./initial-generation";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
 import { isLightMode } from "./light-mode";
 import { isSimplisticBackground } from "./simplistic-background";
@@ -136,9 +136,6 @@ export function getLastGenerationResult(): GenerationResult | null {
  *  the key the live daily render writes (including the light-mode suffix) so
  *  the seed-report comparison lookup hits. Dailies always render all-unlocked,
  *  so the unlock portion is always "all". */
-function generationCacheKey(seed: number, unlockKey: string, isDaily: boolean, mode: DynamicGameMode, ngPlus = 0): string {
-  return `${seed}-${unlockKey}${ngPlus > 0 ? `|ng-plus-${ngPlus}` : ""}${mode === "nightmare" ? "|nightmare-wang-v3" : ""}${isDaily ? "|daily-loadout-v1" : ""}`;
-}
 export function dailyCacheKey(seed: number): string {
   return generationCacheKey(seed, `all${isLightMode() ? "|lm" : ""}|p-`, currentGameMode === "normal", currentGameMode, currentNGPlus);
 }
@@ -328,18 +325,7 @@ async function runDynamicMapRequest(
   // Read unlock state from URL (caches to localStorage automatically).
   // The shareable shorthand tokens (`u=all`, `u=none`) override the mod
   // list — `none` means "render with nothing unlocked", `all` means default.
-  let unlocks = getUnlocksFromURL();
-  const urlKind = getUrlUnlockKind();
-  if (!noBaked && (isDaily || gameMode === "nightmare")) unlocks = null;
-  else if (urlKind === "none") unlocks = [];
-  // (urlKind === "all" → unlocks stays null → telescope's default = all)
-  const lightMode = isLightMode();
-  // Dedicated pillar achievement channel (`&p=`). Independent of `&u=`: it only
-  // affects pillar segment lock state, but a change must still re-render, so it
-  // joins the cache key.
-  const pillarFlags = getPillarFlagsFromURL();
-  const pillarKey = pillarFlags ? "p" + pillarFlags.length + ":" + pillarFlags.slice().sort().join(",") : "p-";
-  const unlockKey = (unlocks ? unlocks.sort().join(",") : "all") + (lightMode ? "|lm" : "") + "|" + pillarKey;
+  const { unlocks, lightMode, pillarFlags, unlockKey } = generationSettings(!noBaked && (isDaily || gameMode === "nightmare"));
 
   // A daily button can leave a forced live preview of the very same seed.
   // Its baked/live route is part of presentation identity, not the geometry
@@ -574,16 +560,17 @@ async function runDynamicMapRequest(
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
-    let reading = true, cancelRestore: (() => void) | undefined;
+    let restoreAllowed = true, cancelRestore: (() => void) | undefined;
+    const readGeneration = takeInitialGeneration(viewer, myToken, cacheKey);
     const cacheReady = ensureTelescopeCacheVersion().then(() => !instant
       ? getCachedGeneration(cacheKey)
-      : getCachedGeneration(cacheKey, header => {
+      : readGeneration(cacheKey, header => {
           if (header.seed !== seed || (header.gameMode ?? 'normal') !== gameMode || header.ngPlus !== ngPlus) return;
           recentScenes?.onGenerationHeader();
           // Let the saved frame paint first. Once its GPU exists, overlap
           // the upload read with the remaining POI and placement pages.
           void savedView.then(() => {
-            if (reading && myToken === generationToken)
+            if (restoreAllowed && myToken === generationToken)
               cancelRestore = primeTerrainRestore(worldIdentity(header.skyStartedAt)!, seed, signal);
           }).catch(() => {}); // The normal terrain path still handles failures.
         }));
@@ -593,13 +580,13 @@ async function runDynamicMapRequest(
     // A cache miss can start the generator and side workers while artwork is
     // loading. A usable stored HD map only needs presentation.
     const generatorReady = cacheReady.then(async cached => {
-      reading = false;
       if (myToken !== generationToken) { cancelRestore?.(); return null; }
       const usable = cached?.tileLayers?.length && (cached.gameMode ?? "normal") === gameMode && cached.ngPlus === ngPlus
         ? cached : null;
       console.log(`[DynamicMap] Generation cache: ${((performance.now() - lookupStarted) / 1000).toFixed(2)}s (${usable ? "HIT" : "MISS"})`);
       if (usable) { usable.worldCacheKey = worldIdentity(usable.skyStartedAt); opts.onGenerationCacheHit?.(); }
       if (!usable) {
+        restoreAllowed = false;
         cancelRestore?.();
         warmTerrain();
         // The independent painters load their catalogues during generation.
@@ -618,7 +605,7 @@ async function runDynamicMapRequest(
         void savedView.then(() => {
           if (myToken === generationToken)
             return prepareInstantTerrainResources(usable, () => myToken === generationToken);
-        }).finally(cancelRestore).catch(error =>
+        }).finally(() => { restoreAllowed = false; cancelRestore?.(); }).catch(error =>
           console.warn("[DynamicMap] Terrain preparation unavailable:", error));
       return usable;
     });
