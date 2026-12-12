@@ -183,7 +183,7 @@ import {
   normalizeSpawnCreatureId,
   updateURLWithCreatureSpawn,
 } from "./data_sources/url";
-import { asOverlayKey, showOverlay, selectSpell, OverlayKey } from "./data_sources/overlays";
+import { asOverlayKey, ensureBiomeBoundaries, showOverlay, selectSpell, OverlayKey } from "./data_sources/overlays";
 import { isMainPathBiome } from "./data_sources/main-path-biomes";
 import { overlayToShort } from "./data_sources/param-mappings";
 import { UnifiedSearch } from "./search/unifiedsearch";
@@ -1406,7 +1406,8 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   // in the sidebar / `bb` URL param) for this to do anything visible.
   let mainPathBoundariesOn = false;
   const applyMainPathBoundaries = () => {
-    const paths = document.querySelectorAll<HTMLElement>('.biome-overlay-path');
+    ensureBiomeBoundaries(osdRootElement);
+    const paths = osdRootElement.querySelectorAll<SVGGElement>('.biome-overlay-path');
     paths.forEach((el) => {
       const slug = el.dataset.biomeSlug ?? '';
       const main = isMainPathBiome(slug);

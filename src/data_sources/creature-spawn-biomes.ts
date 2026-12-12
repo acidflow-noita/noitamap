@@ -1,8 +1,8 @@
 import spawnNames from '../data/spawn-biome-names.json';
-import { biomeBoundaries } from '../drawing/biome-boundaries';
+import { biomeGeometry, ensureBiomeBoundaries } from './biome-boundary-layer';
 import { cameraPixelDelta, readCameraMatrix, type CameraMatrix } from '../portals/geometry';
 import { uncoveredReportMapRect, type ReportMapView, type ReportPanelBounds } from '../report-map-highlights';
-import { biomePathBounds, type BiomePathBounds } from './biome-path-bounds';
+import type { BiomePathBounds } from './biome-path-bounds';
 
 declare const OpenSeadragon: any;
 
@@ -29,7 +29,6 @@ const specific: Record<string, string[]> = {
   'the tower': [...Array.from({ length: 10 }, (_, index) => `solid_wall_tower_${index + 1}`)],
   'tower': [...Array.from({ length: 10 }, (_, index) => `solid_wall_tower_${index + 1}`)],
 };
-const geometry = biomeBoundaries.map(boundary => ({ ...boundary, bounds: biomePathBounds(boundary.path) }));
 
 /** Resolve against the SAME geometry the existing biome overlay actually draws.
  * Its paths are authored for NG0; never pretend they describe an NG+ layout. */
@@ -41,7 +40,7 @@ export function resolveCreatureSpawnBiomes(raw: string, mapName: string, ngPlus 
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const name of new Set(requested)) {
     const key = normalized(name), exact = specific[key], id = names.get(key);
-    const regions = supported ? geometry.filter(boundary => boundary.maps.includes(mapName) && boundary.bounds
+    const regions = supported ? biomeGeometry.filter(boundary => boundary.maps.includes(mapName) && boundary.bounds
       && (exact ? exact.includes(boundary.text) : id && canonical(boundary.biomeName ?? '') === canonical(id))) : [];
     if (!regions.length) { missing.push(name); continue; }
     for (const boundary of regions) {
@@ -60,8 +59,10 @@ function overlayRoot() { return document.getElementById('osContainer'); }
 /** Change classes only: the existing colors/paths remain intact for clearing. */
 export function focusCreatureSpawnBiomes(result: CreatureSpawnBiomes, root: HTMLElement | null = overlayRoot()): boolean {
   if (!root || !result.supported || !result.bounds || !result.matched.length) return false;
+  // The card and shared-link handlers focus the regions before enabling the layer.
+  ensureBiomeBoundaries(root);
   const selected = new Set(result.matched);
-  const paths = [...root.querySelectorAll<HTMLElement>('.biome-overlay-path')];
+  const paths = [...root.querySelectorAll<HTMLElement | SVGGElement>('.biome-overlay-path')];
   if (!paths.some(path => selected.has(path.dataset.biomeName ?? ''))) return false;
   root.classList.add('biome-spawn-focus');
   for (const path of paths) {

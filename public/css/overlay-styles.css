@@ -482,6 +482,9 @@ div:has(> .osOverlayPOI):hover .osOverlayPopup,
 /* Biome boundaries should be behind POIs */
 .overlay.biomeBoundaries {
   z-index: 1 !important;
+  /* OSD reflects the wrapper, then reverses that reflection on the content
+     to keep text readable. The boundary geometry must flip with the map. */
+  transform: none !important;
 }
 
 /* Biome overlays in the middle */

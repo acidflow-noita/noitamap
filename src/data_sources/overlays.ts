@@ -15,7 +15,8 @@ import hiddenMessages from '../data/hidden_messages.json';
 import { clearTargetPoiId } from './url';
 import { drawSpriteToCanvas, getSpriteOffset, loadSpritesheetAndAtlas } from '../telescope/poi-spatial-index';
 import { buildExtendedCreatureSectionByName } from '../extended-info';
-import { describeBiome } from './biome-names';
+import { createBiomeBoundaryLayer, ensureBiomeBoundaries, hideBiomeTooltip } from './biome-boundary-layer';
+export { ensureBiomeBoundaries } from './biome-boundary-layer';
 import { clearCreatureSpawnBiomeFocus } from './creature-spawn-biomes';
 import { attachWikiLinkPopover, dismissPopovers, hidePopovers } from '../popover-util';
 import { createDustAttribution, usesDustAnimation } from '../portals/attribution';
@@ -191,136 +192,6 @@ function createAOI({ text, x, y, width, height }: AreaOfInterest): OSDOverlay {
   el.style.backgroundColor = `hsla(${hue}, 60%, 60%, 0.5)`;
 
   return { element: el, location: new Rect(x, y, width, height), name: text[0] };
-}
-
-// Global tooltip element for biome names
-let biomeTooltip: HTMLDivElement | null = null;
-
-function getBiomeTooltip(): HTMLDivElement {
-  if (!biomeTooltip) {
-    biomeTooltip = document.createElement('div');
-    biomeTooltip.id = 'biome-tooltip';
-    biomeTooltip.style.position = 'fixed';
-    biomeTooltip.style.pointerEvents = 'none';
-    biomeTooltip.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
-    biomeTooltip.style.color = '#ffffff';
-    biomeTooltip.style.padding = '8px 12px';
-    biomeTooltip.style.borderRadius = '4px';
-    biomeTooltip.style.fontSize = '14px';
-    biomeTooltip.style.fontWeight = 'bold';
-    biomeTooltip.style.zIndex = '10000';
-    biomeTooltip.style.display = 'none';
-    biomeTooltip.style.whiteSpace = 'nowrap';
-    biomeTooltip.style.border = '2px solid rgba(255, 255, 255, 0.3)';
-    biomeTooltip.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.5)';
-    document.body.appendChild(biomeTooltip);
-  }
-  return biomeTooltip;
-}
-
-function createPathOverlay({ path, color, text, biomeName }: PathOfInterest): OSDOverlay {
-  // Split the path into individual polygons (separated by M commands)
-  const polygons: string[] = [];
-  const pathCommands = path.split(/(?=M)/); // Split on M but keep M in each part
-  
-  for (const polygon of pathCommands) {
-    if (polygon.trim()) {
-      polygons.push(polygon.trim());
-    }
-  }
-
-  // Calculate bounding box from all coordinates
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-
-  const allCoords = path.split(/[MLZ]/).filter(p => p.trim() !== '');
-  for (const point of allCoords) {
-    const coords = point.trim().split(' ').map(Number).filter(n => !isNaN(n));
-    for (let i = 0; i < coords.length; i += 2) {
-      if (i + 1 < coords.length) {
-        const x = coords[i];
-        const y = coords[i + 1];
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x);
-        maxY = Math.max(maxY, y);
-      }
-    }
-  }
-
-  const width = maxX - minX;
-  const height = maxY - minY;
-
-  // Create container element
-  const el = document.createElement('div');
-  el.style.pointerEvents = 'none'; // Container doesn't handle events
-  el.dataset.biomeName = text;
-  // Also expose the raw biome slug (e.g. "coalmine", not the file label) so
-  // external tooling (console commands, filters) can target overlays by the
-  // same slug the in-game data uses.
-  if (biomeName) {
-    el.dataset.biomeSlug = biomeName.replace(/^biome_/, '');
-  }
-  el.classList.add('biome-overlay-path');
-  
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `${minX} ${minY} ${width} ${height}`);
-  svg.style.width = '100%';
-  svg.style.height = '100%';
-  svg.style.position = 'absolute';
-  svg.style.overflow = 'visible';
-  svg.style.pointerEvents = 'none'; // SVG itself doesn't block events
-
-  const visiblePaths: SVGPathElement[] = [];
-
-  // Create separate path elements for each polygon. Static styling (fill-opacity,
-  // stroke, hover emphasis) lives in CSS (.biome-overlay-path path in
-  // overlay-styles.css) so the browser handles hover with no per-event JS. Only
-  // the per-biome colour is dynamic: set it as `color` so CSS `fill: currentColor`
-  // paints the region and the hover rule (stroke: currentColor) tints the
-  // emphasised boundary outline to match the biome.
-  for (const polygonPath of polygons) {
-    const pathEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    pathEl.setAttribute('d', polygonPath);
-    pathEl.style.color = color;
-    svg.appendChild(pathEl);
-    visiblePaths.push(pathEl);
-  }
-
-  el.appendChild(svg);
-
-  // Attach event handlers to each polygon path. Hover *emphasis* (boundary
-  // outline + dimming other biomes) is pure CSS (.biome-overlay-path:hover in
-  // overlay-styles.css), so these listeners only drive the name tooltip — a
-  // single shared element. No per-hover DOM walk over the other 128 overlays.
-  visiblePaths.forEach(pathEl => {
-    pathEl.addEventListener('mouseenter', () => {
-      const tooltip = getBiomeTooltip();
-
-      const description = describeBiome(text, biomeName ?? '');
-      const filename = document.createElement('span');
-      filename.style.cssText = "font-family: Inter, sans-serif; font-feature-settings: 'tnum', 'zero', 'cv09', 'cv02', 'cv03', 'cv04'; font-weight: 400; opacity: 0.7;";
-      filename.textContent = `(${description.internalName})`;
-      tooltip.replaceChildren(document.createTextNode(description.displayName), document.createElement('br'), filename);
-
-      tooltip.style.display = 'block';
-    });
-
-    pathEl.addEventListener('mouseleave', () => {
-      getBiomeTooltip().style.display = 'none';
-    });
-
-    pathEl.addEventListener('mousemove', (e) => {
-      const tooltip = getBiomeTooltip();
-      // Position tooltip to the right and above cursor to avoid coordinate text
-      tooltip.style.left = `${e.clientX + 20}px`;
-      tooltip.style.top = `${e.clientY - 60}px`;
-    });
-  });
-
-  return { element: el, location: new Rect(minX, minY, width, height) };
 }
 
 /**
@@ -631,27 +502,30 @@ function createPOI(poi: PointOfInterest, overlayType?: OverlayKey): OSDOverlay {
 /**
  * Return an Overlay object based on the type of the input data
  */
-function createOverlay(overlay: TargetOfInterest, overlayType?: OverlayKey): OSDOverlay {
+function createOverlay(overlay: PointOfInterest | AreaOfInterest, overlayType?: OverlayKey): OSDOverlay {
   switch (overlay.overlayType) {
     case 'poi':
       return createPOI(overlay, overlayType);
     case 'aoi':
       return createAOI(overlay);
-    case 'path':
-      return createPathOverlay(overlay);
   }
 }
 
-const biomeOverlays = biomes.flatMap(biomeToAOI).map(aoi => {
-  const overlay = createOverlay(aoi);
-  overlay.element.classList.remove('osOverlayHighlight');
-  overlay.element.classList.add('overlay', 'biomes');
-  overlay.element.style.backgroundColor = '';
-  return overlay;
-});
+// The separate spell probability rectangles are only attached on Regular.
+// An empty search on a dynamic map should never construct or reset them.
+let spellAreas: OSDOverlay[] | undefined;
+function getSpellAreas() {
+  return spellAreas ??= biomes.flatMap(biomeToAOI).map(aoi => {
+    const overlay = createAOI(aoi);
+    overlay.element.className = 'overlay biomes';
+    overlay.element.style.backgroundColor = '';
+    return overlay;
+  });
+}
 
 export const createOverlays = (mapName: string): OSDOverlay[] => {
   clearCreatureSpawnBiomeFocus();
+  hideBiomeTooltip();
   const overlays: OSDOverlay[] = [];
 
   // Define z-index priority for overlay types (lower = behind, higher = in front)
@@ -669,8 +543,17 @@ export const createOverlays = (mapName: string): OSDOverlay[] => {
 
   type Entries = [OverlayKey, TargetOfInterest[]];
   for (const [type, overlayDatas] of Object.entries(overlayTexts) as Entries[]) {
+    if (type === 'biomeBoundaries') {
+      const layer = createBiomeBoundaryLayer(mapName);
+      if (layer) {
+        const { element, bounds: { x, y, width, height } } = layer;
+        element.style.zIndex = String(zIndexPriority[type]);
+        overlays.push({ element, location: new Rect(x, y, width, height) });
+      }
+      continue;
+    }
     for (const overlayData of overlayDatas) {
-      if (!overlayData.maps.includes(mapName)) continue;
+      if (overlayData.overlayType === 'path' || !overlayData.maps.includes(mapName)) continue;
 
       const overlay = createOverlay(overlayData, type);
       overlay.element.classList.add('overlay', type);
@@ -684,6 +567,7 @@ export const createOverlays = (mapName: string): OSDOverlay[] => {
   }
 
   if (mapName === 'regular-main-branch') {
+    const biomeOverlays = getSpellAreas();
     biomeOverlays.forEach(overlay => {
       overlay.element.style.zIndex = String(zIndexPriority['biomes'] || 2);
     });
@@ -707,9 +591,13 @@ export const showOverlay = (overlayKey: OverlayKey, show: boolean) => {
   try {
     const osdRootElement = assertElementById('osContainer', HTMLElement);
     if (show) {
+      if (overlayKey === 'biomeBoundaries') ensureBiomeBoundaries(osdRootElement);
       osdRootElement.classList.add(`show-${overlayKey}`);
     } else {
-      if (overlayKey === 'biomeBoundaries') clearCreatureSpawnBiomeFocus(osdRootElement);
+      if (overlayKey === 'biomeBoundaries') {
+        clearCreatureSpawnBiomeFocus(osdRootElement);
+        hideBiomeTooltip();
+      }
       osdRootElement.classList.remove(`show-${overlayKey}`);
       osdRootElement.querySelectorAll<HTMLElement>(`.overlay.${overlayKey}`).forEach(hidePopovers);
     }
@@ -726,7 +614,7 @@ const createSpan = (content: string) => {
 };
 
 export const resetBiomeOverlays = () => {
-  biomeOverlays.forEach((overlay: OSDOverlay) => {
+  spellAreas?.forEach(overlay => {
     const container = overlay.element.firstChild as HTMLDivElement;
     container.replaceChildren();
     overlay.element.classList.remove('show');
@@ -837,6 +725,7 @@ const getTotalProbability = (probabilities: number[]) => {
 
 // Export selectSpell at top-level
 export const selectSpell = (spell: Spell, app: any) => {
+  const biomeOverlays = getSpellAreas();
   resetBiomeOverlays();
   const spawnTiers = Object.keys(spell.spawnProbabilities).map(Number);
 
