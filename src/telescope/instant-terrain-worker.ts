@@ -122,24 +122,36 @@ self.onmessage = ({ data }) => {
         await prewarm();
         self.postMessage({ id, shaderWarmupMs: renderer.shaderWarmupMs });
       } else if (type === "restore-upload") {
-        const upload = await readWorldPart(data.world, "terrain/" + data.limit);
+        const [upload, { buildSinHashAndGrids }] = await Promise.all([
+          readWorldPart<object>(data.world, "terrain/" + data.limit),
+          import("noita-telescope-full-pixels/gl/engine_resources.js"),
+        ]);
         if (token !== latestToken) throw new DOMException("Obsolete terrain restore", "AbortError");
-        if (upload) { activeToken = token; sendUpload(id, upload); }
+        if (upload) {
+          activeToken = token;
+          sendUpload(id, { ...upload, sinHash: buildSinHashAndGrids(data.seed ?? 0) });
+        }
         else self.postMessage({ id });
       } else if (type === 'prepare') {
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
-        const [{ buildSharedTerrainUpload }, { GENERATOR_CONFIG }] = await Promise.all([
+        const [{ buildSharedTerrainUpload }, { GENERATOR_CONFIG }, { buildSinHashAndGrids }] = await Promise.all([
           import('./shared-instant-terrain'), import('noita-telescope-full-pixels/generator_config.js'),
+          import('noita-telescope-full-pixels/gl/engine_resources.js'),
         ]);
         const gen = data.generation;
-        const upload = await buildSharedTerrainUpload(gen.tileLayers.map(restoreTileLayer), gen.biomeData, {
+        const building = buildSharedTerrainUpload(gen.tileLayers.map(restoreTileLayer), gen.biomeData, {
           seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode,
           liquidMaterialIds: gen.liquidMaterialIds,
           lut: { recolorMaterials: true, clearSpawnPixels: true }, generatorConfig: GENERATOR_CONFIG,
         }, data.limit);
+        // The seed texture is needed for the live upload only. Build it while
+        // storage is busy, without adding another four MiB to each saved map.
+        const [upload, sinHash] = await Promise.all([
+          building, Promise.resolve().then(() => buildSinHashAndGrids(gen.seed ?? 0)),
+        ]);
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
         activeToken = token;
-        sendUpload(id, upload);
+        sendUpload(id, { ...upload, sinHash });
       } else if (type === 'clip-data') {
         if (token !== activeToken || token !== latestToken) throw new DOMException('Obsolete clipping data', 'AbortError');
         const { packViewportClipping } = await import('./gpu-viewport-compositor');

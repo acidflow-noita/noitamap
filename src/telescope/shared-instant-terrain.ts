@@ -252,7 +252,7 @@ export class SharedInstantTerrainResources {
           createFloatTableTexture(gl, liquids),
         ),
         sinHash: own(
-          createR32FTexture(gl, buildSinHashAndGrids(opts.seed ?? 0)),
+          createR32FTexture(gl, opts.upload?.sinHash ?? buildSinHashAndGrids(opts.seed ?? 0)),
         ),
       };
       this.commonUploads += Object.keys(this.common).length;

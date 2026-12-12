@@ -151,6 +151,27 @@ it('passes the already loaded liquid classification to the CPU preparation worke
   releaseInstantTerrainBackend();
 });
 
+it('restores the live cave texture for the requested seed without a new terrain build', async () => {
+  const d = deps(); directContext(d);
+  const { prepareInstantTerrain, releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
+  try {
+    for (const seed of [0, 4294967295]) {
+      const worldCacheKey = 'world-' + seed;
+      const preparing = prepareInstantTerrain({ ...generation(seed), worldCacheKey }, d);
+      await vi.waitFor(() => expect(TestWorker.instances[0]?.sent.at(-1)).toMatchObject({
+        type: 'restore-upload', seed, world: worldCacheKey,
+      }));
+      const worker = TestWorker.instances[0], { id } = worker.sent.at(-1);
+      const sinHash = { width: 1, height: 1, data: new Float32Array([seed]) };
+      worker.reply({ id, upload: { sinHash } });
+      expect((await preparing).backend).toBe('main-gpu');
+      expect(d.build).toHaveBeenLastCalledWith(expect.any(Array), expect.any(Object),
+        expect.objectContaining({ seed, upload: { sinHash } }));
+    }
+    expect(liquidSetup.ids).not.toHaveBeenCalled();
+  } finally { releaseInstantTerrainBackend(); }
+});
+
 it('registers liquid clipping for tiled drawers without preparing a direct viewport', async () => {
   const d = deps();
   const { prepareInstantTerrain, getInstantLiquidClipping, releaseInstantTerrainBackend } =

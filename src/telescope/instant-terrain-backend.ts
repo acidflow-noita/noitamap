@@ -400,7 +400,7 @@ export async function prepareInstantTerrain(
         slot.worker ??= new InstantTerrainWorkerClient();
         const limit = slot.main.gl.getParameter(slot.main.gl.MAX_TEXTURE_SIZE);
         if (gen.worldCacheKey) {
-          const hit = await slot.worker.request("restore-upload", { token, limit, world: gen.worldCacheKey });
+          const hit = await slot.worker.request("restore-upload", { token, limit, world: gen.worldCacheKey, seed: gen.seed });
           current();
           upload = hit.upload;
           if (upload) performance.mark?.("noitamap.world.restore.terrain");
