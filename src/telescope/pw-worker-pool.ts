@@ -11,7 +11,7 @@ export interface ParallelWorldRequest {
 export interface ParallelWorldResult { surfaceSceneCount: number; pw: number; pois: any[]; pixelScenes: any[] }
 type Job = { id: number; input: ParallelWorldRequest; scenes?: () => WorkerScenes; signal?: AbortSignal;
   cleanup?: () => void; resolve: (result: any) => void; reject: (error: Error) => void };
-type Slot = { worker: ParallelWorldWorker; fork: boolean; initialized: boolean; job?: Job; timer?: ReturnType<typeof setTimeout> };
+type Slot = { worker: ParallelWorldWorker; fork: boolean; initialized: boolean; layout?: boolean; job?: Job; timer?: ReturnType<typeof setTimeout> };
 
 /** Size the full-pixel pool to scan west, centre and east simultaneously on
  * capable desktops. Keep the historical ceiling on small or unknown devices,
@@ -63,6 +63,7 @@ export class ParallelWorldWorkerPool {
             const i = this.queue.indexOf(job);
             if (i >= 0) this.queue.splice(i, 1);
             reject(signal.reason);
+            this.pump();
           }
         };
         signal.addEventListener('abort', abort, { once: true });
@@ -95,7 +96,12 @@ export class ParallelWorldWorkerPool {
         this.queue.shift(); next.cleanup?.(); next.reject(next.signal.reason);
         continue;
       }
-      let slot = this.slots.find(slot => !slot.job && slot.fork === next.input.fullPixels);
+      // Only one full-pixel worker owns the large Wang templates. The
+      // fastest *scene* preparation is often on a different worker.
+      const owner = next.input.fullPixels && this.slots.find(slot => slot.fork && slot.layout);
+      let slot = next.input.kind === 'layout' && owner
+        ? owner : this.slots.find(slot => !slot.job && slot.fork === next.input.fullPixels);
+      if (slot?.job) return;
       if (!slot) {
         const obsolete = this.slots.find(slot => !slot.job);
         if (obsolete) this.retire(obsolete);
@@ -117,7 +123,10 @@ export class ParallelWorldWorkerPool {
       slot.timer = setTimeout(() => this.fail(active, new Error(`PW ${active.job?.input.pw} timed out`)), 60000);
       try {
         const workerScenes = slot.initialized ? undefined : slot.job.scenes?.();
-        slot.worker.postMessage({ ...slot.job.input, requestId: slot.job.id, workerScenes });
+        const { input } = slot.job;
+        const eagerLayout = input.fullPixels && input.prepareOnly === true && !input.warmLayout && !owner;
+        if (eagerLayout || input.warmLayout || input.kind === 'layout') slot.layout = true;
+        slot.worker.postMessage({ ...input, ...(eagerLayout && { eagerLayout: true }), requestId: slot.job.id, workerScenes });
         if (workerScenes) this.sceneSnapshots++;
       } catch (error) {
         this.fail(slot, error instanceof Error ? error : new Error(String(error)));

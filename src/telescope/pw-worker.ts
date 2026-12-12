@@ -12,6 +12,8 @@ installFetchInterceptor();
 installImageSrcInterceptor();
 
 const scenesReady = new Set<boolean>();
+let loadingTemplates: Promise<void> | undefined;
+
 let pendingGeneration = Promise.resolve();
 self.onmessage = (e) => {
   const pending = pendingGeneration.then(() => generateParallelWorld(e));
@@ -26,6 +28,15 @@ async function generateParallelWorld(e: MessageEvent) {
 
     // Install matching runtime-data routes before evaluating either fork.
     installFetchInterceptor(!!e.data.fullPixels);
+    if (e.data.eagerLayout && e.data.fullPixels && e.data.prepareOnly) {
+      // Start the immutable template inputs before the worker barrel waits
+      // for palettes and scenes. Neither of these two modules runs the RNG.
+      loadingTemplates = Promise.all([
+        import("noita-telescope-full-pixels/generator_config.js"),
+        import("noita-telescope-full-pixels/png_sanitizer.js"),
+      ]).then(([config, png]) => loadWangTemplates(config.GENERATOR_CONFIG, png.loadPNG))
+        .catch(error => console.warn("[PW worker] Retrying Wang inputs at layout:", error));
+    }
     const modules = await loadWorkerTelescopeModules(!!e.data.fullPixels);
     const { scanSpawnFunctions, getSpecialPoIs } = modules.poiScannerMod;
     const { addStaticPixelScenes } = modules.staticSpawnsMod;
@@ -61,6 +72,8 @@ async function generateParallelWorld(e: MessageEvent) {
       phase = "generating the world layout";
       const config = modules.genConfigMod.GENERATOR_CONFIG;
       for (const biome of Object.values(config) as any[]) biome.enabled = true;
+      // Join optional work, then retry only files without decoded wangData.
+      if (loadingTemplates) { await loadingTemplates; loadingTemplates = undefined; }
       await loadWangTemplates(config, modules.pngSanitizerMod.loadPNG);
       const { pixels, w, h } = e.data;
       const layers = await modules.tileGenMod.generateBiomeTiles(pixels, w, h, config, seed, ngPlus, 0, gameMode);

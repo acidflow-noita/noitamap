@@ -8,7 +8,8 @@ function harness(limit = 2) {
       postMessage(data: any) { worker.messages.push(data); },
       done(success = true) {
         const input = worker.messages.at(-1);
-        worker.onmessage({ data: { success, requestId: input.requestId, pw: input.pw, pois: [], pixelScenes: [], error: 'bad seed', phase: 'scanning' } });
+        const result = input.kind === 'layout' ? { layers: [], spawns: [] } : { pois: [], pixelScenes: [] };
+        worker.onmessage({ data: { success, requestId: input.requestId, pw: input.pw, ...result, error: 'bad seed', phase: 'scanning' } });
       } };
     workers.push(worker); return worker;
   };
@@ -104,4 +105,69 @@ it('starts three independent worlds together only with enough capacity', async (
   for (const worker of workers.reverse()) worker.done();
   expect((await Promise.all(work)).map(r => r.pw)).toEqual([0, -1, 1]);
   pool.dispose();
+});
+
+
+describe('Wang template ownership', () => {
+  it('waits for the one preloading worker when other scene workers finish first', async () => {
+    const { pool, workers } = harness(3);
+    const warm = pool.prewarm(true);
+    expect(workers.map(w => !!w.messages[0].eagerLayout)).toEqual([true, false, false]);
+    const layout = pool.runLayout({ pw: 0, fullPixels: true, seed: 33 });
+    workers[2].done(); workers[1].done();
+    expect(pool.stats.queued).toBe(1);
+    workers[0].done();
+    expect(workers[0].messages[1]).toMatchObject({ kind: 'layout', seed: 33 });
+    workers[0].done();
+    await Promise.all([layout, warm]);
+    await pool.prewarm(true);
+    expect(workers.map(w => w.messages.length)).toEqual([2, 1, 1]);
+    pool.dispose();
+  });
+
+  it('reuses completed Daily warmup and keeps approximate preparation unchanged', async () => {
+    const { pool, workers } = harness();
+    const idle = pool.run({ pw: 0, fullPixels: true, prepareOnly: true, warmLayout: true });
+    workers[0].done(); await idle;
+    const warm = pool.prewarm(true);
+    workers[1].done(); workers[0].done(); await warm;
+    const layout = pool.runLayout({ pw: 0, fullPixels: true, seed: 42 });
+    expect(workers[0].messages.at(-1).kind).toBe('layout');
+    workers[0].done(); await layout;
+    const approximate = pool.prewarm(false);
+    workers[2].done(); workers[3].done(); await approximate;
+    expect(workers.flatMap(w => w.messages).some(job => job.eagerLayout)).toBe(false);
+    pool.dispose();
+  });
+
+  it('moves queued layout to a surviving worker on failure, and replaces a cancelled owner', async () => {
+    const { pool, workers } = harness();
+    const warm = pool.prewarm(true);
+    const signal = new AbortController();
+    const pending = pool.runLayout({ pw: 0, fullPixels: true, seed: 91 }, signal.signal);
+    workers[1].done(); workers[0].done(false);
+    await expect(warm).rejects.toThrow('bad seed');
+    expect(workers[1].messages[1].kind).toBe('layout');
+    signal.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(workers[1].terminate).toHaveBeenCalledOnce();
+    const next = pool.prewarm(true);
+    expect(workers.slice(2).map(w => !!w.messages[0].eagerLayout)).toEqual([true, false]);
+    workers[2].done(); workers[3].done(); await next;
+    pool.dispose();
+  });
+
+  it('releases the queue immediately when a waiting layout is cancelled', async () => {
+    const { pool, workers } = harness();
+    const warm = pool.prewarm(true);
+    workers[1].done();
+    const controller = new AbortController();
+    const layout = pool.runLayout({ pw: 0, fullPixels: true }, controller.signal);
+    const next = pool.run({ pw: 1, fullPixels: true });
+    controller.abort();
+    await expect(layout).rejects.toMatchObject({ name: 'AbortError' });
+    expect(workers[1].messages[1].pw).toBe(1);
+    workers[1].done(); workers[0].done(); await Promise.all([warm, next]);
+    pool.dispose();
+  });
 });

@@ -1,0 +1,72 @@
+import { afterEach, expect, it, vi } from 'vitest';
+
+const inputs = vi.hoisted(() => ({
+  config: { example: { wangFile: 'tile.png' } } as Record<string, any>,
+  loadPNG: vi.fn(), generate: vi.fn(async () => []), modules: vi.fn(),
+}));
+vi.mock('../src/telescope/worker-dom', () => ({}));
+vi.mock('../src/telescope/telescope-dom-shim', () => ({ installTelescopeShim() {} }));
+vi.mock('../src/telescope/telescope-data-bridge', () => ({
+  installFetchInterceptor() {}, installImageSrcInterceptor() {},
+}));
+vi.mock('../src/telescope/load-worker-telescope', () => ({ loadWorkerTelescopeModules: inputs.modules }));
+vi.mock('noita-telescope-full-pixels/generator_config.js', () => ({ GENERATOR_CONFIG: inputs.config }));
+vi.mock('noita-telescope-full-pixels/png_sanitizer.js', () => ({ loadPNG: inputs.loadPNG }));
+vi.mock('../src/telescope/prepared-scenes', () => ({ installPreparedScenes: async () => {} }));
+
+async function worker() {
+  vi.resetModules();
+  const host = { postMessage: vi.fn(), onmessage: null as any };
+  vi.stubGlobal('self', host);
+  const modules = {
+    genConfigMod: { GENERATOR_CONFIG: inputs.config }, pngSanitizerMod: { loadPNG: inputs.loadPNG },
+    tileGenMod: { generateBiomeTiles: inputs.generate }, poiScannerMod: { prescanSpawnFunctions: () => [] },
+    staticSpawnsMod: {}, settingsMod: { updateSettings() {} }, pixelSceneMod: {},
+    unlocksMod: { setUnlocks() {}, UNLOCKABLES: {} },
+  };
+  inputs.modules.mockResolvedValue(modules);
+  await import('../src/telescope/pw-worker');
+  return {
+    host, modules,
+    send: (fields: object) => host.onmessage({ data: { pw: 0, fullPixels: true, ...fields } }),
+  };
+}
+
+afterEach(() => {
+  delete inputs.config.example.wangData;
+  vi.restoreAllMocks();
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('runs Wang decoding alongside worker setup and joins the in-flight template exactly once', async () => {
+  const { send, host, modules } = await worker();
+  let loaded!: (image: object) => void, release!: () => void;
+  inputs.loadPNG.mockReturnValueOnce(new Promise(resolve => loaded = resolve));
+  inputs.modules.mockReturnValueOnce(new Promise(resolve => release = () => resolve(modules)));
+  const prewarm = send({ requestId: 1, prepareOnly: true, eagerLayout: true });
+  await vi.waitFor(() => expect(inputs.loadPNG).toHaveBeenCalledOnce());
+  expect(host.postMessage).not.toHaveBeenCalled();
+  release();
+  await prewarm;
+  const layout = send({ requestId: 2, kind: 'layout' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(inputs.generate).not.toHaveBeenCalled();
+  loaded({ width: 1, height: 1 });
+  await layout;
+  await send({ requestId: 3, kind: 'layout' });
+  expect(inputs.loadPNG).toHaveBeenCalledOnce();
+  expect(inputs.generate).toHaveBeenCalledTimes(2);
+  expect(host.postMessage.mock.calls.map(call => call[0].success)).toEqual([true, true, true]);
+});
+
+it('retries missing template data after a failed optional preload', async () => {
+  const { send } = await worker();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  inputs.loadPNG.mockRejectedValueOnce(new Error('temporary read failure')).mockResolvedValueOnce({ width: 2 });
+  await send({ requestId: 1, prepareOnly: true, eagerLayout: true });
+  await send({ requestId: 2, kind: 'layout' });
+  expect(inputs.loadPNG).toHaveBeenCalledTimes(2);
+  expect(inputs.config.example.wangData).toEqual({ width: 2 });
+  expect(inputs.generate).toHaveBeenCalledOnce();
+});
