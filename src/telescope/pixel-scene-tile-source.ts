@@ -1,4 +1,5 @@
 import { packScenes, useSpriteBatch, type SpriteRenderer } from './sprite-batch';
+import { drawNavigationSprites } from './navigation-sprites';
 import { createPaintOrder } from './paint-order';
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
@@ -82,17 +83,24 @@ export function createPixelSceneTileSource(options: {
     const image = bitmapByKey.get(scene.sceneKey);
     return image && image.width === scene.w && image.height === scene.h ? image : undefined;
   });
-  const batch = options.renderer && items.length >= 512 && items.every(s => !s.loadBitmap && bitmapByKey.has(s.sceneKey))
-    ? packScenes(items.map(s => ({ x: s.osdX - originX, y: s.osdY - originY, width: s.w, height: s.h,
-      bitmap: bitmapByKey.get(s.sceneKey)! })), 8192, 64 * 1024 * 1024)
-    : undefined;
+  let batch: ReturnType<typeof packScenes>;
+  let attempted = false;
+  if (items.length >= 512) source.navigationBatch = () => {
+    if (destroyed || attempted) return batch;
+    attempted = true;
+    if (items.some(s => s.loadBitmap || !bitmapByKey.has(s.sceneKey))) return;
+    return batch = packScenes(items.map(s => ({ x: s.osdX - originX, y: s.osdY - originY, width: s.w, height: s.h,
+      bitmap: bitmapByKey.get(s.sceneKey)! })), 8192, 64 * 1024 * 1024);
+  };
+  if (options.renderer) source.navigationBatch?.();
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (destroyed || options.canDraw?.() === false) return true;
     return drawViewportArt(context, item, viewport, width, height, bounds => {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
       edges?.borders.viewport(context, area, originX, originY);
-      if (batch && useSpriteBatch(bounds, width, height) && options.renderer?.draw(context, batch)) {
+      if (drawNavigationSprites(context, source, edges?.hasPublishedDetail)
+        || (batch && useSpriteBatch(bounds, width, height) && options.renderer?.draw(context, batch))) {
         edges?.viewport(context, area, bounds.scale, originX, originY);
         return;
       }
@@ -296,6 +304,7 @@ export function createPixelSceneTileSource(options: {
     for (const work of inflight.values()) work.aborted = true;
     inflight.clear();
     if (batch) options.renderer?.release(batch);
+    batch = undefined;
     nativeArt.length = 0;
     cache.clear();
     edges?.dispose();

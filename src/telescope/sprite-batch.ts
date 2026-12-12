@@ -80,7 +80,7 @@ export class SpriteRenderer {
   private layers = new Map<SpriteBatch, { texture: WebGLTexture; buffer: WebGLBuffer }>();
   private failed = new WeakSet<SpriteBatch>();
 
-  constructor(private redraw: () => void) {
+  constructor(private redraw: () => void, private overlay = false) {
     this.canvas.addEventListener('webglcontextlost', this.lost);
     this.canvas.addEventListener('webglcontextrestored', this.restored);
   }
@@ -140,24 +140,40 @@ export class SpriteRenderer {
     }
   }
 
-  draw(ctx: CanvasRenderingContext2D, batch: SpriteBatch): boolean {
-    const { width, height } = ctx.canvas;
-    if (this.failed.has(batch) || !width || !height || width * height > 8 * 1024 * 1024) return false;
+  get surface() { return this.canvas; }
+
+  prepare(batch: SpriteBatch): boolean {
+    if (this.failed.has(batch)) return false;
     if (this.gl === undefined) {
       this.gl = this.canvas.getContext('webgl2', {
         alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true,
+        preserveDrawingBuffer: this.overlay,
       });
     }
     const gl = this.gl;
     if (!gl || gl.isContextLost()) return false;
     try {
       if (!this.program) this.init(gl);
-      const layer = this.layers.get(batch) ?? this.upload(gl, batch);
+      if (!this.layers.has(batch)) this.upload(gl, batch);
+      return true;
+    } catch (error) {
+      this.failed.add(batch);
+      this.release(batch);
+      console.warn('[Map drawer] Using Canvas sprites', error);
+      return false;
+    }
+  }
+
+  draw(ctx: CanvasRenderingContext2D, batch: SpriteBatch, mode: 'copy' | 'first' | 'over' = 'copy'): boolean {
+    const { width, height } = ctx.canvas;
+    if (!width || !height || width * height > 8 * 1024 * 1024 || !this.prepare(batch)) return false;
+    const gl = this.gl!, layer = this.layers.get(batch)!;
+    try {
       if (this.canvas.width !== width) this.canvas.width = width;
       if (this.canvas.height !== height) this.canvas.height = height;
       if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) return false;
       gl.viewport(0, 0, width, height);
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (mode !== 'over') gl.clear(gl.COLOR_BUFFER_BIT);
       gl.bindTexture(gl.TEXTURE_2D, layer.texture);
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
       for (let i = 0; i < 2; i++) {
@@ -170,6 +186,7 @@ export class SpriteRenderer {
       gl.uniformMatrix3fv(this.camera!, false, [a * sx, b * sy, 0, c * sx, d * sy, 0, e * sx - 1, f * sy + 1, 1]);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.vertices.length / 8);
       if (gl.isContextLost()) return false;
+      if (mode !== 'copy') return true;
       // Keep clips, opacity, and the caller's exact place between other layers.
       ctx.save();
       try { ctx.resetTransform(); ctx.drawImage(this.canvas, 0, 0); }

@@ -1,4 +1,5 @@
 import type { InstantTerrainViewportPlan, ViewportTerrainBounds } from './instant-terrain-viewport';
+import { NavigationSprites } from './navigation-sprites';
 
 declare const OpenSeadragon: any;
 
@@ -25,8 +26,10 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   // sketch canvas. Give its lower pass a separate drawing target and scratch.
   const below = Object.assign(Object.create(drawer), { _renderingTarget: background, context, sketchCanvas: null, sketchContext: null });
   const original = drawer.drawRaster ?? drawer.draw;
+  const sprites = !drawer.drawRaster && drawer.viewer ? new NavigationSprites(drawer.viewer) : undefined;
   let terrain: HTMLCanvasElement | undefined;
   const hide = () => {
+    sprites?.destroy();
     background.remove(); terrain?.remove(); terrain = undefined;
     display.snapshot = undefined;
   };
@@ -71,7 +74,10 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     const clipped = !!(left || upper || right || bottom);
     terrain.style.clipPath = clipped ? `inset(${upper}px ${right}px ${bottom}px ${left}px)` : '';
     original.call(below, items.slice(0, index));
-    original.call(this, items.slice(index + 1));
+    const above = items.slice(index + 1);
+    const paint = () => original.call(this, above);
+    if (sprites) sprites.draw(this.context, above, paint);
+    else paint();
     display.snapshot = output => {
       output.drawImage(background, 0, 0);
       output.save();
@@ -82,6 +88,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
       output.imageSmoothingEnabled = smoothing; output.globalAlpha *= opacity;
       output.drawImage(canvas, 0, 0);
       output.restore(); output.drawImage(top, 0, 0);
+      sprites?.snapshot(output);
     };
   }
   if (drawer.drawRaster) drawer.terrainDraw = draw;

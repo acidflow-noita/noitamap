@@ -7,6 +7,7 @@
  */
 
 import { useSpriteBatch, type SpriteBatch, type SpriteRenderer } from './sprite-batch';
+import { drawNavigationSprites } from './navigation-sprites';
 import { MarkerData } from "./poi-spatial-index";
 import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
@@ -152,11 +153,21 @@ export function createMarkerTileSource(markerData: MarkerData): any {
       values[used++] = sx; values[used++] = sy; values[used++] = rotated ? -w : w; values[used++] = h;
     };
     for (const item of items) markerSprites(item, 0, 0, 1, 0, emit);
-    spoiler = isSpoilerFree();
+    if (renderer) spoiler = isSpoilerFree();
     return { vertices: values.subarray(0, used), width: spritesheet.naturalWidth, height: spritesheet.naturalHeight,
       atlas: [{ image: spritesheet, x: 0, y: 0 }] };
   }
   let destroyed = false;
+  let navigationSpoiler: boolean | undefined;
+  if (items.length >= 4096) source.navigationBatch = () => {
+    if (destroyed || renderer) return;
+    const current = isSpoilerFree();
+    if (!batch || navigationSpoiler !== current) {
+      batch = compileBatch();
+      navigationSpoiler = current;
+    }
+    return batch;
+  };
   let art: ReturnType<typeof createMarkerArt> | undefined, spoiler: boolean | undefined;
   let redraw: (() => void) | undefined;
   let detach: (() => void) | undefined;
@@ -207,6 +218,7 @@ export function createMarkerTileSource(markerData: MarkerData): any {
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (destroyed) return true;
     return drawViewportArt(context, item, viewport, bboxWidth, bboxHeight, bounds => {
+      if (drawNavigationSprites(context, source)) return;
       if (renderer && batch && useSpriteBatch(bounds, bboxWidth, bboxHeight)) {
         if (spoiler !== isSpoilerFree()) { releaseBatch(); batch = compileBatch(); }
         if (renderer.draw(context, batch)) return;

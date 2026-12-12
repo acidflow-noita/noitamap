@@ -24,6 +24,7 @@ try {
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/test');
   const result = await page.evaluate(async () => {
     const { SpriteRenderer, packScenes } = await import('/src/telescope/sprite-batch.ts');
+    const { NavigationSprites, drawNavigationSprites } = await import('/src/telescope/navigation-sprites.ts');
     const canvas = document.createElement('canvas'), source = document.createElement('canvas');
     source.width = source.height = 4;
     const pixels = source.getContext('2d');
@@ -63,6 +64,39 @@ try {
     await restored;
     const after = frame(16);
     renderer.destroy();
+    // Overlapping batches must stay in order without a synchronous copy
+    // into the map drawer. A snapshot must see the same composited image.
+    document.body.append(canvas);
+    let moving = true;
+    const viewport = { getCenter: () => ({ x: 0, y: 0 }), getZoom: () => .001 };
+    const compositor = new NavigationSprites({ viewport, isAnimating: () => moving, forceRedraw() {} });
+    const upper = packScenes([{ bitmap: image, x: 3, y: 1, width: 4, height: 4 }], 128, 1024);
+    batch.vertices[6] = 4;
+    const items = [
+      { opacity: 1, source: { __pixelScenes: true, navigationBatch: () => batch } },
+      { opacity: 1, _isMarkerLayer: true, source: { navigationBatch: () => upper } },
+    ];
+    const composed = () => {
+      context.resetTransform();
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      compositor.draw(context, items, () => {
+        for (const item of items) if (!drawNavigationSprites(context, item.source)) {
+          context.drawImage(image, item === items[0] ? 1 : 3, 1);
+        }
+      });
+      compositor.snapshot(context);
+      return Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data);
+    };
+    const during = composed();
+    const overlay = canvas.nextElementSibling;
+    if (!(overlay instanceof HTMLCanvasElement) || overlay.style.visibility !== 'visible')
+      throw Error('Moving sprites did not reach the display');
+    moving = false;
+    const still = composed();
+    if (overlay.style.visibility !== 'hidden' || !still.every((value, i) => value === during[i]))
+      throw Error('Settled sprites differ from aligned compositor output');
+    compositor.destroy();
+    if (overlay.isConnected) throw Error('Navigation surface survived disposal');
     image.close();
     return { initial, resized, rotated, lost, after, redraws, released: !renderer.draw(context, batch) };
   });

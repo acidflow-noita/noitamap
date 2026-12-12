@@ -329,6 +329,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   return {
     bounds,
     borders,
+    get hasPublishedDetail() { return published.size > 0 || overview.size > 0; },
     prepare,
     async prefetch(area: Bounds, displayWidth: number, displayHeight: number, wanted: () => boolean) {
       if (!pool || workerFailed || disposed || !wanted()) return;
