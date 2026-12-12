@@ -657,13 +657,13 @@ export function hideLoadingStrip(): void {
   loadingStripHideElement = strip;
   const revision = loadingStripRevision;
   strip.classList.add("fade-out");
-  // After the CSS transition completes, fully hide
+  // Leave one frame after the 100 ms opacity transition for cleanup.
   loadingStripHideTimer = setTimeout(() => {
     if (revision !== loadingStripRevision || loadingStripHideElement !== strip) return;
     loadingStripHideTimer = undefined;
     loadingStripHideElement = undefined;
     strip.classList.remove("visible", "fade-out");
-  }, 400);
+  }, 120);
 }
 
 /** Let completed progress paint, but never finish a newer loading cycle. */

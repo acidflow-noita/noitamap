@@ -931,6 +931,14 @@ body.toggle-hidden div.osOverlayHighlight {
 
 #map-loading-strip.fade-out {
   opacity: 0;
+  transition-duration: 100ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #map-loading-strip,
+  #map-loading-strip.fade-out {
+    transition: none;
+  }
 }
 
 .loading-strip-inner {

@@ -32,7 +32,7 @@ afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals()
 
 it('keeps new progress visible after a previous load started fading', () => {
   ui.showLoadingStrip(); ui.hideLoadingStrip();
-  vi.advanceTimersByTime(200);
+  vi.advanceTimersByTime(60);
   ui.showLoadingStrip(); element('loading-bar-generation').style.width = '48%';
   vi.advanceTimersByTime(1000);
   expect(strip().classList.contains('visible')).toBe(true);
@@ -42,19 +42,19 @@ it('keeps new progress visible after a previous load started fading', () => {
 
 it('does not shorten a newer fade with an older cleanup callback', () => {
   ui.showLoadingStrip(); ui.hideLoadingStrip();
-  vi.advanceTimersByTime(200);
+  vi.advanceTimersByTime(60);
   ui.showLoadingStrip(); ui.hideLoadingStrip();
-  vi.advanceTimersByTime(200);
+  vi.advanceTimersByTime(60);
   expect(strip().classList.contains('visible')).toBe(true);
   expect(strip().classList.contains('fade-out')).toBe(true);
-  vi.advanceTimersByTime(200);
+  vi.advanceTimersByTime(60);
   expect(strip().classList.contains('visible')).toBe(false);
 });
 
 it('keeps repeated hide calls from leaving a timer that can hide the following load', () => {
   ui.showLoadingStrip(); ui.hideLoadingStrip();
   vi.advanceTimersByTime(100); ui.hideLoadingStrip();
-  vi.advanceTimersByTime(300);
+  vi.advanceTimersByTime(20);
   expect(strip().classList.contains('visible')).toBe(false);
   ui.showLoadingStrip();
   vi.advanceTimersByTime(1000);
@@ -83,7 +83,7 @@ it('completes current progress after the same two frames and fade', () => {
   frame();
   expect(strip().classList.contains('fade-out')).toBe(true);
   for (const phase of ['download', 'generation', 'items']) expect(width(phase)).toBe('0%');
-  vi.advanceTimersByTime(399); expect(strip().classList.contains('visible')).toBe(true);
+  vi.advanceTimersByTime(119); expect(strip().classList.contains('visible')).toBe(true);
   vi.advanceTimersByTime(1); expect(strip().classList.contains('visible')).toBe(false);
 });
 
