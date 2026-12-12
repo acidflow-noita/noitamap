@@ -1489,10 +1489,9 @@ export class UnifiedSearch extends EventEmitter2 {
     const batch = () => {
       if (cancelled) return;
       const until = performance.now() + 4;
-      // Yield promptly on the first slice. Later worker-bound rows now stay
-      // in a compact local dictionary until finish(), so there is no longer
-      // a 128-row message to clone. Keep the 4 ms time budget in both paths.
-      const end = Math.min(next + (worldSearch && next ? 2048 : 128), pois.length);
+      // Keep the first slice small. Subsequent dictionary inserts are often
+      // repeated labels, so use the remaining time within the same 4 ms budget.
+      const end = worldSearch && next ? pois.length : Math.min(next + 128, pois.length);
       try {
         do { indexPOI(pois[next++]); } while (next < end && performance.now() < until);
       } catch (error) {
@@ -1513,11 +1512,17 @@ export class UnifiedSearch extends EventEmitter2 {
         else publish();
       }
     };
-    const schedule = () => {
-      // Message tasks keep the yield without adding a nested-timer delay to
-      // every batch. Browsers without MessageChannel retain the timer path.
+    const post = () => {
+      if (cancelled) return;
       if (channel) channel.port2.postMessage(null);
       else timer = setTimeout(batch, 0);
+    };
+    const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+    const schedule = () => {
+      // A continuation yields to rendering and user input, but doesn't have to
+      // wait behind all outstanding static tile and storage callbacks.
+      if (worldSearch && next && scheduler?.yield) void scheduler.yield().then(batch, post);
+      else post();
     };
     try {
       if (typeof window.MessageChannel === 'function') {
