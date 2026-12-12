@@ -556,6 +556,40 @@ function matchesFilters(p: DynamicPOI, activeFilters: Set<string>): boolean {
   if (activeFilters.has("or") && p.type === "item" && p.item === "orb") return true;
   return false;
 }
+/** Select the nearest rows directly from the worker's ordered matches.
+ * Equal distances retain input order, including at the 10/50 result boundary. */
+function selectPOIs(
+  pois: DynamicPOI[], slots: Uint32Array | undefined, x: number | null, y: number | null,
+  filters: Set<string>, limit: number, skipGroups = false,
+): DynamicPOI[] {
+  const selected: DynamicPOI[] = [];
+  const distances: number[] = [];
+  const count = slots?.length ?? pois.length;
+  for (let i = 0; i < count; i++) {
+    const p = pois[slots ? slots[i] : i];
+    if (skipGroups && (p.type === "enemies" || p.type === "props")) continue;
+    if (x === null || y === null) {
+      if (matchesFilters(p, filters)) selected.push(p);
+      if (selected.length === limit) break;
+      continue;
+    }
+    const dx = p.worldX - x, dy = p.worldY - y, d = dx * dx + dy * dy;
+    // Many queries match thousands of creatures. Avoid evaluating category
+    // and high-value rules once an item cannot outrank the current shortlist.
+    if (selected.length === limit && !(d < distances[limit - 1])) continue;
+    if (filters.size && !matchesFilters(p, filters)) continue;
+    let j = Math.min(selected.length, limit - 1);
+    while (j > 0 && d < distances[j - 1]) {
+      distances[j] = distances[j - 1];
+      selected[j] = selected[j - 1];
+      j--;
+    }
+    distances[j] = d;
+    selected[j] = p;
+  }
+  return selected;
+}
+
 export type UnifiedSearchCreateOptions = {
   currentMap: MapName;
   form: HTMLFormElement;
@@ -1138,14 +1172,6 @@ export class UnifiedSearch extends EventEmitter2 {
     // Build a compound searchable text field for each POI
     const poiMap = new Map();
 
-    const index: any = new FlexSearch.Document({
-      document: {
-        id: "id",
-        index: ["searchText"],
-      },
-      tokenize: "forward",
-    });
-
     let worldSearch: WorldSearch | undefined;
     if (useWorker && pois.length > 256 && typeof Worker !== "undefined") {
       const refresh = () => { this.lastSearchText = "__force__"; this.updateSearchResults(); };
@@ -1155,6 +1181,12 @@ export class UnifiedSearch extends EventEmitter2 {
       try { worldSearch = this.worldSearch = new WorldSearch(refresh, fallback); }
       catch { /* Use the time-sliced in-page index when workers are unavailable. */ }
     }
+
+    // A worker match is already a direct slot into pois. The local Document
+    // and ID-to-object map are needed only by the fallback.
+    const index: any = worldSearch ?? new FlexSearch.Document({
+      document: { id: "id", index: ["searchText"] }, tokenize: "forward",
+    });
 
     // Pre-build O(1) spell lookup to avoid O(N) spells.find() per spell reference
     const spellById = new Map<string, (typeof spells)[0]>();
@@ -1183,8 +1215,22 @@ export class UnifiedSearch extends EventEmitter2 {
       parts.push(id, id.startsWith("mat_") ? id : `mat_${id}`, gameTranslator.translateMaterial(id));
     };
 
+    // Ordinary creature placements dominate the inventory. Build their
+    // canonical names, translations and aliases once per language rebuild.
+    // Items with loot or additional searchable fields still use the full path.
+    const creatures = new Map<string, { name?: string; text: string }>();
     const indexPOI = (p: DynamicPOI) => {
-      poiMap.set(p.id, p);
+      if (!worldSearch) poiMap.set(p.id, p);
+      const creature = p.type === "entity" && typeof p.entity === "string" &&
+        p.item == null && !p.enemy && !p.material && !p.nameKey && !p.isTaikasauva &&
+        !p.cards?.length && !p.always_casts?.length && !p.items?.length ? p.entity : undefined;
+      if (creature) {
+        const cached = creatures.get(creature);
+        if (cached && cached.name === p.name) {
+          index.add({ id: p.id, searchText: cached.text });
+          return;
+        }
+      }
 
       // Concatenate all searchable fields into one text blob
       const parts: string[] = [p.name ?? "", p.type ?? "", p.item ?? "", p.enemy ?? "", p.material ?? ""];
@@ -1405,13 +1451,12 @@ export class UnifiedSearch extends EventEmitter2 {
         }
       }
 
-      (worldSearch ?? index).add({
-        id: p.id,
-        searchText: parts.filter(Boolean).join(" "),
-      });
+      const searchText = parts.filter(Boolean).join(" ");
+      if (creature) creatures.set(creature, { name: p.name, text: searchText });
+      index.add({ id: p.id, searchText });
     };
     const publish = () => {
-      this.dynamicIndex = index;
+      this.dynamicIndex = worldSearch ? null : index;
       this.dynamicPOIMap = poiMap;
       this.dynamicIndexPending = false;
       if (this.indexingState === 'indexing') this.setIndexingState('ready');
@@ -1444,7 +1489,10 @@ export class UnifiedSearch extends EventEmitter2 {
     const batch = () => {
       if (cancelled) return;
       const until = performance.now() + 4;
-      const end = Math.min(next + 128, pois.length);
+      // Yield promptly on the first slice. Later worker-bound rows now stay
+      // in a compact local dictionary until finish(), so there is no longer
+      // a 128-row message to clone. Keep the 4 ms time budget in both paths.
+      const end = Math.min(next + (worldSearch && next ? 2048 : 128), pois.length);
       try {
         do { indexPOI(pois[next++]); } while (next < end && performance.now() < until);
       } catch (error) {
@@ -1547,28 +1595,7 @@ export class UnifiedSearch extends EventEmitter2 {
         return;
       }
       if (isDynamic && playerX !== null && playerY !== null && this.dynamicPOIs && this.dynamicPOIs.length > 0) {
-        // Find the 10 closest items using a fast O(N) array pass with squared distances
-        const topK = 10;
-        const closest: { poi: any; distSq: number }[] = [];
-
-        for (let i = 0; i < this.dynamicPOIs.length; i++) {
-          const p = this.dynamicPOIs[i];
-          if (p.type === "enemies" || p.type === "props") continue;
-          if (!matchesFilters(p, this.activeFilters)) continue;
-          const dx = p.worldX - playerX;
-          const dy = p.worldY - playerY;
-          const distSq = dx * dx + dy * dy;
-
-          if (closest.length < topK) {
-            closest.push({ poi: p, distSq });
-            closest.sort((a, b) => a.distSq - b.distSq);
-          } else if (distSq < closest[topK - 1].distSq) {
-            closest[topK - 1] = { poi: p, distSq };
-            closest.sort((a, b) => a.distSq - b.distSq);
-          }
-        }
-
-        const sortedPOIs = closest.map((c) => c.poi);
+        const sortedPOIs = selectPOIs(this.dynamicPOIs, undefined, playerX, playerY, this.activeFilters, 10, true);
         const CHUNK_SIZE = 512;
 
         // Map to expected UnifiedSearchResult format (adding overlayType, chunksAway, etc)
@@ -1641,10 +1668,11 @@ export class UnifiedSearch extends EventEmitter2 {
         ? searchText.split("|").map((s) => s.trim()).filter(Boolean)
         : [searchText];
 
+      let slots: Uint32Array | undefined;
       if (this.worldSearch) {
-        const ids = this.worldSearch.search(orTerms);
-        if (!ids) { this.searchResults.setIndexingPlaceholder(); return; }
-        matched = ids.map(id => this.dynamicPOIMap.get(id)).filter(Boolean) as DynamicPOI[];
+        slots = this.worldSearch.search(orTerms);
+        if (!slots) { this.searchResults.setIndexingPlaceholder(); return; }
+        matched = this.dynamicPOIs;
       } else if (this.dynamicIndex) {
         // Query the FlexSearch index for matching POI ids with a high limit (default is 100)
         const ids = new Set<string>();
@@ -1666,24 +1694,7 @@ export class UnifiedSearch extends EventEmitter2 {
         );
       }
 
-      // Apply category filters
-      if (this.activeFilters.size > 0) {
-        matched = matched.filter((p) => matchesFilters(p, this.activeFilters));
-      }
-
-      // Sort by proximity using squared distance (no sqrt needed for ordering)
-      if (playerX !== null && playerY !== null) {
-        matched.sort((a, b) => {
-          const dax = a.worldX - playerX,
-            day = a.worldY - playerY;
-          const dbx = b.worldX - playerX,
-            dby = b.worldY - playerY;
-          return dax * dax + day * day - (dbx * dbx + dby * dby);
-        });
-      }
-
-      // Performance fix: Limit the results to render in UI to a reasonable number
-      matched = matched.slice(0, 50);
+      matched = selectPOIs(matched, slots, playerX, playerY, this.activeFilters, 50);
 
       // Convert to UnifiedSearchResult shape (overlayType: 'poi')
       const dynamicResults: UnifiedSearchResult[] = matched.map((p) => {

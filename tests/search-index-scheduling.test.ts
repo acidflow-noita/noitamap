@@ -23,6 +23,8 @@ vi.mock("../src/auth/auth-ui", () => ({
 }));
 import { UnifiedSearch } from "../src/search/unifiedsearch";
 import i18next from "../src/i18n";
+import { gameTranslator } from "../src/game-translations/translator";
+import { POITextIndex } from "../src/search/poi-text-index";
 function fixture() {
   vi.stubGlobal("MessageChannel", undefined);
   const indexes: any[] = [];
@@ -184,5 +186,83 @@ describe("scheduled dynamic search indexing", () => {
     for (const task of tasks) task();
     expect(indexes[0].add).toHaveBeenCalledTimes(count);
     expect(search.dynamicPOIMap.size).toBe(0);
+  });
+});
+
+describe("dynamic POI preparation and proximity", () => {
+  afterEach(() => history.replaceState({}, "", "/"));
+
+  it("reuses only matching creature labels across a build, preserving loot and translations", () => {
+    const { search, indexes } = fixture();
+    const translated = vi.spyOn(gameTranslator, "translateItem").mockImplementation(k =>
+      k === "animal_longleg" ? "Spider" : k);
+    const creatures = Array.from({ length: 20 }, (_, i) => ({
+      ...records(1)[0], id: String(i), type: "entity", entity: "longleg", name: "Spidey", cards: [], always_casts: [],
+    }));
+    search.setDynamicPOIs([
+      ...creatures,
+      { ...creatures[0], id: "name", name: "Other" },
+      { ...creatures[0], id: "loot", items: [{ item: "potion", material: "oil" }] },
+      { ...creatures[0], id: "wand", isTaikasauva: true },
+      { ...creatures[0], id: "magic", cards: ["DESTRUCTION"] },
+    ]);
+    const rows = indexes[0].add.mock.calls.map(([row]: any[]) => row);
+    expect(rows[0].searchText).toContain("Spider");
+    expect(rows[19].searchText).toBe(rows[0].searchText);
+    expect(translated.mock.calls.filter(([key]) => key === "animal_longleg")).toHaveLength(5);
+    expect(rows[20].searchText).toContain("Other");
+    expect(rows[21].searchText).toContain("mat_oil");
+    expect(rows[22].searchText).toContain("alive wand");
+    expect(rows[23].searchText).toContain("DESTRUCTION");
+    translated.mockImplementation(k => k === "animal_longleg" ? "Araignée" : k);
+    search.refreshTranslations();
+    expect(indexes[1].add.mock.calls[0][0].searchText).toContain("Araignée");
+  });
+
+  it("uses worker slots in match order, including ties, filters and the nearest-results cap", () => {
+    vi.useFakeTimers();
+    const workers: any[] = [];
+    class FakeWorker {
+      onmessage?: (msg: any) => void;
+      terminate = vi.fn();
+      messages: any[] = [];
+      constructor() { workers.push(this); }
+      postMessage(msg: any) { this.messages.push(msg); }
+      receive(data: any) { this.onmessage?.({ data }); }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+    const { search, sink, input, indexes } = fixture();
+    const pois = records(800).map((r, i) => ({
+      ...r, worldX: (i * 29 % 8) - 4, worldY: (i * 31 % 10) - 5,
+      type: i % 5 ? "wand" : "spell",
+    }));
+    history.replaceState({}, "", "/?x=0&y=0");
+    search.prepareDynamicPOIs(pois, "world");
+    vi.runAllTimers();
+    const worker = workers[0];
+    expect(indexes).toHaveLength(0);
+    const index = new POITextIndex(worker.messages[0].table);
+    worker.receive({ type: "ready" });
+    expect(search.getIndexingState()).toBe("indexing");
+    search.activeFilters = new Set(["w"]);
+    search.setDynamicPOIs(pois, "world");
+    expect(search.getIndexingState()).toBe("ready");
+    const ids = () => sink.setResults.mock.lastCall![0].map((row: any) => row.id);
+    const ordered = (rows: typeof pois) => rows.filter(p => p.type === "wand")
+      .sort((a,b) => (a.worldX ** 2 + a.worldY ** 2) - (b.worldX ** 2 + b.worldY ** 2)).map(p => p.id);
+    expect(ids()).toEqual(ordered(pois).slice(0, 10));
+    input.value = "test";
+    search.updateSearchResults();
+    const { query, terms } = worker.messages.at(-1);
+    const slots = index.search(terms);
+    worker.receive({ type: "result", query, slots });
+    expect(ids()).toEqual(ordered(Array.from(slots, i => pois[i])).slice(0, 50));
+    history.replaceState({}, "", "/");
+    search.updateSearchResults();
+    expect(ids()).toEqual(Array.from(slots, i => pois[i]).filter(p => p.type === "wand").slice(0, 50).map(p => p.id));
+    search.setDynamicPOIs(records(1, "replacement"));
+    worker.receive({ type: "result", query, slots });
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(ids()).toEqual(["replacement-0"]);
   });
 });

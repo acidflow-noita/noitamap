@@ -24,7 +24,7 @@ function fixture(rows: {id: string; searchText: string}[]) {
       for (const field of documents.search(term, 10000))
         for (const i of field.result) old.add(ids[Number(i)]);
     }
-    const actual = Array.from(index.search(terms), slot => table.ids[slot]);
+    const actual = Array.from(index.search(terms), slot => rows[slot].id);
     expect(actual).toEqual([...old]);
     return actual;
   };

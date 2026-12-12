@@ -2,13 +2,13 @@ import WorldSearchWorker from './world-search-worker?worker';
 import { POITextTable } from './poi-text-index';
 
 /** Only the compact text dictionary crosses the worker boundary. Repeated
- * queries while panning reuse matching IDs and rerank them by distance. */
+ * queries while panning reuse positions in the current POI array. */
 export class WorldSearch {
   private worker = new WorldSearchWorker();
   private table = new POITextTable();
   private ready?: () => void;
   private query?: string;
-  private matches?: string[];
+  private matches?: Uint32Array;
   constructor(private refresh: () => void, failed: () => void) {
     this.worker.onmessage = ({ data }) => {
       if (data.type === 'error') failed();
@@ -16,7 +16,7 @@ export class WorldSearch {
         performance.mark?.('noitamap.search.ready', { detail: { buildMs: data.buildMs } });
         this.ready?.();
       } else if (data.type === 'result' && data.query === this.query) {
-        this.matches = Array.from(data.slots as Uint32Array, slot => this.table.ids[slot]);
+        this.matches = data.slots;
         this.refresh();
       }
     };
@@ -28,7 +28,7 @@ export class WorldSearch {
     const table = this.table.finish();
     this.worker.postMessage({ type: 'build', table }, [table.groups.buffer]);
   }
-  search(terms: string[]): string[] | undefined {
+  search(terms: string[]): Uint32Array | undefined {
     const query = JSON.stringify(terms);
     if (query !== this.query) {
       this.query = query;
@@ -37,5 +37,8 @@ export class WorldSearch {
     }
     return this.matches;
   }
-  dispose(): void { this.worker.terminate(); }
+  dispose(): void {
+    this.worker.onmessage = this.worker.onerror = this.worker.onmessageerror = null;
+    this.worker.terminate();
+  }
 }

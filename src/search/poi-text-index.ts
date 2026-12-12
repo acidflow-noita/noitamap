@@ -7,7 +7,6 @@ export class POITextTable {
   private dictionary = new Map<string, number>();
   private slots = new Map<string, number>();
   private groups: number[] = [];
-  readonly ids: string[] = [];
 
   add({ id, searchText }: { id: string; searchText: string }) {
     let group = this.dictionary.get(searchText);
@@ -18,8 +17,7 @@ export class POITextTable {
     // FlexSearch updates repeated document IDs. The last occurrence wins.
     const prior = this.slots.get(id);
     if (prior !== undefined) this.groups[prior] = -1;
-    this.slots.set(id, this.ids.length);
-    this.ids.push(id);
+    this.slots.set(id, this.groups.length);
     this.groups.push(group);
   }
 
