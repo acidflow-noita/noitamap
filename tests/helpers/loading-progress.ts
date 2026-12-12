@@ -8,6 +8,10 @@ export function bindLoadingProgress(ui: typeof import('../../src/dynamic_ui')) {
   const start = source.indexOf('  // Handle map loading progress UI');
   const end = source.indexOf('\n\n  // TODO:', start);
   if (start < 0 || end < 0) throw new Error('Map loading event boundary changed');
+  // The preloaded archive may emit dataZipProgress during await overlaysReady.
+  // Injecting the ready app below must not mask a real startup ordering error.
+  const ready = source.indexOf('const app = App.fromViewer(');
+  if (ready < 0 || ready > start) throw new Error('Progress handlers need a ready map app');
   const script = transpileModule(source.slice(start, end), {
     compilerOptions: { target: ScriptTarget.ES2022 },
   }).outputText;

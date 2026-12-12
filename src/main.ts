@@ -258,6 +258,27 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     console.error("i18next initialization failed:", error);
   });
 
+  const navbarBrandElement = assertElementById("navbar-brand", HTMLElement);
+  const osdRootElement = assertElementById("osContainer", HTMLElement);
+  const searchForm = assertElementById("search-form", HTMLFormElement);
+  const overlayButtonsElement = assertElementById("overlay-selector", HTMLDivElement);
+  const mapSelectorButton = assertElementById("mapSelectorButton", HTMLButtonElement);
+  const tooltipElement = assertElementById("coordinate", HTMLElement);
+  const coordinatesText = tooltipElement.innerText;
+  const rendererForm = assertElementById("renderer-form", HTMLFormElement);
+  const loadingIndicator = assertElementById("loadingIndicator", HTMLElement);
+
+  // Initialize renderer from storage
+  const storedRenderer = getStoredRenderer();
+  (rendererForm.elements as any)["renderer"].value = storedRenderer;
+
+  const overlaysReady = osd.addMapOverlays(openedMap);
+  createLanguageSelector();
+  updateTranslations();
+  await overlaysReady;
+  const app = App.fromViewer(osd, openedMap, overlayButtonsElement);
+  // A cached opening can finish loading game data during overlaysReady.
+  // Register progress listeners only once their app instance exists.
   // Handle map loading progress UI (non-blocking strip).
   const loadingProgress = createLoadingStripProgress();
   const _getTitle = () => document.getElementById("map-loading-title");
@@ -318,25 +339,6 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   // TODO: probably most of this should be part of the "App" class, or the "App" class should be removed.
   // i'm not sure i'm happy with the abstraction
 
-  const navbarBrandElement = assertElementById("navbar-brand", HTMLElement);
-  const osdRootElement = assertElementById("osContainer", HTMLElement);
-  const searchForm = assertElementById("search-form", HTMLFormElement);
-  const overlayButtonsElement = assertElementById("overlay-selector", HTMLDivElement);
-  const mapSelectorButton = assertElementById("mapSelectorButton", HTMLButtonElement);
-  const tooltipElement = assertElementById("coordinate", HTMLElement);
-  const coordinatesText = tooltipElement.innerText;
-  const rendererForm = assertElementById("renderer-form", HTMLFormElement);
-  const loadingIndicator = assertElementById("loadingIndicator", HTMLElement);
-
-  // Initialize renderer from storage
-  const storedRenderer = getStoredRenderer();
-  (rendererForm.elements as any)["renderer"].value = storedRenderer;
-
-  const overlaysReady = osd.addMapOverlays(openedMap);
-  createLanguageSelector();
-  updateTranslations();
-  await overlaysReady;
-  const app = App.fromViewer(osd, openedMap, overlayButtonsElement);
   globalApp = app;
   console.log(`[Noitamap] Active OSD drawer: ${(app.osd as any).drawer?.getType?.() ?? storedRenderer}`);
 
