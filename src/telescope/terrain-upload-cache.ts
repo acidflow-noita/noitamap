@@ -1,0 +1,116 @@
+import { readWorldPart, saveWorldParts } from './prepared-world-cache';
+import type { TerrainUpload } from './shared-instant-terrain';
+import type { WorldMaterialLattice } from './world-material-sampler';
+
+// lattice_builder.js assigns both planes inside the same claimed chunks.
+// Boundaries truncate independently, so every fifth span gets 52 samples.
+const sample = (chunk: number) => Math.trunc(chunk * 512 / 10);
+type PackedLattice = Omit<WorldMaterialLattice, 'cov'> & { bits: Uint32Array };
+
+function layout({ GW, GH, chunkCovered }: Omit<WorldMaterialLattice, 'cov' | 'mat'>, width: number, height: number) {
+  if (!Number.isInteger(width) || width < 1 || width > 70 || !Number.isInteger(height) || height < 1 || height > 48 ||
+      GW !== sample(width) || GH !== sample(height) || !(chunkCovered instanceof Uint8Array) ||
+      chunkCovered.length !== width * height) return;
+  const spans = [];
+  let count = 0;
+  for (let y = 0; y < height; y++) {
+    const top = sample(y), end = sample(y + 1);
+    for (let x = 0; x < width;) {
+      const covered = chunkCovered[y * width + x];
+      if (covered > 1) return;
+      const start = sample(x);
+      do { x++; } while (x < width && chunkCovered[y * width + x] === covered);
+      const length = sample(x) - start;
+      spans.push({ start: top * GW + start, end: end * GW + start, length, covered });
+      if (covered) count += (end - top) * length;
+    }
+  }
+  return { count, spans };
+}
+
+function bits(cov: Float32Array) {
+  return new Uint32Array(cov.buffer, cov.byteOffset, cov.length);
+}
+
+export function packTerrainLattice(grid: WorldMaterialLattice, width: number, height: number): PackedLattice | undefined {
+  const { GW, GH, chunkCovered, cov, mat } = grid;
+  const plan = layout(grid, width, height);
+  if (!plan || plan.count === GW * GH || !(cov instanceof Float32Array) || cov.length !== GW * GH ||
+      !(mat instanceof Uint16Array) || mat.length !== GW * GH) return;
+  const raw = bits(cov), packed = new Uint32Array(plan.count), materials = new Uint16Array(plan.count);
+  let offset = 0;
+  for (const span of plan.spans) {
+    for (let pos = span.start; pos < span.end; pos += GW) {
+      const end = pos + span.length;
+      if (span.covered) {
+        packed.set(raw.subarray(pos, end), offset);
+        materials.set(mat.subarray(pos, end), offset);
+        offset += span.length;
+      } else {
+        // Detect even -0 and NaN payloads. A changed generator can always
+        // store the dense format if an unclaimed cell contains data.
+        for (let i = pos; i < end; i++) if (raw[i] | mat[i]) return;
+      }
+    }
+  }
+  return { GW, GH, chunkCovered, bits: packed, mat: materials };
+}
+
+export function unpackTerrainLattice(grid: PackedLattice, width: number, height: number): WorldMaterialLattice | undefined {
+  const { GW, GH, chunkCovered } = grid;
+  const plan = layout(grid, width, height);
+  if (!plan || !(grid.bits instanceof Uint32Array) || grid.bits.length !== plan.count ||
+      !(grid.mat instanceof Uint16Array) || grid.mat.length !== plan.count) return;
+  const cov = new Float32Array(GW * GH), mat = new Uint16Array(GW * GH), raw = bits(cov);
+  let offset = 0;
+  for (const span of plan.spans) {
+    if (!span.covered) continue;
+    for (let pos = span.start; pos < span.end; pos += GW) {
+      const end = offset + span.length;
+      raw.set(grid.bits.subarray(offset, end), pos);
+      mat.set(grid.mat.subarray(offset, end), pos);
+      offset = end;
+    }
+  }
+  return { GW, GH, chunkCovered, cov, mat };
+}
+
+const version = 'terrain/claimed-v1/';
+const legacy = 'terrain/';
+
+function validUpload(value: TerrainUpload | undefined): value is TerrainUpload {
+  const engine = value?.engine;
+  return !!engine?.lattice && (engine.width === 64 || engine.width === 70) && engine.height === 48 &&
+    engine.chunk instanceof Uint16Array && engine.chunk.length === engine.width * engine.height &&
+    value?.resources?.atlas?.data instanceof Uint8Array && value.liquids?.data instanceof Float32Array &&
+    Array.isArray(value.elevatorColumns) && Array.isArray(value.hellRims);
+}
+
+/** The early worker restore and the build path must agree on cache formats.
+ * Keep the legacy key readable without rewriting or duplicating old uploads. */
+export async function readTerrainUpload(world: string, limit: number): Promise<TerrainUpload | undefined> {
+  const packed = await readWorldPart<TerrainUpload>(world, version + limit);
+  if (validUpload(packed)) {
+    const { width, height } = packed.engine;
+    const lattice = unpackTerrainLattice(packed.engine.lattice, width, height);
+    if (lattice) return { ...packed, engine: { ...packed.engine, lattice } };
+  }
+  const dense = await readWorldPart<TerrainUpload>(world, legacy + limit);
+  if (!validUpload(dense)) return;
+  const { lattice, width, height } = dense.engine;
+  if (layout(lattice, width, height) && lattice.cov instanceof Float32Array && lattice.mat instanceof Uint16Array &&
+      lattice.cov.length === lattice.GW * lattice.GH && lattice.mat.length === lattice.cov.length) return dense;
+}
+
+export async function cachedTerrainUpload(world: string | undefined, limit: number, build: () => Promise<TerrainUpload>): Promise<TerrainUpload> {
+  if (!world || typeof indexedDB === 'undefined') return build();
+  const hit = await readTerrainUpload(world, limit);
+  if (hit) return hit;
+  const upload = await build();
+  const { engine } = upload;
+  const lattice = packTerrainLattice(engine.lattice, engine.width, engine.height);
+  const stored = lattice ? { ...upload, engine: { ...engine, lattice } } : upload;
+  await saveWorldParts(world, lattice ? version : legacy, new Map([[String(limit), stored]]));
+  // The existing dense allocation goes straight to the GPU uploader.
+  return upload;
+}

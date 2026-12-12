@@ -1,4 +1,4 @@
-import { readWorldPart } from "./prepared-world-cache";
+import { readTerrainUpload } from "./terrain-upload-cache";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
@@ -123,7 +123,7 @@ self.onmessage = ({ data }) => {
         self.postMessage({ id, shaderWarmupMs: renderer.shaderWarmupMs });
       } else if (type === "restore-upload") {
         const [upload, { buildSinHashAndGrids }] = await Promise.all([
-          readWorldPart<object>(data.world, "terrain/" + data.limit),
+          readTerrainUpload(data.world, data.limit),
           import("noita-telescope-full-pixels/gl/engine_resources.js"),
         ]);
         if (token !== latestToken) throw new DOMException("Obsolete terrain restore", "AbortError");

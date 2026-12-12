@@ -1,0 +1,105 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildEngineLattice } from '../lib/noita-telescope-vm/js/engine_resolve/lattice_builder.js';
+import type { TerrainUpload } from '../src/telescope/shared-instant-terrain';
+import { cachedTerrainUpload, packTerrainLattice, readTerrainUpload, unpackTerrainLattice } from '../src/telescope/terrain-upload-cache';
+
+const entries = new Map<string, any>();
+vi.mock('../src/telescope/prepared-world-cache', () => ({
+  readWorldPart: async (world: string, part: string) => entries.get(world + '/' + part),
+  saveWorldParts: async (world: string, prefix: string, values: Map<string, unknown>) => {
+    for (const [key, value] of values) entries.set(world + '/' + prefix + key, value);
+  },
+}));
+
+beforeEach(() => { vi.stubGlobal('indexedDB', {}); });
+afterEach(() => { vi.unstubAllGlobals(); entries.clear(); });
+
+function lattice(width = 6, height = 6) {
+  const stride = Math.trunc(width * 512 / 10), rows = Math.trunc(height * 512 / 10);
+  const buffer = new Uint8Array(stride * (rows + 4) * 3);
+  for (let i = 0; i < buffer.length; i++) buffer[i] = (i * 97) & 255;
+  return buildEngineLattice([{
+    biomeName: 'test', buffer, minX: 0, minY: 0, width: stride, mapH: rows,
+    validChunks: new Set(['0,0', '3,4', '4,4', '5,4', '0,5', '5,5']),
+  }], {}, width, height);
+}
+
+it('replays the actual builder across disjoint spans, 52-sample chunks and final row padding byte for byte', () => {
+  const source = lattice();
+  const payloads = new Uint32Array(source.cov.buffer);
+  payloads.set([0x80000000, 0x7fa12345, 0xffc54321, 0x00000001]);
+  source.mat[0] = 65535;
+  const packed = packTerrainLattice(source, 6, 6)!;
+  expect(packed.bits.length).toBe(3 * 51 * 51 + 154 * 52);
+  expect(packed.mat.length).toBe(packed.bits.length);
+  const restored = unpackTerrainLattice(structuredClone(packed), 6, 6)!;
+  for (const key of ['cov', 'mat', 'chunkCovered'] as const)
+    expect(Buffer.from(restored[key].buffer).equals(Buffer.from(source[key].buffer))).toBe(true);
+});
+
+it('never drops unclaimed signed zero, NaN payloads or material bytes', () => {
+  const source = lattice();
+  const bits = new Uint32Array(source.cov.buffer);
+  for (const value of [0x80000000, 0x7fa12345]) {
+    bits[51] = value;
+    expect(packTerrainLattice(source, 6, 6)).toBeUndefined();
+  }
+  bits[51] = 0;
+  source.mat[51] = 1;
+  expect(packTerrainLattice(source, 6, 6)).toBeUndefined();
+});
+
+it('rejects malformed coverage, dimensions, types and mismatched lengths before allocating textures', () => {
+  const packed = packTerrainLattice(lattice(), 6, 6)!;
+  for (const bad of [
+    { ...packed, GW: 1e9 }, { ...packed, GH: 0 }, { ...packed, chunkCovered: packed.chunkCovered.slice(1) },
+    { ...packed, chunkCovered: new Uint8Array(36).fill(2) }, { ...packed, chunkCovered: new Uint8Array(36) },
+    { ...packed, bits: packed.bits.slice(1) }, { ...packed, bits: new Float32Array(packed.bits.buffer) },
+    { ...packed, mat: packed.mat.slice(1) },
+  ]) expect(unpackTerrainLattice(bad as typeof packed, 6, 6)).toBeUndefined();
+  expect(unpackTerrainLattice(packed, 6, 1e9)).toBeUndefined();
+});
+
+function upload(width: number): TerrainUpload {
+  const height = 48;
+  return {
+    resources: { atlas: { data: new Uint8Array([7]) } },
+    engine: {
+      width, height, chunk: new Uint16Array(width * height),
+      lattice: { GW: Math.trunc(width * 512 / 10), GH: 2457, chunkCovered: new Uint8Array(width * height),
+        cov: new Float32Array(Math.trunc(width * 512 / 10) * 2457), mat: new Uint16Array(Math.trunc(width * 512 / 10) * 2457) },
+    },
+    liquids: { data: new Float32Array([1]) }, elevatorColumns: [], hellRims: [],
+  } as unknown as TerrainUpload;
+}
+
+it('keeps the original fresh upload and restores the same storage format on both read paths', async () => {
+  const fresh = upload(64), build = vi.fn(async () => fresh);
+  fresh.engine.lattice.chunkCovered[1] = 1;
+  fresh.engine.lattice.cov[51] = -1;
+  expect(await cachedTerrainUpload('world', 4096, build)).toBe(fresh);
+  const stored = entries.get('world/terrain/claimed-v1/4096');
+  expect(stored.engine.lattice.cov).toBeUndefined();
+  expect(stored.engine.lattice.bits).toHaveLength(51 * 51);
+  expect(stored.resources).toBe(fresh.resources);
+  expect((await readTerrainUpload('world', 4096))?.engine.lattice.cov[51]).toBe(-1);
+  expect((await cachedTerrainUpload('world', 4096, build)).engine.lattice.cov[51]).toBe(-1);
+  expect(build).toHaveBeenCalledOnce();
+  expect(await readTerrainUpload('world', 8192)).toBeUndefined();
+  stored.engine.lattice.bits = new Uint32Array();
+  expect(await readTerrainUpload('world', 4096)).toBeUndefined();
+  expect(await cachedTerrainUpload('world', 4096, build)).toBe(fresh);
+  expect(build).toHaveBeenCalledTimes(2);
+});
+
+it('uses valid existing dense uploads without a rebuild or rewrite and preserves unexpected padding', async () => {
+  const fresh = upload(70), build = vi.fn(async () => fresh);
+  fresh.engine.lattice.mat[99] = 65535;
+  await cachedTerrainUpload('world', 8192, build);
+  expect(entries.get('world/terrain/8192')).toBe(fresh);
+  expect(await cachedTerrainUpload('world', 8192, build)).toBe(fresh);
+  expect(build).toHaveBeenCalledOnce();
+  expect(entries.size).toBe(1);
+  fresh.engine.lattice.mat = new Uint16Array();
+  expect(await readTerrainUpload('world', 8192)).toBeUndefined();
+});

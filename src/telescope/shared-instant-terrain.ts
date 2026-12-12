@@ -1,4 +1,4 @@
-import { preparedWorldPart } from "./prepared-world-cache";
+import { cachedTerrainUpload } from "./terrain-upload-cache";
 import { buildTerrainResources } from "noita-telescope-full-pixels/gl/terrain_resources.js";
 import {
   buildChunkIndirection,
@@ -98,9 +98,11 @@ export function buildPlaneEngineChunks(
 /** CPU preparation is transferable; interactive GPU presentation can upload it
  * on the UI context without running the lattice/atlas builders on that thread. */
 export async function buildSharedTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number) {
-  return preparedWorldPart(opts.worldCacheKey, "terrain/" + limit, () =>
+  return cachedTerrainUpload(opts.worldCacheKey, limit, () =>
     prepareTerrainUpload(layers, biomeData, opts, limit));
 }
+
+export type TerrainUpload = Awaited<ReturnType<typeof prepareTerrainUpload>>;
 
 async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number) {
   const liquidIds: Set<number> = opts.liquidMaterialIds
