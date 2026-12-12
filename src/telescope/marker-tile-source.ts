@@ -12,6 +12,7 @@ import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import { createMarkerArt } from './marker-art';
 import { paintMarkerSprite } from './marker-paint';
+import { createPaintOrder } from './paint-order';
 import { drawViewportArt } from "./viewport-art";
 
 declare const OpenSeadragon: any;
@@ -26,6 +27,7 @@ let tileSourceCounter = 0;
 export function createMarkerTileSource(markerData: MarkerData): any {
   const { index, spritesheet, atlas, items, originX, originY, bboxWidth, bboxHeight } = markerData;
 
+  const paintOrder = createPaintOrder(index);
   const maxDim = Math.max(bboxWidth, bboxHeight);
   const maxLevel = Math.max(0, Math.ceil(Math.log2(maxDim)));
 
@@ -130,7 +132,7 @@ export function createMarkerTileSource(markerData: MarkerData): any {
     }
   }
 
-  function drawMarkers(ctx: CanvasRenderingContext2D, results: number[], bx: number, by: number, scale: number, minimum: number) {
+  function drawMarkers(ctx: CanvasRenderingContext2D, results: readonly number[], bx: number, by: number, scale: number, minimum: number) {
     const emit: DrawSprite = (...args) => paintMarkerSprite(ctx, spritesheet, ...args);
     for (const id of results) if (items[id]) markerSprites(items[id], bx, by, scale, minimum, emit);
   }
@@ -214,8 +216,8 @@ export function createMarkerTileSource(markerData: MarkerData): any {
         return viewport.getZoom(true) !== viewport.getZoom(false) || current.x !== target.x || current.y !== target.y;
       })) return;
       // Expand for atlas hotspot offsets, replacements, and rotated wands.
-      const hits = index.search(bounds.left - maxMarkerDim, bounds.top - maxMarkerDim,
-        bounds.right + maxMarkerDim, bounds.bottom + maxMarkerDim).sort((a, b) => a - b);
+      const hits = paintOrder(bounds.left - maxMarkerDim, bounds.top - maxMarkerDim,
+        bounds.right + maxMarkerDim, bounds.bottom + maxMarkerDim);
       if (!viewportSprites) { drawMarkers(context, hits, 0, 0, 1, 0); return; }
       const { commands, offsets } = viewportSprites;
       for (const id of hits) {

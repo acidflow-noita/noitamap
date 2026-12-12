@@ -1,4 +1,5 @@
 import { packScenes, useSpriteBatch, type SpriteRenderer } from './sprite-batch';
+import { createPaintOrder } from './paint-order';
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
 import { drawViewportArt } from './viewport-art';
@@ -48,6 +49,7 @@ export function createPixelSceneTileSource(options: {
     index!.add(item.osdX - originX, item.osdY - originY,
       item.osdX + item.w - originX, item.osdY + item.h - originY);
   index?.finish();
+  const paintOrder = index && createPaintOrder(index);
 
   const tileSize = 512;
   const maxLevel = Math.max(0, Math.ceil(Math.log2(Math.max(width, height))));
@@ -89,7 +91,7 @@ export function createPixelSceneTileSource(options: {
       }
       // Query full scene rectangles; no padding or coarse tile rounding is
       // needed when original artwork is drawn at its exact world placement.
-      const hits = index?.search(bounds.left, bounds.top, bounds.right, bounds.bottom).sort((a, b) => a - b) ?? [];
+      const hits = paintOrder?.(bounds.left, bounds.top, bounds.right, bounds.bottom) ?? [];
       for (const id of hits) {
         const scene = items[id];
         let bitmap = bitmapByKey.get(scene.sceneKey);
@@ -111,14 +113,15 @@ export function createPixelSceneTileSource(options: {
     });
   };
 
-  function query(level: number, x: number, y: number) {
+  function query(level: number, x: number, y: number, ordered = false) {
     const span = tileSize * 2 ** (maxLevel - level);
     const bx = x * span, by = y * span;
     // Exact scene rectangles are sufficient: artwork is clipped by the tile
     // canvas, never enlarged to manufacture overlap at the edges.
     const right = Math.min(width, bx + span), bottom = Math.min(height, by + span);
     const area = { left: originX + bx, top: originY + by, right: originX + right, bottom: originY + bottom };
-    return { bx, by, span, area, hits: index?.search(bx, by, right, bottom) ?? [] };
+    const hits = ordered ? paintOrder?.(bx, by, right, bottom) : index?.search(bx, by, right, bottom);
+    return { bx, by, span, area, hits: hits ?? [] };
   }
   const withinBounds = source.tileExists.bind(source);
   const validTile = (level: number, x: number, y: number) =>
@@ -138,9 +141,8 @@ export function createPixelSceneTileSource(options: {
     work.promise = Promise.resolve().then(async () => {
       cancelled();
       if (!validTile(level, x, y)) throw new Error('Invalid scene tile coordinates');
-      const { bx, by, span, area, hits } = query(level, x, y);
       // Match direct artwork drawing, including overlapping transparent scenes.
-      hits.sort((a, b) => a - b);
+      const { bx, by, span, area, hits } = query(level, x, y, true);
       // Several coarse OSD jobs may begin in one frame. Start their long draws
       // in separate tasks too, avoiding a burst of many 4ms microtask batches.
       if (hits.length > 128) {
