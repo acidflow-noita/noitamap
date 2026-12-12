@@ -50,6 +50,16 @@ export async function browserTelescopeSource(code: string, id: string) {
          await Promise.all([createBiomeColorLookup('$1', baseImage), createBiomeColorLookup('$2', baseImage)]);`,
       'shared biome palette initialization');
   }
+  if (id.endsWith('/pathfinding.js')) {
+    const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
+    if (hash !== 'b0a1c3535e9a6118169c4d99a9268cca4534e6706e8124e8bb5332a9492f9c73')
+      throw new Error(`Review changed Telescope pathfinding: ${id}`);
+    // Keep the two forks' opening/forced-start rules and replace only the BFS.
+    replaceExpected(/const directions = \[\[0, 1\],[\s\S]*?\n\}/,
+      'return traceWangPath(pixels, width, height, topSequences, bottomSequences);\n}', 'Wang path traversal');
+    const helper = resolve(import.meta.dirname, '../src/telescope/wang-layout.ts');
+    source = `import { traceWangPath } from ${JSON.stringify(helper)};\n` + source;
+  }
   if (id.endsWith('/tile_generator.js')) {
     // Preserve upstream generation order when inserting cooperative yield points.
     const pattern = /export async function generateBiomeTiles\([\s\S]*?\n\}/;
@@ -80,6 +90,26 @@ export async function browserTelescopeSource(code: string, id: string) {
       .replace('for (let i = 0; i < regions.length; i++) {', '$&' + checkpoint)
       .replace('while (!valid && attempts < MAX_PATHFINDING_ATTEMPTS) {', '$&' + checkpoint);
     source = source.replace(original, () => scheduled);
+    // The generated layer retains RGB data and ownership only. Drop the
+    // original viewer's temporary canvas and skip copying all claimed pixels.
+    const mask = /function applyMasking\([\s\S]*?\n\}/;
+    const fixed = /function generateStaticTile\([\s\S]*?\n\}/;
+    if (fingerprint(source.match(mask)?.[0] ?? '') !== '6d05f7424a8f4d3405ac8778ea6b56ad5d97afaa017a929d7553a550249ea209' ||
+        fingerprint(source.match(fixed)?.[0] ?? '') !== 'f29847cbc6004799c3e6f25b07265344ae0ad1f60cb9fcbb62bc48bf720e8aef')
+      throw new Error(`Review changed Telescope tile buffers: ${id}`);
+    replaceExpected(mask, '', 'Wang masking');
+    replaceExpected(/const canvas = document\.createElement\('canvas'\);\s*canvas.width = mapW;[\s\S]*?const imgData = ctx\.createImageData\(mapW, renderH\);/, '', 'temporary Wang image');
+    replaceExpected(/applyMasking\(rawResult.buffer, imgData, mapW, bboxes\[i\], validChunks\);\s*ctx\.putImageData\(imgData, 0, 0\);/,
+      'maskUnclaimedChunks(rawResult.buffer, mapW, bboxes[i], validChunks);', 'RGB ownership');
+    replaceExpected(/const canvas = document\.createElement\('canvas'\);[\s\S]*?ctx\.putImageData\(imgData, 0, 0\);/, `
+    const buffer = new Uint8Array(wangData.width * (wangData.height + 4) * 3);
+    for (let src = 0, dst = wangData.width * 12; dst < buffer.length; src += 4) {
+        buffer[dst++] = wangData.data[src];
+        buffer[dst++] = wangData.data[src + 1];
+        buffer[dst++] = wangData.data[src + 2];
+    }`, 'static Wang tile');
+    const helper = resolve(import.meta.dirname, '../src/telescope/wang-layout.ts');
+    source = `import { maskUnclaimedChunks } from ${JSON.stringify(helper)};\n` + source;
   }
   if (id.endsWith('/poi_scanner.js')) {
     const pattern = /export function prescanSpawnFunctions\([\s\S]*?\n\}/;
@@ -236,7 +266,7 @@ export function telescopeBrowserPlugin(directories: string[]): Plugin {
   let production = false;
   const files = new Set(
     directories.flatMap((dir) =>
-      ["image_processing.js", "translations.js", "png_sanitizer.js", "utils.js", "pixel_scene_generation.js", "icon_sheets.js", "tile_generator.js", "poi_scanner.js", "gl/terrain_renderer.js", "engine_resolve/lattice_builder.js"].map(
+      ["image_processing.js", "translations.js", "png_sanitizer.js", "utils.js", "pixel_scene_generation.js", "icon_sheets.js", "tile_generator.js", "pathfinding.js", "poi_scanner.js", "gl/terrain_renderer.js", "engine_resolve/lattice_builder.js"].map(
         (name) => resolve(dir, name).replace(/\\/g, "/"),
       ),
     ),
