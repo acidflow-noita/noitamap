@@ -28,6 +28,25 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   };
   cache._freeOldRecordRoutine = protectedFree;
 
+  // The first Canvas2D copy can synchronously wait for the browser's GPU
+  // process. Start downloads immediately, but let OSD convert early captures
+  // once the compositor is delivering frames. A throttled embed may never
+  // receive a frame even while the document reports itself visible.
+  let openingFrame: Promise<void> | undefined, releaseOpening: (() => void) | undefined;
+  if (!document.hidden && viewer.drawer?.getType?.() === 'canvas' && typeof requestAnimationFrame === 'function') {
+    openingFrame = new Promise<void>(resolve => {
+      const frame = requestAnimationFrame(() => releaseOpening?.());
+      const timeout = setTimeout(() => releaseOpening?.(), 500);
+      releaseOpening = () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timeout);
+        openingFrame = undefined;
+        releaseOpening = undefined;
+        resolve();
+      };
+    });
+  }
+
   // Keep coordinates only. OSD owns the decoded images and the browser owns
   // their versioned HTTP responses. A closed tab loses OSD's decoded cache.
   const historyKey = (source: any) => 'noitamap-recent-tiles:' + source.tilesUrl;
@@ -44,7 +63,11 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       catch { /* Storage is optional. */ }
     }
   }
-  const onHidden = () => { if (document.hidden) rememberDetails(); };
+  const onHidden = () => {
+    if (!document.hidden) return;
+    releaseOpening?.();
+    rememberDetails();
+  };
   function restoreDetails(): void {
     for (const [item, details] of recent) {
       const area = item.getDrawArea();
@@ -160,6 +183,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   function decodeStaticTile({ tile, tiledImage }: any): Promise<void> | undefined {
     if (!tiledImage.source.__staticBackground && !tiledImage.source.__bakedDzi) return;
     const record = tile.getCache(tile.originalCacheKey);
+    if (openingFrame && tiledImage.source.__staticBackground && record?.type === 'rasterBlob' && !document.hidden)
+      return openingFrame;
     if (record?.type !== 'image' || typeof record.data?.decode !== 'function') return;
     // On Firefox a loaded WebP can still be compressed. OSD's canvas drawer
     // immediately copies it into a 2D context after tile invalidation finishes.
@@ -206,6 +231,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     });
   }
   function remove({ item }: any): void {
+    if (item.source.__staticBackground) releaseOpening?.();
     cameraImages.delete(item);
     for (const [tile, owner] of destination) if (owner === item) destination.delete(tile);
     for (const [tile, owner] of loadingDestination) if (owner === item) loadingDestination.delete(tile);
@@ -246,6 +272,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    releaseOpening?.();
     viewer.world.removeHandler('add-item', add);
     viewer.world.removeHandler('remove-item', remove);
     viewer.removeHandler('tile-invalidated', decodeStaticTile);

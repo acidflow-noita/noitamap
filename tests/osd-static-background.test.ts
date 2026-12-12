@@ -58,6 +58,45 @@ function draw(viewer: any) {
   const callbacks = [...frames.values()]; frames.clear();
   for (const callback of callbacks) callback(performance.now());
 }
+
+it.each(['frame', 'hidden', 'remove', 'dispose', 'timeout'] as const)(
+  'holds only opening static blobs before the first canvas frame and releases on %s', async reason => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const viewer = Object.assign(new OSD.EventSource(), {
+      drawer: { getType: () => 'canvas' },
+      tileCache: { _freeOldRecordRoutine() {} },
+      world: Object.assign(new OSD.EventSource(), { getItemCount: () => 0 }),
+    });
+    const dispose = installStaticBackgroundResidency(viewer);
+    const item = { source: { __staticBackground: true } };
+    const invalidate = (tiledImage = item, type = 'rasterBlob') =>
+      viewer.raiseEventAwaiting('tile-invalidated', { tiledImage, tile: { getCache: () => ({ type }) } });
+    try {
+      const ready = vi.fn();
+      const first = invalidate().then(ready);
+      const second = invalidate().then(ready);
+      await invalidate(item, 'context2d');
+      await invalidate({ source: { __staticBackground: false } });
+      expect(ready).not.toHaveBeenCalled();
+      switch (reason) {
+        case 'frame': vi.advanceTimersToNextFrame(); break;
+        case 'hidden':
+          hidden.mockReturnValue(true);
+          document.dispatchEvent(new Event('visibilitychange'));
+          hidden.mockReturnValue(false);
+          break;
+        case 'remove': viewer.world.raiseEvent('remove-item', { item }); break;
+        case 'dispose': dispose(); break;
+        case 'timeout': vi.advanceTimersByTime(500); break;
+      }
+      await Promise.all([first, second]);
+      expect(ready).toHaveBeenCalledTimes(2);
+      await invalidate();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { dispose(); hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
 const color = [48, 112, 176, 255];
 function paint(job: any, tint = color, transparentHalf = false) {
   const source = job.source, { level, x, y } = job.tile;
