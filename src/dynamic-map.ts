@@ -23,7 +23,7 @@ import { isInstantTerrainEnabled, shouldUseBakedTerrain } from "./renderer_setti
 import { addBakedWorlds, beginDynamicRequest, dynamicRequestSignal, generationToken, type InitialDaily } from "./initial-daily";
 import { fetchDailySeed, fetchPreviousDailySeed } from "./data_sources/daily_seed";
 import { parseURL, updateURLWithSeed, clearSeedParams } from "./data_sources/url";
-import { getCachedGeneration, cacheGeneration } from "./telescope/tile-cache";
+import { getCachedGeneration, cacheGeneration, readAheadGeneration, type PreviousGeneration } from "./telescope/tile-cache";
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, type GenerationResult } from "./telescope/telescope-adapter";
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
 import { prewarmInstantTerrain, primeTerrainRestore, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
@@ -110,6 +110,8 @@ let currentIsDaily: boolean = false;
 let currentUnlocksKey: string | null = null;
 let currentAllowsBaked: boolean | null = null;
 let lastResult: GenerationResult | null = null;
+let completedLive: PreviousGeneration | undefined;
+let cancelReadAhead: (() => void) | undefined;
 let dynamicRendered: boolean = false;
 let scenePrefetchLifetime: AbortController | undefined;
 /** Get the seed currently displayed on the dynamic map */
@@ -778,6 +780,19 @@ async function runDynamicMapRequest(
     if (saving) await saving;
     if (myToken !== generationToken) return null;
     dynamicRendered = true;
+    // Only a completed live switch can nominate the preceding map for a
+    // single return. Never retain the renderer's mutable GenerationResult.
+    const prior = completedLive;
+    cancelReadAhead?.();
+    cancelReadAhead = undefined;
+    completedLive = undefined;
+    if (!isDaily && !lightMode && !bakedData?.probe.baked && result.worldCacheKey &&
+        Number.isSafeInteger(result.skyStartedAt) && typeof requestIdleCallback === 'function') {
+      completedLive = { cacheKey: telescopeCacheKey(cacheKey, true), seed, gameMode, ngPlus,
+        skyStartedAt: result.skyStartedAt! };
+      if (prior && prior.cacheKey !== completedLive.cacheKey)
+        cancelReadAhead = readAheadGeneration(prior, signal);
+    }
 
     // Only a previously selected unlock view warrants another generation.
     // The card toggle calls requestVariant when the user picks something new.
@@ -834,6 +849,9 @@ export async function runDynamicMapFromURL(opts: DynamicMapOptions, requirePubli
  * Clear all dynamic overlays from the viewer.
  */
 export function clearDynamicMap(viewer: any): void {
+  cancelReadAhead?.();
+  cancelReadAhead = undefined;
+  completedLive = undefined;
   clearSavedTerrainView(viewer);
   clearSeededSky(viewer);
   scenePrefetchLifetime?.abort();

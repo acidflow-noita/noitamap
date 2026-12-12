@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/renderer_settings', () => ({ shouldUseBakedTerrain: () => false, isInstantTerrainEnabled: vi.fn(() => false) }));
 vi.mock('../src/data_sources/daily_seed', () => ({ fetchDailySeed: vi.fn(), fetchPreviousDailySeed: vi.fn() }));
 vi.mock('../src/data_sources/url', () => ({ parseURL: vi.fn(), updateURLWithSeed: vi.fn(), clearSeedParams: vi.fn() }));
-vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn(), cacheGeneration: vi.fn() }));
+vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn(), cacheGeneration: vi.fn(), readAheadGeneration: vi.fn() }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ ensureTelescopeCacheVersion: vi.fn(async () => {}) }));
 vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(), primeTerrainRestore: vi.fn(), releaseInstantTerrainBackend: vi.fn() }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ generateDynamicMap: vi.fn(), initTelescope: vi.fn(), prewarmParallelWorlds: vi.fn(), releaseParallelWorlds: vi.fn() }));
@@ -27,7 +27,7 @@ import { generateDynamicMap, initTelescope, prewarmParallelWorlds } from '../src
 import { isInstantTerrainEnabled } from '../src/renderer_settings';
 import { ensureTelescopeCacheVersion } from '../src/telescope/telescope-cache-version';
 import { prewarmInstantTerrain, primeTerrainRestore } from '../src/telescope/instant-terrain-backend';
-import { cacheGeneration, getCachedGeneration } from '../src/telescope/tile-cache';
+import { cacheGeneration, getCachedGeneration, readAheadGeneration } from '../src/telescope/tile-cache';
 import { cancelPendingDynamicTerrain, clearDynamicOverlays, hasDynamicOverlays, ensurePersistentBiomeBackgrounds, prefetchAllSceneBitmaps, prepareInstantTerrainResources, renderGenerationResult } from '../src/telescope/telescope-osd-bridge';
 
 function pendingSeed() {
@@ -95,6 +95,32 @@ describe('independent live-map startup work', () => {
     vi.mocked(prepareInstantTerrainResources).mockResolvedValue();
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('nominates the last completed live identity only after its successor is usable, and drops it on Daily', async () => {
+    vi.stubGlobal('requestIdleCallback', vi.fn());
+    vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+    vi.mocked(fetchDailySeed).mockResolvedValue(100);
+    vi.mocked(generateDynamicMap).mockImplementation(async ({ seed }) =>
+      ({ ...generated, seed, skyStartedAt: seed + 10, parallelWorlds: [-1, 0, 1] }));
+    const viewer = {}, release = vi.fn();
+    vi.mocked(readAheadGeneration).mockReturnValue(release);
+    await runDynamicMap(42, false, { viewer });
+    expect(readAheadGeneration).not.toHaveBeenCalled();
+    const gate = barrier();
+    vi.mocked(cacheGeneration).mockReturnValueOnce(gate.promise);
+    const switching = runDynamicMap(43, false, { viewer });
+    await vi.waitFor(() => expect(renderGenerationResult).toHaveBeenCalledTimes(2));
+    expect(readAheadGeneration).not.toHaveBeenCalled();
+    gate.resolve();
+    await switching;
+    expect(readAheadGeneration).toHaveBeenCalledExactlyOnceWith({
+      seed: 42, gameMode: 'normal', ngPlus: 0, skyStartedAt: 52, cacheKey: expect.stringContaining('42-all|p-'),
+    }, expect.any(AbortSignal));
+    await runDynamicMap(100, true, { viewer });
+    expect(release).toHaveBeenCalledOnce();
+    await runDynamicMap(44, false, { viewer });
+    expect(readAheadGeneration).toHaveBeenCalledOnce();
+  });
 
   it.each(['miss', 'live hit', 'baked-only hit'] as const)('only prefers persisted terrain for a usable generation cache hit: %s', async kind => {
     vi.mocked(getCachedGeneration).mockResolvedValue(kind === 'miss' ? null

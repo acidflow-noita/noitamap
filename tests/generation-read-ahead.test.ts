@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { generationCacheDB } from './helpers/generation-cache-db';
+
+let idle: () => Promise<void>;
+let fixture: ReturnType<typeof generationCacheDB>;
+let api: typeof import('../src/telescope/tile-cache');
+const key = '42-all|p-';
+const hardware = { deviceMemory: 8, maxTouchPoints: 0 };
+const ready = 'noitamap.generation.previous-ready', used = 'noitamap.generation.previous-used';
+const marked = (name: string) => performance.getEntriesByName(name).length;
+
+function generated() {
+  return {
+    seed: 42, skyStartedAt: 1234, worldCacheKey: 'live', dailySeed: false, gameMode: 'normal', ngPlus: 0,
+    isNGP: false, worldSize: 70, worldCenter: 35, parallelWorlds: [-1, 0, 1],
+    tileLayers: [{ biomeName: 'mine', buffer: new Uint8Array([9, 1]), validChunks: new Set(['2,3']),
+      chunkBasePos: { x: 2, y: 3 } }],
+    biomeData: { w: 70, h: 48, pixels: new Uint32Array(70 * 48).fill(453), orbs: [{ x: 4, y: 5 }] },
+    calendar: { month: 4, day: 8 },
+    poisByPW: { '0,0': [{ type: 'chest', x: 13, y: 24,
+      items: [{ type: 'wand', x: 14, y: 33, cards: ['LIGHT'], missing: undefined, value: NaN }] }] },
+    pixelScenesByPW: { '0,0': [{ x: 0, y: 9, width: 5, height: 7, key: 'mine', name: 'mine', variantKey: 'v1' }] },
+  };
+}
+function previous() {
+  return { cacheKey: fixture.header().cacheKey, seed: 42, gameMode: 'normal', ngPlus: 0, skyStartedAt: 1234 };
+}
+beforeEach(async () => {
+  vi.resetModules();
+  fixture = generationCacheDB();
+  api = await import('../src/telescope/tile-cache');
+  vi.stubGlobal('window', { location: { search: '?terrain=gpu' }, matchMedia: () => ({ matches: false }) });
+  vi.stubGlobal('document', { hidden: false });
+  vi.stubGlobal('navigator', { ...hardware });
+  vi.stubGlobal('requestIdleCallback', vi.fn(callback => { idle = callback; return 1; }));
+  vi.stubGlobal('cancelIdleCallback', vi.fn());
+});
+afterEach(() => {
+  performance.clearMarks(ready);
+  performance.clearMarks(used);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it('hands one independent snapshot to one owner, preserving nested POIs, pixels and scene variants', async () => {
+  const live = generated();
+  await api.cacheGeneration(key, 42, live);
+  const baseline = await api.getCachedGeneration(key);
+  live.poisByPW['0,0'][0].items[0].cards[0] = 'mutated';
+  live.tileLayers[0].buffer.fill(25);
+  const lease = new AbortController();
+  const release = api.readAheadGeneration(previous(), lease.signal);
+  await idle();
+  expect(marked(ready)).toBe(1);
+  lease.abort(); // the next foreground request now owns the choice
+  const notify = vi.fn();
+  const [first, sibling] = await Promise.all([api.getCachedGeneration(key, notify), api.getCachedGeneration(key, notify)]);
+  expect(first).toStrictEqual(baseline);
+  expect(sibling).toStrictEqual(baseline);
+  expect(notify).toHaveBeenCalledTimes(2);
+  expect(marked(used)).toBe(1);
+  first.poisByPW['0,0'][0].items[0].cards.pop();
+  first.tileLayers[0].buffer.fill(0);
+  first.biomeData.pixels[0] = 0;
+  first.biomeData.orbs[0].x = 0;
+  first.pixelScenesByPW['0,0'][0].variantKey = 'changed';
+  expect(sibling).toStrictEqual(baseline);
+  expect(await api.getCachedGeneration(key, notify)).toStrictEqual(baseline);
+  expect(marked(used)).toBe(1);
+  release?.();
+});
+
+it('checks the exact committed write, including a same-millisecond replacement in another tab', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+  await api.cacheGeneration(key, 42, generated());
+  api.readAheadGeneration(previous(), new AbortController().signal);
+  await idle();
+  const replacement = generated();
+  replacement.poisByPW['0,0'][0].x = 999;
+  await api.cacheGeneration(key, 42, replacement);
+  const loaded = await api.getCachedGeneration(key, () => {});
+  expect(marked(ready)).toBe(1);
+  expect(marked(used)).toBe(0);
+  expect(loaded.poisByPW['0,0'][0].x).toBe(999);
+});
+
+it('never waits for or publishes a read still in progress during a replacement', async () => {
+  await api.cacheGeneration(key, 42, generated());
+  const controller = new AbortController();
+  api.readAheadGeneration(previous(), controller.signal);
+  const reading = idle();
+  controller.abort();
+  const loaded = await api.getCachedGeneration(key, () => {});
+  await reading;
+  expect(loaded?.seed).toBe(42);
+  expect(marked(ready)).toBe(0);
+  expect(marked(used)).toBe(0);
+});
+
+it('a cache-only report cannot take the image or mutate the snapshot for a foreground request', async () => {
+  await api.cacheGeneration(key, 42, generated());
+  api.readAheadGeneration(previous(), new AbortController().signal);
+  await idle();
+  const report = await api.getCachedGeneration(key);
+  report.poisByPW['0,0'][0].items[0].cards.length = 0;
+  expect(marked(used)).toBe(0);
+  const loaded = await api.getCachedGeneration(key, () => {});
+  expect(loaded.poisByPW['0,0'][0].items[0].cards).toEqual(['LIGHT']);
+  expect(marked(used)).toBe(1);
+});
+
+it.each(['header', 'page', 'nonce'])('discards a snapshot after loss of the %s', async part => {
+  await api.cacheGeneration(key, 42, generated());
+  api.readAheadGeneration(previous(), new AbortController().signal);
+  await idle();
+  const missing = [...fixture.records.entries()].find(([, { cacheKey: k }]) =>
+    part === 'header' ? k[2] === -1 && k.length === 3 : part === 'page' ? k[2] === 0 : k.length === 4)!;
+  fixture.records.delete(missing[0]);
+  const loaded = await api.getCachedGeneration(key, () => {});
+  expect(marked(ready)).toBe(1);
+  expect(marked(used)).toBe(0);
+  if (part === 'nonce') expect(loaded?.seed).toBe(42); // ordinary compatible read
+  else expect(loaded).toBeNull();
+});
+
+it.each(['clock', 'mode', 'seed', 'level', 'expired', 'cancelled', 'legacy', 'oversized', 'malformed'])(
+  'skips read-ahead when the committed snapshot is %s or disagrees with its owner', async condition => {
+    await api.cacheGeneration(key, 42, generated());
+    const header = [...fixture.records.values()].find(record => record.format)!;
+    const identity = previous(), signal = new AbortController();
+    if (condition === 'clock') identity.skyStartedAt++;
+    if (condition === 'mode') identity.gameMode = 'nightmare';
+    if (condition === 'seed') identity.seed++;
+    if (condition === 'level') identity.ngPlus++;
+    if (condition === 'expired') header.timestamp = header.value.timestamp = 0;
+    if (condition === 'legacy') delete header.nonce;
+    if (condition === 'oversized') header.value.sage = new Array(100).fill(new Uint8Array(1024 * 1024));
+    if (condition === 'malformed') header.arrays[0].length++;
+    const cancel = api.readAheadGeneration(identity, signal.signal);
+    if (condition === 'cancelled') signal.abort();
+    await idle();
+    expect(marked(ready)).toBe(0);
+    cancel?.();
+  });
+
+it.each([{ deviceMemory: 4 }, { deviceMemory: undefined }, { maxTouchPoints: 1 }])(
+  'adds no keys or idle work for constrained hardware %o', async overrides => {
+    vi.stubGlobal('navigator', { ...hardware, ...overrides });
+    await api.cacheGeneration(key, 42, generated());
+    api.readAheadGeneration(previous(), new AbortController().signal);
+    expect(requestIdleCallback).not.toHaveBeenCalled();
+    expect([...fixture.records.values()].some(v => v.nonce)).toBe(false);
+  });
+
+it.each(['daily', 'baked', 'comparison', 'light'])('never adds a witness for a %s save', async kind => {
+  const live = generated();
+  if (kind === 'daily') live.dailySeed = true;
+  if (kind === 'comparison') live.worldCacheKey = '';
+  if (kind === 'light') live.parallelWorlds = [0];
+  await api.cacheGeneration(key, 42, live, kind === 'baked' ? 'publication' : undefined);
+  expect([...fixture.records.values()].some(v => v.nonce)).toBe(false);
+});

@@ -3,7 +3,8 @@ import { OptionalCacheDatabase, warnCacheFailure } from "./cache-storage";
 import { serializeTileLayer, restoreTileLayer, type CachedTileLayer } from "./tile-layer-cache";
 import { telescopeCacheKey } from "./cache-identity";
 import { readReportInventorySnapshot, type ReportInventorySnapshot } from "../report-inventory";
-import { expireGenerationCache, GENERATION_READ_WAIT_MS, readGenerationCache, writeGenerationCache } from './generation-cache-records';
+import { expireGenerationCache, GENERATION_READ_WAIT_MS, matchesGenerationProof, readGenerationCache,
+  writeGenerationCache, type GenerationProof } from './generation-cache-records';
 /**
  * tile-cache.ts
  *
@@ -101,6 +102,92 @@ function openDB(): Promise<IDBDatabase> {
   return storage.open(GENERATION_READ_WAIT_MS);
 }
 
+export interface PreviousGeneration {
+  cacheKey: string;
+  seed: number;
+  gameMode: string;
+  ngPlus: number;
+  skyStartedAt: number;
+}
+
+function canReadAhead() {
+  return typeof window !== 'undefined' && typeof requestIdleCallback === 'function' &&
+    typeof cancelIdleCallback === 'function' && typeof globalThis.crypto?.randomUUID === 'function' &&
+    navigator.maxTouchPoints === 0 &&
+    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 0) >= 8 &&
+    !window.matchMedia?.('(any-pointer: coarse)').matches;
+}
+
+// Charge actual backing buffers and UTF-16 lengths. Object/slot sizes are
+// engine-specific; reserve extra space and count shared values repeatedly.
+// Reject exotic/cyclic data rather than walking an arbitrary object graph.
+function snapshotBudget() {
+  let bytes = 96 * 1024 * 1024;
+  function fits(value: any, depth = 0): boolean {
+    if (depth > 20 || (bytes -= 8) < 0) return false;
+    if (value == null || typeof value === 'number' || typeof value === 'boolean') return true;
+    if (typeof value === 'string') return (bytes -= 32 + 2 * value.length) >= 0;
+    if (value instanceof ArrayBuffer) return (bytes -= 96 + value.byteLength) >= 0;
+    if (ArrayBuffer.isView(value)) return (bytes -= 192 + value.buffer.byteLength) >= 0;
+    if (typeof value !== 'object') return false;
+    if (Array.isArray(value)) bytes -= 96 + value.length * 8;
+    else if (Object.getPrototypeOf(value) === Object.prototype) bytes -= 96;
+    else return false;
+    if (bytes < 0) return false;
+    for (const key in value) if (Object.hasOwn(value, key)) {
+      bytes -= 24 + 2 * key.length;
+      if (!fits(value[key], depth + 1)) return false;
+    }
+    return bytes >= 0;
+  }
+  return fits;
+}
+
+let previous: { entry: CachedGeneration; proof: GenerationProof } | undefined;
+let epoch = 0, expire: ReturnType<typeof setTimeout> | undefined;
+function discardPrevious() {
+  epoch++;
+  previous = undefined;
+  clearTimeout(expire);
+}
+
+/** Read A once from its committed cache during idle time after B finished.
+ * The caller owns neither the snapshot nor any of its mutable subobjects.
+ * Never block a fast switch on a pending background read. */
+export function readAheadGeneration(identity: PreviousGeneration, signal: AbortSignal) {
+  discardPrevious();
+  if (!canReadAhead() || signal.aborted || document.hidden) return;
+  const owner = epoch, fits = snapshotBudget();
+  const current = () => owner === epoch && !signal.aborted && !document.hidden;
+  const idle = requestIdleCallback(async () => {
+    if (!current()) return;
+    try {
+      const db = await openDB();
+      if (!current()) return;
+      let proof: GenerationProof | undefined;
+      const entry = await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, identity.cacheKey, undefined, {
+        accepts: header => header.seed === identity.seed && header.ngPlus === identity.ngPlus &&
+          header.gameMode === identity.gameMode && header.skyStartedAt === identity.skyStartedAt &&
+          header.isNGP === (identity.ngPlus > 0) && header.dailySeed === false && !header.bakedPublication &&
+          Array.isArray(header.tileLayers) && header.tileLayers.length > 0 &&
+          Array.isArray(header.parallelWorlds) && header.parallelWorlds.length > 1 &&
+          header.biomeDataPixels instanceof ArrayBuffer && Number.isSafeInteger(header.timestamp) &&
+          header.timestamp <= Date.now() && Date.now() - header.timestamp <= MAX_AGE_MS,
+        fits: part => current() && fits(part),
+        verified: value => { proof = value; },
+      });
+      if (!current() || !entry || !proof) return;
+      previous = { entry, proof };
+      expire = setTimeout(discardPrevious, 60_000);
+      performance.mark?.('noitamap.generation.previous-ready');
+    } catch { /* Optional. The next request can use the ordinary reader. */ }
+  });
+  return () => {
+    cancelIdleCallback(idle);
+    if (owner === epoch) discardPrevious();
+  };
+}
+
 /**
  * Store a generation result in the cache.
  * Only stores raw data (buffers, biome pixels, POIs) — no canvas blobs.
@@ -167,7 +254,9 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       pixelScenesByPW,
     };
 
-    if (await writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS)) {
+    const nonce = !bakedPublication && entry.dailySeed === false && result.worldCacheKey &&
+      entry.tileLayers.length && entry.parallelWorlds.length > 1 && canReadAhead() ? crypto.randomUUID() : undefined;
+    if (await writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce)) {
       console.log(`[TileCache] Cached generation for key ${cacheKey}`);
     }
   } catch (e) {
@@ -185,12 +274,27 @@ export async function getCachedGeneration(cacheKey: string,
   cacheKey = telescopeCacheKey(cacheKey);
   try {
     const db = await openDB();
-    const entry = await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey, header => {
+    const notify = (header: Readonly<CachedGeneration>) => {
       if (!onTerrain || header.bakedPublication || !header.tileLayers?.length ||
           !(Date.now() - header.timestamp <= MAX_AGE_MS)) return;
       const { seed, skyStartedAt, gameMode, ngPlus } = header;
       onTerrain({ seed, skyStartedAt, gameMode, ngPlus });
-    });
+    };
+    let entry: CachedGeneration | undefined;
+    if (onTerrain && previous?.entry.cacheKey === cacheKey && canReadAhead()) {
+      // Drop our only reference before the first await: one foreground owner
+      // can mutate/transfer these buffers; a sibling must do a fresh read.
+      const snapshot = previous;
+      discardPrevious();
+      const owner = epoch;
+      const store = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME);
+      if (await matchesGenerationProof(storage, store, cacheKey, snapshot.proof).catch(() => false) && owner === epoch) {
+        entry = snapshot.entry;
+        notify(entry);
+        performance.mark?.('noitamap.generation.previous-used');
+      }
+    }
+    entry ??= await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey, notify);
 
     if (!entry) return null;
     if (Date.now() - entry.timestamp > MAX_AGE_MS) {
@@ -277,6 +381,7 @@ export async function getCachedGeneration(cacheKey: string,
  * (including retained terrain), settings and authentication untouched.
  */
 export async function clearCache(): Promise<boolean> {
+  discardPrevious();
   try {
     await storage.reset();
     console.log("[TileCache] Cache cleared (generations + biome_renders + pixel_scene_bitmaps)");

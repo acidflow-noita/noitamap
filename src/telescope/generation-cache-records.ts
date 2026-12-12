@@ -28,6 +28,7 @@ interface Header<T extends GenerationEntry> {
   pageItems: number;
   value: T;
   arrays: ArrayPlan[];
+  nonce?: string;
 }
 interface Page { cacheKey: PageKey; timestamp: number; values: GenerationPage }
 const key = (cacheKey: string, page: number): PageKey => [FORMAT, cacheKey, page];
@@ -59,6 +60,7 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T): Ge
  * transaction. A failed page rolls back both replacement and deletion. */
 export async function writeGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, entry: T, validSince = 0,
+  nonce?: string,
 ): Promise<boolean> {
   const transaction = db.transaction(storeName, 'readwrite');
   const complete = storage.complete(transaction);
@@ -77,6 +79,12 @@ export async function writeGenerationCache<T extends GenerationEntry>(
     await storage.read(store.delete(range(entry.cacheKey)));
     let pending: Promise<unknown>[] = [];
     for (const record of generationCacheRecords(entry)) {
+      if (nonce && 'format' in record) {
+        // Sort the witness between the header and page 0. All writers, even
+        // older ones, remove it when replacing or expiring this generation.
+        record.nonce = nonce;
+        store.put({ cacheKey: [...record.cacheKey, nonce] });
+      }
       const request = storage.read(store.put(record));
       // A later synchronous clone failure also aborts already queued pages.
       void request.catch(() => {});
@@ -94,6 +102,24 @@ export async function writeGenerationCache<T extends GenerationEntry>(
     await complete.catch(() => {});
     throw error;
   }
+}
+
+export interface GenerationProof { nonce: string; pages: number }
+
+/** Validate the atomic write and page continuity without cloning the header's
+ * terrain buffers. A missing witness, replacement or partial eviction misses. */
+export async function matchesGenerationProof(storage: OptionalCacheDatabase, store: IDBObjectStore,
+  cacheKey: string, proof: GenerationProof) {
+  const keys = await storage.read(store.getAllKeys(range(cacheKey), proof.pages + 3));
+  return keys.length === proof.pages + 2 && keys.every((k, i) => Array.isArray(k) &&
+    k[0] === FORMAT && k[1] === cacheKey && k[2] === (i < 2 ? -1 : i - 2) &&
+    (i === 1 ? k.length === 4 && k[3] === proof.nonce : k.length === 3));
+}
+
+interface ReadAhead<T> {
+  accepts(header: T): boolean;
+  fits(value: unknown): boolean;
+  verified(proof: GenerationProof): void;
 }
 
 /** Expire one requested generation, never scan/clone the entire cache. Read
@@ -126,14 +152,18 @@ export async function expireGenerationCache(
 export async function readGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, cacheKey: string,
   onHeader?: (header: Readonly<T>) => void,
+  ahead?: ReadAhead<T>,
 ): Promise<T | undefined> {
   const transaction = db.transaction(storeName, 'readonly');
   const store = transaction.objectStore(storeName);
   const header = await storage.read<Header<T> | undefined>(store.get(key(cacheKey, -1)), GENERATION_READ_WAIT_MS);
+  if (ahead && (!header?.nonce || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(header.nonce) ||
+      header.pageItems !== PAGE_ITEMS || header.timestamp !== header.value?.timestamp)) return;
   if (!header?.format) return storage.read<T | undefined>(store.get(cacheKey), GENERATION_READ_WAIT_MS);
   if (header.format !== FORMAT || header.value?.cacheKey !== cacheKey || !Array.isArray(header.arrays)
     || !Number.isSafeInteger(header.pageItems) || header.pageItems < 1) return;
   const value = header.value;
+  if (ahead && (header.arrays.length > 128 || !ahead.accepts(value) || !ahead.fits(header))) return;
   // Only a hint for independent reads. Never await a consumer inside this
   // snapshot transaction, and still require every page before returning.
   onHeader?.(value);
@@ -148,17 +178,23 @@ export async function readGenerationCache<T extends GenerationEntry>(
     for (let offset = 0; offset < length;) {
       // Page numbers are consecutive across worlds and sections. One IDB
       // round trip can read several small worlds without cloning a whole seed.
+      // One page per event on the background path bounds work between inputs.
       if (!batch.length) batch = await storage.read<Page[]>(
-        store.getAll(range(cacheKey, page, page + READ_BATCH - 1)), GENERATION_READ_WAIT_MS);
+        store.getAll(range(cacheKey, page, ahead ? page : page + READ_BATCH - 1)), GENERATION_READ_WAIT_MS);
       const record = batch.shift();
       if (!record || record.cacheKey?.[2] !== page++ || record.timestamp !== header.timestamp) return;
       const values = unpackGenerationPage(record.values, world, offset, Math.min(header.pageItems, length - offset));
-      if (!values) return;
+      if (!values || (ahead && (page > 128 || !ahead.fits(values)))) return;
       value[section][world].push(...values);
       offset += values.length;
     }
   }
   for (const section of sections) for (const world of Object.keys(value[section] ?? {}))
     if (!seen.has(`${section}/${world}`)) return;
+  if (ahead) {
+    const proof = { nonce: header.nonce!, pages: page };
+    if (!await matchesGenerationProof(storage, store, cacheKey, proof)) return;
+    ahead.verified(proof);
+  }
   return value;
 }

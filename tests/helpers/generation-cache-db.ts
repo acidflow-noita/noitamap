@@ -49,6 +49,10 @@ export function generationCacheDB() {
     };
     tx.objectStore = () => ({
       get: (key: unknown) => request(() => structuredClone(staged.get(encode(key)))),
+      getAllKeys: (range: any, limit: number) => request(() => structuredClone([...staged.values()]
+        .map(value => value.cacheKey).filter(k => Array.isArray(k) &&
+          k[0] === range.lower[0] && k[1] === range.lower[1] && k[2] >= range.lower[2] && k[2] <= range.upper[2])
+        .sort((a, b) => a[2] - b[2] || a.length - b.length).slice(0, limit))),
       getAll: (range: any) => request(() => structuredClone([...staged.values()].filter(value =>
         Array.isArray(value.cacheKey) && value.cacheKey[0] === range.lower[0] && value.cacheKey[1] === range.lower[1]
         && value.cacheKey[2] >= range.lower[2] && value.cacheKey[2] <= range.upper[2])
