@@ -33,7 +33,7 @@ import { questMoonEffect } from './quest-moon';
 import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-metadata";
 import { loadTelescopeModules } from "./load-telescope";
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
-import { prepareInstantTerrain } from './instant-terrain-backend';
+import { prepareInstantTerrain, primeSavedClip } from './instant-terrain-backend';
 import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
 import { liveSceneBitmaps, type restoreRecentSceneBitmaps } from './recent-scene-bitmaps';
@@ -2180,19 +2180,39 @@ async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: 
 async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number, canDraw?: () => boolean) {
   const pieces = minesEntranceScenes(result, true);
   if (!pieces.length) return;
-  const { createPixelSceneTileSource } = await import('./pixel-scene-tile-source');
+  const module = import('./pixel-scene-tile-source');
   const bitmapByKey = new Map<string, ImageBitmap>();
-  const release = () => { for (const image of bitmapByKey.values()) image.close(); bitmapByKey.clear(); };
+  const leases: Array<() => void> = [];
+  let retired = false;
+  const release = () => {
+    retired = true;
+    for (const close of leases.splice(0)) close();
+    bitmapByKey.clear();
+  };
   try {
+    // The backdrop consists of unmodified crops of authored PNGs. Its key is
+    // relative to the original image, so identical crops can be leased across
+    // seeds and parallel worlds. Keep placement order independent of decoding.
     const items: SceneTileItem[] = [];
+    const unique = new Map<string, PixelScene>();
     for (const scene of pieces) {
       const sceneKey = backdropCropKey(scene);
-      if (!bitmapByKey.has(sceneKey)) {
-        const art = await entranceBackdrop(scene);
-        bitmapByKey.set(sceneKey, await createImageBitmap(new ImageData(new Uint8ClampedArray(art.data), art.width, art.height)));
-      }
+      if (!unique.has(sceneKey)) unique.set(sceneKey, scene);
       items.push({ osdX: scene.x, osdY: scene.y, w: scene.width, h: scene.height, sceneKey });
     }
+    const [{ createPixelSceneTileSource }] = await Promise.all([module, prepareAssetJobs([...unique], async ([key, scene]) => {
+      if (retired || currentGenerationId !== generationId) return;
+      const name = 'entrance-backdrop/' + key;
+      let lease = liveSceneBitmaps.acquire(name);
+      if (!lease) {
+        const art = await entranceBackdrop(scene);
+        const image = await createImageBitmap(new ImageData(new Uint8ClampedArray(art.data), art.width, art.height));
+        if (retired || currentGenerationId !== generationId) { image.close(); return; }
+        lease = liveSceneBitmaps.adopt(name, image);
+      }
+      leases.push(lease.release);
+      bitmapByKey.set(key, lease.bitmap);
+    })]);
     if (currentGenerationId !== generationId) { release(); return; }
     const tiles = createPixelSceneTileSource({ items, bitmapByKey, generationId, maxCacheBytes: 4 * 1024 * 1024,
       releaseBitmaps: release, canDraw });
@@ -2201,10 +2221,42 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
   } catch (error) { release(); throw error; }
 }
 
+function prepareSceneCamera(osd: any, current: () => boolean, edges: import('./world-edge-detail').WorldEdgeDetail) {
+  const rect = osd.viewport.getBounds(true), camera = rect.getBoundingBox?.() ?? rect;
+  const screen = osd.viewport.getContainerSize(), density = OpenSeadragon.pixelDensityRatio || 1;
+  return edges.prepare({ left: camera.x, top: camera.y, right: camera.x + camera.width,
+    bottom: camera.y + camera.height }, screen.x * density, screen.y * density, current);
+}
+
+async function prepareSceneEdges(viewer: OSDViewer, result: GenerationResult, generationId: number, restoring: boolean) {
+  const api = await import('./world-edge-detail');
+  const current = () => currentGenerationId === generationId;
+  if (!current()) return;
+  const osd = viewer.viewer ?? viewer;
+  let world: Promise<SceneEdgeWorld> | undefined;
+  const filter = sceneFilterConfig(result);
+  const edgeConfig = filter ? 'native-edges/v1/' + JSON.stringify([...filter, pixelSceneConfig.layers,
+    pixelSceneConfig.layerOverrides]) + '/' : undefined;
+  const edges = api.createWorldEdgeDetail(result, () => world ??= worldEdgesFor(result, current, restoring),
+    () => capturedSceneMasks(result), () => osd.forceRedraw?.(), edgeConfig);
+  try { await prepareSceneCamera(osd, current, edges); return edges; }
+  catch (error) { edges.dispose(); throw error; }
+}
+
+type ScenePreparation = {
+  work: ReturnType<typeof buildSceneBitmaps>;
+  edges?: ReturnType<typeof prepareSceneEdges>;
+};
+
+function releaseScenePreparation(prepared?: ScenePreparation) {
+  void prepared?.work.then(built => built?.release(), () => {});
+  void prepared?.edges?.then(edges => edges?.dispose(), () => {});
+}
+
 export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult, generationId: number,
-  prepared?: ReturnType<typeof buildSceneBitmaps>, worldResult = result, canDraw?: () => boolean, restoring = false): Promise<void> {
+  prepared?: ScenePreparation, worldResult = result, canDraw?: () => boolean, restoring = false): Promise<void> {
   if (!pixelSceneConfig.enabled) {
-    void prepared?.then(built => built?.release(), () => {});
+    releaseScenePreparation(prepared);
     return;
   }
 
@@ -2227,27 +2279,12 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
   }
 
   const detailOnTop = !!worldResult.tileLayers.length && !isGLTerrainEnabled();
-  const bitmapWork = prepared ?? buildSceneBitmaps(result, generationId, isGLTerrainEnabled() ? [] : minesEntranceTiles(result), detailOnTop, worldResult);
+  const bitmapWork = prepared?.work ?? buildSceneBitmaps(result, generationId, isGLTerrainEnabled() ? [] : minesEntranceTiles(result), detailOnTop, worldResult);
   const current = () => currentGenerationId === generationId;
   const osd = viewer.viewer ?? viewer;
   const redraw = () => osd.forceRedraw?.();
-  const prepareCamera = (edges: import('./world-edge-detail').WorldEdgeDetail) => {
-    const rect = osd.viewport.getBounds(true), camera = rect.getBoundingBox?.() ?? rect;
-    const screen = osd.viewport.getContainerSize(), density = OpenSeadragon.pixelDensityRatio || 1;
-    return edges.prepare({ left: camera.x, top: camera.y, right: camera.x + camera.width,
-      bottom: camera.y + camera.height }, screen.x * density, screen.y * density, current);
-  };
-  const edgeWork = detailOnTop ? import('./world-edge-detail').then(async api => {
-    if (!current()) return;
-    let world: Promise<SceneEdgeWorld> | undefined;
-    const filter = sceneFilterConfig(worldResult);
-    const edgeConfig = filter ? 'native-edges/v1/' + JSON.stringify([...filter, pixelSceneConfig.layers,
-      pixelSceneConfig.layerOverrides]) + '/' : undefined;
-    const edges = api.createWorldEdgeDetail(worldResult, () => world ??= worldEdgesFor(worldResult, current, restoring),
-      () => capturedSceneMasks(worldResult), redraw, edgeConfig);
-    try { await prepareCamera(edges); return edges; }
-    catch (error) { edges.dispose(); throw error; }
-  }) : Promise.resolve(undefined);
+  const edgeWork = prepared?.edges ?? (detailOnTop
+    ? prepareSceneEdges(viewer, worldResult, generationId, restoring) : Promise.resolve(undefined));
   // Neither immutable scene PNGs nor the edge workers need the other's
   // output. Join both only when the complete artwork can attach to OSD.
   const [built, { createPixelSceneTileSource }, edges] = await Promise.all([
@@ -2284,7 +2321,7 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
   }
   if (items.length === 0 && !detailOnTop) { built.release(); return; }
   try {
-    if (edges) await prepareCamera(edges); // The camera may have moved while the PNGs decoded.
+    if (edges) await prepareSceneCamera(osd, current, edges); // The camera may have moved while the PNGs decoded.
     if (!current()) { edges?.dispose(); built.release(); return; }
     const tiles = createPixelSceneTileSource({
       items, bitmapByKey, generationId, releaseBitmaps: built.release, redraw, edges, canDraw,
@@ -4822,13 +4859,12 @@ export async function renderGenerationResult(
     // clipping texture, avoiding an extra full-world IndexedDB transaction.
     return masksReady ??= instantSceneMasks(result);
   };
-  let preparedScenes: { result: GenerationResult; work: ReturnType<typeof buildSceneBitmaps> } | undefined;
+  let preparedScenes: (ScenePreparation & { result: GenerationResult }) | undefined;
   let scenesAttached = false;
   const discardPreparedScenes = () => {
     if (!preparedScenes || scenesAttached) return;
-    const { work } = preparedScenes;
+    releaseScenePreparation(preparedScenes);
     preparedScenes = undefined;
-    void work.then(built => built?.release(), () => {});
   };
   try {
   // Artwork can start before the asynchronous OSD background attachment.
@@ -4840,6 +4876,7 @@ export async function renderGenerationResult(
     // reuse a filter predicate that cannot be represented by the cache key.
     const config = sceneFilterConfig(result);
     filter = config && JSON.stringify(config);
+    if (restoreTerrain && filter && glTerrainDeps) primeSavedClip(result, glTerrainDeps, filter);
     if (result.worldCacheKey) void loadMasks().catch(() => {}); // observed again on the owning draw
     if (!bakedDecorations && !isGLTerrainEnabled()) {
       const sceneResult = { ...result,
@@ -4850,7 +4887,11 @@ export async function renderGenerationResult(
       // Keep attachment in OSD paint order below.
       const work = buildSceneBitmaps(sceneResult, generationId, minesEntranceTiles(result), !!result.tileLayers.length, result, recentScenes);
       void work.catch(() => {}); // Terrain may fail or retire before joining.
-      preparedScenes = { result: sceneResult, work };
+      // An exact native edge patch depends on the generated world, not on
+      // OSD attaching the backdrops. Recheck the current camera on attachment.
+      const edges = result.tileLayers.length ? prepareSceneEdges(viewer, result, generationId, restoreTerrain) : undefined;
+      void edges?.catch(() => {}); // Observed when attached or discarded.
+      preparedScenes = { result: sceneResult, work, edges };
     }
   }
 
@@ -5030,8 +5071,8 @@ export async function renderGenerationResult(
             && (!isGLTerrainEnabled() || scene.key.startsWith('static_tile/')))])),
       } : result;
       if (awaitingTerrainDraw && preparedScenes) {
-        await addPixelScenes(viewer, preparedScenes.result, generationId, preparedScenes.work, result, canDrawScenes, restoreTerrain);
-        scenesAttached = true; // The installed scene layer now owns its leases.
+        scenesAttached = true; // addPixelScenes now owns both resources, including on failure.
+        await addPixelScenes(viewer, preparedScenes.result, generationId, preparedScenes, result, canDrawScenes, restoreTerrain);
       } else {
         // Unsupported GPU paths still need their repeated temple templates.
         // Finish/release the subset first; the decoded cache reuses its art.

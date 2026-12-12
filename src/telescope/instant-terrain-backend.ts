@@ -167,12 +167,35 @@ const clippingJobs = new WeakMap<TerrainViewportInputs, {
   token: number;
   job: Promise<{ packed: Awaited<ReturnType<typeof import('./gpu-viewport-compositor').packViewportClipping>> } | undefined>;
 }>();
+const savedClips = new WeakMap<GLTerrainGeneration, {
+  world: string; variant: string;
+  read: ReturnType<typeof import('./gpu-viewport-compositor').readViewportClipping>;
+}>();
+
+/** Start reading the exact packed mask while the ordinary scene list is
+ * being restored. The latter remains available to CPU and liquid queries. */
+export function primeSavedClip(gen: GLTerrainGeneration, deps: GLTerrainDeps, variant: string) {
+  if (!gen.worldCacheKey || !sharedSlot?.direct || sharedSlot.released) return;
+  const world = gen.worldCacheKey, bounds = viewportBounds(gen, deps);
+  const read = import('./gpu-viewport-compositor').then(api => api.readViewportClipping(world, bounds, variant))
+    .catch(() => undefined);
+  savedClips.set(gen, { world, variant, read });
+}
+
 export function primeViewportClipping(gen: GLTerrainGeneration, deps: GLTerrainDeps,
   inputs: TerrainViewportInputs, signal: AbortSignal) {
   const slot = sharedSlot;
-  if (!slot?.direct || !slot.worker || slot.released || slot.token !== slot.clippingToken ||
+  if (!slot?.direct || slot.released ||
       slot.layers !== gen.tileLayers || slot.biomes !== gen.biomeData || slot.seed !== gen.seed || signal.aborted) return;
   const token = slot.token;
+  const saved = savedClips.get(gen);
+  savedClips.delete(gen);
+  if (saved && saved.world === inputs.worldCacheKey && saved.variant === inputs.clippingVariant) {
+    const job = saved.read.then(packed => packed && !signal.aborted ? { packed } : undefined);
+    clippingJobs.set(inputs, { token, job });
+    return;
+  }
+  if (!slot.worker || slot.token !== slot.clippingToken) return;
   const job = slot.worker.request('clip-data', { token, inputs, bounds: viewportBounds(gen, deps) }, signal)
     .catch(() => undefined); // The owning renderer can still prepare the masks normally.
   clippingJobs.set(inputs, { token, job });
@@ -416,6 +439,11 @@ export async function prepareInstantTerrain(
     if (restore) restore.detach();
     else pending?.cancel();
     const token = restore?.token ?? ++nextToken;
+    // The worker processes uploads and clipping serially. Queue masks behind
+    // a matching restore as soon as they exist, even while its IDB read is
+    // outstanding. An unsuccessful restore cannot satisfy the worker's token
+    // check, and configureViewport will retry after normal preparation.
+    slot.clippingToken = restore ? token : undefined;
     slot.materialsReady = false;
     slot.materialGrid = undefined;
     slot.token = token;
@@ -463,6 +491,7 @@ export async function prepareInstantTerrain(
           current();
           const layers = prepared.tileLayers.map(serializeTileLayer);
           const transfer = layers.map(layer => layer.buffer).filter((value): value is ArrayBuffer => value !== null);
+          slot.clippingToken = token;
           const data = await slot.worker.request('prepare', { token, limit, generation: {
             seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode, tileLayers: layers,
             biomeData: prepared.biomeData, liquidMaterialIds,

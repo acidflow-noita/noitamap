@@ -1,15 +1,24 @@
-import { preparedWorldPart } from "./prepared-world-cache";
+import { preparedWorldPart, readWorldPart } from "./prepared-world-cache";
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 import { renderWorkerViewport, terrainViewportBands, terrainViewportStrips } from './terrain-viewport-compositor';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-metadata';
 import { createGenerationCheckpoint } from './generation-task';
 import { linkTerrainProgram } from './terrain-shader-program';
 
+function clippingPart(bounds: Pick<TerrainViewportPlan, 'x' | 'y' | 'width' | 'height'>, variant?: string) {
+  return "clipping/v2/" + JSON.stringify([bounds, variant]);
+}
+
+export function readViewportClipping(world: string, bounds: Pick<TerrainViewportPlan, 'x' | 'y' | 'width' | 'height'>,
+  variant: string) {
+  return readWorldPart<Awaited<ReturnType<typeof buildClipping>>>(world, clippingPart(bounds, variant));
+}
+
 /** One immutable integer texture holds ownership, spatial lists, scene rectangles
  * and packed material/air bits. No RGBA scene expansion occurs during navigation. */
 export async function packViewportClipping(inputs: TerrainViewportInputs,
   bounds: { x: number; y: number; width: number; height: number }, signal: AbortSignal) {
-  return preparedWorldPart(inputs.worldCacheKey, "clipping/v2/" + JSON.stringify([bounds, inputs.clippingVariant]), () =>
+  return preparedWorldPart(inputs.worldCacheKey, clippingPart(bounds, inputs.clippingVariant), () =>
     buildClipping(inputs, bounds, signal));
 }
 

@@ -186,14 +186,14 @@ it('overlaps a matching stored upload with startup and reuses its worker token f
     expect(request).toMatchObject({ type: 'restore-upload', seed: 0, limit: 4096, world: 'A' });
     const preparing = prepareInstantTerrain(gen, d);
     lifetime.abort(); // a new caller already owns the shared read
+    primeViewportClipping(gen, d, {} as any, new AbortController().signal);
+    expect(worker.sent[1]).toMatchObject({ type: 'clip-data', token: request.token });
     worker.reply({ id: request.id, upload: { fixture: true } });
     await warming;
     expect((await preparing).backend).toBe('main-gpu');
-    expect(worker.sent).toHaveLength(1);
+    expect(worker.sent).toHaveLength(2);
     expect(d.build).toHaveBeenCalledWith(expect.any(Array), expect.any(Object),
       expect.objectContaining({ seed: 0, upload: { fixture: true } }));
-    primeViewportClipping(gen, d, {} as any, new AbortController().signal);
-    expect(worker.sent[1]).toMatchObject({ type: 'clip-data', token: request.token });
     worker.reply({ id: worker.sent[1].id });
   } finally { releaseInstantTerrainBackend(); }
 });

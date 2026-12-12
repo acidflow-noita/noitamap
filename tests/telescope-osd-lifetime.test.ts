@@ -16,7 +16,7 @@ function bridgeLifecycle(dependencies: Record<string, unknown>) {
     minesEntranceTiles: () => [], buildSceneBitmaps: async () => null, clearLiquidWobble: vi.fn(), ...dependencies,
   };
   const source = createSourceFile('bridge.ts', readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8'), ScriptTarget.Latest);
-  const names = ['sceneFilterConfig', 'clearInstantTerrain', 'beginMarkerRequest', 'cancelPendingDynamicTerrain', 'clearDynamicOverlays', 'renderGenerationResult', 'rebuildAltLayers'];
+  const names = ['sceneFilterConfig', 'releaseScenePreparation', 'clearInstantTerrain', 'beginMarkerRequest', 'cancelPendingDynamicTerrain', 'clearDynamicOverlays', 'renderGenerationResult', 'rebuildAltLayers'];
   if (!dependencies.isDynamicSeedItem) names.push('isDynamicSeedItem');
   if (!dependencies.addOrbOverlays) names.push('addOrbOverlays');
   const functions = source.statements.filter(statement =>
@@ -117,6 +117,7 @@ function presentationFixture(instant = true) {
     addBiomeLayersProgressively: vi.fn(async (_viewer: any, _result: any, _id: number, paint: () => void) => paint()),
     addPixelScenes: vi.fn(() => artwork.promise), registerPixelSceneHoverDebug: vi.fn(),
     buildSceneBitmaps: vi.fn(async () => ({ release: vi.fn() })),
+    prepareSceneEdges: vi.fn(async () => ({ dispose: vi.fn() })),
     buildMarkerData: vi.fn(async () => ({ originX: 0, originY: 0, bboxWidth: 100 })),
     addOrbOverlays: vi.fn(), installClickHandler: vi.fn(), rebuildHighValueOverlays: vi.fn(),
     createMarkerTileSource: vi.fn(() => ({})), installPortalAnimations: vi.fn(),
@@ -166,6 +167,7 @@ describe('terrain before live POIs', () => {
 
   it('prepares artwork while terrain setup waits, then attaches it above terrain before publishing', async () => {
     const f = presentationFixture(), terrainSetup = barrier();
+    Object.assign(f.result, { tileLayers: [{}] });
     const install = f.module.addInstantTerrain.getMockImplementation()!;
     f.module.addInstantTerrain.mockImplementation(async (...args: any[]) => {
       await terrainSetup.promise; return install(...args);
@@ -176,7 +178,9 @@ describe('terrain before live POIs', () => {
     expect(f.firstPaint).not.toHaveBeenCalled();
     terrainSetup.resolve();
     await vi.waitFor(() => expect(f.addPixelScenes).toHaveBeenCalledOnce());
-    expect((f.addPixelScenes.mock.calls[0] as any)[3]).toBe(f.buildSceneBitmaps.mock.results[0].value);
+    const prepared = (f.addPixelScenes.mock.calls[0] as any)[3];
+    expect(prepared.work).toBe(f.buildSceneBitmaps.mock.results[0].value);
+    expect(prepared.edges).toBe(f.prepareSceneEdges.mock.results[0].value);
     const canDraw = (f.addPixelScenes.mock.calls[0] as any)[5];
     expect(canDraw()).toBe(false);
     let hasDrawn = false;
@@ -190,12 +194,14 @@ describe('terrain before live POIs', () => {
 
   it('releases prepared scene images when terrain retires before their layer can attach', async () => {
     const f = presentationFixture(), terrainSetup = barrier(), release = vi.fn();
+    Object.assign(f.result, { tileLayers: [{}] });
     f.buildSceneBitmaps.mockResolvedValue({ release });
     f.module.addInstantTerrain.mockImplementation(async () => { await terrainSetup.promise; return true; });
     const pending = f.start();
     await vi.waitFor(() => expect(f.buildSceneBitmaps).toHaveBeenCalledOnce());
     f.bridge.cancelPendingDynamicTerrain(); terrainSetup.resolve(); await pending;
     await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+    expect((await f.prepareSceneEdges.mock.results[0].value).dispose).toHaveBeenCalledOnce();
     expect(f.addPixelScenes).not.toHaveBeenCalled();
     expect(f.firstPaint).not.toHaveBeenCalled();
   });
