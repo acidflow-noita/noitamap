@@ -25,6 +25,7 @@ import {
   textureColor,
 } from "./terrain-backgrounds";
 import { createTerrainScenes, readRGBA, writeRGBA } from "./terrain-scenes";
+import { CEILING_PLANT_ID, PYRAMID_COLOR, pyramidPlants } from "./pyramid-plants";
 import type { GLTerrainGeneration } from "./gl-terrain-tile-source";
 
 /** Sample a native material, including materials with a flat color or partial opacity. */
@@ -99,7 +100,33 @@ export async function createTerrainComposition(
     ),
     width * 512,
   );
-  const liquidColor = terrainMaterialColors(getMaterialAtlas()!);
+  const materialColor = terrainMaterialColors(getMaterialAtlas()!);
+  const pyramidOwner = offsetY === 0 ? ownership.names.indexOf("pyramid") : -1;
+  const plants = pyramidOwner >= 0 ? new Map<number, ReturnType<typeof pyramidPlants>>() : undefined;
+  function paintPlants(pixels: Uint8ClampedArray, x: number, y: number, w: number, h: number) {
+    if (!plants) return;
+    // Even a one-pixel tile needs the complete chunk's RNG sequence. Cache
+    // only its sparse results, keyed by absolute chunk, not the wrapped map.
+    for (let cy = Math.max(0, Math.floor(y / 512) + 14); cy < 48 && (cy - 14) * 512 < y + h; cy++) {
+      for (let cx = Math.floor(x / 512); cx * 512 < x + w; cx++) {
+        const index = cy * width + (((cx + width / 2) % width + width) % width);
+        if (ownership.owners[index] !== pyramidOwner || (gen.biomeData.pixels[index] & 0xffffff) !== PYRAMID_COLOR) continue;
+        const key = cx * 48 + cy;
+        let anchors = plants.get(key);
+        if (!anchors) {
+          anchors = pyramidPlants(gen.seed, gen.biomeData.pixels, width, edges.sample,
+            cx * 512, (cy - 14) * 512);
+          plants.set(key, anchors);
+          if (plants.size > 32) plants.delete(plants.keys().next().value!);
+        }
+        for (const { x: wx, y: wy } of anchors) {
+          if (wx < x || wy < y || wx >= x + w || wy >= y + h) continue;
+          const i = ((wy - y) * w + wx - x) * 4;
+          if (pixels[i + 3] === 0) writeRGBA(pixels, i, materialColor(CEILING_PLANT_ID, wx, wy));
+        }
+      }
+    }
+  }
   const backgroundAt = (x: number, y: number) => {
     const owner = backgroundOwnership.at(x, y - offsetY);
     const texture =
@@ -194,7 +221,8 @@ export async function createTerrainComposition(
       }
       water(pixels, x, y, w, h,
         (wx, wy) => ownership.at(wx, wy - offsetY) < 0 ? -1 : edges.sample(wx, wy),
-        liquidColor, surfaceChanges ? (pixel, id) => surfaceChanges.set(pixel, id) : undefined);
+        materialColor, surfaceChanges ? (pixel, id) => surfaceChanges.set(pixel, id) : undefined);
+      paintPlants(pixels, x, y, w, h);
       scenes?.paint(pixels, background, x, y, w, h);
 
       if (hasTerrain(x, y, w, h))
