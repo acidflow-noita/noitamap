@@ -34,6 +34,7 @@ import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBotto
 import { loadTelescopeModules } from "./load-telescope";
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
 import { prepareInstantTerrain, primeSavedClip } from './instant-terrain-backend';
+import { loadTempleMaskPixels, templeExitMask, templeMaskPlacements } from './temple-mask-placements';
 import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
 import { liveSceneBitmaps, type restoreRecentSceneBitmaps } from './recent-scene-bitmaps';
@@ -1936,7 +1937,12 @@ export async function prepareTerrainSceneData(result: GenerationResult): Promise
 }
 
 function packedMask(key: string) {
-  return useRenderPerfGeneration() ? preparedSceneMask(key, getPixelSceneData(key)) : undefined;
+  return useRenderPerfGeneration()
+    ? preparedSceneMask(key, key === templeExitMask.key ? templeExitMask : getPixelSceneData(key)) : undefined;
+}
+
+function loadMaskPixels(key: string) {
+  return loadTempleMaskPixels(key) ?? ensurePixelSceneData(key, { art: false });
 }
 
 function capturedSceneMasks(result: GenerationResult,
@@ -1955,7 +1961,8 @@ function capturedSceneMasks(result: GenerationResult,
         if (isCapturedPixelScene(scene, result)) captured.set(keyAt(scene.key, scene), scene);
       }
     }
-    return loadInstantSceneMasks([...captured.values()], key => ensurePixelSceneData(key, { art: false }),
+    const placements = templeMaskPlacements([...captured.values()], result.biomeData.pixels, result.worldSize);
+    return loadInstantSceneMasks(placements, loadMaskPixels,
       scene => crops.get(keyAt(scene.key, scene)), packedMask);
   };
   // These masks only protect captured artwork. Entrance cutouts vary by
@@ -1963,15 +1970,15 @@ function capturedSceneMasks(result: GenerationResult,
   const config = sceneFilterConfig(result);
   if (!config) return build();
   const cutouts = generated.map(s => [s.key, s.entranceOrigin!.x, s.entranceOrigin!.y, s.x, s.y, s.width, s.height]);
-  return preparedWorldPart(result.worldCacheKey, 'captured-masks/v1/' + JSON.stringify([config, cutouts]), build);
+  return preparedWorldPart(result.worldCacheKey, 'captured-masks/v2/' + JSON.stringify([config, cutouts]), build);
 }
 
 /** Reuse raw scene pixels already loaded by the generator. Only the mask is
  * needed by the display-resolution GPU path; existing scene layers paint art. */
 async function instantSceneMasks(result: GenerationResult): Promise<StaticTerrainMask[]> {
   const captured = Object.values(result.pixelScenesByPW).flat().filter(scene => isCapturedPixelScene(scene, result));
-  return loadInstantSceneMasks([...renderableScenes(result), ...captured],
-    key => ensurePixelSceneData(key, { art: false }), undefined, packedMask);
+  const placements = templeMaskPlacements(captured, result.biomeData.pixels, result.worldSize);
+  return loadInstantSceneMasks([...renderableScenes(result), ...placements], loadMaskPixels, undefined, packedMask);
 }
 
 async function buildSceneBitmaps(

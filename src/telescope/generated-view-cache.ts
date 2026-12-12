@@ -6,7 +6,7 @@ import type { InstantTerrainViewportPlan } from './instant-terrain-viewport';
 
 declare const OpenSeadragon: any;
 const frames = new MapImageCache<InstantTerrainViewportPlan>('noitamap-generated-views-v1', 16 * 1024 * 1024);
-const keyFor = (seed: string) => 'world-pixels-v2/' + TELESCOPE_VERSION + '/' + telescopeCacheKey(seed);
+const keyFor = (seed: string) => 'world-pixels-v3/' + TELESCOPE_VERSION + '/' + telescopeCacheKey(seed);
 type ViewPlan = InstantTerrainViewportPlan;
 const pending = new WeakMap<object, {
   key: string;

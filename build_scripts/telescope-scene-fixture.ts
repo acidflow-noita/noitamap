@@ -8,6 +8,7 @@ import { loadTelescopeModules } from "../src/telescope/load-telescope";
 import { snapshotWorkerScenes } from "../src/telescope/worker-scenes";
 import { encodeScenePack, decodeScenePack } from "../src/telescope/scene-pack";
 import { encodeScenePixelRuns, decodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
+import { loadTempleMaskPixels, templeExitMask } from '../src/telescope/temple-mask-placements';
 
 export async function bakeScenePack(fullPixels: boolean, provenance: string) {
   installTelescopeShim({
@@ -91,6 +92,18 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
       spawns[key] = [];
       pixelBytes += restored.byteLength;
     }
+    // Noita stamps this additional FORCE AIR strip below the right exit.
+    // It isn't a Telescope spawn scene. Only the pixel pack needs its mask.
+    const extra = await loadTempleMaskPixels(templeExitMask.key);
+    if (!extra) throw new Error('Missing Holy Mountain exit mask');
+    const { imgElement, width, height } = extra;
+    data[templeExitMask.key] = {
+      ...encodeScenePixelRuns(imgElement, width, height),
+      ...await prepareStaticSceneBits(new Uint8Array(imgElement.buffer, imgElement.byteOffset, imgElement.byteLength),
+        undefined, () => undefined),
+    };
+    spawns[templeExitMask.key] = [];
+    pixelBytes += imgElement.byteLength;
     const source = { version: 1 as const, fullPixels: true, data, spawns };
     pixelPack = encodeScenePack(source, provenance);
     const roundtrip = decodeScenePack(pixelPack.buffer as ArrayBuffer, provenance);
