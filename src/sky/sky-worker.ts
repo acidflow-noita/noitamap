@@ -12,6 +12,7 @@ export interface SkySetup {
   seed: number;
   ngPlus: number;
   startedAt: number;
+  weatherAt?: number;
 }
 type Request =
   | WeatherRequest
@@ -121,8 +122,10 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const { seed, ngPlus, startedAt } = data.setup;
       selection = data.selection;
       const current = selection;
-      const cachePrefix = [self.location.pathname, mode, seed, ngPlus, Math.floor(startedAt / 3600000)].join('/');
-      const state = startingSky(seed, ngPlus, new Date(startedAt));
+      const state = startingSky(seed, ngPlus, new Date(startedAt), true, undefined,
+        new Date(data.setup.weatherAt ?? startedAt));
+      // Precipitation also influences the fog and cloud layers.
+      const cachePrefix = [self.location.pathname, mode, seed, ngPlus, Math.floor(startedAt / 3600000), state.type].join('/');
       const painter = loadPainter().then(make => make(state));
       void painter.catch(() => {});
       skies.set(current, { painter, cachePrefix });

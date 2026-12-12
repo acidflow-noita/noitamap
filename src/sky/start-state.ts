@@ -178,13 +178,16 @@ function windFromNoise(noise: ReturnType<typeof weatherNoise>) {
 const midsummerDays = [25, 24, 23, 21, 20, 19, 25, 23, 22, 21, 20, 25, 24, 23, 22, 20, 19, 25, 24];
 
 /** A new world's frozen opening. Frame zero samples the unadvanced constructor. */
-export function startingSky(seed: number, ngPlus: number, observedAt: Date, introHasPlayed = true, frame = skyReferenceFrame) {
+export function startingSky(seed: number, ngPlus: number, observedAt: Date, introHasPlayed = true,
+  frame = skyReferenceFrame, weatherAt = observedAt) {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
       !Number.isInteger(ngPlus) || ngPlus < 0 || !Number.isFinite(observedAt.getTime()) || !Number.isSafeInteger(frame) || frame < 0) {
     throw new RangeError('Invalid starting sky seed, NG+ count, observation time or frame');
   }
   const noise = weatherNoise(seed);
-  const weather = precipitation((seed + ngPlus) >>> 0, observedAt);
+  // The captured calendar still controls seasonal lighting. Noita's
+  // weather_update samples the current UTC hour independently of world age.
+  const weather = precipitation((seed + ngPlus) >>> 0, weatherAt);
   const seedByte = seed & 255;
   const threshold = seedByte === 11 ? 0.5 : seedByte < 9 ? 0.75 : 1;
   let elapsed = 0;

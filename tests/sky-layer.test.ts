@@ -167,3 +167,67 @@ it('discards a superseded panorama, mask job, and weather frame before they reac
   await expect(failed).rejects.toThrow('Silhouette temporarily unavailable');
   clearSeededSky(viewer);
 });
+
+it('uses live UTC for a baked Daily and refreshes only changed weather across hours and hidden tabs', () => {
+  vi.useFakeTimers();
+  const utc = (h: number) => Date.UTC(2026, 11, 12, h);
+  const bake = 1797033790945, seed = 674809122;
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  const win = new EventTarget();
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('window', win);
+  vi.setSystemTime(utc(8) - 1);
+  const { viewer, send, deliver } = skyFixture();
+  const starts = () => send.mock.calls.map(([message]) => message).filter(m => m.type === 'start');
+  const weather = () => starts().map(({ setup }) => {
+    expect(setup).toMatchObject({ seed, ngPlus: 0, startedAt: bake });
+    return startingSky(seed, 0, new Date(bake), true, undefined, new Date(setup.weatherAt)).type;
+  });
+  try {
+    showSeededSky(viewer, seed, 0, bake, 'baked-clear.webp');
+    expect(starts()[0].overviewUrl).toBe('baked-clear.webp');
+    vi.advanceTimersByTime(1);
+    expect(weather()).toEqual(['clear', 'snow']);
+    expect(starts()[1].overviewUrl).toBeUndefined();
+    const stale = { close: vi.fn() };
+    deliver({ selection: 1, overview: stale });
+    expect(stale.close).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(2 * 3600000);
+    expect(weather()).toEqual(['clear', 'snow', 'clear']);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(8 * 3600000);
+    expect(starts()).toHaveLength(3);
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    win.dispatchEvent(new Event('pageshow'));
+    expect(weather()).toEqual(['clear', 'snow', 'clear', 'snow']);
+    clearSeededSky(viewer);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.setSystemTime(utc(19));
+    win.dispatchEvent(new Event('pageshow'));
+    expect(starts()).toHaveLength(4);
+  } finally { clearSeededSky(viewer); vi.useRealTimers(); }
+});
+
+it('rejects a clear baked fallback in a snowy hour and preserves an explicit local preview time', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
+  vi.stubGlobal('window', new EventTarget());
+  vi.setSystemTime(Date.UTC(2026, 11, 12, 8, 30));
+  const { viewer, send } = skyFixture();
+  try {
+    showSeededSky(viewer, 674809122, 0, 1797033790945, 'baked-clear.webp');
+    const first = send.mock.calls.at(-1)![0];
+    expect(first.overviewUrl).toBeUndefined();
+    expect(first.setup.weatherAt).toBe(Date.now());
+    vi.stubGlobal('location', { hostname: '127.0.0.1', search: '?weatherAt=2026-12-12T03:00Z' });
+    showSeededSky(viewer, 674809122, 0, 1797033790945, 'baked-clear.webp');
+    expect(send.mock.calls.at(-1)![0].setup.weatherAt).toBe(Date.UTC(2026, 11, 12, 3));
+    expect(vi.getTimerCount()).toBe(0);
+    const calls = send.mock.calls.length;
+    vi.advanceTimersByTime(10 * 3600000);
+    window.dispatchEvent(new Event('pageshow'));
+    expect(send).toHaveBeenCalledTimes(calls);
+  } finally { clearSeededSky(viewer); vi.useRealTimers(); }
+});

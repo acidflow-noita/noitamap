@@ -5,7 +5,7 @@ import { attachSkyImage } from "./overview-layer";
 import type { attachWeather } from './weather-layer';
 import { localWeatherOptions } from './weather-options';
 import type { GenerationResult } from '../telescope/telescope-adapter';
-import type { RainSettings } from './start-state';
+import { startingPrecipitation, type RainSettings } from './start-state';
 
 import { skyCaptureMaps, type SkyMode } from './modes';
 
@@ -18,6 +18,11 @@ interface Session {
   dispose(): void;
 }
 const active = new WeakMap<object, Session>();
+const hourMs = 3600000;
+
+function weatherType(setup: SkySetup, stamp: number) {
+  return startingPrecipitation(setup.seed, setup.ngPlus, new Date(stamp))?.type ?? 'clear';
+}
 // Current bakes carry an absolute clock. Earlier CI containers recorded their
 // calendar in UTC. A bake without either field can still supply an ISO manifest time.
 type BakeClock = {
@@ -97,6 +102,35 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   let terrain: { seed: number; width: number; pixels: Uint32Array; surfaceCells?: Uint16Array } | undefined;
   let attaching = false;
   let selected = performance.now();
+  let hiddenSince: number | undefined;
+  let weatherTimer: ReturnType<typeof setTimeout> | undefined;
+  const hasClock = typeof document !== 'undefined' && typeof window !== 'undefined';
+  function scheduleWeather() {
+    clearTimeout(weatherTimer);
+    if (!hasClock || document.hidden || disposed || localWeatherOptions().stamp !== undefined) return;
+    weatherTimer = setTimeout(refreshWeather, hourMs - Date.now() % hourMs);
+  }
+  function refreshWeather() {
+    if (disposed || !session.setup) return;
+    if (document.hidden) {
+      hiddenSince ??= performance.now();
+      clearTimeout(weatherTimer);
+      return;
+    }
+    if (hiddenSince !== undefined) {
+      selected += performance.now() - hiddenSince;
+      hiddenSince = undefined;
+    }
+    if (localWeatherOptions().stamp !== undefined) return;
+    const now = Date.now(), setup = session.setup;
+    const previousTime = setup.weatherAt ?? setup.startedAt;
+    if (Math.floor(previousTime / hourMs) !== Math.floor(now / hourMs)
+        && weatherType(setup, previousTime) !== weatherType(setup, now)) {
+      // Noita updates fog and precipitation on the hour. A new selection
+      // rejects stale particle frames, but retains this run's camera and terrain.
+      session.start(setup);
+    } else scheduleWeather();
+  }
   async function startWeather() {
     if (!rain || !overviewReady || !terrain || attaching || weather || disposed || !session.setup ||
         localWeatherOptions().mode === 'off') return;
@@ -129,6 +163,11 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
   function dispose() {
     if (disposed) return;
     disposed = true;
+    clearTimeout(weatherTimer);
+    if (hasClock) {
+      document.removeEventListener('visibilitychange', refreshWeather);
+      window.removeEventListener('pageshow', refreshWeather);
+    }
     active.delete(viewer);
     for (const job of paints.values()) job.reject(new DOMException('Sky removed', 'AbortError'));
     paints.clear();
@@ -197,15 +236,28 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
       // one is ready. Retire only superseded preparations at this point.
       if (selection && selection !== displayed?.selection) retire(selection);
       selection++;
-      selected = performance.now();
+      const sameRun = session.setup?.seed === setup.seed && session.setup.ngPlus === setup.ngPlus;
+      if (!sameRun) {
+        selected = performance.now();
+        hiddenSince = hasClock && document.hidden ? selected : undefined;
+        terrain = undefined;
+      }
       pending?.(); pending = undefined;
       weather?.dispose(); weather = undefined;
-      terrain = undefined; rain = null; attaching = false; overviewReady = false;
-      session.setup = setup;
-      worker.postMessage({ type: 'start', setup, selection, ...(overviewUrl && { overviewUrl }) });
+      rain = null; attaching = false; overviewReady = false;
+      const weatherAt = localWeatherOptions().stamp ?? Date.now();
+      // A static panorama is a valid fallback only for matching weather.
+      if (overviewUrl && weatherType(setup, setup.startedAt) !== weatherType(setup, weatherAt)) overviewUrl = undefined;
+      session.setup = { ...setup, weatherAt };
+      worker.postMessage({ type: 'start', setup: session.setup, selection, ...(overviewUrl && { overviewUrl }) });
+      scheduleWeather();
     },
   };
   active.set(viewer, session);
+  if (hasClock) {
+    document.addEventListener('visibilitychange', refreshWeather);
+    window.addEventListener('pageshow', refreshWeather);
+  }
   viewer.addHandler("map-change-start", dispose);
   viewer.addHandler("before-destroy", dispose);
   return session;

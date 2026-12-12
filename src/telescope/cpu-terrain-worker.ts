@@ -62,7 +62,8 @@ self.onmessage = async ({ data }) => {
           const [{ painterFromArchive }, { startingSky }, response] = await Promise.all([
             import('../sky/art'), import('../sky/start-state'), fetch(new URL('../sky/sky-art.bin', import.meta.url)),
           ]);
-          if (response.ok) paint = await painterFromArchive(response, startingSky(seed, sky.ngPlus, new Date(sky.startedAt)), [], 'ng-plus');
+          if (response.ok) paint = await painterFromArchive(response, startingSky(seed, sky.ngPlus, new Date(sky.startedAt),
+            true, undefined, new Date(sky.weatherAt ?? sky.startedAt)), [], 'ng-plus');
         }
         surface = await createNGPlusSurfaceRaster(seed, pixels, cells, await loadNGPlusSurfaceLandmarkMasks(), paint);
         self.postMessage({ id, type: 'ready' });
