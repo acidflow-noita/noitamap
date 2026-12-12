@@ -1,4 +1,5 @@
 import { ELEVATOR_AIR_FLAG } from "../src/telescope/terrain-elevator.ts";
+import { PLANT_ROW_SHIFT } from "../src/telescope/plant-table.ts";
 import { SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/water-shore.ts";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
@@ -168,7 +169,7 @@ ivec3 nmLiquidSurface(ivec2 w) {
     if ((int(chunk.w) & (1 << (pmod(w.y + u_baseY, CHUNK) / 32))) == 0) return ivec3(0);
     int x = pmod(w.x + u_centerPx, u_worldWidth) - u_centerPx;
     int y = w.y - u_verticalPlane * 24576;
-    int reach = int(chunk.z) >> 3;
+    int reach = (int(chunk.z) & 255) >> 3;
     for (int n = 0; n < int(chunk.y); n++) {
         int record = int(chunk.x) + n * 2;
         ivec4 s = ivec4(nmLiquidRecord(record));
@@ -210,6 +211,15 @@ ${resolve.slice(resolve.indexOf('        if ((info & 2048u)')).trimEnd()}
             w.y = liquid.z;
         }
         w = originalW;
+        if (mat == 0 && u_verticalPlane == 0 && u_liquidRow > 0) {
+            int row = int(nmLiquidChunk(w).z) >> ${PLANT_ROW_SHIFT};
+            int pw = fdiv(w.x + u_centerPx, u_worldWidth);
+            if (row > 0 && abs(pw) <= 2) {
+                ivec4 root = ivec4(engTable(pmod(w.x, CHUNK), row));
+                int y = (root[abs(pw)] >> (pw > 0 ? 10 : 0)) & 1023;
+                if (y == pmod(w.y, CHUNK) + 1) mat = root.w;
+            }
+        }
 ` + source.slice(end);
   return source;
 }

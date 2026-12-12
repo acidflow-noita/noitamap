@@ -57,6 +57,9 @@ import { bottomElevatorColumns, elevatorInteriorCells, ELEVATOR_AIR_FLAG } from 
 import { flagWaterShores } from './water-shore';
 import { findLiquidSurfaces, loadLiquidMaterialIds } from './liquid-surfaces';
 import { packLiquidSurfaces } from './gpu-liquid-surfaces';
+import { insertPlantRows } from './plant-table';
+import { CEILING_PLANT_ID } from './pyramid-plants';
+import { terrainPlants } from './terrain-plants';
 
 const slotsByColor = new Map<number, number>(
   BIOME_ENGINE.map((biome: any, i: number) => [biome.color, i]),
@@ -124,6 +127,8 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
   flagWaterShores(engine.chunk, owners[1]);
   const liquids = packLiquidSurfaces(buildEngineTable(opts.seed ?? 0),
     findLiquidSurfaces(engine.lattice, liquidIds, width), owners.map(o => o.owners), width, limit);
+  insertPlantRows(liquids,
+    terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice), CEILING_PLANT_ID, limit);
   // The palette lookup closure is only used while building the atlas above.
   const { indexOf: _lookup, ...palette } = resources.palette;
   return { resources: { ...resources, palette }, engine, elevatorColumns, hellRims: owners[2].hellRims, liquids };
