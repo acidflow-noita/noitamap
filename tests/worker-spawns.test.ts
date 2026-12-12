@@ -30,6 +30,14 @@ it('keeps non-integer, extended and alternate records lossless', () => {
   }
 });
 
+it('preserves open and enclosed Mines sites without enlarging the worker rows', () => {
+  const original = [{ ...spawn, openPath: true as const }, spawn, { ...spawn, sourceBiome: 'other' }];
+  const packet = packWorkerSpawns(original);
+  if (Array.isArray(packet)) throw Error('Expected packed rows');
+  expect(packet.rows.byteLength).toBe(3 * 16);
+  expect(unpackWorkerSpawns(structuredClone(packet))).toStrictEqual(original);
+});
+
 it('rejects incomplete packets and invalid biome indices', () => {
   expect(isWorkerSpawns(null)).toBe(false);
   expect(isWorkerSpawns({ biomes: [], rows: new Int32Array(5) })).toBe(false);

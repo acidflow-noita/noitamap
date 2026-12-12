@@ -25,6 +25,50 @@ export function maskUnclaimedChunks(
 type Opening = { x: number; len: number };
 const middle = (opening: Opening) => opening.x + Math.trunc(opening.len / 2);
 
+/** The Mines enemy callback receives is_open_path when one edge of its
+ * marker touches the component reachable from the entrance. Use the
+ * final Wang image after the temporary entrance blockers have been
+ * removed and the path cleared. Scene rectangles are still barriers.
+ * The four padding rows cannot join otherwise disconnected paths. */
+export function minePathContacts({ buffer, width, height, pathStart, pixelSceneRooms }: {
+  buffer: Uint8Array; width: number; height: number; pathStart: Opening | null;
+  pixelSceneRooms: { startX: number; startY: number; endX: number; endY: number }[];
+}) {
+  if (!pathStart || height <= 4) return;
+  const x = middle(pathStart);
+  if (x < 0 || x >= width) return;
+  const first = 4 * width, count = width * height;
+  const contacts = new Uint8Array(count);
+  // Mark the rooms as visited during the flood only. Do not mutate the
+  // actual pixels, which the artwork and placement scans still need.
+  function markRooms(value: number) {
+    for (const r of pixelSceneRooms)
+      for (let y = r.startY; y <= r.endY; y++)
+        contacts.fill(value, y * width + r.startX, y * width + r.endX + 1);
+  }
+  markRooms(1);
+  const queue = new Int32Array(count);
+  let tail = 1;
+  queue[0] = first + x;
+  contacts[first + x] = 1;
+  function visit(index: number) {
+    if (contacts[index]) return;
+    contacts[index] = 1;
+    const i = index * 3;
+    const rgb = (buffer[i] << 16) | (buffer[i + 1] << 8) | buffer[i + 2];
+    if (rgb === 0 || rgb === 0xc0ffee) queue[tail++] = index;
+  }
+  for (let head = 0; head < tail; head++) {
+    const i = queue[head], column = i % width;
+    if (i >= first + width) visit(i - width);
+    if (i + width < count) visit(i + width);
+    if (column > 0) visit(i - 1);
+    if (column + 1 < width) visit(i + 1);
+  }
+  markRooms(0);
+  return contacts;
+}
+
 /** Breadth-first search in the original tie-break order. Failed components
  * have no exit and never need re-scanning for another open starting point.
  * A forced start may be solid, but in that case it is the only start. */

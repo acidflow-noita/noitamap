@@ -3,7 +3,24 @@ import { resolve } from 'node:path';
 import { createSourceFile, isFunctionDeclaration, ScriptTarget } from 'typescript';
 import { expect, it } from 'vitest';
 import { browserTelescopeSource } from '../build_scripts/vite-telescope-browser';
-import { maskUnclaimedChunks, traceWangPath } from '../src/telescope/wang-layout';
+import { maskUnclaimedChunks, minePathContacts, traceWangPath } from '../src/telescope/wang-layout';
+
+it('marks only callbacks bordering reachable air with the restored room still excluded', () => {
+  const width = 7, height = 8;
+  const buffer = new Uint8Array(width * height * 3);
+  const source = { width, height, buffer, pathStart: { x: 0, len: 2 },
+    pixelSceneRooms: [{ startX: 3, endX: 3, startY: 4, endY: 7 }] };
+  // A vertical room divides the image. A traversal via the four padding
+  // rows, or treating the cleared room as open air, would reach both sites.
+  const left = 5 * width + 2, right = 5 * width + 4;
+  buffer[left * 3] = buffer[right * 3] = 255;
+  const copy = buffer.slice();
+  const contacts = minePathContacts(source)!;
+  expect([contacts[left], contacts[right], contacts[left + 1]]).toEqual([1, 0, 0]);
+  expect(buffer).toEqual(copy);
+  expect(minePathContacts({ ...source, pixelSceneRooms: [] })![right]).toBe(1);
+  expect(minePathContacts({ ...source, pathStart: null })).toBeUndefined();
+});
 
 function extract(source: string, names: string[]) {
   const ast = createSourceFile('source.js', source, ScriptTarget.Latest);

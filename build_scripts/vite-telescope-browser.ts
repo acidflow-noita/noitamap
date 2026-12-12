@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Plugin } from "vite";
+import { telescopeEnemySpawns } from "./telescope-enemy-spawns.ts";
 
 /** Preserve the exact fields used by the pinned runtime parser in a generated
  * browser payload. The original CSV and all game/submodule files stay untouched. */
@@ -17,6 +18,7 @@ export function compactTelescopeTranslations(csv: string): string {
  * the upstream Node entrypoints intact for tools importing them outside Vite. */
 export async function browserTelescopeSource(code: string, id: string) {
   let source = code;
+  if (id.endsWith('/spawn_functions.js')) return { code: telescopeEnemySpawns(code, id), map: null };
   if (id.endsWith('/nolla_prng.js')) {
     // Noita 9dbd52c SetRandomSeed calls the same integer conversion on
     // both coordinate products. 0xdfde89 returns 0 for either signed zero.
@@ -100,6 +102,10 @@ export async function browserTelescopeSource(code: string, id: string) {
       .replace('for (let i = 0; i < regions.length; i++) {', '$&' + checkpoint)
       .replace('while (!valid && attempts < MAX_PATHFINDING_ATTEMPTS) {', '$&' + checkpoint);
     source = source.replace(original, () => scheduled);
+    replaceExpected(/applyPostprocessingHacks\(rawResult\.buffer,[^;]+;/, `$&
+                const mineContacts = biomeName === 'coalmine' ? minePathContacts(rawResult) : undefined;`, 'mine connectivity');
+    replaceExpected(/pixelSceneRooms: rawResult\.pixelSceneRooms/,
+      '...(mineContacts && { mineContacts }), $&', 'mine layout contacts');
     // The generated layer retains RGB data and ownership only. Drop the
     // original viewer's temporary canvas and skip copying all claimed pixels.
     const mask = /function applyMasking\([\s\S]*?\n\}/;
@@ -119,7 +125,7 @@ export async function browserTelescopeSource(code: string, id: string) {
         buffer[dst++] = wangData.data[src + 2];
     }`, 'static Wang tile');
     const helper = resolve(import.meta.dirname, '../src/telescope/wang-layout.ts');
-    source = `import { maskUnclaimedChunks } from ${JSON.stringify(helper)};\n` + source;
+    source = `import { maskUnclaimedChunks, minePathContacts } from ${JSON.stringify(helper)};\n` + source;
   }
   if (id.endsWith('/poi_scanner.js')) {
     const pattern = /export function prescanSpawnFunctions\([\s\S]*?\n\}/;
@@ -141,6 +147,7 @@ export async function browserTelescopeSource(code: string, id: string) {
     // later seeds/settings must see the current table, including inactive and
     // duplicate entries (the first occurrence always wins).
     const indexed = original
+      .replace('spawnFunctionIndex: index', 'spawnFunctionIndex: index, ...(layer.mineContacts?.[y * width + x] && { openPath: true })')
       .replace('if (sourceSpawnFunctions.length === 0) continue;', `$&
         const indexByColor = new Map();
         for (let i = 0; i < sourceSpawnFunctions.length; i++) {
@@ -183,8 +190,10 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
         const x = spawn.x + shiftX;
         const y = spawn.y + shiftY;
         if (passesSpawnChunkGate(x, y, ngPlusCount > 0, gameMode))
-            detectedSpawns.push({sourceBiome: spawn.sourceBiome, x, y, spawnFunctionIndex: spawn.spawnFunctionIndex, fromPixelScene: false});
+            detectedSpawns.push({sourceBiome: spawn.sourceBiome, x, y, spawnFunctionIndex: spawn.spawnFunctionIndex, fromPixelScene: false, openPath: spawn.openPath});
     }`, 'spawn projection');
+    replaceExpected(/gameMode, spawn\.fromPixelScene\);/,
+      'gameMode, spawn.fromPixelScene, spawn.openPath);', 'Mines open path callback');
   }
   if (id.endsWith("/engine_resolve/bitmap_caves.js")) {
     const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
@@ -327,7 +336,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
 const browserModules = [
   'image_processing', 'translations', 'png_sanitizer', 'utils', 'pixel_scene_generation',
   'icon_sheets', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer',
-  'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng',
+  'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng', 'spawn_functions',
 ];
 export const telescopeBrowserFilter = new RegExp(`/(?:${browserModules.join('|')})\\.js$`);
 

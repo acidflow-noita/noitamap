@@ -14,7 +14,9 @@ export function referenceSpawnPrescan(root: string): Plugin {
       .match(/export function getSpawnFunctionIndex\([\s\S]*?\n\}/)![0]
       .replace('export function getSpawnFunctionIndex', 'function __baselineSpawnLookup');
     const original = raw.match(/export function prescanSpawnFunctions\([\s\S]*?\n\}/)![0]
-      .replace('export function', 'function').replace('getSpawnFunctionIndex(', '__baselineSpawnLookup(');
+      .replace('export function', 'function').replace('getSpawnFunctionIndex(', '__baselineSpawnLookup(')
+      // Apply the game's open-path flag to both lookups being compared.
+      .replace('spawnFunctionIndex: index', 'spawnFunctionIndex: index, ...(layer.mineContacts?.[srcIdx / 3] && { openPath: true })');
     const ast = createSourceFile(id, code, ScriptTarget.Latest);
     const node = ast.statements.find(s => isFunctionDeclaration(s) && s.name?.text === 'prescanSpawnFunctions');
     if (!node) throw new Error('Missing prescan reference boundary');
