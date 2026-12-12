@@ -4858,6 +4858,7 @@ export async function renderGenerationResult(
   // Skipped when baked DZIs will replace them — the baked tiles already
   // include the biome bgs and the placeholder would otherwise flash visibly
   // under them on every refresh.
+  let waitForVisibleSurface: (() => Promise<void>) | undefined;
   if (keepBiomeBackgrounds && (result.gameMode === "nightmare" || result.isNGP)) {
     await ensureTelescopeModules();
     if (currentGenerationId !== generationId) return;
@@ -4866,7 +4867,7 @@ export async function renderGenerationResult(
     addBiomeBgToOSD(viewer, () => currentGenerationId === generationId, layer, result.worldSize, result.parallelWorlds);
     if (result.biomeData.ngPlusSurfaceCells?.length) {
       const { addNGPlusSurface } = await import('./ng-plus-surface-tiles');
-      addNGPlusSurface(viewer, result.seed, result.biomeData.pixels, result.biomeData.ngPlusSurfaceCells,
+      waitForVisibleSurface = addNGPlusSurface(viewer, result.seed, result.biomeData.pixels, result.biomeData.ngPlusSurfaceCells,
         result.worldSize, result.parallelWorlds, () => currentGenerationId === generationId,
         item => dynamicTiledImages.add(item));
     }
@@ -5041,8 +5042,12 @@ export async function renderGenerationResult(
       if (currentGenerationId !== generationId) return fallbackRender;
     }
 
-    // Scene artwork is the last prerequisite for terrain. POIs must never own
-    // this gate: they are attached only after the first complete visible frame.
+    // The sparse NG+ surface is part of the background of this same frame.
+    // Marker attachment still follows terrain and cannot block the first draw.
+    if (waitForVisibleSurface) {
+      await waitForVisibleSurface();
+      if (currentGenerationId !== generationId) return fallbackRender;
+    }
     completeArtwork();
     if (awaitingTerrainDraw) {
       if (!await terrainDrawn) return fallbackRender;

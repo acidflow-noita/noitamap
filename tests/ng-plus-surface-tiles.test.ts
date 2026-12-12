@@ -51,11 +51,56 @@ describe('the surface tile source', () => {
     const viewer = { addTiledImage: vi.fn(), world: { removeItem: vi.fn() } };
     const added = vi.fn();
     let current = true;
-    addNGPlusSurface(viewer, 1244794027, new Uint32Array(width * 48), Uint16Array.of(hill), width,
+    const wait = addNGPlusSurface(viewer, 1244794027, new Uint32Array(width * 48), Uint16Array.of(hill), width,
       [-1, 0, 1], () => current, added);
     const options = viewer.addTiledImage.mock.calls[0][0];
-    return { viewer, options, added, source: options.tileSource, leave: () => { current = false; } };
+    return { viewer, options, added, source: options.tileSource, leave: () => { current = false; }, wait: wait! };
   }
+
+  it.each(['loaded', 'underground', 'reseed', 'removed'])('holds publication until the visible surface is complete or retired (%s)', async how => {
+    const { options, wait, source, leave } = open();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn));
+    const finish = vi.fn();
+    const pending = wait().then(finish);
+    let visible = true, loaded = false;
+    options.success({ item: { getDrawArea: () => visible ? {} : null, getFullyLoaded: () => loaded } });
+    frames.shift()!(0);
+    await Promise.resolve();
+    expect(finish).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(1);
+    if (how === 'loaded') loaded = true;
+    if (how === 'underground') visible = false;
+    if (how === 'reseed') leave();
+    if (how === 'removed') source.destroy();
+    frames.shift()!(16);
+    await pending;
+    expect(finish).toHaveBeenCalledOnce();
+    expect(frames).toHaveLength(0);
+    source.destroy();
+  });
+
+  it('never schedules a wait or a raster job for a camera below the surface', async () => {
+    const { options, wait, source } = open();
+    options.success({ item: { getDrawArea: () => null, getFullyLoaded: () => false } });
+    await wait();
+    expect(pool.render).not.toHaveBeenCalled();
+    source.destroy();
+  });
+
+  it('propagates surface startup and worker failures instead of waiting indefinitely', async () => {
+    const failed = open();
+    failed.options.error();
+    await expect(failed.wait()).rejects.toThrow('Could not open NG+ surface');
+    const { options, wait, source } = open();
+    options.success({ item: { getDrawArea: () => ({}), getFullyLoaded: () => false } });
+    pool.render.mockRejectedValueOnce(new Error('worker unavailable'));
+    const job = { tile: { level: source.maxLevel, x: 0, y: 0 }, fail: vi.fn() };
+    await source.downloadTileStart(job);
+    expect(job.fail).toHaveBeenCalledOnce();
+    await expect(wait()).rejects.toThrow('NG+ surface tile failed');
+    source.destroy();
+  });
 
   it('requests only visible changed cells with absolute coordinates and the selected sample step', async () => {
     const { source, options, added } = open();

@@ -18,6 +18,8 @@ export function addNGPlusSurface(viewer: any, seed: number, pixels: Uint32Array,
   const source = new OpenSeadragon.TileSource({ width, height, tileSize: TILE_SIZE, tileOverlap: 0, minLevel: 0, maxLevel });
   const pool = sharedCpuTerrainPool();
   const generation = pool.context({ kind: 'ng-plus-surface', seed, pixels, cells, sky: selectedSky(viewer) });
+  let surface: { getDrawArea(): unknown; getFullyLoaded(): boolean } | undefined;
+  let failure: Error | undefined;
   const serial = ++nextSource;
   function bounds(level: number, column: number, row: number) {
     const step = 2 ** (maxLevel - level);
@@ -52,7 +54,10 @@ export function addNGPlusSurface(viewer: any, seed: number, pixels: Uint32Array,
       ctx.putImageData(new ImageData(new Uint8ClampedArray(data.pixels), tile.width, tile.height), 0, 0);
       job.finish(ctx, null, 'context2d');
     } catch (error) {
-      if (!controller.signal.aborted) job.fail(String(error));
+      if (!controller.signal.aborted) {
+        if (isCurrent() && !generation.released) failure = new Error('NG+ surface tile failed', { cause: error });
+        job.fail(String(error));
+      }
     }
   };
   source.downloadTileAbort = (job: any) => job.userData?.surfaceAbort?.abort();
@@ -65,8 +70,22 @@ export function addNGPlusSurface(viewer: any, seed: number, pixels: Uint32Array,
   try {
     viewer.addTiledImage({ tileSource: source, x: originX, y: originY, width,
       success: ({ item }: any) => {
-        if (isCurrent()) onAdd(item);
+        if (isCurrent()) { surface = item; onAdd(item); }
         else viewer.world.removeItem(item);
-      }, error: () => source.destroy() });
+      }, error: () => {
+        failure = new Error('Could not open NG+ surface');
+        source.destroy();
+      } });
   } catch (error) { source.destroy(); throw error; }
+  // Check at publication, after scenes have loaded in parallel. OSD leaves
+  // fullyLoaded unchanged when a pan takes the layer out of view, so waiting
+  // only for its fully-loaded-change event could strand an underground view.
+  return async function waitForVisibleSurface() {
+    while (isCurrent()) {
+      if (surface && (!surface.getDrawArea() || surface.getFullyLoaded())) return;
+      if (failure) throw failure;
+      if (generation.released) return;
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    }
+  };
 }
