@@ -1,7 +1,14 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import { SkyMatte } from "../src/sky/matte";
+import { painterFromArchive } from "../src/sky/art";
+import { startingSky } from "../src/sky/start-state";
+import { createPlaneOwnership } from "../src/telescope/terrain-policy";
+import { createWorldMaterialSampler } from "../src/telescope/world-material-sampler";
+import { MATERIAL_NAMES_BY_ID } from "../lib/noita-telescope-vm/js/engine_resolve/engine_data.js";
+import { expectedMaterials, loadFixture } from "../lib/noita-telescope-vm/test/helpers/fixtures.mjs";
 
 function load(name: string) {
   return Uint8Array.from(
@@ -67,6 +74,60 @@ it("opens the high Hills strip, temple windows and air around Minä while preser
   }
   expect(await coverage(216, -92)).toBe(255);
   expect(await coverage(1050, 150)).toBe(0);
+});
+
+it("matches the Watchtower's isolated slab with grid and rigid-body updates paused", async () => {
+  // Noita dev, Regular NG0, 2026-12-12. Frame 23 one-cell material checks
+  // with DEBUG_PAUSE_GRID_UPDATE and DEBUG_PAUSE_BOX2D enabled. The crossing
+  // was positive for templeslab_static and negative for air.
+  const seed = 786433191;
+  const { generate } = await import("../lib/noita-telescope-vm/test/helpers/generate.mjs");
+  const { W, layers, biomeData } = await generate({ seed });
+  const sample = createWorldMaterialSampler({ seed, worldSize: W, tileLayers: layers, biomeData });
+  const material = (x: number, y: number) => MATERIAL_NAMES_BY_ID[sample(x, y)];
+  const slab = "templeslab_static", air = "air";
+  const profile = [slab, slab, slab, air, air, air, air, air, air, air, slab, air, air, air];
+  expect(profile.map((_, i) => material(14215 + i, -663))).toEqual(profile);
+  expect(profile.map((_, i) => material(14225, -673 + i))).toEqual(profile);
+  expect(material(14214, -660)).toBe(slab);
+  for (const [x, y] of [[14216, -661], [14215, -660], [14217, -658], [14218, -657], [14220, -661], [14244, -688]])
+    expect(material(x, y), String([x, y])).toBe(air);
+});
+
+it("shows the seeded sky through the Watchtower opening and preserves the captured slab edge", async () => {
+  const capture = loadFixture("watchtower_slabs");
+  const { x, y, w: width, h: height } = capture.world;
+  const rect = { x, y, width, height, step: 1 };
+  const alpha = await fixture().matte.raster(rect);
+  if (!alpha) throw new Error("Missing Watchtower sky mask");
+  const at = (wx: number, wy: number) => (wy - y) * width + wx - x;
+  const opening = at(14225, -663), edge = at(14217, -663);
+  const materials = expectedMaterials(capture)!;
+  // Same frame with normal updates: the opening now tests positive for air
+  // and negative for templeslab_static. The two controls remain unchanged.
+  expect([capture.seed, capture.ngPlus]).toEqual([786433191, 0]);
+  expect([materials[opening], materials[at(14215, -663)], materials[at(14218, -663)]])
+    .toEqual(["air", "templeslab_static", "air"]);
+  expect([alpha[opening], alpha[edge]]).toEqual([255, 0]);
+
+  // Independent 64×64 DZI crops, level 17/62_60.webp, Regular and dynamic.
+  // Opaque black maps to 255 and every other pixel to 0. Fourteen of the
+  // material dump's air cells have visible dark artwork in both captures.
+  expect(createHash("sha256").update(alpha).digest("hex")).toBe(
+    "1da064d2188d32176b8cf2513fdbafcfb83d87bdb0285ec398658aaf868ee554",
+  );
+
+  const { generate } = await import("../lib/noita-telescope-vm/test/helpers/generate.mjs");
+  const { W, layers, biomeData, GENERATOR_CONFIG } = await generate({ seed: capture.seed });
+  const ownership = createPlaneOwnership(layers, biomeData.pixels, biomeData.pixels, GENERATOR_CONFIG, W);
+  expect(ownership.at(14225, -663)).toBe(-1);
+  const art = readFileSync(new URL("../src/sky/sky-art.bin", import.meta.url));
+  const state = startingSky(capture.seed, 0, new Date("2026-12-12T00:05:00Z"));
+  const paint = await painterFromArchive(Uint8Array.from(art).buffer, state);
+  const rgba = paint(rect, alpha);
+  // Browser observation at native scale and the same seed and UTC hour.
+  expect([...rgba.subarray(4 * opening, 4 * opening + 4)]).toEqual([164, 164, 163, 255]);
+  expect(rgba[4 * edge + 3]).toBe(0);
 });
 
 it("keeps native sky continuous through window frames, grass and captured props", async () => {
