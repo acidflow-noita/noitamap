@@ -4,7 +4,7 @@ import { localeAssetsPlugin } from "./build_scripts/vite-locales.ts";
 import { packedTerrainTexturesPlugin } from "./build_scripts/vite-terrain-textures.ts";
 import { terrainShaderBitsPlugin } from "./build_scripts/vite-terrain-shaders.ts";
 import { defineConfig, withFilter, type Plugin } from "vite";
-import { telescopeBrowserPlugin } from "./build_scripts/vite-telescope-browser.ts";
+import { telescopeBrowserFilter, telescopeBrowserPlugin } from "./build_scripts/vite-telescope-browser.ts";
 import { createSceneInputs, telescopeScenesPlugin } from "./build_scripts/vite-telescope-scenes.ts";
 import { createRuntimeAssetInputs, dataArchivesPlugin } from "./build_scripts/vite-data-archives.ts";
 import { atlasChunksPlugin } from "./build_scripts/vite-atlas-chunks.ts";
@@ -49,7 +49,7 @@ const sceneInputs = createSceneInputs(import.meta.dirname);
 const runtimeAssetInputs = createRuntimeAssetInputs(import.meta.dirname);
 const browserTelescopePlugin = () => withFilter(
   telescopeBrowserPlugin([TELESCOPE_JS, resolve(import.meta.dirname, "lib/noita-telescope-vm/js")]),
-  { transform: { id: /\/(?:image_processing|translations|png_sanitizer|utils|pixel_scene_generation|icon_sheets|tile_generator|poi_scanner|terrain_renderer|lattice_builder)\.js$/ } },
+  { transform: { id: telescopeBrowserFilter } },
 );
 const terrainBitsPlugin = () => withFilter(
   terrainShaderBitsPlugin(resolve(import.meta.dirname, "lib/noita-telescope-vm/js")),

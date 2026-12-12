@@ -141,6 +141,21 @@ export async function browserTelescopeSource(code: string, id: string) {
         'const index = indexByColor.get(colorInt) ?? null;');
     source = source.replace(original, indexed);
   }
+  if (id.endsWith("/engine_resolve/bitmap_caves.js")) {
+    const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
+    if (hash !== '712888529fd4892039d1a0cde02a9df4e258b0dc4b1e78dad1bc5b756accc412')
+      throw new Error(`Review changed Telescope cave caches: ${id}`);
+    // Pages and persistent workers can visit arbitrarily many seeds. Keep two
+    // complete sets of grids (currently 4 MiB per realm) and noise offsets.
+    // Evict only on insertion so pixel sampling remains a plain Map lookup.
+    replaceExpected(/const gridCache = new Map\(\);/,
+      'const gridLimit = 2 * Object.keys(CAVES_SETUP).length;\n$&', 'cave grid capacity');
+    replaceExpected(/gridCache\.set\(ck, g\);/,
+      'if (gridCache.size >= gridLimit) gridCache.delete(gridCache.keys().next().value);\n\t\t$&', 'cave grids');
+    replaceExpected(/_bnCache\.set\(worldSeed, v\);/,
+      'if (_bnCache.size >= 2) _bnCache.delete(_bnCache.keys().next().value);\n\t$&', 'cave noise offsets');
+    return { code: source, map: null };
+  }
   if (id.endsWith("/engine_resolve/lattice_builder.js")) {
     // Keep the submodule intact. Audit again if upstream changes the vote's
     // semantics; applying an old replacement to a new implementation is unsafe.
@@ -262,12 +277,21 @@ export async function browserTelescopeSource(code: string, id: string) {
   return { code: result.code, map: result.map };
 }
 
+// Share the allowlist with Vite's native hook filter. A transform registered
+// only inside the plugin would otherwise be silently skipped in production.
+const browserModules = [
+  'image_processing', 'translations', 'png_sanitizer', 'utils', 'pixel_scene_generation',
+  'icon_sheets', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer',
+  'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves',
+];
+export const telescopeBrowserFilter = new RegExp(`/(?:${browserModules.join('|')})\\.js$`);
+
 export function telescopeBrowserPlugin(directories: string[]): Plugin {
   let production = false;
   const files = new Set(
     directories.flatMap((dir) =>
-      ["image_processing.js", "translations.js", "png_sanitizer.js", "utils.js", "pixel_scene_generation.js", "icon_sheets.js", "tile_generator.js", "pathfinding.js", "poi_scanner.js", "gl/terrain_renderer.js", "engine_resolve/lattice_builder.js"].map(
-        (name) => resolve(dir, name).replace(/\\/g, "/"),
+      browserModules.map(
+        (name) => resolve(dir, name + '.js').replace(/\\/g, "/"),
       ),
     ),
   );
