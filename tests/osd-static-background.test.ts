@@ -418,6 +418,35 @@ it('drops pending overview work on map removal and ignores the old in-flight res
   } finally { warning.mockRestore(); f.complete(); f.close(); }
 });
 
+it('keeps only the incoming sky at the current camera safe from eviction during a crowded swap', async () => {
+  const tiles = Array.from({ length: 3 }, () => ({ loaded: true, beingDrawn: false }));
+  const item = {
+    source: { __seededSkyDetail: true, minLevel: 0, maxLevel: 17, getPixelRatio: () => ({ x: 1 }) },
+    minPixelRatio: 0.5, savedCutOffLevel: 8, opacity: 0,
+    tilesMatrix: { 16: [[tiles[0]], [tiles[1]]], 15: [[tiles[2]]] },
+    getDrawArea: () => ({}), getBoundsNoRotate: () => ({ width: 1 }),
+    _visitTiles: (_level: number, _area: unknown, visit: (x: number, y: number) => boolean) => visit(0, 0),
+  };
+  let count = 201;
+  const cache = { _maxCacheItemCount: 200, numCachesLoaded: () => count,
+    _freeOldRecordRoutine: () => tiles.map(t => t.beingDrawn) };
+  const viewer = Object.assign(new OSD.EventSource(), {
+    tileCache: cache, viewport: { deltaPixelsFromPointsNoRotate: () => ({ x: 0.25 }) },
+    world: Object.assign(new OSD.EventSource(), { getItemCount: () => 1, getItemAt: () => item, getIndexOfItem: () => 0 }),
+  });
+  const dispose = installStaticBackgroundResidency(viewer);
+  try {
+    await Promise.resolve();
+    expect(cache._freeOldRecordRoutine()).toEqual([true, false, false]);
+    expect(tiles.every(t => !t.beingDrawn)).toBe(true);
+    count = 200;
+    expect(cache._freeOldRecordRoutine()).toEqual([false, false, false]);
+    count = 201;
+    item.opacity = 1;
+    expect(cache._freeOldRecordRoutine()).toEqual([false, false, false]);
+  } finally { dispose(); }
+});
+
 it('changes the sky across three capture worlds in one draw and preserves the foreground at native zoom', async () => {
   const f = await appFixture(), { viewer } = f;
   const bounds = new Map(f.sources.map(source => [source.tilesUrl,

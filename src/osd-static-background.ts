@@ -19,9 +19,20 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   let queue: Entry[] = [], bytes = 0, disposed = false, scheduled = false;
   const originalFree = cache._freeOldRecordRoutine;
   const protectedFree = function(this: any, ...args: any[]) {
-    // Protect only these bounded overview pixels, even while a different
-    // source (including a level-zero overlay) adds data between draw passes.
+    // Keep the bounded overview pixels even while a different source adds
+    // data between draw passes.
     const flags = [...pinned].map(tile => [tile, tile.beingDrawn] as const);
+    // An incoming sky is transparent until its visible detail is complete.
+    // OSD cannot mark those tiles as drawn yet. A crowded camera can evict
+    // the first tiles before the last arrive, blocking the swap indefinitely.
+    // Protect only the current camera level while it is waiting to be shown.
+    if (this.numCachesLoaded?.() > this._maxCacheItemCount) {
+      visitCamera(true, (item, level, x, y) => {
+        const tile = item.tilesMatrix[level]?.[x]?.[y];
+        if (tile?.loaded && !tile.beingDrawn) flags.push([tile, tile.beingDrawn]);
+        return true;
+      }, true);
+    }
     for (const [tile] of flags) tile.beingDrawn = true;
     try { return originalFree.apply(this, args); }
     finally { for (const [tile, drawn] of flags) tile.beingDrawn = drawn; }
@@ -90,10 +101,11 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   // OSD chooses detail levels from the displayed zoom, even when it loads
   // tile coordinates from the destination. Request the destination level
   // explicitly so a zoom never has to enlarge the static overview to start it.
-  function visitCamera(current: boolean, visit: (item: any, level: number, x: number, y: number) => boolean) {
+  function visitCamera(current: boolean, visit: (item: any, level: number, x: number, y: number) => boolean,
+    incomingSky = false) {
     for (const item of cameraImages) {
       const source = item.source;
-      if (!item.opacity) continue;
+      if (incomingSky ? (!source.__seededSkyDetail || item.opacity) : !item.opacity) continue;
       const area = current ? item.getDrawArea() : item.getLoadArea();
       if (!area) continue;
       const pitch = viewer.viewport.deltaPixelsFromPointsNoRotate(source.getPixelRatio(source.maxLevel), current).x
