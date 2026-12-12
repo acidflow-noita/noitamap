@@ -101,12 +101,17 @@ export function createMarkerArt(width: number, height: number, sheet: HTMLImageE
       const plan = planFor(ctx.getTransform(), width, height, ctx.canvas);
       // Regional images are exact only at their original camera. A scaled or
       // translated bitmap can lose tiny sprites between device pixels.
-      if (!plan || (!plan.world && moving())) { pending = undefined; return false; }
-      request(plan);
+      if (!plan) { pending = undefined; return false; }
+      const inMotion = moving();
+      if (inMotion && !plan.world) { pending = undefined; return false; }
+      // The complete overview already covers each intermediate camera. Drop
+      // any queued view and request exact device pixels when motion stops.
+      if (inMotion && world) pending = undefined;
+      else request(plan);
       const exact = same(frame?.plan, plan.view);
       // Once a camera settles, draw its original sprites until the exact bitmap
       // is ready. A stale, resampled image must never replace the settled view.
-      if (!exact && (!world || !moving())) return false;
+      if (!exact && (!world || !inMotion)) return false;
       ctx.save();
       try {
         if (exact) {

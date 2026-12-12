@@ -31,10 +31,15 @@ it('uses original device coordinates for settled sprites and complete world cove
     report!({ data: { image, world } }); await ready;
     expect(art.draw(context, () => false)).toBe(true);
     expect(context.drawImage).toHaveBeenLastCalledWith(image, 0, 0);
-    matrix.e += 16;
-    expect(art.draw(context, () => true)).toBe(true);
-    expect(context.drawImage).toHaveBeenLastCalledWith(world, 0, 0);
+    for (let i = 0; i < 16; i++) {
+      matrix.e += 1;
+      expect(art.draw(context, () => true)).toBe(true);
+      expect(context.drawImage).toHaveBeenLastCalledWith(world, 0, 0);
+    }
+    expect(posted).toHaveBeenCalledTimes(2);
     expect(art.draw(context, () => false)).toBe(false);
+    expect(posted).toHaveBeenCalledTimes(3);
+    expect(posted.mock.calls[2][0].view.matrix[4]).toBe(matrix.e);
     report!({ data: { image: next } });
     expect(art.draw(context, () => false)).toBe(true);
     expect(context.drawImage).toHaveBeenLastCalledWith(next, 0, 0);
@@ -75,5 +80,41 @@ it('keeps regional sprites at the live camera throughout a zoom and caches only 
     expect(art.draw(context, () => false)).toBe(true);
     expect(context.drawImage).toHaveBeenLastCalledWith(next, 0, 0);
     expect(image.close).toHaveBeenCalledOnce();
+  } finally { art.dispose(); }
+});
+
+
+it('discards a queued settled view if a new overview gesture starts before the previous reply', async () => {
+  vi.stubGlobal('DOMMatrix', DOMMatrix);
+  vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
+  const posted = vi.fn();
+  let report: (event: unknown) => void;
+  vi.stubGlobal('Worker', class {
+    postMessage = posted;
+    terminate() {}
+    set onmessage(fn: (event: unknown) => void) { report = fn; }
+  });
+  const matrix = new DOMMatrix([0.02, 0, 0, 0.02, 0, 0]);
+  const context = { canvas: { width: 1200, height: 800 }, getTransform: () => matrix, resetTransform: vi.fn(),
+    transform: vi.fn(), globalAlpha: 1, save: vi.fn(), restore: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
+  const art = createMarkerArt(100000, 70000, {} as HTMLImageElement, async () => new Float64Array(7), vi.fn());
+  const image = { close: vi.fn() }, world = { close: vi.fn() }, obsolete = { close: vi.fn() };
+  try {
+    // A first wide view still starts the worker even during navigation.
+    expect(art.draw(context, () => true)).toBe(false);
+    await vi.waitFor(() => expect(posted).toHaveBeenCalledTimes(2));
+    report!({ data: { image, world } });
+    matrix.e = -10;
+    expect(art.draw(context, () => false)).toBe(false);
+    matrix.e = -20;
+    expect(art.draw(context, () => false)).toBe(false);
+    matrix.e = -30;
+    expect(art.draw(context, () => true)).toBe(true);
+    report!({ data: { image: obsolete } });
+    expect(obsolete.close).toHaveBeenCalledOnce();
+    expect(posted).toHaveBeenCalledTimes(3);
+    expect(art.draw(context, () => false)).toBe(false);
+    expect(posted).toHaveBeenCalledTimes(4);
+    expect(posted.mock.calls[3][0].view.matrix[4]).toBe(-30);
   } finally { art.dispose(); }
 });

@@ -83,6 +83,25 @@ function referenceTile(f: ReturnType<typeof fixture>, level: number, x: number, 
 }
 
 describe("scene artwork tiles through native canvas and installed OSD loader", () => {
+  it.each([0.125, 0.725, 1, 1.75])("preserves native and resized artwork in the same camera at %s scale", scale => {
+    const f = fixture(undefined, true);
+    const actual = createCanvas(580, 370).getContext('2d');
+    const reference = createCanvas(580, 370).getContext('2d');
+    const dx = 0.375, dy = -0.125;
+    try {
+      f.source.__drawViewport(actual, { imageToViewportCoordinates: (x: number, y: number) => ({ x, y }) },
+        { pixelFromPoint: ({ x, y }: { x: number; y: number }) => ({ x: x * scale + dx, y: y * scale + dy }) });
+      reference.imageSmoothingEnabled = false;
+      reference.setTransform(scale, 0, 0, scale, dx, dy);
+      for (const item of f.items) {
+        const image = f.bitmapByKey.get(item.sceneKey)!;
+        reference.drawImage(image as any, 0, 0, image.width, image.height,
+          item.osdX - f.originX, item.osdY - f.originY, item.w, item.h);
+      }
+      expect(hash(actual)).toBe(hash(reference));
+    } finally { f.source.destroy(); }
+  });
+
   it("schedules a border-only tile below native zoom and keeps authored scenes above the border", async () => {
     const edge = { x: 1540, y: 288 };
     const edges: WorldEdgeDetail = {

@@ -75,6 +75,13 @@ export function createPixelSceneTileSource(options: {
   source.hasCachedTile = (tile: { level: number; x: number; y: number }) =>
     cache.has(source.getTileUrl(tile.level, tile.x, tile.y));
   source.hasTransparency = () => true;
+  // A layer leases these images for its lifetime. Resolve native-size art
+  // once, keeping lazy floors on the live path until their textures arrive.
+  const nativeArt = items.map(scene => {
+    if (scene.loadBitmap) return;
+    const image = bitmapByKey.get(scene.sceneKey);
+    return image && image.width === scene.w && image.height === scene.h ? image : undefined;
+  });
   const batch = options.renderer && items.length >= 512 && items.every(s => !s.loadBitmap && bitmapByKey.has(s.sceneKey))
     ? packScenes(items.map(s => ({ x: s.osdX - originX, y: s.osdY - originY, width: s.w, height: s.h,
       bitmap: bitmapByKey.get(s.sceneKey)! })), 8192, 64 * 1024 * 1024)
@@ -94,6 +101,11 @@ export function createPixelSceneTileSource(options: {
       const hits = paintOrder?.(bounds.left, bounds.top, bounds.right, bounds.bottom) ?? [];
       for (const id of hits) {
         const scene = items[id];
+        const image = nativeArt[id];
+        if (image) {
+          context.drawImage(image, scene.osdX - originX, scene.osdY - originY);
+          continue;
+        }
         let bitmap = bitmapByKey.get(scene.sceneKey);
         if (!bitmap && scene.loadBitmap) {
           if (!viewportLoads.has(scene.sceneKey)) {
@@ -284,6 +296,7 @@ export function createPixelSceneTileSource(options: {
     for (const work of inflight.values()) work.aborted = true;
     inflight.clear();
     if (batch) options.renderer?.release(batch);
+    nativeArt.length = 0;
     cache.clear();
     edges?.dispose();
     if (options.releaseBitmaps) options.releaseBitmaps();
