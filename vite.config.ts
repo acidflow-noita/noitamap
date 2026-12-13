@@ -103,6 +103,12 @@ export default defineConfig({
       name: "respect-caller-chunking",
       config(config) {
         for (const options of [config.build?.rollupOptions, config.build?.rolldownOptions]) {
+          const input = options?.input;
+          const entries = typeof input === 'string' ? [input] : Array.isArray(input) ? input : Object.values(input ?? {});
+          // The native map baker and GLES fixtures load modules in Node.
+          // A browser preload link requires a real document and DOM head.
+          if (config.build && entries.length && entries.every(entry => !entry.endsWith('.html')))
+            config.build.modulePreload = false;
           const outputs = options?.output;
           for (const output of Array.isArray(outputs) ? outputs : outputs ? [outputs] : []) {
             if (output.manualChunks) delete output.codeSplitting;
