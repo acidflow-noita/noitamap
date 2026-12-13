@@ -1,6 +1,7 @@
 import { bakedImages } from './baked-tile-cache';
 import { bakedWorldMembers } from "./world-coverage";
 import { reconcileTempleCrystals } from "./temple-crystals";
+import { repairSnowyChasmItems } from "./snowy-chasm-items";
 import { finalizeGeneration } from "./finalize-generation";
 import { getAllPOIsFlat } from "./poi-inventory";
 import { PHYSICS_SPRITES_VERSION, reconcileScaleStones } from './scale-stones';
@@ -149,6 +150,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
   const reportInventory: ReportInventorySnapshot = { version: 3, seed: base.seed, worlds: {} };
   let inventoryComplete = true;
   let repairedLoadout = false;
+  let repairedChasm = false;
   for (const f of files) {
     for (const [key, pois] of Object.entries(f.poisByPW)) {
       // Older daily bakes hardcoded isDaily=false for static spawns. Repair
@@ -164,6 +166,13 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
             return { ...poi, items: getStartingLoadout(f.seed, true, "normal", f.calendar).items };
           })
         : pois;
+      if (f.gameMode === 'nightmare' || f.ngPlus > 0) {
+        const cleaned = repairSnowyChasmItems(poisByPW[key], f.pixelScenesByPW?.[key] ?? []);
+        if (cleaned !== poisByPW[key]) {
+          poisByPW[key] = cleaned;
+          repairedChasm = true;
+        }
+      }
     }
     for (const [k, scenes] of Object.entries(f.pixelScenesByPW || {})) {
       pixelScenesByPW[k] = (scenes as any[]).map((s) => ({ ...s, imgElement: null }));
@@ -215,7 +224,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
     pixelScenesByPW,
     eyes: undefined,
   }) as GenerationResult;
-  if (repairedLoadout) result.reportInventory = createReportInventorySnapshot(result.seed,
+  if (repairedLoadout || repairedChasm) result.reportInventory = createReportInventorySnapshot(result.seed,
     getAllPOIsFlat(result), result.parallelWorlds);
   return result;
 }

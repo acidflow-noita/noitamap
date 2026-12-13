@@ -71,7 +71,7 @@ it('leaves fresh Daily and unknown previous publications to the main request', a
 });
 
 it('starts the exact NG+ read while controls load and passes the same pending snapshot to the first request', async () => {
-  const key = '42-sea_lava|p1:' + PILLAR_FLAG_ORDER[0] + '|ng-plus-7';
+  const key = '42-sea_lava|p1:' + PILLAR_FLAG_ORDER[0] + '|ng-plus-7|snowchasm-items-v1';
   const flags = encodePillarFlags([PILLAR_FLAG_ORDER[0]]);
   const header = { seed: 42, ngPlus: 7, skyStartedAt: 123 };
   let complete!: (value: object) => void;
@@ -101,7 +101,7 @@ it('forwards a late header to its owner, including on a custom Nightmare seed', 
   let report!: NonNullable<Parameters<typeof getCachedGeneration>[1]>;
   read.mockImplementationOnce(async (_, observe) => { report = observe!; return null; });
   await start('m=nightmare-dynamic-main-branch&se=0&u=none');
-  const key = '0-|p-|nightmare-wang-v3';
+  const key = '0-|p-|nightmare-wang-v3|snowchasm-items-v1';
   expect(fetchDailySeed).not.toHaveBeenCalled();
   expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function));
   const notify = vi.fn();

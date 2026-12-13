@@ -8,6 +8,7 @@ export async function generateFixture(
   fullPixels: boolean,
   seed: number,
   includeTerrain = false,
+  { gameMode = "normal", ngPlus = 0 } = {},
 ) {
   setFullPixelTerrainForBake(fullPixels);
   installTelescopeShim();
@@ -18,7 +19,7 @@ export async function generateFixture(
       : await import("./legacy-generation-exports");
   unlocks.setUnlocks(Object.keys(unlocks.UNLOCKABLES));
   settings.updateSettings({
-    gameMode: "normal",
+    gameMode,
     clearSpawnPixels: true,
     recolorMaterials: true,
     enableEdgeNoise: true,
@@ -29,7 +30,8 @@ export async function generateFixture(
     excludeEdgeCases: false,
     showEnemies: true,
   });
-  const base = await png.loadPNG("./data/biome_maps/biome_map.png");
+  const name = ngPlus > 0 ? "biome_map_newgame_plus" : gameMode === "nightmare" ? "biome_map_nightmare" : "biome_map";
+  const base = await png.loadPNG(`./data/biome_maps/${name}.png`);
   for (let i = 0; i < base.data.length; i += 4) {
     if (
       base.data[i] === 0 &&
@@ -44,9 +46,8 @@ export async function generateFixture(
       entry.wangData = await png.loadPNG(entry.wangFile);
   }
   await scenes.loadPixelSceneData();
-  const w = biome.BIOME_CONFIG.W_NG0,
-    h = biome.BIOME_CONFIG.H_NG0;
-  const biomeData = biome.generateBiomeData(seed, 0, "normal", base.data, w, h);
+  const { width: w, height: h } = base;
+  const biomeData = biome.generateBiomeData(seed, ngPlus, gameMode, base.data, w, h);
   for (let i = 0; i < biomeData.pixels.length; i++)
     biomeData.pixels[i] = (biomeData.pixels[i] | 0xff000000) >>> 0;
   const layers = await tiles.generateBiomeTiles(
@@ -55,11 +56,11 @@ export async function generateFixture(
     h,
     config.GENERATOR_CONFIG,
     seed,
+    ngPlus,
     0,
-    0,
-    "normal",
+    gameMode,
   );
-  const tileSpawns = scanner.prescanSpawnFunctions(layers, false, "normal");
+  const tileSpawns = scanner.prescanSpawnFunctions(layers, ngPlus > 0, gameMode);
   return {
     ...(includeTerrain
       ? { tileLayers: layers, generatorConfig: config.GENERATOR_CONFIG }
@@ -67,8 +68,8 @@ export async function generateFixture(
     biomeData,
     tileSpawns,
     seed,
-    ngPlus: 0,
-    gameMode: "normal",
+    ngPlus,
+    gameMode,
     fullPixels,
     workerScenes: snapshotWorkerScenes(scenes, fullPixels),
     perks: {},

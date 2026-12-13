@@ -296,6 +296,8 @@ try {
           : await fixture.generateFixture(
               workerData.fullPixels,
               workerData.seed,
+              false,
+              workerData,
             ),
       graphics: graphics
         ? { renderer: graphics.renderer, draws: graphics.draws }

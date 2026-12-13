@@ -122,6 +122,35 @@ describe.sequential(
         ),
       ).rejects.toThrow(/scanning main-plane spawns[\s\S]*TypeError/);
     }, 60000);
+    it.each([false, true])("keeps Snowy Chasm altars without inventing pickups (full=%s)", async fullPixels => {
+      // Dec 13 game capture. The parent altar is in Fungicave or Robobase,
+      // but Noita dispatches its inner marker to winter.lua at the scene center.
+      const fixture = await execute({ mode: "fixture", entry: fixtureEntry, output: fixtureOutput,
+        seed: 786433191, gameMode: "nightmare", fullPixels });
+      const result = await execute({ entry: workerEntry, output }, { ...fixture.data, pw: 0 });
+      expect(fixture.missing).toEqual([]);
+      expect(result.missing).toEqual([]);
+      const { pois, pixelScenes } = result.data;
+      for (const [name, x, y] of [
+        ["potion_altar", -10239, 7770], ["potion_altar", -10689, 8200], ["wand_altar_vault", 7056, 4607],
+      ]) expect(pixelScenes).toContainEqual(expect.objectContaining({ name, x, y }));
+      for (const [x, y] of [[-10229, 7779], [-10679, 8209], [7066, 4616]])
+        expect(pois.find((p: any) => p.x === x && p.y === y)).toBeUndefined();
+      // Nearby in the same scan, Fungicave actually loaded a wand.
+      expect(pois).toContainEqual(expect.objectContaining({ type: "wand", x: -10229, y: 8088 }));
+    }, 60000);
+    it.each([
+      { seed: 355, ngPlus: 0, gameMode: "nightmare", pw: 0, x: 4601, y: 5317, keeps: "treasure" },
+      { seed: 88487408, ngPlus: 4, gameMode: "normal", pw: 1, x: 26101, y: 11287, keeps: "music_machine" },
+    ])("keeps valid Snowy Chasm POIs after a winning shop roll on $seed", async ({ seed, ngPlus, gameMode, pw, x, y, keeps }) => {
+      // The game rolled 1/30 at both sites. winter.lua cannot call its
+      // missing generate_shop_item helper, so neither creates a spell.
+      const fixture = await execute({ mode: "fixture", entry: fixtureEntry, output: fixtureOutput,
+        seed, ngPlus, gameMode, fullPixels: true });
+      const result = await execute({ entry: workerEntry, output }, { ...fixture.data, pw });
+      expect(result.data.pois.find((p: any) => p.item === "spell" && p.x === x && p.y === y)).toBeUndefined();
+      expect(result.data.pois.some((p: any) => p.biome === "winter_caves" && p.item === keeps)).toBe(true);
+    }, 60000);
     it("uses the original Crypt pixels and Pyramid callbacks in approximate rooms", async () => {
       // A single 0x00ac33 Wang marker rolls three different rooms. The
       // archived pyramid.lua and director_helpers.lua select these nine

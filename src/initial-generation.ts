@@ -14,7 +14,9 @@ import { getCachedGeneration } from './telescope/tile-cache';
 import { decodeUnlocks, getUnlocksFromURL, getUrlUnlockKind } from './unlocks';
 
 export function generationCacheKey(seed: number, unlockKey: string, isDaily: boolean, mode: DynamicGameMode, ngPlus = 0): string {
-  return `${seed}-${unlockKey}${ngPlus > 0 ? `|ng-plus-${ngPlus}` : ""}${mode === "nightmare" ? "|nightmare-wang-v3" : ""}${isDaily ? "|daily-loadout-v1" : ""}`;
+  // Older NG+ and Nightmare records include items from empty Snowy Chasm callbacks.
+  const chasm = ngPlus > 0 || mode === "nightmare" ? "|snowchasm-items-v1" : "";
+  return `${seed}-${unlockKey}${ngPlus > 0 ? `|ng-plus-${ngPlus}` : ""}${mode === "nightmare" ? "|nightmare-wang-v3" : ""}${chasm}${isDaily ? "|daily-loadout-v1" : ""}`;
 }
 
 /** Previewing a URL must not persist a mod payload before its request owns

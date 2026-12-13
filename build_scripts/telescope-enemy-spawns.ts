@@ -33,6 +33,10 @@ export function telescopeEnemySpawns(code: string, id: string) {
       `)
     .replace('trustBiome=false) {', 'trustBiome=false, openPath) {')
     .replace('// Specific biome spawn functions', `
+      // winter.lua disables potion spawns. Its inherited wand callback
+      // has an empty item table and its shop callback has no shop loader.
+      if (biomeName === 'winter_caves' &&
+          (func === 'spawn_potions' || func === 'spawn_wands' || func === 'spawn_shopitem')) return null;
       if ((biomeName === 'excavationsite' || (biomeName === 'coalmine' && openPath)) &&
           (func === 'spawn_small_enemies' || func === 'spawn_big_enemies') &&
           !allowEnemySpawn(biomeData, biomeName, func, x, y, enemyRoll(prng), openPath)) return null;
