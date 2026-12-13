@@ -1,6 +1,6 @@
 import { AppOSD, type ZoomPos } from './app_osd';
 import { isDynamicMap, startMapVersionCheck } from './data_sources/tile_data';
-import { parseURL } from './data_sources/url';
+import { openingURL } from './data_sources/url';
 import { generationToken, startInitialDaily } from './initial-daily';
 import { getStoredRenderer } from './renderer_settings';
 import { measureMapReload, showStartupFailure, startWhenReady } from './startup';
@@ -24,7 +24,7 @@ async function openViewer(mount: HTMLElement, versions: ReturnType<typeof startM
 const handoff = negotiateTabHandoff();
 startWhenReady(async () => {
   if (!await handoff) return;
-  const route = parseURL();
+  const route = openingURL();
   const mount = assertElementById('osContainer', HTMLElement);
   // Ownership is settled. Overlap the existing version probes with the module
   // requests and viewer setup so more static tiles get their final URLs.

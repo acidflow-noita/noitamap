@@ -206,6 +206,25 @@ export function parseURL(href = window.location.toString()): URLState {
   return { pos, map, overlays, sidebarOpen, canvas, seed, dailySeed, ngPlus, query, filters, targetPoiId, spawnCreatureId, seedReportOpen };
 }
 
+/** Public links use integer coordinates and logarithmic zoom. Only a reload
+ * of this history entry may restore the exact camera that produced them.
+ * Reading a link, a mod handoff or a different run always uses its own URL. */
+export function openingURL(): URLState {
+  const route = parseURL();
+  try {
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    const saved = window.history.state?.mapCamera;
+    if (navigation?.type !== 'reload' || !saved || !route.pos || route.targetPoiId) return route;
+    const { x, y, zoom } = saved;
+    const params = new URLSearchParams(window.location.search);
+    if (route.map === saved.map && ['se', 'ds', 'ng'].every(key => params.get(key) === saved[key]) &&
+        [x, y, zoom].every(Number.isFinite) && zoom > 0 && x.toFixed(0) === params.get('x') &&
+        y.toFixed(0) === params.get('y') && logZoomFromZoom(zoom).toFixed(0) === params.get('z'))
+      route.pos = { x, y, zoom };
+  } catch { /* History and navigation timing are optional. */ }
+  return route;
+}
+
 /** Set or clear a requested creature spawn overlay without changing other state. */
 export function updateURLWithCreatureSpawn(id?: string): void {
   const url = new URL(window.location.toString());
@@ -254,7 +273,10 @@ export function updateURL(data: AppState) {
   // Note: we don't dynamically update the URL with the search query character by character
   // If we wanted to, we would set 'q' param here. Let's just leave it out from AppState updates.
   reorderParams(url);
-  window.history.replaceState(null, '', url.toString());
+  const { x, y, zoom } = data.pos;
+  const mapCamera = { x, y, zoom, map: data.map, se: url.searchParams.get('se'),
+    ds: url.searchParams.get('ds'), ng: url.searchParams.get('ng') };
+  window.history.replaceState({ mapCamera }, '', url.toString());
 }
 
 /**
@@ -275,7 +297,7 @@ export function updateURLWithSearch(query: string, filters: Set<string>) {
   }
 
   reorderParams(url);
-  window.history.replaceState(null, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 /**
@@ -307,7 +329,7 @@ export function updateURLWithOverlays(overlays: OverlayKey[]) {
     url.searchParams.delete('o');
   }
   reorderParams(url);
-  window.history.replaceState(null, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 /**
@@ -322,7 +344,7 @@ export function updateURLWithSidebar(isOpen: boolean) {
     url.searchParams.delete('s');
   }
   reorderParams(url);
-  window.history.replaceState(null, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 /**
@@ -337,7 +359,7 @@ export function updateURLWithSeedReport(isOpen: boolean) {
     url.searchParams.delete('seedReport');
   }
   reorderParams(url);
-  window.history.replaceState(null, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 /**
@@ -389,7 +411,7 @@ export function updateURLWithCanvas(canvas: 'map' | 'black' | 'white') {
     url.searchParams.set('c', shortVal);
   }
   reorderParams(url);
-  window.history.replaceState(null, '', url.toString());
+  window.history.replaceState(window.history.state, '', url.toString());
 }
 
 /**
