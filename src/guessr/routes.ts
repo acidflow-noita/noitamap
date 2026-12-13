@@ -1,4 +1,4 @@
-export type GuessPane = 'home' | 'leaderboard' | 'practice' | 'ranked' | 'history' | 'stream' | 'stream-picker' | 'stream-result' | 'pvp' | 'pvp-game';
+export type GuessPane = 'home' | 'leaderboard' | 'practice' | 'demo-history' | 'ranked' | 'history' | 'stream' | 'stream-picker' | 'stream-result' | 'pvp' | 'pvp-game';
 export interface GuessRoute { pane: GuessPane; channel?: string; result?: string; game?: string; transport?: 'twitch' | 'parallel' }
 
 export function guessBackTarget(url: URL, mapUrl: string, from?: string) {
@@ -41,7 +41,8 @@ export function gameIdFromCode(code: string): string | undefined {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 const paths: Record<GuessPane, string> = {
-  home: '/guess/', leaderboard: '/guess/leaderboards/', practice: '/guess/demo/', ranked: '/guess/daily/', history: '/guess/history/',
+  home: '/guess/', leaderboard: '/guess/leaderboards/', practice: '/guess/demo/', 'demo-history': '/guess/demo/history/',
+  ranked: '/guess/daily/', history: '/guess/history/',
   stream: '/guess/stream/', 'stream-picker': '/guess/join/', 'stream-result': '/guess/results/',
   pvp: '/guess/pvp/', 'pvp-game': '/guess/pvp/',
 };
@@ -50,7 +51,7 @@ const validChannel = (value?: string | null) => value && /^[a-z0-9_]{1,25}$/i.te
 
 /** Shared by navigation and the dev server. Assets and OAuth callbacks are excluded. */
 export function isGuessrPagePath(path: string): boolean {
-  return /^\/guess\/(?:demo|daily|history|leaderboards|join|pvp)\/?$/.test(path)
+  return /^\/guess\/(?:demo(?:\/history)?|daily|history|leaderboards|join|pvp)\/?$/.test(path)
     || /^\/guess\/stream(?:\/[a-z0-9_]{1,25})?\/?$/i.test(path)
     || /^\/guess\/results(?:\/[a-f0-9-]{36})?\/?$/.test(path)
     || /^\/guess\/[a-z0-9_]{1,25}\/[0-9abcdefghjkmnpqrstvwxyz]{26}\/?$/i.test(path)

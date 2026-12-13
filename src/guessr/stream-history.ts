@@ -21,16 +21,23 @@ interface HistoryRow {
 let historyPickerId = 0;
 export async function streamHistorySection(main: HTMLElement, channel?: string): Promise<() => void> {
   const section = document.createElement('section'); section.className = 'stream-history';
+  const toolbar = document.createElement('div'); toolbar.className = 'history-toolbar';
   if (!channel) {
-    const heading = document.createElement('h2'); bindText(heading, 'Multiplayer results'); section.append(heading);
-    const { form } = channelResultsForm('', login => {
+    const lookup = document.createElement('div'); lookup.className = 'history-lookup';
+    const { form, input, submit } = channelResultsForm('', login => {
       location.assign(guessRouteUrl('history', location.href, { channel: login }).href);
     });
-    section.append(form);
+    const title = document.createElement('h2'), label = document.createElement('label');
+    const icon = document.createElement('i'); icon.className = 'bi bi-twitch'; icon.setAttribute('aria-hidden', 'true');
+    input.id = label.htmlFor = 'history-channel';
+    bindText(label, 'Find matches by channel');
+    submit.className = 'btn primary';
+    title.append(icon, label); lookup.append(title, form); section.append(lookup);
+    toolbar.append(bindText(document.createElement('h2'), 'Saved on this device'));
   }
-  const status = document.createElement('p'); status.className = 'fine-print'; status.setAttribute('role', 'status');
-  bindText(status, 'Loading results…'); section.append(status); main.append(section);
-  const picker = document.createElement('div'); picker.className = 'stream-history-player'; section.append(picker);
+  const status = document.createElement('p'); status.className = 'history-status'; status.setAttribute('role', 'status');
+  section.append(status, toolbar); main.append(section);
+  const picker = document.createElement('div'); picker.className = 'stream-history-player'; toolbar.append(picker);
   let selected = savedTwitchViewerId() ?? ':host', optionsKey = '', disposePicker = () => {};
   const wrap = document.createElement('div'); wrap.className = 'table-wrap';
   const table = document.createElement('table'); table.className = 'table stream-score-table';
@@ -63,27 +70,35 @@ export async function streamHistorySection(main: HTMLElement, channel?: string):
   const row = (game: HistoryRow) => {
     const line = document.createElement('tr'); line.dataset.gameId = game.id;
     const date = document.createElement('td'), time = document.createElement('time');
+    date.className = 'history-date';
     time.dateTime = new Date(game.finishedAt).toISOString();
     bindText(time, () => new Date(game.finishedAt).toLocaleString(guessrLocale(), { dateStyle: 'medium', timeStyle: 'short' }));
     date.append(time); line.append(date);
     if (!channel) {
-      const host = document.createElement('td'), link = document.createElement('a'); link.textContent = game.hostName;
+      const host = document.createElement('td'), link = document.createElement('a'); host.className = 'history-host'; link.textContent = game.hostName;
       link.href = guessRouteUrl('history', location.origin, { channel: game.channel }).href; host.append(link); line.append(host);
     }
     const person = game.summary?.standings.find(([id]) => id === (selected === ':host' ? game.summary?.hostId : selected));
     const rank = document.createElement('td'), score = document.createElement('td');
     rank.className = 'numeric stream-rank-column'; score.className = 'numeric';
     if (person && game.summary) {
+      bindAttribute(rank, 'data-label', 'Rank'); bindAttribute(score, 'data-label', 'Score');
       bindText(rank, () => `${formatGuessrNumber(person[2])} / ${formatGuessrNumber(game.players ?? game.summary!.standings.length)}`);
       bindAttribute(rank, 'aria-label', 'Rank {{rank}} of {{players}}', () => ({ rank: formatGuessrNumber(person[2]), players: formatGuessrNumber(game.players ?? game.summary!.standings.length) }));
       bindText(score, () => `${formatGuessrNumber(person[3])} / ${formatGuessrNumber(game.summary!.maximum)}`);
     } else if (game.summary) {
-      rank.colSpan = 2; rank.className = 'muted'; bindText(rank, 'This player did not join the game.');
+      rank.colSpan = 2; rank.className = 'muted history-absent'; bindText(rank, 'This player did not join the game.');
     } else { rank.textContent = '—'; score.textContent = '—'; }
     const result = document.createElement('td'), open = document.createElement('a'); open.className = 'btn btn-sm btn-outline theme-secondary';
+    result.className = 'history-action';
     // The deployed site omits referrers. Carry the channel only when browsing its games.
     open.href = guessRouteUrl('stream-result', location.origin, { result: game.id, channel }).href;
-    bindText(open, game.pending ? 'Retry publishing' : 'View results'); result.append(open);
+    if (game.published) {
+      const arrow = document.createElement('i'); arrow.className = 'bi bi-chevron-right'; arrow.setAttribute('aria-hidden', 'true');
+      open.append(bindText(document.createElement('span'), 'View results'), arrow);
+      bindAttribute(open, 'title', 'View results'); bindAttribute(open, 'aria-label', 'View results');
+    } else bindText(open, game.pending ? 'Retry publishing' : 'View results');
+    result.append(open);
     if (!game.published) {
       const note = document.createElement('div'); note.className = 'fine-print';
       bindText(note, 'Saved on this device. Not published yet.'); result.append(note);
@@ -133,13 +148,16 @@ export async function streamHistorySection(main: HTMLElement, channel?: string):
     const localRows = visibleLocal();
     for (const game of localRows.slice(0, localLimit)) entries.set(game.id, game);
     for (const [id, game] of remote) entries.set(id, game);
-    picker.hidden = !entries.size;
-    if (entries.size) renderPicker(entries.values());
+    const hasScores = [...entries.values()].some(game => game.summary?.standings.length);
+    picker.hidden = !hasScores;
+    toolbar.hidden = channel ? !hasScores : !entries.size;
+    table.classList.toggle('history-links-only', !hasScores && !!entries.size);
+    if (hasScores) renderPicker(entries.values());
     const fragment = document.createDocumentFragment();
     for (const game of entries.values()) fragment.append(row(game));
     body.replaceChildren(fragment);
     const waiting = loading || !channel && !localLoaded;
-    if (!entries.size && waiting) {
+    if (channel && !entries.size && waiting) {
       for (let n = 0; n < 3; n++) {
         const line = document.createElement('tr'); line.className = 'placeholder-glow'; line.setAttribute('aria-hidden', 'true');
         for (let column = 0; column < head.children.length; column++) {
@@ -152,11 +170,10 @@ export async function streamHistorySection(main: HTMLElement, channel?: string):
     }
     wrap.hidden = !body.childElementCount;
     if (failure) { status.hidden = false; bindText(status, () => localizedError(failure)); }
-    else if (waiting) { status.hidden = false; bindText(status, 'Loading results…'); }
+    else if (waiting) { status.hidden = !channel; bindText(status, 'Loading results…'); }
     else {
-      status.hidden = channel ? !!entries.size : false;
-      bindText(status, channel ? 'No published game results yet.' : entries.size
-        ? 'Select a streamer to see their saved game results.' : 'No completed games yet.');
+      status.hidden = !!entries.size;
+      if (!entries.size) bindText(status, channel ? 'No published game results yet.' : 'No matches saved on this device yet.');
     }
     table.setAttribute('aria-busy', String(waiting));
     more.disabled = loading || !channel && !localLoaded; more.hidden = !failure && !cursor && localRows.length <= localLimit;

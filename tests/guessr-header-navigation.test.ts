@@ -10,7 +10,7 @@ afterEach(() => {
 it('keeps the original links and keyboard focus when switching header layouts', () => {
   const viewport = Object.assign(new EventTarget(), { matches: false });
   vi.stubGlobal('matchMedia', () => viewport);
-  document.body.innerHTML = '<header><div><a href="/">Map</a></div><nav><a href="/guess/leaderboards/">Leaderboards</a><a href="/guess/history/">Games</a><button>Help</button><button>Updates</button></nav></header>';
+  document.body.innerHTML = '<header><div><a href="/">Map</a></div><nav><a href="/guess/leaderboards/">Leaderboards</a><a href="/guess/history/">Match history</a><button>Help</button><button>Updates</button></nav></header>';
   const [back, scores, games] = document.querySelectorAll('a');
   const [help, updates] = document.querySelectorAll('button');
   const identity = back.parentElement!;

@@ -4,7 +4,15 @@ import { readGuessRoute, guessRouteUrl, isGuessrPagePath, gameCode, gameIdFromCo
 
 const origin = 'http://localhost:5173';
 describe('Guessr page routes', () => {
-  it('returns to the selected Games list without a referrer, even after reloading a result', () => {
+  it('keeps demo history separate from match history on reload and when changing pages', () => {
+    const url = guessRouteUrl('demo-history', new URL('/guess/?lng=de', origin));
+    expect(url.pathname).toBe('/guess/demo/history/');
+    expect(isGuessrPagePath(url.pathname)).toBe(true);
+    expect(readGuessRoute(url)).toEqual({ pane: 'demo-history' });
+    expect(guessRouteUrl('history', url).href).toBe(origin + '/guess/history/?lng=de');
+    expect(readGuessRoute(new URL('/guess/demo/', origin)).pane).toBe('practice');
+  });
+  it('returns to the selected match history without a referrer, even after reloading a result', () => {
     const result = '11111111-1111-4111-8111-111111111111';
     for (const channel of ['wuote', 'daily']) {
       const url = guessRouteUrl('stream-result', origin, { result, channel });

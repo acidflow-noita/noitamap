@@ -23,6 +23,9 @@ it('offers a channel lookup even when this device has no past games', async () =
   const search = main.querySelector<HTMLInputElement>('input[type=search]')!;
   expect(search.placeholder).toBe('Twitch channel');
   expect(search.form?.querySelector('button')?.textContent).toBe('View results');
+  expect(search.labels?.[0].textContent).toBe('Find matches by channel');
+  expect(main.querySelector('[role="status"]')?.textContent).toBe('No matches saved on this device yet.');
+  expect(main.querySelector<HTMLElement>('.history-toolbar')?.hidden).toBe(true);
   expect(main.querySelector<HTMLElement>('.stream-history-player')?.hidden).toBe(true);
   expect(request).not.toHaveBeenCalled();
   dispose();
@@ -50,6 +53,9 @@ it('shows numeric placement and score for the host or any selected player with n
   const dispose = await streamHistorySection(main, 'wuote');
   const rows = () => [...main.querySelectorAll<HTMLTableRowElement>('tbody tr')];
   expect(rows()[0].querySelector('a')!.search).toBe('?channel=wuote');
+  expect(rows()[0].querySelector('a')!.getAttribute('aria-label')).toBe('View results');
+  expect(rows()[0].cells[1].getAttribute('data-label')).toBe('Rank');
+  expect(rows()[0].cells[2].getAttribute('data-label')).toBe('Score');
   expect(rows()[0].cells[1].textContent).toBe('1 / 3');
   expect(rows()[0].cells[2].textContent).toBe('23,000 / 25,000');
   expect(rows()[1].cells[1].textContent).toBe('2 / 2');
@@ -71,6 +77,9 @@ it('lists a chatter’s confirmed game link after refresh without fetching every
   const main = document.createElement('main'); document.body.append(main);
   await streamHistorySection(main);
   expect(main.querySelector('tbody tr')).not.toBeNull();
+  expect(main.querySelector('.history-toolbar h2')?.textContent).toBe('Saved on this device');
+  expect(main.querySelector('.history-links-only')).not.toBeNull();
+  expect(main.querySelector('[role="combobox"]')).toBeNull();
   expect(main.querySelector<HTMLAnchorElement>('a[href$="/guess/wuote/"]')).not.toBeNull();
   expect(main.querySelector<HTMLAnchorElement>(`a[href$="/guess/results/${id}/"]`)).not.toBeNull();
   expect(request).not.toHaveBeenCalled();

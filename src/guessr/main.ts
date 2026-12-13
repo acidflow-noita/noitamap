@@ -235,8 +235,7 @@ function shell(game = false): HTMLElement {
   identity.append(back);
   const directoryLink = (pane: 'leaderboard' | 'history', label: string, icon: string, className: string) => {
     const entry = node('a', 'btn btn-sm btn-outline theme-secondary with-icon ' + className);
-    // Carry a selected channel across pages. Games on a channel's history
-    // page leads back to the directory of saved games.
+    // From a channel's history, the history link returns to the directory.
     const channel = pane === 'history' && route.pane === 'history' ? '' : route.channel ?? '';
     entry.href = guessRouteUrl(pane, url, { channel }).href;
     const glyph = node('i', 'bi bi-' + icon);
@@ -249,7 +248,7 @@ function shell(game = false): HTMLElement {
   };
   const scores = directoryLink('leaderboard', 'Leaderboards', 'trophy', 'guessr-board-link');
   scores.append(newFeatureBadge('leaderboards'));
-  const games = directoryLink('history', 'Games', 'collection-play', 'guessr-games-link');
+  const games = directoryLink('history', 'Match history', 'collection-play', 'guessr-games-link');
   actions.append(scores, games);
   const helpButton: HTMLButtonElement = button(msg("How to play"), () => help(helpButton), "small secondary guessr-help", 'info-circle');
   bindAttribute(helpButton, 'aria-label', 'How to play'); bindAttribute(helpButton, 'title', 'How to play'); actions.append(helpButton);
@@ -352,7 +351,7 @@ function home(): void {
       pvp: openPvp,
       resume,
       history:
-        latest && best ? { recent: latest, best, action: history } : undefined,
+        latest && best ? { recent: latest, best, action: demoHistory } : undefined,
     }),
   );
   clearCapacityMenu = watchStartMenu(main);
@@ -1014,25 +1013,29 @@ function openScoreBoard(scope: BoardScope, channel = ''): void {
   void showScoreBoard(main, scope, channel, openScoreBoard);
 }
 
-function history(): void {
-  const route = readGuessRoute(new URL(location.href));
-  const channel = route.pane === 'history' ? route.channel : undefined;
+function matchHistory(channel?: string): void {
   view = "history";
-  setPane('history');
+  historyReplace(guessRouteUrl('history', location.href, { channel: channel ?? '' }));
   const main = shell();
-  allowGuessrChangelog(false);
-  if (channel && /^[a-z0-9_]{1,25}$/.test(channel)) {
-    historyReplace(guessRouteUrl('history', location.href, { channel }));
-    main.append(pageHeading(node('h1', '', msg('{{player}}’s results', { player: channel }), 'clock-history'),
-      button(msg('Back'), () => { historyReplace(guessRouteUrl('history', location.href, { channel: '' })); history(); })));
-    void streamHistorySection(main, channel).then(dispose => { if (main.isConnected) clearClue = dispose; else dispose(); }); return;
-  }
+  main.classList.add('history-shell');
+  const title = channel ? msg('{{player}}’s results', { player: channel }) : msg('Match history');
+  main.append(pageHeading(node('h1', '', title, 'clock-history'), button(msg('Back'), channel ? () => matchHistory() : home)));
+  void streamHistorySection(main, channel).then(dispose => { if (main.isConnected) clearClue = dispose; else dispose(); });
+}
+
+function demoHistory(): void {
+  view = "history";
+  setPane('demo-history');
+  const main = shell();
+  main.classList.add('history-shell', 'demo-history');
   const entries = readHistory(storage);
-  main.append(
-    pageHeading(node("h1", "", msg("Games"), 'clock-history'), button(msg('Back'), home)),
-  );
-  void streamHistorySection(main).then(dispose => { if (main.isConnected) clearClue = dispose; else dispose(); });
-  main.append(node("h2", "", msg("Demo")), node("p", "muted", msg("Your last 30 games in Demo mode on this device.")));
+  main.append(pageHeading(node('h1', '', msg('Demo history'), 'clock-history'), button(msg('Back'), home)));
+  if (!entries.length) {
+    main.append(node('p', 'muted', msg('You have not finished a game in Demo mode yet.')),
+      button(msg('Start demo'), startPractice, 'primary'));
+    return;
+  }
+  main.append(node("p", "muted", msg("Your last 30 games in Demo mode on this device.")));
   const stats = node("div", "stats-grid");
   for (const [n, label] of [
     [entries.length, "Games finished"],
@@ -1047,15 +1050,13 @@ function history(): void {
     stats.append(card);
   }
   main.append(stats);
-  if (!entries.length) {
-    main.append(
-      node("div", "empty-state", msg("You have not finished a game in Demo mode yet.")),
-      button(msg("Start demo"), startPractice, "primary"),
-    );
-    return;
-  }
   const wrap = node("div", "table-wrap"),
-    table = node("table");
+    table = node("table"), head = node('thead'), columns = node('tr'), body = node('tbody');
+  for (const label of ['Date', 'Mode', 'Difficulty', 'Score']) {
+    const cell = node('th', label === 'Score' ? 'numeric' : '', msg(label));
+    cell.scope = 'col'; columns.append(cell);
+  }
+  head.append(columns); table.append(head, body);
   for (const entry of entries) {
     const row = node("tr");
     row.append(
@@ -1064,11 +1065,11 @@ function history(): void {
       node("td", "", msg(({ easy: 'Easy', normal: 'Normal', hard: 'Hard' } as Record<string, string>)[entry.difficulty] ?? entry.difficulty)),
       node(
         "td",
-        "score",
+        "score numeric",
         msg(() => `${entry.score.toLocaleString(guessrLocale())} / ${(entry.rounds * 5000).toLocaleString(guessrLocale())}`),
       ),
     );
-    table.append(row);
+    body.append(row);
   }
   wrap.append(table);
   main.append(wrap);
@@ -1709,7 +1710,8 @@ if (!isGuessrAvailable(location.hostname, import.meta.env.DEV)) {
         new URL(location.href).searchParams.get("a") || undefined,
       );
     else if (pane === "practice" && (imageSession || session)) renderPractice();
-    else if (pane === 'history') history();
+    else if (pane === 'history') matchHistory(route.channel);
+    else if (pane === 'demo-history') demoHistory();
     else home();
   } catch (error) {
     root.replaceChildren(

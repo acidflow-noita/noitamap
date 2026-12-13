@@ -21,5 +21,5 @@ export function channelResultsForm(channel: string, open: (login: string) => voi
     open(input.value.toLowerCase());
   };
   form.append(input, submit);
-  return { form, input };
+  return { form, input, submit };
 }

@@ -72,6 +72,25 @@ it('explains the unconfigured daily and returns home without querying Pro authen
   expect(button('Continue demo')).toBeDefined();
 });
 
+it('opens saved demos from the lobby without adding them to multiplayer history', async () => {
+  const record = JSON.stringify([{ id: demoId, at: 1780000000000, mode: 'demo', difficulty: 'normal', score: 12345, rounds: 3 }]);
+  saved.set(HISTORY_KEY, record);
+  await import('../src/guessr/main');
+  button('Demo history').click();
+  expect(location.pathname).toBe('/guess/demo/history/');
+  expect(document.querySelector('.demo-history tbody')?.textContent).toContain('12,345');
+  expect(document.querySelector('.stream-history')).toBeNull();
+  const link = document.querySelector<HTMLAnchorElement>('.guessr-games-link')!;
+  expect(link.textContent).toBe('Match history');
+  expect(link.hasAttribute('aria-current')).toBe(false);
+  history.replaceState(null, '', link.href);
+  vi.resetModules(); await import('../src/guessr/main');
+  expect(document.querySelector('.stream-history form')).not.toBeNull();
+  expect(document.querySelector('.demo-history, .stats-grid')).toBeNull();
+  expect(document.querySelector('main')?.textContent).not.toContain('Demo');
+  expect(saved.get(HISTORY_KEY)).toBe(record);
+});
+
 it('quits the demo only after confirmation and keeps completed history', async () => {
   await import('../src/guessr/main');
   expect(button('Continue demo')).toBeDefined();

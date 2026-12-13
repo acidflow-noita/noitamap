@@ -160,7 +160,7 @@ function historySummary(
     entry.append(element("dt", "", msg(label)), score);
     scores.append(entry);
   }
-  body.append(scores, actionButton(msg("View history"), history.action, false, 'clock-history'));
+  body.append(scores, actionButton(msg("Demo history"), history.action, false, 'clock-history'));
   card.append(body);
   return card;
 }

@@ -613,7 +613,10 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
     --round-action-inset: .75rem;
   }
 }
-/* Keep Games and Leaderboards readable while the other controls fit as icons. */
+/* Keep Match history and Leaderboards readable while other controls fit as icons. */
+@media (88rem < width <= 94rem) {
+  #guess-app .header-actions:has(.guessr-exit) :is(.guessr-help, .guessr-updates) > span { display: none; }
+}
 @media (64rem < width <= 88rem) {
   #guess-app .site-header :is(.map-return, .guessr-help, .guessr-updates, .guessr-exit) {
     flex: none; inline-size: 2.75rem; padding-inline: 0; justify-content: center;
