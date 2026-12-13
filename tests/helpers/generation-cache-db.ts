@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 export function generationCacheDB() {
   const records = new Map<string, any>();
   let puts = 0, failPutAt = Infinity;
+  let quotaFailure = false;
   const encode = (key: any) => typeof key === 'string' ? key : JSON.stringify(key);
   const db = { close: vi.fn(), transaction: (_name: string, mode = 'readonly') => {
     const staged = new Map(records);
@@ -58,7 +59,10 @@ export function generationCacheDB() {
         && value.cacheKey[2] >= range.lower[2] && value.cacheKey[2] <= range.upper[2])
         .sort((a, b) => a.cacheKey[2] - b.cacheKey[2]))),
       put: (value: any) => {
-        if (++puts === failPutAt) throw new DOMException('Cannot clone this page', 'DataCloneError');
+        if (++puts === failPutAt) {
+          if (quotaFailure) return request(() => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); });
+          throw new DOMException('Cannot clone this page', 'DataCloneError');
+        }
         const cloned = structuredClone(value);
         return request(() => { staged.set(encode(value.cacheKey), cloned); return value.cacheKey; });
       },
@@ -78,8 +82,8 @@ export function generationCacheDB() {
     const req: any = { result: db }; queueMicrotask(() => req.onsuccess?.()); return req;
   } });
   return { db: db as unknown as IDBDatabase, records,
-    failAfterPuts: (count: number) => { failPutAt = puts + count; },
+    failAfterPuts: (count: number, quota = false) => { failPutAt = puts + count; quotaFailure = quota; },
     allowPuts: () => { failPutAt = Infinity; },
-    header: () => [...records.values()].find(record => record.format === 'generation-pages-v1')?.value,
+    header: () => [...records.values()].find(record => record.format && record.cacheKey[2] === -1)?.value,
   };
 }

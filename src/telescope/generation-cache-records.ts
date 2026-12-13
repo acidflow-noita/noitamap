@@ -1,9 +1,13 @@
 import { packGenerationPage, unpackGenerationPage, type GenerationPage } from './generation-page';
+import { startLayerPacking, startLayerRestore, type GenerationLayer, type LayerRuns } from './generation-layer-runs';
 import type { OptionalCacheDatabase } from './cache-storage';
 
 // Array keys cannot collide with the string keys used by older builds. Keep
 // the same object store/schema so clearing and expiry also cover these pages.
 const FORMAT = 'generation-pages-v1';
+// Keep the physical key prefix unchanged. Old readers reject a v2 header
+// and an old writer still replaces every page in the same transaction.
+const COMPACT = 'generation-pages-v2';
 const PAGE_ITEMS = 1024;
 const WRITE_DEPTH = 2;
 const READ_BATCH = 4;
@@ -17,6 +21,7 @@ interface GenerationEntry {
   cacheKey: string;
   timestamp: number;
   bakedPublication?: string;
+  tileLayers?: GenerationLayer[];
   poisByPW: Record<string, unknown[]>;
   pixelScenesByPW: Record<string, unknown[]>;
 }
@@ -25,7 +30,8 @@ interface ArrayPlan { section: Section; world: string; length: number }
 interface Header<T extends GenerationEntry> {
   cacheKey: PageKey;
   timestamp: number;
-  format: typeof FORMAT;
+  format: typeof FORMAT | typeof COMPACT;
+  layerRuns?: LayerRuns;
   pageItems: number;
   value: T;
   arrays: ArrayPlan[];
@@ -41,18 +47,28 @@ const range = (cacheKey: string, first = -1, last = Number.MAX_SAFE_INTEGER) =>
 export function* generationCacheRecords<T extends GenerationEntry>(entry: T): Generator<Page | Header<T>> {
   const arrays: ArrayPlan[] = [];
   const value = { ...entry };
+  const pack = entry.bakedPublication ? undefined : startLayerPacking(entry.tileLayers);
+  let layerRuns: LayerRuns | undefined;
   let page = 0;
   for (const section of sections) {
     value[section] = Object.fromEntries(Object.keys(entry[section]).map(world => [world, []]));
     for (const [world, values] of Object.entries(entry[section])) {
       arrays.push({ section, world, length: values.length });
       for (let offset = 0; offset < values.length; offset += PAGE_ITEMS) {
+        layerRuns ??= pack?.();
         yield { cacheKey: key(entry.cacheKey, page++), timestamp: entry.timestamp,
           values: packGenerationPage(values.slice(offset, offset + PAGE_ITEMS), world, offset) };
       }
     }
   }
-  yield { cacheKey: key(entry.cacheKey, -1), timestamp: entry.timestamp, format: FORMAT, pageItems: PAGE_ITEMS, value, arrays };
+  const header: Header<T> = { cacheKey: key(entry.cacheKey, -1), timestamp: entry.timestamp,
+    format: FORMAT, pageItems: PAGE_ITEMS, value, arrays };
+  if (layerRuns && entry.tileLayers) {
+    header.format = COMPACT;
+    header.layerRuns = layerRuns;
+    value.tileLayers = entry.tileLayers.map(layer => ({ ...layer, buffer: null }));
+  }
+  yield header;
 }
 
 /** Refill a bounded queue from success microtasks, while the transaction is
@@ -161,7 +177,7 @@ export async function readGenerationCache<T extends GenerationEntry>(
   if (ahead && (!header?.nonce || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(header.nonce) ||
       header.pageItems !== PAGE_ITEMS || header.timestamp !== header.value?.timestamp)) return;
   if (!header?.format) return storage.read<T | undefined>(store.get(cacheKey), GENERATION_READ_WAIT_MS);
-  if (header.format !== FORMAT || header.value?.cacheKey !== cacheKey || !Array.isArray(header.arrays)
+  if ((header.format !== FORMAT && header.format !== COMPACT) || header.value?.cacheKey !== cacheKey || !Array.isArray(header.arrays)
     || !Number.isSafeInteger(header.pageItems) || header.pageItems < 1) return;
   const value = header.value;
   if (ahead && (header.arrays.length > 128 || !ahead.accepts(value) || !ahead.fits(header))) return;
@@ -179,6 +195,10 @@ export async function readGenerationCache<T extends GenerationEntry>(
   }
   for (const section of sections) for (const world in value[section])
     if (Object.hasOwn(value[section], world) && !counts[section].has(world)) return;
+  const compact = header.format === COMPACT;
+  const restoreLayer = compact ? startLayerRestore(value.tileLayers, header.layerRuns, pages,
+    ahead && (buffer => ahead.fits(buffer))) : undefined;
+  if (compact ? !restoreLayer || header.timestamp !== value.timestamp : header.layerRuns !== undefined) return;
   // Only a hint for independent reads. Use the eventual Object.entries order,
   // even when pages in the manifest were saved in a different order.
   if (onHeader) {
@@ -211,6 +231,7 @@ export async function readGenerationCache<T extends GenerationEntry>(
       }
       const record = batch.shift();
       if (!record || record.cacheKey?.[2] !== page++ || record.timestamp !== header.timestamp) return;
+      if (restoreLayer && !restoreLayer()) return;
       const values = unpackGenerationPage(record.values, world, offset, Math.min(header.pageItems, length - offset));
       if (!values || (ahead && (page > 128 || !ahead.fits(values)))) return;
       value[section][world].push(...values);
