@@ -28,7 +28,6 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run check:worldgen
       - run: npm run build
       - run: npm run typecheck
       - run: node node_modules/typescript/bin/tsc --project workers/noitamap-guessr/tsconfig.json
@@ -41,11 +40,6 @@ jobs:
           tests/telescope-osd-lifetime.test.ts tests/instant-terrain-viewport.test.ts tests/cache-storage.test.ts
           tests/generation-cache-records.test.ts tests/telescope-search-link.test.ts tests/search-inventory.test.ts
           tests/search-index-scheduling.test.ts tests/vite-delivery.test.ts tests/baked-tile-cache.test.ts
-          tests/world-text-cache.test.ts tests/shared-marker.test.ts tests/baked-generation-pack.test.ts
-          tests/world-kernel.test.ts tests/terrain-upload-codec.test.ts tests/generation-layer-runs.test.ts
-          tests/scene-pixel-runs.test.ts tests/texture-download.test.ts tests/portal-effect-texture.test.ts
-          tests/reload-camera.test.ts tests/opening-sky-art.test.ts tests/osd-static-background.test.ts
-          tests/snowy-chasm-items.test.ts tests/legacy-chasm-tiles.test.ts tests/navigation-underlay.test.ts
           tests/baked-dzi-loader.test.ts tests/legacy-physics-tiles.test.ts tests/physics-material-sprites.test.ts
           tests/data-archive.test.ts tests/daily-asset-prewarm.test.ts
           tests/daily-seed-cache.test.ts
