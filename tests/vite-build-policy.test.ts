@@ -302,6 +302,10 @@ describe("browser build boundaries", () => {
     const css = styles.join('\n');
     // Icon boxes on the opening toolbar must not fetch the italic text face.
     expect(css).toMatch(/i\.bi:empty\s*\{[^}]*font-style:\s*normal/);
+    expect(css).toContain('bootstrap-icons-map.woff2');
+    expect(css).toContain('bootstrap-icons.woff2?');
+    expect(css).toContain('NoitamapIcons');
+    expect(html).toContain('/vendor/bootstrap-icons-1.13.1/bootstrap-icons.min.css');
     const layers = [...new Set([...css.matchAll(/@layer\s+([^;{]+)[;{]/g)]
       .flatMap(match => match[1].split(',').map(name => name.trim())))];
     expect(layers).toContain('components');
