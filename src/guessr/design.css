@@ -213,10 +213,12 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
 #guess-app .share-label { grid-template-columns: minmax(0,1fr); max-inline-size: 100%; }
 #guess-app .share-label > span { min-inline-size: 0; overflow-wrap: anywhere; white-space: normal; }
 #guess-app .stream-host-identity, #guess-app .stream-chat-identity { display: flex; flex-wrap: nowrap; align-items: baseline; gap: .625rem; min-width: 0; max-inline-size: 100%; margin: 0; }
-#guess-app .stream-name { display: inline-flex; align-items: baseline; gap: .25rem; min-width: 0; max-width: 100%; margin-inline-end: 0; }
-#guess-app .stream-name > strong { min-width: 0; font-size: 1.125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#guess-app .stream-chat-identity.pvp-matchup { align-items: center; }
+#guess-app .show-pvp-lobby .stream-toolbar:has(.stream-toolbar-round[hidden]) .stream-toolbar-navigation { grid-column: 1 / -1; }
+#guess-app .stream-toolbar-round[hidden] { display: none; }
+#guess-app .stream-name { max-inline-size: 100%; }
+#guess-app :is(.stream-name > strong, .pvp-opponent) { min-width: 0; font-size: 1.125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #guess-app .stream-name .stream-channel-link { color: #a970ff; overflow-wrap: anywhere; }
-#guess-app .stream-name .stream-pro-status { position: relative; inset: auto; inset-inline-start: auto; inset-inline-end: auto; inset-block-start: -2px; inset-block-end: auto; transform: none; }
 #guess-app .stream-mode-label { font-size: .875rem; color: var(--text-muted); min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #guess-app :is(.stream-host-shell,.stream-viewer-shell) > .stream-activity { position: fixed; inset: auto 0 0; z-index: 50; display: flex; align-items: center; gap: 1rem; min-height: 2.5rem; padding: .5rem 1rem calc(.5rem + env(safe-area-inset-bottom,0px)); border-top: 1px solid var(--border); background: var(--surface-1); font-size: .875rem; color: var(--text-muted); margin: 0; }
 #guess-app .stream-viewer-activity { flex-wrap: wrap; }
@@ -675,9 +677,8 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
     white-space: nowrap;
   }
   #guess-app .site-header .header-identity .combobox-toggle {
-    grid-auto-flow: column;
-    justify-content: center;
-    column-gap: var(--control-gap);
+    display: inline-flex; justify-content: center;
+    inline-size: auto; padding-inline: var(--control-padding-x); gap: var(--control-gap);
   }
   #guess-app .guessr-board-link:not(.menu-item) > .badge,
   #guess-app .guessr-account > .badge {
@@ -722,7 +723,7 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
   #guess-app .stream-toolbar-round .lobby-rounds {
     inline-size: 3.75rem;
   }
-  #guess-app .stream-name > strong {
+  #guess-app :is(.stream-name > strong, .pvp-opponent) {
     font-size: 1rem;
   }
   #guess-app .stream-host-identity,
@@ -825,15 +826,53 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
     grid-column: 2;
   }
 }
-@media (max-width: 25rem) {
-  #guess-app > .site-header {
-    gap: 0.25rem;
-    padding-inline: 0.25rem;
+@media (max-width: 35rem) {
+  #guess-app > .stream-viewer-shell:has(.show-pvp-lobby) { padding-inline: var(--game-page-padding); }
+  #guess-app .pvp-lobby .action-row { inline-size: 100%; display: grid; grid-template-columns: minmax(0, 1fr); }
+  #guess-app .pvp-lobby .action-row button { inline-size: 100%; min-block-size: var(--game-field-height); white-space: normal; }
+  #guess-app .pro-columns { align-items: stretch; }
+  #guess-app .pro-col { flex: none; max-inline-size: none; inline-size: 100%; }
+  #guess-app .pro-col :is(.btn, .pro-gift-link),
+  #guess-app .stream-signin .btn-twitch,
+  body:has(#guess-app) .guessr-account-dialog .dialog-body > :is(.btn-twitch, .btn-patreon),
+  #guessr-gift-dialog .pro-gift-link {
+    inline-size: 100%; max-inline-size: none; min-block-size: var(--game-field-height);
+    padding-inline: var(--section-gap); line-height: 1.35; white-space: normal;
   }
-  #guess-app .header-actions,
-  #guess-app .header-identity {
-    gap: 0.125rem;
+  #guessr-gift-dialog .pro-gift { inline-size: 100%; }
+  #guess-app .stream-setup-card .stepper-item { grid-template-columns: minmax(0, 1fr); }
+  #guess-app .stream-setup-card .stepper-item::before { position: absolute; inset: 0 auto auto 0; }
+  #guess-app .stream-setup-card .stepper-item::after { display: none; }
+  #guess-app .stream-setup-card .stepper-item > div > h2:first-child {
+    display: flex; align-items: center; min-block-size: var(--bs-stepper-size);
+    padding-inline-start: calc(var(--bs-stepper-size) + var(--bs-stepper-text-gap));
   }
+  #guess-app .stream-setup-card .setup-actions > .primary { inline-size: 100%; min-block-size: var(--game-field-height); }
+  #guess-app .stream-setup-card .round-settings-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 30rem) {
+  #guess-app > .site-header { position: relative; }
+  #guess-app .header-identity .guessr-language-picker { margin-inline-start: auto; position: static; }
+  #guess-app .header-actions { gap: var(--control-gap); }
+  #guess-app .guessr-language-picker .menu {
+    /* Override Bootstrap's calculated horizontal offset to follow both page gutters. */
+    inset-inline: var(--game-page-padding) !important; min-inline-size: 0; inline-size: auto;
+    max-block-size: calc(100dvh - 5rem); grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0;
+  }
+  #guess-app .guessr-language-picker .menu.show { display: grid; }
+  #guess-app .guessr-language-picker .menu-item {
+    display: flex; align-items: center; gap: var(--control-gap); white-space: normal;
+    min-inline-size: 0; padding-inline: var(--panel-padding); overflow-wrap: anywhere;
+    min-block-size: var(--game-field-height); font-size: var(--control-font-size);
+  }
+  #guess-app :is(.history-shell, .stream-setup-shell, .shell:has(> .guessr-leaderboard)) .page-heading-title {
+    font-size: 1.25rem; overflow-wrap: anywhere;
+  }
+  #guess-app .history-shell h2 { font-size: 1.0625rem; }
+}
+@media (max-width: 22rem) {
+  #guess-app > .site-header:has(.guessr-exit) { gap: .125rem; padding-inline: .25rem; }
+  #guess-app .header-actions:has(.guessr-exit), #guess-app .header-identity { gap: .125rem; }
 }
 #guess-app > .game-shell:has(> .game-hud) {
   display: flex;

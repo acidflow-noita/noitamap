@@ -924,12 +924,13 @@ header.page-heading {
 .player-picker .menu { max-block-size: min(20rem, 50dvh); overflow-y: auto; inline-size: 100%; }
 .player-picker .menu-item { overflow-wrap: anywhere; white-space: normal; }
 .player-picker .combobox-search-input { position: sticky; top: 0; z-index: 1; }
-:is(.player-picker, .stream-length-setting) .menu-item.selected { background: var(--accent-bg); color: var(--accent-fg); }
-:is(.player-picker, .stream-length-setting) .menu-item.selected::after { content: '✓'; margin-inline-start: auto; }
+:is(.player-picker, .stream-length-setting, .leaderboard-sort) .menu-item.selected { background: var(--accent-bg); color: var(--accent-fg); }
+:is(.player-picker, .stream-length-setting, .leaderboard-sort) .menu-item.selected::after { content: '✓'; margin-inline-start: auto; }
 @media (max-width: 30rem) {
-  .channel-results-form { flex-direction: column; align-items: stretch; inline-size: 100%; }
-  .channel-results-form input, .player-picker:not([hidden]) { inline-size: 100%; }
-  .player-picker .combobox { flex: 1 1 auto; }
+  .channel-results-form, .player-picker:not([hidden]) { flex-direction: column; align-items: stretch; inline-size: 100%; }
+  .channel-results-form input, .player-picker .combobox { inline-size: 100%; }
+  .player-picker:not([hidden]) { gap: var(--control-gap); }
+  .player-picker label { color: var(--text-muted); font-size: var(--control-font-size); }
 }
 @media (max-width: 40rem) {
   .result-share-dialog .dialog-footer > .btn { flex: 1 1 7rem; min-block-size: 2.75rem; margin: 0; }

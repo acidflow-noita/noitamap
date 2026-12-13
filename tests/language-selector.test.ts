@@ -57,7 +57,8 @@ describe('language combobox ownership', () => {
       expect(languageCaret?.isEqualNode(levelCaret)).toBe(true);
       language.refresh();
       ngPlus.setLevel(28);
-      expect(button.querySelector('.combobox-value img')).not.toBeNull();
+      expect(button.querySelector(':scope > img.flag-icon')).not.toBeNull();
+      expect(button.querySelector<HTMLElement>('.combobox-value')?.hidden).toBe(true);
       expect(ngPlus.button.querySelector('.combobox-value')?.textContent).toBe('NG+28');
       expect(caret(button)).toBe(languageCaret);
       expect(caret(ngPlus.button)).toBe(levelCaret);

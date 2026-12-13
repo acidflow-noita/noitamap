@@ -212,10 +212,12 @@
   .lobby-mode:not(.lobby-feature) .lobby-mode-body { display: contents; }
   .lobby-mode:not(.lobby-feature) .lobby-mode-heading { grid-area: heading; align-self: end; }
   .lobby-mode:not(.lobby-feature) .lobby-mode-description { grid-area: description; align-self: center; }
-  .lobby-mode:not(.lobby-feature) .lobby-mode-actions { grid-area: actions; }
+  .lobby-mode:not(.lobby-feature) .lobby-mode-actions { grid-area: actions; flex-wrap: wrap; }
+  #guess-app .lobby-mode-actions > button { flex: 1 1 auto; min-block-size: var(--game-field-height); }
   #guess-app .lobby-stream .lobby-mode-heading h2 {
     font-size: clamp(1rem, 5.5vw, 1.125rem);
     gap: .25em;
+    white-space: normal;
   }
   .lobby-stream .lobby-mode-heading { gap: .25rem; }
 }

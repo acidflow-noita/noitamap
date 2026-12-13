@@ -7,6 +7,7 @@ import { gameApiOrigin } from './api';
 import { hoverHelp } from './hover-help';
 import type { RoomConnection } from './live-room-types';
 import { updateGameConnection } from './game-chrome';
+import { twitchColor } from './player-color';
 
 /** Account identity and the durable game's connection state. */
 export function viewerChatPanel(viewer: TwitchViewer, initialChannel: string, onChangeStreamer?: () => void,
@@ -15,7 +16,7 @@ export function viewerChatPanel(viewer: TwitchViewer, initialChannel: string, on
   const header = document.createElement('div'); header.className = 'stream-chat-header';
   const title = document.createElement('strong');
   const historyLink = document.createElement('a'); historyLink.className = 'stream-channel-link';
-  historyLink.target = '_blank'; historyLink.rel = 'noopener noreferrer'; title.append(historyLink);
+  historyLink.target = '_blank'; historyLink.rel = 'noopener noreferrer';
   const identity = document.createElement('div'); identity.className = 'stream-chat-identity';
   const pro = streamerProStatus({ channel: initialChannel, player: options.pvp, local: !gameApiOrigin() && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) });
   const changeStreamer = bindText(document.createElement('button'), 'Exit game');
@@ -23,6 +24,14 @@ export function viewerChatPanel(viewer: TwitchViewer, initialChannel: string, on
   changeStreamer.onclick = () => onChangeStreamer?.();
   const name = document.createElement('span'); name.className = 'stream-name';
   name.append(title, pro.badge); identity.append(name);
+  const versus = document.createElement('span'), opponent = document.createElement('strong');
+  if (options.pvp) {
+    identity.classList.add('pvp-matchup');
+    versus.className = 'pvp-versus'; bindText(versus, 'vs');
+    opponent.className = 'pvp-opponent';
+    versus.hidden = opponent.hidden = true;
+    identity.append(versus, opponent);
+  } else title.append(historyLink);
   const mode = bindText(document.createElement('span'), options.pvp ? '1v1' : 'Chat vs Streamer'); mode.className = 'stream-mode-label'; identity.append(mode);
   const gift = document.createElement('button'); gift.type = 'button'; gift.className = 'btn btn-patron stream-gift-pro';
   gift.dataset.proGift = 'choose';
@@ -33,20 +42,6 @@ export function viewerChatPanel(viewer: TwitchViewer, initialChannel: string, on
   header.append(heading, actions); panel.append(header);
   let channel = initialChannel, hasGame = false;
   let gameStatus: RoomConnection | null = null, gameDetail = '';
-  let pvpPlayers: import('./stream-types').StreamPlayer[] = [];
-  let renderedPlayers = '';
-  const renderPlayers = () => {
-    if (!pvpPlayers.length) { historyLink.textContent = tr('1v1'); return; }
-    const signature = JSON.stringify([pvpPlayers.map(player => [player.id, player.name]), tr('Waiting for an opponent')]);
-    if (signature === renderedPlayers && historyLink.contains(pro.badge)) return;
-    renderedPlayers = signature;
-    const creator = document.createElement('span'); creator.className = 'stream-name';
-    const label = document.createElement('strong'); label.textContent = pvpPlayers[0].name;
-    creator.append(label, pro.badge);
-    const versus = document.createElement('span'); versus.textContent = ' vs ';
-    const opponent = document.createElement('strong'); opponent.textContent = pvpPlayers[1]?.name ?? tr('Waiting for an opponent');
-    historyLink.replaceChildren(creator, versus, opponent);
-  };
   const giftHelp = hoverHelp(gift, () => tr('Gift {{channel}} a subscription to wuote’s Twitch channel. Subscribers to wuote have Pro access and can start NoitaGuessr games for their chat.', { channel }));
   const explanation = () => {
     if (navigator.onLine === false) return tr('You are offline. Reconnect to continue.');
@@ -79,7 +74,7 @@ export function viewerChatPanel(viewer: TwitchViewer, initialChannel: string, on
       if (historyLink.textContent !== channel) historyLink.textContent = channel;
       historyLink.href = guessRouteUrl('history', location.origin, { channel }).href;
       bindAttribute(historyLink, 'aria-label', '{{player}}’s results', { player: channel });
-    } else renderPlayers();
+    }
     paint();
   };
   const unsubscribe = viewer.subscribe(refresh), unsubscribeLanguage = onGuessrLanguageChanged(refresh);
@@ -87,7 +82,13 @@ export function viewerChatPanel(viewer: TwitchViewer, initialChannel: string, on
   return { panel, setProStatus(value: Parameters<typeof pro.update>[0]) { hasGame = !!value.gameId; pro.update(value); refresh(); },
     setPlayers(players: import('./stream-types').StreamPlayer[]) {
       if (!options.pvp || !players.length) return;
-      pvpPlayers = players; renderPlayers();
+      // The lobby already shows the waiting message. Only compare two actual players.
+      const [creator, other] = players;
+      if (title.textContent !== creator.name) title.textContent = creator.name;
+      title.style.color = twitchColor(creator.color) ?? '';
+      if (opponent.textContent !== (other?.name ?? '')) opponent.textContent = other?.name ?? '';
+      opponent.style.color = twitchColor(other?.color) ?? '';
+      versus.hidden = opponent.hidden = !other;
     },
     setGameConnection(status: RoomConnection | null, detail = '') { gameStatus = status; gameDetail = detail; paint(); },
     setChannel(value: string) { if (value === channel) return; channel = value; hasGame = false; pro.update({}); refresh(); },

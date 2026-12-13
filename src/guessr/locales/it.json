@@ -1,6 +1,9 @@
 {
   "Added both game links to the message shared with a score image.": "Aggiunti i link a entrambe le modalità di gioco al messaggio che accompagna l’immagine del punteggio.",
   "Game stats": "Statistiche di gioco",
+  "Sort by {{column}}": "Ordina per {{column}}",
+  "Sort ascending": "Ordina in ordine crescente",
+  "Sort descending": "Ordina in ordine decrescente",
   "Wins": "Vittorie",
   "Perfect rounds": "Round perfetti",
   "Beat the streamer": "Streamer battuto",

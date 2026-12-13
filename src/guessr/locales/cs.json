@@ -1,6 +1,9 @@
 {
   "Added both game links to the message shared with a score image.": "Zpráva sdílená s obrázkem výsledku nyní obsahuje odkazy na oba herní režimy.",
   "Game stats": "Herní statistiky",
+  "Sort by {{column}}": "Seřadit podle sloupce {{column}}",
+  "Sort ascending": "Seřadit vzestupně",
+  "Sort descending": "Seřadit sestupně",
   "Wins": "Výhry",
   "Perfect rounds": "Dokonalá kola",
   "Beat the streamer": "Lepší než streamer",

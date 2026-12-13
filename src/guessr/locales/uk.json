@@ -1,6 +1,9 @@
 {
   "Added both game links to the message shared with a score image.": "До повідомлення із зображенням результату додано посилання на обидва режими гри.",
   "Game stats": "Статистика ігор",
+  "Sort by {{column}}": "Сортувати за полем «{{column}}»",
+  "Sort ascending": "За зростанням",
+  "Sort descending": "За спаданням",
   "Wins": "Перемоги",
   "Perfect rounds": "Раунди на 5 000",
   "Beat the streamer": "Перемоги над стримером",

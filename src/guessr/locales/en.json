@@ -1,6 +1,9 @@
 {
   "Added both game links to the message shared with a score image.": "Added both game links to the message shared with a score image.",
   "Game stats": "Game stats",
+  "Sort by {{column}}": "Sort by {{column}}",
+  "Sort ascending": "Sort ascending",
+  "Sort descending": "Sort descending",
   "Wins": "Wins",
   "Perfect rounds": "Perfect rounds",
   "Beat the streamer": "Beat the streamer",

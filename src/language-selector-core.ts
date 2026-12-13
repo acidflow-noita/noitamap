@@ -36,6 +36,11 @@ export function mountLanguageSelector(options: LanguageSelectorOptions): { refre
   const { button, menu } = options;
   button.parentElement?.classList.add('language-selector');
   const value = setupComboboxToggle(button, menu.id);
+  // Bootstrap rewrites the value text when the menu opens and closes.
+  // Keep the flag separate so the toggle never expands to a language name.
+  value.hidden = true;
+  const currentFlag = flagImage(SUPPORTED_LANGUAGES[currentLanguage()].flag);
+  value.before(currentFlag);
   const links = new Map<SupportedLanguage, HTMLAnchorElement>();
   menu.replaceChildren();
   for (const [code, { name, flag }] of Object.entries(SUPPORTED_LANGUAGES)) {
@@ -56,7 +61,7 @@ export function mountLanguageSelector(options: LanguageSelectorOptions): { refre
   const refresh = (notify = true) => {
     const language = currentLanguage();
     const info = SUPPORTED_LANGUAGES[language];
-    value.replaceChildren(flagImage(info.flag));
+    currentFlag.src = `/flags/${info.flag}.svg`;
     button.setAttribute('aria-label', options.label?.(info.name) ?? info.name);
     for (const [code, link] of links) {
       const selected = code === language;
@@ -68,7 +73,7 @@ export function mountLanguageSelector(options: LanguageSelectorOptions): { refre
   const choose = (event: Event) => {
     const language = (event as Event & { value?: string }).value;
     if (!language || !Object.hasOwn(SUPPORTED_LANGUAGES, language)) return;
-    value.replaceChildren(flagImage(SUPPORTED_LANGUAGES[language as SupportedLanguage].flag));
+    currentFlag.src = `/flags/${SUPPORTED_LANGUAGES[language as SupportedLanguage].flag}.svg`;
     // An explicit old URL override must not undo a newly selected preference
     // on reload. Keep every map/room parameter and fragment intact.
     const url = new URL(location.href);

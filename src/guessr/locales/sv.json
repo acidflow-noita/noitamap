@@ -1,6 +1,9 @@
 {
   "Added both game links to the message shared with a score image.": "Lade till länkar till båda spellägena i meddelandet som delas med poängbilden.",
   "Game stats": "Spelstatistik",
+  "Sort by {{column}}": "Sortera efter {{column}}",
+  "Sort ascending": "Sortera stigande",
+  "Sort descending": "Sortera fallande",
   "Wins": "Vinster",
   "Perfect rounds": "Perfekta rundor",
   "Beat the streamer": "Slog streamern",

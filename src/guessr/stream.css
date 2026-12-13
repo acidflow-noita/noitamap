@@ -292,17 +292,12 @@
 .stream-chat-identity { flex: 0 1 auto; }
 .stream-chat-identity > strong { overflow-wrap: anywhere; }
 .stream-host-identity { margin-inline-end: var(--game-gutter); }
-.stream-pro-status { align-self: flex-start; padding: .125rem .4rem; font-size: .75rem; line-height: 1.25; white-space: nowrap; cursor: default; }
+.stream-pro-status { flex: none; align-self: center; padding: .125rem .4rem; font-size: .75rem; line-height: 1.25; white-space: nowrap; cursor: default; }
 .stream-pro-status[hidden] { display: none; }
-.stream-name { position: relative; display: inline-flex; align-items: baseline; gap: .5rem; min-inline-size: 0; }
+.stream-name { display: inline-flex; align-items: center; gap: var(--control-gap); min-inline-size: 0; }
 .stream-name > strong { overflow-wrap: anywhere; }
-.stream-name:has(> [data-pro-status="active"]:not([hidden])) { margin-inline-end: 2.25rem; }
-.stream-name > .stream-pro-status[data-pro-status="active"] {
-  position: absolute;
-  inset-inline-start: calc(100% - .1em);
-  inset-block-start: -.65em;
-  font-size: .625rem;
-}
+.pvp-matchup .pvp-versus { flex: none; color: var(--text-muted); }
+.pvp-matchup:has(.pvp-opponent:not([hidden])) .stream-mode-label { display: none; }
 .stream-pro-status[data-pro-status="unknown"] { color: var(--text-muted); }
 .stream-chat-header .stream-gift-pro { width: auto; inline-size: max-content; max-inline-size: min(15rem, 100%); flex: 0 0 auto; min-inline-size: 0; margin: 0; padding: .5rem .75rem; white-space: normal; overflow-wrap: anywhere; font-size: .8125rem; }
 .stream-chat-header .stream-gift-pro[hidden] { display: none; }
@@ -878,3 +873,46 @@
 .guessr-leaderboard .stream-score-frame { min-inline-size: 0; }
 .guessr-leaderboard .table { margin: 0; inline-size: 100%; }
 .guessr-leaderboard .stream-rank-column { inline-size: 1ch; }
+.leaderboard-sort { display: none; }
+@media (max-width: 48rem) {
+  .leaderboard-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+  .leaderboard-toolbar > [role="group"] {
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch; gap: var(--control-gap);
+  }
+  #guess-app .leaderboard-toolbar button {
+    min-inline-size: 0; min-block-size: var(--game-field-height); white-space: normal;
+    overflow-wrap: anywhere; text-wrap: balance; padding-inline: var(--control-gap); line-height: 1.25;
+  }
+  .leaderboard-sort { display: grid; grid-template-columns: minmax(0, 1fr) var(--game-field-height); gap: var(--section-gap); }
+  .leaderboard-sort .combobox { min-inline-size: 0; }
+  .leaderboard-sort .menu { inline-size: 100%; }
+  .leaderboard-sort .menu-item { white-space: normal; }
+  #guess-app .leaderboard-sort button { min-block-size: var(--game-field-height); }
+  .leaderboard-sort > button { padding: 0; }
+  .guessr-leaderboard thead { display: none; }
+  .guessr-leaderboard :is(table, tbody) { display: block; }
+  .guessr-leaderboard tbody tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline;
+    gap: var(--control-gap) var(--section-gap); padding: var(--game-gutter);
+  }
+  .guessr-leaderboard tbody tr + tr { border-block-start: 1px solid var(--border); }
+  #guess-app .guessr-leaderboard tbody tr > td {
+    position: static; border: 0; padding: 0; font-size: var(--control-font-size); inline-size: auto; overflow-wrap: anywhere;
+  }
+  .guessr-leaderboard tbody td:nth-child(-n+2) { font-weight: 650; }
+  .guessr-leaderboard tbody td:first-child::before { content: '#'; color: var(--text-muted); }
+  .guessr-leaderboard tbody td:nth-child(n+3) {
+    grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--section-gap);
+  }
+  .guessr-leaderboard tbody td:nth-child(n+3)::before { content: attr(data-label); color: var(--text-muted); text-align: start; }
+  .guessr-leaderboard .leaderboard-detail { grid-column: 1 / -1; white-space: normal; }
+  .guessr-leaderboard > button { inline-size: 100%; }
+  .guessr-leaderboard > p { font-size: var(--control-font-size); }
+}
+@media (max-width: 30rem) {
+  .history-lookup { padding: 0; background: transparent; border: 0; gap: var(--section-gap); }
+  .history-toolbar:not([hidden]) { gap: var(--section-gap); }
+  .stream-history .history-status { font-size: var(--control-font-size); }
+  .history-shell .stream-history-more { inline-size: 100%; }
+}

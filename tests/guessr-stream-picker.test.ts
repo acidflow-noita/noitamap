@@ -221,7 +221,20 @@ describe('shared channel guess picker', () => {
       pvp: { creator: true, active: false, locked: false, opponentLocked: false, ready: [], players: [
         { id: '456', login: 'wuote', name: 'WUOTE' }, { id: '123', login: 'opponent', name: 'Opponent' },
       ] } };
+    parallel.events!.state({ ...state, revision: 0, pvp: { ...state.pvp!, players: state.pvp!.players.slice(0, 1) } });
+    const matchup = f.main.querySelector('.pvp-matchup')!;
+    const badge = matchup.querySelector('.stream-pro-status')!;
+    expect(matchup.querySelector('a')).toBeNull();
+    expect(matchup.querySelector('.stream-name > strong')?.textContent).toBe('WUOTE');
+    expect(badge.previousElementSibling?.textContent).toBe('WUOTE');
+    expect(matchup.querySelector<HTMLElement>('.pvp-versus')?.hidden).toBe(true);
+    expect(matchup.textContent).not.toContain('Waiting for an opponent');
+    expect(f.main.querySelector('.pvp-lobby h2')?.textContent).toBe('Waiting for an opponent');
+    expect(f.main.querySelector<HTMLElement>('.stream-toolbar-round')?.hidden).toBe(true);
     parallel.events!.state(state);
+    expect(matchup.querySelector('.stream-pro-status')).toBe(badge);
+    expect(matchup.querySelector<HTMLElement>('.pvp-versus')?.hidden).toBe(false);
+    expect(matchup.querySelector('.pvp-opponent')?.textContent).toBe('Opponent');
     expect(f.button('Start game').disabled).toBe(true);
     expect(f.main.querySelector('.pvp-lobby-players')!.textContent).toContain('WUOTE');
     expect(f.main.querySelector('.pvp-lobby-players')!.textContent).toContain('Opponent');

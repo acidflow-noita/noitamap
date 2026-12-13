@@ -1010,7 +1010,9 @@ function openScoreBoard(scope: BoardScope, channel = ''): void {
   view = 'leaderboard';
   const main = shell();
   main.append(pageHeading(node('h1', '', msg('Leaderboards')), button(msg('Back'), home)));
-  void showScoreBoard(main, scope, channel, openScoreBoard);
+  void showScoreBoard(main, scope, channel, openScoreBoard).then(dispose => {
+    if (dispose) { if (main.isConnected) clearClue = dispose; else dispose(); }
+  });
 }
 
 function matchHistory(channel?: string): void {

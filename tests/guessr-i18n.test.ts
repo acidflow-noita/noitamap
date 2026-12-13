@@ -326,6 +326,8 @@ describe('shared language selector', () => {
     expect(errors).not.toHaveBeenCalled();
     button.click();
     await vi.waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('true'));
+    expect(button.querySelector(':scope > .flag-icon')).not.toBeNull();
+    expect(button.querySelector<HTMLElement>('.combobox-value')?.hidden).toBe(true);
     button.click();
     await vi.waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('false'));
     button.click();
@@ -337,6 +339,7 @@ describe('shared language selector', () => {
     picker.querySelector('[data-lang="fr"] img')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(i18n.language).toBe('fr'));
     expect(button.getAttribute('aria-label')).toBe('Langue : Français');
+    expect(button.querySelector('.flag-icon')?.getAttribute('src')).toBe('/flags/France.svg');
     expect(button.querySelectorAll('.combobox-caret')).toHaveLength(1);
     expect(picker.querySelector('[aria-selected="true"]')?.getAttribute('data-lang')).toBe('fr');
     expect(window.localStorage.getItem('i18nextLng')).toBe('fr');

@@ -547,6 +547,7 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
       && live?.timing?.phase === 'lobby' && !snapshot;
     layout.classList.toggle('show-stream-lobby', inLobby);
     round.hidden = inLobby;
+    phase.hidden = pvp && live?.timing?.phase === 'lobby';
     const needsAuthorization = connectionState === 'stopped' && connectionDetail === 'Sign in with Twitch to play.';
     const statusDetail = needsAuthorization && state.connected ? TWITCH_VERIFICATION_FAILED : connectionDetail;
     signIn.hidden = state.connected && !needsAuthorization || reviewedRound !== null;
@@ -684,7 +685,8 @@ export function mountStreamPicker(main: HTMLElement, config: ImageGameConfig, vi
         const lobby = !live!.ended && live!.timing?.phase === 'lobby', players = live!.pvp!.players, creator = live!.pvp!.creator;
         const ready = live!.pvp!.ready.includes(state.userId ?? '');
         creatorName.textContent = players[0]?.name ?? '';
-        opponentName.textContent = players[1]?.name ?? tr('Waiting for an opponent');
+        opponentName.textContent = players[1]?.name ?? '';
+        pvpNames.hidden = players.length < 2;
         creatorName.style.color = players[0]?.color && /^#[a-f0-9]{6}$/i.test(players[0].color) ? players[0].color : '';
         opponentName.style.color = players[1]?.color && /^#[a-f0-9]{6}$/i.test(players[1].color) ? players[1].color : '';
         versus.hidden = players.length < 2;

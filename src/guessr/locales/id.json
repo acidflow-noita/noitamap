@@ -1,6 +1,9 @@
 {
   "Added both game links to the message shared with a score image.": "Menambahkan tautan ke kedua mode permainan pada pesan yang menyertai gambar skor.",
   "Game stats": "Statistik permainan",
+  "Sort by {{column}}": "Urutkan berdasarkan {{column}}",
+  "Sort ascending": "Urutkan menaik",
+  "Sort descending": "Urutkan menurun",
   "Wins": "Kemenangan",
   "Perfect rounds": "Ronde sempurna",
   "Beat the streamer": "Mengalahkan streamer",

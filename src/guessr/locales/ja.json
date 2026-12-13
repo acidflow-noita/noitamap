@@ -1,6 +1,9 @@
 {
   "Added both game links to the message shared with a score image.": "スコア画像と一緒に共有するメッセージに、両方のゲームモードへのリンクを追加。",
   "Game stats": "ゲーム統計",
+  "Sort by {{column}}": "{{column}}で並べ替え",
+  "Sort ascending": "昇順で並べ替え",
+  "Sort descending": "降順で並べ替え",
   "Wins": "勝利数",
   "Perfect rounds": "満点のラウンド",
   "Beat the streamer": "配信者に勝った割合",

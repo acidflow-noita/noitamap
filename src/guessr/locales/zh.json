@@ -1,6 +1,9 @@
 {
   "Added both game links to the message shared with a score image.": "在分享分数图片时附带的消息中添加了两个游戏模式的链接。",
   "Game stats": "游戏统计",
+  "Sort by {{column}}": "按{{column}}排序",
+  "Sort ascending": "升序排列",
+  "Sort descending": "降序排列",
   "Wins": "胜场",
   "Perfect rounds": "满分回合",
   "Beat the streamer": "战胜主播",

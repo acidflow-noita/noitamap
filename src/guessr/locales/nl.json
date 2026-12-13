@@ -1,6 +1,9 @@
 {
   "Added both game links to the message shared with a score image.": "Links naar beide spelmodi toegevoegd aan het bericht bij de gedeelde scoreafbeelding.",
   "Game stats": "Spelstatistieken",
+  "Sort by {{column}}": "Sorteren op {{column}}",
+  "Sort ascending": "Oplopend sorteren",
+  "Sort descending": "Aflopend sorteren",
   "Wins": "Overwinningen",
   "Perfect rounds": "Perfecte rondes",
   "Beat the streamer": "Streamer verslagen",
