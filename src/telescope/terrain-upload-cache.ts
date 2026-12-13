@@ -1,5 +1,5 @@
 import { packCaves, unpackCaves, type SeedTexture } from './terrain-cave-cache';
-import { decodeMaterialRuns, decodeTextureWords, encodeMaterialRuns, encodeTextureWords } from './terrain-upload-codec';
+import { decodeMaterialRuns, decodeTextureWords, encodeMaterialRuns, encodeTextureWords, materialPairTexture } from './terrain-upload-codec';
 import { readWorldPart, saveWorldParts } from './prepared-world-cache';
 import type { TerrainUpload } from './shared-instant-terrain';
 import type { WorldMaterialLattice } from './world-material-sampler';
@@ -120,8 +120,16 @@ function compactUpload(upload: TerrainUpload, limit: number, cave?: { seed: numb
 }
 type CompactUpload = NonNullable<ReturnType<typeof compactUpload>>;
 
-type RestoredUpload = TerrainUpload & { sinHash?: SeedTexture };
-function restoreUpload(upload: CompactUpload, limit: number, seed?: number): RestoredUpload | undefined {
+type RestoredUpload = TerrainUpload & { sinHash?: SeedTexture; pairs?: ReturnType<typeof materialPairTexture> };
+function withPairs(upload: RestoredUpload, compact: CompactUpload, indexed: boolean): RestoredUpload {
+  if (!indexed) return upload;
+  const grid = compact.engine.lattice;
+  // The original two textures remain valid if the optional allocation fails.
+  try { return { ...upload, pairs: materialPairTexture(grid, grid.GW * grid.GH) }; }
+  catch { return upload; }
+}
+
+function restoreUpload(upload: CompactUpload, limit: number, indexed: boolean, seed?: number): RestoredUpload | undefined {
   if (!validHeader(upload)) return;
   const { engine, resources, liquids } = upload;
   const atlas = resources?.atlas;
@@ -136,20 +144,20 @@ function restoreUpload(upload: CompactUpload, limit: number, seed?: number): Res
   if (!planes) return;
   const { caves, ...rest } = upload;
   const sinHash = seed === undefined ? undefined : unpackCaves(seed, caves);
-  return {
+  return withPairs({
     ...rest, ...(sinHash && { sinHash }),
     engine: { ...engine, lattice: { GW, GH, ...planes, chunkCovered } },
     resources: { ...resources, atlas: { ...atlas, data: new Uint8Array(pixels.buffer) } },
     liquids: { ...liquids, data: new Float32Array(table.buffer) },
-  };
+  }, upload, indexed);
 }
 
 /** The early worker restore and the build path must agree on cache formats.
  * Keep the legacy key readable without rewriting or duplicating old uploads. */
-export async function readTerrainUpload(world: string, limit: number, seed?: number): Promise<RestoredUpload | undefined> {
+export async function readTerrainUpload(world: string, limit: number, seed?: number, indexed = false): Promise<RestoredUpload | undefined> {
   const compact = await readWorldPart<CompactUpload>(world, runsVersion + limit);
   if (compact) {
-    const upload = restoreUpload(compact, limit, seed);
+    const upload = restoreUpload(compact, limit, indexed, seed);
     if (upload) return upload;
   }
   const packed = await readWorldPart<TerrainUpload>(world, version + limit);
@@ -166,17 +174,17 @@ export async function readTerrainUpload(world: string, limit: number, seed?: num
 }
 
 export async function cachedTerrainUpload(world: string | undefined, limit: number, build: () => Promise<TerrainUpload>,
-  lookup: 'read' | 'miss' = 'read', cave?: { seed: number; texture: SeedTexture }): Promise<TerrainUpload> {
+  lookup: 'read' | 'miss' = 'read', cave?: { seed: number; texture: SeedTexture }, indexed = false): Promise<RestoredUpload> {
   if (!world || typeof indexedDB === 'undefined') return build();
   if (lookup === 'read') {
-    const hit = await readTerrainUpload(world, limit);
+    const hit = await readTerrainUpload(world, limit, undefined, indexed);
     if (hit) return hit;
   }
   const upload = await build();
   const compact = compactUpload(upload, limit, cave);
   if (compact) {
     await saveWorldParts(world, runsVersion, new Map([[String(limit), compact]]), 'clone');
-    return upload;
+    return withPairs(upload, compact, indexed);
   }
   const { engine } = upload;
   const lattice = packTerrainLattice(engine.lattice, engine.width, engine.height);

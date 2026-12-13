@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { decodeMaterialRuns, decodeTextureWords, encodeMaterialRuns, encodeTextureWords } from '../src/telescope/terrain-upload-codec';
+import { decodeMaterialRuns, decodeTextureWords, encodeMaterialRuns, encodeTextureWords, materialPairTexture } from '../src/telescope/terrain-upload-codec';
 
 it('keeps exact material pairs across both run limits, collisions and unaligned views', () => {
   const raw = new Uint32Array(100007).subarray(1, -1);
@@ -15,6 +15,16 @@ it('keeps exact material pairs across both run limits, collisions and unaligned 
   const restored = decodeMaterialRuns(structuredClone(encoded), raw.length)!;
   expect(Buffer.from(restored.cov.buffer).equals(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength))).toBe(true);
   expect(Buffer.from(restored.mat.buffer).equals(Buffer.from(mat.buffer, mat.byteOffset, mat.byteLength))).toBe(true);
+  const pairs = materialPairTexture(encoded, raw.length)!;
+  const texture = new Uint32Array(pairs.data.buffer);
+  for (let i = 0; i < raw.length; ++i) {
+    const slot = pairs.indices[i];
+    if (texture[slot] !== raw[i] || pairs.data[pairs.width + slot] !== mat[i])
+      throw Error('Wrong material texture at ' + i);
+  }
+  expect(pairs.indices.byteLength + texture.byteLength).toBeLessThan((mat.byteLength + cov.byteLength) / 2);
+  expect(materialPairTexture(encoded, raw.length + 1)).toBeUndefined();
+  expect(materialPairTexture(encoded, 1e9)).toBeUndefined();
 });
 
 it('declines noisy, mismatched, exhausted or malformed dictionaries', () => {

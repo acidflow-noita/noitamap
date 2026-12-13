@@ -102,7 +102,7 @@ export function buildPlaneEngineChunks(
  * on the UI context without running the lattice/atlas builders on that thread. */
 export async function buildSharedTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number) {
   return cachedTerrainUpload(opts.worldCacheKey, limit, () =>
-    prepareTerrainUpload(layers, biomeData, opts, limit), opts.terrainLookup, opts.cave);
+    prepareTerrainUpload(layers, biomeData, opts, limit), opts.terrainLookup, opts.cave, opts.indexed);
 }
 
 export type TerrainUpload = Awaited<ReturnType<typeof prepareTerrainUpload>>;
@@ -259,6 +259,8 @@ export class SharedInstantTerrainResources {
           matMeta: own(createMaterialMetaTexture(gl, atlas, buildMatColorTable(atlas))),
         } };
       }
+      const pairs = opts.upload?.pairs;
+      const { GW, GH } = engine.lattice;
       this.common = {
         atlas: own(createRegionAtlasTexture(gl, resources.atlas)),
         regionMeta: own(createRegionMetaTexture(gl, resources.regions)),
@@ -270,8 +272,8 @@ export class SharedInstantTerrainResources {
             buildPaletteMaterialTable(atlas, resources.palette),
           ),
         ),
-        cov: own(createCoverageLatticeTexture(gl, engine.lattice)),
-        latMat: own(createMaterialLatticeTexture(gl, engine.lattice)),
+        cov: own(pairs ? createR32FTexture(gl, pairs) : createCoverageLatticeTexture(gl, engine.lattice)),
+        latMat: own(createMaterialLatticeTexture(gl, pairs ? { GW, GH, mat: pairs.indices } : engine.lattice)),
         engTable: own(
           createFloatTableTexture(gl, liquids),
         ),

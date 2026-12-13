@@ -139,6 +139,11 @@ it('stores complete uploads losslessly, rejects damaged payloads and can still r
   entries.set(key, structuredClone(stored));
   const restored = await cachedTerrainUpload('world', 4096, build);
   expect(build).toHaveBeenCalledOnce();
+  expect(restored.pairs).toBeUndefined();
+  const indexed = await readTerrainUpload('world', 4096, undefined, true);
+  expect(indexed?.pairs?.indices.length).toBe(lattice.cov.length);
+  expect(indexed?.pairs?.data[indexed.pairs.indices[51]]).toBe(-1);
+  expect(stored.pairs).toBeUndefined();
   for (const [a, b] of [[lattice.cov, restored.engine.lattice.cov], [lattice.mat, restored.engine.lattice.mat],
     [atlas.data, restored.resources.atlas.data], [fresh.liquids.data, restored.liquids.data]]) {
     expect(a.constructor).toBe(b.constructor);
@@ -170,6 +175,9 @@ it('recovers the matching cave texture and ignores missing, stale or damaged ext
   const texture = buildSinHashAndGrids(195331);
   const live = { seed: 195331, texture };
   await cachedTerrainUpload('seed', 4096, async () => fresh, 'miss', live);
+  const direct = await cachedTerrainUpload('direct', 4096, async () => fresh, 'miss', live, true);
+  expect(direct.pairs?.indices.length).toBe(fresh.engine.lattice.mat.length);
+  expect(entries.get('direct/terrain/runs-v1/4096').pairs).toBeUndefined();
   const stored = entries.get('seed/terrain/runs-v1/4096');
   expect(stored.caves.words.byteLength).toBeLessThan(texture.data.byteLength / 4);
   const seeded = await readTerrainUpload('seed', 4096, live.seed);

@@ -1,4 +1,5 @@
 import { ELEVATOR_AIR_FLAG } from "../src/telescope/terrain-elevator.ts";
+import { pairTextureWidth } from '../src/telescope/terrain-upload-codec.ts';
 import { PLANT_ROW_SHIFT } from "../src/telescope/plant-table.ts";
 import { COLLAPSED_MINES_SLOT, GRASS_ID, SAND_STATIC_ID, SOIL_ID } from "../src/telescope/mine-grass.ts";
 import { SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/water-shore.ts";
@@ -337,6 +338,31 @@ float engDepthRatio(`);
  * inline them at every call site. The biome already provides the octave count,
  * so one loop can preserve the sample order, weights and float operations. */
 export function compactTerrainNoise(source: string): string {
+  // Use the same two samplers for dense worlds and indexed uploads. Only
+  // the indexed layout has a two-row coverage table. The spatial grid is
+  // always the integer texture, with the original wrapping on both axes.
+  source = replaceSurfaceRule(source, `float covAt(int x, int y) {
+    ivec2 s = textureSize(u_covTex, 0);
+    return texelFetch(u_covTex, ivec2(pmod(x, s.x), pmod(y, s.y)), 0).r;
+}
+int latMatAt(int x, int y) {
+    ivec2 s = textureSize(u_latMatTex, 0);
+    return int(texelFetch(u_latMatTex, ivec2(pmod(x, s.x), pmod(y, s.y)), 0).r);
+}`, `bool pairedGrid() {
+    return textureSize(u_covTex, 0) == ivec2(${pairTextureWidth}, 2);
+}
+float covAt(int x, int y) {
+    ivec2 s = textureSize(u_latMatTex, 0);
+    ivec2 p = ivec2(pmod(x, s.x), pmod(y, s.y));
+    if (pairedGrid()) p = ivec2(int(texelFetch(u_latMatTex, p, 0).r), 0);
+    return texelFetch(u_covTex, p, 0).r;
+}
+int latMatAt(int x, int y) {
+    ivec2 s = textureSize(u_latMatTex, 0);
+    int i = int(texelFetch(u_latMatTex, ivec2(pmod(x, s.x), pmod(y, s.y)), 0).r);
+    if (pairedGrid()) return int(texelFetch(u_covTex, ivec2(i, 1), 0).r);
+    return i;
+}`);
   const start = source.indexOf('float engFbm4(');
   const end = source.indexOf('// Sin-hash value noise', start);
   if (start < 0 || end < 0 || createHash('sha256').update(source.slice(start, end).replace(/\r\n/g, '\n')).digest('hex') !==

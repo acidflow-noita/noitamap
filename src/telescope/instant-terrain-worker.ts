@@ -126,7 +126,7 @@ self.onmessage = ({ data }) => {
         self.postMessage({ id, shaderWarmupMs: renderer.shaderWarmupMs });
       } else if (type === "restore-upload") {
         const seed = data.seed ?? 0;
-        const upload = await readTerrainUpload(data.world, data.limit, seed);
+        const upload = await readTerrainUpload(data.world, data.limit, seed, true);
         if (token !== latestToken) throw new DOMException("Obsolete terrain restore", "AbortError");
         if (upload) {
           const sinHash = upload.sinHash ??
@@ -148,7 +148,7 @@ self.onmessage = ({ data }) => {
           seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode,
           // A direct upload request arrives only after the lookup missed,
           // or when a new generation has a new, unique sky start time.
-          terrainLookup: 'miss', cave: { seed, texture: sinHash }, liquidMaterialIds: gen.liquidMaterialIds,
+          terrainLookup: 'miss', indexed: true, cave: { seed, texture: sinHash }, liquidMaterialIds: gen.liquidMaterialIds,
           lut: { recolorMaterials: true, clearSpawnPixels: true }, generatorConfig: GENERATOR_CONFIG,
         }, data.limit);
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');

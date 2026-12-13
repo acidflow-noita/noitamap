@@ -3,7 +3,8 @@ import { generateDynamicMap } from "../../src/telescope/telescope-adapter";
 import { prepareTerrainPlane } from "../../src/telescope/terrain-planes";
 import { setTerrainPlane } from "../../src/telescope/instant-terrain-plane";
 import { prewarmTerrainShader } from "../../src/telescope/terrain-shader-prewarm";
-import { SharedInstantTerrainResources, buildPlaneEngineChunks } from "../../src/telescope/shared-instant-terrain";
+import { SharedInstantTerrainResources, buildPlaneEngineChunks, buildSharedTerrainUpload } from "../../src/telescope/shared-instant-terrain";
+import { encodeMaterialRuns, materialPairTexture } from "../../src/telescope/terrain-upload-codec";
 import { GLTerrainRenderer } from "noita-telescope-full-pixels/gl/terrain_renderer.js";
 import { initMaterialAtlas } from "noita-telescope-full-pixels/gl/material_atlas.js";
 import { GENERATOR_CONFIG, BIOME_COLOR_TO_NAME, FILL_LAYER_COLORS } from "noita-telescope-full-pixels/generator_config.js";
@@ -333,8 +334,17 @@ export async function verifySharedTerrainResources() {
   const neighboringMaterials = createMaterialField(generation.tileLayers, lower.biomeData,
     GENERATOR_CONFIG, 70, generation.seed, { lattice: oracle.lattice });
   const shaftRenderer = new GLTerrainRenderer(), shaftOwner = new SharedInstantTerrainResources(shaftRenderer);
+  // Compare indexed coverage and materials against all three original
+  // dense reference renders, including the elevator's material-ID pass.
+  await prewarmTerrainShader(shaftRenderer);
+  const upload = await buildSharedTerrainUpload(generation.tileLayers, generation.biomeData, options,
+    shaftRenderer.gl.getParameter(shaftRenderer.gl.MAX_TEXTURE_SIZE));
+  const grid = upload.engine.lattice, runs = encodeMaterialRuns(grid.cov, grid.mat);
+  const pairs = runs && materialPairTexture(runs, grid.mat.length);
+  if (!pairs) throw Error('Expected indexed terrain upload');
   await shaftOwner.ensureResources(generation.tileLayers, generation.biomeData,
-    options);
+    { ...options, upload: { ...upload, pairs } });
+  const indexedUploadedBytes = payloadBytes("elevator");
   const elevatorChunkFormats = chunkFormats(shaftOwner, shaftRenderer);
   const elevatorUploadCount = uploads("elevator").length;
   const elevatorUninitializedUploads = uploads("elevator").filter((upload: any) =>
@@ -384,7 +394,7 @@ export async function verifySharedTerrainResources() {
   if (shaftRenderer.program) shaftRenderer.gl.deleteProgram(shaftRenderer.program);
   return { samples: compared, comparedPixels, mixedSamples, materialSamples, retentionCompression,
     planeChunkFormats, elevatorChunkFormats,
-    elevatorSamples, elevatorLatticeBytes, packedWorldPixelsMatch,
+    elevatorSamples, elevatorLatticeBytes, packedWorldPixelsMatch, indexedUploadedBytes,
     elevatorSwitchUploads, elevatorSwitchCompiles, elevatorTexturesReleased,
     elevatorUninitializedUploads, elevatorPartialUploads,
     tableCellsCompared, tableMismatches, selectedPlaneTableMismatches,

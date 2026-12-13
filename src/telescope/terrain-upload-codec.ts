@@ -1,11 +1,12 @@
-/** Lossless IndexedDB representation only. The renderer still consumes dense,
- * independently transferable material, coverage and texture arrays. */
+/** The same lossless runs back the disk cache and the optional GPU upload.
+ * CPU consumers keep the dense material and coverage arrays. */
 type Runs = {
   coverage: Uint32Array;
   materials: Uint16Array;
   runs: Uint16Array;
 };
 const SLOTS = 1024;
+export const pairTextureWidth = SLOTS + 1;
 const EMPTY_RUN = 0x8000;
 const MAX_CELLS = Math.trunc(70 * 512 / 10) * Math.trunc(48 * 512 / 10);
 const MAX_TEXTURE_WORDS = 16 * 1024 * 1024;
@@ -74,6 +75,30 @@ export function decodeMaterialRuns(packet: Runs, cells: number) {
   }
   if (i !== cells) return;
   return { cov: new Float32Array(raw.buffer), mat };
+}
+
+/** Build after successful encoding or decoding in the upload worker. An
+ * empty range maps to slot zero. The first float row preserves coverage
+ * bits and the second holds integer IDs, all exactly representable in f32. */
+export function materialPairTexture(packet: Runs, cells: number) {
+  if (!Number.isSafeInteger(cells) || cells < 1 || cells > MAX_CELLS) return;
+  const { runs, coverage, materials } = packet;
+  const width = pairTextureWidth, data = new Float32Array(width * 2);
+  new Uint32Array(data.buffer).set(coverage, 1);
+  data.set(materials, width + 1);
+  const indices = new Uint16Array(cells);
+  let p = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const token = runs[i];
+    if (token >= EMPTY_RUN) {
+      p += token - EMPTY_RUN + 1;
+      continue;
+    }
+    const slot = (token & (SLOTS - 1)) + 1, end = p + (token >>> 10) + 1;
+    if (end > cells) return;
+    while (p < end) indices[p++] = slot;
+  }
+  if (p === cells) return { width, height: 2, data, indices };
 }
 
 /** Atlas padding and unused liquid/plant table rows contain long zero spans.
