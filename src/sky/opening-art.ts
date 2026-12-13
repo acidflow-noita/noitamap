@@ -1,4 +1,5 @@
 import type { SkyMode } from './modes';
+import { readMapAsset } from '../asset-transfer';
 
 export const skyArt = new URL('./sky-art.bin', import.meta.url);
 export const skyCaptures = {
@@ -19,20 +20,19 @@ export function startSkyFiles(worker: Worker, mode: SkyMode, detail: boolean) {
   }
   worker.postMessage({ type: 'prime', mode, receiving: true, detail });
   const lifetime = new AbortController();
-  const timer = setTimeout(() => lifetime.abort(), 12000);
   let closed = false;
   const read = async (url: URL) => {
     try {
-      const r = await fetch(url, { priority: 'high', signal: lifetime.signal });
-      if (r.ok && !r.headers.get('content-type')?.includes('text/html')) return await r.arrayBuffer();
+      return await readMapAsset(signal => fetch(url, { priority: 'high', signal }),
+        async r => r.ok && !r.headers.get('content-type')?.includes('text/html') ? r.arrayBuffer() : undefined,
+        { idleMs: 12_000, retry: false, signal: lifetime.signal });
     } catch { /* The worker can retry a missing input independently. */ }
   };
   void Promise.all([read(skyArt), read(skyCaptures[mode])]).then(([art, capture]) => {
-    clearTimeout(timer);
     if (closed) return;
     const buffers = [art, capture].filter((data): data is ArrayBuffer => !!data);
     try { worker.postMessage({ type: 'files', art, capture }, buffers); }
     catch { worker.postMessage({ type: 'files' }); }
   });
-  return () => { closed = true; clearTimeout(timer); lifetime.abort(); };
+  return () => { closed = true; lifetime.abort(); };
 }

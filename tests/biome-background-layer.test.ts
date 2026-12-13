@@ -26,7 +26,7 @@ vi.mock('../src/telescope/immutable-assets', async () => {
 beforeEach(() => {
   vi.resetModules();
   state.pack.mockReset().mockResolvedValue(null);
-  state.cache.mockReset().mockImplementation((_key, _revision, download) => download());
+  state.cache.mockReset().mockImplementation((_key, _revision, download) => download(new AbortController().signal));
   state.tiles.mockReset().mockReturnValue({ createSource: vi.fn(() => ({ destroy: vi.fn() })) });
   vi.stubGlobal('fetch', vi.fn(async () => new Response('png')));
   vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 512, height: 512, close: vi.fn() })));

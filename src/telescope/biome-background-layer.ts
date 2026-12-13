@@ -110,7 +110,7 @@ async function loadTexture(path: string, pack: Awaited<ReturnType<typeof getZip>
   const revision = biomeBackgroundRevisions[filename];
   if (!revision) throw new Error("Missing biome background revision: " + filename);
   const response = await immutableTelescopeAssets.fetch("biome-background/" + filename, revision,
-    () => fetch(revisionedAssetUrl("./biome_bg/" + filename, revision), { cache: "force-cache", signal: AbortSignal.timeout(30_000) }));
+    signal => fetch(revisionedAssetUrl("./biome_bg/" + filename, revision), { cache: "force-cache", signal }));
   if (!response.ok) throw new Error("Cannot load biome background " + filename + " (HTTP " + response.status + ")");
   return createImageBitmap(await response.blob());
 }

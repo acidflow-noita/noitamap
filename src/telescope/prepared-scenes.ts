@@ -23,9 +23,9 @@ export function prepareSceneInputs(
     const compressed = await immutableTelescopeAssets.fetchBytes(
       `prepared-scenes/${fullPixels ? "full" : "approx"}`,
       provenance,
-      () =>
+      signal =>
         fetch(revisionedAssetUrl(pack.url, provenance), {
-          signal: AbortSignal.timeout(30000),
+          signal,
           cache: "force-cache",
         }),
     );

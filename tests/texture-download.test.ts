@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { downloadTerrainTexture } from '../src/telescope/texture-download';
 import { fullPixelDataName } from '../src/telescope/full-pixel-data';
+import { readMapAsset } from '../src/asset-transfer';
 
 const indexed = vi.hoisted(() => ({ url: '/build/indexed.gz', bytes: 0, palette: 0 }));
 vi.mock('virtual:noitamap-packed-textures', () => ({
@@ -39,6 +40,25 @@ it.each([['missing asset', () => new Response(null, { status: 404 })],
     expect(new Uint8Array(await data.arrayBuffer())).toEqual(plain);
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/build/material-test.gz', '/original']);
   });
+
+it.each([1, 2])('uses the small texture again first after %i interrupted transfer(s)', async interruptions => {
+  let left = interruptions;
+  const seen: string[] = [];
+  const raw = '/original', compressed = '/build/material-test.gz';
+  const data = await readMapAsset(async (_signal, monitor, canRetry) => {
+    const download = async (url: string) => {
+      seen.push(url);
+      if (url === raw) return new Response(plain);
+      if (left-- <= 0) return monitor(new Response(gzip));
+      return monitor(new Response(new ReadableStream({
+        start(c) { c.error(new DOMException('Partial body', 'AbortError')); },
+      })));
+    };
+    return downloadTerrainTexture('material_atlas.bin', raw, download, undefined, canRetry);
+  }, r => r.arrayBuffer());
+  expect(new Uint8Array(data)).toEqual(plain);
+  expect(seen).toEqual(interruptions === 1 ? [compressed, compressed] : [compressed, compressed, raw]);
+});
 
 it('restores every material atlas byte, including RGB under transparent texels', async () => {
   const bytes = readFileSync('lib/noita-telescope-vm/data/material_atlas.bin');

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeScenePack } from '../src/telescope/scene-pack';
 import { encodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
+import { readMapAsset } from '../src/asset-transfer';
 
 const fixture = vi.hoisted(() => ({ fetch: vi.fn(), packs: { pixels: { url: '/pixels.bin.gz', scenes: 2, bytes: 0 } } }));
 vi.mock('virtual:noitamap-scene-assets', () => ({ provenance: 'revision', packs: fixture.packs }));
@@ -190,7 +191,8 @@ it('never falls back to a competing archive during an active slow transfer', asy
     const stream = new ReadableStream<Uint8Array>({ start(controller) { channel = controller; } });
     const bytes = pack();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream)));
-    fixture.fetch.mockImplementationOnce((_key, _version, download) => download());
+    fixture.fetch.mockImplementationOnce((_key, _version, download) =>
+      readMapAsset(download, async r => new Response(await r.arrayBuffer())));
     const { prepareScenePixelInputs, joinScenePixelInputs } = await import('../src/telescope/prepared-scene-pixels');
     const loading = prepareScenePixelInputs(), fallback = vi.fn();
     const wait = joinScenePixelInputs()!.then(fallback);

@@ -20,9 +20,11 @@ const interceptedFetch = new WeakMap<typeof fetch, { fullPixels: boolean; origin
 function fetchFullPixelAsset(name: string, asset: string, download: typeof fetch,
   signal?: AbortSignal | null, init?: RequestInit) {
   return immutableTelescopeAssets.fetch(`full-pixel/${name}`, provenance,
-    () => downloadTerrainTexture(name, revisionedAssetUrl(asset, provenance), url => download.call(window, url, {
-      cache: 'force-cache', ...init, signal: AbortSignal.timeout(30000),
-    })), signal);
+    (transfer, monitor, canRetry) => {
+      const read = async (url: string) =>
+        monitor(await download.call(window, url, { cache: 'force-cache', ...init, signal: transfer }));
+      return downloadTerrainTexture(name, revisionedAssetUrl(asset, provenance), read, undefined, canRetry);
+    }, signal);
 }
 
 /** Start the direct renderer's texture download while Telescope builds the seed. */

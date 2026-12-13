@@ -34,8 +34,8 @@ function validPage(page: AssetPage): boolean {
 async function readPage(page: AssetPage, base: string, priority: RequestPriority = 'auto'): Promise<ArrayBuffer> {
   if (!validPage(page)) throw new Error('Invalid game asset descriptor');
   const url = new URL(page.file, base).href;
-  return assets.fetchPage(page.file, page.revision, () => fetch(url, {
-    cache: 'force-cache', priority, signal: AbortSignal.timeout(30_000),
+  return assets.fetchPage(page.file, page.revision, signal => fetch(url, {
+    cache: 'force-cache', priority, signal,
   }), async (bytes, status) => {
     if (status < 200 || status >= 300) throw new Error(`Game asset unavailable: ${page.file} (HTTP ${status})`);
     if (bytes.byteLength !== page.bytes) throw new Error(`Truncated game asset: ${page.file}`);

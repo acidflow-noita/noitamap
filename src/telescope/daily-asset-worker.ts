@@ -20,11 +20,11 @@ export async function prepareDailyAssets(request: DailyAssetRequest, report: (re
     const absolute = new URL(source, request.baseUrl).href;
     const url = urlIncludesRevision ? absolute : revisionedAssetUrl(absolute, revision);
     jobs.push([key, revision, async () => {
-      const download = (location: string) => fetch(location, {
-        cache: 'force-cache', priority: 'low', signal: AbortSignal.timeout(30_000),
+      const result = await storage.fetch(key, revision, (signal, monitor, canRetry) => {
+        const download = async (location: string) =>
+          monitor(await fetch(location, { cache: 'force-cache', priority: 'low', signal }));
+        return texture ? downloadTerrainTexture(texture, url, download, request.baseUrl, canRetry) : download(url);
       });
-      const result = await storage.fetch(key, revision, () => texture
-        ? downloadTerrainTexture(texture, url, download, request.baseUrl) : download(url));
       if (!result.ok) throw Error('HTTP ' + result.status);
       await storage.flushWrites();
     }]);

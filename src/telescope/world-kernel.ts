@@ -1,3 +1,5 @@
+import { readMapAsset } from '../asset-transfer';
+
 /** One instance per worker. The result buffer is borrowed only until the next
  * native call. No browser storage, shared memory or host imports are needed. */
 export type WorldKernel = WebAssembly.Exports & {
@@ -38,11 +40,11 @@ export function prepareWorldKernel(): Promise<boolean> {
   return preparation ??= (async () => {
     if (typeof WebAssembly !== 'object' || typeof fetch !== 'function') return false;
     try {
-      const response = await fetch(new URL('./worldgen.wasm', import.meta.url), {
-        cache: 'force-cache', signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) return false;
-      active = await instantiateWorldKernel(await response.arrayBuffer());
+      const url = new URL('./worldgen.wasm', import.meta.url);
+      const bytes = await readMapAsset(signal => fetch(url, { cache: 'force-cache', signal }),
+        async response => response.ok ? response.arrayBuffer() : undefined, { retry: false });
+      if (!bytes) return false;
+      active = await instantiateWorldKernel(bytes);
       performance.mark?.('noitamap.worldgen.loaded');
       return true;
     } catch {

@@ -1,3 +1,5 @@
+import { readMapAsset, type AssetRequest } from '../asset-transfer';
+
 interface Asset {
   body: Blob | ArrayBuffer;
   size: number;
@@ -62,7 +64,7 @@ export class ImmutableTelescopeAssets {
   async fetch(
     key: string,
     revision: string,
-    download: () => Promise<Response>,
+    download: AssetRequest,
     signal?: AbortSignal | null,
     validate?: (response: Response) => Promise<void>,
   ): Promise<Response> {
@@ -71,7 +73,7 @@ export class ImmutableTelescopeAssets {
 
   /** Skip the second Response conversion for binary consumers. Give each
    * caller a private buffer so a worker transfer cannot detach cached bytes. */
-  async fetchBytes(key: string, revision: string, download: () => Promise<Response>, signal?: AbortSignal | null) {
+  async fetchBytes(key: string, revision: string, download: AssetRequest, signal?: AbortSignal | null) {
     const bytes = await this.fetchPage(key, revision, download, async (_bytes, status) => {
       if (status < 200 || status >= 300) throw Error(`Asset unavailable: ${key} (HTTP ${status})`);
     }, signal);
@@ -79,7 +81,7 @@ export class ImmutableTelescopeAssets {
   }
 
   /** A Blob is immutable, so all decoders can safely share the cached image. */
-  async fetchBlob(key: string, revision: string, download: () => Promise<Response>, signal?: AbortSignal | null) {
+  async fetchBlob(key: string, revision: string, download: AssetRequest, signal?: AbortSignal | null) {
     const { body, status } = await this.getAsset(key, revision, download, signal);
     if (status < 200 || status >= 300) throw Error(`Asset unavailable: ${key} (HTTP ${status})`);
     return 'byteLength' in body ? new Blob([body]) : body;
@@ -90,7 +92,7 @@ export class ImmutableTelescopeAssets {
   async fetchPage(
     key: string,
     revision: string,
-    download: () => Promise<Response>,
+    download: AssetRequest,
     validate: PageValidator,
     signal?: AbortSignal | null,
   ): Promise<ArrayBuffer> {
@@ -102,7 +104,7 @@ export class ImmutableTelescopeAssets {
   private async getAsset(
     key: string,
     revision: string,
-    download: () => Promise<Response>,
+    download: AssetRequest,
     signal?: AbortSignal | null,
     validate?: Validation,
   ): Promise<Asset> {
@@ -194,7 +196,7 @@ export class ImmutableTelescopeAssets {
   private async load(
     key: string,
     revision: string,
-    download: () => Promise<Response>,
+    download: AssetRequest,
     validate?: Validation,
   ): Promise<Asset> {
     // This URL is only a CacheStorage key; it is never fetched.
@@ -219,12 +221,13 @@ export class ImmutableTelescopeAssets {
         this.disabled = true;
       }
     }
-    const response = await download();
-    if (response.headers.get("Content-Type")?.includes("text/html"))
-      throw new Error(`Immutable Telescope asset returned HTML: ${key}`);
-    const asset = await this.asset(response, validate);
+    const asset = await readMapAsset(download, response => {
+      if (response.headers.get("Content-Type")?.includes("text/html"))
+        throw new Error(`Immutable Telescope asset returned HTML: ${key}`);
+      return this.asset(response, validate);
+    });
     if (validate) await this.verify(asset, validate);
-    if (cache && !this.disabled && response.ok) {
+    if (cache && !this.disabled && asset.status >= 200 && asset.status < 300) {
       // Usable downloaded bytes do not wait for optional quota/storage writes.
       try {
         const write = this.optional(

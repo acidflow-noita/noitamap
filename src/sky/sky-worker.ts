@@ -1,4 +1,5 @@
 import { loadSkyPainter } from './art';
+import { readMapAsset } from '../asset-transfer';
 import { SkyMatte, type MatteRect } from './matte';
 import { skyOverviewRect } from './overview';
 import { skyArt, skyCaptures, type SkyFiles } from './opening-art';
@@ -23,13 +24,14 @@ type Request =
   | { type: 'release'; selection: number }
   | { type: 'paint'; rect: MatteRect; id: number; selection: number };
 
-async function asset(url: URL | string, timeout = 12000, cache: RequestCache = 'default') {
-  const response = await fetch(url, { cache, signal: AbortSignal.timeout(timeout) });
-  if (!response.ok || !response.body) throw Error('Sky asset unavailable: ' + response.status);
-  return response;
+function asset(url: URL) {
+  return readMapAsset(signal => fetch(url, { signal }), response => {
+    if (!response.ok || !response.body) throw Error('Sky asset unavailable: ' + response.status);
+    return response.arrayBuffer();
+  }, { idleMs: 12_000 });
 }
 async function unpack(url: URL, source?: ArrayBuffer) {
-  const response = source ? new Response(source) : await asset(url);
+  const response = new Response(source ?? await asset(url));
   return new Response(response.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
@@ -93,7 +95,10 @@ async function bakedOverview(url: string, seed: number) {
   if (saved) {
     try { return await decodeOverview(saved.blob); } catch { /* Fetch a clean copy. */ }
   }
-  const blob = await (await asset(url, 3000, 'force-cache')).blob();
+  const blob = await readMapAsset(signal => fetch(url, { signal, cache: 'force-cache' }), response => {
+    if (!response.ok) throw Error('Sky overview unavailable: ' + response.status);
+    return response.blob();
+  }, { idleMs: 3000, retry: false });
   const image = await decodeOverview(blob);
   void bakedImages.put(key, blob, null, undefined, owner);
   return image;

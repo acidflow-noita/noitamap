@@ -24,27 +24,17 @@ export function preparedSceneMask(key: string, scene: { width: number; height: n
 
 let progress = -Infinity;
 
-async function downloadPixels(url: string, observe: boolean) {
-  const response = await fetch(url, {
-    cache: 'force-cache', priority: 'high', signal: AbortSignal.timeout(30000),
-  });
-  if (!observe || !response.ok || !response.body || typeof TransformStream === 'undefined') return response;
-  const monitor = new TransformStream<Uint8Array, Uint8Array>({
-    transform(bytes, controller) {
-      if (bytes.length) progress = performance.now();
-      controller.enqueue(bytes);
-    },
-  });
-  return new Response(response.body.pipeThrough(monitor), response);
-}
-
 /** Optional fast path: the original PNG decoder remains available if this
  * asset cannot load. A failure is shared, never retried once per scene. */
 export function prepareScenePixelInputs(inline = false): Promise<Record<string, ScenePixelRuns> | null> {
   return pending ??= (async () => {
     const pack = packs.pixels;
     const data = await immutableTelescopeAssets.fetchBytes('prepared-scenes/pixels', provenance,
-      () => downloadPixels(revisionedAssetUrl(pack.url, provenance), !inline));
+      async (signal, monitor) => {
+        const response = await fetch(revisionedAssetUrl(pack.url, provenance),
+          { cache: 'force-cache', priority: 'high', signal });
+        return monitor(response, inline ? undefined : time => { progress = time; });
+      });
     progress = performance.now();
     const result = inline
       ? await (await import('./unpack-scene-inputs')).unpackSceneInputs(data, pack.bytes, provenance)
