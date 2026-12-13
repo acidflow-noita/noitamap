@@ -36,16 +36,28 @@ export function mountainStampWrites(rgb: number) {
   return materialIds.has(rgb) || stampCoverage(rgb) > 0.5;
 }
 
-/** Resolve the clipped part of one material template in its original world
- * frame. Both the texture painter and edge pass then see explicit materials. */
-export function resolveMountainStamp(world: World, source: ScenePixels, origin: { x: number; y: number }, clip: Rect) {
+function stampBiome(world: World, source: ScenePixels, origin: { x: number; y: number }) {
   const { worldSize, biomeData } = world;
   const map = { w: worldSize, colorAt: (x: number, y: number) => biomeData.pixels[y * worldSize + x] & 0xffffff };
   // The game selects the biome for the whole stamp at its original center,
   // including when only the portion inside an adjoining chunk needs repair.
-  const cell = resolveCellFull(map, origin.x + (source.width >> 1), origin.y + (source.height >> 1),
-    (color: number) => engineBiomeForColor(color)?.noiseBiomeEdges !== false);
-  const biome = engineBiomeForColor(cell.color);
+  return resolveCellFull(map, origin.x + (source.width >> 1), origin.y + (source.height >> 1),
+    (color: number) => engineBiomeForColor(color)?.noiseBiomeEdges !== false).color;
+}
+
+/** A worker needs every layer for the biomes at these exact centers,
+ * including the uncut Wang neighborhoods, but no data from other biomes. */
+export function entranceLayersFor(world: World, parts: { source: ScenePixels; origin: { x: number; y: number } }[]) {
+  const colors = new Set(parts.map(part => stampBiome(world, part.source, part.origin)));
+  return world.tileLayers.filter(layer => colors.has(GENERATOR_CONFIG[layer.biomeName]?.color & 0xffffff));
+}
+
+/** Resolve the clipped part of one material template in its original world
+ * frame. Both the texture painter and edge pass then see explicit materials. */
+export function resolveMountainStamp(world: World, source: ScenePixels, origin: { x: number; y: number }, clip: Rect) {
+  const { worldSize } = world;
+  const color = stampBiome(world, source, origin);
+  const biome = engineBiomeForColor(color);
   const out = new Uint8ClampedArray(source.data.length);
   let grid: WangGrid | undefined;
   const previous = K.worldOffX;
@@ -59,7 +71,7 @@ export function resolveMountainStamp(world: World, source: ScenePixels, origin: 
         if (!materialIds.has(rgb)) {
           const coverage = stampCoverage(rgb);
           if (coverage <= 0.5 || !biome) continue;
-          grid ??= gridFor(world, cell.color);
+          grid ??= gridFor(world, color);
           const [sx, sy] = lookupCoord(1, x, y);
           let id = wangLookup(grid, sx, sy);
           if (id <= 0) id = selectComponentForCell(biome, x, y, computeMaterialNoiseDensity(x, y, coverage));

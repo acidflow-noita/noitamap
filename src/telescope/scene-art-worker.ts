@@ -1,4 +1,7 @@
 import './worker-dom';
+import { renderEntranceTile, MINE_ENTRANCE_SUFFIX } from './mines-entrance';
+import { restoreTileLayer } from './tile-layer-cache';
+import type { TileLayer } from './telescope-adapter';
 import { installTelescopeShim } from './telescope-dom-shim';
 import { installFetchInterceptor } from './telescope-data-bridge';
 import { prepareScenePixelInputs } from './prepared-scene-pixels';
@@ -28,11 +31,24 @@ async function initialize() {
 // data survives a seed change. The owner retains the position-aware cache key.
 const inputs = initialize();
 void inputs.catch(() => {}); // A worker may be created before its first job.
+let entranceWorld: { id: number; worldSize: number; biomeData: { pixels: Uint32Array }; tileLayers: TileLayer[] } | undefined;
 self.onmessage = async ({ data }: MessageEvent<ArtRequest>) => {
   try {
+    const { scene, seed, id, entrance } = data;
+    if (entrance?.input) {
+      const { id, size, pixels, layers } = entrance.input;
+      entranceWorld = { id, worldSize: size, biomeData: { pixels },
+        tileLayers: layers.map(restoreTileLayer) as unknown as TileLayer[] };
+    }
+    // Keep the request's layout across the asynchronous asset waits.
+    const world = entranceWorld;
     const index = await inputs;
-    const { scene, seed, id } = data;
-    const result = await compositeSceneBitmap(scene.key, { ...scene, imgElement: null }, index, seed, undefined, data);
+    if (entrance && world?.id !== entrance.id) throw new Error('Missing entrance layout');
+    const result = entrance
+      ? await renderEntranceTile({ ...scene, imgElement: new Uint8Array(), entranceParts: entrance.parts }, part => ({
+        ...data.layers, ...data.layerOverrides[part.key.slice(0, -MINE_ENTRANCE_SUFFIX.length)],
+      }), world!)
+      : await compositeSceneBitmap(scene.key, { ...scene, imgElement: null }, index, seed, undefined, data);
     self.postMessage({ id, result }, { transfer: result ? [result.bitmap] : [] });
   } catch (error) {
     self.postMessage({ id: data.id, error: String(error) });

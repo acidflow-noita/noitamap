@@ -252,7 +252,7 @@ it('caches the repair through the real scene builder and omits it with the simpl
   const { buildSceneBitmaps } = functions('src/telescope/telescope-osd-bridge.ts', ['buildSceneBitmaps'], {
     ...bitmapScenePolicy(), ...goldRoom, isSimplisticBackground: () => simplistic, prepareAssetJobs,
     renderableScenes: (result: any) => Object.values(result.pixelScenesByPW).flat(),
-    preparedSceneArt: () => undefined, sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
+    joinScenePixelInputs: () => undefined, preparedSceneArt: () => undefined, sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
     compositeSceneBitmap: composite, createImageBitmap: bitmap,
     getCachedSceneBitmapsBulk: async (keys: string[]) => new Map(keys.filter(key => cache.has(key)).map(key => [key, cache.get(key)])),
     cacheSceneBitmap: async (key: string, blob: Blob, width: number, height: number) => { cache.set(key, { blob, width, height }); },
@@ -284,7 +284,7 @@ it('reuses native room artwork across live seeds without closing the incoming la
   const { buildSceneBitmaps } = functions('src/telescope/telescope-osd-bridge.ts', ['buildSceneBitmaps'], {
     ...bitmapScenePolicy(), ...goldRoom, isSimplisticBackground: () => false, prepareAssetJobs, liveSceneBitmaps: memory,
     renderableScenes: (result: any) => Object.values(result.pixelScenesByPW).flat(),
-    preparedSceneArt: () => undefined, sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
+    joinScenePixelInputs: () => undefined, preparedSceneArt: () => undefined, sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
     compositeSceneBitmap: composite, createImageBitmap: decode, getCachedSceneBitmapsBulk: read,
     cacheSceneBitmap: async (key: string, blob: Blob, width: number, height: number) => { disk.set(key, { blob, width, height }); },
   });

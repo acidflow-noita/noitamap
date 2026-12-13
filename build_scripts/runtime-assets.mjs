@@ -24,6 +24,7 @@ function wangGroup(path) {
 // the sequential 2 MiB archive partitions.
 function renderGroup(archive, path) {
   if (archive === 'wang_tiles') return wangGroup(path);
+  if (archive === 'pixel_scenes') return 'scene-art';
   if (archive !== 'main') return;
   if (path.startsWith('data/wang_tiles/') && path.endsWith('.png'))
     return wangGroup(path.slice('data/wang_tiles/'.length));

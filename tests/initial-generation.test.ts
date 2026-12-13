@@ -6,12 +6,14 @@ import { fetchDailySeed, fetchPreviousDailySeed } from '../src/data_sources/dail
 import { beginDynamicRequest, generationToken } from '../src/initial-daily';
 import { generationSettings, startInitialGeneration, takeInitialGeneration } from '../src/initial-generation';
 import { getCachedGeneration } from '../src/telescope/tile-cache';
+import { prepareScenePixelInputs } from '../src/telescope/prepared-scene-pixels';
 import { initTelescope, prewarmParallelWorlds } from '../src/telescope/telescope-adapter';
 import { encodePillarFlags, PILLAR_FLAG_ORDER } from '../src/pillars-unlocks';
 
 vi.mock('../src/data_sources/daily_seed', () => ({
   fetchDailySeed: vi.fn(async () => 100), fetchPreviousDailySeed: vi.fn(async () => 99),
 }));
+vi.mock('../src/telescope/prepared-scene-pixels', () => ({ prepareScenePixelInputs: vi.fn() }));
 vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn() }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ TELESCOPE_VERSION: 'current' }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ initTelescope: vi.fn(async () => {}), prewarmParallelWorlds: vi.fn() }));
@@ -38,6 +40,7 @@ it.each([
   await start(url);
   expect(read).not.toHaveBeenCalled();
   expect(initTelescope).not.toHaveBeenCalled();
+  expect(prepareScenePixelInputs).not.toHaveBeenCalled();
   expect(prewarmParallelWorlds).not.toHaveBeenCalled();
 });
 
@@ -48,6 +51,7 @@ it.each(['stale', null])('warms only immutable live inputs on a %s cache receipt
   expect(fetchDailySeed).toHaveBeenCalledOnce();
   expect(fetchPreviousDailySeed).toHaveBeenCalledOnce();
   expect(initTelescope).toHaveBeenCalledExactlyOnceWith({ presentationOnly: true });
+  expect(prepareScenePixelInputs).toHaveBeenCalledOnce();
   expect(prewarmParallelWorlds).toHaveBeenCalledExactlyOnceWith();
   expect(read).not.toHaveBeenCalled();
   expect(localStorage.getItem('noitamap-telescope-version')).toBe(version);
@@ -62,6 +66,7 @@ it('leaves fresh Daily and unknown previous publications to the main request', a
   await start('m=dy&se=42');
   expect(read).not.toHaveBeenCalled();
   expect(initTelescope).not.toHaveBeenCalled();
+  expect(prepareScenePixelInputs).not.toHaveBeenCalled();
   expect(prewarmParallelWorlds).not.toHaveBeenCalled();
 });
 

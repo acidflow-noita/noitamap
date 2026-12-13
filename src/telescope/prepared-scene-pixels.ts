@@ -29,7 +29,7 @@ export function prepareScenePixelInputs(inline = false): Promise<Record<string, 
     const pack = packs.pixels;
     const response = await immutableTelescopeAssets.fetch('prepared-scenes/pixels', provenance,
       () => fetch(revisionedAssetUrl(pack.url, provenance), {
-        cache: 'force-cache', signal: AbortSignal.timeout(30000),
+        cache: 'force-cache', priority: 'high', signal: AbortSignal.timeout(30000),
       }));
     if (!response.ok) throw new Error(`Prepared scene pixels: HTTP ${response.status}`);
     const data = await response.arrayBuffer();
@@ -46,8 +46,20 @@ export function prepareScenePixelInputs(inline = false): Promise<Record<string, 
   });
 }
 
-/** Reconstruct only requested images; metadata/PW workers stay pixel-free.
- * A slow/missing optional download must never delay the original PNG path. */
+let joined: Promise<void> | undefined;
+
+/** When the same pixels are already arriving, avoid competing with that
+ * transfer by fetching a second archive. The first active consumer sets a
+ * single deadline for the whole tab. Never add a timeout per scene. */
+export function joinScenePixelInputs() {
+  if (!pending || ready) return;
+  return joined ??= new Promise<void>(resolve => {
+    const timeout = setTimeout(resolve, 1500);
+    void pending!.then(() => { clearTimeout(timeout); resolve(); });
+  });
+}
+
+/** Reconstruct only requested images. The POI workers stay pixel-free. */
 export function restorePreparedScenePixels(key: string, target: any): void {
   const record = ready?.[key];
   if (!record || ArrayBuffer.isView(target.imgElement)) return;

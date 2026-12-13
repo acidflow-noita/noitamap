@@ -69,3 +69,22 @@ it('recovers all pending requests through the local painter when a worker fails 
   expect(await pool.paint(room, 8, settings, () => true)).toBeUndefined();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('sends the exact entrance grid once per painting slot and changes it on same-seed replacement', async () => {
+  const { pool, slots: [first, second] } = setup();
+  const tile = { ...room, entranceParts: [{ ...room, entranceOrigin: { x: -310, y: 160 } }] };
+  const world = { id: 1, size: 70, pixels: new Uint32Array(70 * 48), layers: [] };
+  const current = () => true;
+  const jobs = Array.from({ length: 4 }, () => pool.paint(tile, 7, settings, current, world));
+  const next = { ...world, id: 2 };
+  jobs.push(pool.paint(tile, 7, settings, current, next));
+  for (const worker of [first, second]) {
+    expect(worker.sent[0].entrance).toEqual({ input: world, id: 1, parts: tile.entranceParts });
+    expect(worker.sent[1].entrance).toEqual({ id: 1, parts: tile.entranceParts });
+  }
+  expect(first.sent[2].entrance?.input).toBe(next);
+  expect(await pool.paint(tile, 7, settings, current)).toBeUndefined();
+  expect(await pool.paint(room, 7, settings, current, world)).toBeUndefined();
+  pool.dispose();
+  expect(await Promise.all(jobs)).toEqual(Array(5).fill(undefined));
+});

@@ -1,3 +1,4 @@
+import type { EntranceInput } from './mines-entrance';
 import type { PixelScene } from './telescope-adapter';
 import type { compositeSceneBitmap, pixelSceneConfig } from './scene-art';
 
@@ -6,6 +7,7 @@ type Settings = Pick<typeof pixelSceneConfig, 'layers' | 'layerOverrides'>;
 export type ArtRequest = Settings & {
   id: number;
   seed: number;
+  entrance?: { id: number; parts: PixelScene[]; input?: EntranceInput };
   scene: Pick<PixelScene, 'key' | 'name' | 'width' | 'height' | 'x' | 'y' | 'variantKey'>;
 };
 type Job = {
@@ -17,6 +19,7 @@ type Job = {
 interface Slot {
   worker: Worker;
   pending: Map<number, Job>;
+  layout?: number;
 }
 
 /** The existing bounded bitmap preparation loop is the only producer.
@@ -53,11 +56,12 @@ export class SceneArtPool {
     } catch (error) { this.fail(error); }
   }
 
-  paint(scene: PixelScene, seed: number, settings: Settings, current: () => boolean): Promise<Artwork | undefined> {
-    if (this.closed || !current()) return Promise.resolve(undefined);
+  paint(scene: PixelScene, seed: number, settings: Settings, current: () => boolean, input?: EntranceInput): Promise<Artwork | undefined> {
+    if (this.closed || !current() || (!!scene.entranceParts !== !!input)) return Promise.resolve(undefined);
     const { key, name, x, y, width, height, variantKey } = scene;
     return new Promise(done => {
       this.jobs.push({ current, done, request: { id: ++this.id, seed, scene: { key, name, x, y, width, height, variantKey },
+        ...(input && { entrance: { id: input.id, parts: scene.entranceParts!, input } }),
         layers: settings.layers, layerOverrides: settings.layerOverrides } });
       this.pump();
     });
@@ -73,7 +77,14 @@ export class SceneArtPool {
       if (!job.current()) { job.done(); continue; }
       slot.pending.set(job.request.id, job);
       job.timer = setTimeout(() => this.fail('Scene worker timeout'), 10000);
-      try { slot.worker.postMessage(job.request); }
+      try {
+        const { entrance } = job.request;
+        // Send this small layout once to each worker that paints a tile.
+        // A generation token distinguishes identical seeds with new inputs.
+        if (entrance && slot.layout === entrance.id) delete entrance.input;
+        slot.worker.postMessage(job.request);
+        if (entrance) slot.layout = entrance.id;
+      }
       catch (error) { this.fail(error); }
     }
   }

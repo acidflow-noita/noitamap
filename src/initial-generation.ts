@@ -1,3 +1,4 @@
+import { prepareScenePixelInputs } from './telescope/prepared-scene-pixels';
 import type { AppOSD } from './app_osd';
 import { fetchDailySeed, fetchPreviousDailySeed } from './data_sources/daily_seed';
 import { dynamicGameMode, isDynamicMap, NIGHTMARE_DEFAULT_SEED, type DynamicGameMode, type MapName } from './data_sources/tile_data';
@@ -58,6 +59,7 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
   // The confirmed live route needs this artwork on both a hit and a miss.
   // initTelescope installs its own interceptors and joins one tab-wide
   // promise. Only the normal foreground request may start the generator.
+  void prepareScenePixelInputs();
   void initTelescope({ presentationOnly: true }).catch(() => {}); // Foreground startup retries failures.
   // New visitors also need the immutable scene inputs. Only a matching cache
   // receipt permits a snapshot read before normal version invalidation.

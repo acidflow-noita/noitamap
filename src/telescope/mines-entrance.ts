@@ -1,3 +1,4 @@
+import { serializeTileLayer, type CachedTileLayer } from './tile-layer-cache';
 import { loadOnce } from './load-once';
 import type { GenerationResult, PixelScene } from './telescope-adapter';
 import type { ScenePixels, TerrainSceneSource } from './terrain-scenes';
@@ -220,7 +221,26 @@ export function entranceMaterialSource(name: string): Promise<TerrainSceneSource
 }
 
 // Keep original dimensions and the Lua origin when resolving a partial stamp.
-export async function entranceTileSource(scene: Pick<PixelScene, 'name' | 'x' | 'y' | 'width' | 'height' | 'entranceOrigin'>, visual: boolean, result: EntranceWorld): Promise<TerrainSceneSource> {
+type PaintWorld = Pick<EntranceWorld, 'tileLayers' | 'worldSize' | 'biomeData'>;
+export type EntranceInput = { id: number; size: number; pixels: Uint32Array; layers: CachedTileLayer[] };
+let nextEntrance = 0;
+
+export async function entranceInput(world: EntranceWorld, tiles: PixelScene[]): Promise<EntranceInput | undefined> {
+  const [{ entranceLayersFor }, parts] = await Promise.all([
+    stampModule(),
+    Promise.all(tiles.flatMap(t => t.entranceParts ?? []).map(async part => ({
+      source: await entranceMaterialSource(part.name), origin: part.entranceOrigin!,
+    }))),
+  ]);
+  const layers = entranceLayersFor(world, parts);
+  // Two painters may each hold this layout. Fall back locally on an
+  // unexpectedly large relevant region instead of cloning the whole world.
+  if (layers.reduce((sum, layer) => sum + (layer.buffer?.byteLength ?? 0), 0) > 3 * 1024 * 1024) return;
+  return { id: ++nextEntrance, size: world.worldSize, pixels: world.biomeData.pixels,
+    layers: layers.map(serializeTileLayer) };
+}
+
+export async function entranceTileSource(scene: Pick<PixelScene, 'name' | 'x' | 'y' | 'width' | 'height' | 'entranceOrigin'>, visual: boolean, result: PaintWorld): Promise<TerrainSceneSource> {
   const [raw, { resolveMountainStamp }] = await Promise.all([
     entranceMaterialSource(scene.name), stampModule(),
   ]);
@@ -239,7 +259,7 @@ export function entranceTileKey(parts: PixelScene[], tile: { variantKey?: string
 }
 
 type PersistEntrance = (blob: Blob, width: number, height: number) => Promise<void>;
-export async function renderEntranceTile(tile: PixelScene, layers: Layers, result: EntranceWorld,
+export async function renderEntranceTile(tile: PixelScene, layers: Layers, result: PaintWorld,
   world?: SceneEdgeWorld, persist?: PersistEntrance) {
   const { paint, readRGBA, writeRGBA, sceneMaterialGrid, paintWorldSceneEdges, pad } = await entrancePainter();
   const { width, height } = tile, pixels = new Uint8ClampedArray(width * height * 4);

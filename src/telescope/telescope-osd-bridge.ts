@@ -6,7 +6,7 @@ import { clippingPart, worldBounds } from './viewport-clipping-key';
 import { pitPart } from './nightmare-lava-pit';
 import { getScenePngIndex, compositeSceneBitmap, pixelSceneConfig, exitCapsuleBackgrounds } from './scene-art';
 export { pixelSceneConfig };
-import { MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTile, entranceBackdrop, entranceBackdropBitmap, primeEntranceBackdrops, entranceTileSource, entranceTileKey, minesEntranceScenes, minesEntranceTiles } from './mines-entrance';
+import { entranceInput, MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTile, entranceBackdrop, entranceBackdropBitmap, primeEntranceBackdrops, entranceTileSource, entranceTileKey, minesEntranceScenes, minesEntranceTiles } from './mines-entrance';
 import type { SceneEdgeWorld } from './scene-material-edges';
 import { visibleWorldSpan } from "./world-coverage";
 import * as bootstrap from "../bootstrap";
@@ -23,7 +23,7 @@ import { mountPOICardPlacement, type CardAnchor } from './poi-card-placement';
 import { POICardLifecycle, type POICardOwner, type POICardRequest } from './poi-card-lifecycle';
 import Flatbush from "flatbush";
 import { CONTAINER_TYPES } from "./poi-containers";
-import { preparedSceneMask, prepareScenePixelInputs, openPreparedArt, preparedSceneArt } from './prepared-scene-pixels';
+import { preparedSceneMask, prepareScenePixelInputs, joinScenePixelInputs, openPreparedArt, preparedSceneArt } from './prepared-scene-pixels';
 import { EGG_SPAWNS } from './egg-spawns';
 import { getPOISpawnDetails } from './poi-spawn-details';
 import { prepareAssetJobs } from './background-idle';
@@ -1682,15 +1682,24 @@ function entranceLayers(part: PixelScene) {
 // fall back to normal scene composition at attachment.
 const pendingEntrances = new WeakMap<object, Promise<void>>();
 function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, current: () => boolean) {
-  const work = prepareAssetJobs(minesEntranceTiles(layout), async scene => {
+  const tiles = minesEntranceTiles(layout);
+  const artists = tiles.length && layout.parallelWorlds?.length > 1 && useRenderPerfGeneration() ? sceneArtists() : undefined;
+  let input: ReturnType<typeof entranceInput> | undefined;
+  const work = prepareAssetJobs(tiles, async scene => {
     if (!current()) return;
     const key = sceneRenderKey(scene, layout.seed) + '|undressed';
     const cached = liveSceneBitmaps.acquire(key);
     if (cached) { cached.release(); return; }
-    const art = await renderEntranceTile(scene, entranceLayers, layout, undefined, async (blob, w, h) => {
+    const persist = async (blob: Blob, w: number, h: number) => {
       if (current() && key === sceneRenderKey(scene, layout.seed) + '|undressed')
         await cacheSceneBitmap(key, blob, w, h);
-    });
+    };
+    const grid = artists && await (input ??= entranceInput(layout, tiles).catch(() => undefined));
+    if (!current()) return;
+    const remote = grid && await artists!.paint(scene, layout.seed, pixelSceneConfig, current, grid);
+    if (!current()) { remote?.bitmap.close(); return; }
+    if (remote?.blob) void persist(remote.blob, remote.width, remote.height);
+    const art = remote ?? await renderEntranceTile(scene, entranceLayers, layout, undefined, persist);
     if (!art) return;
     if (!current() || key !== sceneRenderKey(scene, layout.seed) + '|undressed') {
       art.bitmap.close();
@@ -1986,6 +1995,7 @@ function capturedSceneMasks(result: GenerationResult,
 /** Reuse raw scene pixels already loaded by the generator. Only the mask is
  * needed by the display-resolution GPU path; existing scene layers paint art. */
 async function instantSceneMasks(result: GenerationResult): Promise<StaticTerrainMask[]> {
+  const pending = joinScenePixelInputs(); if (pending) await pending;
   const captured = Object.values(result.pixelScenesByPW).flat().filter(scene => isCapturedPixelScene(scene, result));
   const placements = templeMaskPlacements(captured, result.biomeData.pixels, result.worldSize);
   return loadInstantSceneMasks([...renderableScenes(result), ...placements], loadMaskPixels, undefined, packedMask);
@@ -2077,6 +2087,7 @@ async function buildSceneBitmaps(
     let missingCount = 0;
     const [idx, bulkSceneCache] = keyArr.length ? await Promise.all([
       getScenePngIndex(), getCachedSceneBitmapsBulk(keyArr.map(([k]) => k)),
+      detailOnTop && memory ? joinScenePixelInputs() : undefined,
     ]) : [undefined, new Map()];
 
     // A burst of fifty cached decodes/recolors could monopolize the UI thread.

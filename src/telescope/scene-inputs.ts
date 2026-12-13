@@ -2,7 +2,7 @@ import { getDataZip } from '../data-archive';
 import { pitPart, pitBackground, loadPitMaterials } from './nightmare-lava-pit';
 import { biomeShopVisualPath } from './terrain-metadata';
 import { decodePngToRgba } from './png-decode';
-import { restorePreparedScenePixels } from './prepared-scene-pixels';
+import { joinScenePixelInputs, restorePreparedScenePixels } from './prepared-scene-pixels';
 import { useRenderPerfGeneration } from '../renderer_settings';
 
 let PIXEL_SCENE_DATA: any;
@@ -44,6 +44,7 @@ export async function ensurePixelSceneData(
   // so the worker catalogue cannot accumulate every expanded RGBA buffer.
   const data = source && temporaryPixels ? { ...source } : source;
   if (data && ensureScenePixels && useRenderPerfGeneration() && !ArrayBuffer.isView(data.imgElement)) {
+    const pending = joinScenePixelInputs(); if (pending) await pending;
     restorePreparedScenePixels(key, data);
   }
   if (data && ensureScenePixels) await ensureScenePixels(data, options);

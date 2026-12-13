@@ -140,3 +140,39 @@ it('precomposes only binary alpha, respecting image bounds and the original laye
     expect(flattenOpaqueLayers(2,2,[bottom,top])).toBeUndefined();
   }
 });
+
+it('gives all consumers one bounded wait when the prepared download is still in flight', async () => {
+  vi.useFakeTimers();
+  try {
+    const { prepareScenePixelInputs, joinScenePixelInputs, preparedSceneMask } =
+      await import('../src/telescope/prepared-scene-pixels');
+    expect(joinScenePixelInputs()).toBeUndefined();
+    let finish!: (response: Response) => void;
+    fixture.fetch.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const preparing = prepareScenePixelInputs();
+    const first = joinScenePixelInputs();
+    expect(joinScenePixelInputs()).toBe(first);
+    await vi.advanceTimersByTimeAsync(1501);
+    await first;
+    expect(joinScenePixelInputs()).toBe(first);
+    expect(preparedSceneMask('one', { width: 8, height: 8 })).toBeUndefined();
+    finish(new Response(pack().buffer as ArrayBuffer));
+    await preparing;
+    expect(preparedSceneMask('one', { width: 8, height: 8 })).toBeDefined();
+    expect(joinScenePixelInputs()).toBeUndefined();
+    expect(fixture.fetch).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+it('uses the ordinary painter for invalid or wrongly sized browser images', async () => {
+  const { openPreparedArt } = await import('../src/telescope/prepared-scene-pixels');
+  const wrong = { width: 8, height: 9, close: vi.fn() };
+  const decode = vi.fn().mockResolvedValueOnce(wrong).mockRejectedValueOnce(new Error('bad image'));
+  vi.stubGlobal('createImageBitmap', decode);
+  try {
+    const record = { width: 8, height: 8, bytes: new Uint8Array(8) };
+    expect(await openPreparedArt(record)).toBeUndefined();
+    expect(wrong.close).toHaveBeenCalledOnce();
+    expect(await openPreparedArt(record)).toBeUndefined();
+  } finally { vi.unstubAllGlobals(); }
+});
