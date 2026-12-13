@@ -1,21 +1,23 @@
 import { readMarkerTransfer, type MarkerTransfer } from './marker-transfer';
 import { MarkerRecords, type PackedMarkers } from './marker-records';
-import { preparedWorldPart } from './prepared-world-cache';
+import { saveWorldParts } from './prepared-world-cache';
 import type { POI } from './telescope-adapter';
 import { fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 import type { PortalPlacement } from '../portals/placements';
 
 type Settings = { type: 'start'; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
   worldCacheKey?: string; part?: string; groups: PackedMarkers['groups']; skipCreatures: boolean };
-type Request = Settings | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[] };
+type Request = (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[] };
 let settings: Settings;
 const items: MarkerItem[] = [];
-const records = new MarkerRecords();
+let records = new MarkerRecords();
 
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
     if (data.type === 'start') {
-      settings = data;
+      const atlas = data.atlas ?? settings?.atlas;
+      if (!atlas) throw new Error('Missing marker atlas');
+      settings = { ...data, atlas };
     } else if (data.type === 'group') {
       const origins = new WeakMap<POI, POI>();
       const batch = readMarkerTransfer(data.batch, settings.groups[data.group][0], data.offset);
@@ -27,8 +29,13 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       items.push(...fixed);
       records.append(fixed, -1, 0, []);
       const bounds = await prepareMarkerBounds(items, settings.atlas, settings.part ? undefined : settings.worldCacheKey);
-      const packed = await preparedWorldPart(settings.part ? settings.worldCacheKey : undefined, settings.part ?? '', async () =>
-        records.finish(settings.groups, bounds));
+      const packed = records.finish(settings.groups, bounds);
+      items.length = 0;
+      records = new MarkerRecords();
+      // The owner already checked for a saved projection (or is building
+      // a brand-new world). Re-reading here races a repair after corruption.
+      if (settings.worldCacheKey && settings.part)
+        await saveWorldParts(settings.worldCacheKey, settings.part, new Map([['', packed]]));
       self.postMessage({ packed }, { transfer: [packed.bounds.data, packed.coordinates.buffer, packed.references.buffer] });
     }
   } catch (error) {

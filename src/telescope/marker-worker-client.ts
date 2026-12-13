@@ -1,0 +1,47 @@
+import MarkerIndexWorker from './marker-index-worker?worker';
+import type { AtlasEntry } from './marker-projection';
+
+type Slot = { worker: Worker; epoch: number; atlas?: Record<string, AtlasEntry> };
+let idle: Slot | undefined, epoch = 0;
+let expiry: ReturnType<typeof setTimeout> | undefined;
+
+function mayRetain() {
+  const nav = globalThis.navigator as (Navigator & { deviceMemory?: number }) | undefined;
+  return typeof Worker !== 'undefined' && !!nav && !nav.maxTouchPoints && nav.hardwareConcurrency >= 4 &&
+    (nav.deviceMemory === undefined || nav.deviceMemory >= 4);
+}
+
+/** Only a finished or unused worker may be leased. Cancelled projections
+ * terminate instead of sharing any pending messages with the next map. */
+export function takeMarkerWorker(): Slot {
+  const next = idle;
+  idle = undefined;
+  clearTimeout(expiry);
+  return next ?? { worker: new MarkerIndexWorker(), epoch };
+}
+
+export function releaseMarkerWorker(slot: Slot) {
+  const { worker } = slot;
+  if (!mayRetain() || slot.epoch !== epoch || idle) { worker.terminate(); return; }
+  idle = slot;
+  const retire = () => {
+    if (idle === slot) discardMarkerWorker();
+  };
+  worker.onmessage = worker.onerror = worker.onmessageerror = retire;
+  expiry = setTimeout(retire, 15000);
+}
+
+/** Only called on a real live generation miss, while the layout starts. */
+export function warmMarkerWorker() {
+  if (idle || !mayRetain()) return;
+  try { releaseMarkerWorker(takeMarkerWorker()); }
+  catch { /* Ordinary projection can fall back on the UI thread. */ }
+}
+
+export function discardMarkerWorker() {
+  epoch++;
+  const slot = idle;
+  idle = undefined;
+  clearTimeout(expiry);
+  slot?.worker.terminate();
+}

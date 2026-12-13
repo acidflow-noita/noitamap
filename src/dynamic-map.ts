@@ -1,5 +1,6 @@
 import { provenance as sceneRevision } from "virtual:noitamap-telescope-asset-identity";
 import { telescopeCacheKey } from "./telescope/cache-identity";
+import { warmMarkerWorker, discardMarkerWorker } from './telescope/marker-worker-client';
 import { sceneArtists, releaseSceneArtists } from './telescope/scene-art-client';
 import { clearOpeningCamera, saveOpeningCamera, showOpeningCamera } from './telescope/opening-camera';
 import { restingSurfaces } from './telescope/terrain-display';
@@ -542,7 +543,7 @@ async function runDynamicMapRequest(
     // Keep old daily records out of this lookup without clearing terrain assets.
     let cacheKey = generationCacheKey(seed, unlockKey, isDaily, gameMode, ngPlus);
 
-    if (bakedData?.probe.baked || lightMode) releaseSceneArtists();
+    if (bakedData?.probe.baked || lightMode) { releaseSceneArtists(); discardMarkerWorker(); }
     if (bakedData?.generation) {
       result = bakedData.generation;
       // Daily/previous-daily artifacts remain daily even when ds=1 was omitted.
@@ -605,7 +606,7 @@ async function runDynamicMapRequest(
         clearOpeningCamera(viewer);
         // The independent painters load their catalogues during generation.
         // Never start them speculatively for a baked Daily or a cache hit.
-        if (instant && !lightMode) sceneArtists();
+        if (instant && !lightMode) { sceneArtists(); warmMarkerWorker(); }
         prewarmParallelWorlds(lightMode ? [0] : undefined);
       }
       const legacyNG = usable && ngPlus > 0 && !usable.biomeData.ngPlusWallCells;
@@ -873,6 +874,7 @@ export function clearDynamicMap(viewer: any): void {
   scenePrefetchLifetime = undefined;
   releaseParallelWorlds();
   releaseInstantTerrainBackend();
+  discardMarkerWorker();
   clearDynamicOverlays(viewer);
   releaseCpuTerrainWorkers();
   resetPersistentBiomeBackgrounds();

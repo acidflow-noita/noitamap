@@ -8,7 +8,7 @@
 import Flatbush from "flatbush";
 import { rememberMarkerSheet } from './marker-sheet';
 import { markerBuffers, markerTransfer } from './marker-transfer';
-import MarkerIndexWorker from './marker-index-worker?worker';
+import { takeMarkerWorker, releaseMarkerWorker } from './marker-worker-client';
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import type { GenerationResult } from "./telescope-adapter";
 import { applySpoilerFree } from "../spoiler-free";
@@ -110,14 +110,14 @@ export function primeMarkerRecords(world: string, sizes: PackedMarkers['groups']
 }
 
 /** Keep worker messages bounded: Firefox serializes a postMessage argument on its caller. */
-async function prepareMarkerItems(result: GenerationResult, atlas: Record<string, AtlasEntry>, signal?: AbortSignal, cacheWorld = false) {
+async function prepareMarkerItems(result: GenerationResult, atlas: Record<string, AtlasEntry>, signal?: AbortSignal, cacheWorld: boolean | 'new' = false) {
   const groups = Object.entries(result.poisByPW);
   const skipCreatures = isSkipCreatures();
   const { worldSize, worldCenter, worldCacheKey } = result;
   const groupSizes = groups.map(([key, pois]): [string, number] => [key, pois.length]);
   const part = markerPart(groupSizes, skipCreatures);
   const checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
-  if (cacheWorld && worldCacheKey) {
+  if (cacheWorld === true && worldCacheKey) {
     const cached = await readWorldPart<PackedMarkers>(worldCacheKey, part);
     signal?.throwIfAborted();
     if (cached) {
@@ -131,7 +131,8 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
     let worker: Worker | undefined;
     let abort: (() => void) | undefined;
     try {
-      worker = new MarkerIndexWorker();
+      const slot = takeMarkerWorker();
+      worker = slot.worker;
       const active = worker;
       const finished = new Promise<PackedMarkers>((resolve, reject) => {
         abort = () => reject(signal!.reason);
@@ -141,7 +142,7 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
       });
       // Sending later batches yields to input. Observe a failure even if it arrives during that yield.
       void finished.catch(() => {});
-      active.postMessage({ type: 'start', atlas, seed: result.seed, worldCenter, worldSize, worldCacheKey,
+      active.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed, worldCenter, worldSize, worldCacheKey,
         part: cacheWorld ? part : undefined, skipCreatures, groups: groupSizes });
       for (const [group, [key, pois]] of groups.entries()) {
         const pw = parseInt(key);
@@ -152,7 +153,11 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
         }
       }
       active.postMessage({ type: 'finish', portals });
-      return await restoreMarkers(await finished, groups, checkpoint);
+      const packed = await finished;
+      slot.atlas = atlas;
+      releaseMarkerWorker(slot);
+      worker = undefined;
+      return await restoreMarkers(packed, groups, checkpoint);
     } catch (error) {
       signal?.throwIfAborted();
       console.warn('[POISpatialIndex] Falling back to local marker preparation', error);
@@ -169,10 +174,17 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
   return { items, table: undefined, bounds: await prepareMarkerBounds(items, atlas, worldCacheKey, checkpoint) };
 }
 
-export async function buildMarkerData(result: GenerationResult, signal?: AbortSignal, cacheWorld = false): Promise<MarkerData> {
-  const [spritesheet, atlas] = await Promise.all([loadSpritesheet(), loadAtlas()]);
+export async function buildMarkerData(result: GenerationResult, signal?: AbortSignal, cacheWorld: boolean | 'new' = false): Promise<MarkerData> {
+  const entries = loadAtlas();
+  // Geometry needs only the atlas coordinates. Let the sheet decode in
+  // parallel, especially on slow first visits.
+  const [spritesheet, atlas, projection] = await Promise.all([
+    loadSpritesheet(), entries, entries.then(data => {
+      signal?.throwIfAborted();
+      return prepareMarkerItems(result, data, signal, cacheWorld);
+    }),
+  ]);
   signal?.throwIfAborted();
-  const projection = await prepareMarkerItems(result, atlas, signal, cacheWorld);
   const { table, bounds } = projection;
   const count = table?.count ?? projection.items.length;
   const { data, originX, originY, bboxWidth, bboxHeight } = bounds;

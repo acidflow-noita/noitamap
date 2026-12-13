@@ -4907,7 +4907,8 @@ export async function renderGenerationResult(
   // Local fallback stays behind the first terrain frame.
   const prepareMarkers = async () => {
     try {
-      const value = await buildMarkerData(result, markerRequest.signal, true);
+      const fresh = useInstantTerrain && !restoreTerrain && !bakedDZIs?.length && !!result.tileLayers.length;
+      const value = await buildMarkerData(result, markerRequest.signal, fresh ? 'new' : true);
       markerRequest.signal.throwIfAborted();
       // Compile the draw commands and prime the atlas during scene composition.
       // The source stays detached until the terrain and hit index are published.
