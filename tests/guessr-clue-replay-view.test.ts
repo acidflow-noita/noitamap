@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type ClueReplay } from '../src/guessr/clue-replay';
 import { openClueReplay } from '../src/guessr/clue-replay-view';
+import { ReplayMotion } from '../src/guessr/replay-motion';
 import { sharedRoundResults } from '../src/guessr/stream-round-results';
 import { streamResultsView } from '../src/guessr/stream-results';
 import { initializeGuessrTranslations } from '../src/guessr/i18n';
@@ -30,6 +31,7 @@ vi.mock('../src/guessr/clue-viewport', () => ({
 }));
 vi.mock('../src/guessr/map-board', () => ({
   MapBoard: class {
+    svg = { getScreenCTM: () => null };
     setLocked() {}
     setPlayers = seen.players;
     setMarkers = seen.markers;
@@ -360,10 +362,11 @@ it('preserves subsecond order, idle time and pause position across both maps and
     expect(active()).toBe('0');
     await vi.advanceTimersByTimeAsync(1);
     expect(active()).toBe('1');
-    expect(seen.show).toHaveBeenLastCalledWith({ dx: 24, dy: 0, level: 0 }, expect.any(Function), false);
+    expect(seen.show).toHaveBeenLastCalledWith({ dx: 24, dy: 0, level: 0 }, expect.any(Function),
+      { replayFrom: { dx: 0, dy: 0, level: 0 }, motion: expect.any(ReplayMotion) });
     await vi.advanceTimersByTimeAsync(93);
     expect(active()).toBe('2');
-    expect(seen.pose).toHaveBeenLastCalledWith(data.mapSteps![1].map, undefined, undefined);
+    expect(seen.pose).toHaveBeenLastCalledWith(data.mapSteps![1].map, expect.any(ReplayMotion), undefined);
     await vi.advanceTimersByTimeAsync(154);
     expect(active()).toBe('3');
     await vi.advanceTimersByTimeAsync(1500);
@@ -385,6 +388,80 @@ it('preserves subsecond order, idle time and pause position across both maps and
   });
 });
 
+it('uses the same motion for realtime pans and both the first and revised pin', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  const animate = vi.spyOn(ReplayMotion.prototype, 'animate').mockResolvedValue(true);
+  seen.highlight.mockImplementation(() => document.createElementNS('http://www.w3.org/2000/svg', 'g'));
+  const map = { x: 8000000, y: 8000000, w: 32768, h: 32768 };
+  try {
+    await watchReplay({ ...replay, mapSteps: [
+      { action: 'map-view', map, before: 1, second: 0 },
+      { action: 'map-pan', map: { ...map, x: 8100000 }, before: 2, second: 5 },
+    ] }, async ({ speed, active }) => {
+      speed.click();
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(seen.show).toHaveBeenLastCalledWith(expect.anything(), expect.any(Function),
+        expect.objectContaining({ motion: expect.objectContaining({ reduced: false }) }));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(seen.pose).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ reduced: false }), undefined);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(active()).toBe('3');
+      expect(animate).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(14000);
+      expect(animate).toHaveBeenCalledTimes(2);
+      expect(animate.mock.calls[1][1][0].transform).toBe('translate(-32px, -25px)');
+    });
+  } finally {
+    seen.highlight.mockReset();
+    animate.mockRestore();
+  }
+});
+
+it('changes waits without interrupting an active or paused camera move', () =>
+  watchReplay(replay, async ({ active, play, speed }) => {
+    let finish!: (value: boolean) => void;
+    seen.show.mockImplementationOnce((_camera, ready) => {
+      ready?.();
+      return new Promise<boolean>(resolve => { finish = resolve; });
+    });
+    await vi.advanceTimersByTimeAsync(350);
+    expect(active()).toBe('1');
+    seen.show.mockClear();
+    speed.click();
+    expect(active()).toBe('1');
+    play.click();
+    speed.click();
+    speed.click();
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(play.textContent).toBe('Resume');
+    expect(seen.show).not.toHaveBeenCalled();
+    play.click();
+    finish(true);
+    await vi.advanceTimersByTimeAsync(4899);
+    expect(active()).toBe('1');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active()).toBe('2');
+  }));
+
+it('finishes a move during a burst and recovers the recorded clock during the next pause', () =>
+  watchReplay({ ...replay, steps: replay.steps.map((step, i) => ({
+    ...step, elapsedMs: [0, 500, 560, 4000][i],
+  })) }, async ({ active, speed }) => {
+    speed.click();
+    seen.show.mockImplementationOnce((_camera, ready) => {
+      ready?.();
+      return new Promise<boolean>(resolve => setTimeout(() => resolve(true), 350));
+    });
+    await vi.advanceTimersByTimeAsync(849);
+    expect(active()).toBe('1');
+    await vi.advanceTimersByTimeAsync(2);
+    expect(active()).toBe('2');
+    await vi.advanceTimersByTimeAsync(3148);
+    expect(active()).toBe('2');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active()).toBe('3');
+  }));
+
 it('uses the whole-second clock for old responses and resumes from a selected step', () =>
   watchReplay(replay, async ({ active, play, speed }) => {
     speed.click();
@@ -396,8 +473,10 @@ it('uses the whole-second clock for old responses and resumes from a selected st
     await vi.advanceTimersByTimeAsync(20000);
     expect(active()).toBe('2');
     expect(play.textContent).toBe('Resume');
+    seen.players.mockClear();
     play.click();
     await vi.advanceTimersByTimeAsync(13999);
+    expect(seen.players).not.toHaveBeenCalled();
     expect(active()).toBe('2');
     await vi.advanceTimersByTimeAsync(1);
     expect(play.textContent).toBe('Replay');

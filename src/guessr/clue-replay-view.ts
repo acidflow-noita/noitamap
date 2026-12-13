@@ -275,12 +275,13 @@ export function openClueReplay(
     dead = false;
   let playback: 'playing' | 'paused' | 'finished' = 'paused';
   let sequencing = false;
-  let nextStep: { index: number; due: number } | undefined;
+  let presentation: Promise<boolean>;
+  let nextStep: { index: number; smoothDue: number } | undefined;
   // All deadlines share one playback clock. Rendering a slow tile or a
   // burst of camera moves must not push every later action back in time.
-  let origin = 0, pausedAt: number | undefined;
+  let origin = 0, pausedAt: number | undefined, stepStarted = 0, realtimeStart = 0;
   const now = () => (pausedAt ?? performance.now()) - origin;
-  const recordedTime = (index: number) => steps[index].elapsedMs ?? steps[index].second * 1000;
+  const recordedTime = (index: number) => index < 0 ? 0 : steps[index].elapsedMs ?? steps[index].second * 1000;
   let timeout: ReturnType<typeof setTimeout> | undefined, fade: ReturnType<typeof setTimeout> | undefined;
   const nodes = new Map<number, HTMLButtonElement>();
   const stamp = (sec: number) =>
@@ -311,9 +312,14 @@ export function openClueReplay(
     setPlayback(finished ? 'finished' : 'paused');
   }
   function scheduleNext() {
+    clearTimeout(timeout);
     if (!nextStep || playback !== 'playing') return;
-    const { index, due } = nextStep, token = run;
+    const { index, smoothDue } = nextStep, token = run;
+    // Both modes finish the same animation. Closely spaced actions use
+    // the next available frame and catch up during the following pause.
+    const due = realtime.checked ? realtimeStart + recordedTime(index) : smoothDue;
     timeout = setTimeout(() => {
+      if (token !== run || playback !== 'playing') return;
       nextStep = undefined;
       void sequence(index, token);
     }, Math.max(0, due - now()));
@@ -367,7 +373,8 @@ export function openClueReplay(
         bindAttribute(node, 'title', () => stepTitle(i));
         node.onclick = () => {
           stopSequence(i === steps.length - 1);
-          if (active !== i || !rendering) void display(i);
+          if (active !== i || !rendering) presentation = display(i);
+          else motion?.resume();
         };
         const next = strip.children[i - start] ?? null;
         const entry = document.createElement('li');
@@ -387,13 +394,13 @@ export function openClueReplay(
       else node.removeAttribute('aria-current');
     }
   }
-  async function display(i: number, presented?: () => void, smooth = !realtime.checked): Promise<boolean> {
+  async function display(i: number, presented?: () => void): Promise<boolean> {
     const serial = ++paint;
     // A guess-only track can have a long wait before its first action.
     const step: PlaybackStep = i < 0 ? { action: 'view', second: 0, camera: { dx: 0, dy: 0, level: 0 } } : steps[i];
     if (dead || !step || !viewport) return false;
     interrupt();
-    const movement = motion = smooth ? new ReplayMotion() : undefined;
+    const movement = motion = new ReplayMotion();
     rendering = true;
     active = i;
     renderStrip();
@@ -419,7 +426,7 @@ export function openClueReplay(
         shownClue = -2;
         const cameraStep = steps[clueIndex], previous = steps[priorCamera[i]];
         const camera = cameraStep && 'camera' in cameraStep ? cameraStep.camera : { dx:0, dy:0, level:0 };
-        const transition = movement && 'camera' in step && previous && 'camera' in previous ? { replayFrom: previous.camera, motion: movement } : false;
+        const transition = 'camera' in step && previous && 'camera' in previous ? { replayFrom: previous.camera, motion: movement } : false;
         work.push(viewport.show(camera, 'camera' in step ? announce : undefined, transition).then(drawn => {
           if (drawn && serial === paint && !dead) shownClue = clueIndex;
         }));
@@ -443,7 +450,7 @@ export function openClueReplay(
         if (pose && board && (shownMap !== mapIndex || shownGuess !== guessIndex || 'map' in step)) {
           const previous = steps[priorMap[i]];
           const from = previous && 'map' in previous ? previous.map : initialMap;
-          if (movement && 'map' in step && from && shownMap !== priorMap[i]) {
+          if ('map' in step && from && shownMap !== priorMap[i]) {
             await board.setReplayPose(from);
           }
           if (dead || serial !== paint) return false;
@@ -460,7 +467,7 @@ export function openClueReplay(
             if (board) {
               board.setPlayers(pins, round.answer, () => {});
               const pin = board.highlightPlayer('current');
-              if (pin && 'point' in step && movement && !movement.reduced) {
+              if (pin && 'point' in step && !movement.reduced) {
                 const carrier = document.createElementNS('http://www.w3.org/2000/svg','g');
                 pin.before(carrier); carrier.append(pin);
                 const dx = prior ? prior.x - step.point.x : 0;
@@ -491,26 +498,30 @@ export function openClueReplay(
       if (serial === paint) rendering = false;
     }
   }
-  async function sequence(index: number, token: number) {
+  async function sequence(index: number, token: number, resumeSelection = false) {
     moveIntoView(Math.max(0, index));
-    let presentedAt = now();
-    if (!(await display(index, () => { presentedAt = now(); })) || dead || token !== run) return;
+    stepStarted = now();
+    let presentedAt = stepStarted;
+    // A timeline click has already drawn this step or started its animation.
+    if (!resumeSelection) presentation = display(index, () => { presentedAt = now(); });
+    if (!(await presentation) || dead || token !== run) return;
     if (index + 1 === steps.length) {
       stopSequence(true);
       return;
     }
     const initialView = index === 0 && steps[index].action === 'view';
-    const due = realtime.checked ? recordedTime(index + 1)
+    const smoothDue = resumeSelection ? now()
       : Math.max(now(), presentedAt + (initialView ? 0 : REPLAY_MOVE_MS)) + STEP_HOLD_MS;
-    nextStep = { index: index + 1, due };
+    nextStep = { index: index + 1, smoothDue };
     scheduleNext();
   }
   function startSequence(from?: number) {
     const index = from ?? (realtime.checked && recordedTime(0) > 0 ? -1 : 0);
     sequencing = true;
-    origin = performance.now() - (realtime.checked && from !== undefined ? recordedTime(from) : 0);
+    origin = performance.now();
+    realtimeStart = from === undefined ? 0 : -recordedTime(from);
     setPlayback('playing');
-    void sequence(index, ++run);
+    void sequence(index, ++run, from !== undefined);
   }
   async function selectRound() {
     request?.abort();
@@ -596,20 +607,18 @@ export function openClueReplay(
       motion?.resume();
       scheduleNext();
     } else if (playback === 'finished' || active < 0) startSequence();
-    else startSequence(realtime.checked ? active : Math.min(active + 1, steps.length - 1));
+    else startSequence(active);
   };
   realtime.onchange = () => {
     if (context.scope) {
       if (realtime.checked) realtimeReviews.add(context.scope);
       else realtimeReviews.delete(context.scope);
     }
-    const state = playback;
-    stopSequence(state === 'finished');
-    // Autoplay can already have skipped a long opening pause. Let the
-    // viewer watch it from the start. Keep an explicitly paused selection.
-    if (state === 'paused') void display(active, undefined, false);
-    else if (realtime.checked || active < 0) startSequence();
-    else if (state === 'playing') startSequence(active);
+    // Changing pace must not repaint, rewind, or unpause a moving camera.
+    if (sequencing) {
+      if (realtime.checked) realtimeStart = stepStarted - recordedTime(active);
+      scheduleNext();
+    } else if (playback === 'finished' && realtime.checked) startSequence();
   };
   timeline.onscroll = renderStrip;
   timeline.onkeydown = event => {
