@@ -2,8 +2,7 @@ import { warmAssetPage } from '../data-archive';
 import { warmPages } from 'virtual:noitamap-asset-pages';
 import { packs, provenance as scenes } from 'virtual:noitamap-scene-assets';
 import { provenance as terrain } from 'virtual:noitamap-telescope-asset-identity';
-import { url as atlas, revision as atlasRevision } from 'virtual:noitamap-marker-atlas';
-import sprites from '../data/spritesheet-revision.json';
+import { url as atlas, revision as atlasRevision, sheetUrl, sheetRevision } from 'virtual:noitamap-marker-atlas';
 import { fullPixelDataAssets } from './full-pixel-data';
 import { downloadTerrainTexture } from './texture-download';
 import { immutableTelescopeAssets as storage, revisionedAssetUrl } from './immutable-assets';
@@ -29,7 +28,7 @@ export async function prepareDailyAssets(request: DailyAssetRequest, report: (re
       await storage.flushWrites();
     }]);
   }
-  asset('marker-spritesheet', sprites, './assets/spritesheet.png?v=' + sprites, true);
+  asset('marker-spritesheet', sheetRevision, sheetUrl, true);
   asset('marker-atlas', atlasRevision, atlas);
   for (const name of [fork, 'pixels'] as const) asset('prepared-scenes/' + name, scenes, packs[name].url);
   for (const [name, url] of Object.entries(fullPixelDataAssets)) asset('full-pixel/' + name, terrain, url, false, name);

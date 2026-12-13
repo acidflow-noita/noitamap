@@ -13,9 +13,8 @@ import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import type { GenerationResult } from "./telescope-adapter";
 import { applySpoilerFree } from "../spoiler-free";
 import { isSkipCreatures } from "../skip-creatures";
-import spritesheetRevision from '../data/spritesheet-revision.json';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
-import { url as markerAtlasUrl, revision as markerAtlasRevision } from 'virtual:noitamap-marker-atlas';
+import { url as markerAtlasUrl, revision as markerAtlasRevision, sheetUrl, sheetRevision } from 'virtual:noitamap-marker-atlas';
 
 import { primeWorldPart, readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type MarkerTable, type PackedMarkers } from './marker-records';
@@ -52,10 +51,10 @@ let atlasLoading: Promise<Record<string, AtlasEntry>> | null = null;
 async function loadSpritesheet(): Promise<HTMLImageElement> {
   if (cachedSpritesheet) return cachedSpritesheet;
   return spritesheetLoading ??= (async () => {
-    const source = `./assets/spritesheet.png?v=${spritesheetRevision}`;
+    const source = sheetUrl;
     let local: string | undefined, png: Blob | undefined;
     try {
-      png = await immutableTelescopeAssets.fetchBlob('marker-spritesheet', spritesheetRevision,
+      png = await immutableTelescopeAssets.fetchBlob('marker-spritesheet', sheetRevision,
         signal => fetch(source, { cache: 'force-cache', signal }));
       local = URL.createObjectURL(png);
     } catch { /* Sites restricting fetch can still permit same-origin images. */ }

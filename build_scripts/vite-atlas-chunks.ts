@@ -3,6 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from "node:path";
 import type { Plugin } from "vite";
+import { packMarkerSheet, type MarkerAtlas } from './marker-sheet.ts';
 
 const ATLAS = "\0noitamap-sprite-atlas";
 const PART = "\0noitamap-sprite-atlas-part-";
@@ -45,7 +46,7 @@ const filters: Record<string, string> = {
 
 /** The filter controls use nine tiny frames, even when every marker is
  * already painted in a Daily. Extract their exact source pixels at build time. */
-function filterIcons(sheet: Buffer, atlas: Record<string, { x: number; y: number; w: number; h: number }>) {
+function filterIcons(sheet: Buffer, atlas: MarkerAtlas) {
   const image = decode(sheet);
   if (image.channels !== 4 || image.depth !== 8) throw Error('Expected an RGBA sprite sheet');
   return Object.fromEntries(Object.entries(filters).map(([type, key]) => {
@@ -60,22 +61,30 @@ function filterIcons(sheet: Buffer, atlas: Record<string, { x: number; y: number
   }));
 }
 
-export function atlasChunksPlugin(root: string) {
-  const path = resolve(root, "src/data/atlas.json");
-  let stamp = "",
-    parts: Record<string, unknown>[] = [];
-  const readParts = () => {
-    const stat = statSync(path),
-      next = `${stat.mtimeMs}/${stat.size}`;
-    if (next !== stamp) {
-      parts = partitionAtlas(JSON.parse(readFileSync(path, "utf8")));
-      stamp = next;
-    }
-    return parts;
+function readAtlas(path: string, sheetPath: string, production: boolean) {
+  const original = readFileSync(path), png = readFileSync(sheetPath);
+  const source = JSON.parse(original.toString()) as MarkerAtlas;
+  const packed = production ? packMarkerSheet(png, source) : undefined;
+  const atlas = packed?.atlas ?? source;
+  const sheet = packed?.sheet ?? png;
+  const json = packed ? Buffer.from(JSON.stringify(atlas)) : original;
+  return {
+    json, sheet, packed: !!packed, parts: partitionAtlas(atlas),
+    icons: filterIcons(sheet, atlas),
+    revision: createHash('sha256').update(json).digest('hex'),
+    sheetRevision: createHash('sha256').update(sheet).digest('hex'),
   };
+}
+
+// Nested worker and application builds use identical coordinates and URLs.
+let cached: { stamp: string; value: ReturnType<typeof readAtlas> } | undefined;
+export function atlasChunksPlugin(root: string) {
+  const path = resolve(root, 'src/data/atlas.json'), sheetPath = resolve(root, 'public/assets/spritesheet.png');
+  let production = false;
   return {
     name: "lazy-sprite-atlas-chunks",
     enforce: "pre",
+    configResolved(this: void, config: { command: string }) { production = config.command === 'build'; },
     resolveId(this: void, id: string, importer?: string) {
       if (id === markerAtlas) return '\0' + markerAtlas;
       if (id.startsWith(PUBLIC_PART))
@@ -88,21 +97,29 @@ export function atlasChunksPlugin(root: string) {
       )
         return ATLAS;
     },
-    load(this: { addWatchFile(file: string): void }, id: string) {
+    load(this: {
+      addWatchFile(file: string): void;
+      emitFile(asset: { type: 'asset'; name: string; source: Uint8Array }): string;
+    }, id: string) {
+      if (id !== '\0' + markerAtlas && id !== ATLAS && !id.startsWith(PART)) return null;
+      this.addWatchFile(path);
+      this.addWatchFile(sheetPath);
+      const a = statSync(path), b = statSync(sheetPath);
+      const stamp = [root, production, a.mtimeMs, a.size, b.mtimeMs, b.size].join('/');
+      if (cached?.stamp !== stamp) cached = { stamp, value: readAtlas(path, sheetPath, production) };
+      const { parts: chunks, sheet, json, packed, revision, sheetRevision, icons } = cached.value;
       if (id === '\0' + markerAtlas) {
-        this.addWatchFile(path);
-        const sheetPath = resolve(root, 'public/assets/spritesheet.png');
-        this.addWatchFile(sheetPath);
-        const json = readFileSync(path);
-        const revision = createHash('sha256').update(json).digest('hex');
-        const icons = filterIcons(readFileSync(sheetPath), JSON.parse(json.toString()));
-        return `export {default as url} from ${JSON.stringify(path + '?url&no-inline')};
+        const asset = (name: string, source: Uint8Array) =>
+          'import.meta.ROLLUP_FILE_URL_' + this.emitFile({ type: 'asset', name, source });
+        const files = packed
+          ? `export const url = ${asset('atlas.json', json)}, sheetUrl = ${asset('markers.png', sheet)};`
+          : `export {default as url} from ${JSON.stringify(path + '?url&no-inline')};
+             export const sheetUrl = './assets/spritesheet.png?v=${sheetRevision}';`;
+        return `${files}
           export const revision = ${JSON.stringify(revision)};
+          export const sheetRevision = ${JSON.stringify(sheetRevision)};
           export const filterIcons = ${JSON.stringify(icons)};`;
       }
-      if (id !== ATLAS && !id.startsWith(PART)) return null;
-      this.addWatchFile(path);
-      const chunks = readParts();
       if (id === ATLAS) {
         return `const parts = await Promise.all([${chunks.map((_, i) => `import(${JSON.stringify(PUBLIC_PART + i)})`).join(",")}]);\nexport default Object.assign({}, ...parts.map(part => part.default));`;
       }
