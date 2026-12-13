@@ -101,6 +101,13 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   // OSD chooses detail levels from the displayed zoom, even when it loads
   // tile coordinates from the destination. Request the destination level
   // explicitly so a zoom never has to enlarge the static overview to start it.
+  function cameraLevel(item: any, current: boolean) {
+    const source = item.source;
+    const pitch = viewer.viewport.deltaPixelsFromPointsNoRotate(source.getPixelRatio(source.maxLevel), current).x
+      * item.getBoundsNoRotate(true).width;
+    const downsample = Math.max(0, Math.ceil(Math.log2(item.minPixelRatio / pitch)));
+    return Math.max(item.savedCutOffLevel, source.minLevel, source.maxLevel - downsample);
+  }
   function visitCamera(current: boolean, visit: (item: any, level: number, x: number, y: number) => boolean,
     incomingSky = false) {
     for (const item of cameraImages) {
@@ -108,10 +115,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       if (incomingSky ? (!source.__seededSkyDetail || item.opacity) : !item.opacity) continue;
       const area = current ? item.getDrawArea() : item.getLoadArea();
       if (!area) continue;
-      const pitch = viewer.viewport.deltaPixelsFromPointsNoRotate(source.getPixelRatio(source.maxLevel), current).x
-        * item.getBoundsNoRotate(true).width;
-      const downsample = Math.max(0, Math.ceil(Math.log2(item.minPixelRatio / pitch)));
-      const level = Math.max(item.savedCutOffLevel, source.minLevel, source.maxLevel - downsample);
+      const level = cameraLevel(item, current);
       if (!item._visitTiles(level, area, (x: number, y: number) => visit(item, level, x, y))) return false;
     }
     return true;
@@ -155,7 +159,10 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     for (const [tile, item] of destination) {
       if (item._imageLoader.canAcceptNewJob?.() === false) break;
       const mask = item.source.__seededSkyDetail;
-      if (mask ? masks >= 4 : captures >= 8) continue;
+      // The bounded overview tiles are already queued below. Start visible
+      // ones together so OSD sees their loading coverage and skips downloading
+      // another resolution for the same pixels.
+      if (mask ? masks >= 4 : captures >= 8 && !pinned.has(tile)) continue;
       destination.delete(tile);
       if (!tile.exists || tile.loaded || tile.loading || item._tryFindTileCacheRecord(tile)) continue;
       if (mask) masks++; else captures++;
@@ -235,6 +242,15 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
         bytes += levelBytes;
         for (const entry of candidates) {
           entries.push(entry); pinned.add(entry.tile); queue.push(entry);
+        }
+      }
+      // Baked layers join after the initial camera pass. Promote only the
+      // tiles already reserved here that match the opening view.
+      const area = source.__bakedDzi && item.opacity && item.getLoadArea();
+      if (area) {
+        const level = cameraLevel(item, false);
+        for (const { tile } of entries) {
+          if (tile.level === level && area.intersection(tile.bounds)) destination.set(tile, item);
         }
       }
       // All three worlds' tiny whole-image tiles precede larger overviews.

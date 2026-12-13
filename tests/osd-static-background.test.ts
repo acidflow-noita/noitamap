@@ -123,7 +123,7 @@ function paint(job: any, tint = color, transparentHalf = false) {
   }
   queueMicrotask(() => job.finish(context, null, 'context2d'));
 }
-async function appFixture(options: { hold?: boolean; loaderLimit?: number; ajax?: boolean; zoom?: number } = {}) {
+async function appFixture(options: { hold?: boolean; loaderLimit?: number; ajax?: boolean; zoom?: number; auto?: boolean } = {}) {
   const mount = document.createElement('div'); document.body.appendChild(mount);
   const app = new AppOSD(mount, false), viewer = app.viewer, requests: any[] = [];
   let hold = !!options.hold;
@@ -139,7 +139,7 @@ async function appFixture(options: { hold?: boolean; loaderLimit?: number; ajax?
   // Keep actual AppOSD setMap/version binding/add-item placement and the real
   // Viewer/OSD loader/cache/drawer. Only DZI discovery and tile I/O are local.
   app.open = () => viewer.open(options.ajax ? sources.map(tileSource => ({ tileSource, loadTilesWithAjax: true })) : sources);
-  await app.setMap('dynamic-main-branch', { x: 0, y: 5120, zoom: options.zoom ?? 1 / 1024 });
+  await app.setMap('dynamic-main-branch', options.auto ? undefined : { x: 0, y: 5120, zoom: options.zoom ?? 1 / 1024 });
   viewer.autoResize = false;
   return { app, viewer, requests, sources,
     complete() { hold = false; for (const job of requests) if (job.jobId) paint(job); },
@@ -271,6 +271,55 @@ it('starts only the overview and visible native detail while first-frame downloa
     f.complete();
     await vi.waitFor(() => expect(f.viewer.staticBackgroundResidency.cameraReady()).toBe(true));
   } finally { f.complete(); f.close(); }
+});
+
+it('prepares the automatically fitted opening camera on links without coordinates', async () => {
+  const f = await appFixture({ auto: true });
+  try {
+    // OSD has not received a frame yet. The visible level between the two
+    // pinned fallbacks must already be available for this 512px viewport.
+    await vi.waitFor(() => {
+      expect(f.viewer.staticBackgroundResidency.pending).toBe(0);
+      expect(f.requests.some(job => job.tile.level === 10)).toBe(true);
+    });
+    draw(f.viewer);
+    expect(f.viewer.staticBackgroundResidency.cameraReady()).toBe(true);
+  } finally { f.close(); }
+});
+
+it('starts the opening baked camera while the static camera is still downloading', async () => {
+  const f = await appFixture({ hold: true, zoom: 1 / 65536 });
+  const { viewer } = f, residency = viewer.staticBackgroundResidency;
+  const jobs: any[] = [];
+  let pause = true;
+  try {
+    const layers = await Promise.all([-1, 0, 1].map(pw => {
+      const source = new OSD.DziTileSource({ width: 35840, height: 73728, tileSize: 512, tileOverlap: 0,
+        fileFormat: 'webp', tilesUrl: 'https://daily-' + pw + '.test/map_files/' });
+      source.downloadTileStart = (job: any) => { jobs.push(job); if (!pause) paint(job); };
+      return new Promise<any>(resolve => viewer.addTiledImage({
+        tileSource: source, x: pw * 35840 - 17920, y: -31744, width: 35840,
+        success: ({ item }: any) => {
+          item.source.__bakedDzi = true;
+          item.source.queryParams = '?v=camera';
+          resolve(item);
+        },
+      }));
+    }));
+    await vi.waitFor(() => {
+      for (const layer of layers) expect(jobs.some(j => j.source === layer.source && j.tile.level === 11)).toBe(true);
+    });
+    draw(viewer);
+    expect(jobs.every(job => job.src.endsWith('?v=camera'))).toBe(true);
+    expect([...f.requests, ...jobs].some(job => job.tile.level === 10)).toBe(false);
+    pause = false;
+    f.complete();
+    for (const job of jobs) if (job.jobId) paint(job);
+    await vi.waitFor(() => {
+      expect(residency.pending).toBe(0);
+      expect(residency.readyTiles).toBe(42);
+    });
+  } finally { pause = false; f.complete(); f.close(); }
 });
 
 it('keeps every static world covered after a deep-link open and through unrelated cache eviction', async () => {
