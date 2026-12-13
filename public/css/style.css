@@ -3,6 +3,12 @@
   display: none !important;
 }
 
+/* Empty Bootstrap icons use a pseudo-element for the glyph. The default
+   italic on <i> otherwise downloads the text face for an empty line box. */
+i.bi:empty {
+  font-style: normal;
+}
+
 body,
 html {
   margin: 0px;

@@ -300,6 +300,8 @@ describe("browser build boundaries", () => {
       styles.push(bundled ? String(bundled.source) : await readFile(resolve(root, `public${href}`), 'utf8'));
     }
     const css = styles.join('\n');
+    // Icon boxes on the opening toolbar must not fetch the italic text face.
+    expect(css).toMatch(/i\.bi:empty\s*\{[^}]*font-style:\s*normal/);
     const layers = [...new Set([...css.matchAll(/@layer\s+([^;{]+)[;{]/g)]
       .flatMap(match => match[1].split(',').map(name => name.trim())))];
     expect(layers).toContain('components');
