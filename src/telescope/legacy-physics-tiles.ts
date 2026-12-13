@@ -1,3 +1,5 @@
+import chasmTiles from './legacy-chasm-tiles.json';
+import type { BakedDziPlacement } from './baked-dzi-loader';
 import type { TileSource } from 'openseadragon';
 import { reduceRgba2 } from './rgba-reduction.js';
 import type { LegacyPhysicsShape } from './scale-stones';
@@ -9,6 +11,61 @@ type ShapeSource = Pick<TileSource, 'maxLevel' | 'getLevelScale' | 'getTileWidth
   dimensions: { x: number; y: number };
 };
 type Placement = { x: number; y: number; width: number };
+type ColorPatch = Rect & { rgb: Uint8Array };
+
+/** Retire each entry in legacy-chasm-tiles.json when its publication is
+ * no longer served. The 2026-12-04 Nightmare and Dec 12–13 NG+1 bakes
+ * painted five nonexistent pickups into opaque terrain. Re-rendering those
+ * regions with the archived seed, calendar and CPU renderer, then layering
+ * the old sprites, reproduced the published lossless WebPs exactly. Only
+ * the Dec 13 NG+1 world can move unchanged into the previous-daily slot.
+ * Both the DZI and its index must come from the same approved origin.
+ *
+ * Each smaller level uses reduceRgba2 with untouched neighbors from the
+ * verified source tiles. The table stores a pair of opaque RGB triples per
+ * texel (published, corrected), or six zero bytes for an unchanged texel. */
+export function legacyChasmPatches(source: ShapeSource, at: BakedDziPlacement) {
+  const index = at.tileIndex;
+  if (!index || at.pvt !== undefined || at.y !== -31744 || index.width !== at.width ||
+      index.height !== 73728 || index.tileSize !== 512) return;
+  const archive = chasmTiles.find(t => t.publication === at.publication && t.index === index.sha256 &&
+    t.pw === at.pw && t.x === at.x && t.width === at.width && t.bust === at.bust &&
+    t.origins.some(origin => at.dziUrl === origin + '/map.dzi' &&
+      index.url === origin + '/tile-hashes-' + t.index + '.bin'));
+  if (!archive || source.maxLevel !== 17 || source.tileOverlap !== 2 || source.dimensions.x !== index.width ||
+      source.dimensions.y !== index.height || source.getTileWidth(17) !== 512 || source.getTileHeight(17) !== 512) return;
+  const levels = new Map<number, ColorPatch[]>();
+  for (const { level, x, y, w, rgb } of archive.regions) {
+    const bytes = Uint8Array.from(atob(rgb), c => c.charCodeAt(0));
+    const patches = levels.get(level) ?? [];
+    patches.push({ x, y, w, h: bytes.length / (6 * w), rgb: bytes });
+    levels.set(level, patches);
+  }
+  return levels;
+}
+
+function restoreOpaquePixels(tile: Rect, parts: ColorPatch[], ctx: CanvasRenderingContext2D) {
+  const ready = [];
+  for (const part of parts) {
+    const r = intersection(tile, part);
+    if (!r) continue;
+    const left = r.x - tile.x, top = r.y - tile.y;
+    let image: ImageData;
+    try { image = ctx.getImageData(left, top, r.w, r.h); }
+    catch { return; } // Restricted readback leaves the original image intact.
+    const { data } = image, { rgb } = part;
+    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
+      const src = 6 * ((r.y - part.y + y) * part.w + r.x - part.x + x), dst = 4 * (y * r.w + x);
+      if (!(rgb[src] | rgb[src + 1] | rgb[src + 2] | rgb[src + 3] | rgb[src + 4] | rgb[src + 5])) continue;
+      if (data[dst + 3] !== 255 || data[dst] !== rgb[src] ||
+          data[dst + 1] !== rgb[src + 1] || data[dst + 2] !== rgb[src + 2]) return;
+      data.set(rgb.subarray(src + 3, src + 6), dst);
+    }
+    ready.push({ image, left, top });
+  }
+  // Publish only if all affected samples still match the original tile.
+  for (const { image, left, top } of ready) ctx.putImageData(image, left, top);
+}
 
 function intersection(a: Rect, b: Rect): Rect | undefined {
   const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
@@ -28,7 +85,8 @@ function copyPatch(dst: Patch, src: Patch): void {
 /** Repair the decoded DZI before either OSD drawer can sample the sprite.
  * Rebuild only the affected parent texels from the next finer level. This
  * retains neighboring terrain when a coarse texel mixes the sprite and scene. */
-export function createPhysicsTileRepair(source: ShapeSource, at: Placement, shapes: LegacyPhysicsShape[], read: ReadRegion) {
+export function createPhysicsTileRepair(source: ShapeSource, at: Placement, shapes: LegacyPhysicsShape[], read: ReadRegion,
+  colors?: Map<number, ColorPatch[]>) {
   const scale = source.dimensions.x / at.width;
   const byLevel = new Map<number, Rect[]>();
   const patches = new Map<string, Promise<Patch>>();
@@ -106,7 +164,7 @@ export function createPhysicsTileRepair(source: ShapeSource, at: Placement, shap
   return {
     affected(level: number, x: number, y: number) {
       const tile = tileArea(level, x, y);
-      return bounds(level).some(rect => intersection(rect, tile));
+      return bounds(level).some(rect => intersection(rect, tile)) || !!colors?.get(level)?.some(rect => intersection(rect, tile));
     },
     async apply(level: number, x: number, y: number, ctx: CanvasRenderingContext2D) {
       const tile = tileArea(level, x, y);
@@ -116,6 +174,8 @@ export function createPhysicsTileRepair(source: ShapeSource, at: Placement, shap
         const parts = await Promise.all(bounds(level).filter(rect => intersection(rect, tile)).map(rect => patch(level, rect)));
         for (const part of parts) ctx.putImageData(new ImageData(part.data, part.w, part.h), part.x - tile.x, part.y - tile.y);
       }
+      const changes = colors?.get(level);
+      if (changes) restoreOpaquePixels(tile, changes, ctx);
     },
   };
 }

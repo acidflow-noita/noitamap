@@ -14,7 +14,7 @@ import { beginDailyBakeCheck, type DailyMapPrefix } from './daily-bake-status';
 import { CAPTURED_FLUID_VERSION } from '../liquids/mask-codec';
 import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
 import type { ImageJob, TiledImage, TileInvalidatedEvent, Viewer } from 'openseadragon';
-import { bakedPhysicsRegionReader, createPhysicsTileRepair } from './legacy-physics-tiles';
+import { bakedPhysicsRegionReader, createPhysicsTileRepair, legacyChasmPatches } from './legacy-physics-tiles';
 import type { MarkerItem } from './poi-spatial-index';
 /**
  * baked-dzi-loader.ts
@@ -384,11 +384,13 @@ async function repairLoadedTile(event: TileInvalidatedEvent) {
 }
 
 function installPhysicsRepair(osd: Viewer, item: TiledImage, p: BakedDziPlacement, query: string | undefined, read = fetchBakedTile) {
+  const colors = legacyChasmPatches(item.source, p);
+  if (!colors && !p.legacyScaleStones && !p.legacyStatueCenters) return;
   const reader = bakedPhysicsRegionReader(item.source, url => readVersionedTile(url, query, read, AbortSignal.timeout(30000)));
   const refresh = (invalidate: boolean) => {
     const shapes = [...(p.legacyScaleStones ? legacyScaleShapes : []), ...(p.legacyStatueCenters ?? []).map(legacyStatueShape)];
-    if (!shapes.length) return;
-    const repair = createPhysicsTileRepair(item.source, p, shapes, reader);
+    if (!shapes.length && !colors) return;
+    const repair = createPhysicsTileRepair(item.source, p, shapes, reader, colors);
     tileRepairs.set(item, repair);
     if (!repairViewers.has(osd)) {
       osd.addHandler('tile-invalidated', repairLoadedTile);
@@ -516,8 +518,7 @@ export function addBakedDZIsToOSD(
         try {
           event.item.source.hasTransparency = () => true;
         } catch {}
-        if (p.legacyScaleStones || p.legacyStatueCenters)
-          installPhysicsRepair(viewer.viewer ?? viewer, event.item, p, exactBake ? versionQuery : undefined, reader);
+        installPhysicsRepair(viewer.viewer ?? viewer, event.item, p, exactBake ? versionQuery : undefined, reader);
         cropLegacyCrystals(event.item, p);
         // The clear above happens at the tile's exact (fractional) screen
         // position. Chrome anti-aliases both the clearRect and the drawImage
