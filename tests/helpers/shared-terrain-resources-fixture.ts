@@ -292,8 +292,22 @@ export async function verifySharedTerrainResources() {
   const changedSurfacePhase = changedReference.surfacePhase;
   destroyReference(changedReference);
   phase("replace-seed");
+  const reusable = ["noise", "matAtlas", "matMeta"].map(key => renderer.textures[key]);
+  const perWorld = ["atlas", "cov", "latMat", "sinHash"].map(key => renderer.textures[key]);
+  owner.invalidate(true);
+  // Mesa may immediately recycle a numeric texture name. Verify deletion
+  // before the new allocations, then require uploads to the new handles.
+  const retired = new Set(trace.deletes.filter((e: any) => e.phase === 'replace-seed').map((e: any) => e.texture));
+  if (!perWorld.every(texture => retired.has(texture)) || reusable.some(texture => retired.has(texture)))
+    throw Error('Wrong textures retired on reseed: ' + JSON.stringify([perWorld, reusable, [...retired]]));
   await owner.ensureResources(generation.tileLayers, generation.biomeData, changedOptions);
   owner.setPlane(0);
+  if (!["noise", "matAtlas", "matMeta"].every((key, i) => renderer.textures[key] != null && renderer.textures[key] === reusable[i]))
+    throw Error("Lost immutable terrain textures on reseed");
+  const refreshed = new Set(uploads("replace-seed").map((entry: any) => entry.texture));
+  if (!["atlas", "cov", "latMat", "sinHash"].every(key => refreshed.has(renderer.textures[key])) ||
+      reusable.some(texture => refreshed.has(texture)))
+    throw Error('Incorrect reseed upload: ' + JSON.stringify([perWorld, reusable, [...refreshed]]));
   const replacedSeedPixelsMatch = seedSamples.every((sample, index) =>
     difference(changedExpected[index], pixels(renderer, () => owner.render(view(sample)))) === 0);
   const replacedSeedPhaseMatches = renderer.surfacePhase === changedSurfacePhase;

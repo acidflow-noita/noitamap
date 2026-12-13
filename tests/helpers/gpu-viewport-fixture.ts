@@ -20,8 +20,13 @@ export async function run() {
   const resources=new SharedInstantTerrainResources(new GLTerrainRenderer());
   await resources.ensureResources(gen.tileLayers,gen.biomeData,{seed:gen.seed,isNGP:false,gameMode:'normal',generatorConfig:GENERATOR_CONFIG,
     lut:{recolorMaterials:true,clearSpawnPixels:true}});
-  const gpu = await createGPUViewportCompositor(resources.renderer, {owners,masks,center:35},
-    {x:-53760,y:WORLD_TOP-WORLD_HEIGHT,width:107520,height:3*WORLD_HEIGHT},new AbortController().signal);
+  const cache: import('../../src/telescope/gpu-viewport-compositor').ViewportProgram = {};
+  const create = () => createGPUViewportCompositor(resources.renderer, {owners,masks,center:35},
+    {x:-53760,y:WORLD_TOP-WORLD_HEIGHT,width:107520,height:3*WORLD_HEIGHT},new AbortController().signal, undefined, cache);
+  const first = await create(), linked = cache.program;
+  first.dispose();
+  const gpu = await create();
+  if (!linked || linked !== cache.program) throw Error('Viewport shader was relinked');
   const samples:any[]=[];
   const ownership=createInstantClip(owners,[]);
   const read=(image:any)=>image.getContext('2d').getImageData(0,0,image.width,image.height).data;
@@ -74,5 +79,5 @@ export async function run() {
       } finally {reference.dispose();}
     }
     return {seed:gen.seed,samples,checks,rejected,firstVisits,scope:'Native software GLES: GPU clipping versus existing Canvas composition; no hardware performance claim.'};
-  } finally {gpu.dispose();ownership.dispose();resources.invalidate();releaseParallelWorlds();}
+  } finally {gpu.dispose();gl.deleteProgram(linked);ownership.dispose();resources.invalidate();releaseParallelWorlds();}
 }

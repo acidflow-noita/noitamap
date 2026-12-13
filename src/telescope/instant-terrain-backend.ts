@@ -127,6 +127,7 @@ export class InstantTerrainWorkerClient {
 }
 
 interface Slot {
+  viewportProgram?: import('./gpu-viewport-compositor').ViewportProgram;
   materialGrid?: Promise<import("./world-material-sampler").WorldMaterialLattice | undefined>;
   released?: boolean;
   direct?: boolean;
@@ -298,7 +299,10 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
         slot.main = probe; slot.bareMain = true;
         probe.canvas.addEventListener('webglcontextlost', () => {
           if (slot.released) return;
+          if (slot.viewportProgram) slot.viewportProgram.released = true;
+          slot.viewportProgram = undefined;
           slot.main.contextLost = true; slot.main.program = null; slot.main.textures = null;
+          slot.resources?.invalidate();
           slot.warm = undefined; slot.prepared = undefined;
         });
         probe.canvas.addEventListener('webglcontextrestored', () => {
@@ -411,6 +415,10 @@ export function releaseInstantTerrainBackend(): void {
     );
     if (slot.resources) slot.resources.invalidate();
     else slot.main?.invalidate?.(); // A shader-only context has no resource owner yet.
+    if (slot.viewportProgram) {
+      slot.viewportProgram.released = true;
+      if (slot.viewportProgram.program) slot.main?.gl.deleteProgram(slot.viewportProgram.program);
+    }
     if (slot.main?.program) slot.main.gl.deleteProgram(slot.main.program);
     slot.main?.gl?.getExtension?.("WEBGL_lose_context")?.loseContext();
     slot.probe?.gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -691,7 +699,8 @@ export async function prepareInstantTerrain(
             current();
             const { packed } = ready ?? await base.cpuWorker.request('clip-data', { token, inputs, bounds });
             current();
-            const next = await createGPUViewportCompositor(base.renderer, inputs, bounds, fallbackSignal, packed);
+            const next = await createGPUViewportCompositor(base.renderer, inputs, bounds, fallbackSignal, packed,
+              slot.viewportProgram ??= {});
             try { current(); } catch (error) { next.dispose(); throw error; }
             base.gpuPresentation?.dispose(); base.gpuPresentation = next;
           }
@@ -742,7 +751,7 @@ export async function prepareInstantTerrain(
           slot.handles.clear();
           if (base.worker)
             void base.worker.request("invalidate", { token }).catch(() => {});
-          else base.resources.invalidate();
+          else base.resources.invalidate(!!base.direct);
         },
       };
     });

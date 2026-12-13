@@ -205,10 +205,16 @@ function ownedTerrainRects(grid: Awaited<ReturnType<typeof packViewportClipping>
 
 /** Compose the same procedural samples and authored-scene cutouts entirely on
  * the GPU. Navigation performs no PNG encoding, bitmap transfer or readPixels. */
+export interface ViewportProgram {
+  program?: WebGLProgram;
+  released?: boolean;
+}
+
 export async function createGPUViewportCompositor(
   renderer: any, inputs: TerrainViewportInputs,
   bounds: { x: number; y: number; width: number; height: number }, signal: AbortSignal,
   prepared?: Awaited<ReturnType<typeof packViewportClipping>>,
+  shared?: ViewportProgram,
 ) {
   const packed = prepared ?? await packViewportClipping(inputs, bounds, signal);
   signal.throwIfAborted();
@@ -217,7 +223,10 @@ export async function createGPUViewportCompositor(
   const width = Math.min(1024, maximum), height = Math.max(1, Math.ceil(packed.data.length / (width * 4)));
   if (height > maximum) throw new Error('Terrain clipping texture exceeds GPU capacity');
   const payload = new Uint32Array(width * height * 4); payload.set(packed.data);
-  const program = gl.createProgram()!;
+  // Only the direct renderer lends the linked program to subsequent
+  // worlds on its own context. Every placement texture stays private.
+  let borrowed = !!shared?.program;
+  const program = shared?.program ?? gl.createProgram()!;
   const data = gl.createTexture()!, color = gl.createTexture()!;
   const terrainTarget = gl.createFramebuffer()!, transparent = new Float32Array(4);
   const views = new Map<TerrainViewportPlan, { texture: WebGLTexture; pixels: number; checked: boolean }>();
@@ -227,11 +236,19 @@ export async function createGPUViewportCompositor(
     if (disposed) return; disposed = true;
     for (const view of views.values()) gl.deleteTexture(view.texture);
     views.clear();
-    gl.deleteProgram(program); gl.deleteTexture(data); gl.deleteTexture(color);
+    if (!borrowed) gl.deleteProgram(program);
+    gl.deleteTexture(data); gl.deleteTexture(color);
     gl.deleteFramebuffer(terrainTarget);
   };
   try {
-    await linkTerrainProgram(gl, program, vertex, fragment, signal);
+    if (!borrowed) {
+      await linkTerrainProgram(gl, program, vertex, fragment, signal);
+      signal.throwIfAborted();
+      if (shared && !shared.released && !shared.program) {
+        shared.program = program;
+        borrowed = true;
+      }
+    }
     const configure = (texture: WebGLTexture) => {
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);

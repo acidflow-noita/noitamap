@@ -141,6 +141,12 @@ type PlaneResources = { textures: Record<string, any>; chunks: Uint16Array };
  * absolute noise coordinates and the host's translated lattice address. */
 export class SharedInstantTerrainResources {
   private textures = new Set<any>();
+  // These three textures depend only on the immutable game data and
+  // context. All ownership masks, palette mappings and grids are per seed.
+  private fixed?: {
+    gl: WebGL2RenderingContext; atlas: object; program: WebGLProgram;
+    textures: { noise: WebGLTexture; matAtlas: WebGLTexture; matMeta: WebGLTexture };
+  };
   private planes = new Map<VerticalPlane, PlaneResources>();
   private common: Record<string, any> | undefined;
   private plane: VerticalPlane = 0;
@@ -197,7 +203,7 @@ export class SharedInstantTerrainResources {
       (this.planes.size === 0 || this.renderer.engineReady)
     )
       return this.pending;
-    this.invalidate();
+    this.invalidate(true);
     this.layers = layers;
     this.biomes = biomeData;
     this.key = key;
@@ -238,15 +244,26 @@ export class SharedInstantTerrainResources {
         this.textures.add(texture);
         return texture;
       };
+      const reuseFixed = this.fixed && this.fixed.gl === gl && this.fixed.program === renderer.program &&
+        this.fixed.atlas === atlas;
+      if (!reuseFixed) {
+        if (this.fixed) {
+          for (const texture of Object.values(this.fixed.textures)) {
+            this.fixed.gl.deleteTexture(texture);
+            this.textures.delete(texture);
+          }
+        }
+        this.fixed = { gl, atlas, program: renderer.program, textures: {
+          noise: own(createNoiseTexture(gl, buildNoiseTable512())),
+          matAtlas: own(createMaterialAtlasTexture(gl, atlas)),
+          matMeta: own(createMaterialMetaTexture(gl, atlas, buildMatColorTable(atlas))),
+        } };
+      }
       this.common = {
         atlas: own(createRegionAtlasTexture(gl, resources.atlas)),
         regionMeta: own(createRegionMetaTexture(gl, resources.regions)),
         palette: own(createPaletteTexture(gl, resources.paletteLUT)),
-        noise: own(createNoiseTexture(gl, buildNoiseTable512())),
-        matAtlas: own(createMaterialAtlasTexture(gl, atlas)),
-        matMeta: own(
-          createMaterialMetaTexture(gl, atlas, buildMatColorTable(atlas)),
-        ),
+        ...this.fixed!.textures,
         palMat: own(
           createPaletteMaterialTexture(
             gl,
@@ -262,7 +279,7 @@ export class SharedInstantTerrainResources {
           createR32FTexture(gl, opts.upload?.sinHash ?? buildSinHashAndGrids(opts.seed ?? 0)),
         ),
       };
-      this.commonUploads += Object.keys(this.common).length;
+      this.commonUploads += Object.keys(this.common).length - (reuseFixed ? 3 : 0);
       if (opts.worldCacheKey) this.materialLattice = engine.lattice;
       this.latticeBytes = engine.lattice.GW * engine.lattice.GH * 6;
       for (const plane of [0, -1, 1] as VerticalPlane[]) {
@@ -358,11 +375,13 @@ export class SharedInstantTerrainResources {
     return this.renderer.render(view);
   }
 
-  invalidate(): void {
+  invalidate(keepFixed = false): void {
     this.epoch++;
-    for (const texture of this.textures)
-      this.renderer.gl?.deleteTexture(texture);
-    this.textures.clear();
+    if (!keepFixed || this.renderer.contextLost || this.renderer.gl !== this.fixed?.gl ||
+        this.renderer.program !== this.fixed?.program) this.fixed = undefined;
+    const keep = new Set(this.fixed ? Object.values(this.fixed.textures) : []);
+    for (const texture of this.textures) if (!keep.has(texture)) this.renderer.gl?.deleteTexture(texture);
+    this.textures = keep;
     this.common = undefined;
     this.planes.clear();
     this.materialLattice = undefined;
