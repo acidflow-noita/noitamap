@@ -46,11 +46,15 @@ export class NavigationSprites {
     if (this.visible) output.drawImage(this.renderer!.surface, 0, 0);
   }
 
-  private clear() {
+  private cancelWarmup() {
     if (this.idle !== undefined) {
       cancelIdleCallback(this.idle);
       this.idle = undefined;
     }
+  }
+
+  private clear() {
+    this.cancelWarmup();
     for (const batch of this.layers.values()) this.renderer?.release(batch);
     this.layers.clear();
     this.show(false);
@@ -66,9 +70,18 @@ export class NavigationSprites {
       || !scene.source.navigationBatch || !markers.source.navigationBatch
       || items.some(item => item.opacity !== 1 || item.getClip?.() || item.getFlip?.() || item.getRotation?.(true))
       || vp.getFlip?.() || vp.getRotation?.(true) || !canvas.parentElement
-      || canvas.width * canvas.height > 8 * 1024 * 1024
-      || vp.getZoom(true) * canvas.width > 0.15) {
+      || canvas.width * canvas.height > 8 * 1024 * 1024) {
       this.clear();
+      return draw();
+    }
+    if (vp.getZoom(true) * canvas.width > 0.15) {
+      // A single wheel burst can cross this boundary repeatedly. Keep the
+      // current pair of GPU atlases until OSD settles or the layers change.
+      // Close views still draw their original Canvas artwork on every frame.
+      if (this.viewer.isAnimating?.() && this.layers.has(scene.source) && this.layers.has(markers.source)) {
+        this.cancelWarmup();
+        this.show(false);
+      } else this.clear();
       return draw();
     }
     const a = scene.source.navigationBatch(), b = markers.source.navigationBatch();

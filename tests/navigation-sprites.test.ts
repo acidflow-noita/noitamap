@@ -33,7 +33,8 @@ function fixture() {
     for (const { source } of items)
       if (!drawNavigationSprites(ctx, source, edges && !!source.__pixelScenes)) fallback(source);
   });
-  return { viewer, items, overlay, fallback, draw, ctx, canvas, scenes, sprites, idle: () => idle?.() };
+  return { viewer, items, overlay, fallback, draw, ctx, canvas, scenes, sprites,
+    idle() { const callback = idle; idle = undefined; callback?.(); } };
 }
 
 it('combines scenes and markers in order, includes them in snapshots and restores exact stationary sprites', () => {
@@ -71,6 +72,40 @@ it('replays a complete frame on Canvas if the second upload fails', () => {
   expect(f.canvas.after).not.toHaveBeenCalled();
   expect(f.fallback.mock.calls.slice(-2)).toEqual(f.items.map(i => [i.source]));
   expect(drawNavigationSprites(f.ctx, f.items[0].source)).toBe(false);
+  f.overlay.destroy();
+});
+
+it('keeps one pair of atlases across a wheel reversal and releases at a settled close camera', () => {
+  const f = fixture();
+  f.draw(); f.idle();
+  f.viewer.viewport.getZoom = () => 0.0002;
+  f.draw();
+  expect(f.fallback).toHaveBeenCalledTimes(2);
+  expect(gl.surface.style.visibility).toBe('hidden');
+  expect(gl.release).not.toHaveBeenCalled();
+  f.viewer.viewport.getZoom = () => 0.00001;
+  f.draw(); f.idle();
+  expect(gl.surface.style.visibility).toBe('visible');
+  expect(gl.release).not.toHaveBeenCalled();
+  expect(gl.prepare).toHaveBeenCalledTimes(2);
+  f.viewer.viewport.getZoom = () => 0.0002;
+  f.viewer.isAnimating = () => false;
+  f.draw();
+  expect(gl.release.mock.calls).toEqual([[f.scenes], [f.sprites]]);
+  f.overlay.destroy();
+  expect(gl.release).toHaveBeenCalledTimes(2);
+});
+
+it('drops obsolete atlases and cancels pending preparation while zoomed in', () => {
+  const f = fixture();
+  f.draw();
+  f.viewer.viewport.getZoom = () => 0.0002;
+  f.draw(); f.idle();
+  expect(gl.prepare).not.toHaveBeenCalled();
+  f.items[1].source = { navigationBatch: vi.fn(() => ({ id: 3 })) };
+  f.draw();
+  expect(gl.release.mock.calls).toEqual([[f.scenes], [f.sprites]]);
+  expect(f.items[1].source.navigationBatch).not.toHaveBeenCalled();
   f.overlay.destroy();
 });
 
