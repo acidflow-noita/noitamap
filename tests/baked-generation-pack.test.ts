@@ -33,6 +33,49 @@ const blob = (bytes: Uint8Array) => new Blob([Uint8Array.from(bytes)]);
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('compact Daily metadata', () => {
+  it.each([true, false])('stops all three transfers when another seed takes over (compact=%s)', async compact => {
+    const { info } = packGeneration(file());
+    const controller = new AbortController();
+    const read = vi.spyOn(bakedImages, 'get').mockResolvedValue(undefined);
+    const save = vi.spyOn(bakedImages, 'put').mockResolvedValue(undefined);
+    const signals: AbortSignal[] = [], paths: string[] = [];
+    let allStarted!: () => void;
+    const started = new Promise<void>(resolve => { allStarted = resolve; });
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      const signal = init.signal!;
+      paths.push(new URL(url).pathname);
+      signals.push(signal);
+      if (signals.length === 3) allStarted();
+      return new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    });
+    const pending = fetchBakedGeneration('daily', ['left', 'middle', 'right'], seed, renderId, {
+      signal: controller.signal,
+      publicationTimes: { left: generatedAt, middle: generatedAt, right: generatedAt },
+      packs: compact ? { left: info, middle: info, right: info } : undefined,
+    });
+    await started;
+    controller.abort();
+    expect(await pending).toBeNull();
+    expect(paths).toEqual(Array(3).fill(compact ? '/' + generationPackFile : '/generation.json'));
+    expect(signals.every(s => s.aborted)).toBe(true);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('retries a truncated packed transfer without downloading the full JSON', async () => {
+    const input = file(), { info, bytes } = packGeneration(input);
+    vi.spyOn(bakedImages, 'get').mockResolvedValue(undefined);
+    const save = vi.spyOn(bakedImages, 'put').mockResolvedValue(undefined);
+    const lookup = vi.fn(async (_url: string) => new Response(blob(bytes))).mockResolvedValueOnce(
+      new Response(new ReadableStream({ start(c) { c.error(new DOMException('Partial response', 'AbortError')); } })));
+    vi.stubGlobal('fetch', lookup);
+    const result = await fetchBakedGeneration('daily', ['middle'], seed, renderId,
+      { publicationTimes: { middle: generatedAt }, packs: { middle: info } });
+    expect(lookup.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(Array(2).fill('/' + generationPackFile));
+    expect(result?.poisByPW).toEqual(input.poisByPW);
+    expect(save).toHaveBeenCalledOnce();
+  });
+
   it('rejects stale cached and downloaded report metadata outside the tile probe', async () => {
     const renderId = 'regular-674809122-full-pixel-v21-instant-gold-cavern-0249e25379e68edc-cpu';
     const old = { ...file(), seed: 674809122, renderId };
@@ -120,8 +163,8 @@ describe('compact Daily metadata', () => {
         if (mode === 'damaged') bytes[15] ^= 1;
         return new Response(blob(bytes));
       });
-      const get = () => fetchBakedGeneration('daily', ['middle'], seed, renderId, false, { middle: generatedAt },
-        { middle: info });
+      const get = () => fetchBakedGeneration('daily', ['middle'], seed, renderId,
+        { publicationTimes: { middle: generatedAt }, packs: { middle: info } });
       const result = await get();
       expect(result?.poisByPW['0,0']).toEqual(good.poisByPW['0,0']);
       expect(result?.worldPublishedAt).toEqual({ middle: generatedAt });

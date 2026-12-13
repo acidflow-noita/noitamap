@@ -892,7 +892,8 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
             if (!probe.baked) continue;
             revision = probe.renderId;
           }
-          const gen = await fetchBakedGeneration(prefix, worlds, seed, revision, getCurrentNGPlus() === 1).catch(() => null);
+          const gen = await fetchBakedGeneration(prefix, worlds, seed, revision,
+            { includesCaptureEdges: getCurrentNGPlus() === 1 }).catch(() => null);
           if (gen?.poisByPW) return getAllPOIsFlat({ poisByPW: gen.poisByPW } as any);
         }
         return null;

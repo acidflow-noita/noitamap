@@ -140,7 +140,8 @@ describe('URL seed request ownership', () => {
     try {
       await pipeline.runDynamicMapFromURL({ viewer: {}, ngPlus: parseURL().ngPlus });
       expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(slot, seed, undefined, expect.any(Function));
-      expect(fetchBakedGeneration).toHaveBeenCalledWith(slot, ['left', 'middle', 'right'], seed, 'ng1', true);
+      expect(fetchBakedGeneration).toHaveBeenCalledWith(slot, ['left', 'middle', 'right'], seed, 'ng1',
+        expect.objectContaining({ includesCaptureEdges: true, signal: expect.any(AbortSignal) }));
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
       expect(sky).toHaveBeenCalledWith(expect.any(Object), seed, 1, expect.any(Number), undefined, 'ng-plus');
       expect(generateDynamicMap).not.toHaveBeenCalled();
@@ -190,7 +191,8 @@ describe('URL seed request ownership', () => {
       expect(parseURL()).toMatchObject({ map: 'nightmare-dynamic-main-branch', seed });
       expect(parseURL().dailySeed).toBeUndefined();
       expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith('nightmare', seed, undefined, expect.any(Function));
-      expect(fetchBakedGeneration).toHaveBeenCalledWith('nightmare', ['left', 'middle', 'right'], seed, 'revision', false);
+      expect(fetchBakedGeneration).toHaveBeenCalledWith('nightmare', ['left', 'middle', 'right'], seed, 'revision',
+        expect.objectContaining({ includesCaptureEdges: false, signal: expect.any(AbortSignal) }));
       expect(fetchDailySeed).not.toHaveBeenCalled();
       expect(fetchPreviousDailySeed).not.toHaveBeenCalled();
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
@@ -255,7 +257,8 @@ describe('URL seed request ownership', () => {
     try {
       expect(await pipeline.runDynamicMapFromURL({ viewer }, false, initial)).toBe(baked);
       expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
-      expect(fetchBakedGeneration).toHaveBeenLastCalledWith('daily', ['left', 'middle', 'right'], seed, 'published');
+      expect(fetchBakedGeneration).toHaveBeenLastCalledWith('daily', ['left', 'middle', 'right'], seed, 'published',
+        expect.objectContaining({ signal: expect.any(AbortSignal) }));
       expect(initTelescope).not.toHaveBeenCalled();
       expect(generateDynamicMap).not.toHaveBeenCalled();
       expect(prewarmParallelWorlds).not.toHaveBeenCalled();
@@ -959,7 +962,8 @@ describe('dynamic seed URL identity', () => {
         expect(await pipeline.runDynamicMapFromURL({ viewer: {} })).toBe(baked);
         expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(prefix, seed, undefined, expect.any(Function));
         expect(addBakedDZIsToOSD).toHaveBeenCalledOnce();
-        expect(fetchBakedGeneration).toHaveBeenCalledWith(prefix, ['left', 'middle', 'right'], seed, String(seed));
+        expect(fetchBakedGeneration).toHaveBeenCalledWith(prefix, ['left', 'middle', 'right'], seed, String(seed),
+          expect.objectContaining({ signal: expect.any(AbortSignal) }));
         expect(initTelescope).not.toHaveBeenCalled();
         expect(generateDynamicMap).not.toHaveBeenCalled();
         expect(prepareInstantTerrainResources).not.toHaveBeenCalled();
@@ -1025,7 +1029,8 @@ describe('dynamic seed URL identity', () => {
         expect(renderGenerationResult).toHaveBeenCalledOnce();
       } else {
         expect(result).toBeNull();
-        expect(fetchBakedGeneration).toHaveBeenLastCalledWith(prefix, ['left', 'middle', 'right'], seed, '1');
+        expect(fetchBakedGeneration).toHaveBeenLastCalledWith(prefix, ['left', 'middle', 'right'], seed, '1',
+          expect.objectContaining({ signal: expect.any(AbortSignal) }));
         expect(renderGenerationResult).not.toHaveBeenCalled();
         expect(prewarmAlt).not.toHaveBeenCalled();
       }

@@ -35,6 +35,7 @@ import { getStartingLoadout } from "./starting-equipment/loadout.js";
 import type { GenerationResult } from "./telescope-adapter";
 import { originFor, type World, type WorldRenderIds, type BakedMapPrefix, type BakedDziProbeOk } from "./baked-dzi-loader";
 import { incompatiblePlacements } from "./baked-placements";
+import { readMapAsset } from "../asset-transfer";
 
 export const BAKED_GENERATION_VERSION = 1;
 
@@ -243,10 +244,19 @@ export async function fetchBakedGeneration(
   worlds: World[],
   seed: number,
   revision?: string | WorldRenderIds,
-  includesCaptureEdges = false,
-  publicationTimes?: WorldRenderIds,
-  packs?: BakedDziProbeOk['generationPacks'],
+  { includesCaptureEdges = false, publicationTimes, packs, signal }: {
+    includesCaptureEdges?: boolean;
+    publicationTimes?: WorldRenderIds;
+    packs?: BakedDziProbeOk['generationPacks'];
+    signal?: AbortSignal;
+  } = {},
 ): Promise<(GenerationResult & { worldRenderIds?: WorldRenderIds; worldPublishedAt?: WorldRenderIds }) | null> {
+  if (signal?.aborted) return null;
+  const download = (url: string, idleMs: number) => readMapAsset(
+    transfer => fetch(url, { signal: transfer, priority: 'high' }),
+    async response => response.ok ? response.blob() : null,
+    { signal, idleMs },
+  );
   try {
     const files = await Promise.all(
       worlds.map(async (w) => {
@@ -285,15 +295,14 @@ export async function fetchBakedGeneration(
               Array.isArray(file.pixelScenesByPW?.[pw + ',0']) ? file : null;
           };
           const hit = await bakedImages.get(part, owner);
+          if (signal?.aborted) return null;
           if (hit) {
             const file = await read(hit.blob).catch(() => null);
             if (file) return file;
           }
           try {
-            const response = await fetch(originFor(prefix, w) + '/' + generationPackFile + '?v=' + info.sha256,
-              { signal: AbortSignal.timeout(10000), priority: 'high' });
-            if (response.ok) {
-              const blob = await response.blob();
+            const blob = await download(originFor(prefix, w) + '/' + generationPackFile + '?v=' + info.sha256, 10_000);
+            if (blob && !signal?.aborted) {
               const file = await read(blob);
               if (file) {
                 void bakedImages.put(part, blob, null, undefined, owner);
@@ -302,7 +311,10 @@ export async function fetchBakedGeneration(
             }
           } catch { /* The original metadata remains independently readable. */ }
         }
+        // A superseded seed cannot start the much larger JSON fallback.
+        if (signal?.aborted) return null;
         const saved = await bakedImages.get(key, owner);
+        if (signal?.aborted) return null;
         if (saved) {
           try {
             const file = validated(JSON.parse(await saved.blob.text()));
@@ -312,10 +324,8 @@ export async function fetchBakedGeneration(
         const query = new URLSearchParams();
         if (renderId) query.set('v', renderId);
         if (expectedTime) query.set('published', expectedTime);
-        const resp = await fetch(query.size ? url + '?' + query : url,
-          { signal: AbortSignal.timeout(prefix === "nightmare" ? 10000 : 30000), priority: 'high' });
-        if (!resp.ok) return null;
-        const blob = await resp.blob();
+        const blob = await download(query.size ? url + '?' + query : url, prefix === 'nightmare' ? 10_000 : 30_000);
+        if (!blob || signal?.aborted) return null;
         const file = validated(JSON.parse(await blob.text()));
         if (file?.renderId && file.generatedAt && (!renderId || renderId === String(seed) || renderId === file.renderId))
           void bakedImages.put(key, blob, null, undefined, owner);
@@ -323,12 +333,12 @@ export async function fetchBakedGeneration(
       }),
     );
     const slices = files.filter((file): file is BakedGenerationFile => file !== null);
-    if (!slices.length || slices.length !== worlds.length) return null;
+    if (signal?.aborted || !slices.length || slices.length !== worlds.length) return null;
     const worldRenderIds = Object.fromEntries(slices.map((file, i) => [worlds[i], file.renderId]));
     const worldPublishedAt = Object.fromEntries(slices.map((file, i) => [worlds[i], file.generatedAt]));
     return { ...hydrateBakedGeneration(slices, prefix !== "nightmare"), worldRenderIds, worldPublishedAt };
   } catch (e) {
-    console.warn("[baked-generation] fetch failed:", e);
+    if (!signal?.aborted) console.warn("[baked-generation] fetch failed:", e);
     return null;
   }
 }
