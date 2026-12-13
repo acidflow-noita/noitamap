@@ -102,7 +102,7 @@ export function buildPlaneEngineChunks(
  * on the UI context without running the lattice/atlas builders on that thread. */
 export async function buildSharedTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number) {
   return cachedTerrainUpload(opts.worldCacheKey, limit, () =>
-    prepareTerrainUpload(layers, biomeData, opts, limit));
+    prepareTerrainUpload(layers, biomeData, opts, limit), opts.terrainLookup);
 }
 
 export type TerrainUpload = Awaited<ReturnType<typeof prepareTerrainUpload>>;

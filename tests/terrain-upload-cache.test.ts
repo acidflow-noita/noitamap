@@ -103,3 +103,14 @@ it('uses valid existing dense uploads without a rebuild or rewrite and preserves
   fresh.engine.lattice.mat = new Uint16Array();
   expect(await readTerrainUpload('world', 8192)).toBeUndefined();
 });
+
+it('builds a direct upload once when the worker has already reported a miss', async () => {
+  const stub = vi.spyOn(entries, 'get');
+  try {
+    const fresh = upload(64), build = vi.fn(async () => fresh);
+    await expect(cachedTerrainUpload('seed', 4096, build, 'miss')).resolves.toBe(fresh);
+    expect(stub).not.toHaveBeenCalled();
+    expect(build).toHaveBeenCalledOnce();
+    expect(entries.has('seed/terrain/claimed-v1/4096')).toBe(true);
+  } finally { stub.mockRestore(); }
+});

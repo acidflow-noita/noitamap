@@ -422,7 +422,7 @@ export async function prepareInstantTerrain(
   deps: GLTerrainDeps,
   plane: VerticalPlane = 0,
   signal?: AbortSignal,
-  { workerOnly = false } = {},
+  { workerOnly = false, freshLayout = false } = {},
 ): Promise<any> {
   signal?.throwIfAborted();
   if (plane !== -1 && plane !== 0 && plane !== 1)
@@ -485,7 +485,7 @@ export async function prepareInstantTerrain(
         current();
         if (slot.worker?.failed) slot.worker = undefined;
         slot.worker ??= new InstantTerrainWorkerClient();
-        if (gen.worldCacheKey) {
+        if (gen.worldCacheKey && (!freshLayout || early)) {
           const hit = early ?? await slot.worker.request("restore-upload", { token, limit, world: gen.worldCacheKey, seed: gen.seed });
           current();
           upload = hit.upload;

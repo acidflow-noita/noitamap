@@ -19,7 +19,7 @@ export function readViewportClipping(world: string, bounds: Pick<TerrainViewport
 export async function packViewportClipping(inputs: TerrainViewportInputs,
   bounds: { x: number; y: number; width: number; height: number }, signal: AbortSignal) {
   return preparedWorldPart(inputs.worldCacheKey, clippingPart(bounds, inputs.clippingVariant), () =>
-    buildClipping(inputs, bounds, signal));
+    buildClipping(inputs, bounds, signal), 'clone');
 }
 
 async function buildClipping(inputs: TerrainViewportInputs,

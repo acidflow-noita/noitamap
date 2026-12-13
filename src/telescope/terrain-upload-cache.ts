@@ -102,15 +102,18 @@ export async function readTerrainUpload(world: string, limit: number): Promise<T
       lattice.cov.length === lattice.GW * lattice.GH && lattice.mat.length === lattice.cov.length) return dense;
 }
 
-export async function cachedTerrainUpload(world: string | undefined, limit: number, build: () => Promise<TerrainUpload>): Promise<TerrainUpload> {
+export async function cachedTerrainUpload(world: string | undefined, limit: number, build: () => Promise<TerrainUpload>,
+  lookup: 'read' | 'miss' = 'read'): Promise<TerrainUpload> {
   if (!world || typeof indexedDB === 'undefined') return build();
-  const hit = await readTerrainUpload(world, limit);
-  if (hit) return hit;
+  if (lookup === 'read') {
+    const hit = await readTerrainUpload(world, limit);
+    if (hit) return hit;
+  }
   const upload = await build();
   const { engine } = upload;
   const lattice = packTerrainLattice(engine.lattice, engine.width, engine.height);
   const stored = lattice ? { ...upload, engine: { ...engine, lattice } } : upload;
-  await saveWorldParts(world, lattice ? version : legacy, new Map([[String(limit), stored]]));
+  await saveWorldParts(world, lattice ? version : legacy, new Map([[String(limit), stored]]), 'clone');
   // The existing dense allocation goes straight to the GPU uploader.
   return upload;
 }

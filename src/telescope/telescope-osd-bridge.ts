@@ -440,7 +440,10 @@ export async function prepareInstantTerrainResources(
   if (!isInstantTerrainEnabled()) return;
   if (layout && isCurrent() && pixelSceneConfig.enabled) prepareEntrance(layout, isCurrent);
   await ensureTelescopeModules();
-  if (isCurrent() && glTerrainDeps) await prepareInstantTerrain(terrain, glTerrainDeps, 0);
+  if (isCurrent() && glTerrainDeps) {
+    // Only onTerrainReady supplies a newly generated entrance layout.
+    await prepareInstantTerrain(terrain, glTerrainDeps, 0, undefined, { freshLayout: !!layout });
+  }
 }
 
 /** Start independent presentation downloads alongside generation. */

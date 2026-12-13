@@ -144,7 +144,9 @@ self.onmessage = ({ data }) => {
         const gen = data.generation;
         const building = buildSharedTerrainUpload(gen.tileLayers.map(restoreTileLayer), gen.biomeData, {
           seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode,
-          liquidMaterialIds: gen.liquidMaterialIds,
+          // A direct upload request arrives only after the lookup missed,
+          // or when a new generation has a new, unique sky start time.
+          terrainLookup: 'miss', liquidMaterialIds: gen.liquidMaterialIds,
           lut: { recolorMaterials: true, clearSpawnPixels: true }, generatorConfig: GENERATOR_CONFIG,
         }, data.limit);
         // The seed texture is needed for the live upload only. Build it while

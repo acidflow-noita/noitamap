@@ -917,3 +917,17 @@ it("applies the render watchdog to whole viewport frames", async () => {
     expect(worker.terminate).toHaveBeenCalledOnce();
   } finally { vi.useRealTimers(); }
 });
+
+it('uploads a fresh layout without first requesting its nonexistent saved texture', async () => {
+  const d = deps(); directContext(d);
+  const { prepareInstantTerrain, releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
+  try {
+    const ready = prepareInstantTerrain({ ...generation(), worldCacheKey: 'new-seed' }, d, 0, undefined, { freshLayout: true });
+    await vi.waitFor(() => expect(TestWorker.instances[0]?.sent[0]?.type).toBe('prepare'));
+    const worker = TestWorker.instances[0];
+    expect(worker.sent[0].generation.worldCacheKey).toBe('new-seed');
+    worker.reply({ id: worker.sent[0].id, upload: { fixture: true } });
+    expect((await ready).backend).toBe('main-gpu');
+    expect(worker.sent).toHaveLength(1);
+  } finally { releaseInstantTerrainBackend(); }
+});

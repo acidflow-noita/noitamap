@@ -65,18 +65,23 @@ async function storeParts<T>(db: IDBDatabase, world: string, values: Iterable<[s
 }
 
 /** Commit a region and touch the world inventory once, outside the draw path. */
-export async function saveWorldParts<T>(world: string, prefix: string, values: Map<string, T>) {
+export async function saveWorldParts<T>(world: string, prefix: string, values: Map<string, T>,
+  waitFor: 'commit' | 'clone' = 'commit') {
   if (!values.size || typeof indexedDB === 'undefined') return;
   try {
     const records = Array.from(values, ([key, value]): [string, T] => [prefix + key, value]);
-    await storeParts(await storage.open(), world, records, prefix.split('/')[0]);
+    // put() performs the structured clone before returning. The persistent
+    // terrain worker can transfer its buffers then, while the transaction
+    // commits in order. A short-lived worker must still wait for the commit.
+    const pending = storeParts(await storage.open(), world, records, prefix.split('/')[0]);
+    if (waitFor === 'commit') await pending;
   } catch (error) { warnCacheFailure('[World cache] Write failed', error); }
 }
 
 /** Values are complete, camera-independent buffers. A failed write is optional,
  * and IDB makes a replacement and its inventory update visible atomically. */
 export async function preparedWorldPart<T>(world: string | undefined, part: string,
-  build: () => Promise<T>): Promise<T> {
+  build: () => Promise<T>, waitFor: 'commit' | 'clone' = 'commit'): Promise<T> {
   if (!world || typeof indexedDB === "undefined") return build();
   let db: IDBDatabase;
   try {
@@ -88,6 +93,7 @@ export async function preparedWorldPart<T>(world: string | undefined, part: stri
     return build();
   }
   const value = await build();
-  await storeParts(db, world, [[part, value]], part.split("/")[0]);
+  const pending = storeParts(db, world, [[part, value]], part.split("/")[0]);
+  if (waitFor === 'commit') await pending;
   return value;
 }
