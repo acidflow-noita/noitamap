@@ -1,3 +1,4 @@
+import { loadOnce } from './load-once';
 import { compositeTerrain } from './terrain-backgrounds';
 import { readRGBA, writeRGBA, type TerrainScene, type TerrainSceneSource } from './terrain-scenes';
 import { EDGE_DECAL_HALO, initEdgeDecalAtlas, stampEdgeDecals } from 'noita-telescope-full-pixels/edge_decals.js';
@@ -6,6 +7,9 @@ import { createGenerationCheckpoint } from './generation-task';
 import type { GenerationResult } from './telescope-adapter';
 import type { WorldMaterialLattice } from './world-material-sampler';
 import Flatbush from 'flatbush';
+
+const worldSampler = loadOnce(() => import('./world-material-sampler'));
+const backend = loadOnce(() => import('./instant-terrain-backend'));
 
 export type SceneGrid = ReturnType<typeof sceneMaterialGrid> & { clip?: {x:number; y:number; width:number; height:number} };
 export type EdgePlacement = TerrainScene & { entranceOrigin?: {x: number; y: number} };
@@ -33,8 +37,8 @@ export async function createSceneEdgeWorld(result: GenerationResult, current = (
   placements: EdgePlacement[] = [], load?: (scene: EdgePlacement) => Promise<SceneGrid | undefined>,
   waitForUpload = true): Promise<SceneEdgeWorld> {
   const [{ createWorldMaterialSampler }, lattice] = await Promise.all([
-    import('./world-material-sampler'),
-    result.worldCacheKey ? import('./instant-terrain-backend').then(api => api.getWorldMaterialGrid(result, waitForUpload))
+    worldSampler(),
+    result.worldCacheKey ? backend().then(api => api.getWorldMaterialGrid(result, waitForUpload))
       .catch(() => undefined) : undefined,
   ]);
   // Index placements, not decoded images. A close-up only needs the rooms

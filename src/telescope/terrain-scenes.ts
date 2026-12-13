@@ -1,3 +1,4 @@
+import { loadOnce } from './load-once';
 import type { StaticTerrainMask } from "./static-terrain-mask";
 import Flatbush from "flatbush";
 import { compositeTerrain } from "./terrain-backgrounds";
@@ -242,14 +243,14 @@ export function applySceneForceAir(
 }
 
 /** Shared material pass for baked terrain and position-dependent live scene art. */
-export async function loadSceneMaterialPainter(): Promise<ScenePainter> {
-  const sceneModule =
-    await import("noita-telescope-full-pixels/pixel_scene_generation.js");
+export const loadSceneMaterialPainter = loadOnce(async (): Promise<ScenePainter> => {
+  const [sceneModule, { sceneMaterialAt }] = await Promise.all([
+    import("noita-telescope-full-pixels/pixel_scene_generation.js"), import("./scene-material-grid"),
+  ]);
   if (!(await sceneModule.initPixelSceneTextures()))
     throw new Error(
       "Full-resolution scene material textures could not be loaded",
     );
-  const { sceneMaterialAt } = await import("./scene-material-grid");
   return (scene, source) => {
     let raw: Uint8Array | Uint8ClampedArray = source.data;
     let biome = scene.key.split("/")[0];
@@ -281,7 +282,7 @@ export async function loadSceneMaterialPainter(): Promise<ScenePainter> {
     });
     return p;
   };
-}
+});
 
 const compositors = new WeakMap<
   TerrainSceneData,

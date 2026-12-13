@@ -1,8 +1,19 @@
+import { loadOnce } from './load-once';
 import type { GenerationResult, PixelScene } from './telescope-adapter';
 import type { ScenePixels, TerrainSceneSource } from './terrain-scenes';
 import { decodePngToRgba } from './png-decode';
 import { WORLD_TOP } from './terrain-metadata';
 import type { SceneEdgeWorld } from './scene-material-edges';
+
+const entranceFiles = loadOnce(() => import('./telescope-assets'));
+const stampModule = loadOnce(() => import('./mountain-stamp-materials'));
+const entrancePainter = loadOnce(async () => {
+  const [{ loadSceneMaterialPainter, readRGBA, writeRGBA }, { sceneMaterialGrid }, { paintWorldSceneEdges }, { EDGE_DECAL_HALO: pad }] = await Promise.all([
+    import('./terrain-scenes'), import('./scene-material-grid'), import('./scene-material-edges'),
+    import('noita-telescope-full-pixels/edge_decals.js'),
+  ]);
+  return { paint: await loadSceneMaterialPainter(), readRGBA, writeRGBA, sceneMaterialGrid, paintWorldSceneEdges, pad };
+});
 
 export const MINE_ENTRANCE_SUFFIX = '#mine-entrance';
 type Grid = Pick<GenerationResult, 'worldSize' | 'worldCenter' | 'biomeData' | 'parallelWorlds'>;
@@ -122,7 +133,7 @@ export function minesEntranceTiles(result: EntranceWorld): PixelScene[] {
 
 const art = new Map<string, Promise<ScenePixels>>();
 async function entrancePNG(name: string) {
-  const { readTelescopeAsset } = await import('./telescope-assets');
+  const { readTelescopeAsset } = await entranceFiles();
   const file = await readTelescopeAsset('data/biome_impl/mountain/' + name + '.png');
   if (!file) throw new Error('Missing Mines entrance artwork: ' + name);
   return file;
@@ -211,7 +222,7 @@ export function entranceMaterialSource(name: string): Promise<TerrainSceneSource
 // Keep original dimensions and the Lua origin when resolving a partial stamp.
 export async function entranceTileSource(scene: Pick<PixelScene, 'name' | 'x' | 'y' | 'width' | 'height' | 'entranceOrigin'>, visual: boolean, result: EntranceWorld): Promise<TerrainSceneSource> {
   const [raw, { resolveMountainStamp }] = await Promise.all([
-    entranceMaterialSource(scene.name), import('./mountain-stamp-materials'),
+    entranceMaterialSource(scene.name), stampModule(),
   ]);
   const data = resolveMountainStamp(result, raw, scene.entranceOrigin!, scene);
   return { ...raw, data, visualArt: visual ? raw.visualArt : null };
@@ -230,13 +241,9 @@ export function entranceTileKey(parts: PixelScene[], tile: { variantKey?: string
 type PersistEntrance = (blob: Blob, width: number, height: number) => Promise<void>;
 export async function renderEntranceTile(tile: PixelScene, layers: Layers, result: EntranceWorld,
   world?: SceneEdgeWorld, persist?: PersistEntrance) {
-  const [{ loadSceneMaterialPainter, readRGBA, writeRGBA }, { sceneMaterialGrid }, { paintWorldSceneEdges }, { EDGE_DECAL_HALO: pad }] = await Promise.all([
-    import('./terrain-scenes'), import('./scene-material-grid'), import('./scene-material-edges'),
-    import('noita-telescope-full-pixels/edge_decals.js'),
-  ]);
-  const paint = await loadSceneMaterialPainter();
+  const { paint, readRGBA, writeRGBA, sceneMaterialGrid, paintWorldSceneEdges, pad } = await entrancePainter();
   const { width, height } = tile, pixels = new Uint8ClampedArray(width * height * 4);
-  const footprints = new Uint8Array(width * height);
+  const footprints = world ? new Uint8Array(width * height) : undefined;
   const grids: (ReturnType<typeof sceneMaterialGrid> & { clip: PixelScene })[] = [];
   let left = width, top = height, right = 0, bottom = 0;
   for (const part of tile.entranceParts!) {
@@ -249,7 +256,7 @@ export async function renderEntranceTile(tile: PixelScene, layers: Layers, resul
     for (let wy = part.y; wy < part.y + part.height; wy++) {
       const dst = (wy - tile.y) * width + part.x - tile.x;
       const src = (wy - placed.y) * source.width + part.x - placed.x;
-      footprints.fill(1, dst, dst + part.width);
+      footprints?.fill(1, dst, dst + part.width);
       for (let dx = 0; dx < part.width; dx++) {
         const s = (src + dx) * 4;
         if (!source.data[s + 3]) continue;
@@ -260,7 +267,7 @@ export async function renderEntranceTile(tile: PixelScene, layers: Layers, resul
       }
     }
   }
-  if (world && left < right && top < bottom) {
+  if (world && footprints && left < right && top < bottom) {
     left = Math.max(0, left - pad); top = Math.max(0, top - pad);
     right = Math.min(width, right + pad); bottom = Math.min(height, bottom + pad);
     await paintWorldSceneEdges(pixels, width, top * width + left, tile.x + left, tile.y + top,

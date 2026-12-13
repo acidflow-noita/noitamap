@@ -361,7 +361,7 @@ it('releases late scene ownership when the layer module fails to load', async ()
   const work = new Promise(resolve => { finish = resolve; }), release = vi.fn();
   const { addPixelScenes } = functions('src/telescope/telescope-osd-bridge.ts', ['addPixelScenes'], {
     pixelSceneConfig: { enabled: true }, isGLTerrainEnabled: () => true, buildSceneBitmaps: () => work,
-    require: () => { throw new Error('Scene layer module unavailable'); },
+    sceneTiles: async () => { throw new Error('Scene layer module unavailable'); },
   });
   await expect(addPixelScenes({}, { pixelScenesByPW: {}, tileLayers: [] }, 1)).rejects.toThrow('Scene layer module unavailable');
   finish({ release });

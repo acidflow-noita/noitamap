@@ -1,3 +1,4 @@
+import { loadOnce } from './load-once';
 import { sceneArtists, releaseSceneArtists } from './scene-art-client';
 import { primeEdgePatches } from "./edge-patch-cache";
 import { preparedWorldPart, primeWorldPart } from "./prepared-world-cache";
@@ -42,6 +43,10 @@ import { createScenePrefetch } from "./scene-prefetch";
 import { liveSceneBitmaps, type restoreRecentSceneBitmaps } from './recent-scene-bitmaps';
 import { prepareBiomeBackgroundLayer, prepareGeneratedBiomeBackground, attachBiomeBackgroundLayer, clearBiomeBackgroundLayers } from "./biome-background-layer";
 
+
+const sceneTiles = loadOnce(() => import('./pixel-scene-tile-source'));
+const sceneEdges = loadOnce(() => import('./world-edge-detail'));
+const sceneGeometry = loadOnce(() => Promise.all([import('./scene-material-edges'), import('./scene-material-grid')]));
 
 let instantTerrainModule: typeof import('./instant-terrain') | undefined;
 let instantTerrainLoading: Promise<typeof import('./instant-terrain')> | undefined;
@@ -454,7 +459,7 @@ export function prewarmMapPresentation(gameMode = "normal"): Promise<PromiseSett
     ...(gameMode === "normal" ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
     ...(useRenderPerfGeneration() ? [prepareScenePixelInputs()] : []),
     ...(isInstantTerrainEnabled() ? [loadInstantTerrain(), primeEntranceBackdrops(),
-      import('./pixel-scene-tile-source'), import('./world-edge-detail')] : [])]);
+      sceneTiles(), sceneEdges()] : [])]);
 }
 
 /**
@@ -1705,9 +1710,7 @@ function sceneFilterConfig(result: Pick<GenerationResult, 'worldCacheKey'>) {
 }
 
 async function worldEdgesFor(result: GenerationResult, current: () => boolean, restoring = false) {
-  const [{ createSceneEdgeWorld }, { sceneMaterialGrid }] = await Promise.all([
-    import('./scene-material-edges'), import('./scene-material-grid'),
-  ]);
+  const [{ createSceneEdgeWorld }, { sceneMaterialGrid }] = await sceneGeometry();
   // On refresh, edge workers can sample the saved Wang layers immediately
   // while the graphics worker links its program on a different thread.
   const waitForUpload = !restoring || typeof Worker === 'undefined';
@@ -2213,7 +2216,7 @@ async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: 
 async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number, canDraw?: () => boolean) {
   const pieces = minesEntranceScenes(result, true);
   if (!pieces.length) return;
-  const module = import('./pixel-scene-tile-source');
+  const module = sceneTiles();
   const bitmapByKey = new Map<string, ImageBitmap>();
   const leases: Array<() => void> = [];
   let retired = false;
@@ -2289,7 +2292,7 @@ function prepareSceneCamera(osd: any, current: () => boolean, edges: import('./w
 }
 
 async function prepareSceneEdges(viewer: OSDViewer, result: GenerationResult, generationId: number, restoring: boolean) {
-  const api = await import('./world-edge-detail');
+  const api = await sceneEdges();
   const current = () => currentGenerationId === generationId;
   if (!current()) return;
   const osd = viewer.viewer ?? viewer;
@@ -2345,7 +2348,7 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
   // Neither immutable scene PNGs nor the edge workers need the other's
   // output. Join both only when the complete artwork can attach to OSD.
   const [built, { createPixelSceneTileSource }, edges] = await Promise.all([
-    bitmapWork, import('./pixel-scene-tile-source'), edgeWork,
+    bitmapWork, sceneTiles(), edgeWork,
   ]).catch(error => {
     void bitmapWork.then(built => built?.release(), () => {});
     void edgeWork.then(edges => edges?.dispose(), () => {});

@@ -1,3 +1,4 @@
+import { loadOnce } from './load-once';
 import { probeDirectTerrainContext } from "./direct-terrain-capability";
 import type {
   GLTerrainDeps,
@@ -9,6 +10,10 @@ import { prepareTerrainPlane } from "./terrain-planes";
 import { serializeTileLayer } from "./tile-layer-cache";
 import { scheduleTerrainWork } from "./terrain-work-queue";
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
+
+const viewportCompositor = loadOnce(() => import('./gpu-viewport-compositor'));
+const sharedTerrain = loadOnce(() => import('./shared-instant-terrain'));
+const liquidSurfaces = loadOnce(() => import('./liquid-surfaces'));
 
 type Pending = {
   resolve: (value: any) => void;
@@ -175,7 +180,7 @@ const savedClips = new WeakMap<GLTerrainGeneration, {
 export function primeSavedClip(gen: GLTerrainGeneration, deps: GLTerrainDeps, variant: string) {
   if (!gen.worldCacheKey || !sharedSlot?.direct || sharedSlot.released) return;
   const world = gen.worldCacheKey, bounds = viewportBounds(gen, deps);
-  const read = import('./gpu-viewport-compositor').then(api => api.readViewportClipping(world, bounds, variant))
+  const read = viewportCompositor().then(api => api.readViewportClipping(world, bounds, variant))
     .catch(() => undefined);
   savedClips.set(gen, { world, variant, read });
 }
@@ -493,7 +498,7 @@ export async function prepareInstantTerrain(
           // Generation already opened the main-thread game archive. Share its
           // small physics classification instead of reopening that archive in
           // the CPU preparation worker just to identify liquids.
-          const { loadLiquidMaterialIds } = await import('./liquid-surfaces');
+          const { loadLiquidMaterialIds } = await liquidSurfaces();
           const liquidMaterialIds = [...await loadLiquidMaterialIds()];
           current();
           const layers = prepared.tileLayers.map(serializeTileLayer);
@@ -562,7 +567,7 @@ export async function prepareInstantTerrain(
       // Load only after archives/module inputs are available. Shader prewarm
       // intentionally does not import the archive-dependent resource builders.
       const { SharedInstantTerrainResources } =
-        await import("./shared-instant-terrain");
+        await sharedTerrain();
       current();
       slot.resources ??= new SharedInstantTerrainResources(slot.main);
       return scheduleTerrainWork(
@@ -680,7 +685,7 @@ export async function prepareInstantTerrain(
             base.presentation = createTerrainViewportCompositor(inputs);
           }
           if (base.direct) {
-            const { createGPUViewportCompositor } = await import('./gpu-viewport-compositor');
+            const { createGPUViewportCompositor } = await viewportCompositor();
             current();
             const ready = primed?.token === token ? await primed.job : undefined;
             current();
