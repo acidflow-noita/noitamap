@@ -59,3 +59,59 @@ it('keeps same-origin image loading available if fetch is restricted', async () 
   expect(loaded).toEqual([`./assets/spritesheet.png?v=${revision}`]);
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
+
+it('decodes the stored PNG once and never transfers the live marker bitmap to a worker', async () => {
+  const { loadSpritesheetAndAtlas } = await import('../src/telescope/poi-spatial-index');
+  const { copyMarkerSheet, markerSheetSource } = await import('../src/telescope/marker-sheet');
+  const { spritesheet } = await loadSpritesheetAndAtlas();
+  const live = { close: vi.fn() };
+  const bitmap = vi.fn(async (input: unknown) => input instanceof FetchBlob ? live : { close: vi.fn() });
+  vi.stubGlobal('createImageBitmap', bitmap);
+  expect(markerSheetSource(spritesheet)).toBe(spritesheet);
+  const [first, second] = await Promise.all([copyMarkerSheet(spritesheet), copyMarkerSheet(spritesheet)]);
+  expect(bitmap.mock.calls).toEqual([[expect.any(FetchBlob)], [live], [live]]);
+  expect(bitmap.mock.calls[0][0]).toBe(vi.mocked(URL.createObjectURL).mock.calls[0][0]);
+  expect(first).not.toBe(second);
+  first.close(); second.close();
+  expect(markerSheetSource(spritesheet)).toBe(live);
+  expect(live.close).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('uses the loaded image when Blob decode or the object URL is unavailable', async () => {
+  const { loadSpritesheetAndAtlas } = await import('../src/telescope/poi-spatial-index');
+  const { copyMarkerSheet, markerSheetSource } = await import('../src/telescope/marker-sheet');
+  const { spritesheet } = await loadSpritesheetAndAtlas();
+  const fallback = { close: vi.fn() };
+  const bitmap = vi.fn(async (input: unknown) => {
+    if (input instanceof FetchBlob) throw Error('Unsupported Blob');
+    return fallback;
+  });
+  vi.stubGlobal('createImageBitmap', bitmap);
+  await expect(copyMarkerSheet(spritesheet)).resolves.toBe(fallback);
+  expect(bitmap).toHaveBeenLastCalledWith(spritesheet);
+  expect(markerSheetSource(spritesheet)).toBe(spritesheet);
+  const other = new Image();
+  await expect(copyMarkerSheet(other)).resolves.toBe(fallback);
+  expect(bitmap).toHaveBeenLastCalledWith(other);
+  expect(bitmap).toHaveBeenCalledTimes(3);
+});
+
+it('discards the local PNG if the image had to fall back to its same-origin URL', async () => {
+  vi.stubGlobal('Image', class {
+    onload?: () => void;
+    onerror?: () => void;
+    set src(url: string) {
+      loaded.push(url);
+      queueMicrotask(() => url.startsWith('blob:') ? this.onerror?.() : this.onload?.());
+    }
+  });
+  const { loadSpritesheetAndAtlas } = await import('../src/telescope/poi-spatial-index');
+  const { copyMarkerSheet } = await import('../src/telescope/marker-sheet');
+  const { spritesheet } = await loadSpritesheetAndAtlas();
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ close: vi.fn() })));
+  await copyMarkerSheet(spritesheet);
+  expect(loaded).toEqual(['blob:local-sheet', `./assets/spritesheet.png?v=${revision}`]);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:local-sheet');
+  expect(createImageBitmap).toHaveBeenCalledExactlyOnceWith(spritesheet);
+});

@@ -1,3 +1,5 @@
+import { copyMarkerSheet } from './marker-sheet';
+
 type Matrix = [number, number, number, number, number, number];
 type Plan = { width: number; height: number; matrix: Matrix };
 type Request = { view: Plan; world?: Plan };
@@ -56,7 +58,7 @@ export function createMarkerArt(width: number, height: number, sheet: HTMLImageE
       void (async () => {
         const commands = await buildCommands(lifetime.signal);
         lifetime.signal.throwIfAborted();
-        const source = await createImageBitmap(sheet);
+        const source = await copyMarkerSheet(sheet);
         try {
           lifetime.signal.throwIfAborted();
           worker = new Worker(new URL('./marker-art-worker.ts', import.meta.url), { type: 'module' });

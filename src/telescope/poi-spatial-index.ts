@@ -6,6 +6,7 @@
  */
 
 import Flatbush from "flatbush";
+import { rememberMarkerSheet } from './marker-sheet';
 import { markerBuffers, markerTransfer } from './marker-transfer';
 import MarkerIndexWorker from './marker-index-worker?worker';
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
@@ -49,11 +50,14 @@ async function loadSpritesheet(): Promise<HTMLImageElement> {
   if (cachedSpritesheet) return cachedSpritesheet;
   return spritesheetLoading ??= (async () => {
     const source = `./assets/spritesheet.png?v=${spritesheetRevision}`;
-    let local: string | undefined;
+    let local: string | undefined, png: Blob | undefined;
     try {
       const response = await immutableTelescopeAssets.fetch('marker-spritesheet', spritesheetRevision,
         () => fetch(source, { cache: 'force-cache', signal: AbortSignal.timeout(30000) }));
-      if (response.ok) local = URL.createObjectURL(await response.blob());
+      if (response.ok) {
+        png = await response.blob();
+        local = URL.createObjectURL(png);
+      }
     } catch { /* Sites restricting fetch can still permit same-origin images. */ }
     const image = (url: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image();
@@ -68,9 +72,12 @@ async function loadSpritesheet(): Promise<HTMLImageElement> {
       img.src = url;
     });
     try {
-      cachedSpritesheet = local
-        ? await image(local).catch(() => image(source))
-        : await image(source);
+      if (local && png) {
+        try {
+          cachedSpritesheet = await image(local);
+          rememberMarkerSheet(cachedSpritesheet, png);
+        } catch { cachedSpritesheet = await image(source); }
+      } else cachedSpritesheet = await image(source);
       return cachedSpritesheet;
     } finally {
       if (local) URL.revokeObjectURL(local);

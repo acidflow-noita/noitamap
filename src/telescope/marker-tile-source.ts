@@ -12,6 +12,7 @@ import { MarkerData } from "./poi-spatial-index";
 import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import { createMarkerArt } from './marker-art';
+import { markerSheetSource } from './marker-sheet';
 import { paintMarkerSprite } from './marker-paint';
 import { createPaintOrder } from './paint-order';
 import { drawViewportArt } from "./viewport-art";
@@ -164,7 +165,7 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     for (let id = 0; id < markerCount; id++) markerSprites(id, 0, 0, 1, 0, emit);
     if (renderer) spoiler = isSpoilerFree();
     return { vertices: values.subarray(0, used), width: spritesheet.naturalWidth, height: spritesheet.naturalHeight,
-      atlas: [{ image: spritesheet, x: 0, y: 0 }] };
+      atlas: [{ get image() { return markerSheetSource(spritesheet); }, x: 0, y: 0 }] };
   }
   let destroyed = false;
   let navigationSpoiler: boolean | undefined;
@@ -241,10 +242,11 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
         bounds.right + maxMarkerDim, bounds.bottom + maxMarkerDim);
       if (!viewportSprites) { drawMarkers(context, hits, 0, 0, 1, 0); return; }
       const { commands, offsets } = viewportSprites;
+      const image = markerSheetSource(spritesheet);
       for (const id of hits) {
         for (let i = offsets[id]; i < offsets[id + 1]; i += 7) {
           const w = commands[i + 2], h = commands[i + 3];
-          paintMarkerSprite(context, spritesheet, commands[i], commands[i + 1], w, h,
+          paintMarkerSprite(context, image, commands[i], commands[i + 1], w, h,
             commands[i + 4], commands[i + 5], w, h, !!commands[i + 6]);
         }
       }

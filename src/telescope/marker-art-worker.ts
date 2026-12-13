@@ -6,7 +6,9 @@ type MarkerPlan = { width: number; height: number; matrix: [number, number, numb
 
 function render({ width, height, matrix }: MarkerPlan) {
   const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext('2d')!;
+  // Accelerated Canvas can sample neighbouring atlas entries even with
+  // smoothing disabled when a marker covers less than one device pixel.
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
   context.setTransform(...matrix);
   context.imageSmoothingEnabled = false;
   const inverse = new DOMMatrix(matrix).inverse();
