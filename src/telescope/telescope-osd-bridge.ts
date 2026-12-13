@@ -122,6 +122,7 @@ import {
   getSpriteNativeSize,
 } from './poi-spatial-index';
 import type { MarkerData, MarkerItem } from './poi-spatial-index';
+import { sharedMarker } from './shared-marker';
 import {
   pillarSegmentTitle,
   pillarReqSpec,
@@ -4630,17 +4631,14 @@ interface MarkerNavigationOptions {
 export function openTooltipForPOI(
   poiId: string,
   viewer: any,
-  opts?: MarkerNavigationOptions & { fallbackPoi?: any }
+  opts?: MarkerNavigationOptions & { fallbackPoi?: any; sharedLink?: boolean }
 ): void {
   if (!poiId || poiId === 'undefined' || poiId === 'null') { opts?.reportReturn?.onClose(); return; }
 
-  // Find the exact marker item based on its reference or fallback ID
-  let item = globalMarkerData
-    ? globalMarkerData.items.find(i => {
-        const primaryId = (i.poi as any).id;
-        return primaryId === poiId;
-      })
-    : undefined;
+  // Only incoming URLs can refer to a pre-correction array position.
+  let item = globalMarkerData && opts?.sharedLink
+    ? sharedMarker(globalMarkerData, poiId)
+    : globalMarkerData?.items.find(i => i.poi.id === poiId);
 
   // If markerData hasn't indexed this POI yet (e.g. search fired before the
   // marker layer rebuilt for the current variant), synthesise an item from

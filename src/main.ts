@@ -667,7 +667,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
         };
         waitForSidebar().then(() => {
           if (contextIsCurrent() && poiContextReady && isDynamicMap(app.getMap()))
-            openTooltipForPOI(capturedPoiId, app.osd, { owner: 'map' });
+            openTooltipForPOI(capturedPoiId, app.osd, { owner: 'map', sharedLink: true });
         });
       }
     },
