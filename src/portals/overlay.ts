@@ -34,6 +34,7 @@ export class PortalGPUOverlay {
   private layer = document.createElement('div');
   private context: ImageBitmapRenderingContext;
   private worker: PortalWorker | null = null;
+  private download?: AbortController;
   private options: PortalWorkerOptions;
   private enterPixels = PORTAL_ENTER_PIXELS;
   private exitPixels = PORTAL_EXIT_PIXELS;
@@ -57,7 +58,7 @@ export class PortalGPUOverlay {
   private latest: PortalGPUStats;
   private displayedPortalIDs: readonly string[] = [];
 
-  constructor(private viewer: Viewer, private portals: PortalPlacement[], private seed: number, private resources: ArrayBuffer | null,
+  constructor(private viewer: Viewer, private portals: PortalPlacement[], private seed: number, private resources: ArrayBuffer | typeof loadPortalResources | null,
     private factory: () => PortalWorker, private publish: (stats: PortalGPUStats) => void,
     private failure: (error: unknown) => void,
     private showBackgrounds: (ids: readonly string[]) => void = () => {}, enabled = true) {
@@ -96,7 +97,19 @@ export class PortalGPUOverlay {
     } catch (error) { this.destroy(); throw error; }
   }
   private ensureWorker() {
-    if (this.worker || !this.running || !this.resources) return;
+    if (this.worker || !this.running || !this.resources || this.download) return;
+    // Start the texture request only if this camera would start a worker.
+    // Recheck visibility on arrival. A pan can suspend the effect meanwhile.
+    if (typeof this.resources === 'function') {
+      const controller = this.download = new AbortController();
+      void this.resources(controller.signal).then(bytes => {
+        if (this.destroyed) return;
+        this.download = undefined;
+        this.resources = bytes;
+        this.ensureWorker();
+      }).catch(error => { if (!this.destroyed) this.fail(error); });
+      return;
+    }
     this.worker = this.factory();
     this.worker.onmessage = ({ data }) => this.receive(data);
     this.worker.onerror = event => { event.preventDefault(); this.fail(new Error(event.message || 'Portal GPU worker failed')); };
@@ -214,7 +227,7 @@ export class PortalGPUOverlay {
   }
   destroy() {
     if (this.destroyed) return;
-    this.destroyed = true; this.cancel(); this.showBackgrounds([]);
+    this.destroyed = true; this.download?.abort(); this.cancel(); this.showBackgrounds([]);
     for (const event of events) this.viewer.removeHandler(event, this.cameraChanged);
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     this.worker?.terminate(); this.worker = null; this.resources = null; this.layer.remove();

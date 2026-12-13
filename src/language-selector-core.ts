@@ -19,8 +19,9 @@ i18next.on('languageChanged', () => {
   }
 });
 
-function flagImage(flag: string): HTMLImageElement {
+function flagImage(flag: string, lazy = false): HTMLImageElement {
   const image = document.createElement('img');
+  if (lazy) image.loading = 'lazy';
   image.src = `/flags/${flag}.svg`;
   image.className = 'flag-icon';
   image.width = 16;
@@ -46,13 +47,13 @@ export function mountLanguageSelector(options: LanguageSelectorOptions): { refre
     link.className = 'menu-item';
     link.tabIndex = -1;
     link.setAttribute('role', 'option');
-    link.append(flagImage(flag), document.createTextNode(name));
+    link.append(flagImage(flag, true), document.createTextNode(name));
     links.set(code as SupportedLanguage, link);
     menu.append(link);
   }
   menu.setAttribute('role', 'listbox');
 
-  const refresh = () => {
+  const refresh = (notify = true) => {
     const language = currentLanguage();
     const info = SUPPORTED_LANGUAGES[language];
     value.replaceChildren(flagImage(info.flag));
@@ -62,7 +63,7 @@ export function mountLanguageSelector(options: LanguageSelectorOptions): { refre
       link.classList.toggle('selected', selected);
       link.setAttribute('aria-selected', String(selected));
     }
-    options.onLanguageChanged?.();
+    if (notify) options.onLanguageChanged?.();
   };
   const choose = (event: Event) => {
     const language = (event as Event & { value?: string }).value;
@@ -83,7 +84,7 @@ export function mountLanguageSelector(options: LanguageSelectorOptions): { refre
   const reference = new WeakRef(button);
   selectors.set(button, { refresh });
   selectorButtons.add(reference);
-  refresh();
+  refresh(false);
   const combobox = new Combobox(button, { placement: 'bottom-start' });
   // The combobox renders option text initially; our compact toggle uses its flag.
   refresh();

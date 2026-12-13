@@ -61,6 +61,61 @@ function start() {
 }
 
 describe('worker GPU map overlay', () => {
+  it('requests resources once when an enabled portal first becomes visible at animation zoom', async () => {
+    const v = viewer(), w = worker(), factory = vi.fn(() => w.fake);
+    let finish!: (bytes: ArrayBuffer) => void;
+    const download = vi.fn(() => new Promise<ArrayBuffer>(resolve => { finish = resolve; }));
+    const camera = (scale: number, x: number) => {
+      v.setCamera({ a: scale, b: 0, c: 0, d: scale, e: x, f: 300 });
+      v.handlers.get('update-viewport')?.();
+    };
+    camera(0.001, 400);
+    overlay = new PortalGPUOverlay(v, [portal], 42, download, factory, vi.fn(), vi.fn());
+    camera(1, -2000);
+    expect(download).not.toHaveBeenCalled();
+    overlay.setEnabled(false);
+    camera(1, 400);
+    expect(download).not.toHaveBeenCalled();
+    const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    overlay.setEnabled(true);
+    expect(download).not.toHaveBeenCalled();
+    visibility.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    camera(1, 410);
+    expect(download).toHaveBeenCalledOnce();
+    expect(factory).not.toHaveBeenCalled();
+    camera(1, -2000);
+    const bytes = new ArrayBuffer(4);
+    finish(bytes); await Promise.resolve();
+    expect(factory).not.toHaveBeenCalled();
+    camera(1, 400);
+    expect(factory).toHaveBeenCalledOnce();
+    expect(w.fake.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'init', resources: bytes }), [bytes]);
+    expect(download).toHaveBeenCalledOnce();
+  });
+
+  it('aborts the download and discards late bytes when switching away from a portal', async () => {
+    const factory = vi.fn(), failure = vi.fn();
+    let finish!: (value: ArrayBuffer) => void;
+    const download = vi.fn((_signal: AbortSignal) => new Promise<ArrayBuffer>(resolve => { finish = resolve; }));
+    overlay = new PortalGPUOverlay(viewer(), [portal], 42, download, factory, vi.fn(), failure);
+    expect(download).toHaveBeenCalledOnce();
+    overlay.destroy();
+    expect(download.mock.calls[0][0].aborted).toBe(true);
+    finish(new ArrayBuffer(4)); await Promise.resolve();
+    expect(factory).not.toHaveBeenCalled();
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it('reports an active texture failure once and releases viewer handlers', async () => {
+    const v = viewer(), failure = vi.fn(), factory = vi.fn(), error = new Error('network');
+    overlay = new PortalGPUOverlay(v, [portal], 42, () => Promise.reject(error), factory, vi.fn(), failure);
+    await Promise.resolve(); await Promise.resolve();
+    expect(failure).toHaveBeenCalledExactlyOnceWith(error);
+    expect(v.handlers.size).toBe(0);
+    expect(factory).not.toHaveBeenCalled();
+  });
+
   it('keeps only one request in flight and reprojects pan/zoom before the worker catches up', () => {
     const { v, w } = start();
     expect(w.requests()).toHaveLength(1);

@@ -24,7 +24,11 @@ describe('language combobox ownership', () => {
     document.dispatchEvent(new Event('DOMContentLoaded'));
     expect(BootstrapCombobox.getInstance(button!)).toBeNull();
     const menu = button!.nextElementSibling as HTMLElement;
-    const selector = mountLanguageSelector({ button: button!, menu });
+    const translated = vi.fn();
+    const selector = mountLanguageSelector({ button: button!, menu, onLanguageChanged: translated });
+    expect(translated).toHaveBeenCalledOnce();
+    expect(button!.querySelector('img')!.loading).not.toBe('lazy');
+    expect(menu.querySelector<HTMLImageElement>('[data-lang="ru"] img')!.loading).toBe('lazy');
     try {
       const instance = BootstrapCombobox.getInstance(button!);
       expect(instance).toBeInstanceOf(Combobox);

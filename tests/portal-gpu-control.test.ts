@@ -72,15 +72,21 @@ describe('GPU-only portal renderer driven by the performance setting',()=>{
     setPortalAnimations(false);expect(runtime.destroy).toHaveBeenCalledOnce();
     expect(getPortalGPUState().status).toBe('off');
   });
-  it('cancels late loading after toggling off or changing seeds',async()=>{
-    let resolve!:(v:any)=>void;runtime.load.mockImplementationOnce(()=>new Promise(r=>resolve=r));
-    installPortalAnimations(viewer(),seed);setPortalGPUEnabled(true);
-    await vi.waitFor(()=>expect(runtime.load).toHaveBeenCalledOnce());
-    const signal=runtime.load.mock.calls[0][0] as AbortSignal;
-    installPortalAnimations(viewer(),{...seed,seed:43});
-    await vi.waitFor(()=>expect(runtime.construct).toHaveBeenCalledOnce());
-    expect(signal.aborted).toBe(true);resolve({});await Promise.resolve();await Promise.resolve();
-    expect(runtime.construct).toHaveBeenCalledOnce();expect(runtime.construct.mock.calls[0][2]).toBe(43);
+  it('passes a lazy resource loader only to the current overlay and replaces it on a new seed', async () => {
+    installPortalAnimations(viewer(), seed);
+    setPortalGPUEnabled(true);
+    await vi.waitFor(() => expect(runtime.construct).toHaveBeenCalledOnce());
+    expect(runtime.construct.mock.calls[0][3]).toBe(runtime.load);
+    expect(runtime.load).not.toHaveBeenCalled();
+    const report = runtime.construct.mock.calls[0][5];
+    report({ suspended: false, frames: 0 });
+    expect(getPortalGPUState().status).toBe('loading');
+    report({ suspended: false, frames: 1 });
+    expect(getPortalGPUState().status).toBe('running');
+    installPortalAnimations(viewer(), { ...seed, seed: 43 });
+    await vi.waitFor(() => expect(runtime.construct).toHaveBeenCalledTimes(2));
+    expect(runtime.destroy).toHaveBeenCalledOnce();
+    expect(runtime.construct.mock.calls[1][2]).toBe(43);
   });
   it('reports unavailable WebGL2 as an error, never an atlas/CPU fallback',async()=>{
     runtime.construct.mockImplementationOnce(()=>{throw new Error('WebGL 2 unavailable');});
