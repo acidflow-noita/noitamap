@@ -25,6 +25,7 @@ import { UnifiedSearch } from "../src/search/unifiedsearch";
 import i18next from "../src/i18n";
 import { gameTranslator } from "../src/game-translations/translator";
 import { POITextIndex } from "../src/search/poi-text-index";
+import { primeSearchText } from "../src/search/world-search";
 function fixture() {
   vi.stubGlobal("MessageChannel", undefined);
   const indexes: any[] = [];
@@ -79,6 +80,33 @@ beforeAll(async () => {
   });
 });
 describe("scheduled dynamic search indexing", () => {
+  it("keeps search available when a saved dictionary never arrives or arrives after the rebuild", async () => {
+    vi.useFakeTimers();
+    const messages: any[] = [];
+    let receive!: (data: any) => void;
+    vi.stubGlobal('indexedDB', {});
+    vi.stubGlobal('crypto', { subtle: { digest: async () => new ArrayBuffer(32) } });
+    vi.stubGlobal('Worker', class {
+      onmessage?: (event: any) => void;
+      constructor() { receive = data => this.onmessage?.({ data }); }
+      postMessage(data: any) { messages.push(data); }
+      terminate() {}
+    });
+    const { search } = fixture(), pois = records(400);
+    primeSearchText("seed", new AbortController().signal);
+    search.prepareDynamicPOIs(pois, "seed");
+    search.setDynamicPOIs(pois, "seed");
+    expect(messages.map(m => m.type)).toEqual(['prepare']);
+    await vi.runAllTimersAsync();
+    expect(messages.map(m => m.type)).toEqual(['prepare', 'build', 'save']);
+    expect(messages[1].table.groups).toHaveLength(411);
+    receive({ type: 'prepared', saved: { ...messages[2].receipt, count: 411, buildMs: 2 } });
+    await vi.runAllTimersAsync();
+    expect(search.getIndexingState()).toBe("indexing");
+    receive({ type: 'ready', buildMs: 5 });
+    expect(search.getIndexingState()).toBe("ready");
+  });
+
   it("holds a finished index until the matching terrain is committed and reuses its work", async () => {
     vi.useFakeTimers();
     const { search, indexes } = fixture(), pois = records(400);

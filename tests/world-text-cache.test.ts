@@ -14,7 +14,7 @@ it('binds a saved dictionary to the ordered IDs, language and map', async () => 
   const first = await key();
   expect(first.order).toHaveLength(32);
   expect(sameSearchText(first, await key([...rows]))).toBe(true);
-  for (const other of [await key(rows.toReversed()), await key([{ id: 'a' }, { id: 'b,c' }, rows[2]]),
+  for (const other of [await key([...rows].reverse()), await key([{ id: 'a' }, { id: 'b,c' }, rows[2]]),
     await key(rows.slice(1)), await key(rows, 'fr'), await key(rows, 'en', 'dn')])
     expect(sameSearchText(first, other)).toBe(false);
   vi.stubGlobal('crypto', { subtle: { digest: () => Promise.reject(new Error('blocked')) } });
