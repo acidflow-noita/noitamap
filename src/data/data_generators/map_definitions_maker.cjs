@@ -14,10 +14,13 @@ async function versionHint(url) {
     const response = await fetch(new URL('/currentVersion.txt', url), {
       cache: 'no-store', signal: AbortSignal.timeout(5000),
     });
+    // A confirmed 404 opts this capture into direct tile validation. An
+    // outage or malformed response still gets a runtime version check.
+    if (response.status === 404) return null;
     if (response.status !== 200) return;
     const value = (await response.text()).trim();
     if (/^[A-Za-z0-9_.:-]{1,128}$/.test(value)) return value;
-  } catch { /* The runtime still validates every tile origin. */ }
+  } catch { /* The runtime still checks this origin's stamp. */ }
 }
 
 const tileSources = (async function () {

@@ -4,7 +4,9 @@ import { STARTUP_REQUEST_TIMEOUT_MS } from '../startup';
 export type TileData = {
   url: string;
   dziContent: string;
-  versionHint?: string;
+  /** null means the capture host returned 404 for currentVersion.txt.
+   * An omitted value is unknown and still needs an independent check. */
+  versionHint?: string | null;
 };
 
 export type MapName = keyof typeof tileSources;
@@ -55,9 +57,11 @@ function confirmedMapVersion(origin: string): string | undefined {
 
 /** Open from bundled geometry and a stable cached version, without a network gate. */
 export function getCachedMapVersions(mapName: MapName, unconfirmed?: Set<string>): Record<string, string> {
-  return Object.fromEntries(tileSources[mapName].map(({ url }) => {
+  return Object.fromEntries(getTileData(mapName).map(({ url, versionHint }) => {
     const origin = new URL(url).origin;
-    const version = confirmedMapVersion(origin);
+    // Unversioned captures still validate each provisional tile with the
+    // server. A stamp from a previous deployment cannot make it permanent.
+    const version = versionHint === null ? undefined : confirmedMapVersion(origin);
     if (!version) unconfirmed?.add(origin);
     return [origin, version ?? fallbackVersion];
   }));
@@ -108,7 +112,9 @@ async function fetchPublishedVersion(origin: string): Promise<string | undefined
 export function startMapVersionCheck(mapName: MapName) {
   const unconfirmed = new Set<string>();
   const cached = getCachedMapVersions(mapName, unconfirmed);
-  const pending = new Map(Object.keys(cached).map(origin => [origin, fetchPublishedVersion(origin)]));
+  const origins = new Set(getTileData(mapName).filter(tile => tile.versionHint !== null)
+    .map(tile => new URL(tile.url).origin));
+  const pending = new Map([...origins].map(origin => [origin, fetchPublishedVersion(origin)]));
   return { mapName, cached, unconfirmed, pending };
 }
 

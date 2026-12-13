@@ -21,6 +21,19 @@ it('publishes only validated responses while another origin is still pending', a
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
+it.each(['nightmare-dynamic-main-branch', 'new-game-plus-dynamic-main-branch'] as const)(
+  'revalidates the actual %s tiles without requesting known missing version files', async name => {
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    vi.stubGlobal('localStorage', { getItem: () => 'old-version' });
+    const { cached, unconfirmed, pending } = startMapVersionCheck(name);
+    expect(pending.size).toBe(0);
+    expect(unconfirmed).toEqual(new Set(getTileData(name).map(tile => new URL(tile.url).origin)));
+    expect(Object.values(cached)).toHaveLength(3);
+    expect(Object.values(cached)).not.toContain('old-version');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
 it('keeps successful per-origin versions and bypasses cached manifests', async () => {
   const fetcher = vi.fn(async (url: URL) => new Response(` ${url.host}-current \n`));
   vi.stubGlobal('fetch', fetcher);
@@ -100,7 +113,7 @@ it('captures optional publication hints only for dynamic DZI sources and omits u
   const { runInNewContext } = await import('node:vm');
   const script = readFileSync('src/data/data_generators/map_definitions_maker.cjs', 'utf8');
   const definitions = ['dynamic', 'classic'].map(menuGroup => ({
-    key: menuGroup, menuGroup, patchDate: '2025-01-25', seed: '17', tileSets: ['middle', 'left', 'right'],
+    key: menuGroup, menuGroup, patchDate: '2025-01-25', seed: '17', tileSets: ['middle', 'left', 'right', 'absent', 'temporary'],
   }));
   const save = vi.fn();
   const fs = { readFileSync: () => JSON.stringify(definitions), existsSync: () => false, writeFileSync: save };
@@ -110,6 +123,8 @@ it('captures optional publication hints only for dynamic DZI sources and omits u
     if (url.pathname !== '/currentVersion.txt') return new Response('descriptor');
     stamps.push(url.hostname);
     if (url.hostname.includes('-right.')) throw new Error('offline');
+    if (url.hostname.includes('-absent.')) return new Response(null, { status: 404 });
+    if (url.hostname.includes('-temporary.')) return new Response(null, { status: 503 });
     return new Response(url.hostname.includes('-left.') ? 'bad version' : ' 12345\n');
   });
   await runInNewContext(script + '\ntileSources', {
@@ -117,8 +132,8 @@ it('captures optional publication hints only for dynamic DZI sources and omits u
     URL, fetch, AbortSignal,
   });
   const output = JSON.parse(save.mock.calls[0][1]);
-  expect(stamps).toHaveLength(3);
+  expect(stamps).toHaveLength(5);
   expect(stamps.every(name => name.startsWith('dynamic-'))).toBe(true);
-  expect(output.dynamic.map((item: any) => item.versionHint)).toEqual(['12345', undefined, undefined]);
+  expect(output.dynamic.map((item: any) => item.versionHint)).toEqual(['12345', undefined, undefined, null, undefined]);
   expect([...output.dynamic, ...output.classic].every(item => item.dziContent === 'descriptor')).toBe(true);
 });
