@@ -187,7 +187,7 @@ function presentationFixture(instant = true) {
     getActiveSunUnlocks: vi.fn(() => ['sun', 'dark_sun']), getActiveDescriptor: () => 'all',
     isSimplisticBackground: () => false, capturedWaterMap: () => 'dynamic-main-branch',
     renderableScenes: () => [], ensurePixelSceneData: vi.fn(), liquidMarkerExclusions: vi.fn(() => []),
-    resetPOICardContext: vi.fn(), releaseSceneArtists: vi.fn(), liveSceneBitmaps: { clear: vi.fn() },
+    resetPOICardContext: vi.fn(), releaseSceneArtists: vi.fn(), liveSceneBitmaps: { clear: vi.fn() }, entranceBackdrops: { clear: vi.fn() },
     resetPersistentBiomeBackgrounds: vi.fn(), clearBiomeBackgroundLayers: vi.fn(),
     clearGLTerrain: vi.fn(), clearHighValueOverlays: vi.fn(),
     legacyBakedMarkerData: () => null,
@@ -219,11 +219,13 @@ describe('terrain before live POIs', () => {
     expect(viewer.forceRedraw).toHaveBeenCalledOnce();
     expect(f.resetPersistentBiomeBackgrounds).not.toHaveBeenCalled();
     expect(f.liveSceneBitmaps.clear).not.toHaveBeenCalled();
+    expect(f.entranceBackdrops.clear).not.toHaveBeenCalled();
     expect(f.module.clearInstantTerrain).toHaveBeenCalledOnce();
     f.bridge.clearDynamicOverlays(viewer);
     expect(items).toEqual([base, sky]);
     expect(f.clearBiomeBackgroundLayers).toHaveBeenCalledOnce();
     expect(f.liveSceneBitmaps.clear).toHaveBeenCalledOnce();
+    expect(f.entranceBackdrops.clear).toHaveBeenCalledOnce();
     expect(f.releaseSceneArtists).toHaveBeenCalledOnce();
   });
 

@@ -266,6 +266,7 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
 
 type GenerationPreview = Pick<CachedGeneration, 'seed' | 'skyStartedAt' | 'gameMode' | 'ngPlus'> & {
   groupSizes?: [string, number][];
+  entrance?: { center: number; pixels: Uint32Array };
   worldSize?: number;
   parallelWorlds?: number[];
 };
@@ -293,6 +294,11 @@ export async function getCachedGeneration(cacheKey: string,
           parallelWorlds.every(pw => Number.isSafeInteger(pw) && Math.abs(pw) <= 1024)) {
         preview.worldSize = worldSize;
         preview.parallelWorlds = parallelWorlds.slice();
+        // 12–14 KiB. No layer buffer, decoded image or mutable world reference
+        // escapes the transaction before every POI page has been checked.
+        if ((worldSize === 70 || worldSize === 64) && header.worldCenter === worldSize / 2 &&
+            header.biomeDataPixels instanceof ArrayBuffer && header.biomeDataPixels.byteLength === worldSize * 48 * 4)
+          preview.entrance = { center: header.worldCenter, pixels: new Uint32Array(header.biomeDataPixels.slice(0)) };
       }
       onTerrain(preview);
     };

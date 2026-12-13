@@ -60,7 +60,9 @@ it('hands one independent snapshot to one owner, preserving nested POIs, pixels 
   expect(notify).toHaveBeenCalledTimes(2);
   for (const [preview] of notify.mock.calls) {
     expect(preview).toEqual({ seed: 42, skyStartedAt: 1234, gameMode: 'normal', ngPlus: 0,
-      worldSize: 70, parallelWorlds: [-1, 0, 1], groupSizes: [['0,0', 1]] });
+      worldSize: 70, parallelWorlds: [-1, 0, 1], groupSizes: [['0,0', 1]],
+      entrance: { center: 35, pixels: generated().biomeData.pixels } });
+    preview.entrance.pixels[0] = 999;
     preview.parallelWorlds.pop();
     preview.groupSizes[0][1]++;
   }

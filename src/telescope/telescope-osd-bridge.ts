@@ -1,3 +1,4 @@
+import { entranceBackdrops } from './entrance-backdrops';
 import { loadOnce } from './load-once';
 import { sceneArtists, releaseSceneArtists } from './scene-art-client';
 import { primeEdgePatches } from "./edge-patch-cache";
@@ -6,7 +7,7 @@ import { clippingPart, worldBounds } from './viewport-clipping-key';
 import { pitPart } from './nightmare-lava-pit';
 import { getScenePngIndex, compositeSceneBitmap, pixelSceneConfig, exitCapsuleBackgrounds } from './scene-art';
 export { pixelSceneConfig };
-import { entranceInput, MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTile, entranceBackdrop, entranceBackdropBitmap, primeEntranceBackdrops, entranceTileSource, entranceTileKey, minesEntranceScenes, minesEntranceTiles } from './mines-entrance';
+import { entranceInput, MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTile, entranceBackdrop, primeEntranceBackdrops, entranceTileSource, entranceTileKey, minesEntranceScenes, minesEntranceTiles } from './mines-entrance';
 import type { SceneEdgeWorld } from './scene-material-edges';
 import { visibleWorldSpan } from "./world-coverage";
 import * as bootstrap from "../bootstrap";
@@ -542,6 +543,7 @@ export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false):
   if (!keepBiomeBackgrounds) {
     releaseSceneArtists();
     liveSceneBitmaps.clear();
+    entranceBackdrops.clear();
     resetPersistentBiomeBackgrounds();
     clearBiomeBackgroundLayers(viewer);
   }
@@ -1683,6 +1685,7 @@ function entranceLayers(part: PixelScene) {
 // fall back to normal scene composition at attachment.
 const pendingEntrances = new WeakMap<object, Promise<void>>();
 function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, current: () => boolean) {
+  entranceBackdrops.prime(layout.worldSize, layout.worldCenter, layout.biomeData.pixels);
   const tiles = minesEntranceTiles(layout);
   const artists = tiles.length && layout.parallelWorlds?.length > 1 && useRenderPerfGeneration() ? sceneArtists() : undefined;
   let input: ReturnType<typeof entranceInput> | undefined;
@@ -2262,13 +2265,9 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
     }
     const [{ createPixelSceneTileSource }] = await Promise.all([module, prepareAssetJobs([...unique], async ([key, scene]) => {
       if (retired || currentGenerationId !== generationId) return;
-      const name = 'entrance-backdrop/' + key;
-      let lease = liveSceneBitmaps.acquire(name);
-      if (!lease) {
-        const image = await entranceBackdropBitmap(scene);
-        if (retired || currentGenerationId !== generationId) { image.close(); return; }
-        lease = liveSceneBitmaps.adopt(name, image);
-      }
+      const lease = await entranceBackdrops.acquire(scene);
+      if (!lease) return;
+      if (retired || currentGenerationId !== generationId) { lease.release(); return; }
       leases.push(lease.release);
       bitmapByKey.set(key, lease.bitmap);
     })]);
@@ -2296,11 +2295,14 @@ function sceneEdgePrefix(result: Pick<GenerationResult, 'worldCacheKey'>) {
 /** Begin independent reads under the large POI transaction. Each consumer
  * computes its key again against the complete, validated generation. */
 export function primeCachedPresentation(viewer: OSDViewer, world: string, signal: AbortSignal,
-  { groupSizes, worldSize, parallelWorlds }: {
+  { groupSizes, worldSize, parallelWorlds, entrance }: {
     groupSizes?: [string, number][]; worldSize?: number; parallelWorlds?: number[];
+    entrance?: { center: number; pixels: Uint32Array };
   }) {
   if (signal.aborted) return;
   const osd = viewer?.viewer ?? viewer;
+  if (worldSize && entrance && pixelSceneConfig.enabled)
+    entranceBackdrops.prime(worldSize, entrance.center, entrance.pixels);
   const markers = groupSizes && primeMarkerRecords(world, groupSizes, signal);
   const config = sceneFilterConfig({ worldCacheKey: world });
   const clips = worldSize && parallelWorlds && config ? primeWorldPart(world,

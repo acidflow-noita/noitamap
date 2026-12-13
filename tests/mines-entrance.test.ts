@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { EntranceBackdrops } from '../src/telescope/entrance-backdrops';
 import { backdropCropKey, minesEntranceScenes } from '../src/telescope/mines-entrance';
 
 function grid() {
@@ -61,4 +62,44 @@ it('restores the Mines-sampled tail inside the captured stub and reapplies just 
   }
   set(2, 0, 0xff438080);
   expect(minesEntranceScenes(result)).toEqual([]);
+});
+
+it('decodes identical opening crops once even for different parallel worlds and only closes retired leases', async () => {
+  const { result, set } = grid();
+  set(-1, 0, 0xff608080);
+  set(0, 0, 0xffd57917);
+  const pieces = minesEntranceScenes(result, true);
+  const read = vi.fn(async (scene: typeof pieces[number]) =>
+    ({ width: scene.width, height: scene.height, close: vi.fn() } as unknown as ImageBitmap));
+  const cache = new EntranceBackdrops(read);
+  cache.prime(result.worldSize, result.worldCenter, result.biomeData.pixels);
+  const leases = await Promise.all(pieces.map(piece => cache.acquire(piece)));
+  expect(read).toHaveBeenCalledTimes(new Set(pieces.map(backdropCropKey)).size);
+  expect(leases.every(lease => !!lease?.bitmap)).toBe(true);
+  cache.clear();
+  for (const lease of leases) expect(lease!.bitmap.close).not.toHaveBeenCalled();
+  for (const lease of leases) lease!.release();
+  for (const lease of leases) expect(lease!.bitmap.close).toHaveBeenCalledOnce();
+});
+
+it('discards late results and retries an optional decode failure through the live crop', async () => {
+  const { result, set } = grid();
+  set(-1, 0, 0xff608080);
+  set(0, 0, 0xffd57917);
+  const piece = minesEntranceScenes(result, true)[0];
+  let finish!: (value: ImageBitmap) => void;
+  const late = { width: piece.width, height: piece.height, close: vi.fn() } as unknown as ImageBitmap;
+  const cache = new EntranceBackdrops(() => new Promise(resolve => { finish = resolve; }));
+  const waiting = cache.acquire(piece);
+  cache.clear();
+  finish(late);
+  expect(await waiting).toBeUndefined();
+  expect(late.close).toHaveBeenCalledOnce();
+  const another = { ...late, close: vi.fn() };
+  const read = vi.fn().mockRejectedValueOnce(new Error('decode')).mockResolvedValue(another);
+  const active = new EntranceBackdrops(read);
+  active.prime(result.worldSize, result.worldCenter, result.biomeData.pixels);
+  const next = await active.acquire(piece);
+  expect(next?.bitmap).toBe(another);
+  next!.release(); active.clear();
 });
