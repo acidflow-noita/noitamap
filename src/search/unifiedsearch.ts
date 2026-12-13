@@ -3,7 +3,7 @@ import { WorldSearch } from "./world-search";
 import * as bootstrap from "../bootstrap";
 import { installSearchShortcut } from "./search-shortcut";
 import { getPoiPreviewItems } from "../telescope/poi-inventory";
-import { loadSpritesheetAndAtlas, FIRST_FRAME_SIZE } from "../telescope/poi-spatial-index";
+import { filterIcons } from "virtual:noitamap-marker-atlas";
 import { searchOverlays } from "../flexsearch";
 import { resetBiomeOverlays } from "../data_sources/overlays";
 import { isDynamicMap, type MapName } from "../data_sources/tile_data";
@@ -865,30 +865,7 @@ export class UnifiedSearch extends EventEmitter2 {
     filterBox.replaceChildren();
 
     const dynamic = isDynamicMap(newMap);
-    const filters: Array<{ type: string; iconSrc?: string; atlasKey?: string }> = dynamic
-      ? [
-          { type: "w", atlasKey: "wand:handgun" },
-          { type: "s", atlasKey: "spell:mana" },
-          { type: "i", atlasKey: "item:wandstone" },
-          { type: "c", atlasKey: "item:chest_random_super" },
-          { type: "hm", iconSrc: "assets/icons/spatial_awareness/spatial_awareness_holy_mountain.png" },
-          { type: "p", atlasKey: "item:potion:acid" },
-          { type: "h", atlasKey: "item:heart_extrahp" },
-          { type: "pk", atlasKey: "item:perks/critical_hit" },
-          { type: "b", iconSrc: "assets/icons/overlay-toggles/icon-bosses.webp" },
-          { type: "e", atlasKey: "spell:exploding_deer" },
-          { type: "or", iconSrc: "assets/icons/overlay-toggles/icon-orbs.webp" },
-          { type: "pi", atlasKey: "pillar:pillar_part_secretall" },
-        ]
-      : [
-          { type: "s", iconSrc: "assets/icons/spells/light_bullet.png" },
-          { type: "st", iconSrc: "assets/icons/overlay-toggles/icon-structures.svg" },
-          { type: "b", iconSrc: "assets/icons/overlay-toggles/icon-bosses.webp" },
-          { type: "i", iconSrc: "assets/icons/overlay-toggles/icon-items.webp" },
-          { type: "or", iconSrc: "assets/icons/overlay-toggles/icon-orbs.webp" },
-          { type: "sa", iconSrc: "assets/icons/overlay-toggles/icon-spatial-awareness.webp" },
-          { type: "msg", iconSrc: "assets/icons/overlay-toggles/icon-hidden-messages.webp" },
-        ];
+    const filters = searchFilterIcons(dynamic);
 
     const FILTER_LABELS: Record<string, string> = {
       w: i18next.t("filterLabels.wands", "Wands"),
@@ -942,27 +919,7 @@ export class UnifiedSearch extends EventEmitter2 {
       filterCheckbox.dataset.filter = "true";
       filterLabel.appendChild(filterCheckbox);
       const filterIcon = document.createElement("img");
-      if (filter.atlasKey) {
-        const key = filter.atlasKey;
-        loadSpritesheetAndAtlas().then(({ atlas, spritesheet }: any) => {
-            const entry = atlas[key];
-            if (!entry) return;
-            const frame = FIRST_FRAME_SIZE[key];
-            const srcW = frame ? frame.w : entry.w;
-            const srcH = frame ? frame.h : entry.h;
-            const canvas = document.createElement("canvas");
-            canvas.width = srcW;
-            canvas.height = srcH;
-            const ctx = canvas.getContext("2d")!;
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(spritesheet, entry.x, entry.y, srcW, srcH, 0, 0, srcW, srcH);
-            canvas.toBlob((blob) => {
-              if (blob) filterIcon.src = URL.createObjectURL(blob);
-            }, "image/png");
-        });
-      } else {
-        filterIcon.src = filter.iconSrc!;
-      }
+      filterIcon.src = filter.iconSrc;
       filterIcon.alt = "";
       filterIcon.classList.add("pixelated-image");
       if (filter.type === "w") filterIcon.classList.add("filter-wand");
@@ -1126,8 +1083,7 @@ export class UnifiedSearch extends EventEmitter2 {
     }
     this.dynamicPOIs = pois;
     this.rebuildDynamicIndex(pois);
-    // Always refresh search results — triggers initial "10 nearest" display
-    // even when search box is empty
+    // Refresh open results and invalidate the nearest list for the next focus.
     this.lastSearchText = "__force__";
     this.lastViewportKey = "";
     this.updateSearchResults();
@@ -1589,6 +1545,8 @@ export class UnifiedSearch extends EventEmitter2 {
     this.updateSearchResults();
   }
 
+  private panelVisible?: () => boolean;
+
   public updateSearchResults() {
     if (this.alchemyActive) return;
     // Consume any pending pillar-search fallback note exactly once per render,
@@ -1625,6 +1583,12 @@ export class UnifiedSearch extends EventEmitter2 {
         return;
       }
       if (isDynamic && playerX !== null && playerY !== null && this.dynamicPOIs && this.dynamicPOIs.length > 0) {
+        // An unopened panel has no visible nearest rows. Refresh them at
+        // focus using the latest viewport rather than drawing hidden icons.
+        if (this.panelVisible && !this.panelVisible()) {
+          this.lastSearchText = "__force__";
+          return;
+        }
         const sortedPOIs = selectPOIs(this.dynamicPOIs, undefined, playerX, playerY, this.activeFilters, 10, true);
         const CHUNK_SIZE = 512;
 
@@ -1877,34 +1841,7 @@ export class UnifiedSearch extends EventEmitter2 {
     filterBox.id = "unifiedSearchFilterBox";
 
     const dynamic = isDynamicMap(currentMap);
-    const filters: Array<{
-      type: string;
-      iconSrc?: string;
-      atlasKey?: string;
-    }> = dynamic
-      ? [
-          { type: "w", atlasKey: "wand:handgun" },
-          { type: "s", atlasKey: "spell:mana" },
-          { type: "i", atlasKey: "item:wandstone" },
-          { type: "c", atlasKey: "item:chest_random_super" },
-          { type: "hm", iconSrc: "assets/icons/spatial_awareness/spatial_awareness_holy_mountain.png" },
-          { type: "p", atlasKey: "item:potion:acid" },
-          { type: "h", atlasKey: "item:heart_extrahp" },
-          { type: "pk", atlasKey: "item:perks/critical_hit" },
-          { type: "b", iconSrc: "assets/icons/overlay-toggles/icon-bosses.webp" },
-          { type: "e", atlasKey: "spell:exploding_deer" },
-          { type: "or", iconSrc: "assets/icons/overlay-toggles/icon-orbs.webp" },
-          { type: "pi", atlasKey: "pillar:pillar_part_secretall" },
-        ]
-      : [
-          { type: "s", iconSrc: "assets/icons/spells/light_bullet.png" },
-          { type: "st", iconSrc: "assets/icons/overlay-toggles/icon-structures.svg" },
-          { type: "b", iconSrc: "assets/icons/overlay-toggles/icon-bosses.webp" },
-          { type: "i", iconSrc: "assets/icons/overlay-toggles/icon-items.webp" },
-          { type: "or", iconSrc: "assets/icons/overlay-toggles/icon-orbs.webp" },
-          { type: "sa", iconSrc: "assets/icons/overlay-toggles/icon-spatial-awareness.webp" },
-          { type: "msg", iconSrc: "assets/icons/overlay-toggles/icon-hidden-messages.webp" },
-        ];
+    const filters = searchFilterIcons(dynamic);
 
     const FILTER_LABELS: Record<string, string> = {
       w: i18next.t("filterLabels.wands", "Wands"),
@@ -1960,28 +1897,7 @@ export class UnifiedSearch extends EventEmitter2 {
       filterCheckbox.dataset.filter = "true";
       filterLabel.appendChild(filterCheckbox);
       const filterIcon = document.createElement("img");
-      if (filter.atlasKey) {
-        // Extract a single sprite from the spritesheet by atlas key
-        const key = filter.atlasKey;
-        loadSpritesheetAndAtlas().then(({ atlas, spritesheet }) => {
-            const entry = atlas[key];
-            if (!entry) return;
-            const frame = FIRST_FRAME_SIZE[key];
-            const srcW = frame ? frame.w : entry.w;
-            const srcH = frame ? frame.h : entry.h;
-            const canvas = document.createElement("canvas");
-            canvas.width = srcW;
-            canvas.height = srcH;
-            const ctx = canvas.getContext("2d")!;
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(spritesheet, entry.x, entry.y, srcW, srcH, 0, 0, srcW, srcH);
-            canvas.toBlob((blob) => {
-              if (blob) filterIcon.src = URL.createObjectURL(blob);
-            }, "image/png");
-        });
-      } else {
-        filterIcon.src = filter.iconSrc!;
-      }
+      filterIcon.src = filter.iconSrc;
       filterIcon.alt = "";
       filterIcon.classList.add("pixelated-image");
       if (filter.type === "w") filterIcon.classList.add("filter-wand");
@@ -2178,6 +2094,11 @@ export class UnifiedSearch extends EventEmitter2 {
       getTelescopeSearchUrl,
     });
 
+    instance.panelVisible = () => isOverlayVisible || document.activeElement === searchInput || !!(instance as any).explicitShowRequested;
+    searchInput.addEventListener("focus", () => {
+      if (!searchInput.value) instance.updateSearchResults();
+    });
+
     const shortcutLabel = () => String(i18next.t('search.shortcutHint', 'Focus search: /, Ctrl+/ or ⌘+/'));
     const shortcut = installSearchShortcut(searchInput, shortcutLabel());
     const refreshShortcut = () => {
@@ -2197,4 +2118,31 @@ export class UnifiedSearch extends EventEmitter2 {
     instance.bindFilterEvents();
     return instance;
   }
+}
+
+function searchFilterIcons(dynamic: boolean) {
+  return dynamic
+    ? [
+        { type: "w", iconSrc: filterIcons.w },
+        { type: "s", iconSrc: filterIcons.s },
+        { type: "i", iconSrc: filterIcons.i },
+        { type: "c", iconSrc: filterIcons.c },
+        { type: "hm", iconSrc: "assets/icons/spatial_awareness/spatial_awareness_holy_mountain.png" },
+        { type: "p", iconSrc: filterIcons.p },
+        { type: "h", iconSrc: filterIcons.h },
+        { type: "pk", iconSrc: filterIcons.pk },
+        { type: "b", iconSrc: "assets/icons/overlay-toggles/icon-bosses.webp" },
+        { type: "e", iconSrc: filterIcons.e },
+        { type: "or", iconSrc: "assets/icons/overlay-toggles/icon-orbs.webp" },
+        { type: "pi", iconSrc: filterIcons.pi },
+      ]
+    : [
+        { type: "s", iconSrc: "assets/icons/spells/light_bullet.png" },
+        { type: "st", iconSrc: "assets/icons/overlay-toggles/icon-structures.svg" },
+        { type: "b", iconSrc: "assets/icons/overlay-toggles/icon-bosses.webp" },
+        { type: "i", iconSrc: "assets/icons/overlay-toggles/icon-items.webp" },
+        { type: "or", iconSrc: "assets/icons/overlay-toggles/icon-orbs.webp" },
+        { type: "sa", iconSrc: "assets/icons/overlay-toggles/icon-spatial-awareness.webp" },
+        { type: "msg", iconSrc: "assets/icons/overlay-toggles/icon-hidden-messages.webp" },
+      ];
 }

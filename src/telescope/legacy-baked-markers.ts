@@ -1,5 +1,5 @@
 import Flatbush from 'flatbush';
-import type { MarkerData } from './poi-spatial-index';
+import type { MarkerIndex } from './poi-spatial-index';
 import { getMimicEntityId, MIMIC_SPRITES_VERSION } from './poi-mimics';
 import { PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from './scale-stones';
 
@@ -9,8 +9,8 @@ const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_da
 
 /** Old bakes omitted some mimics and drew the RGB normal maps of physics
  * pickups. Later bakes also include the idols and ending rewards. */
-export function legacyBakedMarkerData(data: MarkerData, mimicVersions?: Record<number, number>,
-  physicsVersions?: Record<number, number>): MarkerData | null {
+export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<number, number>,
+  physicsVersions?: Record<number, number>): MarkerIndex | null {
   const items = data.items.filter(({ poi, pw, spriteKey }) => {
     const root = Array.isArray(spriteKey) ? spriteKey[0] : spriteKey;
     const required = firstPhysicsSprites.has(root) ? SCALE_STONES_VERSION

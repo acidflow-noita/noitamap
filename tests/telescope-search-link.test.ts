@@ -17,6 +17,7 @@ vi.mock("../src/telescope/poi-spatial-index", () => ({
 }));
 vi.mock("../src/auth/auth-service", () => ({
   authService: {
+    ready: Promise.resolve({ authenticated: false, isSubscriber: false }),
     subscribe: vi.fn(),
     getState: () => ({ authenticated: false, isSubscriber: false }),
   },
@@ -162,4 +163,33 @@ describe("Telescope search links", () => {
     expect(f.list.querySelector("a")).toBeNull();
     expect(f.link).not.toHaveBeenCalled();
   });
+});
+
+it('defers hidden nearest rows and refreshes them from the current camera on focus', async () => {
+  const { getPOISpriteFirstFrame } = await import('../src/telescope/telescope-osd-bridge');
+  const sprites = vi.mocked(getPOISpriteFirstFrame).mockResolvedValue(null);
+  const form = document.createElement('form'), input = document.createElement('input');
+  input.id = 'unified-search-input';
+  form.append(input);
+  document.body.append(form);
+  const search = UnifiedSearch.create({ form, currentMap: 'dynamic-main-branch' });
+  const records = Array.from({ length: 12 }, (_, i) => ({
+    id: 'wand-' + i, type: 'wand', sprite: 'wand_' + i, name: 'Test wand ' + i, cards: [],
+    x: i * 500, worldX: i * 500, y: 100, worldY: 100, pw: 0,
+  }));
+  history.replaceState(null, '', '/?m=dy&x=0&y=100');
+  search.setIndexingState('indexing');
+  search.setDynamicPOIs(records as any);
+  search.setIndexingState('ready');
+  await vi.waitFor(() => expect(search.getIndexingState()).toBe('ready'));
+  history.replaceState(null, '', '/?m=dy&x=5500&y=100');
+  search.notifyViewportChanged();
+  expect(sprites).not.toHaveBeenCalled();
+  const rows = () => document.querySelectorAll('#unifiedSearchResultsOverlay .search-result:not(.placeholder-wave)');
+  expect(rows()).toHaveLength(0);
+  input.focus();
+  expect(rows()).toHaveLength(10);
+  expect(sprites.mock.calls[0][0]).toMatchObject({ type: 'wand', sprite: 'wand_11' });
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  expect(document.activeElement).toBe(rows()[0]);
 });

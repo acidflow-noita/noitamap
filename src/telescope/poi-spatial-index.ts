@@ -25,9 +25,8 @@ import { FIRST_FRAME_SIZE, fixedMarkers, prepareMarkerBounds, projectMarkerGroup
 export { FIRST_FRAME_SIZE, getSpriteKey, perkAtlasKey, resolveSpellKey, type AtlasEntry, type MarkerItem } from './marker-projection';
 export { CONTAINER_TYPES, CHEST_ONLY_TYPES } from './poi-containers';
 
-export interface MarkerData {
+export interface MarkerIndex {
   index: Flatbush;
-  spritesheet: HTMLImageElement;
   atlas: Record<string, AtlasEntry>;
   items: MarkerItem[];
   table?: MarkerTable;
@@ -37,6 +36,10 @@ export interface MarkerData {
   /** Bounding box dimensions in OSD viewport coordinates. */
   bboxWidth: number;
   bboxHeight: number;
+}
+
+export interface MarkerData extends MarkerIndex {
+  spritesheet: HTMLImageElement;
 }
 
 // ─── Spritesheet + Atlas cache ──────────────────────────────────────────────
@@ -172,15 +175,17 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
 }
 
 export async function buildMarkerData(result: GenerationResult, signal?: AbortSignal, cacheWorld: boolean | 'new' = false): Promise<MarkerData> {
-  const entries = loadAtlas();
-  // Geometry needs only the atlas coordinates. Let the sheet decode in
-  // parallel, especially on slow first visits.
-  const [spritesheet, atlas, projection] = await Promise.all([
-    loadSpritesheet(), entries, entries.then(data => {
-      signal?.throwIfAborted();
-      return prepareMarkerItems(result, data, signal, cacheWorld);
-    }),
-  ]);
+  const [index, spritesheet] = await Promise.all([buildMarkerIndex(result, signal, cacheWorld), loadSpritesheet()]);
+  signal?.throwIfAborted();
+  return Object.assign(index, { spritesheet });
+}
+
+/** Baked markers still need their hit targets but do not need a second copy
+ * of the sheet that painted them. */
+export async function buildMarkerIndex(result: GenerationResult, signal?: AbortSignal, cacheWorld: boolean | 'new' = false): Promise<MarkerIndex> {
+  const atlas = await loadAtlas();
+  signal?.throwIfAborted();
+  const projection = await prepareMarkerItems(result, atlas, signal, cacheWorld);
   signal?.throwIfAborted();
   const { table, bounds } = projection;
   const count = table?.count ?? projection.items.length;
@@ -190,7 +195,7 @@ export async function buildMarkerData(result: GenerationResult, signal?: AbortSi
   console.log(
     `[POISpatialIndex] Built index with ${count} markers, bbox: (${Math.round(originX)},${Math.round(originY)}) ${Math.round(bboxWidth)}x${Math.round(bboxHeight)}`,
   );
-  return { index, spritesheet, atlas, table, get items() { return projection.items; },
+  return { index, atlas, table, get items() { return projection.items; },
     originX, originY, bboxWidth, bboxHeight };
 }
 
@@ -211,7 +216,7 @@ export function getSpriteNativeSize(keyRaw: string | string[]): { w: number; h: 
 
 /**
  * Draw a sprite (or array of sprite layers) from the atlas directly onto a canvas element.
- * Synchronous — no blob URL creation needed.
+ * Preserve the native canvas size while a baked card first opens its sheet.
  * Returns the canvas, or null if all sprite keys are missing.
  */
 export function drawSpriteToCanvas(
@@ -219,7 +224,7 @@ export function drawSpriteToCanvas(
   displayW: number,
   displayH: number,
 ): HTMLCanvasElement | null {
-  if (!cachedSpritesheet || !cachedAtlas) return null;
+  if (!cachedAtlas) return null;
   const keys = Array.isArray(keyRaw) ? keyRaw : [keyRaw];
   let canvas: HTMLCanvasElement | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
@@ -268,7 +273,9 @@ export function drawSpriteToCanvas(
     const drawX = rootCenterX - l_ox * rootScale;
     const drawY = rootCenterY - l_oy * rootScale;
 
-    ctx.drawImage(cachedSpritesheet, entry.x, entry.y, srcW, srcH, drawX, drawY, drawW, drawH);
+    const paint = (sheet: HTMLImageElement) => ctx!.drawImage(sheet, entry.x, entry.y, srcW, srcH, drawX, drawY, drawW, drawH);
+    if (cachedSpritesheet) paint(cachedSpritesheet);
+    else void loadSpritesheet().then(paint).catch(() => {});
   }
 
   return canvas;

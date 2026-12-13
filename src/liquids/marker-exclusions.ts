@@ -1,9 +1,9 @@
-import type { MarkerData } from '../telescope/poi-spatial-index';
+import type { MarkerIndex } from '../telescope/poi-spatial-index';
 import type { MaskBounds } from './mask-index';
 
 /** The frozen raster includes sprites on both baked and live maps. Exclude
  * their actual atlas footprints so refraction never moves a POI's icon. */
-export function liquidMarkerExclusions(data: MarkerData | null | undefined, bounds: MaskBounds): MaskBounds[] {
+export function liquidMarkerExclusions(data: MarkerIndex | null | undefined, bounds: MaskBounds): MaskBounds[] {
   if (!data) return [];
   const out: MaskBounds[] = [];
   const hits = data.index.search(bounds.x - data.originX - 64, bounds.y - data.originY - 64,

@@ -1,3 +1,4 @@
+import { decode, encode } from 'fast-png';
 import { readFileSync, statSync } from "node:fs";
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from "node:path";
@@ -36,6 +37,29 @@ export function partitionAtlas(
   return parts;
 }
 
+const filters: Record<string, string> = {
+  w: 'wand:handgun', s: 'spell:mana', i: 'item:wandstone', c: 'item:chest_random_super',
+  p: 'item:potion:acid', h: 'item:heart_extrahp', pk: 'item:perks/critical_hit',
+  e: 'spell:exploding_deer', pi: 'pillar:pillar_part_secretall',
+};
+
+/** The filter controls use nine tiny frames, even when every marker is
+ * already painted in a Daily. Extract their exact source pixels at build time. */
+function filterIcons(sheet: Buffer, atlas: Record<string, { x: number; y: number; w: number; h: number }>) {
+  const image = decode(sheet);
+  if (image.channels !== 4 || image.depth !== 8) throw Error('Expected an RGBA sprite sheet');
+  return Object.fromEntries(Object.entries(filters).map(([type, key]) => {
+    const { x, y, w, h } = atlas[key];
+    const pixels = new Uint8Array(w * h * 4);
+    for (let row = 0; row < h; row++) {
+      const start = ((y + row) * image.width + x) * 4;
+      pixels.set(image.data.subarray(start, start + w * 4), row * w * 4);
+    }
+    const png = encode({ width: w, height: h, channels: 4, depth: 8, data: pixels });
+    return [type, 'data:image/png;base64,' + Buffer.from(png).toString('base64')];
+  }));
+}
+
 export function atlasChunksPlugin(root: string) {
   const path = resolve(root, "src/data/atlas.json");
   let stamp = "",
@@ -67,8 +91,14 @@ export function atlasChunksPlugin(root: string) {
     load(this: { addWatchFile(file: string): void }, id: string) {
       if (id === '\0' + markerAtlas) {
         this.addWatchFile(path);
-        const revision = createHash('sha256').update(readFileSync(path)).digest('hex');
-        return `export {default as url} from ${JSON.stringify(path + '?url&no-inline')}; export const revision = ${JSON.stringify(revision)};`;
+        const sheetPath = resolve(root, 'public/assets/spritesheet.png');
+        this.addWatchFile(sheetPath);
+        const json = readFileSync(path);
+        const revision = createHash('sha256').update(json).digest('hex');
+        const icons = filterIcons(readFileSync(sheetPath), JSON.parse(json.toString()));
+        return `export {default as url} from ${JSON.stringify(path + '?url&no-inline')};
+          export const revision = ${JSON.stringify(revision)};
+          export const filterIcons = ${JSON.stringify(icons)};`;
       }
       if (id !== ATLAS && !id.startsWith(PART)) return null;
       this.addWatchFile(path);

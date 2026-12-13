@@ -115,3 +115,28 @@ it('discards the local PNG if the image had to fall back to its same-origin URL'
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:local-sheet');
   expect(createImageBitmap).toHaveBeenCalledExactlyOnceWith(spritesheet);
 });
+
+it('builds baked hit targets from metadata, then draws the first cards with one shared sheet', async () => {
+  const { buildMarkerIndex, drawSpriteToCanvas, getSpritesheet } = await import('../src/telescope/poi-spatial-index');
+  const result = await buildMarkerIndex({
+    seed: 1902800371, worldCenter: 35, worldSize: 70, parallelWorlds: [0], pixelScenesByPW: { '0,0': [] },
+    poisByPW: { '0,0': [{ type: 'entity', entity: 'physics_sun_rock', x: 17, y: 5, id: 'rock' }] },
+  } as any);
+  expect(result.items.some(item => item.poi.id === 'rock')).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(getSpritesheet()).toBeNull();
+  expect(drawSpriteToCanvas('missing', 40, 40)).toBeNull();
+  const draw = vi.fn();
+  const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue({ drawImage: draw } as unknown as CanvasRenderingContext2D);
+  try {
+    const a = drawSpriteToCanvas('enemy:physics_sun_rock', 40, 40);
+    const b = drawSpriteToCanvas('enemy:physics_sun_rock', 40, 40);
+    expect(a).toMatchObject({ width: 40, height: 40 });
+    expect(b).not.toBe(a);
+    await vi.waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
+    expect(draw).toHaveBeenCalledWith(getSpritesheet(), 0, 0, 40, 40, 0, 0, 40, 40);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(loaded).toEqual(['blob:local-sheet']);
+  } finally { context.mockRestore(); }
+});

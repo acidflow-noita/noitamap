@@ -111,6 +111,7 @@ import {
 import { getCurrentIsDaily, getCurrentDynamicSeed } from '../dynamic-map';
 import {
   buildMarkerData,
+  buildMarkerIndex,
   canPrepareMarkersInWorker,
   primeMarkerRecords,
   getAtlas,
@@ -122,7 +123,7 @@ import {
   drawSpriteToCanvas,
   getSpriteNativeSize,
 } from './poi-spatial-index';
-import type { MarkerData, MarkerItem } from './poi-spatial-index';
+import type { MarkerData, MarkerIndex, MarkerItem } from './poi-spatial-index';
 import { sharedMarker } from './shared-marker';
 import {
   pillarSegmentTitle,
@@ -2512,7 +2513,7 @@ async function registerPixelSceneHoverDebug(viewer: OSDViewer, result: Generatio
 }
 
 // ─── Active marker data (for tooltip click handling) ────────────────────────
-let activeMarkerData: MarkerData | null = null;
+let activeMarkerData: MarkerIndex | null = null;
 let tooltipEl: HTMLDivElement | null = null;
 let tooltipPlacementCleanup: (() => void) | undefined;
 const poiCards = new POICardLifecycle(getCurrentDynamicSeed, removeMarkerTooltip);
@@ -4478,8 +4479,8 @@ function installEscToCloseCard(): void {
 installEscToCloseCard();
 
 let canvasMoveCleanup: (() => void) | null = null;
-let globalMarkerData: MarkerData | null = null;
-let suspendedMarkerContext: { seed: number | null; data: MarkerData; orbs: OrbClickTarget[] } | null = null;
+let globalMarkerData: MarkerIndex | null = null;
+let suspendedMarkerContext: { seed: number | null; data: MarkerIndex; orbs: OrbClickTarget[] } | null = null;
 
 // When a pillar segment's forward link flies to a POI, remember which segment
 // flag it came from so that POI's reverse "Pillar" button can lead back to the
@@ -4499,7 +4500,7 @@ const pillarOriginByPoi = new Map<string, string>();
  * Install a canvas-click handler on the viewer to detect marker clicks,
  * and a mousemove handler to show pointer cursor when hovering over markers.
  */
-function installClickHandler(viewer: OSDViewer, data: MarkerData): void {
+function installClickHandler(viewer: OSDViewer, data: MarkerIndex): void {
   suspendedMarkerContext = null;
   globalMarkerData = data;
 
@@ -4966,13 +4967,19 @@ export async function renderGenerationResult(
   const prepareMarkers = async () => {
     try {
       const fresh = useInstantTerrain && !restoreTerrain && !bakedDZIs?.length && !!result.tileLayers.length;
-      const value = await buildMarkerData(result, markerRequest.signal, fresh ? 'new' : true);
+      let value: MarkerIndex, visible: MarkerData;
+      if (bakedDecorations) {
+        value = await buildMarkerIndex(result, markerRequest.signal, true);
+        markerRequest.signal.throwIfAborted();
+        const repairs = legacyBakedMarkerData(value, result.bakedMimicSpritesVersionByPW, result.bakedPhysicsSpritesVersionByPW);
+        if (!repairs) return { value };
+        const { spritesheet } = await loadSpritesheetAndAtlas();
+        visible = Object.assign(repairs, { spritesheet });
+      } else {
+        visible = await buildMarkerData(result, markerRequest.signal, fresh ? 'new' : true);
+        value = visible;
+      }
       markerRequest.signal.throwIfAborted();
-      // Compile the draw commands and prime the atlas during scene composition.
-      // The source stays detached until the terrain and hit index are published.
-      const visible = bakedDecorations
-        ? legacyBakedMarkerData(value, result.bakedMimicSpritesVersionByPW, result.bakedPhysicsSpritesVersionByPW) : value;
-      if (!visible) return { value };
       const source = createMarkerTileSource(visible, () => !stageMarkers || canDrawScenes());
       try {
         await source.prepareOverview?.(viewer, markerRequest.signal);

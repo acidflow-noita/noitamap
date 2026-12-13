@@ -182,6 +182,8 @@ function presentationFixture(instant = true) {
     buildSceneBitmaps: vi.fn(async () => ({ release: vi.fn() })),
     prepareSceneEdges: vi.fn(async () => ({ dispose: vi.fn() })),
     buildMarkerData: vi.fn(async () => ({ originX: 0, originY: 0, bboxWidth: 100 })),
+    buildMarkerIndex: vi.fn(async () => ({ originX: 0, originY: 0, bboxWidth: 100 })),
+    loadSpritesheetAndAtlas: vi.fn(async () => ({ spritesheet: {} })),
     addOrbOverlays: vi.fn(), installClickHandler: vi.fn(), rebuildHighValueOverlays: vi.fn(),
     createMarkerTileSource: vi.fn(() => ({})), installPortalAnimations: vi.fn(), prepareVisibleSuns: vi.fn(),
     clearLiquidWobble: vi.fn(), installLiquidWobble: vi.fn(),
@@ -191,7 +193,7 @@ function presentationFixture(instant = true) {
     resetPOICardContext: vi.fn(), releaseSceneArtists: vi.fn(), liveSceneBitmaps: { clear: vi.fn() }, entranceBackdrops: { clear: vi.fn() },
     resetPersistentBiomeBackgrounds: vi.fn(), clearBiomeBackgroundLayers: vi.fn(),
     clearGLTerrain: vi.fn(), clearHighValueOverlays: vi.fn(),
-    legacyBakedMarkerData: () => null,
+    legacyBakedMarkerData: vi.fn((): any => null), clipLegacyStatueNuggets: vi.fn(),
     addBakedDZIsToOSD: vi.fn((_viewer: any, placements: any[], added: (item: any) => void) => {
       for (const placement of placements) added({ source: { tilesUrl: placement.dziUrl } });
     }),
@@ -366,6 +368,20 @@ describe('terrain before live POIs', () => {
     expect(f.module.clearInstantTerrain).toHaveBeenCalledOnce(); // initial setup only
   });
 
+  it('loads exactly one sprite sheet for a marker repair on an older bake', async () => {
+    const f = presentationFixture();
+    const repairs = { items: [], originX: 0, originY: 0, bboxWidth: 100 };
+    f.legacyBakedMarkerData.mockReturnValue(repairs);
+    await f.bridge.renderGenerationResult(f.viewer, f.result, null, true, f.firstPaint, 'legacy',
+      [{ dziUrl: 'https://daily-middle.acidflow.stream/map.dzi' }], false, true);
+    expect(f.buildMarkerIndex).toHaveBeenCalledOnce();
+    expect(f.buildMarkerData).not.toHaveBeenCalled();
+    expect(f.loadSpritesheetAndAtlas).toHaveBeenCalledOnce();
+    expect(f.createMarkerTileSource).toHaveBeenCalledWith(
+      expect.objectContaining({ spritesheet: expect.anything(), items: repairs.items }), expect.any(Function));
+    expect(f.installClickHandler).toHaveBeenCalledOnce();
+  });
+
   it.each(['daily', 'previous-daily'])('keeps baked %s metadata independent of live terrain readiness', async prefix => {
     const f = presentationFixture();
     await f.bridge.renderGenerationResult(f.viewer, f.result, null, true, f.firstPaint, 'baked',
@@ -373,7 +389,9 @@ describe('terrain before live POIs', () => {
     expect(f.addBakedDZIsToOSD).toHaveBeenCalledOnce();
     expect(f.module.addInstantTerrain).not.toHaveBeenCalled();
     expect(f.addPixelScenes).not.toHaveBeenCalled();
-    expect(f.buildMarkerData).toHaveBeenCalledOnce();
+    expect(f.buildMarkerData).not.toHaveBeenCalled();
+    expect(f.buildMarkerIndex).toHaveBeenCalledOnce();
+    expect(f.loadSpritesheetAndAtlas).not.toHaveBeenCalled();
     expect(f.installClickHandler).toHaveBeenCalledOnce();
     expect(f.createMarkerTileSource).not.toHaveBeenCalled();
   });

@@ -41,6 +41,7 @@ declare module "virtual:noitamap-asset-pages" {
   export const warmPages: { file: string; revision: string; bytes: number }[];
 }
 declare module "virtual:noitamap-marker-atlas" {
+  export const filterIcons: Record<string, string>;
   export const revision: string;
   export const url: string;
 }
