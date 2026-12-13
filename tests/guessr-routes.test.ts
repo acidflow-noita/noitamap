@@ -4,6 +4,21 @@ import { readGuessRoute, guessRouteUrl, isGuessrPagePath, gameCode, gameIdFromCo
 
 const origin = 'http://localhost:5173';
 describe('Guessr page routes', () => {
+  it('returns to the selected Games list without a referrer, even after reloading a result', () => {
+    const result = '11111111-1111-4111-8111-111111111111';
+    for (const channel of ['wuote', 'daily']) {
+      const url = guessRouteUrl('stream-result', origin, { result, channel });
+      expect(readGuessRoute(url)).toEqual({ pane: 'stream-result', result, channel });
+      const reloaded = guessRouteUrl('stream-result', url);
+      expect(reloaded.href).toBe(url.href);
+      expect(guessBackTarget(reloaded, '/').href).toBe(guessRouteUrl('history', origin, { channel }).href);
+      expect(guessRouteUrl('home', reloaded).search).toBe('');
+    }
+    const direct = guessRouteUrl('stream-result', origin, { result });
+    expect(direct.search).toBe('');
+    direct.searchParams.set('channel', 'https://example.org');
+    expect(guessBackTarget(direct, '/').href).toBe(origin + '/guess/history/');
+  });
   it('preserves a channel history link through F5 and language changes, but removes it when leaving history', () => {
     const url = new URL('/guess/history/?channel=wuote&lng=ru', origin);
     expect(readGuessRoute(url).pane).toBe('history');

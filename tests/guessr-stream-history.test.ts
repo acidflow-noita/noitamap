@@ -49,6 +49,7 @@ it('shows numeric placement and score for the host or any selected player with n
   const main = document.createElement('main'); document.body.append(main);
   const dispose = await streamHistorySection(main, 'wuote');
   const rows = () => [...main.querySelectorAll<HTMLTableRowElement>('tbody tr')];
+  expect(rows()[0].querySelector('a')!.search).toBe('?channel=wuote');
   expect(rows()[0].cells[1].textContent).toBe('1 / 3');
   expect(rows()[0].cells[2].textContent).toBe('23,000 / 25,000');
   expect(rows()[1].cells[1].textContent).toBe('2 / 2');

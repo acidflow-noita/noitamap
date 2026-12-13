@@ -16,7 +16,8 @@ export function guessBackTarget(url: URL, mapUrl: string, from?: string) {
         }
       } catch { /* A direct link can have no usable referrer. */ }
     }
-    return { href: new URL('/guess/history/', url).href, label: 'Back to history' };
+    const channel = route.pane === 'stream-result' ? route.channel : undefined;
+    return { href: guessRouteUrl('history', url.origin, { channel }).href, label: 'Back to history' };
   }
   return { href: new URL('/guess/', url).href, label: 'Back to main menu' };
 }
@@ -70,7 +71,10 @@ export function readGuessRoute(url: URL): GuessRoute {
         : codeAlphabet.indexOf(gamePath[2][0].toLowerCase()) >= 8 ? { transport: 'twitch' as const } : {}) };
   }
   const result = /^\/guess\/results\/([a-f0-9-]{36})$/.exec(path)?.[1];
-  if (result) return { pane: 'stream-result', result };
+  if (result) {
+    const channel = validChannel(url.searchParams.get('channel'));
+    return { pane: 'stream-result', result, ...(channel ? { channel } : {}) };
+  }
   for (const [pane, route] of Object.entries(paths)) {
     if (pane !== 'home' && path.toLowerCase() === route.replace(/\/$/, '')) {
       const channel = pane === 'history' || pane === 'leaderboard' ? validChannel(url.searchParams.get('channel')) : undefined;
@@ -102,7 +106,8 @@ export function guessRouteUrl(pane: GuessPane, from: string | URL, details: { ch
     url.searchParams.delete(key);
   }
   if (pane !== 'leaderboard') { url.searchParams.delete('board'); if (previous.pane === 'leaderboard') url.searchParams.delete('view'); }
-  if (channel && (pane === 'leaderboard' || pane === 'history' && reservedChannels.has(channel))) url.searchParams.set('channel', channel);
+  if (channel && (pane === 'leaderboard' || pane === 'stream-result' || pane === 'history' && reservedChannels.has(channel)))
+    url.searchParams.set('channel', channel);
   if (pane !== 'ranked') for (const key of ['a', 'c']) url.searchParams.delete(key);
   const fragment = new URLSearchParams(url.hash.slice(1));
   if (pane !== 'stream-picker' && fragment.has('clue')) {

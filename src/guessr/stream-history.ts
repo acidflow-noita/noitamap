@@ -81,7 +81,8 @@ export async function streamHistorySection(main: HTMLElement, channel?: string):
       rank.colSpan = 2; rank.className = 'muted'; bindText(rank, 'This player did not join the game.');
     } else { rank.textContent = '—'; score.textContent = '—'; }
     const result = document.createElement('td'), open = document.createElement('a'); open.className = 'btn btn-sm btn-outline theme-secondary';
-    open.href = guessRouteUrl('stream-result', location.origin, { result: game.id }).href;
+    // The deployed site omits referrers. Carry the channel only when browsing its games.
+    open.href = guessRouteUrl('stream-result', location.origin, { result: game.id, channel }).href;
     bindText(open, game.pending ? 'Retry publishing' : 'View results'); result.append(open);
     if (!game.published) {
       const note = document.createElement('div'); note.className = 'fine-print';
