@@ -1,0 +1,15 @@
+[package]
+name = "noitamap-worldgen"
+edition = "2021"
+version = "0.1.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+lto = true
+opt-level = 3
+panic = "abort"
+codegen-units = 1
+strip = "symbols"

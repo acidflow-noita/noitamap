@@ -1,0 +1,10 @@
+{
+  "source": {
+    "Cargo.lock": "7337aaae70ff9ebcd34260b4603f0e9b245b958128671c37f8ce280130a438c0",
+    "Cargo.toml": "840347e609b48e1cebd7fd68598c0fcb16486cb20e3ae51a885a55e494f48e47",
+    "src/lattice.rs": "b1ad5945d430fb1ba8bf0424d156bbedb03e6c46d4ccf0e7a8903a74ca012ac7",
+    "src/lib.rs": "5ea2f9073c482568e8033e4da39bb2be3c6f694a0213e07b23163343b536f04e",
+    "src/wang.rs": "52fd98137ec403caa2474440f22bbb56176ba9deb8296fbcf1e53cc18c0ab890"
+  },
+  "wasm": "51c78d1bcbfd8743eca4bbc46148e8f7fd49041592e59e1d7d6d9ad0ee206833"
+}

@@ -1,3 +1,4 @@
+import { prepareWorldKernel } from './world-kernel';
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
@@ -69,6 +70,7 @@ self.onmessage = async ({ data }) => {
         self.postMessage({ id, type: 'ready' });
         return;
       }
+      void prepareWorldKernel();
       const { createCpuTerrain } = await import("./cpu-terrain-core");
       terrain = await createCpuTerrain({
         ...data.generation,

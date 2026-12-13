@@ -1,3 +1,4 @@
+import { exposeWangOverlay, useWangKernel } from "./wasm-wang.ts";
 import { transform } from "esbuild";
 import { dirname, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -75,6 +76,7 @@ export async function browserTelescopeSource(code: string, id: string) {
          await Promise.all([createBiomeColorLookup('$1', baseImage), createBiomeColorLookup('$2', baseImage)]);`,
       'shared biome palette initialization');
   }
+  if (id.endsWith('/biome_hacks.js')) source = exposeWangOverlay(source, id);
   if (id.endsWith('/stbhw.js')) {
     const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
     if (hash !== '5622a9f6ffbd7a49d939cbd0400f779e110b6067c5fda046b45a2229f36fc74c')
@@ -165,6 +167,7 @@ export async function browserTelescopeSource(code: string, id: string) {
     const helper = resolve(import.meta.dirname, '../src/telescope/wang-layout.ts');
     source = `import { maskUnclaimedChunks, minePathContacts } from ${JSON.stringify(helper)};\n` + source;
   }
+  if (id.endsWith('/tile_generator.js')) source = useWangKernel(source);
   if (id.endsWith('/poi_scanner.js')) {
     const pattern = /export function prescanSpawnFunctions\([\s\S]*?\n\}/;
     const original = source.match(pattern)?.[0];
@@ -305,6 +308,18 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
     if (!original || createHash('sha256').update(original.replace(/\r\n/g, '\n')).digest('hex') !==
         'f1b5b558c4c78a4b6860c90fcec946677f2995c9ff5f60c3226959c509555d7a')
       throw new Error(`Review changed Telescope lattice neighbour vote: ${id}`);
+    const region = source.slice(source.indexOf('const F ='), source.indexOf('// The skipSmoothing')).trim();
+    const chunks = source.match(/const rp = regionPlanes\([\s\S]*?\n    \}/)?.[0] ?? '';
+    const hash = (text: string) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
+    if (hash(region) !== '156903c4795212aacf844996e8dfef3e7ad1f82c20a6ad623139f75d1d364c14' ||
+        hash(chunks) !== 'f9eb1618b6db5d0abb754b3737f5242d52e46d7895fff64f7a295637a729316f')
+      throw new Error(`Review changed Telescope material region: ${id}`);
+    replaceExpected(/const rp = regionPlanes\(layer, spawn\);/,
+      'const rp = materialRegion(layer, COLOR_TO_ID, spawn) ?? regionPlanes(layer, spawn);', 'material region');
+    replaceExpected(/let wrote = false;[\s\S]*?if \(wrote\)/,
+      'if (copyMaterialChunk(rp, cov, mat, GW, GH, rox, roy, dx0, dy0, dx1, dy1))', 'claimed chunk copy');
+    const native = resolve(import.meta.dirname, '../src/telescope/material-region.ts');
+    source = `import { materialRegion, copyMaterialChunk } from ${JSON.stringify(native)};\n` + source;
     replaceExpected(pattern, 'function neighbourMajority(cov, mat, w, h) { applyTerrainLatticeMajority(cov, mat, w, h); }',
       'lattice neighbour vote');
     const helper = resolve(import.meta.dirname, '../src/telescope/terrain-lattice-majority.ts');
@@ -422,7 +437,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
 // only inside the plugin would otherwise be silently skipped in production.
 const browserModules = [
   'image_processing', 'translations', 'png_sanitizer', 'utils', 'pixel_scene_generation',
-  'icon_sheets', 'stbhw', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer',
+  'icon_sheets', 'biome_hacks', 'stbhw', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer',
   'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng', 'spawn_functions',
 ];
 export const telescopeBrowserFilter = new RegExp(`/(?:${browserModules.join('|')})\\.js$`);

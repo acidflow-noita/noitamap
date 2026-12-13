@@ -5,6 +5,8 @@
   "main": "src/main.ts",
   "module": "src/main.ts",
   "scripts": {
+    "build:worldgen": "node build_scripts/build-worldgen.mjs",
+    "check:worldgen": "node build_scripts/build-worldgen.mjs --check",
     "preinstall": "git submodule update --init --recursive",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

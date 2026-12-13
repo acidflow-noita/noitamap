@@ -1,3 +1,4 @@
+import { prepareWorldKernel } from './world-kernel';
 import './worker-dom';
 import { packWorldPOIs } from './worker-results';
 import { loadWangTemplates } from "./wang-templates";
@@ -30,6 +31,9 @@ async function generateParallelWorld(e: MessageEvent) {
 
     // Install matching runtime-data routes before evaluating either fork.
     installFetchInterceptor(!!e.data.fullPixels);
+    // Start compilation under the immutable inputs. An unavailable module
+    // must never hold up the JavaScript path or the side-world scanners.
+    if (e.data.kind === 'layout' || e.data.eagerLayout || e.data.warmLayout) void prepareWorldKernel();
     if (e.data.eagerLayout && e.data.fullPixels && e.data.prepareOnly) {
       // Start the immutable template inputs before the worker barrel waits
       // for palettes and scenes. Neither of these two modules runs the RNG.

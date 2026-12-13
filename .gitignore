@@ -51,3 +51,6 @@ tmp.txt
 *.log
 *.private.pem
 *.private.jwk
+
+# Local Rust build products
+/native/worldgen/target/

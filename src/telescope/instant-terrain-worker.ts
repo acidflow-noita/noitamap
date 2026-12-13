@@ -1,3 +1,4 @@
+import { prepareWorldKernel } from './world-kernel';
 import { readTerrainUpload } from "./terrain-upload-cache";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
@@ -112,6 +113,8 @@ self.onmessage = ({ data }) => {
     return;
   }
   if (type === "init" || type === "prepare" || type === "restore-upload") latestToken = token;
+  // Restore-only jobs consume the saved lattice and need no generator.
+  if (type === 'prepare' || type === 'init') void prepareWorldKernel();
   outstanding.add(id);
   queue = queue
     .then(async () => {

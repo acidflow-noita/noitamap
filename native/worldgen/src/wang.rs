@@ -1,0 +1,654 @@
+//! Corner Wang regions in the map's 10-pixel grid. A template and the
+//! entrance overlay are registered once per worker. Only the final accepted
+//! region is copied across the Wasm boundary, including all placement data.
+use crate::{with_input, with_output};
+use std::cell::RefCell;
+
+const HEADER_ROWS: usize = 4;
+const CHECK_ROUTE: u32 = 1;
+const BLOCK_ROOMS: u32 = 2;
+const MINE: u32 = 4;
+const NIGHTMARE: u32 = 8;
+const MAX_RETRIES: u32 = 99;
+const MODULUS: u32 = 0x7fff_ffff;
+
+#[derive(Clone, Copy)]
+struct Stream(u32);
+
+impl Stream {
+    fn for_region(seed: u32, ng_plus: u32, width: usize, advance: u32) -> Self {
+        // Noita uses the total seed for warm-up, before the u32 truncation.
+        let total = seed as u64 + ng_plus as u64;
+        let start = if total >= MODULUS as u64 {
+            total / 2
+        } else {
+            total
+        };
+        let mut s = Self(start as u32);
+        let draws = 1 + (width.min(1024) % 11) as u32 + (total % 12) as u32 + advance;
+        for _ in 0..draws {
+            s.advance();
+        }
+        s
+    }
+
+    #[inline]
+    fn advance(&mut self) {
+        // 2^31 is congruent to 1 modulo 2^31-1. The two halves of this
+        // product sum to less than twice the modulus for every u32 seed.
+        let product = self.0 as u64 * 16807;
+        let reduced = (product as u32 & MODULUS) + (product >> 31) as u32;
+        self.0 = match reduced {
+            0 => MODULUS,
+            n if n > MODULUS => n - MODULUS,
+            n => n,
+        };
+    }
+
+    #[inline]
+    fn draw(&mut self) -> u32 {
+        self.advance();
+        // Preserve the two separate floating-point rounding steps of NextU.
+        (self.0 as f64 * 4.656612875e-10 * 2147483645.0) as u32
+    }
+
+    fn attempt(mut self) -> Self {
+        self.0 = self.draw();
+        self.advance();
+        self
+    }
+}
+
+// Tile order is mixed radix. The first three corner colours select a
+// column, then comes the variation, then the opposite three corners.
+// Computing the exact rank avoids repeated linear searches in the atlas.
+struct Tiles {
+    rgb: Vec<u8>,
+    width: usize,
+    height: usize,
+    counts: [usize; 6],
+    variants: usize,
+}
+
+impl Tiles {
+    fn parse(
+        source: &[u8],
+        pitch: usize,
+        top: usize,
+        w: usize,
+        h: usize,
+        counts: [usize; 6],
+        repeat_x: usize,
+        repeat_y: usize,
+    ) -> Option<Self> {
+        let cols = counts[..3]
+            .iter()
+            .product::<usize>()
+            .checked_mul(repeat_x)?;
+        let rows = counts[3..]
+            .iter()
+            .product::<usize>()
+            .checked_mul(repeat_y)?;
+        let total = cols.checked_mul(rows)?;
+        if total == 0
+            || total > 0x4000
+            || cols * (w + 3) > pitch
+            || top + rows * (h + 3) > source.len() / (pitch * 4)
+        {
+            return None;
+        }
+        let bytes = total * w * h * 3;
+        if bytes > 8 * 1024 * 1024 {
+            return None;
+        }
+        let mut rgb = Vec::with_capacity(bytes);
+        for row in 0..rows {
+            for col in 0..cols {
+                let start = (top + row * (h + 3) + 1) * pitch + col * (w + 3) + 1;
+                for y in 0..h {
+                    let offset = (start + y * pitch) * 4;
+                    for src in source[offset..offset + 4 * w].chunks_exact(4) {
+                        rgb.extend_from_slice(&src[..3]);
+                    }
+                }
+            }
+        }
+        Some(Self {
+            rgb,
+            width: w,
+            height: h,
+            counts,
+            variants: repeat_x * repeat_y,
+        })
+    }
+
+    fn count(&self) -> usize {
+        self.rgb.len() / (self.width * self.height * 3)
+    }
+
+    #[inline]
+    fn choose(&self, grid: &[u8], next: usize, other: usize, rng: &mut Stream) -> usize {
+        let [a, b, c, d, e, _] = self.counts;
+        let triple = |offset: usize, m: usize, n: usize| {
+            grid[offset] as usize
+                + m * (grid[offset + next] as usize + n * grid[offset + 2 * next] as usize)
+        };
+        let variant = rng.draw() as usize % self.variants;
+        triple(0, a, b) + a * b * c * (variant + self.variants * triple(other, d, e))
+    }
+
+    fn draw(&self, id: usize, x: i32, y: i32, pitch: usize, output: &mut [u8]) {
+        let w = pitch.min(1024);
+        let h = (output.len() / (3 * pitch)).min(1024 + HEADER_ROWS);
+        let left = x.max(0) as usize;
+        let right = (x + self.width as i32).max(0) as usize;
+        if left >= right.min(w) {
+            return;
+        }
+        let bytes = (right.min(w) - left) * 3;
+        let top = y.max(0) as usize;
+        let bottom = ((y + self.height as i32).max(0) as usize).min(h);
+        let tx = left as i32 - x;
+        let mut source =
+            ((id * self.height + (top as i32 - y) as usize) * self.width + tx as usize) * 3;
+        let mut dest = (top * pitch + left) * 3;
+        for _ in top..bottom {
+            output[dest..dest + bytes].copy_from_slice(&self.rgb[source..source + bytes]);
+            dest += pitch * 3;
+            source += self.width * 3;
+        }
+    }
+}
+
+struct Template {
+    side: usize,
+    palette: [u32; 4],
+    horizontal: Tiles,
+    vertical: Tiles,
+}
+
+impl Template {
+    fn parse(input: &[u8], width: usize, height: usize) -> Option<Self> {
+        if !valid_rgba(input, width, height) || width < 3 {
+            return None;
+        }
+        // The last eight RGB channels of the top row carry the atlas layout.
+        let header = |i: usize| {
+            let k = width * 3 - 1 - i;
+            (input[4 * (k / 3) + k % 3] ^ (55 * i) as u8) as usize
+        };
+        let [a, b, c, d, rx, ry, s, kind] = std::array::from_fn(header);
+        if kind != 0xc0 || !(4..=100).contains(&s) || [a, b, c, d, rx, ry].contains(&0) {
+            return None;
+        }
+        let horizontal = Tiles::parse(input, width, 2, s * 2, s, [b, c, d, a, b, c], rx, ry)?;
+        let top = 4 + (s + 3) * a * b * c * ry;
+        let vertical = Tiles::parse(input, width, top, s, s * 2, [a, d, c, b, a, d], ry, rx)?;
+        Some(Self {
+            side: s,
+            palette: [a as u32, b as u32, c as u32, d as u32],
+            horizontal,
+            vertical,
+        })
+    }
+
+    fn corners(&self, rng: &mut Stream, cols: usize, rows: usize, grid: &mut Vec<u8>) {
+        grid.resize(cols * rows, 0);
+        for (y, row) in grid.chunks_exact_mut(cols).enumerate() {
+            for (x, cell) in row.iter_mut().enumerate() {
+                let phase = (x + 5 - (y & 3)) & 3;
+                *cell = (rng.draw() % self.palette[phase]) as u8;
+            }
+        }
+        // Disrupt both orientations of a repeating diagonal. The first
+        // edit changes the second test, and both consume the same stream.
+        for y in 0..rows - 3 {
+            for x in 0..cols - 3 {
+                let i = y * cols + x;
+                let phase = (x + 5 - (y & 3)) & 3;
+                let same = |n: usize| grid[n] == grid[n + cols + 1];
+                if !same(i) || !same(i + 1) || !same(i + cols) || !same(i + cols + 1) {
+                    continue;
+                }
+                let a = self.palette[phase];
+                let b = self.palette[(phase + 1) & 3];
+                let at = i + cols + 1;
+                if a > 1 && same(i + 2 * cols) && same(i + 2 * cols + 1) {
+                    grid[at] = ((grid[at] as u32 + 1 + rng.draw() % (a - 1)) % a) as u8;
+                } else if b > 1 && same(i + 2) && same(i + 2 + cols) {
+                    grid[at + 1] = ((grid[at + 1] as u32 + 1 + rng.draw() % (b - 1)) % b) as u8;
+                }
+            }
+        }
+    }
+
+    fn draw(&self, rng: &mut Stream, width: usize, height: usize, work: &mut Work) {
+        let cols = width.min(1024) / self.side + 6;
+        let rows = height.min(1028) / self.side + 6;
+        self.corners(rng, cols, rows, &mut work.grid);
+        let grid = &work.grid;
+        work.ids.resize(rows * cols, 0);
+        work.ids.fill(0);
+        work.pixels.resize(width * height * 3, 0);
+        work.pixels.fill(0);
+        let visible_cols = width.min(1024).div_ceil(self.side);
+        let visible_rows = height.min(1028).div_ceil(self.side);
+        let side = self.side as i32;
+        // Each row starts with a vertical domino phase. The horizontal
+        // domino three cells to its left is selected first, even when
+        // clipped all the way off the image.
+        for row in -1..visible_rows as i32 {
+            let origin = (row + 2) as usize * cols;
+            for x in (((row + 3) & 3) as usize..visible_cols + 3).step_by(4) {
+                if row >= 0 && x >= 1 {
+                    let id = self
+                        .horizontal
+                        .choose(&grid[origin + x - 1..], 1, cols, rng);
+                    let p = row as usize * cols + x;
+                    if x >= 3 {
+                        work.ids[p - 3] = id as u32;
+                    }
+                    if x >= 2 {
+                        work.ids[p - 2] = id as u32 | 0x8000;
+                    }
+                    self.horizontal.draw(
+                        id,
+                        (x as i32 - 3) * side,
+                        row * side,
+                        width,
+                        &mut work.pixels,
+                    );
+                }
+                if x < visible_cols {
+                    let id = self.vertical.choose(&grid[origin + x + 2..], cols, 1, rng);
+                    let p = (row + 1) as usize * cols + x;
+                    if row >= 0 {
+                        work.ids[p - cols] = id as u32 | 0x4000;
+                    }
+                    work.ids[p] = id as u32 | 0xc000;
+                    self.vertical
+                        .draw(id, x as i32 * side, row * side, width, &mut work.pixels);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Work {
+    pixels: Vec<u8>,
+    grid: Vec<u8>,
+    ids: Vec<u32>,
+    rooms: Vec<[u32; 5]>,
+    path: Vec<u32>,
+    parents: Vec<u32>,
+    queue: Vec<u32>,
+    starts: Vec<usize>,
+    exits: Vec<usize>,
+}
+
+#[inline]
+fn rgb_at(image: &[u8], index: usize) -> u32 {
+    let offset = index * 3;
+    (image[offset] as u32) << 16 | (image[offset + 1] as u32) << 8 | image[offset + 2] as u32
+}
+
+#[inline]
+fn open(image: &[u8], index: usize) -> bool {
+    matches!(rgb_at(image, index), 0 | 0xc0ffee)
+}
+
+// One candidate at the midpoint of each contiguous opening.
+fn openings(image: &[u8], row: usize, w: usize, found: &mut Vec<usize>) {
+    found.clear();
+    let mut col = 0;
+    while col < w {
+        if open(image, row * w + col) {
+            let left = col;
+            while col < w && open(image, row * w + col) {
+                col += 1;
+            }
+            found.push((left + col) / 2);
+        } else {
+            col += 1;
+        }
+    }
+}
+
+impl Work {
+    // Scene reservations can cross one of the active edges. The source
+    // reader treats missing bytes as black; keep even degenerate records.
+    fn reserve_rooms(&mut self, w: usize, h: usize, colors: &[u32]) -> bool {
+        let cells = w * h;
+        for i in HEADER_ROWS * w..cells {
+            let color = rgb_at(&self.pixels, i);
+            if color == 0 || color == 0xffffff || !colors.contains(&color) {
+                continue;
+            }
+            let left = i % w + 1;
+            let top = i / w + 1;
+            let empty = |p: usize| p >= cells || matches!(rgb_at(&self.pixels, p), 0 | 0x323232);
+            let mut right = left;
+            while right < w && empty(top * w + right) {
+                right += 1
+            }
+            let mut bottom = top;
+            while bottom < h && empty(bottom * w + left) {
+                bottom += 1
+            }
+            let right = right.min(w) - 1;
+            let bottom = bottom.min(h) - 1;
+            if right > left && bottom > top {
+                for y in top..=bottom {
+                    let span = &mut self.pixels[3 * (y * w + left)..3 * (y * w + right + 1)];
+                    for px in span.chunks_exact_mut(3) {
+                        px.copy_from_slice(&[255, 1, 255]);
+                    }
+                }
+            }
+            if self.rooms.len() >= 65536 {
+                return false;
+            }
+            self.rooms
+                .push([color, left as u32, top as u32, right as u32, bottom as u32]);
+        }
+        true
+    }
+
+    fn find_path(&mut self, w: usize, h: usize, forced: Option<usize>) -> bool {
+        if let Some(x) = forced {
+            if x >= w {
+                return false;
+            }
+            self.starts.clear();
+            self.starts.push(x);
+        } else {
+            openings(&self.pixels, HEADER_ROWS, w, &mut self.starts);
+        }
+        if self.starts.is_empty() {
+            return false;
+        }
+        openings(&self.pixels, h - 1, w, &mut self.exits);
+        if self.exits.is_empty() {
+            return false;
+        }
+        let first = HEADER_ROWS * w;
+        let last = (h - 1) * w;
+        self.parents.resize(w * h, 0);
+        self.parents.fill(0);
+        let seen = &mut self.parents;
+        let queue = &mut self.queue;
+        let target = last + self.exits[0];
+        for &x in &self.starts {
+            let root = first + x;
+            if seen[root] != 0 {
+                continue;
+            }
+            queue.clear();
+            queue.push(root as u32);
+            seen[root] = u32::MAX;
+            let mut next = 0;
+            while next < queue.len() && seen[target] == 0 {
+                let i = queue[next] as usize;
+                next += 1;
+                let mut visit = |cell: usize| {
+                    if seen[cell] == 0 && open(&self.pixels, cell) {
+                        seen[cell] = i as u32;
+                        queue.push(cell as u32);
+                    }
+                };
+                let column = i % w;
+                // Ties select the predecessor in this order. Starts and
+                // bottom openings are considered from left to right.
+                if i < last {
+                    visit(i + w)
+                }
+                if column > 0 {
+                    visit(i - 1)
+                }
+                if column + 1 < w {
+                    visit(i + 1)
+                }
+                if i >= first + w {
+                    visit(i - w)
+                }
+            }
+            for &end in &self.exits {
+                let mut cell = last + end;
+                if seen[cell] == 0 {
+                    continue;
+                }
+                loop {
+                    self.path
+                        .push(((cell / w) as u32) << 16 | (cell % w) as u32);
+                    if cell == root {
+                        break;
+                    }
+                    cell = seen[cell] as usize;
+                }
+                self.path.reverse();
+                return true;
+            }
+            // This connected component has no exit, so it can stay marked.
+        }
+        false
+    }
+}
+
+struct Overlay {
+    width: usize,
+    height: usize,
+    codes: Vec<u8>,
+}
+impl Overlay {
+    fn apply(&self, work: &mut Work, w: usize, h: usize) {
+        for y in 0..self.height.min(h - HEADER_ROWS) {
+            for x in 0..self.width.min(w) {
+                let code = self.codes[y * self.width + x];
+                if code < 2 {
+                    let i = ((HEADER_ROWS + y) * w + x) * 3;
+                    work.pixels[i..i + 3].fill(code);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct World {
+    templates: Vec<Template>,
+    bytes: usize,
+    overlay: Option<Overlay>,
+    reserved: Vec<u32>,
+    work: Work,
+}
+thread_local! {
+    static WORLD: RefCell<World> = RefCell::new(World::default());
+}
+
+fn valid_rgba(input: &[u8], width: usize, height: usize) -> bool {
+    (1..=4096).contains(&width) && (1..=4096).contains(&height) && input.len() == width * height * 4
+}
+
+/// A positive handle belongs to this worker only. Unsupported atlases
+/// return zero so the caller can use the existing generator unchanged.
+#[no_mangle]
+pub extern "C" fn wang_template(width: u32, height: u32) -> u32 {
+    with_input(|input| {
+        let Some(template) = Template::parse(input, width as usize, height as usize) else {
+            return 0;
+        };
+        WORLD.with(|state| {
+            let mut s = state.borrow_mut();
+            let bytes = template.horizontal.rgb.len() + template.vertical.rgb.len();
+            if s.templates.len() >= 128 || s.bytes + bytes > 16 * 1024 * 1024 {
+                return 0;
+            }
+            s.templates.push(template);
+            s.bytes += bytes;
+            s.templates.len() as u32
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn wang_mines_overlay(width: u32, height: u32) -> u32 {
+    with_input(|input| {
+        if !valid_rgba(input, width as usize, height as usize) {
+            return 0;
+        }
+        // Two editable classes: forced air and a temporary closed cell.
+        let codes = input
+            .chunks_exact(4)
+            .map(|pixel| match pixel {
+                [_, _, _, 0] | [255, 255, 255, _] => 2,
+                [0, 0, 66, _] => 0,
+                _ => 1,
+            })
+            .collect();
+        WORLD.with(|state| {
+            state.borrow_mut().overlay = Some(Overlay {
+                width: width as usize,
+                height: height as usize,
+                codes,
+            });
+        });
+        1
+    })
+}
+
+/// Register the fork's actual BLOCKED_COLORS, one little-endian u32 per
+/// marker. No copy of those scene configuration tables is compiled here.
+#[no_mangle]
+pub extern "C" fn wang_room_colors() -> u32 {
+    with_input(|input| {
+        if input.is_empty() || input.len() % 4 != 0 || input.len() > 1024 {
+            return 0;
+        }
+        let colors = input
+            .chunks_exact(4)
+            .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+            .collect();
+        WORLD.with(|state| state.borrow_mut().reserved = colors);
+        1
+    })
+}
+
+/// A request covers one entire region. The dimensions are the raw Wang
+/// image including its four top rows. The host applies the scene, colour
+/// and repeat rules to the accepted image after the path is selected.
+#[no_mangle]
+pub extern "C" fn wang_region(
+    handle: u32,
+    width: u32,
+    height: u32,
+    seed: u32,
+    ng: u32,
+    extra_rerolls: u32,
+    flags: u32,
+    start_x: i32,
+    start_len: u32,
+) -> u32 {
+    let (w, h) = (width as usize, height as usize);
+    if handle == 0
+        || !(1..=3584).contains(&w)
+        || !(5..=2462).contains(&h)
+        || flags > 15
+        || start_x < -1
+        || start_x > 65535
+        || start_len > 65535
+        || extra_rerolls > 65535
+        || (flags & CHECK_ROUTE != 0 && h > 209)
+    {
+        return 0;
+    }
+    let forced = if start_x < 0 {
+        None
+    } else {
+        Some(start_x as usize + start_len as usize / 2)
+    };
+    WORLD.with(|state| {
+        let mut world = state.borrow_mut();
+        let World {
+            templates,
+            overlay,
+            work,
+            reserved,
+            ..
+        } = &mut *world;
+        let Some(template) = templates.get((handle - 1) as usize) else {
+            return 0;
+        };
+        let blocks = flags & BLOCK_ROOMS != 0;
+        if blocks && reserved.is_empty() {
+            return 0;
+        }
+        let mine = flags & MINE != 0;
+        let entrance = if mine && flags & NIGHTMARE == 0 {
+            let Some(mask) = overlay.as_ref() else {
+                return 0;
+            };
+            Some(mask)
+        } else {
+            None
+        };
+        let mut state = Stream::for_region(seed, ng, w, extra_rerolls);
+        let mut retries = 0;
+        work.path.clear();
+        loop {
+            template.draw(&mut state.attempt(), w, h, work);
+            work.rooms.clear();
+            if blocks && !work.reserve_rooms(w, h, reserved) {
+                return 0;
+            }
+            if let Some(mask) = entrance {
+                mask.apply(work, w, h);
+            } else if !mine && start_x >= 0 {
+                let x = start_x as usize;
+                if x < w {
+                    for row in 0..h.min(11) {
+                        work.pixels[3 * (row * w + x)..3 * (row * w + (x + 7).min(w))].fill(0);
+                    }
+                }
+            }
+            if flags & CHECK_ROUTE == 0 || retries == MAX_RETRIES || work.find_path(w, h, forced) {
+                break;
+            }
+            // Every retry is the same warm stream advanced by one. The
+            // terminal state cannot change the generated region.
+            if state.0 == MODULUS {
+                break;
+            }
+            state.advance();
+            retries += 1;
+        }
+        with_output(|output| {
+            let header = [
+                (w.min(1024) / template.side + 6) as u32,
+                (h.min(1028) / template.side + 6) as u32,
+                template.side as u32,
+                template.horizontal.count() as u32,
+                template.vertical.count() as u32,
+                work.path.len() as u32,
+                work.rooms.len() as u32,
+                retries,
+            ];
+            let bytes = 4
+                * (header.len() + work.ids.len() + work.path.len() + 5 * work.rooms.len())
+                + work.pixels.len();
+            if output.try_reserve_exact(bytes.next_multiple_of(4)).is_err() {
+                return 0;
+            }
+            for word in header
+                .iter()
+                .chain(&work.ids)
+                .chain(&work.path)
+                .chain(work.rooms.iter().flatten())
+            {
+                output.extend_from_slice(&word.to_le_bytes());
+            }
+            output.extend_from_slice(&work.pixels);
+            1
+        })
+    })
+}

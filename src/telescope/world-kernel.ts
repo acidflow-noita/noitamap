@@ -1,0 +1,45 @@
+/** One instance per worker. The result buffer is borrowed only until the next
+ * native call. No browser storage, shared memory or host imports are needed. */
+export type WorldKernel = WebAssembly.Exports & {
+  memory: WebAssembly.Memory;
+  input_ptr(bytes: number): number;
+  output_ptr(): number;
+  output_len(): number;
+  kernel_version(): number;
+  material_table(): number;
+  material_region(width: number, height: number, spawnCount: number): number;
+};
+
+let active: WorldKernel | undefined;
+let preparation: Promise<boolean> | undefined;
+export const worldKernel = () => active;
+
+export async function instantiateWorldKernel(bytes: ArrayBuffer): Promise<WorldKernel> {
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  const exports = instance.exports as WorldKernel;
+  if (!(exports.memory instanceof WebAssembly.Memory) || exports.kernel_version() !== 1 ||
+      !['input_ptr', 'output_ptr', 'output_len', 'material_table', 'material_region',
+        'wang_template', 'wang_mines_overlay', 'wang_room_colors', 'wang_region']
+        .every(name => typeof exports[name] === 'function'))
+    throw new Error('Unexpected world generation module');
+  return exports;
+}
+
+/** This is an optimization. A network failure, older embedded browser or a
+ * policy that blocks WebAssembly must still use the exact reference path. */
+export function prepareWorldKernel(): Promise<boolean> {
+  return preparation ??= (async () => {
+    if (typeof WebAssembly !== 'object' || typeof fetch !== 'function') return false;
+    try {
+      const response = await fetch(new URL('./worldgen.wasm', import.meta.url), {
+        cache: 'force-cache', signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) return false;
+      active = await instantiateWorldKernel(await response.arrayBuffer());
+      performance.mark?.('noitamap.worldgen.loaded');
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+}
