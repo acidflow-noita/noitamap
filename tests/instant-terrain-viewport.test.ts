@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
 import {
-  createInstantTerrainViewport, installViewportLayerDrawing, planInstantTerrainViewport,
+  createInstantTerrainViewport, fitLiveTerrainBuffer, installViewportLayerDrawing, planInstantTerrainViewport,
   type InstantTerrainViewportPlan,
 } from '../src/telescope/instant-terrain-viewport';
 
@@ -18,6 +18,51 @@ beforeAll(async () => {
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); OSD.pixelDensityRatio = 1; });
 afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+
+describe('live GPU buffer sizing', () => {
+  const world = { x: -53760, y: -31744, width: 107520, height: 73728 };
+  const grid = (pixelWidth: number, pixelHeight: number, scale = 1) => ({
+    x: -31248, y: -12288, width: pixelWidth * scale, height: pixelHeight * scale,
+    scale, pixelWidth, pixelHeight,
+  });
+
+  it('reuses a prior surface without resampling or clipping a negative-position camera', () => {
+    const desired = grid(1430, 835, 8);
+    const reused = fitLiveTerrainBuffer(desired, grid(1491, 902, 11), world);
+    expect(reused).toEqual(grid(1491, 902, 8));
+    const smaller = fitLiveTerrainBuffer(desired, grid(2048, 1600), world);
+    expect(smaller).toEqual(grid(1536, 896, 8));
+    expect(fitLiveTerrainBuffer(desired, undefined, world)).toBe(desired);
+    expect(fitLiveTerrainBuffer(smaller, smaller, world)).toBe(smaller);
+  });
+
+  it('never grows through a world edge or across the live buffer budget', () => {
+    const prior = grid(2048, 1200);
+    const current = grid(1025, 513, 3);
+    const edge = { ...world, width: current.x - world.x + current.width + 1 };
+    expect(fitLiveTerrainBuffer(current, prior, edge)).toEqual(grid(1025, 576, 3));
+    const corner = { ...edge, height: current.y - world.y + current.height };
+    expect(fitLiveTerrainBuffer(current, prior, corner)).toBe(current);
+    for (const keep of [grid(3840, 2160), grid(1201, 201), grid(1025, 707, 1.25), grid(2070, 2010)])
+      expect(fitLiveTerrainBuffer(keep, prior, world)).toBe(keep);
+  });
+
+  it('keeps the complete logical rectangle and exact sampling pitch through a zoom sweep', () => {
+    let previous = grid(1920, 1080);
+    for (let i = 0; i < 160; i++) {
+      const current = grid(256 + i * 12, 256 + i * 7, i % 31 + 1);
+      const next = fitLiveTerrainBuffer(current, previous, world);
+      expect([next.x, next.y, next.scale]).toEqual([current.x, current.y, current.scale]);
+      expect(next.width).toBe(next.pixelWidth * current.scale);
+      expect(next.height).toBe(next.pixelHeight * current.scale);
+      expect(next.width).toBeGreaterThanOrEqual(current.width);
+      expect(next.height).toBeGreaterThanOrEqual(current.height);
+      expect(next.width).toBeLessThanOrEqual(current.width * 1.125);
+      expect(next.height).toBeLessThanOrEqual(current.height * 1.125);
+      previous = next;
+    }
+  });
+});
 
 function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number,
   options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady' | 'openLive'> & { realCamera?: boolean; display?: boolean } = {}) {

@@ -21,8 +21,12 @@ it.skipIf(process.platform!=='linux')('matches Canvas terrain composition with G
         clearTimeout(timer);if(code||result?.error||!result)reject(new Error((result?.error||'Exit '+code)+'\n'+logs));else done(result);
       });
     });
-    await writeFile('/tmp/noitamap-gpu-viewport-probe.json', JSON.stringify(result));
+    await writeFile(resolve(tmpdir(), 'noitamap-gpu-viewport-probe.json'), JSON.stringify(result));
     expect(result.diagnostics).toEqual([]);expect(result.samples).toHaveLength(42);
+    // None of the 35 new frames may block on an optional cache validation.
+    expect(result.firstVisits).toBe(0);
+    expect(result.checks).toBe(7);
+    expect(result.rejected).toBe(1);
     for(const s of result.samples){
       expect(s.differences,JSON.stringify(s)).toBe(0);
 

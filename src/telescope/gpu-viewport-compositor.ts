@@ -223,8 +223,7 @@ export async function createGPUViewportCompositor(
   const program = gl.createProgram()!;
   const data = gl.createTexture()!, color = gl.createTexture()!;
   const terrainTarget = gl.createFramebuffer()!, transparent = new Float32Array(4);
-  const viewTarget = gl.createFramebuffer();
-  const views = new Map<TerrainViewportPlan, { texture: WebGLTexture; pixels: number }>();
+  const views = new Map<TerrainViewportPlan, { texture: WebGLTexture; pixels: number; checked: boolean }>();
   let retainedPixels = 0;
   let disposed = false, frameWidth = 0, frameHeight = 0, capacityWidth = 0, capacityHeight = 0, camera = '';
   const dispose = () => {
@@ -232,7 +231,7 @@ export async function createGPUViewportCompositor(
     for (const view of views.values()) gl.deleteTexture(view.texture);
     views.clear();
     gl.deleteProgram(program); gl.deleteTexture(data); gl.deleteTexture(color);
-    gl.deleteFramebuffer(terrainTarget); gl.deleteFramebuffer(viewTarget);
+    gl.deleteFramebuffer(terrainTarget);
   };
   try {
     await linkTerrainProgram(gl, program, vertex, fragment, signal);
@@ -323,6 +322,18 @@ export async function createGPUViewportCompositor(
       if (camera !== key) { upload(resources, plan, 0); camera = key; }
       return composite(plan);
     }
+    function usable(texture: WebGLTexture) {
+      const previous = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, terrainTarget);
+      try {
+        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        return gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      } finally {
+        // Restore the terrain target and release its reference to the cached view.
+        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previous);
+      }
+    }
     return {
       bytes: payload.byteLength, render, dispose,
       covering(area: { x: number; y: number; width: number; height: number }, maxScale: number) {
@@ -337,37 +348,38 @@ export async function createGPUViewportCompositor(
         if (disposed) throw new DOMException('Terrain view disposed', 'AbortError');
         const cached = views.get(plan);
         if (cached) {
-          views.delete(plan); views.set(plan, cached);
+          views.delete(plan);
+          // An optional texture allocation can fail on low-memory adapters.
+          // Only synchronize on a real return visit, once per retained view.
+          if (!cached.checked && !usable(cached.texture)) {
+            retainedPixels -= cached.pixels;
+            gl.deleteTexture(cached.texture);
+            return render(resources, plan);
+          }
+          cached.checked = true;
+          views.set(plan, cached);
           return composite(plan, cached.texture);
         }
         const pixels = plan.pixelWidth * plan.pixelHeight, budget = 16 * 1024 * 1024;
-        if (!viewTarget || pixels > budget) return render(resources, plan);
+        const frame = render(resources, plan);
+        if (pixels > budget || gl.drawingBufferWidth < frameWidth || gl.drawingBufferHeight < frameHeight ||
+            (gl.READ_FRAMEBUFFER_BINDING !== undefined && gl.getParameter(gl.READ_FRAMEBUFFER_BINDING))) return frame;
         while (retainedPixels + pixels > budget) {
           const [old, entry] = views.entries().next().value!;
           views.delete(old); retainedPixels -= entry.pixels; gl.deleteTexture(entry.texture);
         }
-        const key = begin(plan);
-        if (camera !== key) { upload(resources, plan, 0); camera = key; }
-        // Store the final, clipped view on the GPU. A return trip samples it
-        // directly without repeating the terrain or scene-mask shaders.
+        // Store the completed frame by a GPU-to-GPU copy. The dedicated
+        // display context reads the default framebuffer here. Its terrain
+        // shader writes to DRAW_FRAMEBUFFER only and restores it first.
         const texture = gl.createTexture();
-        if (!texture) return composite(plan);
-        gl.activeTexture(gl.TEXTURE0); configure(texture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, frameWidth, frameHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        const previous = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, viewTarget);
-        let complete = false;
+        if (!texture) return frame;
         try {
-          gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-          complete = gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-          if (complete) composite(plan);
-        } catch (error) { gl.deleteTexture(texture); throw error; }
-        finally { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previous); }
-        // Low-memory devices can still present directly if the optional
-        // texture could not be allocated at this resolution.
-        if (!complete) { gl.deleteTexture(texture); return composite(plan); }
-        views.set(plan, { texture, pixels }); retainedPixels += pixels;
-        return composite(plan, texture);
+          gl.activeTexture(gl.TEXTURE0); configure(texture);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, frameWidth, frameHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, frameWidth, frameHeight);
+        } catch { gl.deleteTexture(texture); return frame; }
+        views.set(plan, { texture, pixels, checked: false }); retainedPixels += pixels;
+        return frame;
       },
       async renderBitmap(resources: Resources, plan: TerrainViewportPlan, checkpoint: () => Promise<void>) {
         if (plan.pixelHeight > maximum) return renderWorkerViewport(plan, part => render(resources, part) as OffscreenCanvas, checkpoint);

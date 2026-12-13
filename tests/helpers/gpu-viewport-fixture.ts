@@ -25,6 +25,16 @@ export async function run() {
   const samples:any[]=[];
   const ownership=createInstantClip(owners,[]);
   const read=(image:any)=>image.getContext('2d').getImageData(0,0,image.width,image.height).data;
+  const gl = resources.renderer.gl;
+  const status = gl.checkFramebufferStatus.bind(gl);
+  let checks = 0, rejected = 0, firstVisits = 0;
+  gl.checkFramebufferStatus = (target: number) => {
+    const answer = status(target);
+    checks++;
+    // Simulate a low-memory adapter refusing one optional cached image.
+    if (checks === 3) { rejected++; return 0; }
+    return answer;
+  };
   try {
     for(const [cx,cy,scale] of [[-235,3581,3.073750362576023],[-2445,1522,.625],[-235,3581,1],[-2445,1522,.5],
       [198,-29083,1.25],[-160,20116,1.25],[-17920, -7168,2.125]]) {
@@ -46,7 +56,9 @@ export async function run() {
           const returning=index===positions.length-1;
           const cached=returning ? gpu.covering(plan,plan.scale) : undefined;
           if(returning && (!cached || cached.x!==first.x || cached.y!==first.y)) throw new Error('Missing previously drawn GPU view');
+          const beforeChecks = checks;
           const start=performance.now(), image=gpu.present(resources,cached ?? plan), actualMs=performance.now()-start;
+          if (!returning) firstVisits += checks - beforeChecks;
           const a=read(image);
           let differences=0,maxDifference=0,visiblePixels=0,alphaDifferences=0;
           for(let i=0;i<a.length;i++)if(a[i]!==b[i]){differences++;maxDifference=Math.max(maxDifference,Math.abs(a[i]-b[i]));if(i%4===3)alphaDifferences++;}
@@ -61,6 +73,6 @@ export async function run() {
         }
       } finally {reference.dispose();}
     }
-    return {seed:gen.seed,samples,scope:'Native software GLES: GPU clipping versus existing Canvas composition; no hardware performance claim.'};
+    return {seed:gen.seed,samples,checks,rejected,firstVisits,scope:'Native software GLES: GPU clipping versus existing Canvas composition; no hardware performance claim.'};
   } finally {gpu.dispose();ownership.dispose();resources.invalidate();releaseParallelWorlds();}
 }

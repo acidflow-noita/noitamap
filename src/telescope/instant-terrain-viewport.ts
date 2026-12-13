@@ -161,6 +161,25 @@ function planArea(visible: ViewportTerrainBounds, bounds: ViewportTerrainBounds,
   return { x: left, y: top, width: pixelWidth * scale, height: pixelHeight * scale, scale, pixelWidth, pixelHeight };
 }
 
+/** Resizing a WebGL canvas can force the browser to wait for the GPU.
+ * Reuse its dimensions on neighboring zoom steps by extending only the
+ * trailing margins. Keep the existing grid origin, scale and world clip.
+ * Limit growth to one eighth per axis and leave large buffers unchanged. */
+export function fitLiveTerrainBuffer(plan: InstantTerrainViewportPlan, previous: InstantTerrainViewportPlan | undefined,
+  bounds: ViewportTerrainBounds): InstantTerrainViewportPlan {
+  if (!previous || plan.pixelWidth < 256 || plan.pixelHeight < 256 || !Number.isInteger(plan.scale)) return plan;
+  const fit = (n: number, before: number, available: number) => {
+    const step = n >= 1024 ? 128 : n >= 512 ? 64 : 32;
+    const target = n <= before && before <= n * 1.125 ? before : Math.ceil(n / step) * step;
+    return target * plan.scale <= available ? target : n;
+  };
+  const pixelWidth = fit(plan.pixelWidth, previous.pixelWidth, bounds.x + bounds.width - plan.x);
+  const pixelHeight = fit(plan.pixelHeight, previous.pixelHeight, bounds.y + bounds.height - plan.y);
+  if ((pixelWidth === plan.pixelWidth && pixelHeight === plan.pixelHeight) || pixelWidth * pixelHeight > 4 * 1024 * 1024)
+    return plan;
+  return { ...plan, pixelWidth, pixelHeight, width: pixelWidth * plan.scale, height: pixelHeight * plan.scale };
+}
+
 const releaseImage = releaseTerrainImage;
 
 /** Split coverage instead of painting an old frame beneath a newer one: air
@@ -801,8 +820,10 @@ export function createInstantTerrainViewport(options: {
     const right = Math.min(visible.width * .18, Math.max(0, destination.x + destination.width - visible.x - visible.width));
     const bottom = Math.min(visible.height * .18, Math.max(0, destination.y + destination.height - visible.y - visible.height));
     const margin = 32 * scale;
-    const region = options.cachedLiveFrame?.(coverage, maxScale) ?? planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
-      width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!;
+    const region = options.cachedLiveFrame?.(coverage, maxScale) ?? fitLiveTerrainBuffer(
+      planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
+        width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!,
+      livePlan, bounds);
     try {
       const canvas = options.liveFrame!(region);
       if (canvas) { livePlan = region; liveCanvas = canvas; scheduleSave(); return { canvas, plan: region, bounds }; }
