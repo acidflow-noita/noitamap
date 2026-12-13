@@ -128,7 +128,7 @@ export class InstantTerrainWorkerClient {
 
 interface Slot {
   viewportProgram?: import('./gpu-viewport-compositor').ViewportProgram;
-  materialGrid?: Promise<import("./world-material-sampler").WorldMaterialLattice | undefined>;
+  materialGrid?: Promise<import("./world-material-sampler").SampledLattice | undefined>;
   released?: boolean;
   direct?: boolean;
   probe?: ReturnType<typeof probeDirectTerrainContext>;

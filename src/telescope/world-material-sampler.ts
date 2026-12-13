@@ -8,11 +8,13 @@ import { WANG_PARAMS_BY_ID } from 'noita-telescope-full-pixels/engine_resolve/en
 import { computeMaterialNoiseDensity, DEFAULT_PARAMS, K, resolvePixel, setTopo2WorldOffX } from 'noita-telescope-full-pixels/engine_resolve/topo2_resolve.js';
 import { BIOME_FILL, uniformBlocks, verticalMaterialSampler } from './plane-material-field';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-metadata';
+import { pairOffset, type MaterialPairs } from './terrain-upload-codec';
 
 type SeedTerrain = Pick<GenerationResult, 'tileLayers' | 'biomeData' | 'worldSize' | 'seed'>;
 export interface WorldMaterialLattice {
   GW: number; GH: number; cov: Float32Array; mat: Uint16Array; chunkCovered: Uint8Array;
 }
+export type SampledLattice = WorldMaterialLattice | (Omit<WorldMaterialLattice, 'cov' | 'mat'> & { pairs: MaterialPairs });
 type WangLayer = TileLayer & {
   minX: number; minY: number; mapH: number;
   validChunks?: ReadonlySet<string>;
@@ -82,18 +84,34 @@ export function createWorldWangGrid(tileLayers: TileLayer[], worldSize: number, 
   return { grid, chunk };
 }
 
+function latticeSamples(lattice: SampledLattice) {
+  const { GW, GH } = lattice;
+  if ('pairs' in lattice) {
+    const { pairs } = lattice;
+    const offset = (x: number, y: number) => {
+      const col = wrap(x, GW);
+      return pairOffset(pairs, col, wrap(y, GH) * GW + col);
+    };
+    return {
+      cval: (x: number, y: number) => pairs.data[offset(x, y)],
+      mval: (x: number, y: number) => pairs.data[offset(x, y) + pairs.width],
+    };
+  }
+  const position = (x: number, y: number) => wrap(y, GH) * GW + wrap(x, GW);
+  return {
+    cval: (x: number, y: number) => lattice.cov[position(x, y)],
+    mval: (x: number, y: number) => lattice.mat[position(x, y)],
+  };
+}
+
 /** Resolve the native material underneath placed scenes without allocating
  * the full world lattice. Parallel worlds retain their absolute noise phase. */
-export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, seed }: SeedTerrain, prepared?: WorldMaterialLattice, classifyUniform = false) {
+export function createWorldMaterialSampler({ tileLayers, biomeData, worldSize, seed }: SeedTerrain, prepared?: SampledLattice, classifyUniform = false) {
   const height = biomeData.pixels.length / worldSize;
   // The interactive renderer already generated the global lattice. Scene edges
   // can read those exact same materials in any PW without cooking a Wang chunk.
   const fallback = prepared ? undefined : createWorldWangGrid(tileLayers, worldSize, height);
-  const position = (x: number, y: number) => wrap(y, prepared!.GH) * prepared!.GW + wrap(x, prepared!.GW);
-  const grid = prepared ? {
-    cval: (x: number, y: number) => prepared.cov[position(x, y)],
-    mval: (x: number, y: number) => prepared.mat[position(x, y)],
-  } : fallback!.grid;
+  const grid = prepared ? latticeSamples(prepared) : fallback!.grid;
   const covered = prepared ? (x: number, y: number) => prepared.chunkCovered[y * worldSize + x]
     : (x: number, y: number) => fallback!.chunk(x, y).covered;
   return createWorldGridSampler({ biomeData, worldSize, seed }, grid, covered, classifyUniform);

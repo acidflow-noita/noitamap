@@ -134,8 +134,9 @@ describe.skipIf(process.platform !== "linux")("shared terrain resources with nat
       // CPU double and GPU float noise have rare contour threshold differences.
       expect(sample.mismatches / sample.pixels, JSON.stringify(sample)).toBeLessThan(0.0005);
     }
-    // All three planes use just the original world lattice.
-    expect(result.elevatorLatticeBytes).toBe(Math.floor(70 * 512 / 10) * Math.floor(48 * 512 / 10) * 6);
+    // All three planes and native edge readers share the striped lattice.
+    const columns = Math.floor(70 * 512 / 10);
+    expect(result.elevatorLatticeBytes).toBe(columns * Math.floor(48 * 512 / 10) + Math.ceil(columns / 8) * 512 * 4);
     // Firefox must not security-clear a large null-allocated texture on the
     // first partial upload. Observe the real resource creation calls.
     expect(result.elevatorUninitializedUploads).toBe(0);

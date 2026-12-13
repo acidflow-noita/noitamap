@@ -1,5 +1,4 @@
-/** The same lossless runs back the disk cache and the optional GPU upload.
- * CPU consumers keep the dense material and coverage arrays. */
+/** The same lossless runs back the disk cache and the optional GPU upload. */
 type Runs = {
   coverage: Uint32Array;
   materials: Uint16Array;
@@ -53,12 +52,16 @@ export function encodeMaterialRuns(cov: Float32Array, mat: Uint16Array): Runs | 
   return { coverage: words, materials: ids, runs: tokens.slice(0, at) };
 }
 
+function validRuns(packet: Runs, cells: number) {
+  return Number.isInteger(cells) && cells > 0 && cells <= MAX_CELLS &&
+    packet?.coverage instanceof Uint32Array && packet.coverage.length === SLOTS &&
+    packet.materials instanceof Uint16Array && packet.materials.length === SLOTS &&
+    packet.runs instanceof Uint16Array && packet.runs.length > 0 &&
+    packet.runs.length <= Math.ceil(cells / 8);
+}
+
 export function decodeMaterialRuns(packet: Runs, cells: number) {
-  if (!Number.isInteger(cells) || cells < 1 || cells > MAX_CELLS ||
-      !(packet?.coverage instanceof Uint32Array) || packet.coverage.length !== SLOTS ||
-      !(packet.materials instanceof Uint16Array) || packet.materials.length !== SLOTS ||
-      !(packet.runs instanceof Uint16Array) || !packet.runs.length ||
-      packet.runs.length > Math.ceil(cells / 8)) return;
+  if (!validRuns(packet, cells)) return;
   const { runs, coverage, materials } = packet;
   const raw = new Uint32Array(cells), mat = new Uint16Array(cells);
   let i = 0;
@@ -105,6 +108,7 @@ function stripeTexture({ runs, coverage, materials }: Runs, cells: number, colum
       const address = stripe * SLOTS + pair;
       let slot = slots[address];
       if (!slot) {
+        if (!(coverage[pair] | materials[pair])) return;
         slot = ++counts[stripe];
         if (slot >= width) return;
         slots[address] = slot;
@@ -121,11 +125,11 @@ function stripeTexture({ runs, coverage, materials }: Runs, cells: number, colum
   if (p === cells) return { width, height, data, indices };
 }
 
-/** Build after successful encoding or decoding in the upload worker. An
+/** Decode directly into the upload texture, checking each referenced pair. An
  * empty range maps to slot zero. The first float row preserves coverage
  * bits and the second holds integer IDs, all exactly representable in f32. */
 export function materialPairTexture(packet: Runs, cells: number, columns?: number) {
-  if (!Number.isSafeInteger(cells) || cells < 1 || cells > MAX_CELLS) return;
+  if (!validRuns(packet, cells)) return;
   if (columns !== undefined && Number.isInteger(columns) && columns > 0 && columns <= MAX_COLUMNS && cells % columns === 0) {
     const compact = stripeTexture(packet, cells, columns);
     if (compact) return compact;
@@ -143,10 +147,19 @@ export function materialPairTexture(packet: Runs, cells: number, columns?: numbe
       continue;
     }
     const slot = (token & (SLOTS - 1)) + 1, end = p + (token >>> 10) + 1;
-    if (end > cells) return;
+    if (end > cells || !(coverage[slot - 1] | materials[slot - 1])) return;
     while (p < end) indices[p++] = slot;
   }
   if (p === cells) return { width, height: 2, data, indices };
+}
+
+export type MaterialPairs = NonNullable<ReturnType<typeof materialPairTexture>>;
+
+/** The shader and native scene edges sample the same two adjacent rows.
+ * Supply a wrapped world column, including the short final stripe of NG+. */
+export function pairOffset(pairs: MaterialPairs, column: number, index: number) {
+  return pairs.indices[index] +
+    (pairs.indices instanceof Uint8Array ? (column >> pairStripeShift) * 2 * pairs.width : 0);
 }
 
 /** Atlas padding and unused liquid/plant table rows contain long zero spans.

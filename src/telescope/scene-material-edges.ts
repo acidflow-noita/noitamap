@@ -5,7 +5,7 @@ import { EDGE_DECAL_HALO, initEdgeDecalAtlas, stampEdgeDecals } from 'noita-tele
 import { sceneMaterialGrid } from './scene-material-grid';
 import { createGenerationCheckpoint } from './generation-task';
 import type { GenerationResult } from './telescope-adapter';
-import type { WorldMaterialLattice } from './world-material-sampler';
+import type { SampledLattice } from './world-material-sampler';
 import Flatbush from 'flatbush';
 
 const worldSampler = loadOnce(() => import('./world-material-sampler'));
@@ -15,7 +15,7 @@ export type SceneGrid = ReturnType<typeof sceneMaterialGrid> & { clip?: {x:numbe
 export type EdgePlacement = TerrainScene & { entranceOrigin?: {x: number; y: number} };
 type EdgeField = { seed: number; worldSize: number; biomeData: {pixels: ArrayLike<number>} };
 export type SceneEdgeWorld = EdgeField & {
-  lattice?: WorldMaterialLattice;
+  lattice?: SampledLattice;
   materialAt(x: number, y: number): number;
   readMaterials?(cells: Int16Array, x: number, y: number, width: number, height: number, current: () => boolean): Promise<void>;
   current(): boolean;

@@ -121,12 +121,14 @@ function compactUpload(upload: TerrainUpload, limit: number, cave?: { seed: numb
 type CompactUpload = NonNullable<ReturnType<typeof compactUpload>>;
 
 type RestoredUpload = TerrainUpload & { sinHash?: SeedTexture; pairs?: ReturnType<typeof materialPairTexture> };
-function withPairs(upload: RestoredUpload, compact: CompactUpload, indexed: boolean): RestoredUpload {
-  if (!indexed) return upload;
-  const grid = compact.engine.lattice;
-  // The original two textures remain valid if the optional allocation fails.
-  try { return { ...upload, pairs: materialPairTexture(grid, grid.GW * grid.GH, grid.GW) }; }
-  catch { return upload; }
+function indexedGrid({ engine: { lattice } }: CompactUpload) {
+  const { GW, GH, chunkCovered } = lattice;
+  // A direct render can use the same palette on the GPU and at scene
+  // edges. Retain the dense fallback if the optional allocation fails.
+  try {
+    const pairs = materialPairTexture(lattice, GW * GH, GW);
+    if (pairs) return { GW, GH, chunkCovered, pairs };
+  } catch { /* Retry with the ordinary material planes. */ }
 }
 
 function restoreUpload(upload: CompactUpload, limit: number, indexed: boolean, seed?: number): RestoredUpload | undefined {
@@ -140,16 +142,18 @@ function restoreUpload(upload: CompactUpload, limit: number, indexed: boolean, s
   if (!pixels) return;
   const table = decodeTextureWords(liquids.data, liquids.width * liquids.height * 4);
   if (!table) return;
-  const planes = decodeMaterialRuns(engine.lattice, GW * GH);
+  const grid = indexed ? indexedGrid(upload) : undefined;
+  const planes = grid ?? decodeMaterialRuns(engine.lattice, GW * GH);
   if (!planes) return;
   const { caves, ...rest } = upload;
   const sinHash = seed === undefined ? undefined : unpackCaves(seed, caves);
-  return withPairs({
+  return {
     ...rest, ...(sinHash && { sinHash }),
-    engine: { ...engine, lattice: { GW, GH, ...planes, chunkCovered } },
+    ...(grid && { pairs: grid.pairs }),
+    engine: { ...engine, lattice: grid ?? { GW, GH, ...planes, chunkCovered } },
     resources: { ...resources, atlas: { ...atlas, data: new Uint8Array(pixels.buffer) } },
     liquids: { ...liquids, data: new Float32Array(table.buffer) },
-  }, upload, indexed);
+  };
 }
 
 /** The early worker restore and the build path must agree on cache formats.
@@ -184,7 +188,10 @@ export async function cachedTerrainUpload(world: string | undefined, limit: numb
   const compact = compactUpload(upload, limit, cave);
   if (compact) {
     await saveWorldParts(world, runsVersion, new Map([[String(limit), compact]]), 'clone');
-    return withPairs(upload, compact, indexed);
+    // The builder still owns its original planes. Only send the palette
+    // view over the worker boundary when the direct renderer accepts it.
+    const lattice = indexed ? indexedGrid(compact) : undefined;
+    return lattice ? { ...upload, engine: { ...upload.engine, lattice }, pairs: lattice.pairs } : upload;
   }
   const { engine } = upload;
   const lattice = packTerrainLattice(engine.lattice, engine.width, engine.height);

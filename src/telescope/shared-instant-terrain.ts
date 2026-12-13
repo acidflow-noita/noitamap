@@ -159,7 +159,7 @@ export class SharedInstantTerrainResources {
   private builds = 0;
   private commonUploads = 0;
   private planeUploads = 0;
-  materialLattice?: import("./world-material-sampler").WorldMaterialLattice;
+  materialLattice?: import("./world-material-sampler").SampledLattice;
   private latticeBytes = 0;
   private liquidRow = 0;
   private liquidUniform: any;
@@ -285,7 +285,8 @@ export class SharedInstantTerrainResources {
       };
       this.commonUploads += Object.keys(this.common).length - (reuseFixed ? 3 : 0);
       if (opts.worldCacheKey) this.materialLattice = engine.lattice;
-      this.latticeBytes = engine.lattice.GW * engine.lattice.GH * 6;
+      this.latticeBytes = engine.lattice.pairs
+        ? engine.lattice.pairs.indices.byteLength + engine.lattice.pairs.data.byteLength : GW * GH * 6;
       for (const plane of [0, -1, 1] as VerticalPlane[]) {
         let map = biomeData;
         if (plane !== 0) {

@@ -343,8 +343,11 @@ export async function verifySharedTerrainResources() {
   if (!runs) throw Error('Expected a compressible material lattice');
   const pairs = materialPairTexture(runs, grid.mat.length, grid.GW);
   if (!(pairs?.indices instanceof Uint8Array)) throw Error('Expected an eight-bit striped terrain upload');
+  const indexed = (pairs: NonNullable<ReturnType<typeof materialPairTexture>>) => ({
+    ...upload, pairs, engine: { ...upload.engine, lattice: { GW: grid.GW, GH: grid.GH, chunkCovered: grid.chunkCovered, pairs } },
+  });
   await shaftOwner.ensureResources(generation.tileLayers, generation.biomeData,
-    { ...options, upload: { ...upload, pairs } });
+    { ...options, upload: indexed(pairs) });
   const indexedUploadedBytes = payloadBytes("elevator");
   const elevatorChunkFormats = chunkFormats(shaftOwner, shaftRenderer);
   const elevatorUploadCount = uploads("elevator").length;
@@ -398,7 +401,7 @@ export async function verifySharedTerrainResources() {
   const wide = materialPairTexture(runs, grid.mat.length);
   if (!(wide?.indices instanceof Uint16Array)) throw Error('Expected whole-world material table');
   await shaftOwner.ensureResources(generation.tileLayers, generation.biomeData,
-    { ...options, upload: { ...upload, pairs: wide } });
+    { ...options, upload: indexed(wide) });
   for (const sample of samples) {
     shaftOwner.setPlane(sample.plane);
     if (difference(expected.get(sample)!, pixels(shaftRenderer, () => shaftOwner.render(view(sample)))))

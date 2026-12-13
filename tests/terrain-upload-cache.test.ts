@@ -142,6 +142,10 @@ it('stores complete uploads losslessly, rejects damaged payloads and can still r
   expect(restored.pairs).toBeUndefined();
   const indexed = await readTerrainUpload('world', 4096, undefined, true);
   expect(indexed?.pairs?.indices.length).toBe(lattice.cov.length);
+  expect(indexed?.engine.lattice.pairs).toBe(indexed?.pairs);
+  expect(indexed?.engine.lattice).not.toHaveProperty('cov');
+  expect(indexed?.engine.lattice).not.toHaveProperty('mat');
+  expect(indexed?.engine.lattice.chunkCovered).toEqual(lattice.chunkCovered);
   expect(indexed?.pairs?.indices).toBeInstanceOf(Uint8Array);
   expect(indexed?.pairs?.data[(51 >> 3) * 512 + indexed.pairs.indices[51]]).toBe(-1);
   expect(stored.pairs).toBeUndefined();
@@ -154,6 +158,9 @@ it('stores complete uploads losslessly, rejects damaged payloads and can still r
   for (const mutate of [
     (x: any) => { x.engine.lattice.GW = 1e9; },
     (x: any) => { x.engine.lattice.runs = new Uint16Array(0); },
+    (x: any) => { x.engine.lattice.coverage.fill(0); x.engine.lattice.materials.fill(0); },
+    (x: any) => { x.engine.lattice.materials = x.engine.lattice.materials.slice(1); },
+    (x: any) => { x.engine.lattice.coverage = new Float32Array(1024); },
     (x: any) => { x.engine.lattice.chunkCovered[3] = 2; },
     (x: any) => { x.resources.atlas.data = new Uint32Array([0]); },
     (x: any) => { x.liquids.width = 1e9; },
@@ -163,6 +170,7 @@ it('stores complete uploads losslessly, rejects damaged payloads and can still r
     mutate(copy);
     entries.set(key, copy);
     expect(await readTerrainUpload('world', 4096)).toBeUndefined();
+    expect(await readTerrainUpload('world', 4096, 123, true)).toBeUndefined();
   }
   entries.set('world/terrain/4096', fresh);
   expect(await readTerrainUpload('world', 4096)).toBe(fresh);
@@ -178,6 +186,11 @@ it('recovers the matching cave texture and ignores missing, stale or damaged ext
   await cachedTerrainUpload('seed', 4096, async () => fresh, 'miss', live);
   const direct = await cachedTerrainUpload('direct', 4096, async () => fresh, 'miss', live, true);
   expect(direct.pairs?.indices.length).toBe(fresh.engine.lattice.mat.length);
+  expect(direct.engine.lattice).not.toHaveProperty('mat');
+  expect(direct.engine.lattice).not.toHaveProperty('cov');
+  const copy = structuredClone(direct);
+  expect(copy.engine.lattice.pairs).toBe(copy.pairs);
+  expect(fresh.engine.lattice.mat.length).toBeGreaterThan(0);
   expect(entries.get('direct/terrain/runs-v1/4096').pairs).toBeUndefined();
   const stored = entries.get('seed/terrain/runs-v1/4096');
   expect(stored.caves.words.byteLength).toBeLessThan(texture.data.byteLength / 4);

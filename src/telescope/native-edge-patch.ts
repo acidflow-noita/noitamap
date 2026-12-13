@@ -1,11 +1,12 @@
 import { EDGE_DECAL_HALO } from 'noita-telescope-full-pixels/edge_decals.js';
 import { createGenerationCheckpoint } from './generation-task';
 import { WORLD_TOP } from './terrain-metadata';
-import type { WorldMaterialLattice } from './world-material-sampler';
+import { pairOffset } from './terrain-upload-codec';
+import type { SampledLattice } from './world-material-sampler';
 
 /** Each slot only needs the lattice under this native patch and its halo.
  * Retain absolute sample coordinates to preserve noise across repeated worlds. */
-export function edgeLatticeWindow(lattice: WorldMaterialLattice, worldSize: number, x: number, y: number,
+export function edgeLatticeWindow(lattice: SampledLattice, worldSize: number, x: number, y: number,
   width: number, height: number) {
   // Sixteen cells cover the largest shipped Wang warp, rounding and interpolation.
   const margin = 16, pad = EDGE_DECAL_HALO;
@@ -16,6 +17,24 @@ export function edgeLatticeWindow(lattice: WorldMaterialLattice, worldSize: numb
   const cov = new Float32Array(cols * rows), mat = new Uint16Array(cols * rows);
   const { GW, GH } = lattice;
   const wrap = (n: number, size: number) => (n % size + size) % size;
+  if ('pairs' in lattice) {
+    // Expand only the requested halo. Copy coverage as words to preserve
+    // signed zero and every floating-point bit through the worker handoff.
+    const { pairs } = lattice;
+    const source = new Uint32Array(pairs.data.buffer, pairs.data.byteOffset, pairs.data.length);
+    const dest = new Uint32Array(cov.buffer);
+    for (let row = 0; row < rows; row++) {
+      const line = wrap(top + row, GH) * GW;
+      let column = wrap(left, GW);
+      for (let col = 0; col < cols; col++) {
+        const at = pairOffset(pairs, column, line + column);
+        dest[row * cols + col] = source[at];
+        mat[row * cols + col] = pairs.data[at + pairs.width];
+        if (++column === GW) column = 0;
+      }
+    }
+    return { left, top, cols, rows, cov, mat };
+  }
   for (let row = 0; row < rows; row++) {
     const line = wrap(top + row, GH) * GW;
     for (let col = 0; col < cols;) {

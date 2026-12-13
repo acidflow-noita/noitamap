@@ -1,4 +1,5 @@
 import { edgeLatticeWindow } from '../src/telescope/native-edge-patch';
+import { encodeMaterialRuns, materialPairTexture } from '../src/telescope/terrain-upload-codec';
 import { expect, it, vi } from 'vitest';
 import { GENERATOR_CONFIG } from '../lib/noita-telescope-vm/js/generator_config.js';
 import { createMaterialField } from '../lib/noita-telescope-vm/js/engine_resolve/material_field.js';
@@ -99,6 +100,25 @@ it('leaves dark template cells open when reserving the captured part of the moun
   expect([...mask.airBits!]).toEqual([4]);
 });
 
+it('copies exact coverage bits and material IDs when one edge patch wraps across several short rows', () => {
+  const GW = 28, GH = 1024, chunkCovered = Uint8Array.of(1);
+  const words = new Uint32Array(GW * GH), mat = new Uint16Array(words.length);
+  for (let row = 0; row < GH; ++row) {
+    words.fill(row % 2 ? 0x80000000 : 0x7fa12345, row * GW, row * GW + 19);
+    mat.fill(row % 3 ? 65535 : 0, row * GW + 19, (row + 1) * GW);
+  }
+  const cov = new Float32Array(words.buffer);
+  const runs = encodeMaterialRuns(cov, mat)!;
+  const original = edgeLatticeWindow({ GW, GH, chunkCovered, cov, mat }, 64, -16500, -7168, 512, 128);
+  expect(original.cols).toBeGreaterThan(2 * GW);
+  for (const width of [GW, undefined]) {
+    const pairs = materialPairTexture(runs, words.length, width)!;
+    const patch = edgeLatticeWindow({ GW, GH, chunkCovered, pairs }, 64, -16500, -7168, 512, 128);
+    expect(Buffer.from(patch.cov.buffer).equals(Buffer.from(original.cov.buffer))).toBe(true);
+    expect(Buffer.from(patch.mat.buffer).equals(Buffer.from(original.mat.buffer))).toBe(true);
+  }
+});
+
 it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world boundaries on a %i-column map', worldSize => {
   const layers = [region(3, [0x000042, 0x103344, 0, 0x909090], false), region(4, [0xebcd01, 0, 0x36311e], true)];
   const biomeData = { pixels: new Uint32Array(worldSize * 48).fill(GENERATOR_CONFIG.coalmine.color) };
@@ -109,6 +129,15 @@ it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world
   const sample = createWorldMaterialSampler(terrain);
   const worker = createWorldMaterialSampler(terrain, undefined, true);
   const restored = createWorldMaterialSampler(terrain, expected.lattice as WorldMaterialLattice);
+  const lattice = expected.lattice as WorldMaterialLattice;
+  const { GW, GH, cov, mat, chunkCovered } = lattice;
+  const runs = encodeMaterialRuns(cov, mat)!;
+  const palettes = [GW, undefined].map(columns => ({
+    GW, GH, chunkCovered, pairs: materialPairTexture(runs, cov.length, columns)!,
+  }));
+  expect(palettes[0].pairs.indices).toBeInstanceOf(Uint8Array);
+  expect(palettes[1].pairs.indices).toBeInstanceOf(Uint16Array);
+  const indexed = palettes.map(grid => createWorldMaterialSampler(terrain, grid));
   const ids = new Set<number>();
   for (const pw of [-1, 0, 1]) for (const cx of [3, 4, 5, 6, 7]) {
     const origin = (pw * worldSize - worldSize / 2 + cx) * 512;
@@ -116,6 +145,7 @@ it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world
       const id = sample(origin + dx, y);
       ids.add(id);
       expect(restored(origin + dx, y)).toBe(id);
+      for (const read of indexed) expect(read(origin + dx, y)).toBe(id);
       expect(worker(origin + dx, y)).toBe(id);
       expect(id, `pw ${pw}, x ${origin + dx}, y ${y}`).toBe(expected.materialAt(origin + dx, y));
     }
@@ -129,12 +159,17 @@ it.each([8, 10])('samples the full Wang resolver across chunk and parallel-world
       const y = plane * WORLD_HEIGHT + dy;
       expect(sample(x, y), `plane ${plane}, x ${x}, y ${y}`).toBe(native(x, y));
       expect(worker(x, y)).toBe(native(x, y));
+      for (const read of indexed) expect(read(x, y)).toBe(native(x, y));
     }
   }
-  const lattice = expected.lattice as WorldMaterialLattice;
   for (const [x, y] of [[-worldSize * 512 - 56, -40], [38, 8], [worldSize * 512 + 488, 474],
     [-33, -WORLD_HEIGHT], [worldSize * 512, WORLD_HEIGHT + 493]]) {
     const part = edgeLatticeWindow(lattice, worldSize, x, y, 128, 128);
+    for (const grid of palettes) {
+      const region = edgeLatticeWindow(grid, worldSize, x, y, 128, 128);
+      expect(Buffer.from(region.cov.buffer).equals(Buffer.from(part.cov.buffer))).toBe(true);
+      expect(Buffer.from(region.mat.buffer).equals(Buffer.from(part.mat.buffer))).toBe(true);
+    }
     const index = (sx: number, sy: number) => (sy - part.top) * part.cols + sx - part.left;
     const limited = createWorldGridSampler({ seed, worldSize, biomeData }, {
       cval: (sx, sy) => part.cov[index(sx, sy)], mval: (sx, sy) => part.mat[index(sx, sy)],
