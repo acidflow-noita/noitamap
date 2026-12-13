@@ -37,6 +37,21 @@ export const PIXEL_MAP_DRAW_OPTIONS = {
   maxTilesPerFrame: 16,
 };
 
+/** Losing the display canvas clears both the pixels and the 2D drawing state.
+ * OSD may already consider every tile loaded when the browser restores it. */
+export function installCanvasRecovery(viewer: any): void {
+  const surface = viewer.drawer?.canvas;
+  if (!surface?.addEventListener) return;
+  const restored = () => {
+    const drawer = viewer.drawer;
+    if (drawer?.canvas !== surface || !drawer.context) return;
+    drawer.context.imageSmoothingEnabled = PIXEL_MAP_DRAW_OPTIONS.imageSmoothingEnabled;
+    viewer.forceRedraw();
+  };
+  surface.addEventListener('contextrestored', restored);
+  viewer.addOnceHandler('before-destroy', () => surface.removeEventListener('contextrestored', restored));
+}
+
 /** Generated terrain has exact, non-overlapping transparent tile footprints.
  * CanvasDrawer's synthetic one-pixel overlap clears pixels from its neighbor;
  * fractional clear/draw rectangles then leave seams even with every tile ready.

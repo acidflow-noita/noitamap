@@ -59,14 +59,17 @@ const loadCapture = reuseAsset(async () => {
   const rgb = new Uint8ClampedArray(bytes);
   const alpha = new Uint8Array(width * height);
   for (let i = 0; i < alpha.length; i++) { alpha[i] = rgb[i * 4 + 3]; rgb[i * 4 + 3] = 255; }
-  const background = paintedCanvas(rgb, width, height).transferToImageBitmap();
+  const background = paintedCanvas(rgb, width, height, true).transferToImageBitmap();
   self.postMessage({ background }, { transfer: [background] });
   return { rgb, alpha };
 });
 
-function paintedCanvas(rgba: Uint8ClampedArray, width: number, height: number) {
+function paintedCanvas(rgba: Uint8ClampedArray, width: number, height: number, overview = false) {
   const canvas = new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext('2d');
+  // The overview is painted once and kept for the lifetime of the layer.
+  // A GPU reset during startup can otherwise leave a black transferred
+  // bitmap even when the display canvas itself has recovered.
+  const ctx = canvas.getContext('2d', overview ? { willReadFrequently: true } : undefined);
   if (!ctx) throw Error('Sky canvas unavailable');
   ctx.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
   return canvas;
@@ -137,7 +140,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       try {
         const draw = await painter;
         if (current !== selection) return;
-        canvas = paintedCanvas(draw(skyOverviewRect, alpha), width, height);
+        canvas = paintedCanvas(draw(skyOverviewRect, alpha), width, height, true);
       } catch (error) {
         // Published older skies include the neutral foreground. Subtract it
         // before using the bake as light above the original capture.
@@ -145,7 +148,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
         const baked = await bakedOverview(data.overviewUrl, seed);
         if (current !== selection) { baked.close(); return; }
         canvas = new OffscreenCanvas(width, height);
-        const ctx = canvas.getContext('2d')!;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
         ctx.drawImage(baked, 0, 0); baked.close();
         const pixels = ctx.getImageData(0, 0, width, height);
         for (let i = 0; i < pixels.data.length; i += 4) {

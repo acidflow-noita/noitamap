@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
-import { PIXEL_MAP_DRAW_OPTIONS, smoothInstantTile } from '../src/osd-pixel-rendering';
+import { installCanvasRecovery, PIXEL_MAP_DRAW_OPTIONS, smoothInstantTile } from '../src/osd-pixel-rendering';
 
 let OSD: any;
 beforeAll(async () => {
@@ -15,6 +15,24 @@ beforeAll(async () => {
   OSD.pixelDensityRatio = 1;
 });
 afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('redraws restored 2D pixels with nearest sampling and releases the listener when the viewer goes away', () => {
+  const canvas = document.createElement('canvas'), context = canvas.getContext('2d')!;
+  const draw = vi.fn(() => expect(context.imageSmoothingEnabled).toBe(false));
+  const viewer = Object.assign(new OSD.EventSource(), { drawer: { canvas, context }, forceRedraw: draw });
+  installCanvasRecovery(viewer);
+  for (let i = 0; i < 2; ++i) {
+    context.imageSmoothingEnabled = true;
+    canvas.dispatchEvent(new Event('contextrestored'));
+  }
+  expect(draw).toHaveBeenCalledTimes(2);
+  viewer.drawer.canvas = document.createElement('canvas');
+  canvas.dispatchEvent(new Event('contextrestored'));
+  viewer.drawer.canvas = canvas;
+  viewer.raiseEvent('before-destroy');
+  canvas.dispatchEvent(new Event('contextrestored'));
+  expect(draw).toHaveBeenCalledTimes(2);
+});
 
 function firstRequestedLevel(immediateRender: boolean, targetRatio: number) {
   const requested: number[] = [];

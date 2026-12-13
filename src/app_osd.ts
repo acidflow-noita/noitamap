@@ -6,7 +6,7 @@ import { isSimplisticBackground } from './simplistic-background';
 
 import { CHUNK_SIZE } from './constants';
 import { cameraPixelDelta, readCameraMatrix } from './portals/geometry';
-import { loadRasterTile, PIXEL_MAP_DRAW_OPTIONS } from './osd-pixel-rendering';
+import { installCanvasRecovery, loadRasterTile, PIXEL_MAP_DRAW_OPTIONS } from './osd-pixel-rendering';
 import { installTileContinuity } from './osd-tile-continuity';
 import { installTerrainAdmission } from './osd-terrain-admission';
 import { installStaticBackgroundResidency } from './osd-static-background';
@@ -104,6 +104,7 @@ export class AppOSD {
       },
       opacity: 1,
     });
+    installCanvasRecovery(this.viewer);
     installTileContinuity(this.viewer);
     installTerrainAdmission(this.viewer);
     installStaticBackgroundResidency(this.viewer);
