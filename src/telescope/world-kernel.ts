@@ -19,7 +19,7 @@ export async function instantiateWorldKernel(bytes: ArrayBuffer): Promise<WorldK
   const exports = instance.exports as WorldKernel;
   if (!(exports.memory instanceof WebAssembly.Memory) || exports.kernel_version() !== 1 ||
       !['input_ptr', 'output_ptr', 'output_len', 'material_table', 'material_region',
-        'wang_template', 'wang_mines_overlay', 'wang_room_colors', 'wang_region']
+        'wang_template', 'wang_mines_overlay', 'wang_room_colors', 'wang_region', 'wang_scan']
         .every(name => typeof exports[name] === 'function'))
     throw new Error('Unexpected world generation module');
   return exports;

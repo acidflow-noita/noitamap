@@ -83,7 +83,8 @@ async function generateParallelWorld(e: MessageEvent) {
       await loadWangTemplates(config, modules.pngSanitizerMod.loadPNG);
       const { pixels, w, h } = e.data;
       const layers = await modules.tileGenMod.generateBiomeTiles(pixels, w, h, config, seed, ngPlus, 0, gameMode);
-      const spawns = packWorkerSpawns(modules.poiScannerMod.prescanSpawnFunctions(layers, ngPlus > 0, gameMode));
+      const spawns = modules.poiScannerMod.prescanWorkerRows?.(layers, ngPlus > 0, gameMode) ??
+        packWorkerSpawns(modules.poiScannerMod.prescanSpawnFunctions(layers, ngPlus > 0, gameMode));
       const transfer = new Set<ArrayBuffer>();
       if (!Array.isArray(spawns)) transfer.add(spawns.rows.buffer as ArrayBuffer);
       for (const layer of layers) {

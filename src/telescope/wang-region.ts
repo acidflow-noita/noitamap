@@ -82,7 +82,7 @@ function decode(engine: Engine, width: number, height: number, minX: number, min
 export function tryWangRegion(image: Image, width: number, height: number,
   minX: number, minY: number, seed: number, ng: number, extraRerolls: number,
   checkPath: boolean, pathStart: Opening | null, mine: boolean, nightmare: boolean,
-  overlay?: Image, blocked?: readonly number[]) {
+  overlay?: Image, blocked?: readonly number[], finish?: { colors?: Record<string, number[]> }) {
   const engine = worldKernel() as Engine | undefined;
   if (!engine?.wang_region || !littleEndian ||
       !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
@@ -116,7 +116,18 @@ export function tryWangRegion(image: Image, width: number, height: number,
       if (!upload(engine, Uint32Array.from(blocked)) || !engine.wang_room_colors()) return;
       state.blocked = blocked;
     }
-    const flags = (checkPath ? 1 : 0) | (blocked ? 2 : 0) | (mine ? 4 : 0) | (nightmare ? 8 : 0);
+    if (finish?.colors) {
+      const rules: number[] = [];
+      for (const [marker, options] of Object.entries(finish.colors)) {
+        if (!Number.isInteger(+marker) || +marker < 0 || +marker > 0xffffff ||
+            !options?.length || options.length + rules.length + 2 > 1024 ||
+            !options.every(v => Number.isInteger(v) && v >= 0 && v <= 0xffffff)) return;
+        rules.push(+marker, options.length, ...options);
+      }
+      if (!rules.length || !upload(engine, Uint32Array.from(rules))) return;
+    }
+    const flags = (checkPath ? 1 : 0) | (blocked ? 2 : 0) | (mine ? 4 : 0) | (nightmare ? 8 : 0) |
+      (finish ? 16 : 0) | (finish?.colors ? 32 : 0);
     if (!engine.wang_region(handle, width, height, seed, ng, extraRerolls, flags,
         pathStart?.x ?? -1, pathStart?.len ?? 0)) return;
     const result = decode(engine, width, height, minX, minY, pathStart);

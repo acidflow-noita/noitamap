@@ -4,11 +4,16 @@
 use crate::{with_input, with_output};
 use std::cell::RefCell;
 
+#[path = "wang_finish.rs"]
+mod finish;
+
 const HEADER_ROWS: usize = 4;
 const CHECK_ROUTE: u32 = 1;
 const BLOCK_ROOMS: u32 = 2;
 const MINE: u32 = 4;
 const NIGHTMARE: u32 = 8;
+const FINISH: u32 = 16;
+const COLORS: u32 = 32;
 const MAX_RETRIES: u32 = 99;
 const MODULUS: u32 = 0x7fff_ffff;
 
@@ -16,16 +21,20 @@ const MODULUS: u32 = 0x7fff_ffff;
 struct Stream(u32);
 
 impl Stream {
-    fn for_region(seed: u32, ng_plus: u32, width: usize, advance: u32) -> Self {
-        // Noita uses the total seed for warm-up, before the u32 truncation.
-        let total = seed as u64 + ng_plus as u64;
-        let start = if total >= MODULUS as u64 {
-            total / 2
+    fn seeded(total: u64) -> Self {
+        let mut state = Self(if total >= MODULUS as u64 {
+            (total / 2) as u32
         } else {
-            total
-        };
-        let mut s = Self(start as u32);
-        let draws = 1 + (width.min(1024) % 11) as u32 + (total % 12) as u32 + advance;
+            total as u32
+        });
+        state.advance();
+        state
+    }
+
+    fn for_region(seed: u32, ng_plus: u32, width: usize, advance: u32) -> Self {
+        let total = seed as u64 + ng_plus as u64;
+        let mut s = Self::seeded(total);
+        let draws = (width.min(1024) % 11) as u32 + (total % 12) as u32 + advance;
         for _ in 0..draws {
             s.advance();
         }
@@ -441,13 +450,13 @@ struct Overlay {
     codes: Vec<u8>,
 }
 impl Overlay {
-    fn apply(&self, work: &mut Work, w: usize, h: usize) {
+    fn apply(&self, work: &mut Work, w: usize, h: usize, restore: bool) {
         for y in 0..self.height.min(h - HEADER_ROWS) {
             for x in 0..self.width.min(w) {
                 let code = self.codes[y * self.width + x];
                 if code < 2 {
                     let i = ((HEADER_ROWS + y) * w + x) * 3;
-                    work.pixels[i..i + 3].fill(code);
+                    work.pixels[i..i + 3].fill(if restore { 0 } else { code });
                 }
             }
         }
@@ -535,8 +544,8 @@ pub extern "C" fn wang_room_colors() -> u32 {
 }
 
 /// A request covers one entire region. The dimensions are the raw Wang
-/// image including its four top rows. The host applies the scene, colour
-/// and repeat rules to the accepted image after the path is selected.
+/// image including its four top rows. An optional finishing pass applies
+/// scene clearing, grouped colours and repeats on the accepted image.
 #[no_mangle]
 pub extern "C" fn wang_region(
     handle: u32,
@@ -553,7 +562,8 @@ pub extern "C" fn wang_region(
     if handle == 0
         || !(1..=3584).contains(&w)
         || !(5..=2462).contains(&h)
-        || flags > 15
+        || flags > 63
+        || (flags & COLORS != 0 && flags & FINISH == 0)
         || start_x < -1
         || start_x > 65535
         || start_len > 65535
@@ -602,7 +612,7 @@ pub extern "C" fn wang_region(
                 return 0;
             }
             if let Some(mask) = entrance {
-                mask.apply(work, w, h);
+                mask.apply(work, w, h, false);
             } else if !mine && start_x >= 0 {
                 let x = start_x as usize;
                 if x < w {
@@ -621,6 +631,19 @@ pub extern "C" fn wang_region(
             }
             state.advance();
             retries += 1;
+        }
+        if flags & FINISH != 0 {
+            let ok = if flags & COLORS != 0 {
+                with_input(|palette| {
+                    u32::from(!palette.is_empty() && work.finish(w, h, seed, ng, entrance, palette))
+                }) == 1
+            } else {
+                work.finish(w, h, seed, ng, entrance, &[])
+            };
+            if !ok {
+                return 0;
+            }
+            work.repeat(w, h);
         }
         with_output(|output| {
             let header = [
@@ -651,4 +674,34 @@ pub extern "C" fn wang_region(
             1
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeded_stream_matches_integer_remainder_at_seed_boundaries() {
+        let modulus = MODULUS as u64;
+        for total in [
+            0,
+            1,
+            modulus - 1,
+            modulus,
+            modulus + 1,
+            modulus * 2,
+            2 * u32::MAX as u64,
+        ] {
+            let mut expected = if total >= modulus { total / 2 } else { total };
+            let mut stream = Stream::seeded(total);
+            for _ in 0..128 {
+                expected = expected * 16807 % modulus;
+                if expected == 0 {
+                    expected = modulus;
+                }
+                assert_eq!(stream.0 as u64, expected);
+                stream.advance();
+            }
+        }
+    }
 }

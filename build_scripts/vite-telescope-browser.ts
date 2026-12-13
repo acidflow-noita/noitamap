@@ -1,4 +1,4 @@
-import { exposeWangOverlay, useWangKernel } from "./wasm-wang.ts";
+import { exposeWangOverlay, exposeWangScan, useWangKernel } from "./wasm-wang.ts";
 import { transform } from "esbuild";
 import { dirname, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -184,13 +184,13 @@ export async function browserTelescopeSource(code: string, id: string) {
     if (!lookup || createHash('sha256').update(lookup.replace(/\r\n/g, '\n')).digest('hex') !==
       'd7a397fb8046fcfb1c226ea2d35a804c752d01fd5e6d9393cfb2d4420d5a6b7e')
       throw new Error(`Review changed Telescope spawn-function lookup: ${id}`);
-    // A shortcut below relies on the exact map folding and edge widths.
-    // Only the code used for that decision participates in this check.
+    // The packed scan needs the affine tile step and the interior fast path
+    // depends on the exact map folding and edge widths.
     const coordinates = await readFile(resolve(dirname(id), 'utils.js'), 'utf8');
-    const rules = coordinates.match(/export function (?:getWorldSize|getWorldCenter|bandBiomeMap|getBiomeAtWorldCoordinates|getResolvedBiome)\([\s\S]*?\n\}/g);
+    const rules = coordinates.match(/export function (?:tileToWorldCoordinates|getWorldSize|getWorldCenter|bandBiomeMap|getBiomeAtWorldCoordinates|getResolvedBiome)\([\s\S]*?\n\}/g);
     const rulesHash = createHash('sha256').update((rules ?? []).join('\n').replace(/\r\n/g, '\n')).digest('hex');
-    if (rulesHash !== 'edef2fd4f06aa40e08f819356ed5e8ff74a8b0212ed9bbf40e64725adc8dd2fb' &&
-        rulesHash !== '6056c844d6f949691e3d2da0164ce63d7a4b1c333b4e8157a27aa7d6240494e4')
+    if (rulesHash !== '3b902b1a94015d83e8270118fda0328bbad09971e1ab3b12a3dbd80a5e953abe' &&
+        rulesHash !== '0b32a5975b1cc5770fb028c13365a66d40185d849077b139f92c008e87a18fde')
       throw new Error(`Review changed Telescope spawn biome lookup: ${id}`);
     // Build the table once per layer so
     // later seeds and settings see the current table, including inactive and
@@ -283,7 +283,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
         else detectedSpawns.forEach(visit);
         // Clear processed spawns`, 'spawn passes');
     const helper = resolve(import.meta.dirname, '../src/telescope/worker-spawns.ts');
-    source = `import { interiorSpawnBiome } from ${JSON.stringify(helper)};\n` + source;
+    source = exposeWangScan(`import { interiorSpawnBiome } from ${JSON.stringify(helper)};\n` + source);
   }
   if (id.endsWith("/engine_resolve/bitmap_caves.js")) {
     const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import * as kernel from '../src/telescope/world-kernel';
+import { maskUnclaimedChunks } from '../src/telescope/wang-layout';
 import { tryWangRegion } from '../src/telescope/wang-region';
 import { generate } from '../lib/noita-telescope-vm/test/helpers/generate.mjs';
 import { getPathStartSegment } from '../lib/noita-telescope-vm/js/pathfinding.js';
@@ -37,7 +38,7 @@ it.each([
       const blocked = mines || cfg.wangFile.endsWith('excavationsite.png');
       const native = tryWangRegion(cfg.wangData, width, mapH + 4, minX, minY, seed, ngPlus,
         cfg.extraRerolls || 0, mapH <= 205, start, mines, gameMode === 'nightmare', overlay,
-        blocked ? BLOCKED_COLORS : undefined);
+        blocked ? BLOCKED_COLORS : undefined, { colors: cfg.randomColors });
       if (!native) throw Error('Wasm declined ' + layer.biomeName);
       const { region, path } = native;
       expect(region.xmax).toBe(layer.xmax);
@@ -48,6 +49,10 @@ it.each([
       expect(Buffer.from(region.tileIndices.buffer).equals(Buffer.from(layer.tileIndices.buffer))).toBe(true);
       expect(region.pixelSceneRooms).toEqual(layer.pixelSceneRooms);
       expect(path.map(({ x, y }) => ({ x, y: y - 4 }))).toEqual(layer.path);
+      // The native region is returned before the browser's final chunk ownership pass.
+      const bbox = [minX, minY, minX + Math.round(width / 51.2) - 1, minY + Math.round(mapH / 51.2) - 1];
+      maskUnclaimedChunks(region.buffer, width, bbox, layer.validChunks);
+      expect(Buffer.from(region.buffer).equals(Buffer.from(layer.buffer)), layer.biomeName).toBe(true);
       regions++;
       retries += native.retries;
       reserved += region.pixelSceneRooms.length;
