@@ -90,6 +90,38 @@ export async function run() {
         }
       } finally {reference.dispose();}
     }
+    // A wide overview composites only occupied rectangles. Compare it to
+    // narrower bands that use the full shader at exactly the same world
+    // samples. The horizontal split crosses all three parallel worlds.
+    const width = 1792, height = 960, scale = 60;
+    const sparseOwners = [-1, 0, 1].map(() => ({ width: 70, owners: new Int16Array(70 * 48).fill(-1) }));
+    for (let y = 15; y < 28; y++) sparseOwners[1].owners.fill(0, y * 70 + 29, y * 70 + 42);
+    const limited = await createGPUViewportCompositor(resources.renderer, { owners: sparseOwners, masks, center: 35 },
+      { x: -53760, y: WORLD_TOP - WORLD_HEIGHT, width: 107520, height: 3 * WORLD_HEIGHT }, new AbortController().signal,
+      undefined, cache);
+    const broad = { x: -53760, y: WORLD_TOP - WORLD_HEIGHT, width: width * scale, height: height * scale,
+      scale, pixelWidth: width, pixelHeight: height };
+    const use = gl.useProgram.bind(gl), scissor = gl.scissor.bind(gl);
+    let clipping = false, sparse = 0;
+    gl.useProgram = (p: WebGLProgram | null) => { clipping = p === linked; use(p); };
+    gl.scissor = (x: number, y: number, w: number, h: number) => {
+      if (clipping) sparse++;
+      scissor(x, y, w, h);
+    };
+    try {
+      const full = new Uint8ClampedArray(read(limited.render(resources, broad)));
+      if (!sparse || !full.some(value => value !== 0)) throw Error('Sparse terrain was not rendered');
+      const blank = read(limited.render(resources, { ...broad, x: 1000000 }));
+      if (blank.some((value: number) => value !== 0)) throw Error('Previous world leaked into an empty camera');
+      sparse = 0;
+      for (let row = 0; row < height; row += 320) {
+        const band = { ...broad, y: broad.y + row * scale, pixelHeight: 320, height: 320 * scale, samplingPlan: broad };
+        const pixels = read(limited.render(resources, band));
+        const offset = row * width * 4;
+        if (sparse || pixels.some((value: number, i: number) => value !== full[offset + i]))
+          throw Error('Sparse and full terrain clipping disagree at row ' + row);
+      }
+    } finally { gl.useProgram = use; gl.scissor = scissor; limited.dispose(); }
     return {seed:gen.seed,samples,checks,rejected,firstVisits,sizeChecks,scope:'Native software GLES: GPU clipping versus existing Canvas composition; no hardware performance claim.'};
   } finally {gpu.dispose();gl.deleteProgram(linked);ownership.dispose();resources.invalidate();releaseParallelWorlds();}
 }

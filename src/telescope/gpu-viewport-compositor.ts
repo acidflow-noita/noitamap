@@ -107,7 +107,7 @@ precision highp usampler2D;
 uniform sampler2D u_color;
 uniform bool u_cached;
 uniform usampler2D u_data;
-uniform int u_dataWidth;
+uniform ivec2 u_address;
 uniform ivec2 u_gridSize;
 uniform ivec2 u_gridOrigin;
 uniform ivec2 u_originInt;
@@ -115,37 +115,42 @@ uniform vec2 u_originFrac;
 uniform vec2 u_size;
 uniform float u_scale;
 out vec4 color;
+uvec4 recordAt(int index) {
+  return texelFetch(u_data, ivec2(index & u_address.x, index >> u_address.y), 0);
+}
 uint word(int index) {
-  int texel = index / 4;
-  return texelFetch(u_data, ivec2(texel % u_dataWidth, texel / u_dataWidth), 0)[index % 4];
+  return recordAt(index >> 2)[index & 3];
 }
 uvec4 chunk(ivec2 cell) {
-  int index = cell.y * u_gridSize.x + cell.x;
-  return texelFetch(u_data, ivec2(index % u_dataWidth, index / u_dataWidth), 0);
+  return recordAt(cell.y * u_gridSize.x + cell.x);
 }
 void main() {
   if (u_cached) { color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0); return; }
   vec2 pixel = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y);
   vec2 world = u_originFrac + pixel * u_scale;
   ivec2 delta = u_originInt + ivec2(floor(world)) - u_gridOrigin;
-  ivec2 cell = delta / 512;
+  ivec2 cell = delta >> 9;
   color = vec4(0.0);
   if (any(lessThan(delta, ivec2(0))) || any(greaterThanEqual(cell, u_gridSize))) return;
   uvec4 info = chunk(cell);
   if (info.x == 0u) return;
   color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0);
-  ivec2 sub = (delta % 512) / ivec2(64, 128);
+  ivec2 sub = (delta & 511) >> ivec2(6, 7);
   if ((info.w & (1u << uint(sub.y * 8 + sub.x))) == 0u || color == vec4(0.0)) return;
   vec2 halfPixel = vec2(u_scale * 0.5);
   ivec2 lo = max(ivec2(0), (u_originInt + ivec2(floor(world - halfPixel)) - u_gridOrigin) / 512);
-  ivec2 hi = min(u_gridSize - 1, (u_originInt + ivec2(floor(world + halfPixel)) - u_gridOrigin) / 512);
-  for (int y = lo.y; y <= hi.y; y++) for (int x = lo.x; x <= hi.x; x++) {
+  // Only masks containing this pixel centre can contribute. At a chunk
+  // boundary the last texel of the preceding chunk can win an exact tie.
+  lo = max(lo, cell - ivec2(equal(delta & 511, ivec2(0))));
+  for (int y = lo.y; y <= cell.y; y++) for (int x = lo.x; x <= cell.x; x++) {
     uvec4 entry = chunk(ivec2(x, y));
     int start = int(entry.y), count = int(entry.z);
     for (int n = 0; n < count; n++) {
+      // Two aligned RGBA texels hold a mask rectangle and its bit-plane metadata.
       int meta = int(word(start + n));
-      vec2 at = vec2(uintBitsToFloat(word(meta)), uintBitsToFloat(word(meta + 1))) - vec2(u_originInt);
-      ivec2 size = ivec2(word(meta + 2), word(meta + 3));
+      uvec4 shape = recordAt(meta >> 2);
+      vec2 at = uintBitsToFloat(shape.xy) - vec2(u_originInt);
+      ivec2 size = ivec2(shape.zw);
       vec2 overlap = max(vec2(0.0), min(world + halfPixel, at + vec2(size)) - max(world - halfPixel, at));
       if (overlap.x == 0.0 || overlap.y == 0.0) continue;
       // A scene spanning several bins is visited only at its nearest bin.
@@ -157,8 +162,9 @@ void main() {
       ivec2 sampleAt = ivec2(ceil(source)) - 1;
       if (any(lessThan(sampleAt, ivec2(0)))) continue;
       int bit = sampleAt.y * size.x + sampleAt.x;
-      if (bit / 32 >= int(word(meta + 5))) continue;
-      if ((word(int(word(meta + 4)) + bit / 32) & (1u << uint(bit % 32))) == 0u) continue;
+      uvec4 mask = recordAt((meta >> 2) + 1);
+      if ((bit >> 5) >= int(mask.y)) continue;
+      if ((word(int(mask.x) + (bit >> 5)) & (1u << uint(bit & 31))) == 0u) continue;
       // Preserve Canvas rectangle coverage and integer premultiplied blending.
       vec2 axes = floor(min(vec2(1.0), overlap / u_scale) * 256.0 + 0.5);
       float coverage = min(255.0, floor(axes.x * axes.y / 256.0)) / 255.0;
@@ -174,6 +180,13 @@ function ownedTerrainRects(grid: Awaited<ReturnType<typeof packViewportClipping>
   view: { x: number; y: number; width: number; height: number; scale: number }) {
   const { data, left, top, columns, rows } = grid;
   const { x, y, width, height, scale } = view;
+  // With an integer origin and step, all pixel centres are exactly
+  // representable as half-integers. Use the same half-open ownership as
+  // the fragment shader and avoid shading both margins of every run.
+  const exact = Number.isInteger(scale) && Number.isInteger(x) && Number.isInteger(y)
+    && Math.max(width, height) * scale <= (1 << 22);
+  const startPixel = (s: number) => exact ? Math.ceil(s / scale - .5) : Math.floor(s / scale) - 1;
+  const endPixel = (s: number) => exact ? Math.ceil(s / scale - .5) : Math.ceil(s / scale) + 1;
   const firstX = Math.max(0, Math.floor((x - left - 1) / 512));
   const endX = Math.min(columns, Math.ceil((x + width * scale - left + 1) / 512));
   const firstY = Math.max(0, Math.floor((y - top - 1) / 512));
@@ -182,15 +195,15 @@ function ownedTerrainRects(grid: Awaited<ReturnType<typeof packViewportClipping>
   let previous = new Map<number, typeof rects[number]>();
   for (let row = firstY; row < endY; row++) {
     const runs = new Map<number, typeof rects[number]>();
-    const y0 = Math.max(0, Math.floor((top + row * 512 - y) / scale) - 1);
-    const y1 = Math.min(height, Math.ceil((top + (row + 1) * 512 - y) / scale) + 1);
+    const y0 = Math.max(0, startPixel(top + row * 512 - y));
+    const y1 = Math.min(height, endPixel(top + (row + 1) * 512 - y));
     let col = firstX;
     while (col < endX && y1 > y0) {
       if (!data[(row * columns + col) * 4]) { col++; continue; }
       const start = col++;
       while (col < endX && data[(row * columns + col) * 4]) col++;
-      const x0 = Math.max(0, Math.floor((left + start * 512 - x) / scale) - 1);
-      const x1 = Math.min(width, Math.ceil((left + col * 512 - x) / scale) + 1);
+      const x0 = Math.max(0, startPixel(left + start * 512 - x));
+      const x1 = Math.min(width, endPixel(left + col * 512 - x));
       if (x1 <= x0) continue;
       const key = start * (columns + 1) + col;
       const rect = previous.get(key) ?? { x: x0, y: y0, width: x1 - x0, height: 0 };
@@ -220,8 +233,11 @@ export async function createGPUViewportCompositor(
   signal.throwIfAborted();
   const gl: WebGL2RenderingContext = renderer.gl;
   const maximum = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-  const width = Math.min(1024, maximum), height = Math.max(1, Math.ceil(packed.data.length / (width * 4)));
-  if (height > maximum) throw new Error('Terrain clipping texture exceeds GPU capacity');
+  // Keep a power-of-two row stride so each packed address uses only
+  // shifts and masks, including on smaller adapters.
+  const shift = Math.floor(Math.log2(Math.min(1024, maximum)));
+  const width = 1 << shift, height = Math.max(1, Math.ceil(packed.data.length / (width * 4)));
+  if (width > maximum || height > maximum) throw new Error('Terrain clipping texture exceeds GPU capacity');
   const payload = new Uint32Array(width * height * 4); payload.set(packed.data);
   // Only the direct renderer lends the linked program to subsequent
   // worlds on its own context. Every placement texture stays private.
@@ -259,7 +275,7 @@ export async function createGPUViewportCompositor(
     gl.activeTexture(gl.TEXTURE0); configure(data);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, payload);
     configure(color);
-    const uniforms = Object.fromEntries(['color','cached','data','dataWidth','gridSize','gridOrigin','originInt','originFrac','size','scale']
+    const uniforms = Object.fromEntries(['color','cached','data','address','gridSize','gridOrigin','originInt','originFrac','size','scale']
       .map(name => [name, gl.getUniformLocation(program, 'u_' + name)]));
     type Resources = { setPlane(plane: -1 | 0 | 1): void; render(view: any): any };
     function sizeOutput(plan: TerrainViewportPlan) {
@@ -292,6 +308,15 @@ export async function createGPUViewportCompositor(
       }
       return key;
     }
+    function drawRects(rectangles: ReturnType<typeof ownedTerrainRects>, bottom: number) {
+      gl.enable(gl.SCISSOR_TEST);
+      try {
+        for (const rect of rectangles) {
+          gl.scissor(rect.x, bottom - rect.y - rect.height, rect.width, rect.height);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+      } finally { gl.disable(gl.SCISSOR_TEST); }
+    }
     function shade(resources: Resources, part: TerrainViewportPlan, row: number) {
       for (const { plane, offsetY, view } of terrainViewportStrips(part, inputs.center)) {
         // The compositing shader discards every unowned chunk. Avoid shading
@@ -301,15 +326,7 @@ export async function createGPUViewportCompositor(
         if (!rectangles.length) continue;
         resources.setPlane(plane);
         const bufferY = frameHeight - row - offsetY - view.height;
-        const draw = () => {
-          gl.enable(gl.SCISSOR_TEST);
-          try {
-            for (const rect of rectangles) {
-              gl.scissor(rect.x, bufferY + view.height - rect.y - rect.height, rect.width, rect.height);
-              gl.drawArrays(gl.TRIANGLES, 0, 3);
-            }
-          } finally { gl.disable(gl.SCISSOR_TEST); }
-        };
+        const draw = () => drawRects(rectangles, bufferY + view.height);
         if (!resources.render({ ...view, target: { x: 0, y: bufferY, draw } })) throw new Error('GPU terrain draw unavailable');
       }
     }
@@ -327,13 +344,27 @@ export async function createGPUViewportCompositor(
       gl.activeTexture(gl.TEXTURE0 + 1); gl.bindTexture(gl.TEXTURE_2D, data);
       gl.uniform1i(uniforms.color, 0); gl.uniform1i(uniforms.data, 1);
       gl.uniform1i(uniforms.cached, Number(texture !== color));
-      gl.uniform1i(uniforms.dataWidth, width);
+      gl.uniform2i(uniforms.address, width - 1, shift);
       gl.uniform2i(uniforms.gridSize, packed.columns, packed.rows);
       gl.uniform2i(uniforms.gridOrigin, packed.left, packed.top);
       gl.uniform2i(uniforms.originInt, Math.floor(plan.x), Math.floor(plan.y));
       gl.uniform2f(uniforms.originFrac, plan.x - Math.floor(plan.x), plan.y - Math.floor(plan.y));
       gl.uniform2f(uniforms.size, frameWidth, frameHeight);
       gl.uniform1f(uniforms.scale, plan.scale);
+      // The output contains only the owned terrain. On sparse wide maps
+      // clear the holes and clip those same runs instead of processing
+      // millions of transparent pixels. Account for per-draw overhead and
+      // keep one full-screen draw for dense, empty, small or cached surfaces.
+      const pixels = frameWidth * frameHeight;
+      if (texture === color && pixels >= 1536 * 1024) {
+        const rects = ownedTerrainRects(packed, { x: plan.x, y: plan.y, width: frameWidth, height: frameHeight, scale: plan.scale });
+        const work = rects.reduce((sum, rect) => sum + rect.width * rect.height + 4096, 0);
+        if (rects.length && work < pixels) {
+          gl.clearBufferfv(gl.COLOR, 0, transparent);
+          drawRects(rects, frameHeight);
+          return renderer.canvas as CanvasImageSource;
+        }
+      }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return renderer.canvas as CanvasImageSource;
     }
