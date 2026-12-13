@@ -9,7 +9,8 @@ export function liquidMarkerExclusions(data: MarkerData | null | undefined, boun
   const hits = data.index.search(bounds.x - data.originX - 64, bounds.y - data.originY - 64,
     bounds.x + bounds.width - data.originX + 64, bounds.y + bounds.height - data.originY + 64);
   for (const id of hits) {
-    const item = data.items[id]; if (!item) continue;
+    const item = data.table ? data.table.at(id) : data.items[id];
+    if (!item) continue;
     const keys = Array.isArray(item.spriteKey) ? item.spriteKey : [item.spriteKey];
     const root = data.atlas[keys[0]]; if (!root) continue;
     const left = item.osdX - (root.ox ?? item.w / 2), top = item.osdY - (root.oy ?? item.h / 2);

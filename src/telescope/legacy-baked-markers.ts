@@ -34,5 +34,5 @@ export function legacyBakedMarkerData(data: MarkerData, mimicVersions?: Record<n
     item.osdX + item.w / 2 - data.originX, item.osdY + item.h / 2 - data.originY,
   );
   index.finish();
-  return { ...data, items, index };
+  return { ...data, table: undefined, items, index };
 }

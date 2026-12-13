@@ -6,6 +6,7 @@
  */
 
 import Flatbush from "flatbush";
+import { markerBuffers, markerTransfer } from './marker-transfer';
 import MarkerIndexWorker from './marker-index-worker?worker';
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import type { GenerationResult } from "./telescope-adapter";
@@ -16,9 +17,9 @@ import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets
 import { url as markerAtlasUrl, revision as markerAtlasRevision } from 'virtual:noitamap-marker-atlas';
 
 import { primeWorldPart, readWorldPart } from './prepared-world-cache';
-import { restoreMarkers, type PackedMarkers } from './marker-records';
+import { restoreMarkers, type MarkerTable, type PackedMarkers } from './marker-records';
 import { collectPortals } from '../portals/placements';
-import { FIRST_FRAME_SIZE, fixedMarkers, packMarkerBatch, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
+import { FIRST_FRAME_SIZE, fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 
 export { FIRST_FRAME_SIZE, getSpriteKey, perkAtlasKey, resolveSpellKey, type AtlasEntry, type MarkerItem } from './marker-projection';
 export { CONTAINER_TYPES, CHEST_ONLY_TYPES } from './poi-containers';
@@ -28,6 +29,7 @@ export interface MarkerData {
   spritesheet: HTMLImageElement;
   atlas: Record<string, AtlasEntry>;
   items: MarkerItem[];
+  table?: MarkerTable;
   /** Bounding box origin in OSD viewport coordinates. */
   originX: number;
   originY: number;
@@ -138,8 +140,8 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
         const pw = parseInt(key);
         for (let offset = 0; offset < pois.length; offset += 256) {
           const pause = checkpoint(); if (pause) await pause;
-          const batch = packMarkerBatch(pois.slice(offset, offset + 256));
-          active.postMessage({ type: 'group', pw, group, offset, batch }, Array.isArray(batch) ? [] : [batch.rows.buffer]);
+          const batch = markerTransfer(pois.slice(offset, offset + 256), key, offset);
+          active.postMessage({ type: 'group', pw, group, offset, batch }, markerBuffers(batch));
         }
       }
       active.postMessage({ type: 'finish', portals });
@@ -157,20 +159,23 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
     for (const item of group) items.push(item);
   }
   items.push(...fixedMarkers(result, portals, items));
-  return { items, bounds: await prepareMarkerBounds(items, atlas, worldCacheKey, checkpoint) };
+  return { items, table: undefined, bounds: await prepareMarkerBounds(items, atlas, worldCacheKey, checkpoint) };
 }
 
 export async function buildMarkerData(result: GenerationResult, signal?: AbortSignal, cacheWorld = false): Promise<MarkerData> {
   const [spritesheet, atlas] = await Promise.all([loadSpritesheet(), loadAtlas()]);
   signal?.throwIfAborted();
-  const { items, bounds } = await prepareMarkerItems(result, atlas, signal, cacheWorld);
+  const projection = await prepareMarkerItems(result, atlas, signal, cacheWorld);
+  const { table, bounds } = projection;
+  const count = table?.count ?? projection.items.length;
   const { data, originX, originY, bboxWidth, bboxHeight } = bounds;
   const index = Flatbush.from(data);
 
   console.log(
-    `[POISpatialIndex] Built index with ${items.length} markers, bbox: (${Math.round(originX)},${Math.round(originY)}) ${Math.round(bboxWidth)}x${Math.round(bboxHeight)}`,
+    `[POISpatialIndex] Built index with ${count} markers, bbox: (${Math.round(originX)},${Math.round(originY)}) ${Math.round(bboxWidth)}x${Math.round(bboxHeight)}`,
   );
-  return { index, spritesheet, atlas, items, originX, originY, bboxWidth, bboxHeight };
+  return { index, spritesheet, atlas, table, get items() { return projection.items; },
+    originX, originY, bboxWidth, bboxHeight };
 }
 
 /**

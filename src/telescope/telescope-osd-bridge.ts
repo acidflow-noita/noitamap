@@ -4438,7 +4438,8 @@ function installClickHandler(viewer: OSDViewer, data: MarkerData): void {
     let bestIdx = results[0];
     let bestDist = Infinity;
     for (const idx of results) {
-      const item = data.items[idx];
+      const item = data.table ? data.table.at(idx) : data.items[idx];
+      if (!item) continue;
       const dx = item.osdX - vpX;
       const dy = item.osdY - vpY;
       const dist = dx * dx + dy * dy;
@@ -4447,7 +4448,7 @@ function installClickHandler(viewer: OSDViewer, data: MarkerData): void {
         bestIdx = idx;
       }
     }
-    return data.items[bestIdx] ?? null;
+    return (data.table ? data.table.at(bestIdx) : data.items[bestIdx]) ?? null;
   }
 
   canvasClickHandler = (event: any) => {

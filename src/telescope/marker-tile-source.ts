@@ -26,7 +26,9 @@ let tileSourceCounter = 0;
 // that the rasterized ring suffered at non-integer zoom levels in Chrome.
 
 export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => boolean): any {
-  const { index, spritesheet, atlas, items, originX, originY, bboxWidth, bboxHeight } = markerData;
+  const { index, spritesheet, atlas, table, originX, originY, bboxWidth, bboxHeight } = markerData;
+  const items = table ? undefined : markerData.items;
+  const markerCount = table?.count ?? items!.length;
 
   const paintOrder = createPaintOrder(index);
   const maxDim = Math.max(bboxWidth, bboxHeight);
@@ -34,15 +36,15 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
 
   // Max marker dimension — expand tile query bounds by this so markers
   // straddling tile edges are still found at every zoom level.
-  let maxMarkerDim = 0;
-  for (const item of items) {
+  let maxMarkerDim = table?.maxDimension ?? 0;
+  if (items) for (const item of items) {
     if (item.w > maxMarkerDim) maxMarkerDim = item.w;
     if (item.h > maxMarkerDim) maxMarkerDim = item.h;
   }
 
   console.log(
     `[MarkerTileSource] Creating: ${Math.round(bboxWidth)}x${Math.round(bboxHeight)}, ` +
-      `${items.length} markers, maxLevel=${maxLevel}, origin=(${Math.round(originX)},${Math.round(originY)})`,
+      `${markerCount} markers, maxLevel=${maxLevel}, origin=(${Math.round(originX)},${Math.round(originY)})`,
   );
 
   function tileBounds(level: number, x: number, y: number) {
@@ -82,8 +84,11 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
   };
 
   type DrawSprite = (sx: number, sy: number, w: number, h: number, x: number, y: number, dw: number, dh: number, rotated: boolean) => void;
-  function markerSprites(item: MarkerData['items'][number], bx: number, by: number, drawScale: number, minPixels: number, emit: DrawSprite) {
-    const rawKeysRaw = Array.isArray(item.spriteKey) ? item.spriteKey : [item.spriteKey];
+  function markerSprites(id: number, bx: number, by: number, drawScale: number, minPixels: number, emit: DrawSprite) {
+    const item = items?.[id], offset = id * 6;
+    if (!table && !item) return;
+    const sprite = table ? table.sprites[table.references[offset + 4]] : item!.spriteKey;
+    const rawKeysRaw = Array.isArray(sprite) ? sprite : [sprite];
     const rootKey = rawKeysRaw[0];
     const atlasKeyScrubbed = applySpoilerFree(rootKey, atlas);
     const drawKeys = (atlasKeyScrubbed !== rootKey) ? [atlasKeyScrubbed] : rawKeysRaw;
@@ -91,7 +96,11 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     // "Alive" wands (Taikasauva): wand atlas sprites are baked tip-up, so an
     // extra 90deg CCW rotation makes the in-world sprite point left, marking
     // it as alive while keeping the real wand graphic.
-    const isTaikasauva = !!(item.poi && (item.poi as any).isTaikasauva);
+    const isTaikasauva = table ? !!table.rotated[id] : !!item?.poi?.isTaikasauva;
+    const w = table ? table.coordinates[offset + 2] : item!.w;
+    const h = table ? table.coordinates[offset + 3] : item!.h;
+    const osdX = table ? table.coordinates[offset] : item!.osdX;
+    const osdY = table ? table.coordinates[offset + 1] : item!.osdY;
 
     let isMain = true;
     let rootW = 0;
@@ -110,16 +119,16 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
         isMain = false;
         // When spoiler-free swaps the sprite, use the replacement sprite's
         // own pixel dimensions (item.w/h are pixel dims from the original atlas entry).
-        rootW = atlasKeyScrubbed !== rootKey ? srcW : item.w;
-        rootH = atlasKeyScrubbed !== rootKey ? srcH : item.h;
+        rootW = atlasKeyScrubbed !== rootKey ? srcW : w;
+        rootH = atlasKeyScrubbed !== rootKey ? srcH : h;
         rootOX = atlasEntry.ox ?? rootW / 2;
         rootOY = atlasEntry.oy ?? rootH / 2;
       }
 
       const l_ox = atlasEntry.ox ?? srcW / 2;
       const l_oy = atlasEntry.oy ?? srcH / 2;
-      const itemLocalX = item.osdX - originX + (l_ox - rootOX);
-      const itemLocalY = item.osdY - originY + (l_oy - rootOY);
+      const itemLocalX = osdX - originX + (l_ox - rootOX);
+      const itemLocalY = osdY - originY + (l_oy - rootOY);
 
       const drawX = (itemLocalX - bx - l_ox) * drawScale;
       const drawY = (itemLocalY - by - l_oy) * drawScale;
@@ -135,7 +144,7 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
 
   function drawMarkers(ctx: CanvasRenderingContext2D, results: readonly number[], bx: number, by: number, scale: number, minimum: number) {
     const emit: DrawSprite = (...args) => paintMarkerSprite(ctx, spritesheet, ...args);
-    for (const id of results) if (items[id]) markerSprites(items[id], bx, by, scale, minimum, emit);
+    for (const id of results) if (id < markerCount) markerSprites(id, bx, by, scale, minimum, emit);
   }
 
   let viewportSprites: { commands: Float64Array; offsets: Uint32Array } | undefined;
@@ -145,21 +154,21 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     batch = undefined;
   }
   function compileBatch(): SpriteBatch {
-    const count = items.reduce((n, item) => n + (Array.isArray(item.spriteKey) ? Math.max(1, item.spriteKey.length) : 1), 0);
+    const count = table?.spriteCapacity ?? items!.reduce((n, item) => n + (Array.isArray(item.spriteKey) ? Math.max(1, item.spriteKey.length) : 1), 0);
     const values = new Float32Array(count * 8);
     let used = 0;
     const emit: DrawSprite = (sx, sy, w, h, x, y, dw, dh, rotated) => {
       values[used++] = x; values[used++] = y; values[used++] = dw; values[used++] = dh;
       values[used++] = sx; values[used++] = sy; values[used++] = rotated ? -w : w; values[used++] = h;
     };
-    for (const item of items) markerSprites(item, 0, 0, 1, 0, emit);
+    for (let id = 0; id < markerCount; id++) markerSprites(id, 0, 0, 1, 0, emit);
     if (renderer) spoiler = isSpoilerFree();
     return { vertices: values.subarray(0, used), width: spritesheet.naturalWidth, height: spritesheet.naturalHeight,
       atlas: [{ image: spritesheet, x: 0, y: 0 }] };
   }
   let destroyed = false;
   let navigationSpoiler: boolean | undefined;
-  if (items.length >= 4096) source.navigationBatch = () => {
+  if (markerCount >= 4096) source.navigationBatch = () => {
     if (destroyed || renderer) return;
     const current = isSpoilerFree();
     if (!batch || navigationSpoiler !== current) {
@@ -171,7 +180,7 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
   let art: ReturnType<typeof createMarkerArt> | undefined, spoiler: boolean | undefined;
   let redraw: (() => void) | undefined;
   let detach: (() => void) | undefined;
-  const useWorker = items.length >= 4096 && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
+  const useWorker = markerCount >= 4096 && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
     && typeof createImageBitmap === 'function' && typeof DOMMatrix !== 'undefined';
   function markerArt() {
     if (!useWorker || !redraw || destroyed) return;
@@ -180,14 +189,14 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     return art ??= createMarkerArt(bboxWidth, bboxHeight, spritesheet, async signal => {
       const commands: number[] = [], checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
       const emit: DrawSprite = (sx, sy, w, h, x, y, _dw, _dh, rotated) => { commands.push(sx, sy, w, h, x, y, Number(rotated)); };
-      const offsets = new Uint32Array(items.length + 1);
-      for (let i = 0; i < items.length; ++i) {
+      const offsets = new Uint32Array(markerCount + 1);
+      for (let i = 0; i < markerCount; ++i) {
         const pause = checkpoint(); if (pause) await pause;
         offsets[i] = commands.length;
-        markerSprites(items[i], 0, 0, 1, 0, emit);
+        markerSprites(i, 0, 0, 1, 0, emit);
       }
       signal.throwIfAborted();
-      offsets[items.length] = commands.length;
+      offsets[markerCount] = commands.length;
       const compiled = new Float64Array(commands);
       viewportSprites = { commands: compiled, offsets };
       // The worker takes ownership of its buffer. Retain the original for
@@ -197,7 +206,7 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
   }
   source.prepareOverview = (viewer: any, signal: AbortSignal) => {
     const osd = viewer.viewer ?? viewer, vp = osd.viewport;
-    if (!signal.aborted && osd.drawer?.getSpriteRenderer && items.length >= 4096) {
+    if (!signal.aborted && osd.drawer?.getSpriteRenderer && markerCount >= 4096) {
       renderer = osd.drawer.getSpriteRenderer();
       batch = compileBatch();
       return;

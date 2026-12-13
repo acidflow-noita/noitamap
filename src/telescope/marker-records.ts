@@ -19,7 +19,7 @@ export interface PackedMarkers {
 function dictionary<T>() {
   const keys = new Map<string, number>(), values: T[] = [];
   return { values, index(value: T) {
-    const key = JSON.stringify(value);
+    const key = typeof value === 'string' ? 's' + value : JSON.stringify(value);
     let index = keys.get(key);
     if (index === undefined) { index = values.length; keys.set(key, index); values.push(value); }
     return index;
@@ -59,19 +59,76 @@ export class MarkerRecords {
   }
 }
 
+/** Canvases and GPU batches read numeric fields directly. A click only
+ * needs one full marker, including any position or label overrides. */
+export interface MarkerTable {
+  count: number;
+  maxDimension: number;
+  spriteCapacity: number;
+  coordinates: Float64Array;
+  references: Int32Array;
+  sprites: PackedMarkers['sprites'];
+  rotated: Uint8Array;
+  at(index: number): MarkerItem | undefined;
+}
+
+function sourcePOI(packed: PackedMarkers, groups: Groups, row: number) {
+  const ref = packed.references;
+  const group = ref[row + 1], root = ref[row + 2], child = ref[row + 3];
+  const poi = group === -1 ? packed.synthetic[root] : groups[group]?.[1][root];
+  return child === -1 ? poi : poi?.items?.[child];
+}
+
 export async function restoreMarkers(packed: PackedMarkers, groups: Groups, checkpoint: () => Promise<void> | undefined) {
   if (packed.groups.length !== groups.length || packed.groups.some(([key, length], i) =>
     key !== groups[i][0] || length !== groups[i][1].length)) throw new Error('Marker groups differ from the generated world');
-  const { coordinates, references } = packed;
-  const items: MarkerItem[] = [];
+  const { coordinates, references, sprites, patches } = packed;
+  if (!(coordinates instanceof Float64Array) || !(references instanceof Int32Array) ||
+      references.length !== coordinates.length || references.length % 6 || !Array.isArray(sprites) ||
+      !Array.isArray(patches) || !Array.isArray(packed.synthetic) || !(packed.bounds?.data instanceof ArrayBuffer))
+    throw new Error('Malformed marker records');
+  const count = references.length / 6;
+  const rotated = new Uint8Array(count);
+  let maxDimension = 0, spriteCapacity = 0;
+  // Check all references before adoption. A corrupt hit must fall back while
+  // the uncached projection path still owns this generation.
   for (let i = 0; i < references.length; i += 6) {
-    const pause = checkpoint(); if (pause) await pause;
-    const group = references[i + 1], root = references[i + 2], child = references[i + 3], patch = references[i + 5];
-    let poi = group < 0 ? packed.synthetic[root] : groups[group][1][root];
-    if (child >= 0) poi = poi.items[child];
-    if (patch >= 0) poi = { ...poi, ...packed.patches[patch], x: coordinates[i + 4], y: coordinates[i + 5] };
-    items.push({ poi, pw: references[i], spriteKey: packed.sprites[references[i + 4]],
-      osdX: coordinates[i], osdY: coordinates[i + 1], w: coordinates[i + 2], h: coordinates[i + 3] });
+    if (!(i % (6 * 512))) {
+      const pause = checkpoint(); if (pause) await pause;
+    }
+    const poi = sourcePOI(packed, groups, i);
+    const key = sprites[references[i + 4]], patch = references[i + 5];
+    if (!poi || (typeof key !== 'string' && !Array.isArray(key)) || patch < -1 || patch >= patches.length ||
+        !Number.isFinite(coordinates[i]) || !Number.isFinite(coordinates[i + 1]) ||
+        !Number.isFinite(coordinates[i + 2]) || !Number.isFinite(coordinates[i + 3]))
+      throw new Error('Invalid marker reference');
+    maxDimension = Math.max(maxDimension, coordinates[i + 2], coordinates[i + 3]);
+    spriteCapacity += Array.isArray(key) ? Math.max(1, key.length) : 1;
+    const extra = patch >= 0 ? patches[patch] : undefined;
+    if (extra && Object.hasOwn(extra, 'isTaikasauva') ? extra.isTaikasauva : poi.isTaikasauva) rotated[i / 6] = 1;
   }
-  return { items, bounds: packed.bounds };
+
+  let items: MarkerItem[] | undefined;
+  const table: MarkerTable = { count, maxDimension, spriteCapacity, coordinates, references, sprites, rotated,
+    at(index) {
+      if (!Number.isInteger(index) || index < 0 || index >= count) return;
+      if (items?.[index]) return items[index];
+      const i = index * 6, patch = references[i + 5];
+      let poi = sourcePOI(packed, groups, i);
+      if (patch >= 0) poi = { ...poi, ...patches[patch], x: coordinates[i + 4], y: coordinates[i + 5] };
+      items ??= new Array<MarkerItem>(count);
+      return items[index] = { poi, pw: references[i], spriteKey: sprites[references[i + 4]],
+        osdX: coordinates[i], osdY: coordinates[i + 1], w: coordinates[i + 2], h: coordinates[i + 3] };
+    },
+  };
+  let complete = false;
+  return { table, bounds: packed.bounds, get items(): MarkerItem[] {
+    // Export, legacy bakes and whole-map filters still accept a plain array.
+    if (!complete) {
+      items ??= new Array<MarkerItem>(count);
+      for (let i = 0; i < count; ++i) table.at(i);
+      complete = true;
+    }
+    return items!;
+  } };
 }
