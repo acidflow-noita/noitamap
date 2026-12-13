@@ -1,3 +1,4 @@
+import type { SceneArt, FlatSceneArt } from './scene-art-pack';
 import { packs, provenance } from 'virtual:noitamap-scene-assets';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
 import { loadSceneInputsOffThread } from './scene-input-loader';
@@ -5,7 +6,7 @@ import SceneWorker from './prepared-scenes-worker?worker';
 import { decodeScenePixelRuns, type ScenePixelRuns } from './scene-pixel-runs';
 
 let pending: Promise<Record<string, ScenePixelRuns> | null> | undefined;
-type PreparedPixels = ScenePixelRuns & { bits?: Uint8Array; airBits?: Uint8Array };
+type PreparedPixels = ScenePixelRuns & { bits?: Uint8Array; airBits?: Uint8Array; art?: SceneArt };
 let ready: Record<string, PreparedPixels> | undefined;
 
 /** Never wait for the optional download or substitute a different source.
@@ -57,4 +58,44 @@ export function restorePreparedScenePixels(key: string, target: any): void {
   } catch (error) {
     console.warn('[Telescope] Prepared scene pixels rejected; using original PNG:', key, error);
   }
+}
+
+function image(record: ScenePixelRuns) {
+  const rgba = decodeScenePixelRuns(record);
+  return new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.byteLength),
+    record.width, record.height);
+}
+
+/** The painter consumes some visual pixels when tinting liquid cells. Each
+ * request expands into a new buffer, leaving the shared pack immutable. */
+export function preparedArtLayer(key: string, kind: 'visual' | 'background', path: string, preserveAlpha: boolean) {
+  const layer = ready?.[key]?.art?.[kind];
+  if (!layer || layer.path !== path || layer.preserveAlpha !== preserveAlpha) return;
+  try { return image(layer); }
+  catch { return; }
+}
+
+type PlacedScene = { key: string; name: string; variantKey?: string; imgElement?: unknown; width: number; height: number };
+type Layers = { background: boolean; mid: boolean; visual: boolean };
+
+export function preparedSceneArt(scene: PlacedScene, settings: {
+  layers: Layers; layerOverrides: Record<string, Partial<Layers>>;
+}) {
+  const { key, name, width, height, variantKey } = scene;
+  const flat = ready?.[key]?.art?.flat;
+  if (!flat || scene.imgElement || flat.width !== width || flat.height !== height) return;
+  const split = key.indexOf('/');
+  if (split < 1 || name !== key.slice(split + 1) || (variantKey && variantKey !== 'biome=' + key.slice(0, split))) return;
+  const custom = settings.layerOverrides[name] ?? settings.layerOverrides[key];
+  const { background, mid, visual } = custom ? { ...settings.layers, ...custom } : settings.layers;
+  if (background && mid && visual) return flat;
+}
+
+export async function openPreparedArt(record: FlatSceneArt) {
+  try {
+    const blob = new Blob([record.bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' });
+    const bitmap = await createImageBitmap(blob);
+    if (bitmap.width === record.width && bitmap.height === record.height) return { bitmap, blob };
+    bitmap.close();
+  } catch { /* The ordinary scene painter is available on decode failure. */ }
 }

@@ -22,7 +22,7 @@ import { mountPOICardPlacement, type CardAnchor } from './poi-card-placement';
 import { POICardLifecycle, type POICardOwner, type POICardRequest } from './poi-card-lifecycle';
 import Flatbush from "flatbush";
 import { CONTAINER_TYPES } from "./poi-containers";
-import { preparedSceneMask, prepareScenePixelInputs } from './prepared-scene-pixels';
+import { preparedSceneMask, prepareScenePixelInputs, openPreparedArt, preparedSceneArt } from './prepared-scene-pixels';
 import { EGG_SPAWNS } from './egg-spawns';
 import { getPOISpawnDetails } from './poi-spawn-details';
 import { prepareAssetJobs } from './background-idle';
@@ -2078,8 +2078,16 @@ async function buildSceneBitmaps(
 
     // A burst of fifty cached decodes/recolors could monopolize the UI thread.
     // Share bounded foreground preparation with real task yields between slices.
+    const prepared = new Map<string, NonNullable<ReturnType<typeof preparedSceneArt>>>();
+    if (detailOnTop && memory && useRenderPerfGeneration()) {
+      for (const [key, scene] of keyArr) {
+        if (scene.entranceParts || bulkSceneCache.has(key)) continue;
+        const record = preparedSceneArt(scene, pixelSceneConfig);
+        if (record) prepared.set(key, record);
+      }
+    }
     const artists = detailOnTop && memory && worldResult.parallelWorlds?.length > 1 &&
-      keyArr.some(([key, scene]) => !scene.entranceParts && !bulkSceneCache.has(key)) &&
+      keyArr.some(([key, scene]) => !scene.entranceParts && !bulkSceneCache.has(key) && !prepared.has(key)) &&
       useRenderPerfGeneration() ? sceneArtists() : undefined;
     const entrances = detailOnTop && memory ? pendingEntrances.get(worldResult.tileLayers) : undefined;
     const loadBitmap = async (rk: string, scene: PixelScene, cached: Awaited<ReturnType<typeof getCachedSceneBitmap>> | undefined) => {
@@ -2107,6 +2115,17 @@ async function buildSceneBitmaps(
       }
 
       if (!current()) return;
+      const record = prepared.get(rk);
+      if (record) {
+        const art = await openPreparedArt(record);
+        if (art) {
+          remember(rk, art.bitmap);
+          if (current()) void cacheSceneBitmap(rk, art.blob, record.width, record.height);
+          compositeCount++;
+          return;
+        }
+        if (!current()) return;
+      }
       const remote = artists && !scene.entranceParts && !scene.key.startsWith('general/orbroom')
         ? await artists.paint(scene, result.seed, pixelSceneConfig, current) : undefined;
       if (!current()) { remote?.bitmap.close(); return; }

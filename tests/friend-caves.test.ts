@@ -21,7 +21,7 @@ const archive = { zip: null as any };
  * without booting the browser UI or substituting a scene-rendering mock. */
 function functions(path: string, names: string[], dependencies: Record<string, unknown>, setup = '') {
   const content = readFileSync(path, 'utf8') + (path.endsWith('telescope-osd-bridge.ts')
-    ? '\n' + ['scene-art', 'scene-png', 'scene-colors'].map(name => readFileSync('src/telescope/' + name + '.ts', 'utf8')).join('\n') : '');
+    ? '\n' + ['scene-art', 'scene-png', 'scene-colors', 'scene-options'].map(name => readFileSync('src/telescope/' + name + '.ts', 'utf8')).join('\n') : '');
   const source = createSourceFile(path, content, ScriptTarget.Latest);
   const selected = source.statements.filter(statement =>
     isFunctionDeclaration(statement) ? names.includes(statement.name?.text ?? '') :
@@ -80,7 +80,7 @@ beforeAll(async () => {
     ensurePixelSceneData: async (key: string) => ({ ...raw.get(key), imgElement: raw.get(key)?.data }),
     getPixelSceneImgElement: (key: string) => raw.get(key)?.data,
     pixelSceneConfig: { layerOverrides: {}, layers: { background: true, mid: true, visual: true } },
-    MATERIAL_COLOR_CONVERSION, TEMPLE_SPAWN_STRIP_COLORS: new Set(),
+    preparedArtLayer: () => undefined, MATERIAL_COLOR_CONVERSION, TEMPLE_SPAWN_STRIP_COLORS: new Set(),
     require: (path: string) => {
       if (path === './terrain-backgrounds') return { ...backgrounds, ...terrainBackgrounds };
       throw new Error(`Unexpected compositor dependency: ${path}`);
@@ -252,7 +252,7 @@ it('caches the repair through the real scene builder and omits it with the simpl
   const { buildSceneBitmaps } = functions('src/telescope/telescope-osd-bridge.ts', ['buildSceneBitmaps'], {
     ...bitmapScenePolicy(), ...goldRoom, isSimplisticBackground: () => simplistic, prepareAssetJobs,
     renderableScenes: (result: any) => Object.values(result.pixelScenesByPW).flat(),
-    sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
+    preparedSceneArt: () => undefined, sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
     compositeSceneBitmap: composite, createImageBitmap: bitmap,
     getCachedSceneBitmapsBulk: async (keys: string[]) => new Map(keys.filter(key => cache.has(key)).map(key => [key, cache.get(key)])),
     cacheSceneBitmap: async (key: string, blob: Blob, width: number, height: number) => { cache.set(key, { blob, width, height }); },
@@ -284,7 +284,7 @@ it('reuses native room artwork across live seeds without closing the incoming la
   const { buildSceneBitmaps } = functions('src/telescope/telescope-osd-bridge.ts', ['buildSceneBitmaps'], {
     ...bitmapScenePolicy(), ...goldRoom, isSimplisticBackground: () => false, prepareAssetJobs, liveSceneBitmaps: memory,
     renderableScenes: (result: any) => Object.values(result.pixelScenesByPW).flat(),
-    sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
+    preparedSceneArt: () => undefined, sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
     compositeSceneBitmap: composite, createImageBitmap: decode, getCachedSceneBitmapsBulk: read,
     cacheSceneBitmap: async (key: string, blob: Blob, width: number, height: number) => { disk.set(key, { blob, width, height }); },
   });

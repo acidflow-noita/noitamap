@@ -82,3 +82,61 @@ it('serves coverage without expanding RGBA and rejects mismatched or incomplete 
   Object.assign(data!.one, { airBits: new Uint8Array(7) });
   expect(m.preparedSceneMask('one', source)).toBeUndefined();
 });
+
+it('uses a flat scene only with its exact default geometry, biome, artwork and layers', async () => {
+  const flat = encodeScenePixelRuns(new Uint8ClampedArray(8 * 8 * 4), 8, 8);
+  const first = { ...flat, art: { flat } };
+  const bytes = encodeScenePack({ version: 1, fullPixels: true, data: { 'mine/stairs': first, other: flat },
+    spawns: { 'mine/stairs': [], other: [] } }, 'revision');
+  fixture.packs.pixels.bytes = bytes.byteLength;
+  fixture.fetch.mockResolvedValue(new Response(bytes.buffer as ArrayBuffer));
+  const { preparedSceneArt, prepareScenePixelInputs } = await import('../src/telescope/prepared-scene-pixels');
+  const scene = { key: 'mine/stairs', name: 'stairs', variantKey: 'biome=mine', width: 8, height: 8 };
+  const settings = { layers: { background: true, mid: true, visual: true }, layerOverrides: {} };
+  expect(preparedSceneArt(scene, settings)).toBeUndefined();
+  await prepareScenePixelInputs();
+  expect(preparedSceneArt(scene, settings)).toEqual(flat);
+  for (const patch of [
+    { variantKey: 'biome=overworld' }, { variantKey: 'ffff=aaa&biome=mine' }, { name: 'variant' },
+    { height: 2 }, { width: 4 }, { imgElement: new Uint8Array(12) },
+  ]) expect(preparedSceneArt({ ...scene, ...patch }, settings)).toBeUndefined();
+  expect(preparedSceneArt(scene, { ...settings, layers: { ...settings.layers, visual: false } })).toBeUndefined();
+  for (const name of ['stairs', 'mine/stairs'])
+    expect(preparedSceneArt(scene, { ...settings, layerOverrides: { [name]: { mid: false } } })).toBeUndefined();
+});
+
+it('keeps original artwork bytes reusable when the liquid pass consumes a layer', async () => {
+  const record = encodeScenePixelRuns(new Uint8ClampedArray(8 * 8 * 4).fill(41), 8, 8);
+  const visual = { ...record, preserveAlpha: true, path: 'image.png' };
+  const bytes = encodeScenePack({ version: 1, fullPixels: true, data: { scene: { ...record, art: { visual } }, other: record },
+    spawns: { scene: [], other: [] } }, 'revision');
+  fixture.packs.pixels.bytes = bytes.byteLength;
+  fixture.fetch.mockResolvedValue(new Response(bytes.buffer as ArrayBuffer));
+  const { preparedArtLayer, prepareScenePixelInputs } = await import('../src/telescope/prepared-scene-pixels');
+  const { ImageData } = await import('@napi-rs/canvas');
+  vi.stubGlobal('ImageData', ImageData);
+  try {
+    await prepareScenePixelInputs();
+    const read = () => preparedArtLayer('scene', 'visual', 'image.png', true)!;
+    const initial = read();
+    expect(initial.width).toBe(8);
+    initial.data[3] = 0;
+    expect(read().data[3]).toBe(41);
+    expect(preparedArtLayer('scene', 'visual', 'other.png', true)).toBeUndefined();
+    expect(preparedArtLayer('scene', 'visual', 'image.png', false)).toBeUndefined();
+    expect(preparedArtLayer('scene', 'background', 'image.png', true)).toBeUndefined();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('precomposes only binary alpha, respecting image bounds and the original layer order', async () => {
+  const { flattenOpaqueLayers } = await import('../src/telescope/scene-art-pack');
+  const image = (width: number, height: number, data: number[]) => ({ width, height, data: new Uint8Array(data) });
+  const bottom = image(2, 2, [1,2,3,255, 4,5,6,255, 7,8,9,255, 10,11,12,255]);
+  const top = image(3, 1, [1,1,1,0, 13,14,15,255, 100,100,100,255]);
+  expect(flattenOpaqueLayers(2,2,[bottom, null, top]))
+    .toStrictEqual(new Uint8ClampedArray([1,2,3,255, 13,14,15,255, 7,8,9,255, 10,11,12,255]));
+  for (const a of [1,127,254]) {
+    bottom.data[7] = a;
+    expect(flattenOpaqueLayers(2,2,[bottom,top])).toBeUndefined();
+  }
+});

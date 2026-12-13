@@ -1,3 +1,4 @@
+import { prepareSceneArt } from './prepare-scene-art';
 import { installTelescopeShim } from "../src/telescope/telescope-dom-shim";
 import {
   installFetchInterceptor,
@@ -77,6 +78,7 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
   if (fullPixels) {
     const { prepareStaticSceneBits } = await import('../src/telescope/static-terrain-mask');
     const { mountainStampWrites } = await import('../src/telescope/mountain-stamp-materials');
+    const artFor = await prepareSceneArt(modules.potionConfigMod.MATERIAL_COLOR_CONVERSION, modules.pixelSceneMod.recolorPixelSceneForBiome);
     const data: Record<string, any> = {}, spawns: Record<string, any[]> = {};
     for (const [key, scene] of Object.entries(modules.pixelSceneMod.PIXEL_SCENE_DATA) as [string, any][]) {
       await modules.pixelSceneMod.ensureScenePixels(scene, { art: false });
@@ -89,7 +91,8 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
       // the seed-specific entrance instead of expanding every source to RGBA.
       const writes = key.startsWith('mountain/') ? mountainStampWrites : undefined;
       const pixels = new Uint8Array(restored.buffer, restored.byteOffset, restored.byteLength);
-      data[key] = { ...record, ...await prepareStaticSceneBits(pixels, writes, () => undefined) };
+      const art = await artFor(key, scene);
+      data[key] = { ...record, ...await prepareStaticSceneBits(pixels, writes, () => undefined), ...(art && { art }) };
       spawns[key] = [];
       pixelBytes += restored.byteLength;
     }
@@ -110,6 +113,9 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
     const roundtrip = decodeScenePack(pixelPack.buffer as ArrayBuffer, provenance);
     compare(source, roundtrip, 'pixel-runs');
     pixelScenes = Object.keys(roundtrip.data).length;
+    const records = Object.values(data);
+    if (!records.some(r => r.art?.flat) || !records.some(r => r.art?.visual || r.art?.background))
+      throw new Error('No prepared scene art');
   }
   return {
     bytes,
