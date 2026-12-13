@@ -122,9 +122,44 @@ try {
       throw Error('Partial upload consumed the idle budget');
     if (!layer.draw(context, staged) || uploads !== 2 || !layer.draw(context, staged) || uploads !== 2)
       throw Error('Drawing did not resume and finish the pending upload exactly once');
+    // A one-pixel marker can fall exactly on a texel boundary even with
+    // a fractional camera. Check both the first sample and a later column
+    // of a span, using the same software Canvas as stationary marker art.
+    const ties = () => {
+      const reference = new OffscreenCanvas(3110, 8).getContext('2d', { willReadFrequently: true });
+      for (const [scale, origin, x, size, split, column] of [
+        [.03250691812698392, 207.97714526282059, 88350.5078125, 24, 16, 3080],
+        [.06, -2537.204833984375, 51240.4140625, 48, 38, 539],
+        [.06, -2537.204833984375, 53919.4140625, 18, 9, 698],
+        [.05, -1623.6707719802857, 50113.4140625, 20, 10, 882],
+      ]) {
+        const source = new OffscreenCanvas(size, size);
+        const ink = source.getContext('2d', { willReadFrequently: true });
+        ink.fillStyle = 'red'; ink.fillRect(0, 0, split, size);
+        ink.fillStyle = 'lime'; ink.fillRect(split, 0, size - split, size);
+        const bitmap = source.transferToImageBitmap();
+        const sheet = packScenes([{ bitmap, x, y: 0, width: size, height: size }], 128, 16384);
+        canvas.width = reference.canvas.width;
+        canvas.height = reference.canvas.height;
+        reference.resetTransform();
+        reference.clearRect(0, 0, canvas.width, canvas.height);
+        context.setTransform(scale, 0, 0, scale, origin, 1.11);
+        reference.setTransform(scale, 0, 0, scale, origin, 1.11);
+        reference.imageSmoothingEnabled = false;
+        reference.drawImage(bitmap, 0, 0, size, size, x, 0, size, size);
+        if (!layer.draw(context, sheet)) throw Error('Missing sprite at a texel boundary');
+        const a = reference.getImageData(column, 1, 1, 1).data;
+        const b = context.getImageData(column, 1, 1, 1).data;
+        if (!a[3] || a.some((value, channel) => Math.abs(value - b[channel]) > 8))
+          throw Error('Moved marker sampled a different texel ' + JSON.stringify([[...a], [...b]]));
+        layer.release(sheet);
+        bitmap.close();
+      }
+      canvas.width = canvas.height = 48;
+    };
+    ties();
     // Sparse edge pixels are between the scene and POI passes. Upload a
     // 41px patch to catch precision errors from normalizing device texels.
-    canvas.width = canvas.height = 48;
     const edges = new ImageData(41, 41);
     for (let i = 0; i < 41 * 41; i++) edges.data.set(i % 2 ? [255, 255, 0, 255] : [0, 255, 255, 255], i * 4);
     const read = (x, y) => {
@@ -161,6 +196,7 @@ try {
     if (!layer.draw(context, upper, 'over') || read(3, 2) !== '0,51,255,255')
       throw Error('A scene did not cover the border');
     patchFrame();
+    ties();
     layer.destroy();
     if (layer.patch || layer.layers.size) throw Error('Patch survived renderer teardown');
     texture.close();

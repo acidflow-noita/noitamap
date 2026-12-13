@@ -198,7 +198,9 @@ export class SpriteRenderer {
       const { a, b, c, d, e, f } = ctx.getTransform();
       if (this.overlay) {
         if (b || c || a <= 0 || d <= 0) return false;
-        gl.uniform2f(this.screen!, width, height);
+        // Canvas inverts the float transform. A GPU reciprocal may differ
+        // by one bit at the exact texel boundary of a distant marker.
+        gl.uniform4f(this.screen!, width, height, 1 / Math.fround(a), 1 / Math.fround(d));
         gl.uniformMatrix3fv(this.camera!, false, [a, 0, 0, 0, d, 0, e, f, 1]);
       } else {
         const sx = 2 / width, sy = -2 / height;
