@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { packTextureAtlas } from '../build_scripts/vite-terrain-textures';
 import { gzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { downloadTerrainTexture } from '../src/telescope/texture-download';
 import { fullPixelDataName } from '../src/telescope/full-pixel-data';
 
+const indexed = vi.hoisted(() => ({ url: '/build/indexed.gz', bytes: 0, palette: 0 }));
 vi.mock('virtual:noitamap-packed-textures', () => ({
-  default: { 'material_atlas.bin': { url: '/build/material-test.gz', bytes: 1024 } },
+  default: { 'indexed.bin': indexed, 'material_atlas.bin': { url: '/build/material-test.gz', bytes: 1024 } },
 }));
 vi.mock('../lib/noita-telescope-vm/data/edge_atlas.bin?url', () => ({ default: '/build/edge-atlas-pinned.bin' }));
 
@@ -36,3 +39,48 @@ it.each([['missing asset', () => new Response(null, { status: 404 })],
     expect(new Uint8Array(await data.arrayBuffer())).toEqual(plain);
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/build/material-test.gz', '/original']);
   });
+
+it('restores every material atlas byte, including RGB under transparent texels', async () => {
+  const bytes = readFileSync('lib/noita-telescope-vm/data/material_atlas.bin');
+  const packed = packTextureAtlas(bytes)!;
+  indexed.palette = packed.count;
+  indexed.bytes = bytes.length;
+  const compressed = gzipSync(packed.indexed, { level: 7 });
+  expect(compressed.length).toBeLessThan(gzipSync(bytes, { level: 9 }).length);
+  for (const source of [compressed, packed.indexed]) {
+    const fetch = vi.fn(async () => new Response(Uint8Array.from(source)));
+    const response = await downloadTerrainTexture('indexed.bin', '/raw', fetch, 'https://map.test/');
+    expect(bytes.equals(new Uint8Array(await response.arrayBuffer()))).toBe(true);
+    expect(fetch.mock.calls).toEqual([['https://map.test/build/indexed.gz']]);
+  }
+});
+
+it.each(['invalid index', 'truncated', 'invalid palette'])('uses the original atlas for an %s', async reason => {
+  const bytes = Buffer.from([8, 3, 4, 0, 8, 3, 4, 255, 8, 3, 4, 1]);
+  const packed = packTextureAtlas(bytes)!;
+  indexed.bytes = bytes.length;
+  indexed.palette = reason === 'invalid palette' ? 65537 : packed.count;
+  if (reason === 'invalid index') packed.indexed[packed.indexed.length - 1] = 255;
+  const data = reason === 'truncated' ? packed.indexed.subarray(0, -1) : packed.indexed;
+  const fetch = vi.fn(async (url: string) => new Response(Uint8Array.from(url === '/raw' ? bytes : data)));
+  const response = await downloadTerrainTexture('indexed.bin', '/raw', fetch);
+  expect(bytes.equals(new Uint8Array(await response.arrayBuffer()))).toBe(true);
+  expect(fetch.mock.calls).toEqual([['/build/indexed.gz'], ['/raw']]);
+});
+
+it('keeps the raw path for non-RGBA files and palettes larger than 16-bit indices', () => {
+  expect(packTextureAtlas(Buffer.alloc(5))).toBeUndefined();
+  const colors = Buffer.alloc(65537 * 4);
+  for (let i = 0; i <= 65536; i++) colors.writeUInt32LE(i, i * 4);
+  expect(packTextureAtlas(colors)).toBeUndefined();
+});
+
+it('requests just the original atlas without native gzip support', async () => {
+  const fetch = vi.fn(async (_url: string) => new Response(plain));
+  vi.stubGlobal('DecompressionStream', undefined);
+  try {
+    const response = await downloadTerrainTexture('indexed.bin', '/raw', fetch);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(plain);
+    expect(fetch.mock.calls).toEqual([['/raw']]);
+  } finally { vi.unstubAllGlobals(); }
+});

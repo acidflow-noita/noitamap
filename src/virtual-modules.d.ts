@@ -44,7 +44,7 @@ declare module "virtual:noitamap-marker-atlas" {
   export const url: string;
 }
 declare module "virtual:noitamap-packed-textures" {
-  const textures: Record<string, { url: string; bytes: number }>;
+  const textures: Record<string, { url: string; bytes: number; palette?: number }>;
   export default textures;
 }
 declare module "virtual:noitamap-packed-effects" {
