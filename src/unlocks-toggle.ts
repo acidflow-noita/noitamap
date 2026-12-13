@@ -24,6 +24,7 @@
  */
 
 import { generateDynamicMap, type GenerationResult } from "./telescope/telescope-adapter";
+import { assignPoiIds } from "./telescope/poi-ids";
 import { getUnlocksFromURL, getUrlUnlockKind } from "./unlocks";
 import { getSunUnlocks } from "./sun-unlocks";
 import { getPillarFlagsFromURL } from "./pillars-unlocks";
@@ -254,24 +255,8 @@ function ensureVariant(seed: number, isDaily: boolean, desc: UnlockDescriptor): 
     lifetime.signal.throwIfAborted();
     const result = await generateDynamicMap(input);
     lifetime.signal.throwIfAborted();
-    // Assign stable IDs based on coordinates and PW key
-    const assignIds = (poiArr: any[], prefix: string) => {
-      if (!Array.isArray(poiArr)) return;
-      poiArr.forEach((poi, index) => {
-        if (!poi.id) {
-          const type = poi.type || "unknown";
-          const x = Math.round(poi.x || 0);
-          const y = Math.round(poi.y || 0);
-          poi.id = `d-${prefix}_${type}_${x}_${y}_${index}`;
-        }
-        if (poi.items) {
-          assignIds(poi.items, `${poi.id}_item`);
-        }
-      });
-    };
-    for (const [pwKey, pois] of Object.entries(result.poisByPW)) {
-      assignIds(pois as any[], `pw_${pwKey.replace(/,/g, '_')}`);
-    }
+    await assignPoiIds(result.poisByPW, lifetime.signal);
+    lifetime.signal.throwIfAborted();
     altCache.set(cacheKey, result);
     altIndexes.set(cacheKey, indexPois(result));
     const listeners = [...readyListeners, ...persistentReadyListeners];

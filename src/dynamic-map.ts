@@ -40,6 +40,7 @@ import { skyMode } from './sky/modes';
 import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "./sky/layer";
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import { createGenerationCheckpoint, yieldMapTask } from './telescope/generation-task';
+import { assignPoiIds } from './telescope/poi-ids';
 import {
   renderGenerationResult,
   clearDynamicOverlays,
@@ -690,28 +691,8 @@ async function runDynamicMapRequest(
       }
     }
 
-    // 4.5. Assign persistent IDs to POIs recursively so nested items (e.g., boss drops, spawned wands) can be deep-linked
-    const assignId = (poi: any, prefix: string, index: number) => {
-      if (!poi.id) {
-        const type = poi.type || "unknown";
-        const x = Math.round(poi.x || 0);
-        const y = Math.round(poi.y || 0);
-        poi.id = `d-${prefix}_${type}_${x}_${y}_${index}`;
-      }
-      if (Array.isArray(poi.items)) poi.items.forEach((child: any, i: number) => assignId(child, `${poi.id}_item`, i));
-    };
-    const checkpoint = createGenerationCheckpoint(undefined, yieldMapTask);
-    for (const [pwKey, pois] of Object.entries(result.poisByPW)) {
-      const prefix = `pw_${pwKey.replace(/,/g, '_')}`;
-      for (let i = 0; i < pois.length; i++) {
-        const pause = checkpoint();
-        if (pause) {
-          await pause;
-          if (myToken !== generationToken) return null;
-        }
-        assignId(pois[i], prefix, i);
-      }
-    }
+    await assignPoiIds(result.poisByPW, signal);
+    if (myToken !== generationToken) return null;
     if (bakedData?.generation && bakedData.probe.baked) {
       // Offline reports use these same deep-link IDs. Snapshot the completed
       // data only once per verified set of world publications.
@@ -779,16 +760,13 @@ async function runDynamicMapRequest(
     }
     setWeatherTerrain(viewer, result);
 
-    // Log summary of what was generated
-    const allPois = Object.values(result.poisByPW).flat();
-    const poiCounts = allPois.reduce(
-      (acc, p) => {
-        acc[p.type] = (acc[p.type] || 0) + 1;
-        return acc;
-      },
-      {} as Record<string, number>,
-    );
-    console.log("[Telescope] Generated PoI summary:", poiCounts);
+    if (import.meta.env.DEV) {
+      const counts: Record<string, number> = Object.create(null);
+      for (const pois of Object.values(result.poisByPW)) {
+        for (const p of pois) counts[p.type] = (counts[p.type] ?? 0) + 1;
+      }
+      console.log("[Telescope] Generated PoI summary:", counts);
+    }
 
     // 5. Export flat POI list for search
     t = performance.now();

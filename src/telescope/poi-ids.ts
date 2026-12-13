@@ -1,0 +1,40 @@
+import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
+import type { GenerationResult, POI } from './telescope-adapter';
+
+function assignId(poi: POI, prefix: string, index: number) {
+  if (!poi.id) {
+    const type = poi.type || 'unknown';
+    const x = Math.round(poi.x || 0), y = Math.round(poi.y || 0);
+    poi.id = `d-${prefix}_${type}_${x}_${y}_${index}`;
+  }
+  const items = poi.items;
+  if (!Array.isArray(items)) return;
+  let childPrefix: string | undefined;
+  for (let i = 0; i < items.length; i++) {
+    const child = items[i];
+    // Saved groups usually have IDs already. Descend through named
+    // containers because some old records lack IDs on nested rewards.
+    if (!child || (child.id && !Array.isArray(child.items))) continue;
+    assignId(child, childPrefix ??= `${poi.id}_item`, i);
+  }
+}
+
+/** Shared map links include the plane and every original array index. Use
+ * the same path for generated, cached, published and alternate unlock views. */
+export async function assignPoiIds(worlds: GenerationResult['poisByPW'], signal: AbortSignal) {
+  const checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
+  for (const [world, pois] of Object.entries(worlds)) {
+    const prefix = `pw_${world.replace(/,/g, '_')}`;
+    for (let i = 0; i < pois.length; i++) {
+      // Sample the task budget per small group, not once per marker.
+      if ((i & 63) === 0) {
+        const pause = checkpoint();
+        if (pause) {
+          await pause;
+          signal.throwIfAborted();
+        }
+      }
+      assignId(pois[i], prefix, i);
+    }
+  }
+}
