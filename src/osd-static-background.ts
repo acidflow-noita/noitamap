@@ -244,6 +244,9 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   }
   function remove({ item }: any): void {
     if (item.source.__staticBackground) releaseOpening?.();
+    detach(item);
+  }
+  function detach(item: any): void {
     cameraImages.delete(item);
     for (const [tile, owner] of destination) if (owner === item) destination.delete(tile);
     for (const [tile, owner] of loadingDestination) if (owner === item) loadingDestination.delete(tile);
@@ -258,7 +261,9 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     schedule();
   }
   function refresh(event: { item: any }): void {
-    remove(event);
+    // A version change rebuilds the tile queue for the same display.
+    // Keep the opening frame guard until that display actually paints.
+    detach(event.item);
     add(event);
   }
   const stats = {

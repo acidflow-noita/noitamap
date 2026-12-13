@@ -70,7 +70,7 @@ function draw(viewer: any) {
 }
 
 it.each(['frame', 'hidden', 'remove', 'dispose', 'timeout'] as const)(
-  'holds only opening static blobs before the first canvas frame and releases on %s', async reason => {
+  'holds opening static blobs through a version reset and releases on %s', async reason => {
     vi.useFakeTimers();
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     const viewer = Object.assign(new OSD.EventSource(), {
@@ -85,6 +85,8 @@ it.each(['frame', 'hidden', 'remove', 'dispose', 'timeout'] as const)(
     try {
       const ready = vi.fn();
       const first = invalidate().then(ready);
+      viewer.world.getIndexOfItem = () => -1;
+      viewer.raiseEvent('map-source-version-change', { item });
       const second = invalidate().then(ready);
       await invalidate(item, 'context2d');
       await invalidate({ source: { __staticBackground: false } });
