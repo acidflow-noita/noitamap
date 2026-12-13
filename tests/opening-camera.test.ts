@@ -129,3 +129,30 @@ it('will not save incomplete backgrounds or a viewport over budget', async () =>
   expect(f.layers.top.toBlob).not.toHaveBeenCalled();
   f.lifetime.abort();
 });
+
+it('restores a stationary camera through background tile blending but never records the blend itself', async () => {
+  const f = fixture();
+  await f.save();
+  const blend = vi.fn(() => true);
+  Object.assign(f.osd, { isAnimating: blend });
+  await f.show();
+  expect(f.imgs()).toHaveLength(3);
+  clearOpeningCamera(f.osd);
+  entries.clear();
+  await f.save();
+  expect(entries.size).toBe(0);
+});
+
+it.each(['pan', 'rotation', 'zoom'])('rejects a moving %s even before its next displayed frame', async kind => {
+  const f = fixture();
+  await f.save();
+  Object.assign(f.osd, { isAnimating: () => true });
+  Object.assign(f.osd.viewport, {
+    getCenter: (current: boolean) => ({ ...f.geometry, x: !current && kind === 'pan' ? 8 : f.geometry.x }),
+    getZoom: (current: boolean) => !current && kind === 'zoom' ? 1 : f.geometry.zoom,
+    getRotation: (current: boolean) => !current && kind === 'rotation' ? 45 : f.geometry.rotation,
+  });
+  await f.show();
+  expect(f.imgs()).toHaveLength(0);
+  expect(f.decode).not.toHaveBeenCalled();
+});

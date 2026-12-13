@@ -20,8 +20,16 @@ const retireEvents = ['map-change-start', 'before-destroy'];
 // different route, position, pixel density, rotation or static publication.
 function cameraKey(osd: any, world: string) {
   const vp = osd.viewport, canvas = osd.drawer?.canvas;
-  if (!world || !vp?.getCenter || !canvas?.width || !canvas.height || osd.isAnimating?.()) return;
+  if (!world || !vp?.getCenter || !canvas?.width || !canvas.height) return;
   const center = vp.getCenter(true), size = vp.getContainerSize();
+  // OSD can report animation as static tiles blend on F5. That makes
+  // the underlying canvas unsuitable for saving, but the saved camera
+  // is still exact when the current and target projections agree.
+  if (osd.isAnimating?.()) {
+    const target = vp.getCenter(false);
+    if (!target || center.x !== target.x || center.y !== target.y ||
+        vp.getZoom(true) !== vp.getZoom(false) || vp.getRotation?.(true) !== vp.getRotation?.(false)) return;
+  }
   const values = [center.x, center.y, vp.getZoom(true), vp.getRotation?.(true) ?? 0,
     size.x, size.y, canvas.width, canvas.height];
   if (!values.every(Number.isFinite) || size.x <= 0 || size.y <= 0) return;
@@ -186,7 +194,7 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
       const saved = Date.now(), planes = layers.map(c => ({ width: c.width, height: c.height, bytes: 0 }));
       const meta = { planes, transform: live.transform, clip: terrain.style.clipPath, smoothing: terrain.style.imageRendering };
       const images = await Promise.all(layers.map(png));
-      if (dead || key !== cameraKey(osd, world)) return;
+      if (dead || osd.isAnimating?.() || key !== cameraKey(osd, world)) return;
       images.forEach((image, i) => planes[i].bytes = image.size);
       const blob = new Blob(images);
       if (!valid(meta, blob.size, top)) return;
