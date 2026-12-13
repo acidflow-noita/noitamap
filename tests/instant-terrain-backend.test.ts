@@ -129,10 +129,49 @@ const deps = () => {
 function directContext(d: ReturnType<typeof deps>) {
   liquidSetup.probe.mockReturnValue({
     canvas: { addEventListener: vi.fn() }, program: {},
-    gl: { MAX_TEXTURE_SIZE: 0x0d33, getParameter: () => 4096, getError: () => 0,
+    gl: { MAX_TEXTURE_SIZE: 0x0d33, getParameter: () => 4096, getError: () => 0, isContextLost: () => false,
       deleteProgram: d.deleteProgram, getExtension: () => ({ loseContext: d.loseContext }) },
   });
 }
+
+it('replaces a lost cold-start context before compiling the shader once for concurrent callers', async () => {
+  const d = deps(); directContext(d);
+  const lost = { gl: { isContextLost: () => true } };
+  liquidSetup.probe.mockReturnValueOnce(lost);
+  const { prewarmInstantTerrain, releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
+  const { prewarmTerrainShader } = await import('../src/telescope/terrain-shader-prewarm');
+  vi.mocked(prewarmTerrainShader).mockClear();
+  const warm = prewarmInstantTerrain();
+  const joined = prewarmInstantTerrain();
+  expect(await Promise.all([warm, joined])).toEqual([true, true]);
+  expect(liquidSetup.probe).toHaveBeenCalledTimes(2);
+  expect(prewarmTerrainShader).toHaveBeenCalledExactlyOnceWith(liquidSetup.probe.mock.results[1].value);
+  expect(TestWorker.instances).toHaveLength(0);
+  releaseInstantTerrainBackend();
+  expect(d.loseContext).toHaveBeenCalledOnce();
+});
+
+it.each(['missing', 'lost'])('falls back to the worker after one %s replacement context', async failure => {
+  const lost = { gl: { isContextLost: () => true } };
+  liquidSetup.probe.mockReturnValueOnce(lost).mockReturnValueOnce(failure === 'lost' ? lost : undefined);
+  const { prewarmInstantTerrain, releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
+  expect(await prewarmInstantTerrain()).toBe(true);
+  expect(liquidSetup.probe).toHaveBeenCalledTimes(2);
+  expect(TestWorker.instances).toHaveLength(1);
+  expect(TestWorker.instances[0].sent.map(job => job.type)).toEqual(['prewarm']);
+  releaseInstantTerrainBackend();
+});
+
+it('never resurrects the initial context when the viewer closes during the shader import', async () => {
+  const d = deps(); directContext(d);
+  const { prewarmInstantTerrain, releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
+  const warming = prewarmInstantTerrain();
+  releaseInstantTerrainBackend();
+  expect(await warming).toBe(false);
+  expect(d.loseContext).toHaveBeenCalledOnce();
+  expect(liquidSetup.probe).toHaveBeenCalledOnce();
+  expect(TestWorker.instances).toHaveLength(0);
+});
 
 it('passes the already loaded liquid classification to the CPU preparation worker', async () => {
   const d = deps(); directContext(d); TestWorker.strictClone = true;

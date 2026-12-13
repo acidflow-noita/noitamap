@@ -276,11 +276,20 @@ function warmWorker(slot: Slot): Promise<boolean> {
 async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
   if (slot.warm) return slot.warm;
   return (slot.warm = (async () => {
-    const probe = selectDirectContext(slot);
+    let probe = selectDirectContext(slot);
     if (probe) {
       try {
         void import('./telescope-data-bridge').then(module => module.prefetchMaterialAtlas()).catch(() => {});
         const { prewarmTerrainShader } = await import('./terrain-shader-prewarm');
+        if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
+        // On a cold launch the browser can lose its first context before
+        // the shader module arrives. No program or texture has been bound
+        // yet. Try one fresh display context, then keep the worker fallback.
+        if (probe.gl.isContextLost()) {
+          const replacement = probeDirectTerrainContext();
+          if (!replacement || replacement.gl.isContextLost()) throw new Error('Lost startup WebGL context');
+          probe = slot.probe = replacement;
+        }
         await prewarmTerrainShader(probe);
         if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
         slot.main = probe; slot.bareMain = true;
@@ -297,8 +306,8 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
       } catch (error) {
         slot.direct = false;
         slot.restore?.cancel();
-        if (!probe.gl.isContextLost()) probe.gl.getExtension('WEBGL_lose_context')?.loseContext();
         if (slot.released) throw error;
+        if (!probe.gl.isContextLost()) probe.gl.getExtension('WEBGL_lose_context')?.loseContext();
       } finally { slot.probe = undefined; }
     }
     try {
