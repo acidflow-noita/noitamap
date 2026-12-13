@@ -119,7 +119,7 @@ function paint(job: any, tint = color, transparentHalf = false) {
   }
   queueMicrotask(() => job.finish(context, null, 'context2d'));
 }
-async function appFixture(options: { hold?: boolean; loaderLimit?: number; ajax?: boolean } = {}) {
+async function appFixture(options: { hold?: boolean; loaderLimit?: number; ajax?: boolean; zoom?: number } = {}) {
   const mount = document.createElement('div'); document.body.appendChild(mount);
   const app = new AppOSD(mount, false), viewer = app.viewer, requests: any[] = [];
   let hold = !!options.hold;
@@ -135,7 +135,7 @@ async function appFixture(options: { hold?: boolean; loaderLimit?: number; ajax?
   // Keep actual AppOSD setMap/version binding/add-item placement and the real
   // Viewer/OSD loader/cache/drawer. Only DZI discovery and tile I/O are local.
   app.open = () => viewer.open(options.ajax ? sources.map(tileSource => ({ tileSource, loadTilesWithAjax: true })) : sources);
-  await app.setMap('dynamic-main-branch', { x: 0, y: 5120, zoom: 1 / 1024 });
+  await app.setMap('dynamic-main-branch', { x: 0, y: 5120, zoom: options.zoom ?? 1 / 1024 });
   viewer.autoResize = false;
   return { app, viewer, requests, sources,
     complete() { hold = false; for (const job of requests) if (job.jobId) paint(job); },
@@ -251,6 +251,18 @@ it('loads native destination tiles while displaying a wide view and releases nav
   } finally { f.close(); }
 });
 
+it('starts only the overview and visible native detail while first-frame downloads are pending', async () => {
+  const f = await appFixture({ hold: true, zoom: 1 / 256 });
+  try {
+    const levels = () => [...new Set(f.requests.map(job => job.tile.level))].sort((a, b) => a - b);
+    await vi.waitFor(() => expect(levels()).toContain(17));
+    draw(f.viewer);
+    expect(levels()).toEqual([9, 11, 17]);
+    f.complete();
+    await vi.waitFor(() => expect(f.viewer.staticBackgroundResidency.cameraReady()).toBe(true));
+  } finally { f.complete(); f.close(); }
+});
+
 it('keeps every static world covered after a deep-link open and through unrelated cache eviction', async () => {
   const f = await appFixture(), { viewer } = f;
   try {
@@ -263,15 +275,20 @@ it('keeps every static world covered after a deep-link open and through unrelate
     expect(f.requests.every(job => job.src.endsWith('?v=current-test-version'))).toBe(true);
     expect(viewer.staticBackgroundResidency.decodedBytes).toBeLessThan(9 * 1024 * 1024);
     const items = Array.from({ length: 3 }, (_, i) => viewer.world.getItemAt(i));
-    const overviews = items.flatMap((item: any) => viewer.tileCache.getLoadedTilesFor(item));
+    const overviews = items.flatMap((item: any) => viewer.tileCache.getLoadedTilesFor(item)
+      .filter((tile: any) => tile.level <= item.source.getClosestLevel() + 2));
     expect(overviews).toHaveLength(21);
+    // No draw has run. Destination detail should already be resident along
+    // with the small pinned world views, without loading intermediate levels.
+    expect(viewer.staticBackgroundResidency.cameraReady()).toBe(true);
+    const requests = f.requests.map(job => job.tile.level);
+    expect([...new Set(requests)].sort((a, b) => a - b)).toEqual([9, 11, 17]);
     console.info('[Static background residency]', { worlds: viewer.staticBackgroundResidency.images,
       tiles: viewer.staticBackgroundResidency.readyTiles, decodedBytes: viewer.staticBackgroundResidency.decodedBytes });
 
     const middle: any = items[0];
     const fine = middle._getTile(35, 72, 17, OSD.now(), middle.source.getNumTiles(17));
-    middle._loadTile(fine, OSD.now());
-    await vi.waitFor(() => expect(fine.loaded).toBe(true));
+    expect(fine.loaded).toBe(true);
 
     // No new detail may arrive during the zoom-out; the overview was loaded
     // even for offscreen PWs and is still sufficient to avoid black holes.

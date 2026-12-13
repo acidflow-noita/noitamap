@@ -536,6 +536,10 @@ export class AppOSD {
       });
     }
     this.openingCamera = { requested: pos, applied: this.getZoomPos() };
+    // Start the visible detail before OSD's first level walk. Its loading
+    // coverage then suppresses intermediate downloads. Pinned overviews and
+    // missing-tile fallback stay available during navigation.
+    if (pos && isDynamicMap(this.mapName)) this.viewer.staticBackgroundResidency?.prepareCamera();
   }
 
   /** Fly to a POI with a single camera clock. False means interrupted. */
