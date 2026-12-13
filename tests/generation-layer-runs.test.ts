@@ -129,3 +129,16 @@ it.each(['small', 'noise', 'unsupported', 'shared', 'baked'])('leaves %s terrain
   const header = [...generationCacheRecords(input)].at(-1)!;
   expect(header).toMatchObject({ format: original, value: { tileLayers: input.tileLayers } });
 });
+
+it('queues compact snapshot ranges before synchronous preview work without growing individual batches', async () => {
+  const fixture = generationCacheDB(), storage = owner(), input = generation(34);
+  await writeGenerationCache(storage, fixture.db, store, input);
+  const reads = vi.spyOn(storage, 'read');
+  const restored = await readGenerationCache<typeof input>(storage, fixture.db, store, cacheKey, (header, groups) => {
+    expect(groups).toEqual([['0,0', 34 * 1024]]);
+    expect(header.poisByPW['0,0']).toEqual([]);
+    expect(reads).toHaveBeenCalledTimes(9); // Header and up to eight pending ranges
+  });
+  expect(reads).toHaveBeenCalledTimes(10); // Nine ranges, four pages each at most
+  expect(restored).toEqual(input);
+});

@@ -12,6 +12,7 @@ const PAGE_ITEMS = 1024;
 const WRITE_DEPTH = 2;
 const READ_BATCH = 4;
 const READ_DEPTH = 4;
+const COMPACT_READ_DEPTH = 8;
 // A reload can queue behind a generation transaction from another document.
 // Reading the full seed snapshot is worth waiting longer for than one bitmap.
 export const GENERATION_READ_WAIT_MS = 30_000;
@@ -199,6 +200,29 @@ export async function readGenerationCache<T extends GenerationEntry>(
   const restoreLayer = compact ? startLayerRestore(value.tileLayers, header.layerRuns, pages,
     ahead && (buffer => ahead.fits(buffer))) : undefined;
   if (compact ? !restoreLayer || header.timestamp !== value.timestamp : header.layerRuns !== undefined) return;
+  // While the main thread decodes one range, IDB can fetch the next few.
+  // Keep individual events small and never prefetch past the last page.
+  // Idle snapshots still consult their cancellation and memory guards before
+  // issuing each single-page read.
+  const pending: Promise<Page[]>[] = [];
+  const depth = ahead ? 1 : compact ? COMPACT_READ_DEPTH : READ_DEPTH;
+  const width = ahead ? 1 : READ_BATCH;
+  let page = 0, issued = 0;
+  let batch: Page[] = [];
+  function fillQueue() {
+    while (pending.length < depth && issued < pages) {
+      const end = Math.min(issued + width, pages);
+      const request = storage.read<Page[]>(store.getAll(range(cacheKey, issued, end - 1), end - issued), GENERATION_READ_WAIT_MS);
+      // A malformed earlier range may end the read before this settles.
+      void request.catch(() => {});
+      pending.push(request);
+      issued = end;
+    }
+  }
+  // A restore callback may synchronously prepare graphics. Start the
+  // next reads first so IndexedDB can work during that setup. Keep the
+  // same four-page event size and never expand an idle read speculatively.
+  if (compact && !ahead) fillQueue();
   // Only a hint for independent reads. Use the eventual Object.entries order,
   // even when pages in the manifest were saved in a different order.
   if (onHeader) {
@@ -207,25 +231,10 @@ export async function readGenerationCache<T extends GenerationEntry>(
       : undefined;
     onHeader(value, groups);
   }
-  // While the main thread decodes one range, IDB can fetch the next few.
-  // Keep individual events small and never prefetch past the last page.
-  // Idle snapshots still consult their cancellation and memory guards before
-  // issuing each single-page read.
-  const pending: Promise<Page[]>[] = [];
-  const depth = ahead ? 1 : READ_DEPTH, width = ahead ? 1 : READ_BATCH;
-  let page = 0, issued = 0;
-  let batch: Page[] = [];
   for (const { section, world, length } of header.arrays) {
     for (let offset = 0; offset < length;) {
       if (!batch.length) {
-        while (pending.length < depth && issued < pages) {
-          const end = Math.min(issued + width, pages);
-          const request = storage.read<Page[]>(store.getAll(range(cacheKey, issued, end - 1), end - issued), GENERATION_READ_WAIT_MS);
-          // A malformed earlier range may end the read before this settles.
-          void request.catch(() => {});
-          pending.push(request);
-          issued = end;
-        }
+        fillQueue();
         batch = await pending.shift()!;
         if (batch.length !== Math.min(width, pages - page)) return;
       }

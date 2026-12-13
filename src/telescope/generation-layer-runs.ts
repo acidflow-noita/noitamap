@@ -83,11 +83,14 @@ export function startLayerRestore(layers: GenerationLayer[] | undefined, runs: L
     checksum = mix(checksum, size);
   }
   if (bytes < MIN_BYTES || chunks.length !== Math.ceil(bytes / (PIXELS * 3)) || chunks.length > pages) return;
-  let chunk = 0, index = 0, cursor = 0;
-  let output: Uint8Array | undefined;
+  let chunk = 0, index = 0, position = 0;
+  let unfinished: Uint8Array | undefined;
   return () => {
     if (chunk === chunks.length) return true;
     const words = chunks[chunk++];
+    // The buffered layer can span two pages. Keep the hot cursor and
+    // checksum local and carry them forward once per decoded chunk.
+    let output = unfinished, cursor = position, hash = checksum;
     if (!(words instanceof Uint32Array) || !words.length || words.length > PIXELS) return false;
     const size = Math.min(bytes, PIXELS * 3);
     let remaining = size;
@@ -104,18 +107,24 @@ export function startLayerRestore(layers: GenerationLayer[] | undefined, runs: L
       const word = words[i], count = 3 * ((word >>> 24) + 1), end = cursor + count;
       if (end > output.length || count > remaining) return false;
       remaining -= count;
-      checksum = mix(checksum, word);
-      // A new ArrayBuffer already contains zeroes. White fills are the
-      // next most common long span in the material lattice.
-      if (!(word & 0xffffff)) { cursor = end; continue; }
-      const r = word & 255, g = (word >>> 8) & 255, b = (word >>> 16) & 255;
-      if (r === g && g === b && count >= 21) {
-        output.fill(r, cursor, end);
+      hash = mix(hash, word);
+      const rgb = word & 0xffffff;
+      if (!rgb) { cursor = end; continue; } // New buffers are zero-filled.
+      if (rgb === 0xffffff && count >= 120) {
+        output.fill(255, cursor, end);
         cursor = end;
-      } else {
-        while (cursor < end) { output[cursor++] = r; output[cursor++] = g; output[cursor++] = b; }
+        continue;
       }
+      // Most nonempty runs hold one RGB triple.
+      const r = rgb & 255, g = (rgb >>> 8) & 255, b = rgb >>> 16;
+      do {
+        output[cursor] = r; output[cursor + 1] = g; output[cursor + 2] = b;
+        cursor += 3;
+      } while (cursor < end);
     }
+    unfinished = output;
+    position = cursor;
+    checksum = hash;
     bytes -= size;
     return remaining === 0 && (bytes > 0 || checksum === runs.checksum);
   };
