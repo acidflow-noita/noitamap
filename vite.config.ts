@@ -11,8 +11,8 @@ import { createRuntimeAssetInputs, dataArchivesPlugin } from "./build_scripts/vi
 import { atlasChunksPlugin } from "./build_scripts/vite-atlas-chunks.ts";
 import { resolveLocalPro } from "./build_scripts/local-pro.ts";
 import { ignoreTaskScratch } from "./build_scripts/vite-watch.ts";
-import { relative, resolve } from "node:path";
-import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import { workerChunks } from "./build_scripts/vite-worker-chunks.ts";
 
 import fs from "node:fs";
 
@@ -78,36 +78,10 @@ const shimTelescopePlugin = {
   },
 };
 
-function workerOutputNames(): Plugin {
-  let workerId = "";
-  let assetsDir = "assets";
-  return {
-    name: "worker-output-names",
-    configResolved(config) { assetsDir = config.build.assetsDir; },
-    options(options) {
-      const input = options.input;
-      const entries = typeof input === "string" ? [input]
-        : Array.isArray(input) ? input : Object.values(input ?? {});
-      workerId = createHash("sha256").update(entries.map(entry =>
-        relative(import.meta.dirname, entry).replace(/\\/g, "/"),
-      ).sort().join("|")).digest("hex").slice(0, 8);
-    },
-    outputOptions(options) {
-      // Independently built workers can emit identical dependency chunk hashes
-      // with different sourceMappingURLs. Give each worker's chunks/maps their
-      // own namespace so neither output can silently overwrite the other.
-      return { ...options,
-        chunkFileNames: `${assetsDir}/worker-${workerId}-[name]-[hash].js`,
-        sourcemapFileNames: `${assetsDir}/worker-${workerId}-[name]-[hash].js.map`,
-      };
-    },
-  };
-}
-
 export default defineConfig({
   worker: {
     format: "es",
-    plugins: () => [workerOutputNames(), shimTelescopePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs), telescopeScenesPlugin(import.meta.dirname, sceneInputs), generatorInputsPlugin(), browserTelescopePlugin(), terrainBitsPlugin(), packedTerrainTexturesPlugin(import.meta.dirname), atlasChunksPlugin(import.meta.dirname)],
+    plugins: () => [workerChunks(import.meta.dirname), shimTelescopePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs), telescopeScenesPlugin(import.meta.dirname, sceneInputs), generatorInputsPlugin(), browserTelescopePlugin(), terrainBitsPlugin(), packedTerrainTexturesPlugin(import.meta.dirname), atlasChunksPlugin(import.meta.dirname)],
   },
   server: {
     watch: {
