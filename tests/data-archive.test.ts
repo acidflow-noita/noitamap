@@ -4,10 +4,11 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import JSZip from 'jszip';
-import { dataArchivesPlugin } from '../build_scripts/vite-data-archives';
+import { dataArchivesPlugin, openingArt } from '../build_scripts/vite-data-archives';
 
 const manifests = vi.hoisted(() => ({}) as Record<string, any>);
-vi.mock('virtual:noitamap-asset-pages', () => ({ assetManifests: manifests }));
+const openingAssets = vi.hoisted(() => ({}));
+vi.mock('virtual:noitamap-asset-pages', () => ({ assetManifests: manifests, openingAssets }));
 const base = 'https://maps.test/';
 const hash = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 const pageOf = (bytes: Uint8Array, extension = 'bin') => ({ file: `game-assets/assets-${hash(bytes)}.${extension}`, revision: hash(bytes), bytes: bytes.length });
@@ -200,4 +201,23 @@ it("hashes shipped ZIP content and invalidates the dev manifest when bytes chang
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it('uses verified single-file ranges for opening art, respects eye overrides and keeps full enumeration separate', async () => {
+  const eye = 'data/secret_messages/eye_message_E1.png';
+  const missing = 'data/secret_messages/eye_message_W4.png';
+  const mountain = 'data/biome_impl/mountain/left_stub_background.png';
+  const partial = openingArt({ version: 1, pages: [pageOf(Uint8Array.of(0)), page],
+    entries: { [eye]: [1, 1, 3], [mountain]: [1, 2, 14], 'ordinary-file': [0,0,1] } });
+  Object.assign(openingAssets, partial, { backgrounds: partial.main });
+  manifests.biome_backgrounds = manifests.main;
+  const { getZip } = await import('../src/data-archive');
+  expect((await getZip('main', true, missing))!.file(missing)).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(await (await getZip('main', true, mountain))!.file(mountain)!.async('string')).toBe('current pixels');
+  expect(await (await getZip('main', true, eye))!.file(eye)!.async('uint8array')).toEqual(Uint8Array.of(7,99,117));
+  expect(await (await getZip('biome_backgrounds', true))!.file(mountain)!.async('string')).toBe('current pixels');
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(base + page.file, expect.anything());
+  expect(await (await getZip())!.file('stable.txt')!.async('string')).toBe('current pixels');
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });

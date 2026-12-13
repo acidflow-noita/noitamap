@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.mock("../src/data-archive", () => ({ getDataZip: vi.fn(async () => ({})) }));
 vi.mock("../src/renderer_settings", () => ({
   useRenderPerfGeneration: () => true,
+  isInstantTerrainEnabled: vi.fn(() => true),
 }));
 vi.mock("../src/telescope/load-telescope", () => ({
   loadTelescopeModules: vi.fn(),
@@ -79,4 +80,24 @@ it("joins and promotes background Telescope initialization without waiting for i
   expect(loads.filter((file) => file.startsWith("wang/"))).toHaveLength(12);
   for (const entry of Object.values(config))
     expect(entry).toHaveProperty("wangData");
+});
+
+it.each([true, false])('keeps the full archive requirement for generation and the legacy path (HD=%s)', async instant => {
+  vi.resetModules();
+  const [assets, renderer, loader, api] = await Promise.all([import('../src/data-archive'),
+    import('../src/renderer_settings'), import('../src/telescope/load-telescope'), import('../src/telescope/telescope-adapter')]);
+  vi.mocked(renderer.isInstantTerrainEnabled).mockReturnValue(instant);
+  vi.mocked(assets.getDataZip).mockClear().mockResolvedValue(null);
+  const modules: Record<string, any> = { settingsMod: { updateSettings: vi.fn() } };
+  for (const key of ['biomeGenMod','tileGenMod','poiScannerMod','pixelSceneMod','unlocksMod','utilsMod','eyeMessagesMod',
+    'imageProcessingMod','staticSpawnsMod','appMod','potionConfigMod','genConfigMod','translationsMod']) modules[key] = {};
+  modules.genConfigMod.GENERATOR_CONFIG = {};
+  vi.mocked(loader.loadTelescopeModules).mockResolvedValue(modules);
+  const presentation = api.initTelescope({ presentationOnly: true });
+  if (instant) {
+    await presentation;
+    expect(assets.getDataZip).not.toHaveBeenCalled();
+    await expect(api.initTelescope()).rejects.toThrow('Game asset index failed');
+  } else await expect(presentation).rejects.toThrow('Game asset index failed');
+  expect(assets.getDataZip).toHaveBeenCalledOnce();
 });

@@ -13,7 +13,7 @@ import { loadTelescopeModules } from "./load-telescope";
 import { bindSceneInputs, getPixelSceneData } from './scene-inputs';
 export { getPixelSceneData, getPixelSceneImgElement, ensurePixelSceneData, getAllPixelSceneKeys,
   recolorPixelSceneForBiome, recolorPixelScene, MATERIAL_COLOR_CONVERSION } from './scene-inputs';
-import { useRenderPerfGeneration } from "../renderer_settings";
+import { isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
 /**
  * telescope-adapter.ts
  *
@@ -237,7 +237,14 @@ export async function initTelescope(options: { background?: boolean; presentatio
       throw error;
     });
   }
-  const inputs = await presentationInit;
+  // The live renderer has its palette and startup art without opening the
+  // complete archive. Generation, the legacy renderer and baking retain the
+  // ordinary archive requirement, including the original failure handling.
+  if (options.presentationOnly && isInstantTerrainEnabled()) return (await presentationInit).artwork;
+  const start = performance.now();
+  const [inputs, archive] = await Promise.all([presentationInit, getDataZip()]);
+  if (!archive) throw new Error("[Telescope] Game asset index failed to load");
+  performance.measure?.("noitamap.telescope.init.archive", { start, end: performance.now() });
   if (options.presentationOnly) return inputs.artwork;
   generatorInit ??= Promise.all([inputs.artwork, inputs.loadGenerator()]).then(() => {}).catch(error => { generatorInit = null; throw error; });
   if (options.workerLayout) return generatorInit;
@@ -249,7 +256,7 @@ export async function initTelescope(options: { background?: boolean; presentatio
 async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInputs> {
   console.log("[Telescope] Initializing...");
   const started = performance.now();
-  // Immutable prepared scenes can download/decompress while data.zip and the
+  // Immutable prepared scenes can download/decompress while the
   // generator modules initialize. Injection still waits for their settings.
   const preparedScenes = import("./prepared-scenes").then(async api => {
     await api.prepareSceneInputs(useRenderPerfGeneration());
@@ -272,16 +279,12 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   // file reader joins the same in-flight catalog, so imports can start now.
   installFetchInterceptor();
   installImageSrcInterceptor();
-  const archive = getDataZip().then(zip => {
-    if (!zip) throw new Error("[Telescope] Game asset index failed to load");
-    measure("archive", started);
-  });
   const modulesStarted = performance.now();
   const modules = loadTelescopeModules().then(value => {
     measure("modules", modulesStarted);
     return value;
   });
-  const [telescope] = await Promise.all([modules, archive]);
+  const telescope = await modules;
   const biomeGenMod = telescope.biomeGenMod;
   const tileGenMod = telescope.tileGenMod;
   const poiScannerMod = telescope.poiScannerMod;

@@ -1,6 +1,6 @@
 /** Original game files indexed into immutable byte bundles at build time.
  * Compatibility accessor names stay in place; no ZIP parsing runs here. */
-import { assetManifests } from "virtual:noitamap-asset-pages";
+import { assetManifests, openingAssets } from "virtual:noitamap-asset-pages";
 import { ImmutableTelescopeAssets } from "./telescope/immutable-assets";
 
 export interface AssetPage { file: string; revision: string; bytes: number }
@@ -89,23 +89,29 @@ export class AssetCatalog {
   }
 }
 
-function loadCatalog(key: string, base: string): Promise<AssetCatalog> {
+function loadCatalog(key: string, base: string, onlyPath?: string): Promise<AssetCatalog> {
   const descriptor = assetManifests[key];
   if (!descriptor) return Promise.reject(new Error(`Unknown game asset group: ${key}`));
-  const identity = `${base}/${key}/${descriptor.revision}`;
+  const inline = key === 'biome_backgrounds' ? openingAssets.backgrounds :
+    key === 'main' && onlyPath && (Object.hasOwn(openingAssets.main.entries, onlyPath) ||
+      openingAssets.missing.includes(onlyPath)) ? openingAssets.main : undefined;
+  const identity = `${base}/${key}/${descriptor.revision}${inline ? '/opening' : ''}`;
   let pending = catalogs.get(identity);
   if (!pending) {
-    pending = readPage(descriptor, base).then(bytes => new AssetCatalog(JSON.parse(new TextDecoder().decode(bytes)), base))
-      .catch(error => { catalogs.delete(identity); throw error; });
+    pending = inline ? Promise.resolve(new AssetCatalog(inline, base))
+      : readPage(descriptor, base)
+        .then(bytes => new AssetCatalog(JSON.parse(new TextDecoder().decode(bytes)), base))
+        .catch(error => { catalogs.delete(identity); throw error; });
     catalogs.set(identity, pending);
   }
   return pending;
 }
 
-/** Compatibility name: metadata only. Individual files share lazy page reads. */
-export async function getZip(key = 'main', silent = false): Promise<AssetCatalog | null> {
+/** onlyPath opts into a partial index for a single file. Enumeration and
+ * callers with multiple aliases always use the complete catalog. */
+export async function getZip(key = 'main', silent = false, onlyPath?: string): Promise<AssetCatalog | null> {
   try {
-    const catalog = await loadCatalog(key, getBaseUrl());
+    const catalog = await loadCatalog(key, getBaseUrl(), onlyPath);
     if (key === 'main' && !reportedMain && !silent && !workerRealm && typeof document !== 'undefined' && document.baseURI
       && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
       reportedMain = true;

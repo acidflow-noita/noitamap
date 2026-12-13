@@ -31,6 +31,11 @@ declare module "virtual:noitamap-telescope-templates" {
   export default templates;
 }
 declare module "virtual:noitamap-asset-pages" {
+  export const openingAssets: {
+    main: import('../build_scripts/runtime-assets').RuntimeAssetIndex;
+    missing: string[];
+    backgrounds: import('../build_scripts/runtime-assets').RuntimeAssetIndex;
+  };
   export const assetManifests: Record<string, { file: string; revision: string; bytes: number }>;
   export const warmPages: { file: string; revision: string; bytes: number }[];
 }

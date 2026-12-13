@@ -9,6 +9,30 @@ import { createBuildCache } from './vite-build-cache.ts';
 export const createRuntimeAssetInputs = (root: string) =>
   createBuildCache(async () => addWangPage(await buildRuntimeAssets(root)));
 
+// A restored regular world needs four backdrop PNGs. The nine eye images
+// currently come from public/data. Keep archive overrides authoritative if
+// they appear in a future game build, including explicit misses otherwise.
+export function openingArt(index: RuntimeAssetIndex) {
+  const names = [
+    ...['left_stub', 'left_entrance_below', 'right', 'right_stub'].map(part =>
+      'data/biome_impl/mountain/' + part + '_background.png'),
+    ...['E1', 'W1', 'E2', 'W2', 'E3', 'W3', 'E4', 'W4', 'E5'].map(key =>
+      'data/secret_messages/eye_message_' + key + '.png'),
+  ];
+  const main: RuntimeAssetIndex = { version: 1, entries: {}, pages: [] };
+  const missing: string[] = [];
+  for (const name of names) {
+    const range = index.entries[name];
+    if (!range) { missing.push(name); continue; }
+    const [page, offset, length] = range;
+    const descriptor = index.pages[page];
+    let id = main.pages.indexOf(descriptor);
+    if (id < 0) id = main.pages.push(descriptor) - 1;
+    main.entries[name] = [id, offset, length];
+  }
+  return { main, missing };
+}
+
 /** The exact shipped ZIP bytes define freshness; a cached archive needs no
  * network validation. Keep one stable CacheStorage entry per physical URL. */
 export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInputs(root)): Plugin {
@@ -43,8 +67,11 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
         if (config?.command === 'serve') devAssets = prepared.assets;
         const ordered = new Map(Object.values(prepared.manifests).map(page => [page.file, page]));
         const later = [];
+        let art: ReturnType<typeof openingArt> | undefined, backgrounds: RuntimeAssetIndex | undefined;
         for (const [group, descriptor] of Object.entries(prepared.manifests)) {
           const index: RuntimeAssetIndex = JSON.parse(prepared.assets.get(descriptor.file)!.toString());
+          if (group === 'main') art = openingArt(index);
+          if (group === 'biome_backgrounds') backgrounds = index;
           const common = new Set(Object.entries(index.entries)
             .filter(([path]) => /^(?:data\/)?(?:biome(?:s|_impl)?\/|wang_tiles\/|scripts\/biomes\/)/.test(path))
             .map(([, [page]]) => page));
@@ -64,7 +91,7 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
           pages.splice(at < 0 ? pages.length : at, 0,
             `...(typeof DecompressionStream === 'function' ? ${JSON.stringify(packed.index.pages)} : ${JSON.stringify(original)})`);
         }
-        return `export const assetManifests = ${JSON.stringify(prepared.manifests)};\nexport const warmPages = /* @__PURE__ */ (() => [${pages.join(',')}])();`;
+        return `export const openingAssets = ${JSON.stringify({ ...art, backgrounds })};\nexport const assetManifests = ${JSON.stringify(prepared.manifests)};\nexport const warmPages = /* @__PURE__ */ (() => [${pages.join(',')}])();`;
       }
       if (source !== id) return;
       // Hash these small standalone downloads independently of data.zip. The

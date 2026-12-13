@@ -371,11 +371,10 @@ export async function getRotatedWandSprite(spriteName: string): Promise<{ url: s
 async function ensureTelescopeModules(): Promise<void> {
   if (_telescopeModulesLoaded) return;
 
-  // Ensure interceptors are installed before importing telescope modules.
-  // image_processing.js has a top-level await that loads PNGs via new Image().src,
-  // which needs the Image src interceptor to resolve from data.zip.
-  // On cache-hit paths, initTelescope() is skipped, so these may not be installed yet.
-  await getDataZip();
+  // Install interceptors before module evaluation even on a cached map.
+  // The interactive renderer has a small index for its opening images.
+  // Other file readers open the complete catalog on first use.
+  if (!isInstantTerrainEnabled()) await getDataZip();
   installTelescopeShim({
     clearSpawnPixels: true,
     recolorMaterials: true,
@@ -455,10 +454,12 @@ export async function prepareInstantTerrainResources(
 
 /** Start independent presentation downloads alongside generation. */
 export function prewarmMapPresentation(gameMode = "normal"): Promise<PromiseSettledResult<unknown>[]> {
-  return Promise.allSettled([loadSpritesheetAndAtlas(), getScenePngIndex(),
+  const instant = isInstantTerrainEnabled();
+  return Promise.allSettled([loadSpritesheetAndAtlas(),
+    ...(instant ? [] : [getScenePngIndex()]),
     ...(gameMode === "normal" ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
     ...(useRenderPerfGeneration() ? [prepareScenePixelInputs()] : []),
-    ...(isInstantTerrainEnabled() ? [loadInstantTerrain(), primeEntranceBackdrops(),
+    ...(instant ? [loadInstantTerrain(), primeEntranceBackdrops(),
       sceneTiles(), sceneEdges()] : [])]);
 }
 
