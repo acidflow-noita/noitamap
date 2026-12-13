@@ -99,7 +99,7 @@ export function createPixelSceneTileSource(options: {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
       edges?.borders.viewport(context, area, originX, originY);
-      if (drawNavigationSprites(context, source, edges?.hasPublishedDetail)
+      if (drawNavigationSprites(context, source, edges?.hasVisibleDetail(area, bounds.scale))
         || (batch && useSpriteBatch(bounds, width, height) && options.renderer?.draw(context, batch))) {
         edges?.viewport(context, area, bounds.scale, originX, originY);
         return;

@@ -307,28 +307,41 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     preparation = { area: region, done };
     return done;
   }
+  // With no painter the same intersection test stops at the first visible
+  // patch. A patch visited earlier in another world must not force a full
+  // WebGL-to-Canvas copy on every subsequent frame.
   function drawVisible<T extends { x: number; y: number }>(entries: Map<string, T>, span: number, area: Bounds,
-    draw: (part: T, key: string) => void) {
+    draw?: (part: T, key: string) => void) {
+    if (!entries.size) return false;
     const left = Math.floor(Math.max(bounds.left, area.left) / span) * span;
     const top = Math.floor(Math.max(bounds.top, area.top) / span) * span;
     const right = Math.min(area.right, bounds.right), bottom = Math.min(area.bottom, bounds.bottom);
-    if (left >= right || top >= bottom) return;
+    if (left >= right || top >= bottom) return false;
     // After a long session a close-up must cost only the visible patches.
     // On the first wide view the sparse resident inventory is smaller.
     if (Math.ceil((right - left) / span) * Math.ceil((bottom - top) / span) < entries.size) {
       for (let y = top; y < bottom; y += span) for (let x = left; x < right; x += span) {
         const key = x + ',' + y, piece = entries.get(key);
-        if (piece) draw(piece, key);
+        if (!piece) continue;
+        if (!draw) return true;
+        draw(piece, key);
       }
     } else {
       for (const [key, piece] of entries) if (piece.x < right && piece.x + span > area.left &&
-        piece.y < bottom && piece.y + span > area.top) draw(piece, key);
+        piece.y < bottom && piece.y + span > area.top) {
+        if (!draw) return true;
+        draw(piece, key);
+      }
     }
+    return false;
   }
   return {
     bounds,
     borders,
-    get hasPublishedDetail() { return published.size > 0 || overview.size > 0; },
+    hasVisibleDetail(area: Bounds, scale: number) {
+      return scale <= 1 / reduction ? drawVisible(overview, size * reduction, area)
+        : drawVisible(published, size, area);
+    },
     prepare,
     async prefetch(area: Bounds, displayWidth: number, displayHeight: number, wanted: () => boolean) {
       if (!pool || workerFailed || disposed || !wanted()) return;
