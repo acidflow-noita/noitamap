@@ -65,6 +65,7 @@ fn with_output(write: impl FnOnce(&mut Vec<u8>) -> u32) -> u32 {
     })
 }
 
+mod atlas;
 mod lattice;
 
 mod wang;

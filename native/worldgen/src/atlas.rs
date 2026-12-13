@@ -1,0 +1,152 @@
+//! Build an R8 texture directly in the shared output allocation. The header
+//! holds a count and the sorted RGB words used to construct the palette.
+//! Black, gray and white have fixed indices 0, 1 and 2.
+use crate::{with_input, with_output, MAX_BYTES};
+use std::cell::RefCell;
+
+const HEADER: usize = 2048;
+const SLOTS: usize = 4096;
+const RGB: u32 = 0xffffff;
+const fn bucket(c: u32) -> usize {
+    (c.wrapping_mul(0x9e37_79b1) >> 20) as usize
+}
+struct Atlas {
+    width: usize,
+    height: usize,
+    data: Vec<u8>,
+    lookup: [u32; SLOTS],
+    colors: Vec<u32>,
+    next: u8,
+}
+thread_local! {
+    static ATLAS: RefCell<Atlas> = const { RefCell::new(Atlas {
+        width: 0, height: 0, data: Vec::new(), lookup: [0; SLOTS], colors: Vec::new(), next: 3
+    }) };
+}
+
+#[no_mangle]
+pub extern "C" fn atlas_begin(width: u32, height: u32) -> u32 {
+    let (w, h) = (width as usize, height as usize);
+    ATLAS.with(|a| {
+        let mut a = a.borrow_mut();
+        a.width = 0;
+        if w == 0 || h == 0 || w > 16384 || h > 16384 || w * h > MAX_BYTES - HEADER {
+            return 0;
+        }
+        let size = w * h + HEADER;
+        // Borrow the existing allocation until atlas_finish publishes it.
+        // This keeps only one world-size texture buffer between requests.
+        with_output(|out| {
+            if out.capacity() > a.data.capacity() {
+                std::mem::swap(out, &mut a.data);
+            }
+            out.clear();
+            1
+        });
+        a.data.clear();
+        if a.data.try_reserve_exact(size).is_err() {
+            return 0;
+        }
+        a.data.resize(size, 0);
+        a.width = w;
+        a.height = h;
+        a.lookup.fill(0);
+        a.lookup[bucket(RGB)] = (2 << 24) | RGB;
+        a.colors.clear();
+        a.next = 3;
+        1
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn atlas_layer(x: u32, y: u32, width: u32, height: u32) -> u32 {
+    let (x, y, w, h) = (x as usize, y as usize, width as usize, height as usize);
+    ATLAS.with(|a| {
+        let mut a = a.borrow_mut();
+        if x >= a.width || y >= a.height || w == 0 || h == 0 || w > a.width - x || h > a.height - y
+        {
+            return 0;
+        }
+        let Atlas {
+            width: pitch,
+            data,
+            lookup,
+            colors,
+            next,
+            ..
+        } = &mut *a;
+        with_input(|bytes| {
+            if bytes.len() != w * h * 3 {
+                return 0;
+            }
+            for (row, src) in bytes.chunks_exact(3 * w).enumerate() {
+                let at = HEADER + (y + row) * *pitch + x;
+                for (dst, px) in data[at..at + w].iter_mut().zip(src.chunks_exact(3)) {
+                    let c = u32::from_be_bytes([0, px[0], px[1], px[2]]);
+                    let mut i = bucket(c);
+                    let mut entry = lookup[i];
+                    // The high byte holds the provisional palette index.
+                    // Reserve slot zero for black even after a hash collision.
+                    while entry & RGB != c {
+                        if entry == 0 && i != 0 {
+                            let id = if px[0] == px[1] && px[1] == px[2] {
+                                1
+                            } else if *next == 255 {
+                                // A full 256-entry palette triggers the reference
+                                // lookup's byte wrap. Leave that case to it.
+                                return 0;
+                            } else {
+                                let id = *next;
+                                *next += 1;
+                                id
+                            };
+                            entry = ((id as u32) << 24) | c;
+                            lookup[i] = entry;
+                            colors.push(entry);
+                            break;
+                        }
+                        i = (i + 1) & (SLOTS - 1);
+                        entry = lookup[i];
+                    }
+                    *dst = (entry >> 24) as u8;
+                }
+            }
+            1
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn atlas_finish() -> u32 {
+    ATLAS.with(|a| {
+        let mut a = a.borrow_mut();
+        if a.width == 0 {
+            return 0;
+        }
+        a.width = 0;
+        let Atlas { data, colors, .. } = &mut *a;
+        // Renumber direct colours in ascending RGB order. At most 254
+        // grays and 252 direct colours fit before the fallback above.
+        let mut translation = [0u8; 256];
+        translation[1] = 1;
+        translation[2] = 2;
+        let mut index = 3;
+        colors.sort_unstable_by_key(|entry| entry & RGB);
+        data[..4].copy_from_slice(&(colors.len() as u32).to_le_bytes());
+        for (color, dst) in colors.iter().zip(data[4..HEADER].chunks_exact_mut(4)) {
+            let id = (color >> 24) as usize;
+            if id >= 3 {
+                translation[id] = index;
+                index += 1;
+            }
+            dst.copy_from_slice(&(color & RGB).to_le_bytes());
+        }
+        for pixel in &mut data[HEADER..] {
+            *pixel = translation[*pixel as usize];
+        }
+        with_output(|out| {
+            std::mem::swap(out, data);
+            1
+        })
+    })
+}

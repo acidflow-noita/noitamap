@@ -30,6 +30,21 @@ describe("flat authored liquid surfaces", () => {
     expect(lattice.cov).toEqual(before.cov);
   });
 
+  it("respects row ends, lookup changes and the highest stored material code", () => {
+    const GW = 6, GH = 3, mat = new Uint16Array(GW * GH), cov = new Float32Array(GW * GH);
+    // These four samples form two runs on different rows, including the
+    // final cell in row one and the first cell in row two.
+    mat.fill(65535, 10, 14);
+    cov.fill(0.5, 10, 14);
+    const ids = new Set([65534]);
+    expect(findLiquidSurfaces({ GW, GH, mat, cov }, ids, 2, 100)).toEqual([
+      { left: -477, right: -457, y: -7063, material: 65534 },
+      { left: -517, right: -497, y: -7053, material: 65534 },
+    ]);
+    ids.clear();
+    expect(findLiquidSurfaces({ GW, GH, mat, cov }, ids, 2, 100)).toEqual([]);
+  });
+
   it("does not merge pools across a rock separator or across different materials", () => {
     const separated = steppedPool();
     for (let y = 3; y <= 5; y++) separated.mat[y * separated.GW + 4] = 9;

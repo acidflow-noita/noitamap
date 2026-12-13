@@ -300,6 +300,22 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
       'if (_bnCache.size >= 2) _bnCache.delete(_bnCache.keys().next().value);\n\t$&', 'cave noise offsets');
     return { code: source, map: null };
   }
+  if (id.endsWith('/gl/terrain_resources.js')) {
+    // The kernel retains the fork's layout and palette semantics, including
+    // its header rows, grayscale collapse and the 256-entry wrap case.
+    const [palette, atlas] = await Promise.all(['palette.js', 'atlas.js']
+      .map(file => readFile(resolve(dirname(id), file), 'utf8')));
+    const hash = (text: string) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
+    if (hash(source) !== 'aa726a6c42c9ef7fcaf49d62302ba35d1961b32add265049b45a279694b2d4c2' ||
+        hash(palette) !== 'fdf42ad46d5e3e747d957358a40f73cfde4a35b538d21ffeb056d0af96829fe8' ||
+        hash(atlas) !== '0248dd53ad71411ccf60a80a536a204e87bfb58cba10bf10fca6f3c45c832113')
+      throw new Error(`Review changed Telescope terrain atlas: ${id}`);
+    replaceExpected(/const palette = buildPalette\(layers\);/,
+      'const packed = terrainAtlas(layers, atlasWidth);\n    const palette = packed?.palette ?? buildPalette(layers);', 'atlas palette');
+    replaceExpected(/const atlas = buildRegionAtlas/, 'const atlas = packed?.atlas ?? buildRegionAtlas', 'texture atlas');
+    const helper = resolve(import.meta.dirname, '../src/telescope/terrain-atlas.ts');
+    source = `import { terrainAtlas } from ${JSON.stringify(helper)};\n` + source;
+  }
   if (id.endsWith("/engine_resolve/lattice_builder.js")) {
     // Keep the submodule intact. Audit again if upstream changes the vote's
     // semantics; applying an old replacement to a new implementation is unsafe.
@@ -437,7 +453,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
 // only inside the plugin would otherwise be silently skipped in production.
 const browserModules = [
   'image_processing', 'translations', 'png_sanitizer', 'utils', 'pixel_scene_generation',
-  'icon_sheets', 'biome_hacks', 'stbhw', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer',
+  'icon_sheets', 'biome_hacks', 'stbhw', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer', 'gl/terrain_resources',
   'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng', 'spawn_functions',
 ];
 export const telescopeBrowserFilter = new RegExp(`/(?:${browserModules.join('|')})\\.js$`);

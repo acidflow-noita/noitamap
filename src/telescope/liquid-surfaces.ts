@@ -32,33 +32,25 @@ export function findLiquidSurfaces(
 ): LiquidSurface[] {
   const surfaces: LiquidSurface[] = [], rows: number[] = [],
     { GW, GH, mat, cov } = lattice;
-  for (let y = 1; y < GH; y++)
-    for (let x = 0; x < GW;) {
-      const i = y * GW + x;
-      // Most cells cannot be free surfaces. Reject their coverage before
-      // consulting material physics, especially on the live worker path.
-      if (cov[i] < 0.5 || cov[i - GW] >= 0.5) {
-        x++;
+  // World lattices store material IDs plus one. Most samples can be
+  // rejected without touching the coverage plane or the row above.
+  const liquid = new Uint8Array(65536);
+  for (const id of ids) if (Number.isInteger(id) && id >= -1 && id < 65535) liquid[id + 1] = 1;
+  for (let y = 1; y < GH; y++) {
+    const start = y * GW, end = start + GW;
+    for (let i = start; i < end;) {
+      while (i < end && !liquid[mat[i]]) i++;
+      if (i === end) break;
+      const code = mat[i];
+      const above = cov[i - GW];
+      if (cov[i] < 0.5 || above >= 0.5 || (mat[i - GW] > 1 && mat[i - GW] !== code)) {
+        i++;
         continue;
       }
-      const material = mat[i] - 1;
-      if (
-        !ids.has(material) ||
-        (mat[i - GW] > 1 && mat[i - GW] !== mat[i])
-      ) {
-        x++;
-        continue;
-      }
-      const from = x++,
-        above = cov[i - GW];
-      while (
-        x < GW &&
-        mat[y * GW + x] - 1 === material &&
-        cov[y * GW + x] >= 0.5 &&
-        cov[(y - 1) * GW + x] === above &&
-        (mat[(y - 1) * GW + x] <= 1 || mat[(y - 1) * GW + x] === material + 1)
-      )
-        x++;
+      const from = i++ - start;
+      while (i < end && mat[i] === code && cov[i] >= 0.5 && cov[i - GW] === above &&
+        (mat[i - GW] <= 1 || mat[i - GW] === code)) i++;
+      const x = i - start, material = code - 1;
       if (x - from < 2) continue; // droplets/single-cell deposits are not authored pools
       // Invert the lattice's smoothstep interpolation at coverage 0.5.
       // An explicit AIR node has coverage -1, unlike an untouched zero node.
@@ -72,6 +64,7 @@ export function findLiquidSurfaces(
       });
       rows.push(y);
     }
+  }
   // A pool can straddle two lattice rows. Independent row-wise leveling
   // otherwise leaves a 10px stair in one connected fluid. Join touching runs
   // only when the actual liquid cells share an edge below the higher surface.
