@@ -199,3 +199,45 @@ export async function captureDailyFixture(browser, origin, daily, config, probe)
     return replay;
   } finally { await context.close(); }
 }
+
+/** Self-contained because Playwright evaluates this callback in the browser. */
+export function readyForMapMeasurement({ seed, worlds }) {
+  const h = window.__noitamap, generation = window.noitamap?.getGeneration?.();
+  if (h?.getSeedParams().seed !== seed || generation?.seed !== seed) return false;
+  const viewer = h.osd.viewer ?? h.osd;
+  const terrain = viewer.world._items.find(item => item.source?.__instantViewport);
+  // Older comparison builds do not distinguish a restored snapshot from
+  // a configured renderer. Report that capability separately in snapshot.
+  if ((h.getIndexingState && h.getIndexingState() !== 'ready')
+    || terrain?.source.instantStats?.liveRendererReady === false
+    || !worlds.every(pw => generation.poisByPW?.[pw + ',0'] && generation.pixelScenesByPW?.[pw + ',0'])
+    || document.querySelector('#dynamicGenerateButton .spinner-border')) return false;
+  const strip = document.getElementById('map-loading-strip');
+  const visible = strip?.classList.contains('visible');
+  if (visible && !strip.classList.contains('fade-out')) return false;
+  const probe = window.__mapPerformance;
+  if (viewer.drawer?.context?.isContextLost?.()) {
+    probe.usable = undefined;
+    return false;
+  }
+  if (probe.usable == null && h.isBakedSeed()) {
+    const baked = viewer.world._items.filter(item => item.source?.__bakedDzi ||
+      /(?:daily|previous-daily)-(?:left|middle|right)\./.test(String(item.source?.tilesUrl)));
+    if (baked.length !== worlds.length || !baked.every(item => item.getFullyLoaded())) return false;
+    // A restored 2D context can be completely blank even with every tile
+    // loaded. Sample the composited map once at readiness, outside input
+    // timing. A uniform empty frame must never count as a fast Daily.
+    const canvas = viewer.drawer.canvas;
+    if (!canvas?.width || !canvas.height) return false;
+    const sample = document.createElement('canvas');
+    sample.width = 64; sample.height = 36;
+    const ctx = sample.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
+    const pixels = new Uint32Array(ctx.getImageData(0, 0, sample.width, sample.height).data.buffer);
+    if (!pixels.some(pixel => pixel !== pixels[0])) return false;
+  }
+  // Record the first usable frame separately from the end of the fade.
+  // The existing comparison still includes that animation.
+  probe.usable ??= performance.now();
+  return !visible;
+}

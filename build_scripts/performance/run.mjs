@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { resolve, join, extname, dirname } from 'node:path';
 import { compareRuns, markdownSummary } from './compare.mjs';
 import { inspectDaily, publicResponseHeaders, dailyPreflightSummary, performanceExitCode } from './daily-preflight.mjs';
-import { captureDailyFixture, fixturePath, installDailyTransport } from './daily-fixture.mjs';
+import { captureDailyFixture, fixturePath, installDailyTransport, readyForMapMeasurement } from './daily-fixture.mjs';
 import { selectTrials } from './trials.mjs';
 import { cpus, availableParallelism } from 'node:os';
 
@@ -214,25 +214,8 @@ try {
       const begin = () => page.evaluate(() => {
         const p = window.__mapPerformance; p.start = performance.now(); p.logs = []; p.frames = []; p.tasks = []; p.inputs = []; p.usable = undefined;
       });
-      const ready = async seed => page.waitForFunction(({ seed, worlds }) => {
-        const h = window.__noitamap, generation = window.noitamap?.getGeneration?.();
-        if (h?.getSeedParams().seed !== seed || generation?.seed !== seed) return false;
-        const viewer = h.osd.viewer ?? h.osd;
-        const terrain = viewer.world._items.find(item => item.source?.__instantViewport);
-        // Older comparison builds do not distinguish a restored snapshot from
-        // a configured renderer. Report that capability separately in snapshot.
-        if ((h.getIndexingState && h.getIndexingState() !== 'ready')
-          || terrain?.source.instantStats?.liveRendererReady === false
-          || !worlds.every(pw => generation.poisByPW?.[pw + ',0'] && generation.pixelScenesByPW?.[pw + ',0'])
-          || document.querySelector('#dynamicGenerateButton .spinner-border')) return false;
-        const strip = document.getElementById('map-loading-strip');
-        const visible = strip?.classList.contains('visible');
-        if (visible && !strip.classList.contains('fade-out')) return false;
-        // Record the first usable frame separately from the end of the fade.
-        // The existing comparison still includes that animation.
-        window.__mapPerformance.usable ??= performance.now();
-        return !visible;
-      }, { seed, worlds: profile === 'phone' ? [0] : [-1, 0, 1] }, { timeout: 120000, polling: 'raf' });
+      const ready = async seed => page.waitForFunction(readyForMapMeasurement,
+        { seed, worlds: profile === 'phone' ? [0] : [-1, 0, 1] }, { timeout: 120000, polling: 'raf' });
       const snapshot = () => page.evaluate(() => {
         const p = window.__mapPerformance, h = window.__noitamap, viewer = h.osd.viewer ?? h.osd;
         const sources = viewer.world._items.map(i => i.source);

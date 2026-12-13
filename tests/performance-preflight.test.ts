@@ -1,8 +1,40 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { inspectDaily, dailyPreflightSummary, performanceExitCode } from '../build_scripts/performance/daily-preflight.mjs';
-import { captureDailyResponse, createDailyReplay, dailyOverviewUrls } from '../build_scripts/performance/daily-fixture.mjs';
+import { captureDailyResponse, createDailyReplay, dailyOverviewUrls, readyForMapMeasurement } from '../build_scripts/performance/daily-fixture.mjs';
 
 const middle = 'https://daily-middle.acidflow.stream/manifest.json';
+
+it('waits for loaded, visible Daily artwork after a display reset and samples only once per usable view', () => {
+  let lost = true, loaded = false, fading = true;
+  const probe = { usable: 5 as number | undefined }, args = { seed: 7, worlds: [0] };
+  const sample = new Uint32Array(64 * 36);
+  const context = { drawImage: vi.fn(), getImageData: () => ({ data: sample }) };
+  const viewer = { drawer: { context: { isContextLost: () => lost }, canvas: { width: 640, height: 360 } },
+    world: { _items: [{ source: { __bakedDzi: true }, getFullyLoaded: () => loaded }] } };
+  const generation = { seed: 7, poisByPW: { '0,0': [] }, pixelScenesByPW: { '0,0': [] } };
+  vi.stubGlobal('window', { __mapPerformance: probe, noitamap: { getGeneration: () => generation },
+    __noitamap: { osd: viewer, getSeedParams: () => args, isBakedSeed: () => true } });
+  vi.stubGlobal('document', { querySelector: () => null, createElement: () => ({ getContext: () => context }),
+    getElementById: () => ({ classList: { contains: () => fading } }) });
+  try {
+    expect(readyForMapMeasurement(args)).toBe(false);
+    expect(probe.usable).toBeUndefined();
+    lost = false;
+    expect(readyForMapMeasurement(args)).toBe(false);
+    expect(context.drawImage).not.toHaveBeenCalled();
+    loaded = true;
+    expect(readyForMapMeasurement(args)).toBe(false);
+    expect(probe.usable).toBeUndefined();
+    sample[12] = 0xffde281a;
+    expect(readyForMapMeasurement(args)).toBe(false); // the loading strip is still fading
+    const usable = probe.usable;
+    expect(usable).toBeDefined();
+    fading = false;
+    expect(readyForMapMeasurement(args)).toBe(true);
+    expect(probe.usable).toBe(usable);
+    expect(context.drawImage).toHaveBeenCalledTimes(2);
+  } finally { vi.unstubAllGlobals(); }
+});
 function response(url: string) {
   const body = url.endsWith('previous_seed.txt') ? '1001996113\n' : url.endsWith('.txt') ? '1957021613\n' : url.endsWith('.dzi')
     ? JSON.stringify({ Image: { Size: { Width: 35840, Height: 73728 }, TileSize: 512, Format: 'webp' } })
