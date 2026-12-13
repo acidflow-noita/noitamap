@@ -26,6 +26,7 @@ declare module "virtual:noitamap-data-archives" {
 }
 declare module "virtual:noitamap-telescope-templates" {
   const templates: import('../build_scripts/runtime-assets').RuntimeAssetIndex;
+  export const wangPage: import('../build_scripts/runtime-assets').RuntimeAssetIndex | null;
   export const packedTemplates: Record<string, [width: number, height: number, colors: number, encoded: string]>;
   export default templates;
 }

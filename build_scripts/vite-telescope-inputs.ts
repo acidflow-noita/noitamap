@@ -104,7 +104,7 @@ export function telescopeInputsPlugin(root: string, directories: string[], asset
         const table = tableIds.get(id.slice(1));
         if (!table && id !== '\0' + templateId) return;
         this.addWatchFile(resolve(root, 'public/data.zip'));
-        const { manifests, assets: data } = await assets.read();
+        const { manifests, assets: data, wang: packed } = await assets.read();
         const main = decodeIndex(data.get(manifests.main.file)!);
         if (!table) {
           this.addWatchFile(resolve(root, 'public/wang_tiles.zip'));
@@ -123,7 +123,7 @@ export function telescopeInputsPlugin(root: string, directories: string[], asset
             this.addWatchFile(path);
             return [name, packTemplate(await readFile(path))];
           }));
-          return `export const packedTemplates = ${JSON.stringify(Object.fromEntries(images))};\nexport default ${JSON.stringify(index)};`;
+          return `export const packedTemplates = ${JSON.stringify(Object.fromEntries(images))};\nexport const wangPage = ${JSON.stringify(packed?.index ?? null)};\nexport default ${JSON.stringify(index)};`;
         }
         const { name, full } = table;
         const file = (folder: string) => {
@@ -155,9 +155,9 @@ export function telescopeInputsPlugin(root: string, directories: string[], asset
           const reader = resolve(root, 'src/telescope/template-inputs.ts');
           // Both forks accept the same bitmap option after browser transforms,
           // but only one destructures the options parameter.
-          return { code: code.replace(source, `import { getFromZipFirst, preparedTemplate } from ${JSON.stringify(reader)};`)
+          return { code: code.replace(source, `import { getFromZipFirst, preparedTemplate, preparedWang } from ${JSON.stringify(reader)};`)
             .replace(decode, `if (arguments[1]?.bitmap === false) {
-              const prepared = preparedTemplate(url);
+              const prepared = preparedTemplate(url) ?? await preparedWang(url);
               if (prepared) return prepared;
             }
             ${decode}`), map: null };

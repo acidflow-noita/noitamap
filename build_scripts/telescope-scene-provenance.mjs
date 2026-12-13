@@ -26,6 +26,7 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
     "build_scripts/vite-telescope-browser.ts",
     "build_scripts/vite-telescope-inputs.ts",
     "build_scripts/wasm-wang.ts",
+    "build_scripts/packed-wang.ts",
     "src/telescope/template-inputs.ts",
     "src/telescope/scene-pack.ts",
     "src/telescope/scene-pixel-runs.ts",

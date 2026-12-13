@@ -3,10 +3,11 @@ import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { archiveFiles, buildRuntimeAssets, type RuntimeAssetIndex } from './runtime-assets.ts';
+import { addWangPage } from './packed-wang.ts';
 import { createBuildCache } from './vite-build-cache.ts';
 
 export const createRuntimeAssetInputs = (root: string) =>
-  createBuildCache(() => buildRuntimeAssets(root));
+  createBuildCache(async () => addWangPage(await buildRuntimeAssets(root)));
 
 /** The exact shipped ZIP bytes define freshness; a cached archive needs no
  * network validation. Keep one stable CacheStorage entry per physical URL. */
@@ -53,7 +54,17 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
           }
         }
         for (const page of later) ordered.set(page.file, page);
-        return `export const assetManifests = ${JSON.stringify(prepared.manifests)};\nexport const warmPages = ${JSON.stringify([...ordered.values()])};`;
+        const warm = [...ordered.values()], packed = prepared.wang;
+        const pages = warm.filter(page => !packed?.replaced.has(page.file)).map(page => JSON.stringify(page));
+        if (packed) {
+          // Emit common descriptors only once. Older browsers warm the PNGs
+          // they will actually use instead of storing both representations.
+          const at = warm.findIndex(page => packed.replaced.has(page.file));
+          const original = warm.filter(page => packed.replaced.has(page.file));
+          pages.splice(at < 0 ? pages.length : at, 0,
+            `...(typeof DecompressionStream === 'function' ? ${JSON.stringify(packed.index.pages)} : ${JSON.stringify(original)})`);
+        }
+        return `export const assetManifests = ${JSON.stringify(prepared.manifests)};\nexport const warmPages = /* @__PURE__ */ (() => [${pages.join(',')}])();`;
       }
       if (source !== id) return;
       // Hash these small standalone downloads independently of data.zip. The

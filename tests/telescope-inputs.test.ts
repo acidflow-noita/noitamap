@@ -12,7 +12,7 @@ import type { RuntimeAssetIndex } from '../build_scripts/runtime-assets';
 const root = resolve(import.meta.dirname, '..');
 const forks = ['noita-telescope', 'noita-telescope-vm'].map(name => resolve(root, 'lib', name, 'js'));
 const page = (file: string) => ({ file, revision: file, bytes: 500 });
-const templates = vi.hoisted(() => ({ default: {}, packedTemplates: {} }));
+const templates = vi.hoisted(() => ({ default: {}, packedTemplates: {}, wangPage: null }));
 vi.mock('virtual:noitamap-telescope-templates', () => templates);
 vi.mock('../src/data-archive', () => ({}));
 vi.mock('../src/telescope/zip-extraction-shim', () => ({}));
@@ -47,7 +47,7 @@ it.each(forks)('restores each startup PNG byte in %s and makes the entrance sync
     (plugin.load as any).handler.call({ addWatchFile() {} }, '\0virtual:noitamap-telescope-templates'),
     inputs.read(), readFile(resolve(dir, 'png_sanitizer.js'), 'utf8'), readFile(resolve(dir, 'biome_hacks.js'), 'utf8'),
   ]);
-  const index = new Function(module.replace('export const', 'const').replace('export default', 'const index =') +
+  const index = new Function(module.replaceAll('export const', 'const').replace('export default', 'const index =') +
     '\nreturn { index, packedTemplates };')();
   Object.assign(templates.packedTemplates, index.packedTemplates);
   const original = async (url: string) => {
@@ -67,9 +67,9 @@ it.each(forks)('restores each startup PNG byte in %s and makes the entrance sync
     browserTelescopeSource(originalOverlay, resolve(dir, 'biome_hacks.js')),
   ]);
   const make = (code: string, get: typeof original) => new Function(
-    'loadUpng', 'getFromZipFirst', 'preparedTemplate', 'createImageBitmap',
+    'loadUpng', 'getFromZipFirst', 'preparedTemplate', 'createImageBitmap', 'preparedWang',
     code.slice(code.indexOf('async function loadPNG('), code.indexOf('\nexport {')) + '\nreturn loadPNG;',
-  )(async () => createRequire(import.meta.url)('upng-js'), get, preparedTemplate, async () => 'bitmap');
+  )(async () => createRequire(import.meta.url)('upng-js'), get, preparedTemplate, async () => 'bitmap', () => undefined);
   const stalled = vi.fn(() => new Promise<Blob>(() => {}));
   const failed = vi.fn(async () => { throw Error('offline'); });
   const read = make(plain.code, original), fast = make(optimized.code, stalled);
