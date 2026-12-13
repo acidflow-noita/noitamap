@@ -1,6 +1,6 @@
 import type { ImageJob } from 'openseadragon';
 import { CAPTURE_X_LIMIT } from "./telescope/world-coverage";
-import { startMapVersionCheck, getTileData, isDynamicMap, dynamicGameMode, NG_PLUS_MAP, NIGHTMARE_DEFAULT_SEED, MapName } from './data_sources/tile_data';
+import { openingTileHint, startMapVersionCheck, getTileData, isDynamicMap, dynamicGameMode, NG_PLUS_MAP, NIGHTMARE_DEFAULT_SEED, MapName } from './data_sources/tile_data';
 import { isLightMode } from './light-mode';
 import { isSimplisticBackground } from './simplistic-background';
 
@@ -42,6 +42,7 @@ function createPanCurve(x1: number, y1: number, x2: number, y2: number): PanCurv
 
 type DziTileSource = any;
 type VersionCheck = ReturnType<typeof startMapVersionCheck>;
+type OpeningQuery = { query: string; usedHint?: string };
 
 // Card owners tear down their Bootstrap instances before OSD detaches the DOM.
 function dismissOverlayCards(element: HTMLElement): void {
@@ -373,10 +374,10 @@ export class AppOSD {
     if (this.mapName === null) throw new Error('this.mapName should not be null');
     if (this.cacheBustHandler) this.world.removeHandler('add-item', this.cacheBustHandler);
     const mapName = this.mapName, revision = ++this.cacheBustRevision;
-    const { cached: versions, unconfirmed, published, ready } =
+    const { cached: versions, unconfirmed, pending } =
       initial?.mapName === mapName ? initial : startMapVersionCheck(mapName);
     const active = () => revision === this.cacheBustRevision && mapName === this.mapName && this.viewer.world;
-    const openingQueries = new WeakMap<object, string>();
+    const openingQueries = new WeakMap<object, OpeningQuery>();
     this.cacheBustHandler = (event: any) => {
       const source = event.item.source as any;
       if (mapName === "nightmare-dynamic-main-branch" || mapName === "new-game-plus-dynamic-main-branch") {
@@ -406,19 +407,23 @@ export class AppOSD {
             if (isDynamicMap(mapName)) source.__staticBackground = true;
             if (unconfirmed.has(origin) && event.item.loadTilesWithAjax &&
               navigator.onLine !== false && typeof AbortSignal.any === 'function') {
-              // Revalidate provisional URLs on their first request. Discovering the
-              // published version can then keep every loaded or pending tile.
-              const query = source.queryParams;
-              openingQueries.set(source, query);
+              const query = source.queryParams, hint = openingTileHint(mapName, source.tilesUrl);
+              const opening: OpeningQuery = { query };
+              openingQueries.set(source, opening);
               const download = source.downloadTileStart;
               source.downloadTileStart = function(job: ImageJob) {
                 if (!job.src.endsWith(query)) return download.call(this, job);
                 return loadRasterTile(job, async signal => {
-                  // OSD freezes URLs when queuing tiles. Use the validated
-                  // URL at dispatch so a reload can reuse the HTTP response.
-                  const current = active() && published.get(origin);
-                  const url = current && job.src.startsWith(source.tilesUrl)
-                    ? job.src.slice(0, -query.length) + `?v=${encodeURIComponent(current)}` : job.src;
+                  // OSD freezes the URL when a tile is queued. Use the live
+                  // version at dispatch, or revalidate the DZI's last known
+                  // URL so an immediate reload can reuse the HTTP response.
+                  let url = job.src;
+                  if (active() && url.startsWith(source.tilesUrl)) {
+                    const provisional = unconfirmed.has(origin);
+                    const current = provisional ? hint : versions[origin];
+                    if (provisional) opening.usedHint = hint;
+                    if (current) url = url.slice(0, -query.length) + `?v=${encodeURIComponent(current)}`;
+                  }
                   const response = await fetch(url, { cache: 'no-cache', signal });
                   if (!response.ok) throw new Error(`Static tile returned HTTP ${response.status}`);
                   return response.blob();
@@ -432,30 +437,35 @@ export class AppOSD {
     this.world.addHandler('add-item', this.cacheBustHandler!);
     // Version checks refresh the already usable map. Never block opening its
     // bundled DZI descriptors, and never change a daily bake's own version.
-    void ready.then(fresh => {
-      if (!active()) return;
-      Object.assign(versions, fresh);
-      unconfirmed.clear();
+    const refresh = (origin: string, version?: string) => {
+      if (!active() || !version) return;
+      versions[origin] = version;
+      unconfirmed.delete(origin);
+      const query = `?v=${encodeURIComponent(version)}`;
+      let changedPixels = false;
       for (const item of this.getAllItems()) {
         const source = item.source;
         if (source.__bakedDzi || source.__bakedBust || typeof source.tilesUrl !== 'string') continue;
-        let origin: string;
-        try { origin = new URL(source.tilesUrl).origin; } catch { continue; }
-        const version = fresh[origin];
-        if (version === undefined) continue;
-        const query = `?v=${encodeURIComponent(version)}`;
-        if (source.queryParams === query) continue;
-        const validatedOnLoad = openingQueries.get(source) === source.queryParams;
+        try { if (new URL(source.tilesUrl).origin !== origin) continue; } catch { continue; }
+        const opening = openingQueries.get(source);
+        const changed = opening?.usedHint !== undefined && opening.usedHint !== version;
+        if (source.queryParams === query && !changed) continue;
+        const validatedOnLoad = opening && opening.query === source.queryParams;
         source.queryParams = query;
-        if (validatedOnLoad) continue;
+        if (validatedOnLoad && !changed) continue;
         // Keep the item, camera, clipping and overlay order. OSD caches each
         // tile's URL separately, so resetting pixels alone keeps the old URL.
         item.reset();
         item.tilesMatrix = {};
+        changedPixels = true;
         this.viewer.raiseEvent('map-source-version-change', { item });
       }
-      this.viewer.forceRedraw();
-    }).catch(error => console.warn('[OSD] Map version refresh failed:', error));
+      if (changedPixels) this.viewer.forceRedraw();
+    };
+    for (const [origin, request] of pending) {
+      void request.then(version => refresh(origin, version))
+        .catch(error => console.warn('[OSD] Map version refresh failed:', error));
+    }
   }
 
   async setMap(mapName: MapName, pos?: ZoomPos): Promise<void> {

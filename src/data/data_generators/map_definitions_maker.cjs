@@ -7,6 +7,19 @@ const mapDefinitions = JSON.parse(fs.readFileSync(relPath('..', 'map_definitions
 const tileSourcesPath = relPath('..', 'tilesources.json');
 const existing = fs.existsSync(tileSourcesPath) ? JSON.parse(fs.readFileSync(tileSourcesPath, 'utf-8')) : {};
 
+// Only the explicit DZI capture checks publication stamps. Normal builds
+// consume the saved definitions, with or without this optional hint.
+async function versionHint(url) {
+  try {
+    const response = await fetch(new URL('/currentVersion.txt', url), {
+      cache: 'no-store', signal: AbortSignal.timeout(5000),
+    });
+    if (response.status !== 200) return;
+    const value = (await response.text()).trim();
+    if (/^[A-Za-z0-9_.:-]{1,128}$/.test(value)) return value;
+  } catch { /* The runtime still validates every tile origin. */ }
+}
+
 const tileSources = (async function () {
   const tileSourceURL = (key, position, patchDate, seed) =>
     `https://${key}-${position}.acidflow.stream/maps/${key}-${position}/${key}-${position}-${patchDate}-${seed}.dzi`;
@@ -36,6 +49,7 @@ const tileSources = (async function () {
         urls.push({
           url: url,
           dziContent: dziContent,
+          versionHint: def.menuGroup === 'dynamic' ? await versionHint(url) : undefined,
         });
       } catch (error) {
         console.error(`Failed to fetch .dzi content for URL: ${url}`, error);

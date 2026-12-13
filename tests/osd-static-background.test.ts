@@ -10,7 +10,7 @@ import { addBakedDZIsToOSD } from '../src/telescope/baked-dzi-loader';
 
 vi.mock('../src/data_sources/overlays', () => ({ createOverlays: () => [] }));
 const versionRequest = vi.hoisted(() => ({
-  pending: undefined as Promise<Record<string, string>> | undefined, published: new Map<string, string>(),
+  pending: undefined as Promise<Record<string, string>> | undefined, checks: new Map<string, Promise<string | undefined>>(),
 }));
 vi.mock('../src/data_sources/tile_data', async importOriginal => {
   const original = await importOriginal<typeof import('../src/data_sources/tile_data')>();
@@ -19,7 +19,9 @@ vi.mock('../src/data_sources/tile_data', async importOriginal => {
     const cached = original.getCachedMapVersions(mapName, unconfirmed);
     const ready = versionRequest.pending ?? Promise.resolve(Object.fromEntries(
       Object.keys(cached).map(origin => [origin, 'current-test-version'])));
-    return { mapName, cached, unconfirmed, published: versionRequest.published, ready };
+    const pending = new Map(Object.keys(cached).map(origin => [origin,
+      versionRequest.checks.get(origin) ?? ready.then(versions => versions[origin])]));
+    return { mapName, cached, unconfirmed, pending };
   } };
 });
 let OSD: any, AppOSD: any;
@@ -168,43 +170,49 @@ it('opens and requests map pixels while version metadata is pending, then refres
   } finally { versionRequest.pending = undefined; f.close(); }
 });
 
-it('preserves in-flight static tiles when a new profile learns the published version', async () => {
-  let publish!: (versions: Record<string, string>) => void;
-  versionRequest.pending = new Promise(resolve => { publish = resolve; });
-  const fetchTile = vi.spyOn(globalThis, 'fetch').mockImplementation((_url, options) =>
-    new Promise((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(options.signal!.reason), { once: true })));
-  const f = await appFixture({ ajax: true });
-  try {
-    await vi.waitFor(() => expect(fetchTile).toHaveBeenCalled());
-    expect(fetchTile.mock.calls.some(([, options]) => options?.cache === 'no-cache')).toBe(true);
-    const item = f.viewer.world.getItemAt(0), source = item.source;
-    const level = source.getClosestLevel(), count = source.getNumTiles(level);
-    const first = item._getTile(0, 0, level, OSD.now(), count);
-    const reset = vi.spyOn(item, 'reset');
-    const queued = source.getTileUrl(level, 0, 0);
-    versionRequest.published.set(new URL(source.tilesUrl).origin, 'published:origin');
-    const job = { src: queued, timeout: 5000, userData: {} as any };
-    const before = fetchTile.mock.calls.length;
-    const request = source.downloadTileStart(job);
-    expect(fetchTile.mock.calls).toHaveLength(before + 1);
-    expect(fetchTile).toHaveBeenLastCalledWith(queued.split('?')[0] + '?v=published%3Aorigin',
-      { cache: 'no-cache', signal: expect.any(AbortSignal) });
-    job.userData.request.abort();
-    await request;
-    expect(job.userData.request).toBeUndefined();
-    expect(source.getTileUrl(level, 0, 0)).toBe(queued);
-    publish(Object.fromEntries(definitions['dynamic-main-branch'].map(entry => [new URL(entry.url).origin, 'published'])));
-    await vi.waitFor(() => expect(source.queryParams).toBe('?v=published'));
-    expect(reset).not.toHaveBeenCalled();
-    expect(item._getTile(0, 0, level, OSD.now(), count)).toBe(first);
-    expect(source.getTileUrl(level, 0, 0)).toContain('?v=published');
-  } finally {
-    versionRequest.published.clear();
-    versionRequest.pending = undefined;
-    f.close();
-    fetchTile.mockRestore();
-  }
-});
+it.each(['same', 'changed', 'unavailable', 'missing'] as const)(
+  'revalidates the opening URL with a %s version hint while another world is pending', async scenario => {
+    const primary = definitions['dynamic-main-branch'][0], original = primary.versionHint;
+    primary.versionHint = scenario === 'missing' ? '' : 'last:seen';
+    const origin = new URL(primary.url).origin;
+    let publish!: (version?: string) => void;
+    versionRequest.pending = new Promise(() => {});
+    versionRequest.checks.set(origin, new Promise(resolve => { publish = resolve; }));
+    const fetchTile = vi.spyOn(globalThis, 'fetch').mockImplementation((_url, options) =>
+      new Promise((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(options.signal!.reason), { once: true })));
+    const f = await appFixture({ ajax: true });
+    try {
+      const item = f.viewer.world.getItemAt(0), source = item.source;
+      const level = source.getClosestLevel(), count = source.getNumTiles(level);
+      const first = item._getTile(0, 0, level, OSD.now(), count);
+      const reset = vi.spyOn(item, 'reset'), queued = source.getTileUrl(level, 0, 0);
+      const initial = scenario === 'missing' ? queued : queued.split('?')[0] + '?v=last%3Aseen';
+      await vi.waitFor(() => expect(fetchTile).toHaveBeenCalledWith(initial,
+        { cache: 'no-cache', signal: expect.any(AbortSignal) }));
+      expect(source.getTileUrl(level, 0, 0)).toBe(queued);
+      const next = scenario === 'unavailable' ? undefined : scenario === 'same' ? 'last:seen' : 'published:origin';
+      publish(next);
+      await Promise.resolve();
+      const expected = next ? queued.split('?')[0] + '?v=' + encodeURIComponent(next) : queued;
+      await vi.waitFor(() => expect(source.getTileUrl(level, 0, 0)).toBe(expected));
+      expect(reset).toHaveBeenCalledTimes(scenario === 'changed' ? 1 : 0);
+      expect(item._getTile(0, 0, level, OSD.now(), count) === first).toBe(scenario !== 'changed');
+      expect(f.sources[1].queryParams).not.toBe('?v=published%3Aorigin');
+      const job = { src: queued, timeout: 5000, userData: {} as any };
+      const request = source.downloadTileStart(job);
+      expect(fetchTile).toHaveBeenLastCalledWith(next ? expected : initial,
+        { cache: 'no-cache', signal: expect.any(AbortSignal) });
+      job.userData.request.abort();
+      await request;
+      expect(job.userData.request).toBeUndefined();
+    } finally {
+      primary.versionHint = original;
+      versionRequest.checks.clear();
+      versionRequest.pending = undefined;
+      f.close();
+      fetchTile.mockRestore();
+    }
+  });
 
 it('reports current tile loading to late subscribers, including an already painted map', async () => {
   const f = await appFixture({ hold: true });

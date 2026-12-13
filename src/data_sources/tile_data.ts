@@ -4,6 +4,7 @@ import { STARTUP_REQUEST_TIMEOUT_MS } from '../startup';
 export type TileData = {
   url: string;
   dziContent: string;
+  versionHint?: string;
 };
 
 export type MapName = keyof typeof tileSources;
@@ -30,15 +31,25 @@ type TileSourceMap = Record<string, TileData[]>;
 
 const tileSources = json satisfies TileSourceMap;
 const versionCache = new Map<string, string>();
+const latestCheck = new Map<string, symbol>();
 const VERSION_KEY = 'noitamap-map-version:';
 const fallbackVersion = typeof __BUILD_VERSION__ === 'undefined' ? 'startup' : __BUILD_VERSION__;
+
+const validVersion = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+/** Used only to revalidate a provisional tile URL. Never publish this hint
+ * or substitute it for a stored version or the live version check. */
+export function openingTileHint(mapName: MapName, tilesUrl: string) {
+  const entry = getTileData(mapName).find(tile => tile.url.replace(/\.dzi$/, '_files/') === tilesUrl);
+  return typeof entry?.versionHint === 'string' && validVersion.test(entry.versionHint) ? entry.versionHint : undefined;
+}
 
 function confirmedMapVersion(origin: string): string | undefined {
   const version = versionCache.get(origin);
   if (version) return version;
   try {
     const stored = localStorage.getItem(VERSION_KEY + origin);
-    if (stored && /^[A-Za-z0-9_.:-]{1,128}$/.test(stored)) return stored;
+    if (stored && validVersion.test(stored)) return stored;
   } catch { /* Storage is optional. */ }
 }
 
@@ -68,46 +79,43 @@ export function getTileData(name: MapName, mainWorldOnly = false): TileData[] {
   return mainWorldOnly && isDynamicMap(name) ? entries.filter(({ url }) => !/-left\.|-right\./.test(url)) : entries;
 }
 
-/** Each opening owns its probes. A fast origin can supply the version for
- * queued downloads even while another world is still waiting for headers. */
+async function fetchPublishedVersion(origin: string): Promise<string | undefined> {
+  const check = Symbol();
+  latestCheck.set(origin, check);
+  let signal: AbortSignal | undefined;
+  try {
+    signal = AbortSignal.timeout(STARTUP_REQUEST_TIMEOUT_MS);
+    const response = await fetch(new URL('/currentVersion.txt', origin), { cache: 'no-store', signal });
+    if (response.status !== 200) throw new Error(`Fetch failed: ${response.status} ${response.statusText}`);
+    const version = (await response.text()).trim();
+    if (!validVersion.test(version)) throw new Error('Invalid map version response');
+    // A superseded opening may finish last. Keep its publication out of the
+    // next opening's synchronous warm cache.
+    if (latestCheck.get(origin) === check) {
+      versionCache.set(origin, version);
+      try { localStorage.setItem(VERSION_KEY + origin, version); } catch { /* Storage is optional. */ }
+    }
+    return version;
+  } catch (error) {
+    if (!signal?.aborted) console.warn(`[Map tiles] Could not refresh the version for ${origin}`, error);
+  } finally {
+    if (latestCheck.get(origin) === check) latestCheck.delete(origin);
+  }
+}
+
+/** Keep each world's validation independent. A slow neighbour must not hold
+ * up the replacement of a changed publication. */
 export function startMapVersionCheck(mapName: MapName) {
   const unconfirmed = new Set<string>();
   const cached = getCachedMapVersions(mapName, unconfirmed);
-  const published = new Map<string, string>();
-  return { mapName, cached, unconfirmed, published, ready: fetchMapVersions(mapName, cached, published) };
+  const pending = new Map(Object.keys(cached).map(origin => [origin, fetchPublishedVersion(origin)]));
+  return { mapName, cached, unconfirmed, pending };
 }
 
-export async function fetchMapVersions(mapName: MapName, cached = getCachedMapVersions(mapName),
-  published = new Map<string, string>()): Promise<Record<string, string>> {
-  const promises = tileSources[mapName].map(async ({ url }): Promise<[string, string]> => {
-    const versionFile = new URL('/currentVersion.txt', url);
-
-    // We don't want to fetch a cached version of the manifest!
-    const signal = AbortSignal.timeout(STARTUP_REQUEST_TIMEOUT_MS);
-    const cacheBustString = await fetch(versionFile, {
-      cache: 'no-store',
-      signal,
-    })
-      .then(async res => {
-        if (res.status !== 200) throw new Error(`Fetch failed: ${res.status} ${res.statusText}`);
-        const version = (await res.text()).trim();
-        if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(version)) throw new Error('Invalid map version response');
-        published.set(versionFile.origin, version);
-        versionCache.set(versionFile.origin, version);
-        try { localStorage.setItem(VERSION_KEY + versionFile.origin, version); } catch { /* Storage is optional. */ }
-        return version;
-      })
-      .catch(err => {
-        // A slow version probe uses the same revision the viewer already opened.
-        if (!signal.aborted) console.warn(`[Map tiles] Could not refresh the version for ${versionFile.origin}`, err);
-        return cached[versionFile.origin];
-      });
-
-    return [versionFile.origin, cacheBustString];
-  });
-
-  // Wait for all requests to have set their key, then return the object
-  const entries = await Promise.all(promises);
-
-  return Object.fromEntries(entries);
+export async function fetchMapVersions(mapName: MapName): Promise<Record<string, string>> {
+  const { cached, pending } = startMapVersionCheck(mapName);
+  await Promise.all([...pending].map(async ([origin, request]) => {
+    cached[origin] = await request ?? cached[origin];
+  }));
+  return cached;
 }
