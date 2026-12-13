@@ -212,7 +212,7 @@ export default defineConfig({
       polyfill: false,
       resolveDependencies(file, dependencies, { hostType, hostId }) {
         if (hostType === "html" && hostId === "index.html") return dependencies;
-        if (hostType === "js" && /^build\/(?:main|initial-generation)-[^/]+\.js$/.test(file)) return dependencies;
+        if (hostType === "js" && /^build\/(?:main|initial-generation|full-pixel-telescope-exports|scene-texture-entry|pixel-scene-tile-source|terrain-shader-prewarm|terrain-backgrounds|terrain-scenes|scene-material-grid|scene-material-edges|world-material-sampler|shared-instant-terrain|terrain-viewport-compositor|gpu-viewport-compositor|liquid-surfaces|terrain-gpu-ready)-[^/]+\.js$/.test(file)) return dependencies;
         return [];
       },
     },
@@ -255,6 +255,10 @@ export default defineConfig({
             // Combine the small static imports already needed by each opening
             // path. The initial viewer, explicit live route and full UI remain
             // separate. In particular, avoid preloading both Telescope forks.
+            { name: "ui-common", test: /\/src\/(?:bootstrap-combobox|bootstrap|poll-contract|shared-ui-translations|language-selector-core|guessr-availability|release-notes)\.ts$/, priority: 132, includeDependenciesRecursively: false },
+            { name: "marker-ui", test: /\/src\/telescope\/(?:poi-biome|poi-inventory|poi-containers|entity-canonical|poi-mimics|static-terrain-mask|viewport-art|edge-patch-cache)\.ts$/, priority: 140, includeDependenciesRecursively: false },
+            { name: "viewport-layers", test: /\/src\/telescope\/(?:terrain-viewport-compositor|gpu-viewport-compositor|instant-terrain-clip|terrain-gpu-ready)\.ts$/, priority: 138, includeDependenciesRecursively: false },
+            { name: "scene-details", test: /\/src\/telescope\/(?:scene-material-edges|scene-material-grid|mountain-terrain-ownership|pixel-scene-tile-source)\.ts$/, priority: 137, includeDependenciesRecursively: false },
             { name: "generator-layout", test: /\/src\/telescope\/(?:terrain-elevator|tile-layer-cache|generation-task|ng-plus-surface-layout|telescope-cache-version|tile-cache)\.ts$/, priority: 65 },
             { name: "map-navigation", test: /\/src\/telescope\/(?:generated-view-cache|instant-terrain-cache|instant-terrain-viewport|instant-terrain-backend|paint-order|navigation-sprites|terrain-display|cpu-terrain-client|terrain-work-queue|prepared-world-cache|terrain-planes|terrain-png-encoder)\.ts$/, priority: 53 },
             { name: "map-data-ui", test: /\/src\/data\/(?:items|structures|biomes|orb_areas|spatial_awareness|hidden_messages|spawn-biome-names|map_definitions|perk-wiki|biome-names|spritesheet-revision)\.json$/, priority: 43 },
