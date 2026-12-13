@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { inspectDaily, dailyPreflightSummary, performanceExitCode } from '../build_scripts/performance/daily-preflight.mjs';
-import { captureDailyResponse, createDailyReplay, dailyMetadataUrls, dailyOverviewUrls, readyForMapMeasurement, verifyDailyAsset } from '../build_scripts/performance/daily-fixture.mjs';
+import { cancelledMetadataProbe, captureDailyResponse, createDailyReplay, dailyMetadataUrls, dailyOverviewUrls, readyForMapMeasurement, verifyDailyAsset } from '../build_scripts/performance/daily-fixture.mjs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
@@ -14,12 +14,36 @@ it('captures and verifies both generation formats and hash indexes for mixed ben
   expect(urls).toContain(base + '/generation.json?v=7');
   const pack = base + '/generation-v1.bin?v=' + sha256, table = base + '/tile-hashes-' + sha256 + '.bin';
   expect(urls).toEqual(expect.arrayContaining([pack, table, table + '.gz']));
-  expect(urls).toHaveLength(9);
+  expect(urls).toHaveLength(12);
   verifyDailyAsset(pack, bytes);
   verifyDailyAsset(table + '.gz', gzipSync(bytes));
   verifyDailyAsset(table + '.gz', bytes);
   expect(() => verifyDailyAsset(pack, Buffer.from('wrong'))).toThrow('digest');
   expect(() => verifyDailyAsset(table + '.gz', gzipSync(Buffer.from('old')))).toThrow('digest');
+});
+
+it('retries only cancelled previous side probes and listed hash indexes and requires their bytes for replay', () => {
+  const sha256 = 'a'.repeat(64);
+  const urls = dailyMetadataUrls({ seed: 42, manifests: [{}, { tileIndex: { version: 1, sha256, gzip: true } }, {}] });
+  const aborted = (url: string, errorText = 'net::ERR_ABORTED', method = 'GET') =>
+    cancelledMetadataProbe({ url: () => url, failure: () => ({ errorText }), method: () => method }, urls);
+  const index = new URL('/tile-hashes-' + sha256 + '.bin', middle).href;
+  expect(aborted(index, 'NS_BINDING_ABORTED')).toBe(true);
+  expect(aborted(index + '.gz')).toBe(true);
+  expect(aborted(index.replace('middle', 'right'))).toBe(false);
+  expect(aborted(index.replace(sha256, 'b'.repeat(64)))).toBe(false);
+  expect(aborted(index, 'net::ERR_TIMED_OUT')).toBe(false);
+  expect(aborted(new URL('/map.dzi', middle).href)).toBe(false);
+  for (const world of ['left', 'middle', 'right']) {
+    const url = `https://previous-daily-${world}.acidflow.stream/manifest.json`;
+    expect(urls).toContain(url);
+    expect(aborted(url + '?v=7')).toBe(world !== 'middle');
+    expect(aborted(url, 'NS_BINDING_ABORTED')).toBe(world !== 'middle');
+    expect(aborted(url, 'net::ERR_CONNECTION_RESET')).toBe(false);
+    expect(aborted(url, 'net::ERR_ABORTED', 'POST')).toBe(false);
+    expect(aborted(url.replace('previous-', ''))).toBe(false);
+    expect(aborted(url.replace('manifest.json', 'generation.json'))).toBe(false);
+  }
 });
 
 it('rejects an incomplete static world, undrawn tile or missing sky even with ready live terrain', () => {

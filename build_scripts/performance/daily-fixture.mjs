@@ -5,6 +5,7 @@ const seedURL = 'https://daily-seed.acidflow.stream/current_seed.txt';
 const previousURL = 'https://daily-seed.acidflow.stream/previous_seed.txt';
 const assetHosts = ['left', 'middle', 'right'].map(world => `daily-${world}.acidflow.stream`);
 const metadataHosts = [...assetHosts, ...assetHosts.map(host => 'previous-' + host)];
+const previousManifests = assetHosts.map(host => 'https://previous-' + host + '/manifest.json');
 export const fixturePath = '/__daily_fixture__/';
 const normalized = href => { const url = new URL(href); return url.origin + url.pathname; };
 const headersForReplay = headers => Object.fromEntries(Object.entries(headers).filter(([name]) =>
@@ -79,7 +80,9 @@ export function dailyOverviewUrls(daily, viewport) {
 /** A candidate opening with a compact pack and inline overview hashes can
  * skip both files needed by the older versions in the same comparison. */
 export function dailyMetadataUrls(daily) {
-  const urls = [];
+  // The current build may cancel side probes once it sees an obsolete
+  // middle world. Older builds still need the full previous publication.
+  const urls = [...previousManifests];
   for (const [index, host] of assetHosts.entries()) {
     const m = daily.manifests[index], base = 'https://' + host;
     urls.push(base + '/map.dzi', base + '/generation.json?v=' + daily.seed);
@@ -166,8 +169,19 @@ export async function captureDailyResponse(replay, response, probe) {
   replay.capture(url, { status, headers, body });
 }
 
+/** A rejected previous bake cancels both side probes. The live viewer also
+ * stops waiting for optional tile indexes after three seconds. Only retry
+ * files which the fixture independently fetches and validates below. */
+export function cancelledMetadataProbe(request, metadata) {
+  if (request.method() !== 'GET' || !/^(?:net::ERR_ABORTED|NS_BINDING_ABORTED)$/.test(request.failure()?.errorText)) return false;
+  const key = normalized(request.url());
+  return metadata.includes(key) && (key === previousManifests[0] || key === previousManifests[2] ||
+    /\/tile-hashes-[0-9a-f]{64}\.bin(?:\.gz)?$/.test(key));
+}
+
 export async function captureDailyFixture(browser, origin, daily, config, probe) {
   const replay = createDailyReplay(daily.seed, daily.previousSeed), errors = [], pending = [], inFlight = new Set();
+  const metadata = dailyMetadataUrls(daily);
   // Tiles can be on screen while the last optional index is still arriving.
   // Only the untimed capture waits for every requested response body.
   let drained;
@@ -194,13 +208,15 @@ export async function captureDailyFixture(browser, origin, daily, config, probe)
     await context.route('https://daily-seed.acidflow.stream/**', route => route.fulfill(replay.response(route.request().url())));
     const page = await context.newPage();
     page.on('request', request => { if (metadataHosts.includes(new URL(request.url()).hostname)) inFlight.add(request); });
-    page.on('requestfinished', finished);
-    page.on('requestfailed', request => {
-      if (finished(request)) errors.push(`${request.failure()?.errorText}: ${request.url()}`);
+    // A response event can precede a deliberate cancellation. Only read
+    // completed bodies, then fetch any missing metadata below.
+    page.on('requestfinished', request => {
+      if (!finished(request) || request.method() !== 'GET') return;
+      pending.push(request.response().then(response => captureDailyResponse(replay, response, probe))
+        .catch(error => errors.push(String(error))));
     });
-    page.on('response', response => {
-      if (response.request().method() !== 'GET' || !metadataHosts.includes(new URL(response.url()).hostname)) return;
-      pending.push(captureDailyResponse(replay, response, probe).catch(error => errors.push(String(error))));
+    page.on('requestfailed', request => {
+      if (finished(request) && !cancelledMetadataProbe(request, metadata)) errors.push(`${request.failure()?.errorText}: ${request.url()}`);
     });
     const { x, y, z } = config.camera;
     await page.goto(`${origin}/?m=dy&se=${daily.seed}&ds=1&x=${x}&y=${y}&z=${z}&lng=en`, { waitUntil: 'domcontentloaded' });
@@ -213,7 +229,7 @@ export async function captureDailyFixture(browser, origin, daily, config, probe)
       return baked.length === 3 && !v.isAnimating?.() && baked.every(item => item.getFullyLoaded());
     }, daily.seed, { timeout: 60000 });
     await finishReads();
-    const required = [...dailyMetadataUrls(daily), ...dailyOverviewUrls(daily, config.viewport)];
+    const required = [...metadata, ...dailyOverviewUrls(daily, config.viewport)];
     const missing = required.filter(url => !replay.assets.has(normalized(url)));
     // Fetch real bytes before the timing runs. The response listener above
     // captures them with their cache headers, just like the observed tiles.
@@ -233,7 +249,7 @@ export async function captureDailyFixture(browser, origin, daily, config, probe)
     for (const prefix of ['daily', 'previous-daily']) for (const [index, world] of ['left', 'middle', 'right'].entries()) {
       const url = `https://${prefix}-${world}.acidflow.stream/manifest.json`;
       const before = (prefix === 'daily' ? daily.manifests : daily.previousManifests)[index];
-      const captured = prefix === 'daily' ? JSON.parse(replay.response(url).body.toString()) : before;
+      const captured = JSON.parse(replay.response(url).body.toString());
       const after = await page.evaluate(async url => {
         const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (!r.ok) throw Error(`Fixture verification HTTP ${r.status}: ${url}`);
