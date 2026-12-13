@@ -161,3 +161,24 @@ it('stores complete uploads losslessly, rejects damaged payloads and can still r
   entries.set('world/terrain/4096', fresh);
   expect(await readTerrainUpload('world', 4096)).toBe(fresh);
 });
+
+it('recovers the matching cave texture and ignores missing, stale or damaged extra rows independently', async () => {
+  const fresh = upload(70);
+  Object.assign(fresh.resources.atlas, { width: 512, height: 8, data: new Uint8Array(4096) });
+  Object.assign(fresh.liquids, { width: 512, height: 2, data: new Float32Array(4096) });
+  const { buildSinHashAndGrids } = await import('../lib/noita-telescope-vm/js/gl/engine_resources.js');
+  const texture = buildSinHashAndGrids(195331);
+  const live = { seed: 195331, texture };
+  await cachedTerrainUpload('seed', 4096, async () => fresh, 'miss', live);
+  const stored = entries.get('seed/terrain/runs-v1/4096');
+  expect(stored.caves.words.byteLength).toBeLessThan(texture.data.byteLength / 4);
+  const seeded = await readTerrainUpload('seed', 4096, live.seed);
+  expect(Buffer.compare(Buffer.from(seeded!.sinHash!.data.buffer), Buffer.from(texture.data.buffer))).toBe(0);
+  expect((await readTerrainUpload('seed', 4096, live.seed + 1))?.sinHash).toBeUndefined();
+  stored.caves.words = stored.caves.words.slice(0, 100);
+  const damaged = await readTerrainUpload('seed', 4096, live.seed);
+  expect(damaged?.sinHash).toBeUndefined();
+  expect(damaged?.engine.width).toBe(70);
+  delete stored.caves;
+  expect((await readTerrainUpload('seed', 4096, live.seed))?.engine.width).toBe(70);
+});

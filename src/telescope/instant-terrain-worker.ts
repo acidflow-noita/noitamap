@@ -125,14 +125,15 @@ self.onmessage = ({ data }) => {
         await prewarm();
         self.postMessage({ id, shaderWarmupMs: renderer.shaderWarmupMs });
       } else if (type === "restore-upload") {
-        const [upload, { buildSinHashAndGrids }] = await Promise.all([
-          readTerrainUpload(data.world, data.limit),
-          import("noita-telescope-full-pixels/gl/engine_resources.js"),
-        ]);
+        const seed = data.seed ?? 0;
+        const upload = await readTerrainUpload(data.world, data.limit, seed);
         if (token !== latestToken) throw new DOMException("Obsolete terrain restore", "AbortError");
         if (upload) {
+          const sinHash = upload.sinHash ??
+            (await import('noita-telescope-full-pixels/gl/engine_resources.js')).buildSinHashAndGrids(seed);
+          if (token !== latestToken) throw new DOMException('Obsolete terrain restore', 'AbortError');
           activeToken = token;
-          sendUpload(id, { ...upload, sinHash: buildSinHashAndGrids(data.seed ?? 0) });
+          sendUpload(id, { ...upload, sinHash });
         }
         else self.postMessage({ id });
       } else if (type === 'prepare') {
@@ -142,18 +143,14 @@ self.onmessage = ({ data }) => {
           import('noita-telescope-full-pixels/gl/engine_resources.js'),
         ]);
         const gen = data.generation;
-        const building = buildSharedTerrainUpload(gen.tileLayers.map(restoreTileLayer), gen.biomeData, {
+        const seed = gen.seed ?? 0, sinHash = buildSinHashAndGrids(seed);
+        const upload = await buildSharedTerrainUpload(gen.tileLayers.map(restoreTileLayer), gen.biomeData, {
           seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode,
           // A direct upload request arrives only after the lookup missed,
           // or when a new generation has a new, unique sky start time.
-          terrainLookup: 'miss', liquidMaterialIds: gen.liquidMaterialIds,
+          terrainLookup: 'miss', cave: { seed, texture: sinHash }, liquidMaterialIds: gen.liquidMaterialIds,
           lut: { recolorMaterials: true, clearSpawnPixels: true }, generatorConfig: GENERATOR_CONFIG,
         }, data.limit);
-        // The seed texture is needed for the live upload only. Build it while
-        // storage is busy, without adding another four MiB to each saved map.
-        const [upload, sinHash] = await Promise.all([
-          building, Promise.resolve().then(() => buildSinHashAndGrids(gen.seed ?? 0)),
-        ]);
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
         activeToken = token;
         sendUpload(id, { ...upload, sinHash });
