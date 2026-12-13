@@ -71,7 +71,7 @@ class AssetEntry {
 
 export class AssetCatalog {
   readonly files: Record<string, AssetEntry> = Object.create(null);
-  constructor(index: AssetIndex, base: string) {
+  constructor(index: AssetIndex, base = getBaseUrl()) {
     if (!index || index.version !== 1 || !Array.isArray(index.pages)
       || !index.pages.every(validPage) || !index.entries || typeof index.entries !== 'object' || Array.isArray(index.entries))
       throw new Error('Unsupported game asset index');

@@ -412,15 +412,10 @@ export async function warmGenerationWorker(signal: AbortSignal): Promise<void> {
  * callers (including the baker) do not allocate the extra scene tables. */
 export function prewarmParallelWorlds(worlds: number[] = [-1, 0, 1]): void {
   if (typeof Worker === "undefined" || !worlds.some(pw => pw !== 0)) return;
-  // Start the shared index read before creating workers; they reuse its
-  // persistent bytes when available and can fetch on a cold/denied cache.
-  // Capture this pool so an obsolete index read cannot wake its replacement.
-  const pool = parallelWorldWorkerPool;
-  const fullPixels = useRenderPerfGeneration();
-  void getDataZip().then(archive => {
-    if (!archive) throw new Error("Cannot prewarm side worlds: game asset index is unavailable");
-    return pool.prewarm(fullPixels);
-  }).catch(error => console.warn("[Telescope] Side-world prewarm unavailable:", error));
+  // The worker has its own compact template directory. It can initialize
+  // while the viewer verifies the much larger artwork catalog.
+  void parallelWorldWorkerPool.prewarm(useRenderPerfGeneration())
+    .catch(error => console.warn("[Telescope] Side-world prewarm unavailable:", error));
 }
 
 /**

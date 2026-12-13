@@ -24,6 +24,10 @@ declare module "virtual:noitamap-data-archives" {
   export const archiveRevisions: Record<string, string>;
   export const biomeBackgroundRevisions: Record<string, string>;
 }
+declare module "virtual:noitamap-telescope-templates" {
+  const templates: import('../build_scripts/runtime-assets').RuntimeAssetIndex;
+  export default templates;
+}
 declare module "virtual:noitamap-asset-pages" {
   export const assetManifests: Record<string, { file: string; revision: string; bytes: number }>;
   export const warmPages: { file: string; revision: string; bytes: number }[];

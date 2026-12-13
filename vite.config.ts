@@ -4,6 +4,7 @@ import { localeAssetsPlugin } from "./build_scripts/vite-locales.ts";
 import { packedTerrainTexturesPlugin } from "./build_scripts/vite-terrain-textures.ts";
 import { terrainShaderBitsPlugin } from "./build_scripts/vite-terrain-shaders.ts";
 import { defineConfig, withFilter, type Plugin } from "vite";
+import { telescopeInputsPlugin } from "./build_scripts/vite-telescope-inputs.ts";
 import { telescopeBrowserFilter, telescopeBrowserPlugin } from "./build_scripts/vite-telescope-browser.ts";
 import { createSceneInputs, telescopeScenesPlugin } from "./build_scripts/vite-telescope-scenes.ts";
 import { createRuntimeAssetInputs, dataArchivesPlugin } from "./build_scripts/vite-data-archives.ts";
@@ -47,8 +48,10 @@ console.log(`[vite] telescope fork: ${TELESCOPE_DIR}`);
 // preparation within one build; each root/watch build invalidates these caches.
 const sceneInputs = createSceneInputs(import.meta.dirname);
 const runtimeAssetInputs = createRuntimeAssetInputs(import.meta.dirname);
+const telescopeDirectories = [TELESCOPE_JS, resolve(import.meta.dirname, "lib/noita-telescope-vm/js")];
+const generatorInputsPlugin = () => telescopeInputsPlugin(import.meta.dirname, telescopeDirectories, runtimeAssetInputs);
 const browserTelescopePlugin = () => withFilter(
-  telescopeBrowserPlugin([TELESCOPE_JS, resolve(import.meta.dirname, "lib/noita-telescope-vm/js")]),
+  telescopeBrowserPlugin(telescopeDirectories),
   { transform: { id: telescopeBrowserFilter } },
 );
 const terrainBitsPlugin = () => withFilter(
@@ -104,7 +107,7 @@ function workerOutputNames(): Plugin {
 export default defineConfig({
   worker: {
     format: "es",
-    plugins: () => [workerOutputNames(), shimTelescopePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs), telescopeScenesPlugin(import.meta.dirname, sceneInputs), browserTelescopePlugin(), terrainBitsPlugin(), packedTerrainTexturesPlugin(import.meta.dirname), atlasChunksPlugin(import.meta.dirname)],
+    plugins: () => [workerOutputNames(), shimTelescopePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs), telescopeScenesPlugin(import.meta.dirname, sceneInputs), generatorInputsPlugin(), browserTelescopePlugin(), terrainBitsPlugin(), packedTerrainTexturesPlugin(import.meta.dirname), atlasChunksPlugin(import.meta.dirname)],
   },
   server: {
     watch: {
@@ -133,7 +136,7 @@ export default defineConfig({
         }
       },
     },
-    browserTelescopePlugin(), terrainBitsPlugin(),
+    generatorInputsPlugin(), browserTelescopePlugin(), terrainBitsPlugin(),
     packedTerrainTexturesPlugin(import.meta.dirname),
     atlasChunksPlugin(import.meta.dirname),
     {
@@ -235,7 +238,7 @@ export default defineConfig({
       polyfill: false,
       resolveDependencies(file, dependencies, { hostType, hostId }) {
         if (hostType === "html" && hostId === "index.html") return dependencies;
-        if (hostType === "js" && /^build\/main-[^/]+\.js$/.test(file)) return dependencies;
+        if (hostType === "js" && /^build\/(?:main|initial-generation)-[^/]+\.js$/.test(file)) return dependencies;
         return [];
       },
     },
@@ -261,8 +264,9 @@ export default defineConfig({
             { name: "nolla-prng", test: /\/lib\/noita-telescope\/js\/nolla_prng\.js$/, priority: 145 },
             { name: "creature-data", test: /\/src\/data\/creature-data\.ts$/, priority: 150 },
             { name: "terrain-assets", test: /\/lib\/noita-telescope-vm\/data\/.*\?url/, priority: 200 },
+            { name: "telescope-inputs", test: /virtual:noitamap-telescope-(?:templates|table\/)|\/src\/telescope\/template-inputs\.ts$/, priority: 145 },
             { name: "telescope-data-tables", test: /\/lib\/noita-telescope-vm\/js\/.*(?:enemy_config|engine_data)\.js$/, priority: 140 },
-            { name: "telescope-runtime", test: /\/src\/(?:data-archive|telescope\/(?:telescope-(?:data-bridge|dom-shim|app-shim|assets|asset-paths)|zip-extraction-shim|png-decode|full-pixel-data))\.[jt]s$/, priority: 150 },
+            { name: "telescope-runtime", test: /\/src\/(?:data-archive|telescope\/(?:telescope-(?:data-bridge|dom-shim|app-shim|assets|asset-paths)|zip-extraction-shim|png-decode|full-pixel-data|worker-spawns))\.[jt]s$/, priority: 150 },
             { name: "telescope-full-pixels", test: /\/lib\/noita-telescope-vm\/js\/|\/src\/telescope\/full-pixel-telescope-exports\.ts$/, priority: 80 },
             { name: "telescope-lib", test: (id) => id.startsWith(TELESCOPE_JS + "/") || id.endsWith("/src/telescope/telescope-exports.ts"), priority: 70 },
             { name: "vendor-png", test: /\/node_modules\/(?:fast-png|fflate|iobuffer|pngjs|upng-js|pako)\//, priority: 190 },
@@ -274,6 +278,12 @@ export default defineConfig({
             // Viewer scheduling/continuity is shared with lazy terrain layers.
             // Keep it separate without making controller installation async.
             { name: "map-rendering", test: /\/src\/osd-(?:pixel-rendering|tile-continuity|terrain-admission)\.ts$/, priority: 170 },
+            // Combine the small static imports already needed by each opening
+            // path. The initial viewer, explicit live route and full UI remain
+            // separate. In particular, avoid preloading both Telescope forks.
+            { name: "generator-layout", test: /\/src\/telescope\/(?:terrain-elevator|tile-layer-cache|generation-task|ng-plus-surface-layout|telescope-cache-version|tile-cache)\.ts$/, priority: 65 },
+            { name: "map-navigation", test: /\/src\/telescope\/(?:generated-view-cache|instant-terrain-cache|instant-terrain-viewport|instant-terrain-backend|paint-order|navigation-sprites|terrain-display|cpu-terrain-client|terrain-work-queue|prepared-world-cache|terrain-planes|terrain-png-encoder)\.ts$/, priority: 53 },
+            { name: "map-data-ui", test: /\/src\/data\/(?:items|structures|biomes|orb_areas|spatial_awareness|hidden_messages|spawn-biome-names|map_definitions|perk-wiki|biome-names|spritesheet-revision)\.json$/, priority: 43 },
             { debugName: "map-data", name: (id) => "map-data-" + id.split("/").pop()!.replace(/\.json$/, ""), test: /\/src\/data\/[^/]+\.json$/, priority: 40 },
           ],
         },

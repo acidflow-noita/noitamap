@@ -7,7 +7,7 @@ import { isLightMode } from './light-mode';
 import { getPillarFlagsFromURL } from './pillars-unlocks';
 import { isInstantTerrainEnabled, shouldUseBakedTerrain } from './renderer_settings';
 import { isLocalBakeView } from './telescope/baked-dzi-loader';
-import { initTelescope } from './telescope/telescope-adapter';
+import { initTelescope, prewarmParallelWorlds } from './telescope/telescope-adapter';
 import { TELESCOPE_VERSION } from './telescope/telescope-cache-version';
 import { getCachedGeneration } from './telescope/tile-cache';
 import { decodeUnlocks, getUnlocksFromURL, getUrlUnlockKind } from './unlocks';
@@ -46,9 +46,6 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
   const mode = dynamicGameMode(map), level = route.ngPlus ?? 0;
   const mayBake = shouldUseBakedTerrain(location.search) && level <= 1;
   if (mode === 'nightmare' && mayBake && seed === NIGHTMARE_DEFAULT_SEED) return;
-  // Only an already current cache is eligible. Leave invalidation, upgrades
-  // and recovery from unavailable storage to the regular request.
-  if (localStorage.getItem('noitamap-telescope-version') !== TELESCOPE_VERSION) return;
   if (mode === 'normal') {
     if (await fetchDailySeed() === seed || generationToken !== token) return;
     if (mayBake) {
@@ -58,11 +55,19 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
   }
   const opened = await opening;
   if (opened.map !== map || generationToken !== token || !isInstantTerrainEnabled()) return;
-  const key = generationCacheKey(seed, generationSettings(false, true).unlockKey, false, mode, level);
   // The confirmed live route needs this artwork on both a hit and a miss.
   // initTelescope installs its own interceptors and joins one tab-wide
   // promise. Only the normal foreground request may start the generator.
   void initTelescope({ presentationOnly: true }).catch(() => {}); // Foreground startup retries failures.
+  // New visitors also need the immutable scene inputs. Only a matching cache
+  // receipt permits a snapshot read before normal version invalidation.
+  if (localStorage.getItem('noitamap-telescope-version') !== TELESCOPE_VERSION) {
+    // The normal request will invalidate this stale cache. Its side worlds can
+    // load seed-independent templates now, coalescing with the foreground job.
+    if (!isLightMode()) prewarmParallelWorlds();
+    return;
+  }
+  const key = generationCacheKey(seed, generationSettings(false, true).unlockKey, false, mode, level);
   let header: Parameters<ObserveTerrain>[0] | undefined, observer: ObserveTerrain | undefined;
   const pending = getCachedGeneration(key, identity => {
     header = identity;

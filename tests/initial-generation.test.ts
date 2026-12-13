@@ -6,7 +6,7 @@ import { fetchDailySeed, fetchPreviousDailySeed } from '../src/data_sources/dail
 import { beginDynamicRequest, generationToken } from '../src/initial-daily';
 import { generationSettings, startInitialGeneration, takeInitialGeneration } from '../src/initial-generation';
 import { getCachedGeneration } from '../src/telescope/tile-cache';
-import { initTelescope } from '../src/telescope/telescope-adapter';
+import { initTelescope, prewarmParallelWorlds } from '../src/telescope/telescope-adapter';
 import { encodePillarFlags, PILLAR_FLAG_ORDER } from '../src/pillars-unlocks';
 
 vi.mock('../src/data_sources/daily_seed', () => ({
@@ -14,7 +14,7 @@ vi.mock('../src/data_sources/daily_seed', () => ({
 }));
 vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn() }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ TELESCOPE_VERSION: 'current' }));
-vi.mock('../src/telescope/telescope-adapter', () => ({ initTelescope: vi.fn(async () => {}) }));
+vi.mock('../src/telescope/telescope-adapter', () => ({ initTelescope: vi.fn(async () => {}), prewarmParallelWorlds: vi.fn() }));
 
 const read = vi.mocked(getCachedGeneration);
 const viewer = {} as import('../src/app_osd').AppOSD;
@@ -38,16 +38,31 @@ it.each([
   await start(url);
   expect(read).not.toHaveBeenCalled();
   expect(initTelescope).not.toHaveBeenCalled();
+  expect(prewarmParallelWorlds).not.toHaveBeenCalled();
 });
 
-it('does not read a stale cache or guess when yesterday’s publication is unknown', async () => {
-  localStorage.setItem('noitamap-telescope-version', 'stale');
-  await start('m=dy&se=42');
-  expect(fetchDailySeed).not.toHaveBeenCalled();
-  localStorage.setItem('noitamap-telescope-version', 'current');
+it.each(['stale', null])('warms only immutable live inputs on a %s cache receipt', async version => {
+  if (version) localStorage.setItem('noitamap-telescope-version', version);
+  else localStorage.removeItem('noitamap-telescope-version');
+  await start('m=dy&se=42&u=AQAAAAA');
+  expect(fetchDailySeed).toHaveBeenCalledOnce();
+  expect(fetchPreviousDailySeed).toHaveBeenCalledOnce();
+  expect(initTelescope).toHaveBeenCalledExactlyOnceWith({ presentationOnly: true });
+  expect(prewarmParallelWorlds).toHaveBeenCalledExactlyOnceWith();
+  expect(read).not.toHaveBeenCalled();
+  expect(localStorage.getItem('noitamap-telescope-version')).toBe(version);
+  expect(localStorage.getItem('noitamap-unlocks')).toBeNull();
+});
+
+it('leaves fresh Daily and unknown previous publications to the main request', async () => {
+  localStorage.clear();
+  await start('m=dy&se=100');
+  await start('m=dy&se=99');
   vi.mocked(fetchPreviousDailySeed).mockResolvedValueOnce(null);
   await start('m=dy&se=42');
   expect(read).not.toHaveBeenCalled();
+  expect(initTelescope).not.toHaveBeenCalled();
+  expect(prewarmParallelWorlds).not.toHaveBeenCalled();
 });
 
 it('starts the exact NG+ read while controls load and passes the same pending snapshot to the first request', async () => {
@@ -63,6 +78,7 @@ it('starts the exact NG+ read while controls load and passes the same pending sn
   expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function));
   await vi.waitFor(() => expect(initTelescope).toHaveBeenCalledExactlyOnceWith({ presentationOnly: true }));
   expect(fetchPreviousDailySeed).not.toHaveBeenCalled();
+  expect(prewarmParallelWorlds).not.toHaveBeenCalled();
   expect(localStorage.getItem('noitamap-unlocks')).toBeNull();
   expect(generationSettings(false).unlockKey).toBe('sea_lava|p1:' + PILLAR_FLAG_ORDER[0]);
   expect(localStorage.getItem('noitamap-unlocks')).toBe('AQAAAAA');

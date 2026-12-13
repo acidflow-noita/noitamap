@@ -77,13 +77,15 @@ describe('side-world prewarm archive/lifecycle ordering', () => {
     await retry;
   });
 
-  it('creates no workers until the cold archive cache write finishes', async () => {
+  it('warms each worker once while the artwork catalog is still unavailable', async () => {
     const archive = archiveBarrier();
     prewarmParallelWorlds();
     prewarmParallelWorlds();
-    expect(state.workers).toHaveLength(0);
+    expect(state.workers).toHaveLength(2);
+    expect(getDataZip).not.toHaveBeenCalled();
     archive.resolve({});
-    await vi.waitFor(() => expect(state.workers).toHaveLength(2));
+    await Promise.resolve();
+    expect(state.workers).toHaveLength(2);
     expect(state.workers.every(worker => worker.messages.length === 1 && worker.messages[0].prepareOnly)).toBe(true);
     for (const worker of state.workers) {
       const job = worker.messages[0];
@@ -97,18 +99,28 @@ describe('side-world prewarm archive/lifecycle ordering', () => {
     releaseParallelWorlds();
     archive.resolve({});
     await vi.waitFor(() => expect(console.warn).toHaveBeenCalled());
-    expect(state.workers).toHaveLength(0);
+    expect(state.workers).toHaveLength(2);
+    for (const worker of state.workers) {
+      expect(worker.terminate).toHaveBeenCalledOnce();
+      expect(worker.onmessage).toBeNull();
+    }
     expect(String(vi.mocked(console.warn).mock.calls[0][1])).toContain('disposed');
   });
 
-  it('does not create workers when the archive is unavailable or only one world is requested', async () => {
-    const archive = archiveBarrier();
+  it('does not create workers for a single world and recovers from a failed input download', async () => {
     prewarmParallelWorlds([0]);
     expect(getDataZip).not.toHaveBeenCalled();
-    prewarmParallelWorlds();
-    archive.resolve(null);
-    await vi.waitFor(() => expect(console.warn).toHaveBeenCalled());
     expect(state.workers).toHaveLength(0);
-    expect(String(vi.mocked(console.warn).mock.calls[0][1])).toContain('game asset index is unavailable');
+    prewarmParallelWorlds();
+    const [first, second] = state.workers;
+    first.onmessage({ data: { ...first.messages[0], success: false, error: 'template unavailable' } });
+    second.onmessage({ data: { ...second.messages[0], success: true, pois: [], pixelScenes: [] } });
+    await vi.waitFor(() => expect(console.warn).toHaveBeenCalled());
+    expect(first.terminate).toHaveBeenCalledOnce();
+    expect(String(vi.mocked(console.warn).mock.calls[0][1])).toContain('template unavailable');
+    prewarmParallelWorlds();
+    expect(state.workers).toHaveLength(3);
+    for (const worker of state.workers.slice(1))
+      worker.onmessage({ data: { ...worker.messages.at(-1), success: true, pois: [], pixelScenes: [] } });
   });
 });
