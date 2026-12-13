@@ -172,3 +172,37 @@ it.each([false, true])('emits byte-identical pages for the app and worker when t
   if (!outsideRoot) for (const file of Object.values(archiveFiles))
     expect(await readFile(resolve(outDir, file))).toEqual(await readFile(resolve(root, 'public', file)));
 });
+
+it('keeps small run-specific images separate from large backgrounds, winter templates and texture inventories', async () => {
+  const root = await fixture();
+  const main = {
+    'data/biome_impl/crypt/shop_visual.png': 'shelf',
+    'data/biome_impl/potion_altar_visual.png': 'altar',
+    'data/biome_impl/snowcave/shop_visual.png': 'shelf2',
+    'data/biome_impl/coalmine/oiltank_4_background.png': 'tank',
+    'data/biome_impl/coalmine/unused_background.png': new Uint8Array(500000),
+    'data/biome_impl/mountain/left_stub_background.png': 'backdrop',
+    'data/biome_impl/mountain/left_stub_edge.png': 'edge',
+    'data/biome_impl/mountain/floating_island_visual.png': new Uint8Array(91000),
+    'data/materials_gfx/rock_hard_border.png': 'repair',
+    'data/materials_gfx/other.png': new Uint8Array(600000),
+    'data/wang_tiles/crypt.png': 'crypt',
+    'data/wang_tiles/winter_caves_2.png': new Uint8Array(202000),
+  };
+  await archive(root, 'main', main);
+  await archive(root, 'wang_tiles', { 'crypt.png': 'crypt', 'winter_caves_2.png': new Uint8Array(202000) });
+  const built = await buildRuntimeAssets(root);
+  const page = (key: string, name: string) => {
+    const index: RuntimeAssetIndex = JSON.parse(built.assets.get(built.manifests[key].file)!.toString());
+    return index.pages[index.entries[name][0]];
+  };
+  const art = page('main', 'data/biome_impl/crypt/shop_visual.png');
+  for (const name of ['potion_altar_visual', 'snowcave/shop_visual', 'coalmine/oiltank_4_background'])
+    expect(page('main', 'data/biome_impl/' + name + '.png')).toEqual(art);
+  expect(art.bytes).toBe('shelfaltarshelf2tank'.length);
+  expect(page('main', 'data/materials_gfx/rock_hard_border.png').bytes).toBe('repair'.length);
+  expect(page('main', 'data/biome_impl/mountain/left_stub_edge.png').bytes).toBe('backdropedge'.length);
+  expect(page('main', 'data/wang_tiles/crypt.png').bytes).toBe('crypt'.length);
+  for (const name of ['crypt.png', 'winter_caves_2.png'])
+    expect(page('wang_tiles', name)).toEqual(page('main', 'data/wang_tiles/' + name));
+});

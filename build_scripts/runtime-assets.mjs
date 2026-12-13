@@ -11,19 +11,41 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const pageBytes = 2 * 1024 * 1024;
 const builds = new Map();
 
-// Files opened together by biome generation and scene composition. Keeping
-// Wang textures in the same order in both source archives gives them one URL.
+// The first layout opens the same small templates from either archive.
+// Keep the two large non-layout winter templates on their own shared URL.
+function wangGroup(path) {
+  if (path.startsWith('static/')) return 'foreground';
+  if (/^winter_caves(?:_2)?\.png$/.test(path)) return 'winter';
+  return 'wang';
+}
+
+// Group by what is consumed together. Alternate scene art and materials
+// can be touched just once, so keep these pages considerably smaller than
+// the sequential 2 MiB archive partitions.
 function renderGroup(archive, path) {
-  if (archive === 'wang_tiles') return path.startsWith('static/') ? 'foreground' : 'wang';
+  if (archive === 'wang_tiles') return wangGroup(path);
   if (archive !== 'main') return;
-  if (path.startsWith('data/wang_tiles/') && path.endsWith('.png')) return 'wang';
+  if (path.startsWith('data/wang_tiles/') && path.endsWith('.png'))
+    return wangGroup(path.slice('data/wang_tiles/'.length));
   if (path === 'data/materials.xml') return 'materials';
-  if (path.startsWith('data/weather_gfx/background_cave')) return 'cave-backgrounds';
+  if (path === 'data/materials_gfx/rock_hard_border.png') return 'gold-repair';
+  if (path.startsWith('data/weather_gfx/background_cave'))
+    return /background_cave_(?:02|04_alt)\.png$/.test(path) ? 'room-backgrounds' : 'cave-backgrounds';
   if (!path.startsWith('data/biome_impl/') || !path.endsWith('.png')) return;
-  if (path.startsWith('data/biome_impl/mountain/')) return 'mountain';
+  if (path.startsWith('data/biome_impl/mountain/')) {
+    const name = path.slice('data/biome_impl/mountain/'.length, -4);
+    if (/^(?:left_entrance_below|left_stub|right|right_stub)_background$/.test(name) ||
+        /^(?:left_bottom|right_bottom|left_entrance_below|left_entrance_bottom|left_stub_edge|right_entrance_bottom|right_stub|hall_b|hall_br|hall_r|hall_bottom|hall_bottom_2)(?:_visual)?$/.test(name))
+      return 'mountain-entrance';
+    return 'mountain';
+  }
   if (/^data\/biome_impl\/biome_map[^/]*\.png$/.test(path)) return 'biome-maps';
+  // Inventory varies per seed but these shop and liquid overlays are shared.
+  if (/\/(?:shop(?:_second_row)?|oiltank[^/]*|container_\d+|potion_altar)_(?:visual|background)\.png$/.test(path))
+    return 'variable-scenes';
+  if (path.endsWith('_visual.png') || path.endsWith('_background.png') || path.endsWith('_fg.png') ||
+      path.endsWith('_bg.png')) return 'scene-art';
   if (/^data\/biome_impl\/[^/]+\.png$/.test(path)) return 'biome-scenes';
-  if (path.endsWith('_visual.png') || path.endsWith('_background.png')) return 'scene-art';
 }
 
 /** Build-only extraction. Pages contain the original file bytes, including PNGs;
@@ -92,7 +114,8 @@ async function prepare(sources, backgrounds) {
       const group = renderGroup(key, name);
       if (group) {
         let bucket = groupPages.get(group);
-        const limit = group === 'wang' ? pageBytes : 512 * 1024;
+        const limit = group === 'wang' ? pageBytes :
+          (group === 'scene-art' || group === 'biome-scenes') ? 64 * 1024 : 512 * 1024;
         if (!bucket || (bucket.bytes && bucket.bytes + content.length > limit)) {
           if (bucket) flush(bucket.files);
           bucket = { files: [], bytes: 0 };
