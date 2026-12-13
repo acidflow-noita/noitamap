@@ -38,9 +38,11 @@ it('allows only an unchanged NG+1 Daily promoted to the previous slot', () => {
   expect(legacyChasmPatches(source, { ...promoted, tileIndex: at.tileIndex })).toBeUndefined();
   expect(legacyChasmPatches(source, { ...promoted, dziUrl: at.dziUrl })).toBeUndefined();
   expect(legacyChasmPatches(source, { ...promoted, publication: at.publication + '!' })).toBeUndefined();
-  const older = fixture(archives.find(a => a.origins[0] === previous)!).at;
-  expect(legacyChasmPatches(source, { ...older, dziUrl: at.dziUrl,
-    tileIndex: { ...older.tileIndex, url: older.tileIndex.url.replace(previous, daily) } })).toBeUndefined();
+  const older = 'ng-plus-674809122-full-pixel-v21-instant-gold-cavern-caaee97d970ce8a6-cpu';
+  const identity = JSON.parse(at.publication);
+  identity[5] = older;
+  expect(legacyChasmPatches(source, { ...promoted, publication: JSON.stringify(identity) })).toBeUndefined();
+  expect(archives).toHaveLength(1);
 });
 
 it('restores exact opaque texels at all levels and both sides of the overlap without fetching finer tiles', async () => {
@@ -100,9 +102,9 @@ it('restores exact opaque texels at all levels and both sides of the overlap wit
     }
   }
   expect(read).not.toHaveBeenCalled();
-  expect([affected, touched, signature.length]).toEqual([36, 680, 668]);
+  expect([affected, touched, signature.length]).toEqual([9, 128, 120]);
   // Independent native replay and the original published WebPs, ordered by
   // archive then descending level and source pixel row/column.
   expect(createHash('sha256').update(JSON.stringify(signature)).digest('hex'))
-    .toBe('bd48932ae24f220bcdd93ce6a3d6b770b5983e1de4dd42cd5787d139ff475847');
+    .toBe('912bc87d6d4c96d2f5deac8859cd5444ff3fb9dbf8b9ce44e5b9421320ec443f');
 });

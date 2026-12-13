@@ -13,13 +13,12 @@ type ShapeSource = Pick<TileSource, 'maxLevel' | 'getLevelScale' | 'getTileWidth
 type Placement = { x: number; y: number; width: number };
 type ColorPatch = Rect & { rgb: Uint8Array };
 
-/** Retire each entry in legacy-chasm-tiles.json when its publication is
- * no longer served. The 2026-12-04 Nightmare and Dec 12–13 NG+1 bakes
- * painted five nonexistent pickups into opaque terrain. Re-rendering those
- * regions with the archived seed, calendar and CPU renderer, then layering
- * the old sprites, reproduced the published lossless WebPs exactly. Only
- * the Dec 13 NG+1 world can move unchanged into the previous-daily slot.
- * Both the DZI and its index must come from the same approved origin.
+/** Retire legacy-chasm-tiles.json after the 2026-12-13 NG+1 publication
+ * (seed 1902800371) leaves both Daily slots. That bake painted a berserk
+ * potion over opaque terrain at (22021, 6069). Rendering the region with
+ * the archived seed, calendar and CPU renderer, then adding back the old
+ * sprite, reproduced the published WebPs exactly. Both the DZI and its
+ * index must come from the same origin even after promotion.
  *
  * Each smaller level uses reduceRgba2 with untouched neighbors from the
  * verified source tiles. The table stores a pair of opaque RGB triples per
