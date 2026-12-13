@@ -106,7 +106,12 @@ async function publishSearchPOIs(result: GenerationResult, ready: NonNullable<Dy
       if (pause) await pause;
       if (token !== generationToken) return;
       const flat = getAllPOIsFlat({ poisByPW: { [world]: pois.slice(start, start + 256) } });
-      for (const poi of flat) output.push(Object.assign(poi, { id: poi.id!, name: buildPOIName(poi) }));
+      // IDs are assigned before projection. Each projected record is ours
+      // to name without allocating a second object for Object.assign.
+      for (const poi of flat) {
+        poi.name = buildPOIName(poi);
+        output.push(poi as typeof poi & { id: string });
+      }
     }
   }
   ready(output);

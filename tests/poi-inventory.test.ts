@@ -268,3 +268,21 @@ describe("inventory projection copies", () => {
       'pw', 'parentType', 'parentId', 'worldX', 'worldY']);
   });
 });
+
+it('preserves creature fields, child order, parent IDs and world coordinates in a mixed inventory', () => {
+  const creature = { type: "entity", entity: "zombie", x: -35840.125, y: 413.625, id: "child" };
+  const group = { type: "enemies", items: [creature], x: -35842, y: 411, biome: "coalmine", id: "root" };
+  const first = getAllPOIsFlat({ poisByPW: { "-1,0": [group] } });
+  const entry = { ...creature, pw: -1, parentType: "enemies", parentId: group.id,
+    biome: group.biome, worldX: creature.x, worldY: creature.y };
+  expect(first).toStrictEqual([entry]);
+  expect(Object.keys(first[0])).toEqual(Object.keys(entry));
+  expect(first[0]).not.toBe(creature);
+  const custom = { ...creature, id: "custom", biome: "vault", displayName: "custom" };
+  const variant = { ...group, items: [creature, { ...creature, ignore: true }, custom] };
+  const mixed = getAllPOIsFlat({ poisByPW: { "-1,0": [variant] } });
+  expect(mixed).toHaveLength(2);
+  expect(mixed[0]).toStrictEqual(entry);
+  expect(mixed[1]).toMatchObject({ ...custom, parentId: "root" });
+  expect(Reflect.ownKeys(creature)).toEqual(["type", "entity", "x", "y", "id"]);
+});

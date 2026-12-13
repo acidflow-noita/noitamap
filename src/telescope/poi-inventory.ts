@@ -57,6 +57,21 @@ export function getPoiPreviewItems(poi: {
   return undefined;
 }
 
+/** Generated enemy groups dominate the searchable inventory. Preserve
+ * every custom field and key order on the ordinary projection path. */
+function standardEntities(items: unknown): items is POI[] {
+  if (!Array.isArray(items)) return false;
+  for (let i = 0; i < items.length; i++) {
+    const child = items[i];
+    if (child?.type !== "entity" || child.ignore || child.biome !== undefined ||
+        typeof child.x !== "number" || typeof child.y !== "number" || typeof child.id !== "string") return false;
+    const keys = Object.keys(child);
+    if (keys.length !== 5 || keys[0] !== "type" || keys[1] !== "entity" ||
+        keys[2] !== "x" || keys[3] !== "y" || keys[4] !== "id" || Object.getOwnPropertySymbols(child).length) return false;
+  }
+  return true;
+}
+
 /** Shared available-POI inventory, projected from live OR baked/cached
  * generation. Never mutate the raw generation: map markers and boss tooltips
  * still need the original loot, and changing counts must not require a rebake.
@@ -73,6 +88,13 @@ export function getAllPOIsFlat(
     for (const poi of pois) {
       if (poi.item === "pillar_segment" && !isAchievementPillarSegment(poi))
         continue;
+      if (poi.type === "enemies" && standardEntities(poi.items)) {
+        for (const child of poi.items) flat.push({
+          type: "entity", entity: child.entity, x: child.x, y: child.y, id: child.id, pw,
+          parentType: poi.type, parentId: poi.id, biome: poi.biome, worldX: child.x, worldY: child.y,
+        });
+        continue;
+      }
       const children = Array.isArray(poi.items)
         ? poi.items.filter((item: POI) => !item.ignore)
         : [];
