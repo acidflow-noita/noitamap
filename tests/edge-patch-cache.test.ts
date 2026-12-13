@@ -56,6 +56,7 @@ it('shares a slow read started on the header and publishes all native pixels at 
   await vi.advanceTimersByTimeAsync(1);
   await preparing;
   expect(detail.ready(area, 512, 512)).toBe(true);
+  expect(detail.ready(area, 512, 512, true)).toBe(false);
   expect(detail.hasVisibleDetail(area, 1)).toBe(true);
   expect(detail.hasVisibleDetail({ ...area, left: 0 }, 1)).toBe(false);
   expect(detail.hasVisibleDetail({ ...area, left: 0 }, 1 / 8)).toBe(false);
@@ -65,6 +66,7 @@ it('shares a slow read started on the header and publishes all native pixels at 
   expect(detail.hasVisibleDetail({ ...adjacent, left: -4096, right: -2048 }, 1 / 8)).toBe(false);
   const canvas = createCanvas(512, 256), context = canvas.getContext('2d');
   detail.viewport(context as any, region, 1, -256, 0);
+  expect(detail.ready(area, 512, 512, true)).toBe(true);
   expect([...context.getImageData(1, 1, 1, 1).data]).toEqual([12, 34, 56, 255]);
   expect([...context.getImageData(257, 1, 1, 1).data]).toEqual([0, 0, 0, 0]);
   await detail.prepare(area, 512, 512);

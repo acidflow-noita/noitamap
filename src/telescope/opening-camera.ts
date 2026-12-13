@@ -164,9 +164,16 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
   if (signal.aborted || !osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let dead = false, saving = false, retry = false, last: string | undefined;
+  let awaitingFrame = false;
+  const onFrame = () => {
+    osd.removeHandler('update-viewport', onFrame);
+    awaitingFrame = false;
+    if (!dead) queue();
+  };
   const dispose = () => {
     if (dead) return;
     dead = true;
+    if (awaitingFrame) osd.removeHandler('update-viewport', onFrame);
     clearTimeout(timer);
     signal.removeEventListener('abort', dispose);
     for (const name of retireEvents) osd.removeHandler(name, dispose);
@@ -188,6 +195,15 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
       const item = osd.world.getItemAt(i);
       if (item.source?.__seededSkyDetail && item.opacity === 0) return;
       if (item.source?.__drawViewport && item.opacity !== 1) return;
+      if (item.source?.__sceneFrameReady?.(top.width, top.height) === false) {
+        // Edge workers and room previews request a redraw without loading
+        // an OSD tile. Retry on the next paint, even if the camera is idle.
+        if (!awaitingFrame) {
+          awaitingFrame = true;
+          osd.addHandler('update-viewport', onFrame);
+        }
+        return;
+      }
     }
     saving = true;
     try {

@@ -4,6 +4,7 @@ import { createPaintOrder } from './paint-order';
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
 import { drawViewportArt } from './viewport-art';
+import type { EdgeBounds } from './edge-patch-cache';
 import type { WorldEdgeDetail } from './world-edge-detail';
 
 declare const OpenSeadragon: any;
@@ -93,11 +94,19 @@ export function createPixelSceneTileSource(options: {
       bitmap: bitmapByKey.get(s.sceneKey)! })), 8192, 64 * 1024 * 1024);
   };
   if (options.renderer) source.navigationBatch?.();
+  // Check edge coverage only when saving a settled camera. A completed
+  // bitmap download still needs a draw to replace its preview on screen.
+  let pendingArt = false, frameArea: EdgeBounds | undefined;
+  source.__sceneFrameReady = (width: number, height: number) =>
+    !destroyed && !pendingArt && (!edges || !frameArea || edges.ready(frameArea, width, height, true));
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
-    if (destroyed || options.canDraw?.() === false) return true;
+    frameArea = undefined;
+    pendingArt = destroyed || options.canDraw?.() === false;
+    if (pendingArt) return true;
     return drawViewportArt(context, item, viewport, width, height, bounds => {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
+      frameArea = area;
       const paint = edges && navigationEdgePainter(context, source);
       // Cap sparse uploads at eight patches (about 2 MiB even at the
       // largest projection). Denser sets use the original Canvas pass.
@@ -120,6 +129,7 @@ export function createPixelSceneTileSource(options: {
         }
         let bitmap = bitmapByKey.get(scene.sceneKey);
         if (!bitmap && scene.loadBitmap) {
+          pendingArt = true;
           if (!viewportLoads.has(scene.sceneKey)) {
             viewportLoads.add(scene.sceneKey);
             void scene.loadBitmap().then(ready => {

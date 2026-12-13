@@ -162,15 +162,19 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
         { pixelFromPoint: (p: { x: number; y: number }) => ({ x: p.x - 50, y: p.y - 50 }) });
       draw();
       expect(ctx.getImageData(2, 2, 1, 1).data[3]).toBe(0);
+      expect(source.__sceneFrameReady(10, 10)).toBe(false);
       expect(load).not.toHaveBeenCalled();
       terrainReady = true;
       draw(); draw();
       expect(load).toHaveBeenCalledOnce();
       expect(hidden).not.toHaveBeenCalled();
+      expect(source.__sceneFrameReady(10, 10)).toBe(false);
       expect([...ctx.getImageData(2, 2, 1, 1).data]).toEqual([255, 0, 0, 255]);
       images.set('room', floor); done(floor); await Promise.resolve();
       expect(redraw).toHaveBeenCalledOnce();
+      expect(source.__sceneFrameReady(10, 10)).toBe(false);
       draw();
+      expect(source.__sceneFrameReady(10, 10)).toBe(true);
       expect([...ctx.getImageData(2, 2, 1, 1).data]).toEqual([0, 255, 0, 255]);
     } finally { source.destroy(); }
   });

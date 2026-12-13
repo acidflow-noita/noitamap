@@ -117,6 +117,43 @@ it('retains no late images when another generation takes ownership during decode
   expect(f.revoke).toHaveBeenCalledTimes(3);
 });
 
+it('only saves the completed scene after the edge worker requests a redraw without a tile event', async () => {
+  const f = fixture();
+  const ready = vi.fn(() => false);
+  Object.assign(f.source, { __sceneFrameReady: ready });
+  await f.save();
+  expect(ready).toHaveBeenCalledWith(8, 6);
+  expect(f.layers.top.toBlob).not.toHaveBeenCalled();
+  f.raise('update-viewport');
+  await vi.advanceTimersByTimeAsync(300);
+  expect(entries.size).toBe(0);
+  ready.mockReturnValue(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(ready).toHaveBeenCalledTimes(2);
+  f.raise('update-viewport');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(entries.size).toBe(1);
+  expect(f.layers.top.toBlob).toHaveBeenCalledOnce();
+  f.raise('update-viewport');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(ready).toHaveBeenCalledTimes(3);
+  f.lifetime.abort();
+});
+
+it('drops the pending scene retry when the map is replaced', async () => {
+  const f = fixture();
+  const ready = vi.fn(() => false);
+  Object.assign(f.source, { __sceneFrameReady: ready });
+  await f.save();
+  f.raise('map-change-start');
+  ready.mockReturnValue(true);
+  f.raise('update-viewport');
+  await vi.advanceTimersByTimeAsync(250);
+  expect(ready).toHaveBeenCalledOnce();
+  expect(f.layers.top.toBlob).not.toHaveBeenCalled();
+  f.lifetime.abort();
+});
+
 it('will not save incomplete backgrounds or a viewport over budget', async () => {
   const f = fixture();
   f.osd.staticBackgroundResidency.cameraReady.mockReturnValue(false);

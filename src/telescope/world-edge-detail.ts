@@ -271,6 +271,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   // patches. A whole-world overview must never enqueue billions of pixels.
   let preparation: { area: Bounds; done: Promise<void> } | undefined;
   let complete: Bounds | undefined, failed: Bounds | undefined;
+  let awaitingPaint = false;
   const nothingPending = Promise.resolve();
   let navigation = false;
   const contains = (outer: Bounds | undefined, inner: Bounds) => !!outer && inner.left >= outer.left
@@ -304,7 +305,10 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         if (pixels && publish(x, y, pixels)) added = true;
       }
       complete = region;
-      if (added) redraw();
+      if (added) {
+        awaitingPaint = true;
+        redraw();
+      }
     }).catch(error => {
       if (wanted()) { preparation = undefined; failed = region; }
       throw error;
@@ -361,9 +365,12 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       if (enabled) warm();
       if (!enabled) preparation = undefined;
     },
-    ready(area: Bounds, width: number, height: number) {
+    ready(area: Bounds, width: number, height: number, forSnapshot = false) {
+      // A completed worker reply can still be one frame ahead of the canvas.
+      if (forSnapshot && (disposed || awaitingPaint)) return false;
       const region = regionFor(area, width, height);
-      if (disposed || !region || contains(complete, region) || contains(failed, region)) return true;
+      if (disposed || !region || contains(complete, region)) return true;
+      if (!forSnapshot && contains(failed, region)) return true;
       for (let y = region.top; y < region.bottom; y += size) for (let x = region.left; x < region.right; x += size) {
         const key = x + ',' + y;
         if (!published.has(key) && cached.get(key) !== null) return false;
@@ -373,6 +380,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     viewport(ctx: CanvasRenderingContext2D, area: Bounds, scale: number, ox: number, oy: number,
       paint?: (image: CanvasImageSource, x: number, y: number, size: number) => void) {
       if (disposed) return;
+      awaitingPaint = false;
       if (!navigation) void prepare(area, ctx.canvas.width, ctx.canvas.height)
         .catch(error => { if (!disposed) console.warn('[Terrain edges] Detail unavailable', error); });
       ctx.save();
