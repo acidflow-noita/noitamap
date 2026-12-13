@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { clearSavedTerrainView, readTerrainView, restoreTerrainView, takeSavedTerrainRegion } from '../src/telescope/generated-view-cache';
+import { readTerrainView, takeSavedTerrainRegion } from '../src/telescope/generated-view-cache';
 import { liveSceneBitmaps, restoreRecentSceneBitmaps } from '../src/telescope/recent-scene-bitmaps';
 
 const { get, getCachedSceneBitmapsBulk } = vi.hoisted(() => ({ get: vi.fn(), getCachedSceneBitmapsBulk: vi.fn() }));
@@ -11,106 +11,30 @@ vi.mock('../src/telescope/telescope-cache-version', () => ({ TELESCOPE_VERSION: 
 
 const plan = { x: -20, y: 30, width: 8, height: 4, pixelWidth: 8, pixelHeight: 4, scale: 1 };
 const bitmap = () => ({ width: 8, height: 4, close: vi.fn() });
-function savedImage() {
-  const element = document.createElement('img');
-  Object.defineProperties(element, {
-    naturalWidth: { value: plan.pixelWidth },
-    naturalHeight: { value: plan.pixelHeight },
-  });
-  element.decode = vi.fn(async () => {});
-  vi.stubGlobal('Image', class { constructor() { return element; } });
-  vi.stubGlobal('URL', class extends URL {
-    static createObjectURL = vi.fn(() => 'blob:saved-terrain');
-    static revokeObjectURL = vi.fn();
-  });
-  return element;
-}
 afterEach(() => {
   liveSceneBitmaps.clear();
   localStorage.clear();
   vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks();
 });
 
-it('displays the decoded image without a canvas copy and hands it to the live terrain drawer once', async () => {
-  vi.stubGlobal('OpenSeadragon', { Rect: class {} });
+it('hands a matching terrain region to the renderer without exposing its cutouts as an overlay', async () => {
   const image = bitmap();
   vi.stubGlobal('createImageBitmap', vi.fn(async () => image));
-  const element = savedImage();
-  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
   get.mockResolvedValue({ meta: plan, blob: new Blob() });
-  const wrapper = document.createElement('div');
-  const v = { viewport: { getBounds: () => plan }, addOverlay: ({ element }: { element: HTMLElement }) => wrapper.appendChild(element), removeOverlay: vi.fn(),
-    addHandler: vi.fn(), removeHandler: vi.fn() };
-  const restored = restoreTerrainView(v, 'seed');
-  expect(await restored).toBe(true);
-  expect(wrapper.firstElementChild).toBe(element);
-  expect(element.decode).toHaveBeenCalledOnce();
+  expect(await readTerrainView('seed', { ...plan, x: plan.x + 1 })).toBeUndefined();
   expect(createImageBitmap).not.toHaveBeenCalled();
-  expect(canvas).not.toHaveBeenCalled();
-  expect(await readTerrainView('seed', { ...plan, x: plan.x + 1 }, v)).toBeUndefined();
-  expect(await readTerrainView('seed', plan, v)).toBe(image);
-  expect(get).toHaveBeenCalledOnce();
-  expect(createImageBitmap).toHaveBeenCalledExactlyOnceWith(element);
-  expect(wrapper.style.pointerEvents).toBe('none');
-  clearSavedTerrainView(v);
-  expect(v.removeOverlay).toHaveBeenCalledOnce();
-  expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:saved-terrain');
+  expect(await readTerrainView('seed', plan)).toBe(image);
+  expect(await takeSavedTerrainRegion('seed')).toEqual({ plan, image });
+  expect(document.querySelector('img')).toBeNull();
   expect(image.close).not.toHaveBeenCalled();
 });
 
-it('restores the original world rectangle once when the user zooms during reload', async () => {
-  vi.stubGlobal('OpenSeadragon', { Rect: class {} });
-  const image = savedImage();
-  vi.stubGlobal('createImageBitmap', vi.fn());
+it('discards a malformed saved terrain bitmap before it reaches the camera', async () => {
+  const image = { ...bitmap(), width: 128 };
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => image));
   get.mockResolvedValue({ meta: plan, blob: new Blob() });
-  const bounds = vi.fn(() => plan);
-  const viewer = { viewport: { getBounds: bounds }, addOverlay: vi.fn(), removeOverlay: vi.fn(),
-    addHandler: vi.fn(), removeHandler: vi.fn() };
-  expect(await restoreTerrainView(viewer, 'seed')).toBe(true);
-  bounds.mockReturnValue({ ...plan, x: 70, width: 32 });
-  expect(await takeSavedTerrainRegion('seed', viewer)).toEqual({ plan, image });
-  expect(await takeSavedTerrainRegion('seed', viewer)).toBeUndefined();
-  clearSavedTerrainView(viewer);
-  expect(image.src).toBe('blob:saved-terrain');
-  expect(createImageBitmap).not.toHaveBeenCalled();
-});
-
-it('only presents a saved wide view at a zoom that can use its pixels, including during a reload', async () => {
-  vi.stubGlobal('OpenSeadragon', { Rect: class {}, Point: class {}, pixelDensityRatio: 2 });
-  const image = savedImage();
-  const wide = { ...plan, width: 512, height: 256, scale: 64 };
-  get.mockResolvedValue({ meta: wide, blob: new Blob() });
-  let pixelsPerWorld = 1, change: (() => void) | undefined;
-  const viewer = { viewport: { getBounds: () => wide, deltaPixelsFromPointsNoRotate: () => ({ x: pixelsPerWorld }) },
-    addOverlay: vi.fn(), removeOverlay: vi.fn(), removeHandler: vi.fn(),
-    addHandler: (event: string, handle: () => void) => { if (event === 'viewport-change') change = handle; } };
-  expect(await restoreTerrainView(viewer, 'seed')).toBe(false);
-  expect(image.style.visibility).toBe('hidden');
-  pixelsPerWorld = 1 / 128; change!();
-  expect(image.style.visibility).toBe('visible');
-  pixelsPerWorld *= 2; change!();
-  expect(image.style.visibility).toBe('visible');
-  pixelsPerWorld *= 1.1; change!();
-  expect(image.style.visibility).toBe('hidden');
-  expect(await takeSavedTerrainRegion('seed', viewer)).toEqual({ plan: wide, image });
-  clearSavedTerrainView(viewer);
-  expect(viewer.removeHandler).toHaveBeenCalledWith('viewport-change', change);
-});
-
-it('discards a pending image decode when the user switches seeds', async () => {
-  const element = savedImage();
-  let finish!: () => void;
-  element.decode = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
-  get.mockResolvedValue({ meta: plan, blob: new Blob() });
-  const viewer = { viewport: { getBounds: () => plan }, addOverlay: vi.fn(), removeOverlay: vi.fn(),
-    addHandler: vi.fn(), removeHandler: vi.fn() };
-  const restoring = restoreTerrainView(viewer, 'old');
-  await vi.waitFor(() => expect(element.decode).toHaveBeenCalledOnce());
-  clearSavedTerrainView(viewer);
-  finish();
-  expect(await restoring).toBe(false);
-  expect(viewer.addOverlay).not.toHaveBeenCalled();
-  expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+  expect(await takeSavedTerrainRegion('seed')).toBeUndefined();
+  expect(image.close).toHaveBeenCalledOnce();
 });
 
 it('decodes only the last matching seed’s cached artwork and releases a decode that finishes after replacement', async () => {

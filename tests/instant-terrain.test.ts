@@ -185,7 +185,7 @@ describe("display-resolution GPU terrain (native canvas, no browser)", () => {
       performance.now(), art, undefined, true, '42-all')).toBe(true);
     const options = viewport.mock.calls[0][0];
     const present = options.restoreFrame!().then(region => { options.firstPaint(region!.image); return region!.image; });
-    await vi.waitFor(() => expect(read).toHaveBeenCalledWith('42-all', v));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledWith('42-all'));
     expect(prepare).not.toHaveBeenCalled();
     expect(masks).not.toHaveBeenCalled();
     expect(painted).not.toHaveBeenCalled();

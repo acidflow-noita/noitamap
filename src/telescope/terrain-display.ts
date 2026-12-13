@@ -8,13 +8,20 @@ type PrepareFrame = (viewport: any) => Frame | undefined;
 type SurfaceContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export type DrawMapSurface = (context: SurfaceContext) => void;
 
-type Display = { sources: Map<any, PrepareFrame>; snapshot?: DrawMapSurface; dispose: () => void };
+export type MapSurfaces = {
+  background: HTMLCanvasElement; terrain: HTMLCanvasElement; top: HTMLCanvasElement;
+  transform: string;
+};
+type Display = { sources: Map<any, PrepareFrame>; snapshot?: DrawMapSurface; surfaces?: MapSurfaces; dispose: () => void };
 const displays = new WeakMap<object, Display>();
 
 /** Capture the same ordered surfaces as the browser, in the drawer's pixel coordinates. */
 export function mapSurfaceSnapshot(drawer: object): DrawMapSurface | undefined {
   return displays.get(drawer)?.snapshot;
 }
+
+/** Map pixels only. Overlay controls, drawings, and weather have separate lifetimes. */
+export function restingSurfaces(drawer: object) { return displays.get(drawer)?.surfaces; }
 
 function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined {
   const background = document.createElement('canvas');
@@ -32,6 +39,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     sprites?.destroy();
     background.remove(); terrain?.remove(); terrain = undefined;
     display.snapshot = undefined;
+    display.surfaces = undefined;
   };
   const display: Display = { sources: new Map(), dispose() {
     if (drawer.terrainDraw === draw) drawer.terrainDraw = undefined;
@@ -65,7 +73,11 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
       (c.x - a.x) / plan.pixelHeight, (c.y - a.y) / plan.pixelHeight, a.x, a.y];
     const density = OpenSeadragon.pixelDensityRatio || 1, opacity = items[index].opacity;
     const smoothing = Math.hypot(matrix[0], matrix[1]) * density < 1;
-    terrain.style.transform = `matrix(${matrix.join(',')})`;
+    // CSS serialization rounds this matrix, enough to change pixel ties at
+    // the far side of a wide view. Keep the original for the next opening.
+    const transform = `matrix(${matrix.join(',')})`;
+    terrain.style.transform = transform;
+    display.surfaces = { background, terrain, top, transform };
     terrain.style.imageRendering = smoothing ? 'auto' : 'pixelated';
     terrain.style.opacity = String(opacity);
     const left = Math.max(0, (bounds.x - plan.x) / plan.scale), upper = Math.max(0, (bounds.y - plan.y) / plan.scale);

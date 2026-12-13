@@ -8,7 +8,7 @@ vi.mock('../src/data_sources/daily_seed', () => ({ fetchDailySeed: vi.fn(), fetc
 vi.mock('../src/data_sources/overlays', () => ({ isValidOverlayKey: () => false }));
 vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn(), cacheGeneration: vi.fn() }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ ensureTelescopeCacheVersion: vi.fn(async () => {}) }));
-vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(), releaseInstantTerrainBackend: vi.fn(), usesDirectTerrainGPU: () => true }));
+vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(), primeTerrainRestore: vi.fn(), releaseInstantTerrainBackend: vi.fn(), usesDirectTerrainGPU: () => true }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ generateDynamicMap: vi.fn(), initTelescope: vi.fn(), prewarmParallelWorlds: vi.fn(), releaseParallelWorlds: vi.fn() }));
 vi.mock('../src/unlocks', () => ({ getUnlocksFromURL: vi.fn<() => string[] | null>(() => null), unlocksChanged: vi.fn(), UNLOCK_KEYS: [], getUrlUnlockKind: vi.fn() }));
 vi.mock('../src/pillars-unlocks', () => ({ getPillarFlagsFromURL: vi.fn() }));
@@ -674,26 +674,27 @@ describe('pending map replacement ownership', () => {
     } finally { artwork.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
-  it('primes the live renderer only after the saved viewport has opened', async () => {
+  it('continues live restoration while the matching completed camera decodes', async () => {
     const f = fixture();
     const pipeline = await import('../src/dynamic-map');
     const shown = barrier();
-    const snapshot = vi.spyOn(await import('../src/telescope/generated-view-cache'), 'restoreTerrainView')
-      .mockImplementationOnce(async () => { await shown.promise; return true; });
+    const snapshot = vi.spyOn(await import('../src/telescope/opening-camera'), 'showOpeningCamera')
+      .mockImplementationOnce(() => shown.promise);
     try {
       const saved = await pipeline.runDynamicMap(71, false, f);
       pipeline.clearDynamicMap(f.viewer);
       vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+      vi.mocked(getCachedGeneration).mockImplementationOnce(async (_, header) => {
+        header?.({ seed: 71, gameMode: 'normal', ngPlus: 0, skyStartedAt: 123 });
+        return { ...saved, skyStartedAt: 123 };
+      });
       vi.mocked(prewarmInstantTerrain).mockClear();
       vi.mocked(prepareInstantTerrainResources).mockClear();
       const opening = pipeline.runDynamicMap(71, false, f);
       await vi.waitFor(() => expect(snapshot).toHaveBeenCalledOnce());
-      expect(prewarmInstantTerrain).not.toHaveBeenCalled();
-      expect(prepareInstantTerrainResources).not.toHaveBeenCalled();
-      shown.resolve();
-      expect(await opening).toBe(saved);
-      await vi.waitFor(() => expect(prepareInstantTerrainResources).toHaveBeenCalledWith(saved, expect.any(Function)));
+      expect((await opening)?.seed).toBe(71);
       expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
+      expect(prepareInstantTerrainResources).toHaveBeenCalledOnce();
     } finally { shown.resolve(); snapshot.mockRestore(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 

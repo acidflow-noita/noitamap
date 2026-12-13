@@ -222,6 +222,9 @@ export function createInstantTerrainViewport(options: {
   renderFrame: (plan: InstantTerrainViewportPlan, signal: AbortSignal) => Promise<CanvasImageSource>;
   firstPaint: (image: CanvasImageSource) => void;
   liveReady?: () => boolean;
+  /** Submit the first live camera while artwork loads. Return true only once
+   * that backend owns the complete view. False selects the normal frame path. */
+  openLive?: (submit: () => boolean) => Promise<boolean>;
   cachedLiveFrame?: (area: InstantTerrainViewportPlan, maxScale: number) => InstantTerrainViewportPlan | undefined;
   waitForLiveFrame?: (signal: AbortSignal) => Promise<void>;
   liveFrame?: (plan: InstantTerrainViewportPlan) => HTMLCanvasElement | undefined;
@@ -258,6 +261,7 @@ export function createInstantTerrainViewport(options: {
   let drawNumber = 0;
   let frame: Frame | undefined;
   let restoring = !!options.restoreFrame;
+  let directOpening = false;
   let retained: Frame[] = [];
   // An in-flight change of camera may evict a still-visible image from the
   // navigation cache. Keep its pixels until the drawer actually replaces them.
@@ -480,7 +484,8 @@ export function createInstantTerrainViewport(options: {
   let savedCamera: string | undefined, captureNext = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   function scheduleSave() {
-    if (!options.saveRestingFrame || signal.aborted || !painted) return;
+    // Direct cameras save the complete set of resting surfaces together.
+    if (directOpening || !options.saveRestingFrame || signal.aborted || !painted) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { captureNext = true; osd.forceRedraw?.(); }, 140);
   }
@@ -591,7 +596,15 @@ export function createInstantTerrainViewport(options: {
   }
   function refresh(): void {
     if (destroyed || failed || signal.aborted) return;
-    if (painted && disposeDisplay && options.liveReady?.()) { pending = undefined; return; }
+    if ((painted || directOpening) && disposeDisplay && options.liveReady?.()) {
+      pending = undefined;
+      if (!painted) {
+        desiredPlan = planInstantTerrainViewport(vp, bounds);
+        desiredKey = desiredPlan ? requestKey(desiredPlan, revision()) : undefined;
+        if (!desiredPlan) options.emptyView?.();
+      }
+      return;
+    }
     try {
       const plan = painted ? targetPlan() : planInstantTerrainViewport(vp, bounds);
       desiredPlan = plan;
@@ -719,7 +732,17 @@ export function createInstantTerrainViewport(options: {
     if (!painted && !drawn && plan) {
       if (frames.length && !outside(plan, frames.map(entry => entry.plan)).length) drawn = frames.at(-1);
     }
-    if (!painted && !signal.aborted && drawn) {
+    if (drawn) markFirstDraw(drawn.image, drawn.key);
+    displayed = visibleFrames;
+    for (const entry of evicted) {
+      if (visibleFrames.has(entry)) continue;
+      releaseImage(entry.image);
+      evicted.delete(entry);
+    }
+    return true;
+  };
+  function markFirstDraw(firstImage: CanvasImageSource, key?: string) {
+    if (!painted && !signal.aborted) {
       painted = true;
       if (vp.update) {
         // Artwork for the incoming seed is attached before first paint. The
@@ -730,23 +753,15 @@ export function createInstantTerrainViewport(options: {
         for (const name of cameraInputs) osd.addHandler?.(name, prepareArt);
         prepareArt();
       }
-      if (options.isSavedFrame?.(drawn.image)) savedCamera = drawn.key;
+      if (options.isSavedFrame?.(firstImage)) savedCamera = key;
       else scheduleSave();
       schedulePreload();
       stats.firstDrawMs = performance.now() - started;
       // The bridge removes old world items here. Wait until CanvasDrawer has
       // finished iterating that same array, including the new scene/POI layers.
-      const firstImage = drawn.image;
       queueMicrotask(() => { if (!destroyed && !signal.aborted) options.firstPaint(firstImage); });
     }
-    displayed = visibleFrames;
-    for (const entry of evicted) {
-      if (visibleFrames.has(entry)) continue;
-      releaseImage(entry.image);
-      evicted.delete(entry);
-    }
-    return true;
-  };
+  }
   let livePlan: InstantTerrainViewportPlan | undefined, liveCanvas: HTMLCanvasElement | undefined;
   let savingLive: InstantTerrainViewportPlan | undefined;
   function saveLiveView(plan: InstantTerrainViewportPlan, image: HTMLCanvasElement) {
@@ -761,8 +776,8 @@ export function createInstantTerrainViewport(options: {
       savedCamera = key;
     }).catch(() => {}).finally(() => { if (savingLive === plan) savingLive = undefined; });
   }
-  const disposeDisplay = options.liveFrame && installTerrainDisplay(osd, source, view => {
-    if (!painted || signal.aborted || !options.liveReady?.()) { livePlan = undefined; return; }
+  function prepareDisplay(view: any) {
+    if (signal.aborted || destroyed || !options.liveReady?.()) { livePlan = undefined; return; }
     const box = (current: boolean) => { const r = view.getBounds(current); return r.getBoundingBox?.() ?? r; };
     const visible = box(true), destination = box(false);
     const screen = view.getContainerSize(), pixels = Math.max(1, screen.x * density());
@@ -793,6 +808,16 @@ export function createInstantTerrainViewport(options: {
       if (canvas) { livePlan = region; liveCanvas = canvas; scheduleSave(); return { canvas, plan: region, bounds }; }
     } catch (error) { queueMicrotask(() => { if (!destroyed && !signal.aborted) fail(error); }); }
     livePlan = undefined;
+  }
+  const disposeDisplay = options.liveFrame && installTerrainDisplay(osd, source, view => {
+    if (!painted && !directOpening) return;
+    const current = prepareDisplay(view);
+    if (current && !painted) {
+      stats.frames++;
+      stats.shadedPixels += current.plan.pixelWidth * current.plan.pixelHeight;
+      markFirstDraw(current.canvas);
+    }
+    return current;
   });
   source.destroy = () => {
     if (destroyed) return;
@@ -822,8 +847,23 @@ export function createInstantTerrainViewport(options: {
     }
     if (options.preloadZoom) osd.addHandler?.('zoom', prepareZoomFocus);
     for (const name of events) osd.addHandler?.(name, refresh);
-    // Try the saved camera before dispatching an identical render.
-    startRestore();
+    if (disposeDisplay && options.openLive) {
+      // The first draw uses exactly the same grid, clipping and presentation
+      // as the settled camera. A pan during startup rechecks the live bounds.
+      restoring = true;
+      const start = performance.now();
+      void options.openLive(() => !!prepareDisplay(vp)).then(direct => {
+        if (signal.aborted || destroyed || failed) return;
+        directOpening = direct;
+        restoring = !direct && !!options.restoreFrame;
+        if (direct) {
+          stats.renderMs += performance.now() - start;
+          osd.raiseEvent?.('terrain-frame-ready');
+          osd.forceRedraw?.();
+        } else startRestore();
+        refresh();
+      }).catch(fail);
+    } else startRestore();
     refresh();
   }
   return { source, refresh, isBusy: () => !!active || !!pending,

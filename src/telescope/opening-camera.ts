@@ -1,0 +1,207 @@
+import { MapImageCache } from './map-image-cache';
+import type { MapSurfaces } from './terrain-display';
+
+type Plane = { width: number; height: number; bytes: number };
+interface Snapshot {
+  planes: Plane[];
+  transform: string;
+  clip: string;
+  smoothing: string;
+}
+
+const budget = 12 * 1024 * 1024;
+const cache = new MapImageCache<Snapshot>('noitamap-opening-camera', budget);
+const opening = new WeakMap<object, () => void>();
+const maxPixels = 7 * 1024 * 1024;
+const cameraEvents = ['pan', 'zoom', 'rotate', 'flip', 'resize', 'viewport-change', 'map-source-version-change'];
+const retireEvents = ['map-change-start', 'before-destroy'];
+
+// The projection belongs to one physical viewport. Never stretch it to a
+// different route, position, pixel density, rotation or static publication.
+function cameraKey(osd: any, world: string) {
+  const vp = osd.viewport, canvas = osd.drawer?.canvas;
+  if (!world || !vp?.getCenter || !canvas?.width || !canvas.height || osd.isAnimating?.()) return;
+  const center = vp.getCenter(true), size = vp.getContainerSize();
+  const values = [center.x, center.y, vp.getZoom(true), vp.getRotation?.(true) ?? 0,
+    size.x, size.y, canvas.width, canvas.height];
+  if (!values.every(Number.isFinite) || size.x <= 0 || size.y <= 0) return;
+  const versions: string[][] = [];
+  for (let i = 0; i < osd.world.getItemCount(); i++) {
+    const src = osd.world.getItemAt(i).source;
+    if (typeof src?.tilesUrl === 'string') versions.push([src.tilesUrl, src.queryParams ?? '']);
+  }
+  if (!versions.length) return;
+  return JSON.stringify([import.meta.url, world, values, !!vp.getFlip?.(), versions, Math.floor(Date.now() / 3600000)]);
+}
+
+export function clearOpeningCamera(viewer: any) {
+  opening.get(viewer.viewer ?? viewer)?.();
+}
+
+function valid(snapshot: Snapshot, bytes: number, target: HTMLCanvasElement) {
+  if (!snapshot || !Array.isArray(snapshot.planes) || snapshot.planes.length !== 3 ||
+      !/^matrix\([-0-9e+., ]+\)$/.test(snapshot.transform) ||
+      (snapshot.clip && !/^inset\([0-9.e+px ]+\)$/.test(snapshot.clip)) ||
+      !['auto', 'pixelated'].includes(snapshot.smoothing)) return false;
+  let size = 0, pixels = 0;
+  for (const [index, plane] of snapshot.planes.entries()) {
+    if (![plane.width, plane.height, plane.bytes].every(n => Number.isSafeInteger(n) && n > 0)) return false;
+    if (index !== 1 && (plane.width !== target.width || plane.height !== target.height)) return false;
+    size += plane.bytes;
+    pixels += plane.width * plane.height;
+  }
+  return pixels <= maxPixels && size === bytes && bytes <= budget;
+}
+
+/** Chromium applies a different minification filter to an IMG. Reuse the
+ * display canvas's WebGL path for that layer when the view is downsampled.
+ * The PNG is already shaded and clipped. This is just a framebuffer copy. */
+function displayTerrain(image: HTMLImageElement) {
+  if (image.style.imageRendering !== 'auto' || typeof WebGL2RenderingContext === 'undefined') return;
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  canvas.style.cssText = image.style.cssText;
+  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false,
+    preserveDrawingBuffer: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
+  if (!gl) return;
+  const texture = gl.createTexture(), fb = gl.createFramebuffer();
+  try {
+    if (!texture || !fb) return;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return;
+    const { width, height } = canvas;
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) return;
+    return canvas;
+  } finally {
+    gl.deleteFramebuffer(fb); gl.deleteTexture(texture);
+  }
+}
+
+/** An opening picture is disposable. It never satisfies terrain, marker,
+ * search or navigation readiness, nor does it hold up the live renderer. */
+export async function showOpeningCamera(viewer: any, world: string, signal: AbortSignal) {
+  const osd = viewer.viewer ?? viewer;
+  if (signal.aborted || !osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
+  clearOpeningCamera(viewer);
+  const key = cameraKey(osd, world);
+  if (!key) return;
+  const urls: string[] = [];
+  let closed = false, container: HTMLDivElement | undefined;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    opening.delete(osd);
+    container?.remove();
+    for (const url of urls) URL.revokeObjectURL(url);
+    for (const name of [...cameraEvents, ...retireEvents]) osd.removeHandler(name, close);
+    signal.removeEventListener('abort', close);
+  };
+  opening.set(osd, close);
+  signal.addEventListener('abort', close, { once: true });
+  for (const name of [...cameraEvents, ...retireEvents]) osd.addHandler(name, close);
+  try {
+    const entry = await cache.get(key);
+    if (closed || !entry || !valid(entry.meta, entry.blob.size, osd.drawer.canvas)) return close();
+    const { planes, transform, clip, smoothing } = entry.meta;
+    let offset = 0;
+    const images = await Promise.all(planes.map(async ({ bytes, width, height }, index) => {
+      const part = entry.blob.slice(offset, offset + bytes, 'image/png');
+      offset += bytes;
+      const image = new Image();
+      image.draggable = false;
+      image.decoding = 'async';
+      image.alt = '';
+      image.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;';
+      if (index === 1) {
+        image.style.transform = transform;
+        image.style.clipPath = clip;
+        image.style.imageRendering = smoothing;
+      } else { image.style.width = '100%'; image.style.height = '100%'; }
+      image.src = URL.createObjectURL(part);
+      urls.push(image.src);
+      await image.decode();
+      if (image.naturalWidth !== width || image.naturalHeight !== height) throw Error('Invalid opening image dimensions');
+      return image;
+    }));
+    if (closed || key !== cameraKey(osd, world)) return close();
+    container = document.createElement('div');
+    container.setAttribute('aria-hidden', 'true');
+    container.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none;';
+    const surface = displayTerrain(images[1]);
+    surface?.addEventListener('webglcontextlost', close, { once: true });
+    container.append(images[0], surface ?? images[1], images[2]);
+    osd.canvas.insertBefore(container, osd.overlaysContainer ?? null);
+    performance.mark?.('noitamap.generated-view.restored');
+  } catch { close(); }
+}
+
+function png(canvas: HTMLCanvasElement) {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(value => value ? resolve(value) : reject(Error('Camera encoding unavailable')), 'image/png');
+  });
+}
+
+/** Store each layer on its original grid, so a browser uses exactly the
+ * same CSS transform on F5. Only the last settled position is captured.
+ * All three image snapshots start in the same task and commit together. */
+export function saveOpeningCamera(viewer: any, world: string, signal: AbortSignal, surfaces: () => MapSurfaces | undefined) {
+  const osd = viewer.viewer ?? viewer;
+  if (signal.aborted || !osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let dead = false, saving = false, retry = false, last: string | undefined;
+  const dispose = () => {
+    if (dead) return;
+    dead = true;
+    clearTimeout(timer);
+    signal.removeEventListener('abort', dispose);
+    for (const name of retireEvents) osd.removeHandler(name, dispose);
+    for (const name of events) osd.removeHandler(name, queue);
+  };
+  async function save() {
+    if (dead || document.hidden || osd.isAnimating?.()) return;
+    if (saving) { retry = true; return; }
+    const live = surfaces();
+    if (!live || !live.terrain.isConnected || !live.top.isConnected) return;
+    const key = cameraKey(osd, world);
+    if (!key || key === last) return;
+    const { background, terrain, top } = live;
+    const layers = [background, terrain, top];
+    if (layers.reduce((sum, c) => sum + c.width * c.height, 0) > maxPixels ||
+        (terrain.style.opacity && terrain.style.opacity !== '1')) return;
+    if (osd.staticBackgroundResidency?.cameraReady() === false) return;
+    for (let i = 0; i < osd.world.getItemCount(); i++) {
+      const item = osd.world.getItemAt(i);
+      if (item.source?.__seededSkyDetail && item.opacity === 0) return;
+      if (item.source?.__drawViewport && item.opacity !== 1) return;
+    }
+    saving = true;
+    try {
+      const saved = Date.now(), planes = layers.map(c => ({ width: c.width, height: c.height, bytes: 0 }));
+      const meta = { planes, transform: live.transform, clip: terrain.style.clipPath, smoothing: terrain.style.imageRendering };
+      const images = await Promise.all(layers.map(png));
+      if (dead || key !== cameraKey(osd, world)) return;
+      images.forEach((image, i) => planes[i].bytes = image.size);
+      const blob = new Blob(images);
+      if (!valid(meta, blob.size, top)) return;
+      last = key;
+      await cache.put(key, blob, meta, saved);
+    } catch { /* Cross-origin restrictions and storage failures cannot affect a live frame. */ }
+    finally { saving = false; if (retry) { retry = false; queue(); } }
+  }
+  function queue() {
+    clearTimeout(timer);
+    timer = setTimeout(() => { void save().catch(() => {}); }, 180);
+  }
+  const events = [...cameraEvents, 'animation-finish', 'tile-loaded', 'visibility-change'];
+  signal.addEventListener('abort', dispose, { once: true });
+  for (const name of retireEvents) osd.addHandler(name, dispose);
+  for (const name of events) osd.addHandler(name, queue);
+  queue();
+}

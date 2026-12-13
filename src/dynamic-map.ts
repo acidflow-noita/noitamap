@@ -1,7 +1,10 @@
 import { provenance as sceneRevision } from "virtual:noitamap-telescope-asset-identity";
 import { telescopeCacheKey } from "./telescope/cache-identity";
 import { sceneArtists, releaseSceneArtists } from './telescope/scene-art-client';
-import { clearSavedTerrainView, restoreTerrainView } from './telescope/generated-view-cache';
+import { clearOpeningCamera, saveOpeningCamera, showOpeningCamera } from './telescope/opening-camera';
+import { restingSurfaces } from './telescope/terrain-display';
+import { isSkipCreatures } from './skip-creatures';
+import { isSpoilerFree } from './spoiler-free';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
 import { releaseCpuTerrainWorkers } from './telescope/cpu-terrain-client';
 import { dailyMapPrefix } from "./telescope/daily-bake-status";
@@ -51,6 +54,12 @@ import {
 import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult, type BakedSky, type WorldRenderIds } from "./telescope/baked-dzi-loader";
 import { perkNameKey } from "./telescope/perk-i18n";
 import { gameTranslator } from "./game-translations/translator";
+
+function openingKey(world: string) {
+  const query = new URLSearchParams(window.location.search);
+  return JSON.stringify([world, isSimplisticBackground(), isSkipCreatures(), isSpoilerFree(),
+    query.get('sun'), query.get('weatherAt')]);
+}
 
 // ─── Types & state ───────────────────────────────────────────────────────────
 
@@ -274,7 +283,7 @@ async function runDynamicMapRequest(
   const modeSky = skyMode(gameMode, ngPlus);
   const showSky = !isSimplisticBackground();
   if (!showSky) clearSeededSky(viewer);
-  clearSavedTerrainView(viewer);
+  clearOpeningCamera(viewer);
   beginAltSeed(seed, gameMode, ngPlus);
   opts.onMapReplacementStart?.();
   if (myToken !== generationToken) return null;
@@ -547,18 +556,9 @@ async function runDynamicMapRequest(
     const skyStartedAt = skySelectedAt ?? Date.now();
     const worldCacheKey = worldIdentity(skyStartedAt);
     if (instant) recentScenes = restoreRecentSceneBitmaps(cacheKey, () => myToken === generationToken, signal);
-    // A reload can paint its saved camera while the UI starts. On a live seed
-    // switch the incoming terrain layer takes the snapshot in normal map order.
-    const savedView = instant && !changingWorld ? restoreTerrainView(viewer, cacheKey) : Promise.resolve(false);
-    // Give a restored view the first paint. The live layer starts the display
-    // shader afterwards; a cache miss can start it alongside generation.
-    let warming = false;
-    const warmTerrain = () => {
-      if (!instant || warming || myToken !== generationToken) return;
-      warming = true;
-      void prewarmInstantTerrain();
-    };
-    void savedView.then(warmTerrain);
+    // Restoring a picture must not serialize the actual renderer behind
+    // image decoding. Both can start as soon as this live route is known.
+    if (instant) void prewarmInstantTerrain();
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
@@ -569,12 +569,11 @@ async function runDynamicMapRequest(
       : readGeneration(cacheKey, header => {
           if (header.seed !== seed || (header.gameMode ?? 'normal') !== gameMode || header.ngPlus !== ngPlus) return;
           recentScenes?.onGenerationHeader();
-          // Let the saved frame paint first. Once its GPU exists, overlap
-          // the upload read with the remaining POI and placement pages.
-          void savedView.then(() => {
-            if (restoreAllowed && myToken === generationToken)
-              cancelRestore = primeTerrainRestore(worldIdentity(header.skyStartedAt)!, seed, signal);
-          }).catch(() => {}); // The normal terrain path still handles failures.
+          if (!restoreAllowed || myToken !== generationToken) return;
+          const id = worldIdentity(header.skyStartedAt)!;
+          if (!changingWorld && !isDaily && Number.isSafeInteger(header.skyStartedAt))
+            void showOpeningCamera(viewer, openingKey(id), signal).catch(() => {});
+          cancelRestore = primeTerrainRestore(id, seed, signal);
         }));
     const assetsReady = earlyInit
       ? earlyInit.then(failure => { if (failure) throw failure.error; })
@@ -590,7 +589,7 @@ async function runDynamicMapRequest(
       if (!usable) {
         restoreAllowed = false;
         cancelRestore?.();
-        warmTerrain();
+        clearOpeningCamera(viewer);
         // The independent painters load their catalogues during generation.
         // Never start them speculatively for a baked Daily or a cache hit.
         if (instant && !lightMode) sceneArtists();
@@ -601,14 +600,10 @@ async function runDynamicMapRequest(
         await initTelescope({ workerLayout: typeof Worker !== "undefined" });
         if (legacyNG && myToken === generationToken) restoreNGPlusTerrainCells(ngPlus, usable.biomeData);
       }
-      // Let the saved camera paint first. Then the live renderer must be
-      // ready to leave that camera without waiting for a second startup.
-      if (usable && myToken === generationToken && isInstantTerrainEnabled())
-        void savedView.then(() => {
-          if (myToken === generationToken)
-            return prepareInstantTerrainResources(usable, () => myToken === generationToken);
-        }).finally(() => { restoreAllowed = false; cancelRestore?.(); }).catch(error =>
-          console.warn("[DynamicMap] Terrain preparation unavailable:", error));
+      if (usable && myToken === generationToken && instant)
+        void prepareInstantTerrainResources(usable, () => myToken === generationToken)
+          .finally(() => { restoreAllowed = false; cancelRestore?.(); }).catch(error =>
+            console.warn("[DynamicMap] Terrain preparation unavailable:", error));
       return usable;
     });
     [result] = await Promise.all([generatorReady, assetsReady]);
@@ -726,7 +721,7 @@ async function runDynamicMapRequest(
     const onFirstPaint = () => {
       if (firstPaintFired || myToken !== generationToken) return;
       firstPaintFired = true;
-      clearSavedTerrainView(viewer);
+      clearOpeningCamera(viewer);
       console.log(`[DynamicMap] First paint, seed ${seed}: ${((performance.now() - runStarted) / 1000).toFixed(2)}s total, ${((performance.now() - t) / 1000).toFixed(2)}s presentation`);
       onLoadingChange?.(false);
     };
@@ -751,6 +746,13 @@ async function runDynamicMapRequest(
     if (myToken !== generationToken) return null;
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);
     lastResult = result;
+    if (!isDaily && result.worldCacheKey && !bakedData?.probe.baked) {
+      const id = openingKey(result.worldCacheKey);
+      saveOpeningCamera(viewer, id, signal, () => {
+        if (myToken !== generationToken || id !== openingKey(result.worldCacheKey!)) return;
+        return restingSurfaces((viewer.viewer ?? viewer).drawer);
+      });
+    }
     setWeatherTerrain(viewer, result);
 
     // Log summary of what was generated
@@ -811,7 +813,7 @@ async function runDynamicMapRequest(
 
     return result;
   } catch (err) {
-    if (myToken === generationToken) clearSavedTerrainView(viewer);
+    if (myToken === generationToken) clearOpeningCamera(viewer);
     if (myToken === generationToken && (err as Error)?.name !== "AbortError")
       console.error("[DynamicMap] Pipeline failed:", err);
     return null;
@@ -852,7 +854,7 @@ export function clearDynamicMap(viewer: any): void {
   cancelReadAhead?.();
   cancelReadAhead = undefined;
   completedLive = undefined;
-  clearSavedTerrainView(viewer);
+  clearOpeningCamera(viewer);
   clearSeededSky(viewer);
   scenePrefetchLifetime?.abort();
   scenePrefetchLifetime = undefined;

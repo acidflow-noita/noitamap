@@ -121,13 +121,25 @@ export function minesEntranceTiles(result: EntranceWorld): PixelScene[] {
 }
 
 const art = new Map<string, Promise<ScenePixels>>();
+async function entrancePNG(name: string) {
+  const { readTelescopeAsset } = await import('./telescope-assets');
+  const file = await readTelescopeAsset('data/biome_impl/mountain/' + name + '.png');
+  if (!file) throw new Error('Missing Mines entrance artwork: ' + name);
+  return file;
+}
+
+/** Start only the four small, immutable PNG reads. The world's biome grid
+ * decides which crops are needed. Reuse the normal bounded asset cache. */
+export function primeEntranceBackdrops() {
+  const names = new Set([...backgrounds.values()].flat().map(([name]) => name));
+  return Promise.allSettled([...names].map(entrancePNG));
+}
+
 function gameArt(name: string): Promise<ScenePixels> {
   let ready = art.get(name);
   if (!ready) {
     ready = (async () => {
-      const { readTelescopeAsset } = await import('./telescope-assets');
-      const file = await readTelescopeAsset('data/biome_impl/mountain/' + name + '.png');
-      if (!file) throw new Error('Missing Mines entrance artwork: ' + name);
+      const file = await entrancePNG(name);
       return decodePngToRgba(await file.arrayBuffer());
     })().catch(error => { art.delete(name); throw error; });
     art.set(name, ready);
@@ -154,6 +166,21 @@ function cropPiece(scene: Piece, source: ScenePixels): ScenePixels {
 
 export async function entranceBackdrop(scene: PixelScene) {
   return cropPiece(scene, await gameArt(scene.name));
+}
+
+/** Only the unmodified background is a straight PNG crop. Material and
+ * entrance stamps still use the raw decoder, including hidden RGB channels. */
+export async function entranceBackdropBitmap(scene: PixelScene): Promise<ImageBitmap> {
+  if (!scene.entranceOrigin) throw new Error('Missing Mines entrance placement: ' + scene.name);
+  const x = scene.x - scene.entranceOrigin.x, y = scene.y - scene.entranceOrigin.y;
+  const file = await entrancePNG(scene.name);
+  try {
+    return await createImageBitmap(file, x, y, scene.width, scene.height, { colorSpaceConversion: 'none' });
+  } catch {
+    // Embedded browsers and the offline baker may support only ImageData.
+    const piece = await entranceBackdrop(scene);
+    return createImageBitmap(new ImageData(new Uint8ClampedArray(piece.data), piece.width, piece.height));
+  }
 }
 export function backdropCropKey(scene: PixelScene) {
   const { x, y } = scene.entranceOrigin!;

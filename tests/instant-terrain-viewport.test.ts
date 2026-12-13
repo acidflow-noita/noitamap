@@ -20,7 +20,7 @@ afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number,
-  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady'> & { realCamera?: boolean; display?: boolean } = {}) {
+  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady' | 'openLive'> & { realCamera?: boolean; display?: boolean } = {}) {
   OSD.pixelDensityRatio = 1;
   const viewer: any = new OSD.EventSource(), world: any = new OSD.EventSource();
   const items: any[] = [], canvas = createCanvas(32, 24), lifetime = new AbortController();
@@ -107,6 +107,34 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
 }
 
 describe('direct viewport terrain with installed OSD and native canvas', () => {
+  it('presents the first complete camera directly on its live grid after artwork is ready', async () => {
+    const canvas = document.createElement('canvas');
+    let ready!: () => void;
+    const start = vi.fn((submit: () => boolean) => {
+      expect(submit()).toBe(true);
+      return new Promise<boolean>(resolve => { ready = () => resolve(true); });
+    });
+    const live = vi.fn((plan: InstantTerrainViewportPlan) => {
+      canvas.width = plan.pixelWidth; canvas.height = plan.pixelHeight;
+      return canvas;
+    });
+    const f = fixture(undefined, undefined, { display: true, liveReady: () => true, liveFrame: live, openLive: start });
+    await drain();
+    f.draw(); await drain();
+    expect(f.firstPaint).not.toHaveBeenCalled();
+    expect(f.layer.source.canPresentTerrain()).toBe(false);
+    f.navigate(-500, 80);
+    ready(); await drain();
+    f.draw(); await drain();
+    expect(live.mock.calls.at(-1)![0].x).toBeLessThanOrEqual(-500);
+    expect(f.layer.source.canPresentTerrain()).toBe(true);
+    expect(f.firstPaint).toHaveBeenCalledExactlyOnceWith(canvas);
+    expect(f.renderFrame).not.toHaveBeenCalled();
+    const n = live.mock.calls.length;
+    f.draw(); await drain();
+    expect(live).toHaveBeenCalledTimes(n);
+  });
+
   it('projects the first visit to a distant area on the current draw and keeps its artwork above the world', async () => {
     const gpu = document.createElement('canvas');
     const liveFrame = vi.fn((plan: InstantTerrainViewportPlan) => {

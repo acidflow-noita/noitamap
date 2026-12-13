@@ -25,7 +25,7 @@ let tileSourceCounter = 0;
 // Vector rendering avoids the canvas-downsampling artifacts ("color squares")
 // that the rasterized ring suffered at non-integer zoom levels in Chrome.
 
-export function createMarkerTileSource(markerData: MarkerData): any {
+export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => boolean): any {
   const { index, spritesheet, atlas, items, originX, originY, bboxWidth, bboxHeight } = markerData;
 
   const paintOrder = createPaintOrder(index);
@@ -216,7 +216,7 @@ export function createMarkerTileSource(markerData: MarkerData): any {
   };
   source.destroy = () => { destroyed = true; releaseBatch(); detach?.(); art?.dispose(); viewportSprites = undefined; };
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
-    if (destroyed) return true;
+    if (destroyed || canDraw?.() === false) return true;
     return drawViewportArt(context, item, viewport, bboxWidth, bboxHeight, bounds => {
       if (drawNavigationSprites(context, source)) return;
       if (renderer && batch && useSpriteBatch(bounds, bboxWidth, bboxHeight)) {

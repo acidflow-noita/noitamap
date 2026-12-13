@@ -831,7 +831,7 @@ export async function addInstantTerrain(
         saveRestingFrame: generationKey ? (plan, image) => saveTerrainView(generationKey, plan, image) : undefined,
         isSavedFrame: image => image === savedFrame,
         restoreFrame: restoreViewport && generationKey ? async () => {
-          const region = await takeSavedTerrainRegion(generationKey, osd).catch(() => undefined);
+          const region = await takeSavedTerrainRegion(generationKey).catch(() => undefined);
           if (!region) return;
           try {
             await waitForGenerationWork(presentationReady, lifetime.signal);
@@ -855,6 +855,16 @@ export async function addInstantTerrain(
           }).catch(fail);
         },
         liveReady: () => !!mainRenderer?.renderViewportSync,
+        openLive: workerViewport ? async submit => {
+          const renderer = await readyRenderer();
+          if (!renderer.renderViewportSync || !renderer.presentViewport) return false;
+          lifetime.signal.throwIfAborted();
+          const submitted = submit();
+          await Promise.all([submitted && renderer.waitForViewport(lifetime.signal),
+            waitForGenerationWork(presentationReady, lifetime.signal)]);
+          lifetime.signal.throwIfAborted();
+          return true;
+        } : undefined,
         cachedLiveFrame: (area, maxScale) => mainRenderer?.cachedDisplayView?.(area, maxScale),
         waitForLiveFrame: signal => mainRenderer.waitForViewport(signal),
         liveFrame(plan) {

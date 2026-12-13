@@ -3,7 +3,7 @@ import { preparedWorldPart } from "./prepared-world-cache";
 import { pitPart } from './nightmare-lava-pit';
 import { getScenePngIndex, compositeSceneBitmap, pixelSceneConfig, exitCapsuleBackgrounds } from './scene-art';
 export { pixelSceneConfig };
-import { MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTile, entranceBackdrop, entranceTileSource, entranceTileKey, minesEntranceScenes, minesEntranceTiles } from './mines-entrance';
+import { MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTile, entranceBackdrop, entranceBackdropBitmap, primeEntranceBackdrops, entranceTileSource, entranceTileKey, minesEntranceScenes, minesEntranceTiles } from './mines-entrance';
 import type { SceneEdgeWorld } from './scene-material-edges';
 import { visibleWorldSpan } from "./world-coverage";
 import * as bootstrap from "../bootstrap";
@@ -447,7 +447,8 @@ export function prewarmMapPresentation(gameMode = "normal"): Promise<PromiseSett
   return Promise.allSettled([loadSpritesheetAndAtlas(), getScenePngIndex(),
     ...(gameMode === "normal" ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
     ...(useRenderPerfGeneration() ? [prepareScenePixelInputs()] : []),
-    ...(isInstantTerrainEnabled() ? [loadInstantTerrain()] : [])]);
+    ...(isInstantTerrainEnabled() ? [loadInstantTerrain(), primeEntranceBackdrops(),
+      import('./pixel-scene-tile-source'), import('./world-edge-detail')] : [])]);
 }
 
 /**
@@ -2212,8 +2213,7 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
       const name = 'entrance-backdrop/' + key;
       let lease = liveSceneBitmaps.acquire(name);
       if (!lease) {
-        const art = await entranceBackdrop(scene);
-        const image = await createImageBitmap(new ImageData(new Uint8ClampedArray(art.data), art.width, art.height));
+        const image = await entranceBackdropBitmap(scene);
         if (retired || currentGenerationId !== generationId) { image.close(); return; }
         lease = liveSceneBitmaps.adopt(name, image);
       }
@@ -4701,6 +4701,7 @@ async function addOrbOverlays(
   unlocks: string[] | null,
   isDaily: boolean,
   isCurrent = () => currentGenerationId === generationId,
+  preparedIcon?: Promise<string | null>,
 ): Promise<void> {
   if (!isCurrent()) return;
   // Nightmare orb markers use the seed-specific positions from Telescope.
@@ -4719,8 +4720,8 @@ async function addOrbOverlays(
 
   // Pre-render the empty orb sprite from the atlas (item:orbs/orb)
   let emptyOrbUrl: string | null = null;
-  if (unlockSet) {
-    emptyOrbUrl = await getPOISpriteFirstFrame({ type: 'item', item: 'orb', collected: true } as any);
+  if (unlockSet && ORB_OVERLAY_UNLOCK_KEYS.some(key => unlockSet.has(key))) {
+    emptyOrbUrl = await (preparedIcon ?? getPOISpriteFirstFrame({ type: 'item', item: 'orb', collected: true } as any));
   }
   if (!isCurrent()) return;
 
@@ -4844,7 +4845,7 @@ export async function renderGenerationResult(
       const visible = bakedDecorations
         ? legacyBakedMarkerData(value, result.bakedMimicSpritesVersionByPW, result.bakedPhysicsSpritesVersionByPW) : value;
       if (!visible) return { value };
-      const source = createMarkerTileSource(visible);
+      const source = createMarkerTileSource(visible, () => !stageMarkers || canDrawScenes());
       try {
         await source.prepareOverview?.(viewer, markerRequest.signal);
         markerRequest.signal.throwIfAborted();
@@ -4855,8 +4856,15 @@ export async function renderGenerationResult(
       }
     } catch (error) { return { error }; }
   };
+  let stageMarkers = false;
   const markerDataReady = bakedDZIs?.length || (typeof Worker !== 'undefined' && canPrepareMarkersInWorker(result))
     ? prepareMarkers() : undefined;
+  // PNG encoding of the small collected-orb thumbnail can be deferred by the
+  // browser for many frames. Do it during scene preparation, before the handoff.
+  const collectedIcon = !isDaily && !result.isNGP && result.gameMode !== 'nightmare' &&
+    unlocks?.some(key => ORB_OVERLAY_UNLOCK_KEYS.includes(key))
+    ? getPOISpriteFirstFrame({ type: 'item', item: 'orb', collected: true } as any) : undefined;
+  void collectedIcon?.catch(() => {}); // A replacement may cancel before attachment.
 
   let filter: string | undefined;
   let masksReady: Promise<StaticTerrainMask[]> | undefined;
@@ -5091,17 +5099,51 @@ export async function renderGenerationResult(
     }
 
     // The sparse NG+ surface is part of the background of this same frame.
-    // Marker attachment still follows terrain and cannot block the first draw.
     if (waitForVisibleSurface) {
       await waitForVisibleSurface();
       if (currentGenerationId !== generationId) return fallbackRender;
+    }
+    // OSD attaches a tiled image asynchronously. Queue the worker-built
+    // layer behind scene art now, so a dense camera never shows terrain
+    // followed a few frames later by thousands of markers. Keep hit testing
+    // and overlays with the published generation. Non-viewport renderers
+    // retain their normal tile lifecycle.
+    const drawer = (viewer.viewer ?? viewer).drawer;
+    if (awaitingTerrainDraw && markerDataReady && !drawer?.setMarkers &&
+        drawer?.getType?.() === 'canvas') {
+      const ready = await markerDataReady;
+      if (currentGenerationId !== generationId) return fallbackRender;
+      if (markerRequest.isCurrent() && !('error' in ready) && ready.visible && ready.source?.__drawViewport) {
+        stageMarkers = true;
+        await new Promise<void>(resolve => {
+          const finish = () => {
+            markerRequest.signal.removeEventListener('abort', finish);
+            resolve();
+          };
+          markerRequest.signal.addEventListener('abort', finish, { once: true });
+          viewer.addTiledImage({
+            tileSource: ready.source, x: ready.visible.originX, y: ready.visible.originY, width: ready.visible.bboxWidth,
+            success({ item }: any) {
+              if (!markerRequest.isCurrent()) viewer.world.removeItem(item);
+              else {
+                item._isMarkerLayer = true;
+                dynamicTiledImages.add(item);
+                markerTiledImage = item;
+              }
+              finish();
+            },
+            error() { stageMarkers = false; finish(); },
+          });
+        });
+        if (currentGenerationId !== generationId) return fallbackRender;
+      }
     }
     completeArtwork();
     if (awaitingTerrainDraw) {
       if (!await terrainDrawn) return fallbackRender;
       // The draw notification runs inside OSD's animation frame. Yield a task
       // so the browser presents that frame before marker preparation starts.
-      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      if (!stageMarkers) await new Promise<void>(resolve => setTimeout(resolve, 0));
     }
     if (currentGenerationId !== generationId) return fallbackRender;
 
@@ -5113,7 +5155,7 @@ export async function renderGenerationResult(
     const attachMarkers = async () => {
       if (!markerRequest.isCurrent()) return;
       // Orb icons render as individual overlays using the webp icons.
-      await addOrbOverlays(viewer, result, generationId, unlocks ?? null, isDaily ?? false, markerRequest.isCurrent);
+      await addOrbOverlays(viewer, result, generationId, unlocks ?? null, isDaily ?? false, markerRequest.isCurrent, collectedIcon);
       if (!markerRequest.isCurrent()) return;
 
       // 1. Build spatial index for POIs (markers). The index drives click hit
@@ -5136,8 +5178,8 @@ export async function renderGenerationResult(
       const emitItemsDone = markerRequest.completeProgress;
 
       const { visible: visibleMarkerData, source: markerTileSource } = markerOutcome;
-      if (!visibleMarkerData) {
-        // This world's DZI already contains all current sprite artwork.
+      if (stageMarkers || !visibleMarkerData) {
+        // Already attached with terrain, or the DZI contains the sprites.
         emitItemsDone();
       } else {
         // 2. Add as a custom OSD tiled layer
