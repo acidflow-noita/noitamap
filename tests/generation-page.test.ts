@@ -19,6 +19,15 @@ function scene(i: number) {
   return { x: -i * 10, y: i * .25, width: 16, height: 18, name: 'altar', key: 'general/altar',
     variantKey: i % 2 ? 'biome=vault' : 'color=2', imgData: null };
 }
+function group(i: number, count = 3) {
+  const row = entry(i);
+  row.items = Array.from({ length: count }, (_, j) => {
+    const x = row.x + j / 7 - 0.5, y = j ? row.y + j - 0.25 : -0;
+    return { type: 'entity', entity: j & 1 ? 'bat' : 'hämy', x, y,
+      id: 'd-' + row.id + '_item_entity_' + Math.round(x) + '_' + Math.round(y) + '_' + j };
+  });
+  return row;
+}
 const snapshot = (count: number) => ({
   cacheKey: 'example', timestamp: 11, poisByPW: { [world]: Array.from({ length: count }, (_, i) => entry(i)) },
   pixelScenesByPW: { [world]: Array.from({ length: count }, (_, i) => scene(i)) },
@@ -30,11 +39,51 @@ it('round-trips canonical enemy groups, original biomes and scenes at nonzero pa
     const before = structuredClone(values);
     const page = packGenerationPage(values, world, 1024);
     if (Array.isArray(page)) throw Error('Expected a packed page');
+    expect(page.format).toBe('placements-v1');
     expect(page.other).toHaveLength(0);
     const read = unpackGenerationPage(structuredClone(page), world, 1024, values.length);
     expect(read).toStrictEqual(before);
     expect(JSON.stringify(read)).toBe(JSON.stringify(before));
     expect(values).toStrictEqual(before);
+  }
+});
+
+it('packs multi-creature groups losslessly alongside older rows and preserves noncanonical groups verbatim', () => {
+  const values = Array.from({ length: 120 }, (_, i) => group(1024 + i, 1 + i % 5));
+  values[0] = group(1024, 32);
+  values[1] = group(1025, 33);
+  values[2].items[2].id = 'different';
+  Object.assign(values[3].items[2], { extra: 5 });
+  Object.assign(values[4].items, { active: true });
+  delete values[7].items[1];
+  const before = structuredClone(values);
+  const page = packGenerationPage(values, world, 1024);
+  if (Array.isArray(page)) throw Error('Expected a packed page');
+  expect(page.format).toBe('placements-v2');
+  expect(page.other).toHaveLength(5);
+  const restored = unpackGenerationPage(structuredClone(page), world, 1024, values.length);
+  expect(restored).toStrictEqual(before);
+  expect(JSON.stringify(restored)).toBe(JSON.stringify(before));
+  expect(values).toStrictEqual(before);
+  const linked = [...values, { child: values[0].items[31] }];
+  expect(packGenerationPage(linked, world, 1024)).toBe(linked);
+});
+
+it('rejects a truncated, mismatched or invalid multi-creature page without publishing a partial group', () => {
+  const values = Array.from({ length: 100 }, (_, i) => group(i));
+  const page = packGenerationPage(values, world, 0);
+  if (Array.isArray(page) || !page.children) throw Error('Expected packed groups');
+  const unknown = page.children.slice();
+  unknown[0] = -1;
+  for (const children of [undefined, page.children.slice(3), page.children.slice(0, -1),
+    new Float64Array(page.children.length + 3), unknown]) {
+    expect(unpackGenerationPage({ ...page, children }, world, 0, values.length)).toBeUndefined();
+  }
+  expect(unpackGenerationPage({ ...page, format: 'placements-v1' }, world, 0, values.length)).toBeUndefined();
+  for (const [index, bad] of [[3, 1], [4, 0], [4, 2.5], [4, 33], [4, NaN]]) {
+    const data = page.data.slice();
+    data[index] = bad;
+    expect(unpackGenerationPage({ ...page, data }, world, 0, values.length)).toBeUndefined();
   }
 });
 

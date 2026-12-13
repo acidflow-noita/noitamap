@@ -5,8 +5,9 @@ import type { OptionalCacheDatabase } from './cache-storage';
 // the same object store/schema so clearing and expiry also cover these pages.
 const FORMAT = 'generation-pages-v1';
 const PAGE_ITEMS = 1024;
-const WRITE_BATCH = 2;
+const WRITE_DEPTH = 2;
 const READ_BATCH = 4;
+const READ_DEPTH = 4;
 // A reload can queue behind a generation transaction from another document.
 // Reading the full seed snapshot is worth waiting longer for than one bitmap.
 export const GENERATION_READ_WAIT_MS = 30_000;
@@ -54,10 +55,10 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T): Ge
   yield { cacheKey: key(entry.cacheKey, -1), timestamp: entry.timestamp, format: FORMAT, pageItems: PAGE_ITEMS, value, arrays };
 }
 
-/** Every bounded batch is queued from the preceding requests' success
- * microtasks, while the transaction is active. IDB events let the browser run
- * input between small clones; a timer/scheduler yield here would close the
- * transaction. A failed page rolls back both replacement and deletion. */
+/** Refill a bounded queue from success microtasks, while the transaction is
+ * active. One small clone per completion leaves room for input and overlaps
+ * the next put with encoding. A timer yield would close the transaction.
+ * A failed page rolls back both replacement and deletion. */
 export async function writeGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, entry: T, validSince = 0,
   nonce?: string,
@@ -77,7 +78,7 @@ export async function writeGenerationCache<T extends GenerationEntry>(
       }
     }
     await storage.read(store.delete(range(entry.cacheKey)));
-    let pending: Promise<unknown>[] = [];
+    const pending: Promise<unknown>[] = [];
     for (const record of generationCacheRecords(entry)) {
       if (nonce && 'format' in record) {
         // Sort the witness between the header and page 0. All writers, even
@@ -89,7 +90,7 @@ export async function writeGenerationCache<T extends GenerationEntry>(
       // A later synchronous clone failure also aborts already queued pages.
       void request.catch(() => {});
       pending.push(request);
-      if (pending.length === WRITE_BATCH) { await Promise.all(pending); pending = []; }
+      if (pending.length === WRITE_DEPTH) await pending.shift();
     }
     await Promise.all(pending);
     // Older builds safely miss this generation instead of reading a manifest
@@ -164,7 +165,9 @@ export async function readGenerationCache<T extends GenerationEntry>(
     || !Number.isSafeInteger(header.pageItems) || header.pageItems < 1) return;
   const value = header.value;
   if (ahead && (header.arrays.length > 128 || !ahead.accepts(value) || !ahead.fits(header))) return;
+  if (!value.poisByPW || !value.pixelScenesByPW) return;
   const counts = { poisByPW: new Map<string, number>(), pixelScenesByPW: new Map<string, number>() };
+  let pages = 0;
   for (const plan of header.arrays) {
     if (!plan) return;
     const { section, world, length } = plan;
@@ -172,6 +175,7 @@ export async function readGenerationCache<T extends GenerationEntry>(
         length < 0 || length > 0xffffffff || counts[section].has(world) ||
         !Object.hasOwn(value[section] ?? {}, world) || !Array.isArray(value[section][world]) || value[section][world].length) return;
     counts[section].set(world, length);
+    pages += Math.ceil(length / header.pageItems);
   }
   for (const section of sections) for (const world in value[section])
     if (Object.hasOwn(value[section], world) && !counts[section].has(world)) return;
@@ -183,15 +187,28 @@ export async function readGenerationCache<T extends GenerationEntry>(
       : undefined;
     onHeader(value, groups);
   }
-  let page = 0;
+  // While the main thread decodes one range, IDB can fetch the next few.
+  // Keep individual events small and never prefetch past the last page.
+  // Idle snapshots still consult their cancellation and memory guards before
+  // issuing each single-page read.
+  const pending: Promise<Page[]>[] = [];
+  const depth = ahead ? 1 : READ_DEPTH, width = ahead ? 1 : READ_BATCH;
+  let page = 0, issued = 0;
   let batch: Page[] = [];
   for (const { section, world, length } of header.arrays) {
     for (let offset = 0; offset < length;) {
-      // Page numbers are consecutive across worlds and sections. One IDB
-      // round trip can read several small worlds without cloning a whole seed.
-      // One page per event on the background path bounds work between inputs.
-      if (!batch.length) batch = await storage.read<Page[]>(
-        store.getAll(range(cacheKey, page, ahead ? page : page + READ_BATCH - 1)), GENERATION_READ_WAIT_MS);
+      if (!batch.length) {
+        while (pending.length < depth && issued < pages) {
+          const end = Math.min(issued + width, pages);
+          const request = storage.read<Page[]>(store.getAll(range(cacheKey, issued, end - 1), end - issued), GENERATION_READ_WAIT_MS);
+          // A malformed earlier range may end the read before this settles.
+          void request.catch(() => {});
+          pending.push(request);
+          issued = end;
+        }
+        batch = await pending.shift()!;
+        if (batch.length !== Math.min(width, pages - page)) return;
+      }
       const record = batch.shift();
       if (!record || record.cacheKey?.[2] !== page++ || record.timestamp !== header.timestamp) return;
       const values = unpackGenerationPage(record.values, world, offset, Math.min(header.pageItems, length - offset));

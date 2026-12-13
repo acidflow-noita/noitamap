@@ -89,6 +89,32 @@ it('restores four small world pages with one bulk read', async () => {
   expect(reads).toHaveBeenCalledTimes(2); // one header and one range covering both sections
 });
 
+it('overlaps a bounded number of foreground reads while keeping idle reads cancellable page by page', async () => {
+  const fixture = generationCacheDB(), storage = owner();
+  const value = { ...entry(0), poisByPW: { '0,0': Array.from({ length: 20 * 1024 + 1 }, (_, i) => i) } };
+  const nonce = '12345678-1234-4234-9234-123456789abc';
+  const read = storage.read.bind(storage);
+  let pending = 0, peak = 0;
+  vi.spyOn(storage, 'read').mockImplementation((request, wait) => {
+    peak = Math.max(peak, ++pending);
+    return read(request, wait).finally(() => { pending--; });
+  });
+  await writeGenerationCache(storage, fixture.db, 'generations', value, 0, nonce);
+  expect(peak).toBe(2);
+  peak = 0;
+  expect(await readGenerationCache(storage, fixture.db, 'generations', value.cacheKey)).toEqual(value);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(4);
+  peak = 0;
+  const ahead = { accepts: () => true, fits: () => true, verified: vi.fn() };
+  expect(await readGenerationCache(storage, fixture.db, 'generations', value.cacheKey, undefined, ahead)).toEqual(value);
+  expect(peak).toBe(1);
+  expect(ahead.verified).toHaveBeenCalledWith({ nonce, pages: 22 });
+  const last = [...fixture.records.entries()].find(([, record]) => record.cacheKey[2] === 20)!;
+  fixture.records.delete(last[0]);
+  expect(await readGenerationCache(storage, fixture.db, 'generations', value.cacheKey)).toBeUndefined();
+});
+
 it('rolls back failed replacement pages and retains the previous complete generation', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const fixture = generationCacheDB(), storage = owner(), original = entry(1000);
