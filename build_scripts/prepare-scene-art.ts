@@ -1,4 +1,4 @@
-import { encode as encodePng, decode as decodePng } from 'fast-png';
+import { encode as encodePng, decode as decodePng, convertIndexedToRgb } from 'fast-png';
 import { pixelSceneConfig } from '../src/telescope/scene-options';
 import { questMoonEffect } from '../src/telescope/quest-moon';
 import { getDataZip } from '../src/data-archive';
@@ -16,6 +16,27 @@ function encode(data: Uint8ClampedArray, width: number, height: number) {
   if (record.bytes.length > maxBytes) return;
   if (decodeScenePixelRuns(record).some((v, i) => v !== data[i])) throw Error('Scene art changed during compression');
   return record;
+}
+
+/** A PNG palette preserves all four channels, including RGB under zero
+ * alpha. Keep the ordinary RGBA PNG when a palette would make it larger. */
+export function flatPng(data: Uint8ClampedArray, width: number, height: number) {
+  const rgba = encodePng({ width, height, channels: 4, depth: 8, data }, { zlib: { level: 9 } });
+  const colors = new Map<number, number>(), pixels = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  for (let i = 0; i < data.length; i += 4) {
+    colors.set(pixels.getUint32(i, true), 0);
+    if (colors.size > 256) return rgba;
+  }
+  // fast-png writes the non-opaque alpha entries as a prefix of the palette.
+  const palette = [...colors.keys()].sort((a, b) => (a >>> 24) - (b >>> 24)).map((color, index) => {
+    colors.set(color, index);
+    return [color & 255, (color >>> 8) & 255, (color >>> 16) & 255, color >>> 24];
+  });
+  if (palette[0][3] === 255) return rgba; // Avoid an empty PNG transparency chunk.
+  const indices = new Uint8Array(width * height);
+  for (let i = 0; i < indices.length; i++) indices[i] = colors.get(pixels.getUint32(i * 4, true))!;
+  const indexed = encodePng({ width, height, channels: 1, depth: 8, data: indices, palette }, { zlib: { level: 9 } });
+  return indexed.length < rgba.length ? indexed : rgba;
 }
 
 type Raw = { width: number; height: number; imgElement: Uint8Array | Uint8ClampedArray };
@@ -57,15 +78,18 @@ export async function prepareSceneArt(materials: Record<number, number>, paint: 
       if (result) {
         // Use a browser-decodable entry directly in the persistent bitmap
         // cache. An F5 never needs the material pack just to reopen this art.
-        const bytes = encodePng({ width, height, channels: 4, depth: 8, data: result }, { zlib: { level: 9 } });
+        const bytes = flatPng(result, width, height);
         if (bytes.length <= maxBytes) {
           const decoded = decodePng(bytes);
-          if (decoded.width !== width || decoded.height !== height || decoded.data.length !== result.length ||
-              decoded.data.some((v, i) => v !== result[i])) throw Error('Prepared scene PNG differs: ' + key);
+          const pixels = decoded.palette ? convertIndexedToRgb(decoded) : decoded.data;
+          if (decoded.width !== width || decoded.height !== height || pixels.length !== result.length ||
+              pixels.some((v, i) => v !== result[i])) throw Error('Prepared scene PNG differs: ' + key);
           return { flat: { width, height, bytes } };
         }
       }
     }
-    return Object.keys(art).length ? art : undefined;
+    // Parallel file reads can finish in either order. Emit stable field order
+    // so rebuilding the same sources keeps the same immutable asset URL.
+    return art.background || art.visual ? { background: art.background, visual: art.visual } : undefined;
   };
 }
