@@ -9,11 +9,19 @@ import { installStaticBackgroundResidency } from '../src/osd-static-background';
 import { addBakedDZIsToOSD } from '../src/telescope/baked-dzi-loader';
 
 vi.mock('../src/data_sources/overlays', () => ({ createOverlays: () => [] }));
-const versionRequest = vi.hoisted(() => ({ pending: undefined as Promise<Record<string, string>> | undefined }));
-vi.mock('../src/data_sources/tile_data', async importOriginal => ({
-  ...await importOriginal<any>(),
-  fetchMapVersions: () => versionRequest.pending ?? Promise.resolve(Object.fromEntries(definitions['dynamic-main-branch'].map(entry => [new URL(entry.url).origin, 'current-test-version']))),
+const versionRequest = vi.hoisted(() => ({
+  pending: undefined as Promise<Record<string, string>> | undefined, published: new Map<string, string>(),
 }));
+vi.mock('../src/data_sources/tile_data', async importOriginal => {
+  const original = await importOriginal<typeof import('../src/data_sources/tile_data')>();
+  return { ...original, startMapVersionCheck: (mapName: keyof typeof definitions) => {
+    const unconfirmed = new Set<string>();
+    const cached = original.getCachedMapVersions(mapName, unconfirmed);
+    const ready = versionRequest.pending ?? Promise.resolve(Object.fromEntries(
+      Object.keys(cached).map(origin => [origin, 'current-test-version'])));
+    return { mapName, cached, unconfirmed, published: versionRequest.published, ready };
+  } };
+});
 let OSD: any, AppOSD: any;
 const native = new WeakMap<HTMLCanvasElement, Canvas>(), frames = new Map<number, FrameRequestCallback>();
 const descriptors = new Map<string, PropertyDescriptor>();
@@ -173,12 +181,25 @@ it('preserves in-flight static tiles when a new profile learns the published ver
     const level = source.getClosestLevel(), count = source.getNumTiles(level);
     const first = item._getTile(0, 0, level, OSD.now(), count);
     const reset = vi.spyOn(item, 'reset');
+    const queued = source.getTileUrl(level, 0, 0);
+    versionRequest.published.set(new URL(source.tilesUrl).origin, 'published:origin');
+    const job = { src: queued, timeout: 5000, userData: {} as any };
+    const before = fetchTile.mock.calls.length;
+    const request = source.downloadTileStart(job);
+    expect(fetchTile.mock.calls).toHaveLength(before + 1);
+    expect(fetchTile).toHaveBeenLastCalledWith(queued.split('?')[0] + '?v=published%3Aorigin',
+      { cache: 'no-cache', signal: expect.any(AbortSignal) });
+    job.userData.request.abort();
+    await request;
+    expect(job.userData.request).toBeUndefined();
+    expect(source.getTileUrl(level, 0, 0)).toBe(queued);
     publish(Object.fromEntries(definitions['dynamic-main-branch'].map(entry => [new URL(entry.url).origin, 'published'])));
     await vi.waitFor(() => expect(source.queryParams).toBe('?v=published'));
     expect(reset).not.toHaveBeenCalled();
     expect(item._getTile(0, 0, level, OSD.now(), count)).toBe(first);
     expect(source.getTileUrl(level, 0, 0)).toContain('?v=published');
   } finally {
+    versionRequest.published.clear();
     versionRequest.pending = undefined;
     f.close();
     fetchTile.mockRestore();

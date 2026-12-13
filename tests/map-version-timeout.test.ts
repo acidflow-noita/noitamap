@@ -1,8 +1,25 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fetchMapVersions, getCachedMapVersions, getTileData } from '../src/data_sources/tile_data';
+import { fetchMapVersions, getCachedMapVersions, getTileData, startMapVersionCheck } from '../src/data_sources/tile_data';
 import { STARTUP_REQUEST_TIMEOUT_MS } from '../src/startup';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('publishes only validated responses while another origin is still pending', async () => {
+  const [first, invalid, slow] = getTileData('dynamic-main-branch').map(item => new URL(item.url).origin);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  let release!: (response: Response) => void;
+  const stalled = new Promise<Response>(resolve => { release = resolve; });
+  const fetcher = vi.fn(async (url: URL) => url.origin === slow ? stalled
+    : new Response(url.origin === first ? ' actual:version\n' : 'injected&version'));
+  vi.stubGlobal('fetch', fetcher);
+  const { published, cached, ready } = startMapVersionCheck('dynamic-main-branch');
+  await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+  expect(published).toEqual(new Map([[first, 'actual:version']]));
+  release(new Response('bad status', { status: 503 }));
+  expect(await ready).toEqual({ [first]: 'actual:version', [invalid]: cached[invalid], [slow]: cached[slow] });
+  expect(published).toEqual(new Map([[first, 'actual:version']]));
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
 
 it('keeps successful per-origin versions and bypasses cached manifests', async () => {
   const fetcher = vi.fn(async (url: URL) => new Response(` ${url.host}-current \n`));

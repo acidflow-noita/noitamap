@@ -68,19 +68,17 @@ export function getTileData(name: MapName, mainWorldOnly = false): TileData[] {
   return mainWorldOnly && isDynamicMap(name) ? entries.filter(({ url }) => !/-left\.|-right\./.test(url)) : entries;
 }
 
-/**
- * Fetches map versions for a given map name.
- *
- * @example
- *
- * fetchMapVersions('regular-main-branch') => [
- *  'https://regular-main-branch-middle.acidflow.stream': 1234567890,
- *  'https://regular-main-branch-left.acidflow.stream': 1234567890,
- *  'https://regular-main-branch-right.acidflow.stream': 1234567890,
- * ]
- */
-export async function fetchMapVersions(mapName: MapName): Promise<Record<string, string>> {
-  const cached = getCachedMapVersions(mapName);
+/** Each opening owns its probes. A fast origin can supply the version for
+ * queued downloads even while another world is still waiting for headers. */
+export function startMapVersionCheck(mapName: MapName) {
+  const unconfirmed = new Set<string>();
+  const cached = getCachedMapVersions(mapName, unconfirmed);
+  const published = new Map<string, string>();
+  return { mapName, cached, unconfirmed, published, ready: fetchMapVersions(mapName, cached, published) };
+}
+
+export async function fetchMapVersions(mapName: MapName, cached = getCachedMapVersions(mapName),
+  published = new Map<string, string>()): Promise<Record<string, string>> {
   const promises = tileSources[mapName].map(async ({ url }): Promise<[string, string]> => {
     const versionFile = new URL('/currentVersion.txt', url);
 
@@ -94,6 +92,7 @@ export async function fetchMapVersions(mapName: MapName): Promise<Record<string,
         if (res.status !== 200) throw new Error(`Fetch failed: ${res.status} ${res.statusText}`);
         const version = (await res.text()).trim();
         if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(version)) throw new Error('Invalid map version response');
+        published.set(versionFile.origin, version);
         versionCache.set(versionFile.origin, version);
         try { localStorage.setItem(VERSION_KEY + versionFile.origin, version); } catch { /* Storage is optional. */ }
         return version;

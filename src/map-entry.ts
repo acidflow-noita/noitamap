@@ -1,5 +1,5 @@
 import { AppOSD, type ZoomPos } from './app_osd';
-import { isDynamicMap, type MapName } from './data_sources/tile_data';
+import { isDynamicMap, startMapVersionCheck } from './data_sources/tile_data';
 import { parseURL } from './data_sources/url';
 import { generationToken, startInitialDaily } from './initial-daily';
 import { getStoredRenderer } from './renderer_settings';
@@ -7,11 +7,12 @@ import { measureMapReload, showStartupFailure, startWhenReady } from './startup'
 import { negotiateTabHandoff } from './tab-coordinator';
 import { assertElementById } from './util';
 
-async function openViewer(mount: HTMLElement, map: MapName, pos?: ZoomPos) {
+async function openViewer(mount: HTMLElement, versions: ReturnType<typeof startMapVersionCheck>, pos?: ZoomPos) {
+  const map = versions.mapName;
   const osd = new AppOSD(mount, getStoredRenderer() === 'webgl');
   if (map === 'dynamic-main-branch') measureMapReload(osd.viewer);
   try {
-    await osd.openBaseMap(map, pos);
+    await osd.openBaseMap(map, pos, versions);
     document.getElementById('loadingIndicator')?.style.setProperty('display', 'none');
     return { osd, map };
   } catch (error) {
@@ -25,11 +26,14 @@ startWhenReady(async () => {
   if (!await handoff) return;
   const route = parseURL();
   const mount = assertElementById('osContainer', HTMLElement);
-  const live = route.seed !== undefined && !route.dailySeed && isDynamicMap(route.map ?? 'dynamic-main-branch')
+  // Ownership is settled. Overlap the existing version probes with the module
+  // requests and viewer setup so more static tiles get their final URLs.
+  const versions = startMapVersionCheck(route.map ?? 'dynamic-main-branch');
+  const live = route.seed !== undefined && !route.dailySeed && isDynamicMap(versions.mapName)
     ? import('./initial-generation') : undefined;
-  const opening = openViewer(mount, route.map ?? 'dynamic-main-branch', route.pos).catch(error => {
+  const opening = openViewer(mount, versions, route.pos).catch(error => {
     console.warn('[Noitamap] Map failed to open, falling back to regular-main-branch:', error);
-    return openViewer(mount, 'regular-main-branch', route.pos);
+    return openViewer(mount, startMapVersionCheck('regular-main-branch'), route.pos);
   });
   const daily = startInitialDaily(route, opening);
   if (!daily && live) {

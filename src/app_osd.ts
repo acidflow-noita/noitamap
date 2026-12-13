@@ -1,6 +1,6 @@
 import type { ImageJob } from 'openseadragon';
 import { CAPTURE_X_LIMIT } from "./telescope/world-coverage";
-import { fetchMapVersions, getCachedMapVersions, getTileData, isDynamicMap, dynamicGameMode, NG_PLUS_MAP, NIGHTMARE_DEFAULT_SEED, MapName } from './data_sources/tile_data';
+import { startMapVersionCheck, getTileData, isDynamicMap, dynamicGameMode, NG_PLUS_MAP, NIGHTMARE_DEFAULT_SEED, MapName } from './data_sources/tile_data';
 import { isLightMode } from './light-mode';
 import { isSimplisticBackground } from './simplistic-background';
 
@@ -40,6 +40,7 @@ function createPanCurve(x1: number, y1: number, x2: number, y2: number): PanCurv
 }
 
 type DziTileSource = any;
+type VersionCheck = ReturnType<typeof startMapVersionCheck>;
 
 // Card owners tear down their Bootstrap instances before OSD detaches the DOM.
 function dismissOverlayCards(element: HTMLElement): void {
@@ -367,12 +368,13 @@ export class AppOSD {
 
   private cacheBustHandler?: any;
   private cacheBustRevision = 0;
-  private bindCacheBustHandler(): void {
+  private bindCacheBustHandler(initial?: VersionCheck): void {
     if (this.mapName === null) throw new Error('this.mapName should not be null');
     if (this.cacheBustHandler) this.world.removeHandler('add-item', this.cacheBustHandler);
     const mapName = this.mapName, revision = ++this.cacheBustRevision;
-    const unconfirmed = new Set<string>();
-    const versions = getCachedMapVersions(mapName, unconfirmed);
+    const { cached: versions, unconfirmed, published, ready } =
+      initial?.mapName === mapName ? initial : startMapVersionCheck(mapName);
+    const active = () => revision === this.cacheBustRevision && mapName === this.mapName && this.viewer.world;
     const openingQueries = new WeakMap<object, string>();
     this.cacheBustHandler = (event: any) => {
       const source = event.item.source as any;
@@ -411,7 +413,12 @@ export class AppOSD {
               source.downloadTileStart = function(job: ImageJob) {
                 if (!job.src.endsWith(query)) return download.call(this, job);
                 return loadRasterTile(job, async signal => {
-                  const response = await fetch(job.src, { cache: 'no-cache', signal });
+                  // OSD freezes URLs when queuing tiles. Use the validated
+                  // URL at dispatch so a reload can reuse the HTTP response.
+                  const current = active() && published.get(origin);
+                  const url = current && job.src.startsWith(source.tilesUrl)
+                    ? job.src.slice(0, -query.length) + `?v=${encodeURIComponent(current)}` : job.src;
+                  const response = await fetch(url, { cache: 'no-cache', signal });
                   if (!response.ok) throw new Error(`Static tile returned HTTP ${response.status}`);
                   return response.blob();
                 });
@@ -424,8 +431,8 @@ export class AppOSD {
     this.world.addHandler('add-item', this.cacheBustHandler!);
     // Version checks refresh the already usable map. Never block opening its
     // bundled DZI descriptors, and never change a daily bake's own version.
-    void fetchMapVersions(mapName).then(fresh => {
-      if (revision !== this.cacheBustRevision || mapName !== this.mapName || !this.viewer.world) return;
+    void ready.then(fresh => {
+      if (!active()) return;
       Object.assign(versions, fresh);
       unconfirmed.clear();
       for (const item of this.getAllItems()) {
@@ -477,13 +484,13 @@ export class AppOSD {
   }
 
   /** Open and frame the tile sources without loading POI cards or toolbar code. */
-  async openBaseMap(mapName: MapName, pos?: ZoomPos): Promise<void> {
+  async openBaseMap(mapName: MapName, pos?: ZoomPos, versions?: VersionCheck): Promise<void> {
     if (mapName === this.mapName) return;
     this.cancelNavigation();
     this.openingCamera = undefined;
     this.viewer.raiseEvent('map-change-start', { mapName });
     this.mapName = mapName;
-    this.bindCacheBustHandler();
+    this.bindCacheBustHandler(versions);
     this.world.removeAll();
     let sources: any = AppOSD.getTileSources(mapName);
     // Simplistic background only applies to the dynamic map (its PNG is sized
