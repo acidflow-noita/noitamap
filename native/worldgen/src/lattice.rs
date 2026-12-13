@@ -85,60 +85,110 @@ fn vote(a: u16, b: u16, c: u16, d: u16) -> u16 {
 
 fn planes(colors: &Palette, rgb: &[u8], width: usize, out: &mut [u8]) {
     let n = rgb.len() / 3;
+    let height = n / width;
     let (coverage, materials) = out.split_at_mut(n * 4);
-    let mut source = vec![0_u16; n];
+    // Only explicit materials can vote. Record their positions in
+    // one bit per cell, with the last word of each row padded.
+    let span = width.div_ceil(32);
+    let mut sites = vec![0u32; span * height];
+    // Unmapped white has exactly unit density. A material or spawn
+    // mapping for white must still use the general lookup.
+    let white_is_density = colors.ids[colors.slot(0xffffff)] == 0;
     const INV_255: f32 = 1.0 / 255.0;
-    for ((pixel, cov), value) in rgb
-        .chunks_exact(3)
-        .zip(coverage.chunks_exact_mut(4))
-        .zip(&mut source)
+    for (((row, coverage_row), material_row), marks) in rgb
+        .chunks_exact(width * 3)
+        .zip(coverage.chunks_exact_mut(width * 4))
+        .zip(materials.chunks_exact_mut(width * 2))
+        .zip(sites.chunks_exact_mut(span))
     {
-        let key = u32::from_be_bytes([0, pixel[0], pixel[1], pixel[2]]);
-        if key == 0 {
-            continue;
-        }
-        let id = colors.ids[colors.slot(key)];
-        if id == SPAWN {
-            continue;
-        }
-        *value = id;
-        let v: f32 = match id {
-            0 => {
-                // Preserve the game's intermediate rounding at each step.
-                let g = pixel[1] as f32 * INV_255;
-                let b = pixel[2] as f32 * INV_255;
-                ((g + b) + b) / 3.0
+        for (x, ((px, cov), value)) in row
+            .chunks_exact(3)
+            .zip(coverage_row.chunks_exact_mut(4))
+            .zip(material_row.chunks_exact_mut(2))
+            .enumerate()
+        {
+            let key = u32::from_be_bytes([0, px[0], px[1], px[2]]);
+            if key == 0 {
+                continue;
             }
-            1 => -1.0,
-            _ => 1.0,
-        };
-        cov.copy_from_slice(&v.to_le_bytes());
-    }
-    // Read only the snapshot above. In-place propagation changes corridors.
-    let mut column = 0;
-    for (i, dest) in materials.chunks_exact_mut(2).enumerate() {
-        let mut value = source[i];
-        if value == 0 && coverage[i * 4 + 3] == 0 {
-            // The smallest non-zero density is 1/765, so its top byte is
-            // nonzero. Zero coverage is always positive zero here.
-            let left = if column == 0 { i + width - 1 } else { i - 1 };
-            let right = if column + 1 == width {
-                i + 1 - width
+            if white_is_density && key == 0xffffff {
+                cov.copy_from_slice(&1.0f32.to_le_bytes());
+                continue;
+            }
+            let id = colors.ids[colors.slot(key)];
+            if id == SPAWN {
+                continue;
+            }
+            let v: f32 = if id == 0 {
+                // Preserve the game's intermediate rounding at every step.
+                let g = px[1] as f32 * INV_255;
+                let b = px[2] as f32 * INV_255;
+                ((g + b) + b) / 3.0
             } else {
-                i + 1
+                value.copy_from_slice(&id.to_le_bytes());
+                marks[x >> 5] |= 1 << (x & 31);
+                if id == 1 {
+                    -1.0
+                } else {
+                    1.0
+                }
             };
-            let above = if i < width { i + n - width } else { i - width };
-            let below = if i + width >= n {
-                i + width - n
-            } else {
-                i + width
-            };
-            value = vote(source[left], source[right], source[above], source[below]);
+            cov.copy_from_slice(&v.to_le_bytes());
         }
-        dest.copy_from_slice(&value.to_le_bytes());
-        column += 1;
-        if column == width {
-            column = 0;
+    }
+    // Form the four-neighbour mask of each word. Carry the edge bits
+    // into adjacent words and wrap at the actual width, not the padding.
+    let left = |x: usize| if x == 0 { width - 1 } else { x - 1 };
+    let right = |x: usize| if x + 1 == width { 0 } else { x + 1 };
+    let up = |r: usize| if r == 0 { height - 1 } else { r - 1 };
+    let down = |r: usize| if r + 1 == height { 0 } else { r + 1 };
+    let final_bit = (width - 1) & 31;
+    let last = span - 1;
+    for (y, row) in sites.chunks_exact(span).enumerate() {
+        let origin = y * width;
+        let above = up(y);
+        let below = down(y);
+        for (k, &word) in row.iter().enumerate() {
+            let mut targets =
+                (word << 1) | (word >> 1) | sites[above * span + k] | sites[below * span + k];
+            targets |= if k == 0 {
+                row[last] >> final_bit
+            } else {
+                row[k - 1] >> 31
+            };
+            if k == last {
+                targets = (targets | (row[0] << final_bit)) & (u32::MAX >> (31 - final_bit));
+            } else {
+                targets |= row[k + 1] << 31;
+            }
+            targets &= !word;
+            while targets != 0 {
+                let x = (k << 5) + targets.trailing_zeros() as usize;
+                targets &= targets - 1;
+                let cell = origin + x;
+                // The smallest non-zero density is 1/765. Its high byte
+                // is nonzero, and the only zero we store is positive.
+                if coverage[cell * 4 + 3] != 0 {
+                    continue;
+                }
+                // Newly voted IDs have zero coverage and must never
+                // participate in later votes. This preserves the snapshot
+                // without a second region-sized material plane.
+                let source = |j: usize| {
+                    if coverage[4 * j + 3] == 0 {
+                        0
+                    } else {
+                        u16::from_le_bytes([materials[2 * j], materials[2 * j + 1]])
+                    }
+                };
+                let result = vote(
+                    source(origin + left(x)),
+                    source(origin + right(x)),
+                    source(above * width + x),
+                    source(below * width + x),
+                );
+                materials[cell * 2..cell * 2 + 2].copy_from_slice(&result.to_le_bytes());
+            }
         }
     }
 }
@@ -182,6 +232,59 @@ pub extern "C" fn material_region(width: u32, height: u32, spawn_count: u32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrap_at_real_edges_and_vote_only_from_original_cells() {
+        let mut colors = Palette::new();
+        for (rgb, id) in [(0xffffff, 1), (0x123456, 65534), (0x010203, SPAWN)] {
+            let i = colors.slot(rgb);
+            colors.keys[i] = rgb;
+            colors.ids[i] = id;
+        }
+        for width in [1, 2, 3, 31, 32, 33, 63, 64, 65, 257] {
+            for height in [1, 2, 3, 7] {
+                let n = width * height;
+                let mut rgb = vec![0u8; 3 * n];
+                let mut initial = vec![0u16; n];
+                for i in 0..n {
+                    let color = match i % 17 {
+                        0 => {
+                            initial[i] = 65534;
+                            [0x12, 0x34, 0x56]
+                        }
+                        3 => {
+                            initial[i] = 1;
+                            [255, 255, 255]
+                        }
+                        9 => [1, 2, 3],  // spawn marker
+                        16 => [1, 0, 0], // density zero
+                        _ => [0, 0, 0],
+                    };
+                    rgb[3 * i..3 * i + 3].copy_from_slice(&color);
+                }
+                let mut out = vec![0u8; n * 6];
+                planes(&colors, &rgb, width, &mut out);
+                for (i, bytes) in out[4 * n..].chunks_exact(2).enumerate() {
+                    let mut expected = initial[i];
+                    if expected == 0 {
+                        let x = i % width;
+                        let y = i / width;
+                        expected = vote(
+                            initial[y * width + (x + width - 1) % width],
+                            initial[y * width + (x + 1) % width],
+                            initial[((y + height - 1) % height) * width + x],
+                            initial[((y + 1) % height) * width + x],
+                        );
+                    }
+                    assert_eq!(
+                        u16::from_le_bytes([bytes[0], bytes[1]]),
+                        expected,
+                        "{width}x{height} cell {i}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn all_four_way_votes() {
