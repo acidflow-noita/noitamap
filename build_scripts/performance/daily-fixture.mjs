@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 
 const seedURL = 'https://daily-seed.acidflow.stream/current_seed.txt';
 const previousURL = 'https://daily-seed.acidflow.stream/previous_seed.txt';
@@ -75,6 +76,37 @@ export function dailyOverviewUrls(daily, viewport) {
   return urls;
 }
 
+/** A candidate opening with a compact pack and inline overview hashes can
+ * skip both files needed by the older versions in the same comparison. */
+export function dailyMetadataUrls(daily) {
+  const urls = [];
+  for (const [index, host] of assetHosts.entries()) {
+    const m = daily.manifests[index], base = 'https://' + host;
+    urls.push(base + '/map.dzi', base + '/generation.json?v=' + daily.seed);
+    const pack = m.generationPack;
+    if (pack?.version === 1 && /^[a-f0-9]{64}$/.test(pack.sha256))
+      urls.push(base + '/generation-v1.bin?v=' + pack.sha256);
+    const table = m.tileIndex;
+    if (table?.version === 1 && /^[a-f0-9]{64}$/.test(table.sha256)) {
+      const url = base + '/tile-hashes-' + table.sha256 + '.bin';
+      urls.push(url);
+      if (table.gzip === true) urls.push(url + '.gz');
+    }
+  }
+  return urls;
+}
+
+export function verifyDailyAsset(url, body) {
+  const name = new URL(url);
+  const index = /tile-hashes-([0-9a-f]{64})\.bin(\.gz)?$/.exec(name.pathname);
+  const expected = index?.[1] ?? (name.pathname === '/generation-v1.bin' && name.searchParams.get('v'));
+  if (!expected) return;
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+  // A CDN can also have applied HTTP decompression to the .gz sibling.
+  if (digest(body) === expected || (index?.[2] && digest(gunzipSync(body)) === expected)) return;
+  throw Error('Baked fixture digest mismatch: ' + name.pathname);
+}
+
 /** Rewrite only the public Daily transports to the local snapshot. Using
  * Playwright routing here would disable the browser's entire HTTP cache and
  * invalidate the reload measurements. The production bundles stay unchanged. */
@@ -111,6 +143,10 @@ export async function captureDailyResponse(replay, response, probe) {
     // Chromium can discard a body before DevTools reads it. Request those
     // bytes from the same URL in the separate, untimed browser probe.
     if (!String(error).includes('Network.loadNetworkResource')) throw error;
+  }
+  // DevTools can also return an empty buffer for a large response it
+  // evicted. The probe must still return nonempty, publication-matched data.
+  if (!body?.length) {
     const result = await probe.evaluate(async url => {
       const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (r.status !== 200) throw Error(`Baked fixture HTTP ${r.status}: ${url}`);
@@ -132,6 +168,25 @@ export async function captureDailyResponse(replay, response, probe) {
 
 export async function captureDailyFixture(browser, origin, daily, config, probe) {
   const replay = createDailyReplay(daily.seed, daily.previousSeed), errors = [], pending = [], inFlight = new Set();
+  // Tiles can be on screen while the last optional index is still arriving.
+  // Only the untimed capture waits for every requested response body.
+  let drained;
+  const finished = request => {
+    if (!inFlight.delete(request)) return false;
+    if (!inFlight.size) drained?.();
+    return true;
+  };
+  const finishReads = async () => {
+    if (inFlight.size) await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        drained = undefined;
+        reject(Error('Unfinished Daily requests: ' + [...inFlight].map(r => r.url()).join(', ')));
+      }, 15000);
+      drained = () => { clearTimeout(timer); drained = undefined; resolve(); };
+    });
+    await Promise.all(pending);
+    if (errors.length) throw Error(errors.join('\n'));
+  };
   const context = await browser.newContext({ viewport: config.viewport, deviceScaleFactor: 1 });
   try {
     // Freeze date detection before booting the actual baked route. The live
@@ -139,9 +194,9 @@ export async function captureDailyFixture(browser, origin, daily, config, probe)
     await context.route('https://daily-seed.acidflow.stream/**', route => route.fulfill(replay.response(route.request().url())));
     const page = await context.newPage();
     page.on('request', request => { if (metadataHosts.includes(new URL(request.url()).hostname)) inFlight.add(request); });
-    page.on('requestfinished', request => inFlight.delete(request));
+    page.on('requestfinished', finished);
     page.on('requestfailed', request => {
-      if (inFlight.delete(request)) errors.push(`${request.failure()?.errorText}: ${request.url()}`);
+      if (finished(request)) errors.push(`${request.failure()?.errorText}: ${request.url()}`);
     });
     page.on('response', response => {
       if (response.request().method() !== 'GET' || !metadataHosts.includes(new URL(response.url()).hostname)) return;
@@ -157,11 +212,9 @@ export async function captureDailyFixture(browser, origin, daily, config, probe)
       const baked = v.world._items.filter(item => /daily-(left|middle|right)\./.test(String(item.source?.tilesUrl)));
       return baked.length === 3 && !v.isAnimating?.() && baked.every(item => item.getFullyLoaded());
     }, daily.seed, { timeout: 60000 });
-    if (inFlight.size) throw Error('Baked fixture still has unfinished requests');
-    await Promise.all(pending);
-    if (errors.length) throw Error(errors.join('\n'));
-    const overview = dailyOverviewUrls(daily, config.viewport);
-    const missing = overview.filter(url => !replay.assets.has(normalized(url)));
+    await finishReads();
+    const required = [...dailyMetadataUrls(daily), ...dailyOverviewUrls(daily, config.viewport)];
+    const missing = required.filter(url => !replay.assets.has(normalized(url)));
     // Fetch real bytes before the timing runs. The response listener above
     // captures them with their cache headers, just like the observed tiles.
     await page.evaluate(async urls => {
@@ -175,9 +228,8 @@ export async function captureDailyFixture(browser, origin, daily, config, probe)
         }
       }));
     }, missing);
-    await Promise.all(pending);
-    if (errors.length) throw Error(errors.join('\n'));
-    for (const url of overview) replay.response(url);
+    await finishReads();
+    for (const url of required) verifyDailyAsset(url, replay.response(url).body);
     for (const prefix of ['daily', 'previous-daily']) for (const [index, world] of ['left', 'middle', 'right'].entries()) {
       const url = `https://${prefix}-${world}.acidflow.stream/manifest.json`;
       const before = (prefix === 'daily' ? daily.manifests : daily.previousManifests)[index];
@@ -187,21 +239,25 @@ export async function captureDailyFixture(browser, origin, daily, config, probe)
         if (!r.ok) throw Error(`Fixture verification HTTP ${r.status}: ${url}`);
         return r.json();
       }, url);
-      if (![captured, after].every(m => m.seed === before.seed && m.renderId === before.renderId && m.generatedAt === before.generatedAt))
+      if (![captured, after].every(m => m.seed === before.seed && m.renderId === before.renderId &&
+          m.generatedAt === before.generatedAt && m.generationPack?.sha256 === before.generationPack?.sha256 &&
+          m.tileIndex?.sha256 === before.tileIndex?.sha256))
         throw Error('Published bake changed during fixture capture');
       if (prefix === 'daily') {
         replay.response(`https://daily-${world}.acidflow.stream/map.dzi`);
-        replay.response(`https://daily-${world}.acidflow.stream/generation.json`);
+        const generation = JSON.parse(replay.response(`https://daily-${world}.acidflow.stream/generation.json`).body);
+        if (generation.seed !== captured.seed || (generation.renderId && generation.renderId !== captured.renderId) ||
+            (generation.generatedAt && generation.generatedAt !== captured.generatedAt))
+          throw Error('Generation changed during fixture capture');
       }
     }
-    await Promise.all(pending);
-    if (errors.length) throw Error(errors.join('\n'));
+    await finishReads();
     return replay;
   } finally { await context.close(); }
 }
 
 /** Self-contained because Playwright evaluates this callback in the browser. */
-export function readyForMapMeasurement({ seed, worlds }) {
+export function readyForMapMeasurement({ seed, worlds, requireSky = false }) {
   const h = window.__noitamap, generation = window.noitamap?.getGeneration?.();
   if (h?.getSeedParams().seed !== seed || generation?.seed !== seed) return false;
   const viewer = h.osd.viewer ?? h.osd;
@@ -220,10 +276,24 @@ export function readyForMapMeasurement({ seed, worlds }) {
     probe.usable = undefined;
     return false;
   }
+  const visibleAndReady = item => {
+    if (item.getDrawArea && !item.getDrawArea()) return true;
+    return item.getFullyLoaded() && (!item.lastDrawn ||
+      (item.lastDrawn.length > 0 && item.lastDrawn.every(slot => slot.tile?.loaded)));
+  };
+  // Transparent Daily tiles and live terrain both depend on the static
+  // captures. A finished tile list can still show a dark or missing world.
+  const sources = viewer.world._items;
+  const sky = sources.find(item => item.source?.__seededSkyDetail && item.opacity === 1);
+  if (sources.some(item => item.source?.__staticBackground && item.opacity && !visibleAndReady(item)) ||
+      ((requireSky || sources.some(item => item.source?.__seededSkyOverview)) && (!sky || !visibleAndReady(sky)))) {
+    probe.usable = undefined;
+    return false;
+  }
   if (probe.usable == null && h.isBakedSeed()) {
     const baked = viewer.world._items.filter(item => item.source?.__bakedDzi ||
       /(?:daily|previous-daily)-(?:left|middle|right)\./.test(String(item.source?.tilesUrl)));
-    if (baked.length !== worlds.length || !baked.every(item => item.getFullyLoaded())) return false;
+    if (baked.length !== worlds.length || !baked.every(visibleAndReady)) return false;
     // A restored 2D context can be completely blank even with every tile
     // loaded. Sample the composited map once at readiness, outside input
     // timing. A uniform empty frame must never count as a fast Daily.

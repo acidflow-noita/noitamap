@@ -1,8 +1,53 @@
 import { describe, expect, it, vi } from 'vitest';
 import { inspectDaily, dailyPreflightSummary, performanceExitCode } from '../build_scripts/performance/daily-preflight.mjs';
-import { captureDailyResponse, createDailyReplay, dailyOverviewUrls, readyForMapMeasurement } from '../build_scripts/performance/daily-fixture.mjs';
+import { captureDailyResponse, createDailyReplay, dailyMetadataUrls, dailyOverviewUrls, readyForMapMeasurement, verifyDailyAsset } from '../build_scripts/performance/daily-fixture.mjs';
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 
 const middle = 'https://daily-middle.acidflow.stream/manifest.json';
+
+it('captures and verifies both generation formats and hash indexes for mixed benchmarks', () => {
+  const bytes = Buffer.from('published bytes'), sha256 = createHash('sha256').update(bytes).digest('hex');
+  const urls = dailyMetadataUrls({ seed: 7, manifests: [{}, { tileIndex: { version: 1, gzip: true, sha256 },
+    generationPack: { version: 1, sha256 } }, {}] });
+  const base = new URL(middle).origin;
+  expect(urls).toContain(base + '/generation.json?v=7');
+  const pack = base + '/generation-v1.bin?v=' + sha256, table = base + '/tile-hashes-' + sha256 + '.bin';
+  expect(urls).toEqual(expect.arrayContaining([pack, table, table + '.gz']));
+  expect(urls).toHaveLength(9);
+  verifyDailyAsset(pack, bytes);
+  verifyDailyAsset(table + '.gz', gzipSync(bytes));
+  verifyDailyAsset(table + '.gz', bytes);
+  expect(() => verifyDailyAsset(pack, Buffer.from('wrong'))).toThrow('digest');
+  expect(() => verifyDailyAsset(table + '.gz', gzipSync(Buffer.from('old')))).toThrow('digest');
+});
+
+it('rejects an incomplete static world, undrawn tile or missing sky even with ready live terrain', () => {
+  const probe = { usable: undefined }, args = { seed: 5, worlds: [0], requireSky: true };
+  let loaded = false;
+  const tile = { loaded: false };
+  const background = { source: { __staticBackground: true }, opacity: 1, getDrawArea: () => ({}),
+    getFullyLoaded: () => loaded, lastDrawn: [{ tile }] };
+  const sky = { ...background, source: { __seededSkyDetail: true }, opacity: 0 };
+  const viewer = { world: { _items: [background, sky, { ...background, getDrawArea: () => null,
+    getFullyLoaded: () => false }, { source: { __instantViewport: true, instantStats: { liveRendererReady: true } } }] } };
+  const gen = { seed: 5, poisByPW: { '0,0': [] }, pixelScenesByPW: { '0,0': [] } };
+  vi.stubGlobal('window', { __mapPerformance: probe, noitamap: { getGeneration: () => gen },
+    __noitamap: { osd: viewer, getSeedParams: () => args, isBakedSeed: () => false } });
+  vi.stubGlobal('document', { querySelector: () => null, getElementById: () => null });
+  try {
+    expect(readyForMapMeasurement(args)).toBe(false);
+    loaded = true;
+    expect(readyForMapMeasurement(args)).toBe(false);
+    tile.loaded = true;
+    expect(readyForMapMeasurement(args)).toBe(false);
+    sky.opacity = 1;
+    expect(readyForMapMeasurement(args)).toBe(true);
+    tile.loaded = false;
+    expect(readyForMapMeasurement(args)).toBe(false);
+    expect(probe.usable).toBeUndefined();
+  } finally { vi.unstubAllGlobals(); }
+});
 
 it('waits for loaded, visible Daily artwork after a display reset and samples only once per usable view', () => {
   let lost = true, loaded = false, fading = true;
@@ -120,6 +165,10 @@ describe('performance prerequisite reporting', () => {
     } };
     await captureDailyResponse(replay, recorded, probe);
     expect(replay.response(url).body).toEqual(bytes);
+    await captureDailyResponse(replay, { ...recorded, body: async () => Buffer.alloc(0) }, probe);
+    expect(replay.response(url).body).toEqual(bytes);
+    await expect(captureDailyResponse(replay, { ...recorded, body: async () => Buffer.alloc(0) },
+      { evaluate: async () => ({ base64: '', etag: '"a"' }) })).rejects.toThrow('Empty');
     await expect(captureDailyResponse(replay, recorded, {
       evaluate: async () => ({ etag: '"b"', base64: bytes.toString('base64') }),
     })).rejects.toThrow('changed while capturing');

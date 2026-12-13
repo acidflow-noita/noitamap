@@ -215,7 +215,8 @@ try {
         const p = window.__mapPerformance; p.start = performance.now(); p.logs = []; p.frames = []; p.tasks = []; p.inputs = []; p.usable = undefined;
       });
       const ready = async seed => page.waitForFunction(readyForMapMeasurement,
-        { seed, worlds: profile === 'phone' ? [0] : [-1, 0, 1] }, { timeout: 120000, polling: 'raf' });
+        { seed, worlds: profile === 'phone' ? [0] : [-1, 0, 1], requireSky: variant.label === 'candidate' },
+        { timeout: 120000, polling: 'raf' });
       const snapshot = () => page.evaluate(() => {
         const p = window.__mapPerformance, h = window.__noitamap, viewer = h.osd.viewer ?? h.osd;
         const sources = viewer.world._items.map(i => i.source);
@@ -343,7 +344,11 @@ try {
           }
           await changeSeed('warm-new-seed', config.nextSeed);
           await changeSeed('cached-return', config.seed);
-          await page.reload({ waitUntil: 'domcontentloaded' });
+          // The Firefox automation reload command can issue a new navigation
+          // and drop the history entry. Use a page reload in both browsers.
+          await Promise.all([page.waitForEvent('domcontentloaded'), page.evaluate(() => location.reload())]);
+          const navigation = await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.type);
+          if (navigation && navigation !== 'reload') throw Error('Expected browser reload, saw ' + navigation);
           const reload = await record('cached-reload', config.seed);
           if (reload.logs.some(l => l.text.startsWith('[DynamicMap] Generating seed '))) throw Error('Cached reload regenerated the primary map');
           // A real URL navigation, independent of in-page seed changes.

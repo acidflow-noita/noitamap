@@ -87,11 +87,19 @@ requires the game, companion mod, OS launch and browser handoff.
   The phone uses the app's default light mode. Test on physical devices as
   well before drawing conclusions about their graphics or memory limits.
 
+The Daily capture includes the JSON used by older map versions along with
+any compact generation and tile index files advertised in each manifest.
+The probe verifies their digests before starting the timed replays.
+The reload test uses the page's reload action. It checks that the browser
+kept the navigation type so the camera can use its original history entry.
+
 Each phase records first paint, search state, renderer readiness where the
 build exposes it, selected worlds, longest frame and p95 frame gaps.
 `usableMs` records the first qualifying sample after the requested seed,
-search, world data and renderer checks pass and the loading strip begins
-fading. `durationMs` still includes the end of that fade. The
+search, world data and visible layers are ready and the loading strip begins
+fading. The candidate must have a displayed sky and fully drawn static
+tiles at the current camera. A Daily also needs all selected baked worlds
+and a nonblank canvas. `durationMs` still includes the end of that fade. The
 `inputToSecondFrameP95Ms` value estimates scheduling latency from an input
 event through two animation callbacks. It cannot measure when the physical
 display scanned out the pixels. Disk transaction timing is reported
