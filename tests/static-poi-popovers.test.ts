@@ -131,3 +131,29 @@ vi.mock('../src/bootstrap', () => ({
   get Menu() { return (globalThis as any).bootstrap?.Menu; },
   get Drawer() { return (globalThis as any).bootstrap?.Drawer; },
 }));
+
+it('stages point overlays away from layout and restores the original container even on failure', async () => {
+  const { AppOSD } = await import('../src/app_osd');
+  const container = document.createElement('div'), before = document.createElement('span');
+  container.append(before);
+  document.body.append(container);
+  const viewer = {
+    overlaysContainer: container, forceRedraw: vi.fn(),
+    addOverlay({ element }: { element: HTMLElement }) {
+      this.overlaysContainer.appendChild(element);
+      expect(element.isConnected).toBe(false);
+      expect(before.isConnected).toBe(true);
+      if (element.id === 'bad') throw Error('overlay setup failed');
+    },
+  };
+  const app = Object.assign(Object.create(AppOSD.prototype), { mapName: 'dynamic-main-branch', viewer });
+  const first = document.createElement('div'), second = document.createElement('div');
+  const createOverlays = () => [{ element: first }, { element: second }];
+  await app.addMapOverlays(app.mapName, { createOverlays });
+  expect(viewer.overlaysContainer).toBe(container);
+  expect([...container.children]).toEqual([before, first, second]);
+  const bad = document.createElement('div'); bad.id = 'bad';
+  await expect(app.addMapOverlays(app.mapName, { createOverlays: () => [{ element: bad }] })).rejects.toThrow('overlay setup failed');
+  expect(viewer.overlaysContainer).toBe(container);
+  expect(viewer.forceRedraw).toHaveBeenCalledTimes(2);
+});

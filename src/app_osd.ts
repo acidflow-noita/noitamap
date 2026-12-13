@@ -480,16 +480,17 @@ export class AppOSD {
     const { createOverlays } = await (loaded ?? import('./data_sources/overlays'));
     if (this.mapName !== mapName) return;
     const overlays = createOverlays(mapName);
-    // OSD measures each wrapper as it is attached. Suppress layout for this
-    // synchronous batch, then let the normal draw measure point overlays
-    // together. Rectangular overlays take their size from map coordinates.
+    // OSD reads each wrapper's client size immediately after attaching it.
+    // Stage the batch off-document so those reads cannot force layout. The
+    // next draw measures points together. Rectangles use map coordinates.
     const container: HTMLElement = this.viewer.overlaysContainer;
-    const display = container.style.display;
-    container.style.display = 'none';
+    const batch = document.createDocumentFragment();
+    this.viewer.overlaysContainer = batch;
     try {
       for (const overlay of overlays) this.addOverlay(overlay);
     } finally {
-      container.style.display = display;
+      this.viewer.overlaysContainer = container;
+      container.appendChild(batch);
       this.viewer.forceRedraw();
     }
   }
