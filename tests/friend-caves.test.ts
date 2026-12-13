@@ -21,7 +21,7 @@ const archive = { zip: null as any };
  * without booting the browser UI or substituting a scene-rendering mock. */
 function functions(path: string, names: string[], dependencies: Record<string, unknown>, setup = '') {
   const content = readFileSync(path, 'utf8') + (path.endsWith('telescope-osd-bridge.ts')
-    ? '\n' + readFileSync('src/telescope/scene-art.ts', 'utf8') : '');
+    ? '\n' + ['scene-art', 'scene-png', 'scene-colors'].map(name => readFileSync('src/telescope/' + name + '.ts', 'utf8')).join('\n') : '');
   const source = createSourceFile(path, content, ScriptTarget.Latest);
   const selected = source.statements.filter(statement =>
     isFunctionDeclaration(statement) ? names.includes(statement.name?.text ?? '') :
@@ -65,7 +65,7 @@ beforeAll(async () => {
     },
   }, 'const textures = new Map();');
   bridge = functions('src/telescope/telescope-osd-bridge.ts', [
-    'exitCapsuleBackgrounds', 'getScenePngIndex', 'resolveScenePath', 'decodeScenePng', 'imgElementToBitmap',
+    'cleanSceneColors', 'sceneBitmapColors', 'exitCapsuleBackgrounds', 'getScenePngIndex', 'resolveScenePath', 'decodeScenePng', 'imgElementToBitmap',
     'sceneRenderKey', 'recolorSceneVariant', 'compositeSceneBitmap',
   ], {
     ...policy, ...telescope, ...goldRoom, pitPart, pitBackground, decodePngToRgba, applyFlatLiquidArt, ImageData, HTMLCanvasElement: Canvas,
@@ -80,7 +80,7 @@ beforeAll(async () => {
     ensurePixelSceneData: async (key: string) => ({ ...raw.get(key), imgElement: raw.get(key)?.data }),
     getPixelSceneImgElement: (key: string) => raw.get(key)?.data,
     pixelSceneConfig: { layerOverrides: {}, layers: { background: true, mid: true, visual: true } },
-    TEMPLE_SPAWN_STRIP_COLORS: new Set(),
+    MATERIAL_COLOR_CONVERSION, TEMPLE_SPAWN_STRIP_COLORS: new Set(),
     require: (path: string) => {
       if (path === './terrain-backgrounds') return { ...backgrounds, ...terrainBackgrounds };
       throw new Error(`Unexpected compositor dependency: ${path}`);
