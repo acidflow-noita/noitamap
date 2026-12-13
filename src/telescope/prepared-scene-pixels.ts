@@ -22,17 +22,32 @@ export function preparedSceneMask(key: string, scene: { width: number; height: n
   return { width, height, bits, airBits };
 }
 
+let progress = -Infinity;
+
+async function downloadPixels(url: string, observe: boolean) {
+  const response = await fetch(url, {
+    cache: 'force-cache', priority: 'high', signal: AbortSignal.timeout(30000),
+  });
+  if (!observe || !response.ok || !response.body || typeof TransformStream === 'undefined') return response;
+  const monitor = new TransformStream<Uint8Array, Uint8Array>({
+    transform(bytes, controller) {
+      if (bytes.length) progress = performance.now();
+      controller.enqueue(bytes);
+    },
+  });
+  return new Response(response.body.pipeThrough(monitor), response);
+}
+
 /** Optional fast path: the original PNG decoder remains available if this
  * asset cannot load. A failure is shared, never retried once per scene. */
 export function prepareScenePixelInputs(inline = false): Promise<Record<string, ScenePixelRuns> | null> {
   return pending ??= (async () => {
     const pack = packs.pixels;
     const response = await immutableTelescopeAssets.fetch('prepared-scenes/pixels', provenance,
-      () => fetch(revisionedAssetUrl(pack.url, provenance), {
-        cache: 'force-cache', priority: 'high', signal: AbortSignal.timeout(30000),
-      }));
+      () => downloadPixels(revisionedAssetUrl(pack.url, provenance), !inline));
     if (!response.ok) throw new Error(`Prepared scene pixels: HTTP ${response.status}`);
     const data = await response.arrayBuffer();
+    progress = performance.now();
     const result = inline
       ? await (await import('./unpack-scene-inputs')).unpackSceneInputs(data, pack.bytes, provenance)
       : await loadSceneInputsOffThread(data, pack.bytes, provenance, () => new SceneWorker());
@@ -49,13 +64,20 @@ export function prepareScenePixelInputs(inline = false): Promise<Record<string, 
 let joined: Promise<void> | undefined;
 
 /** When the same pixels are already arriving, avoid competing with that
- * transfer by fetching a second archive. The first active consumer sets a
- * single deadline for the whole tab. Never add a timeout per scene. */
+ * transfer by fetching a second archive. Share one stall timeout across
+ * scenes. A slow connection that is still delivering bytes gets to finish
+ * within the original request timeout. */
 export function joinScenePixelInputs() {
   if (!pending || ready) return;
   return joined ??= new Promise<void>(resolve => {
-    const timeout = setTimeout(resolve, 1500);
-    void pending!.then(() => { clearTimeout(timeout); resolve(); });
+    const idle = 1500;
+    const check = () => {
+      const remaining = idle - (performance.now() - progress);
+      if (remaining > 0) timer = setTimeout(check, Math.ceil(remaining));
+      else resolve();
+    };
+    let timer = setTimeout(check, idle);
+    void pending!.then(() => { clearTimeout(timer); resolve(); });
   });
 }
 

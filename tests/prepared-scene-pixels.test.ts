@@ -176,3 +176,26 @@ it('uses the ordinary painter for invalid or wrongly sized browser images', asyn
     expect(await openPreparedArt(record)).toBeUndefined();
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('never falls back to a competing archive during an active slow transfer', async () => {
+  vi.useFakeTimers();
+  try {
+    let channel!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({ start(controller) { channel = controller; } });
+    const bytes = pack();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream)));
+    fixture.fetch.mockImplementationOnce((_key, _version, download) => download());
+    const { prepareScenePixelInputs, joinScenePixelInputs } = await import('../src/telescope/prepared-scene-pixels');
+    const loading = prepareScenePixelInputs(), fallback = vi.fn();
+    const wait = joinScenePixelInputs()!.then(fallback);
+    await vi.advanceTimersByTimeAsync(950);
+    channel.enqueue(bytes.slice(0, 10));
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(fallback).not.toHaveBeenCalled();
+    channel.enqueue(bytes.slice(10));
+    channel.close();
+    await loading;
+    await wait;
+    expect(fallback).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
