@@ -1,4 +1,5 @@
 import { createWorldMaterialSampler, type WorldMaterialLattice } from './world-material-sampler';
+import { pyramidSampler } from './pyramid-samples';
 import { pyramidPlants, PYRAMID_COLOR } from './pyramid-plants';
 import { captureWorlds, visibleWorldSpan } from './world-coverage';
 import type { PlantChunk } from './plant-table';
@@ -20,7 +21,8 @@ export function terrainPlants(seed: number, worldSize: number, gameMode: string,
       const x0 = (cell % worldSize - worldSize / 2) * 512 + pw * width;
       const span = visibleWorldSpan(pw, width, gameMode, isNGP);
       const points = x0 < span.minX || x0 >= span.minX + span.width ? []
-        : pyramidPlants(seed, biomeData.pixels, worldSize, sample!, x0, y0);
+        : pyramidPlants(seed, biomeData.pixels, worldSize,
+          pyramidSampler(seed, x0, y0, worldSize, biomeData.pixels, lattice, sample!), x0, y0);
       return { pw, points };
     });
     if (worlds.some(({ points }) => points.length)) chunks.push({ cell, worlds });

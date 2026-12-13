@@ -9,6 +9,7 @@ export type WorldKernel = WebAssembly.Exports & {
   atlas_begin(width: number, height: number): number;
   atlas_layer(x: number, y: number, width: number, height: number): number;
   atlas_finish(): number;
+  pyramid_samples(x: number, y: number, center: number, parameters: number, columns: number): number;
   material_table(): number;
   material_region(width: number, height: number, spawnCount: number): number;
 };
@@ -23,7 +24,7 @@ export async function instantiateWorldKernel(bytes: ArrayBuffer): Promise<WorldK
   if (!(exports.memory instanceof WebAssembly.Memory) || exports.kernel_version() !== 1 ||
       !['input_ptr', 'output_ptr', 'output_len', 'material_table', 'material_region',
         'wang_template', 'wang_mines_overlay', 'wang_room_colors', 'wang_region', 'wang_scan',
-        'atlas_begin', 'atlas_layer', 'atlas_finish']
+        'atlas_begin', 'atlas_layer', 'atlas_finish', 'pyramid_samples']
         .every(name => typeof exports[name] === 'function'))
     throw new Error('Unexpected world generation module');
   return exports;

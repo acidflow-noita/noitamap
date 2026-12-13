@@ -1,0 +1,83 @@
+import { PERM_CLASSIC, PERM_CUSTOM, WANG_PARAMS_BY_ID } from 'noita-telescope-full-pixels/engine_resolve/engine_data.js';
+import { engineBiomeForColor, selectComponentForCell } from 'noita-telescope-full-pixels/engine_resolve/band_select.js';
+import { resolveCellFull } from 'noita-telescope-full-pixels/engine_resolve/chunk_wobble.js';
+import { PYRAMID_COLOR } from './pyramid-plants';
+import { pyramidCeilingColumns } from './vegetation-anchors';
+import { worldKernel, type WorldKernel } from './world-kernel';
+import type { WorldMaterialLattice } from './world-material-sampler';
+
+type Sampler = (x: number, y: number) => number;
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+const size = 64, area = size * size, rows = 510;
+const params = Float32Array.from(WANG_PARAMS_BY_ID.flat());
+const hasEdgeNoise = (color: number) => engineBiomeForColor(color)?.noiseBiomeEdges !== false;
+const wrap = (n: number, limit: number) => (n % limit + limit) % limit;
+
+/** A 512-pixel chunk occupies 51 or 52 lattice cells. Upload just its local
+ * window and halo, retaining the native 10-pixel phase in parallel worlds.
+ * The shader's lattice wraps on its true dimensions (including NG+ drift).
+ * The columns and lookup coordinates remain absolute. */
+function samples(engine: WorldKernel, grid: WorldMaterialLattice, columns: number[], x0: number, y0: number, center: number) {
+  const { GW, GH, mat, cov } = grid;
+  if (GW < size || GH < size || mat.length !== GW * GH || cov.length !== mat.length ||
+      !columns.length || columns.length > 64) return;
+  const ptr = engine.input_ptr(512 + area * 6 + params.byteLength + columns.length * 4);
+  if (!ptr || ptr % 4) return;
+  const memory = engine.memory.buffer;
+  const permutations = new Uint8Array(memory, ptr, 512);
+  permutations.set(PERM_CLASSIC);
+  permutations.set(PERM_CUSTOM, 256);
+  const coverage = new Float32Array(memory, ptr + 512, area);
+  const material = new Uint16Array(memory, ptr + 512 + area * 4, area);
+  new Float32Array(memory, ptr + 512 + area * 6, params.length).set(params);
+  new Int32Array(memory, ptr + 512 + area * 6 + params.byteLength, columns.length).set(columns);
+  const left = wrap(Math.floor((x0 + center) / 10) - 6, GW);
+  const top = Math.floor((y0 + 7168) / 10) - 6;
+  const first = Math.min(size, GW - left);
+  for (let y = 0; y < size; y++) {
+    const row = wrap(top + y, GH) * GW;
+    const start = row + left;
+    coverage.set(cov.subarray(start, start + first), y * size);
+    material.set(mat.subarray(start, start + first), y * size);
+    if (first < size) {
+      coverage.set(cov.subarray(row, row + size - first), y * size + first);
+      material.set(mat.subarray(row, row + size - first), y * size + first);
+    }
+  }
+  if (!engine.pyramid_samples(x0, y0, center, params.length / 3, columns.length)) return;
+  const out = engine.output_ptr();
+  if (!out || out % 4 || engine.output_len() !== rows * columns.length * 4) return;
+  // Independent of later kernel calls, including ones in the fallback sampler.
+  return new Float32Array(engine.memory.buffer, out, rows * columns.length).slice();
+}
+
+/** Keep the seeded row scan, biome selection and material band rules shared
+ * with the JS path. Only the repeated topology-2 grid queries are batched.
+ * The caller has checked that this chunk is a covered pyramid cell. */
+export function pyramidSampler(seed: number, x0: number, y0: number, worldSize: number, pixels: Uint32Array,
+  lattice: WorldMaterialLattice, fallback: Sampler, kernel = worldKernel()): Sampler {
+  if (!littleEndian || !kernel || typeof kernel.pyramid_samples !== 'function') return fallback;
+  const biome = engineBiomeForColor(PYRAMID_COLOR);
+  if (!biome?.supported || biome.topo !== 2) return fallback;
+  const columns = pyramidCeilingColumns(seed, x0);
+  let data;
+  try { data = samples(kernel, lattice, columns, x0, y0, worldSize * 256); }
+  catch { return fallback; }
+  if (!data) return fallback;
+  const positions = new Int16Array(512).fill(-1);
+  for (let i = 0; i < columns.length; i++) positions[columns[i] - x0] = i;
+  const map = { w: worldSize, colorAt: (x: number, y: number) => pixels[y * worldSize + x] & 0xffffff };
+  const cell = { cx: 0, cy: 0, color: 0 };
+  return (x, y) => {
+    const dx = x - x0, dy = y - y0, column = positions[dx];
+    if (!(column >= 0 && dy >= 0 && dy < rows)) return fallback(x, y);
+    // resolveCellFull only probes the neighbouring biomes in this border.
+    if (dx < 42 || dx > 470 || dy < 42 || dy > 470) {
+      resolveCellFull(map, x, y, hasEdgeNoise, cell);
+      if (cell.color !== PYRAMID_COLOR || !lattice.chunkCovered[cell.cy * worldSize + cell.cx]) return fallback(x, y);
+    }
+    const value = data[dy * columns.length + column];
+    if (value <= 0) return value === 0 ? 0 : -value;
+    return Math.max(0, selectComponentForCell(biome, x, y, value));
+  };
+}

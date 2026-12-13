@@ -6,7 +6,10 @@ import { MATERIAL_NAMES_BY_ID } from '../lib/noita-telescope-vm/js/engine_resolv
 import { initMaterialAtlas } from '../lib/noita-telescope-vm/js/gl/material_atlas.js';
 import { createTerrainComposition } from '../src/telescope/terrain-composition';
 import { CEILING_PLANT_ID, PYRAMID_COLOR, pyramidPlants } from '../src/telescope/pyramid-plants';
-import { pyramidCeilingAnchors } from '../src/telescope/vegetation-anchors';
+import { pyramidCeilingAnchors, pyramidCeilingColumns } from '../src/telescope/vegetation-anchors';
+import { pyramidSampler } from '../src/telescope/pyramid-samples';
+import { createWorldMaterialSampler } from '../src/telescope/world-material-sampler';
+import { instantiateWorldKernel } from '../src/telescope/world-kernel';
 import capture from './fixtures/terrain/pyramid-ceilings.json';
 
 vi.mock('../src/data-archive', async () => {
@@ -32,6 +35,56 @@ beforeAll(async () => {
   await initMaterialAtlas();
 });
 afterAll(() => vi.unstubAllGlobals());
+
+const kernel = readFile('src/telescope/worldgen.wasm').then(bytes => instantiateWorldKernel(Uint8Array.from(bytes).buffer));
+
+it('resolves every candidate material and the same row-ordered anchors across all three pyramid copies', async () => {
+  const engine = await kernel, seed = reference.seed;
+  const { W: worldSize, biomeData, lattice } = world;
+  const material = createWorldMaterialSampler({ seed, worldSize, biomeData, tileLayers: [] }, lattice, true);
+  for (const tile of capture.tiles) for (const pw of [-1, 0, 1]) {
+    const x = tile.x0 + pw * worldSize * 512, y = tile.y0;
+    const fast = pyramidSampler(seed, x, y, worldSize, biomeData.pixels, lattice, material, engine);
+    expect(fast).not.toBe(material);
+    for (const col of pyramidCeilingColumns(seed, x)) for (let row = y; row < y + 510; row++) {
+      const actual = fast(col, row), expected = material(col, row);
+      if (actual !== expected) throw Error(`Pyramid mismatch at ${col},${row}: ${actual} != ${expected}`);
+    }
+    expect(pyramidPlants(seed, biomeData.pixels, worldSize, fast, x, y))
+      .toEqual(pyramidPlants(seed, biomeData.pixels, worldSize, material, x, y));
+  }
+});
+
+it('retains the wrapped 64-chunk phase with mixed material edges and independent output lifetimes', async () => {
+  const seed = 0xffffffff, worldSize = 64, engine = await kernel;
+  const biomeData = { pixels: new Uint32Array(worldSize * 48).fill(PYRAMID_COLOR) };
+  // A tiny periodic fixture exercises both axes of the lattice wrap as well
+  // as smooth coverage, coverage edges and material edges.
+  const n = 67 * 71;
+  const lattice = { GW: 67, GH: 71, chunkCovered: new Uint8Array(worldSize * 48).fill(1),
+    mat: Uint16Array.from({ length: n }, (_, i) => [0, 426, 438, 179][i % 4]),
+    cov: Float32Array.from({ length: n }, (_, i) => [0, 1, 1, 0, 0.5, 2 / 3][i % 6]) };
+  const material = createWorldMaterialSampler({ seed, worldSize, biomeData, tileLayers: [] }, lattice, true);
+  const scans = [-51200, -16384, 16384, 51200].map(x => ({ x,
+    fast: pyramidSampler(seed, x, 0, worldSize, biomeData.pixels, lattice, material, engine) }));
+  for (const { x, fast } of scans) {
+    expect(fast).not.toBe(material);
+    for (const col of pyramidCeilingColumns(seed, x)) for (let y = 0; y < 510; y++) {
+      const actual = fast(col, y), expected = material(col, y);
+      if (actual !== expected) throw Error(`Wrapped mismatch at ${col},${y}: ${actual} != ${expected}`);
+    }
+    expect(fast(x, 511)).toBe(material(x, 511));
+  }
+});
+
+it('falls back on rejected, failed or incomplete native calls without losing material data', async () => {
+  const engine = await kernel, fallback = () => 77;
+  for (const patch of [{ pyramid_samples: () => 0 }, { pyramid_samples: () => { throw Error('trap'); } },
+    { output_len: () => 4 }]) {
+    expect(pyramidSampler(reference.seed, x0, y0, world.W, world.biomeData.pixels, world.lattice,
+      fallback, { ...engine, ...patch })).toBe(fallback);
+  }
+});
 
 it('uses the full field’s wobbled biome at absolute positions on each side of the world', () => {
   expect(PYRAMID_COLOR).toBe(world.GENERATOR_CONFIG.pyramid.color & 0xffffff);
