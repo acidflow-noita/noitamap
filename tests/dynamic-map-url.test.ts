@@ -629,7 +629,7 @@ describe('pending map replacement ownership', () => {
     } finally { lookup.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
-  it('starts presentation before the cache check and adds generator inputs on a custom seed miss', async () => {
+  it('starts storage and artwork before probing a cold GPU on a new seed', async () => {
     const f = fixture(), presentation = barrier(), cacheLookup = barrier();
     vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
     vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
@@ -639,7 +639,7 @@ describe('pending map replacement ownership', () => {
     try {
       const pending = pipeline.runDynamicMap(72, false, f);
       await vi.waitFor(() => expect(initTelescope).toHaveBeenCalledExactlyOnceWith({ presentationOnly: true }));
-      expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
+      expect(prewarmInstantTerrain).not.toHaveBeenCalled();
       expect(prewarmMapPresentation).toHaveBeenCalledOnce();
       expect(vi.mocked(prewarmMapPresentation).mock.invocationCallOrder[0])
         .toBeLessThan(vi.mocked(initTelescope).mock.invocationCallOrder[0]);
@@ -647,8 +647,10 @@ describe('pending map replacement ownership', () => {
       cacheLookup.resolve();
       await vi.waitFor(() => expect(vi.mocked(initTelescope).mock.calls).toEqual([[{ presentationOnly: true }], [{ workerLayout: false }]]));
       expect(generateDynamicMap).not.toHaveBeenCalled();
+      expect(prewarmInstantTerrain).not.toHaveBeenCalled();
       presentation.resolve();
       expect(await pending).toMatchObject({ seed: 72 });
+      expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
     } finally { cacheLookup.resolve(); presentation.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 

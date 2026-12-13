@@ -558,9 +558,16 @@ async function runDynamicMapRequest(
     const skyStartedAt = skySelectedAt ?? Date.now();
     const worldCacheKey = worldIdentity(skyStartedAt);
     if (instant) recentScenes = restoreRecentSceneBitmaps(cacheKey, () => myToken === generationToken, signal);
-    // Restoring a picture must not serialize the actual renderer behind
-    // image decoding. Both can start as soon as this live route is known.
-    if (instant) void prewarmInstantTerrain();
+    // Creating the browser's first GL context can block the UI while its
+    // GPU process starts. A validated header can start restoration right
+    // away. On a cold miss let artwork, workers and storage get going first.
+    let warmStarted = false;
+    const startGraphics = () => {
+      if (warmStarted || !instant || signal.aborted || myToken !== generationToken) return;
+      warmStarted = true;
+      void prewarmInstantTerrain();
+    };
+    if (changingWorld) startGraphics();
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
@@ -575,12 +582,14 @@ async function runDynamicMapRequest(
           const id = worldIdentity(header.skyStartedAt)!;
           if (!changingWorld && !isDaily && Number.isSafeInteger(header.skyStartedAt))
             void showOpeningCamera(viewer, openingKey(id), signal).catch(() => {});
+          startGraphics();
           cancelRestore = primeTerrainRestore(id, seed, signal);
           cancelPresentation = primeCachedPresentation(viewer, id, signal, header);
         }));
     const assetsReady = earlyInit
       ? earlyInit.then(failure => { if (failure) throw failure.error; })
       : prepareArtwork();
+    void assetsReady.then(startGraphics, () => {}); // The request below owns the failure.
     // A cache miss can start the generator and side workers while artwork is
     // loading. A usable stored HD map only needs presentation.
     const generatorReady = cacheReady.then(async cached => {

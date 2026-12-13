@@ -200,6 +200,9 @@ describe('independent live-map startup work', () => {
     });
     const opening = runDynamicMap(42, true, { viewer: {} });
     await vi.waitFor(() => expect(primeTerrainRestore).toHaveBeenCalledOnce());
+    expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
+    expect(vi.mocked(prewarmInstantTerrain).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(primeTerrainRestore).mock.invocationCallOrder[0]);
     const [key, , signal] = vi.mocked(primeTerrainRestore).mock.calls[0];
     expect(primeCachedPresentation).toHaveBeenCalledExactlyOnceWith(expect.anything(), key, signal,
       expect.objectContaining({ seed: 42, ngPlus: 0, skyStartedAt: 123 }));
