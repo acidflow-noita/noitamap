@@ -69,6 +69,22 @@ export class ImmutableTelescopeAssets {
     return this.response(await this.getAsset(key, revision, download, signal, validate));
   }
 
+  /** Skip the second Response conversion for binary consumers. Give each
+   * caller a private buffer so a worker transfer cannot detach cached bytes. */
+  async fetchBytes(key: string, revision: string, download: () => Promise<Response>, signal?: AbortSignal | null) {
+    const bytes = await this.fetchPage(key, revision, download, async (_bytes, status) => {
+      if (status < 200 || status >= 300) throw Error(`Asset unavailable: ${key} (HTTP ${status})`);
+    }, signal);
+    return bytes.slice(0);
+  }
+
+  /** A Blob is immutable, so all decoders can safely share the cached image. */
+  async fetchBlob(key: string, revision: string, download: () => Promise<Response>, signal?: AbortSignal | null) {
+    const { body, status } = await this.getAsset(key, revision, download, signal);
+    if (status < 200 || status >= 300) throw Error(`Asset unavailable: ${key} (HTTP ${status})`);
+    return 'byteLength' in body ? new Blob([body]) : body;
+  }
+
   /** Borrow one verified archive page. Callers must copy any byte ranges
    * handed to consumers that might mutate or transfer their buffers. */
   async fetchPage(
@@ -76,8 +92,9 @@ export class ImmutableTelescopeAssets {
     revision: string,
     download: () => Promise<Response>,
     validate: PageValidator,
+    signal?: AbortSignal | null,
   ): Promise<ArrayBuffer> {
-    const { body } = await this.getAsset(key, revision, download, undefined, { page: validate });
+    const { body } = await this.getAsset(key, revision, download, signal, { page: validate });
     if (!('byteLength' in body)) throw new Error('Expected archive bytes');
     return body;
   }
@@ -183,8 +200,9 @@ export class ImmutableTelescopeAssets {
     // This URL is only a CacheStorage key; it is never fetched.
     const request = cacheRequest(key);
     let cache: Cache | undefined;
-    if (!this.disabled && typeof caches !== "undefined") {
+    if (!this.disabled) {
       try {
+        // The global getter itself can throw in a storage-restricted frame.
         this.cache ??= caches.open(CACHE);
         cache = await this.optional(this.cache);
         const stored = await this.optional(cache.match(request));

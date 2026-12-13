@@ -52,12 +52,9 @@ async function loadSpritesheet(): Promise<HTMLImageElement> {
     const source = `./assets/spritesheet.png?v=${spritesheetRevision}`;
     let local: string | undefined, png: Blob | undefined;
     try {
-      const response = await immutableTelescopeAssets.fetch('marker-spritesheet', spritesheetRevision,
+      png = await immutableTelescopeAssets.fetchBlob('marker-spritesheet', spritesheetRevision,
         () => fetch(source, { cache: 'force-cache', signal: AbortSignal.timeout(30000) }));
-      if (response.ok) {
-        png = await response.blob();
-        local = URL.createObjectURL(png);
-      }
+      local = URL.createObjectURL(png);
     } catch { /* Sites restricting fetch can still permit same-origin images. */ }
     const image = (url: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image();
@@ -87,9 +84,9 @@ async function loadSpritesheet(): Promise<HTMLImageElement> {
 
 async function loadAtlas(): Promise<Record<string, AtlasEntry>> {
   if (cachedAtlas) return cachedAtlas;
-  return atlasLoading ??= immutableTelescopeAssets.fetch('marker-atlas', markerAtlasRevision,
+  return atlasLoading ??= immutableTelescopeAssets.fetchBytes('marker-atlas', markerAtlasRevision,
     () => fetch(revisionedAssetUrl(markerAtlasUrl, markerAtlasRevision), { cache: 'force-cache', signal: AbortSignal.timeout(30000) }))
-  .then(response => { if (!response.ok) throw Error('Marker atlas unavailable'); return response.json(); })
+  .then(bytes => JSON.parse(new TextDecoder().decode(bytes)))
   .catch(async () => (await import("../data/atlas.json")).default)
   .then(atlas => {
     cachedAtlas = atlas;

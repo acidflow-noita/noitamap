@@ -43,10 +43,8 @@ async function downloadPixels(url: string, observe: boolean) {
 export function prepareScenePixelInputs(inline = false): Promise<Record<string, ScenePixelRuns> | null> {
   return pending ??= (async () => {
     const pack = packs.pixels;
-    const response = await immutableTelescopeAssets.fetch('prepared-scenes/pixels', provenance,
+    const data = await immutableTelescopeAssets.fetchBytes('prepared-scenes/pixels', provenance,
       () => downloadPixels(revisionedAssetUrl(pack.url, provenance), !inline));
-    if (!response.ok) throw new Error(`Prepared scene pixels: HTTP ${response.status}`);
-    const data = await response.arrayBuffer();
     progress = performance.now();
     const result = inline
       ? await (await import('./unpack-scene-inputs')).unpackSceneInputs(data, pack.bytes, provenance)

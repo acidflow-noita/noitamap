@@ -16,12 +16,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function setup(options: { saveData?: boolean; busy?: boolean; noLocks?: boolean;
+function setup(options: { saveData?: boolean; busy?: boolean; noLocks?: boolean; blocked?: boolean;
   dynamic?: Parameters<typeof scheduleMapAssetWarmup>[2] } = {}) {
   vi.useFakeTimers();
   const visible = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   vi.stubGlobal('Worker', class {});
   vi.stubGlobal('caches', {});
+  if (options.blocked) Object.defineProperty(globalThis, 'caches', {
+    configurable: true, get() { throw new DOMException('Denied', 'SecurityError'); },
+  });
   vi.stubGlobal('BroadcastChannel', undefined);
   const connection = Object.assign(new EventTarget(), { saveData: Boolean(options.saveData) });
   const request = vi.fn(async (_name, _options, callback) => callback());
@@ -40,6 +43,16 @@ function setup(options: { saveData?: boolean; busy?: boolean; noLocks?: boolean;
   return { map, loader, connection, request, visible, generationBusy, handle, bakedItem };
 }
 const idle = () => vi.advanceTimersByTimeAsync(1600);
+
+it('continues the foreground map when reading the CacheStorage property throws', async () => {
+  const dynamic = { dailyView: () => 'live' as const, warm: vi.fn(async () => {}) };
+  const { handle, request } = setup({ blocked: true, dynamic });
+  handle.changed();
+  await idle();
+  expect(dynamic.warm).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
+  expect(prepareDailyAssetsOffThread).not.toHaveBeenCalled();
+});
 
 it('warms the generator once after visible Daily tiles finish even without download locks', async () => {
   const dynamic = { dailyView: vi.fn((): 'baked' | undefined => undefined), warm: vi.fn(async () => {}) };

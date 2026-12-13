@@ -14,7 +14,9 @@ export function scheduleMapAssetWarmup(viewer: any, generationBusy: () => boolea
   const connection = (navigator as Navigator & { connection?: Connection }).connection;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let attempt: AbortController | undefined;
-  let downloadsDone = !navigator.locks || typeof caches === 'undefined', dynamicDone = false;
+  let downloadsDone = true, dynamicDone = false;
+  try { downloadsDone = !navigator.locks || !globalThis.caches; }
+  catch { /* Storage-restricted frames can still display the map. */ }
   let disposed = false, dragging = false, suspended = false;
   let retryMs = QUIET_MS;
   let channel: BroadcastChannel | undefined;

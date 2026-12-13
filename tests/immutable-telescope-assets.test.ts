@@ -254,3 +254,48 @@ it("bounds response RAM and never remembers errors or HTML fallbacks", async () 
   ).rejects.toThrow("HTML");
   expect(await (await assets.fetch("bad", "v1", download)).text()).toBe("abc");
 });
+
+it('returns private worker inputs and shares immutable image blobs without duplicating disk records', async () => {
+  const { records } = disk();
+  const assets = new ImmutableTelescopeAssets();
+  const load = vi.fn(async () => new Response('source bytes', { headers: { 'Content-Type': 'image/png' } }));
+  const [a, b] = await Promise.all([assets.fetchBytes('scenes', 'v1', load), assets.fetchBytes('scenes', 'v1', load)]);
+  structuredClone(a, { transfer: [a] });
+  expect(a.byteLength).toBe(0);
+  expect(new TextDecoder().decode(b)).toBe('source bytes');
+  new Uint8Array(b).fill(0);
+  expect(new TextDecoder().decode(await assets.fetchBytes('scenes', 'v1', load))).toBe('source bytes');
+  const image = await assets.fetchBlob('sheet', 'v1', load);
+  expect(await assets.fetchBlob('sheet', 'v1', load)).toBe(image);
+  expect(image.type).toBe('image/png');
+  await assets.flushWrites();
+  const reopened = new ImmutableTelescopeAssets();
+  expect(await (await reopened.fetch('scenes', 'v1', load)).text()).toBe('source bytes');
+  expect(new TextDecoder().decode(await reopened.fetchBytes('sheet', 'v1', load))).toBe('source bytes');
+  expect(records.size).toBe(2);
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it.each(['fetchBytes', 'fetchBlob'] as const)('keeps %s available when access to CacheStorage itself is denied', async method => {
+  vi.stubGlobal('caches', undefined);
+  Object.defineProperty(globalThis, 'caches', { configurable: true, get() { throw new DOMException('Blocked', 'SecurityError'); } });
+  const assets = new ImmutableTelescopeAssets();
+  await expect(assets[method]('key', 'v1', async () => new Response('bad', { status: 503 }))).rejects.toThrow('503');
+  const result = await assets[method]('key', 'v1', async () => new Response('correct'));
+  expect(await new Response(result).text()).toBe('correct');
+});
+
+it.each(['fetchBytes', 'fetchBlob'] as const)('can cancel a single %s reader without cancelling another reader', async method => {
+  vi.stubGlobal('caches', undefined);
+  const assets = new ImmutableTelescopeAssets(), cancel = new AbortController();
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const download = vi.fn(() => pending);
+  const first = assets[method]('key', 'v1', download, cancel.signal);
+  const next = assets[method]('key', 'v1', download);
+  cancel.abort();
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+  finish(new Response('kept'));
+  expect(await new Response(await next).text()).toBe('kept');
+  expect(download).toHaveBeenCalledOnce();
+});

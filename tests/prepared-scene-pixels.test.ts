@@ -4,7 +4,13 @@ import { encodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
 
 const fixture = vi.hoisted(() => ({ fetch: vi.fn(), packs: { pixels: { url: '/pixels.bin.gz', scenes: 2, bytes: 0 } } }));
 vi.mock('virtual:noitamap-scene-assets', () => ({ provenance: 'revision', packs: fixture.packs }));
-vi.mock('../src/telescope/immutable-assets', () => ({ immutableTelescopeAssets: { fetch: fixture.fetch }, revisionedAssetUrl: (url: string) => url }));
+vi.mock('../src/telescope/immutable-assets', () => ({ immutableTelescopeAssets: {
+  fetchBytes: async (...args: unknown[]) => {
+    const response = await fixture.fetch(...args);
+    if (!response.ok) throw Error('Download failed');
+    return response.arrayBuffer();
+  },
+}, revisionedAssetUrl: (url: string) => url }));
 
 const pixels = new Uint8Array(256).fill(42);
 function pack() {

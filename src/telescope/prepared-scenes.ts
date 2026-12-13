@@ -20,7 +20,7 @@ export function prepareSceneInputs(
   if (prior) return prior;
   const promise = (async () => {
     const pack = packs[fullPixels ? "full" : "approx"];
-    const response = await immutableTelescopeAssets.fetch(
+    const compressed = await immutableTelescopeAssets.fetchBytes(
       `prepared-scenes/${fullPixels ? "full" : "approx"}`,
       provenance,
       () =>
@@ -29,11 +29,6 @@ export function prepareSceneInputs(
           cache: "force-cache",
         }),
     );
-    if (!response.ok)
-      throw new Error(
-        `Prepared scene download failed: HTTP ${response.status}`,
-      );
-    const compressed = await response.arrayBuffer();
     // Inflate, JSON parsing and material-mask expansion execute off the UI
     // thread. Transfer input and every unique output buffer instead of cloning.
     const scenes = inline
