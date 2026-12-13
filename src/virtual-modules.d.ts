@@ -47,3 +47,7 @@ declare module "virtual:noitamap-packed-textures" {
   const textures: Record<string, { url: string; bytes: number }>;
   export default textures;
 }
+declare module "virtual:noitamap-packed-effects" {
+  const effects: Record<string, { url: string; bytes: number }>;
+  export default effects;
+}

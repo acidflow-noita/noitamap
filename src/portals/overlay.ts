@@ -1,3 +1,4 @@
+import { loadEffectTexture } from './effect-texture';
 import type OSD from 'openseadragon';
 
 // The host and native baker already supply the viewer runtime.
@@ -18,9 +19,7 @@ interface Viewer {
   removeHandler(name: string, callback: () => void): void;
 }
 export async function loadPortalResources(signal: AbortSignal): Promise<ArrayBuffer> {
-  const response = await fetch(new URL('./assets/effects.bin', import.meta.url), { signal });
-  if (!response.ok) throw new Error(`Portal resources: HTTP ${response.status}`);
-  return response.arrayBuffer();
+  return loadEffectTexture('portal', new URL('./assets/effects.bin', import.meta.url), signal);
 }
 export function createGPURuntime(): PortalWorker {
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined')

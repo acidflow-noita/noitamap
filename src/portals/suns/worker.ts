@@ -1,3 +1,4 @@
+import { loadEffectTexture } from '../effect-texture';
 import { SunRenderer } from './renderer.mjs';
 import type { SunRequest, SunResponse } from './protocol';
 
@@ -11,9 +12,8 @@ scope.onmessage = async ({ data }: MessageEvent<SunRequest>) => {
       if (renderer || initializing) throw new Error('Sun worker already initialized');
       initializing = true;
       const started = performance.now();
-      const response = await fetch(new URL('./effects.bin', import.meta.url));
-      if (!response.ok) throw new Error(`Sun resources: HTTP ${response.status}`);
-      renderer = new SunRenderer(await response.arrayBuffer(), data.seed);
+      const bytes = await loadEffectTexture('sun', new URL('./effects.bin', import.meta.url));
+      renderer = new SunRenderer(bytes, data.seed);
       send({ type: 'ready', startupMS: performance.now() - started });
     } else {
       if (!renderer) throw new Error('Sun renderer unavailable');
