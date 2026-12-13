@@ -905,12 +905,32 @@ header.page-heading {
 .result-share-dialog .dialog-footer { display: flex; flex-flow: row wrap; justify-content: end; gap: .5rem; }
 .result-share-dialog .dialog-footer > .btn { min-inline-size: 0; justify-content: center; white-space: normal; }
 .result-share-dialog .dialog-footer > [hidden] { display: none; }
-.result-share-player { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap) var(--panel-padding); }
-.result-share-player > .combobox { position: relative; min-inline-size: 0; }
-.result-share-player .combobox-toggle { max-inline-size: min(24rem, 65vw); }
-.result-share-player .combobox-value { overflow: hidden; text-overflow: ellipsis; }
-.result-share-player .menu { max-block-size: min(20rem, 50dvh); overflow-y: auto; min-inline-size: min(20rem, 80vw); }
-.result-share-player .combobox-search-input { position: sticky; top: 0; z-index: 1; }
+.player-picker:not([hidden]), .channel-results-form {
+  display: flex; align-items: center; gap: var(--section-gap);
+  min-inline-size: 0; max-inline-size: 100%; inline-size: fit-content;
+}
+.player-picker > label { flex: none; }
+.player-picker .combobox, .channel-results-form input {
+  inline-size: var(--game-name-width); min-inline-size: 0; max-inline-size: 100%;
+}
+#guess-app .channel-results-form :is(input, button),
+:is(#guess-app, .result-share-dialog) .player-picker .combobox-toggle {
+  min-block-size: var(--game-field-height);
+}
+.result-share-dialog .player-picker :is(.combobox-toggle, .menu-item) {
+  font-size: var(--control-font-size); font-weight: 600; border-radius: var(--control-radius);
+}
+.channel-results-form button { flex: none; white-space: normal; }
+.player-picker .menu { max-block-size: min(20rem, 50dvh); overflow-y: auto; inline-size: 100%; }
+.player-picker .menu-item { overflow-wrap: anywhere; white-space: normal; }
+.player-picker .combobox-search-input { position: sticky; top: 0; z-index: 1; }
+:is(.player-picker, .stream-length-setting) .menu-item.selected { background: var(--accent-bg); color: var(--accent-fg); }
+:is(.player-picker, .stream-length-setting) .menu-item.selected::after { content: '✓'; margin-inline-start: auto; }
+@media (max-width: 30rem) {
+  .channel-results-form { flex-direction: column; align-items: stretch; inline-size: 100%; }
+  .channel-results-form input, .player-picker:not([hidden]) { inline-size: 100%; }
+  .player-picker .combobox { flex: 1 1 auto; }
+}
 @media (max-width: 40rem) {
   .result-share-dialog .dialog-footer > .btn { flex: 1 1 7rem; min-block-size: 2.75rem; margin: 0; }
   .finish-hero:has(> .result-share-open) { padding-inline-end: clamp(1.5rem, 3vw, 3rem); }

@@ -649,7 +649,7 @@
 }
 .stream-table-controls input[type="search"] {
   margin-inline-start: auto;
-  inline-size: min(100%, 16rem);
+  inline-size: min(100%, var(--game-name-width));
 }
 .stream-results .table-wrap {
   margin-block-start: 0;
@@ -812,35 +812,26 @@
   display: flex;
   flex-direction: column;
 }
-.history-shell { max-inline-size: 60rem; margin-inline: auto; container: history / inline-size; }
+.history-shell { container: history / inline-size; }
 .history-shell .page-heading-title { overflow-wrap: anywhere; }
 .stream-history, .demo-history {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--game-gutter); align-content: start;
 }
 .history-shell :is(.table-wrap, .table, p), .demo-history > :is(.stats-grid, .page-heading) { margin: 0; }
 .history-lookup {
-  display: grid; gap: var(--game-gutter); padding: clamp(1rem, 3vw, 1.5rem);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--game-gutter); padding: var(--game-gutter);
   border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface-1);
 }
 .history-lookup h2 { display: flex; align-items: center; gap: .625rem; margin: 0; }
 .history-lookup .bi-twitch { color: #b794ff; }
-.history-lookup .channel-results-form input { flex: 1 1 12rem; min-block-size: 2.75rem; }
-#guess-app .history-lookup button { min-block-size: 2.75rem; padding-inline: 1.25rem; }
 .history-status { color: var(--text-muted); padding-block: .5rem; text-align: center; }
-.history-toolbar:not([hidden]), .stream-history-player:not([hidden]) {
+.history-toolbar:not([hidden]) {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap) var(--section-gap);
 }
 .history-toolbar { justify-content: space-between; }
 .history-lookup ~ .history-toolbar { margin-block-start: .75rem; }
 .history-toolbar h2 { margin: 0; }
-.stream-history-player { min-inline-size: 0; max-inline-size: 100%; }
-.stream-history-player .combobox { min-inline-size: 0; inline-size: 15rem; max-inline-size: 100%; }
-.stream-history-player .combobox-toggle { inline-size: 100%; }
-.stream-history-player .combobox-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .history-shell .table-wrap tr:last-child td { border-block-end: 0; }
 .stream-history :is(.history-action, th:last-child) { text-align: end; }
 .history-action .btn { max-inline-size: 100%; white-space: normal; }
@@ -851,8 +842,6 @@
 .history-action .fine-print { margin-block-start: .375rem; }
 .stream-history-more, .demo-history > button { justify-self: center; }
 @container history (max-width: 42rem) {
-  .stream-history-player { inline-size: 100%; }
-  .stream-history-player .combobox { flex: 1 1 10rem; }
   .history-shell :is(table, tbody) { display: block; }
   .history-shell thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .history-shell tbody tr {
@@ -876,21 +865,16 @@
   .demo-history td:nth-child(even) { text-align: end; }
 }
 @container history (max-width: 32rem) {
-  .history-lookup .channel-results-form > :is(input, button) { inline-size: 100%; }
   .demo-history .stats-grid { gap: .5rem; overflow-wrap: anywhere; }
 }
 
-.shell:has(> .guessr-leaderboard) { inline-size: fit-content; max-inline-size: 100%; margin-inline: auto; }
 .guessr-leaderboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--game-gutter); min-inline-size: 0; }
 .guessr-leaderboard > p { margin: 0; }
 .guessr-leaderboard > button { justify-self: start; }
-.leaderboard-toolbar, .leaderboard-toolbar > [role="group"], .channel-results-form {
+.leaderboard-toolbar, .leaderboard-toolbar > [role="group"] {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--section-gap);
 }
 .leaderboard-detail { display: block; font-size: .75rem; white-space: nowrap; }
-.channel-results-form input { inline-size: 16rem; max-inline-size: 100%; min-inline-size: 0; }
-.guessr-leaderboard .stream-score-frame {
-  container-type: normal; justify-self: start; max-inline-size: 100%;
-}
-.guessr-leaderboard .table { margin: 0; inline-size: auto; }
+.guessr-leaderboard .stream-score-frame { min-inline-size: 0; }
+.guessr-leaderboard .table { margin: 0; inline-size: 100%; }
 .guessr-leaderboard .stream-rank-column { inline-size: 1ch; }

@@ -60,7 +60,13 @@ it('shows numeric placement and score for the host or any selected player with n
   expect(rows()[0].cells[2].textContent).toBe('23,000 / 25,000');
   expect(rows()[1].cells[1].textContent).toBe('2 / 2');
   const select = main.querySelector('[role="combobox"]')!;
+  expect(select.querySelectorAll('svg.combobox-caret[aria-hidden="true"]')).toHaveLength(1);
+  expect(select.querySelector('.combobox-value')?.textContent).toBe('Streamer');
+  expect(main.querySelector('.stream-history-player label')?.getAttribute('for')).toBe(select.id);
+  expect(select.getAttribute('aria-controls')).toBe(main.querySelector('[role="listbox"]')?.id);
   select.dispatchEvent(Object.assign(new Event('change.bs.combobox'), { value: '2' }));
+  expect(select.querySelector('.combobox-value')?.textContent).toBe('Chatter');
+  expect(select.querySelectorAll('.combobox-caret')).toHaveLength(1);
   expect(rows()[0].cells[1].textContent).toBe('1 / 3');
   expect(rows()[0].cells[2].textContent).toBe('23,000 / 25,000');
   expect(rows()[1].cells[1].textContent).toBe('This player did not join the game.');

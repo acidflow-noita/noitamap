@@ -14,12 +14,12 @@ export function channelResultsForm(channel: string, open: (login: string) => voi
   bindAttribute(input, 'placeholder', 'Twitch channel');
   bindAttribute(input, 'aria-label', 'Twitch channel');
   const submit = bindText(document.createElement('button'), 'View results');
-  submit.className = 'btn btn-outline theme-secondary';
+  submit.className = 'btn primary';
   submit.type = 'submit';
   form.onsubmit = event => {
     event.preventDefault();
     open(input.value.toLowerCase());
   };
   form.append(input, submit);
-  return { form, input, submit };
+  return { form, input };
 }

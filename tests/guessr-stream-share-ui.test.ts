@@ -55,7 +55,8 @@ it('opens a personal comparison on demand, then exports only the PNG without fet
   await vi.waitFor(() => expect(button('Download PNG').disabled).toBe(false));
   expect(mocks.render).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'chatter', headline: 'Beat StreamerName by 5,000 points', player: expect.objectContaining({ name: 'ChatterName' }), streamer: expect.objectContaining({ name: 'StreamerName' }) }));
   const picker = document.querySelector('.result-share-player [role="combobox"]')!;
-  expect(picker.textContent).toBe('ChatterName');
+  expect(picker.querySelector('.combobox-value')?.textContent).toBe('ChatterName');
+  expect(picker.querySelectorAll('svg.combobox-caret[aria-hidden="true"]')).toHaveLength(1);
   button('Download PNG').click();
   expect(mocks.download).toHaveBeenCalledWith(expect.any(File), 'noitaguessr-streamer-chatter-2026-11-11.png');
   button('Share image').click();
@@ -69,6 +70,8 @@ it('lets a signed-out result reader choose a chatter and switch back to the stre
   await open();
   expect(mocks.render.mock.lastCall![0]).toMatchObject({ kind: 'streamer', outscored: 'Chatters outscored: 0 / 1' });
   choose('456'); await vi.waitFor(() => expect(mocks.render.mock.lastCall![0].kind).toBe('chatter'));
+  expect(document.querySelector('.result-share-player .combobox-value')?.textContent).toBe('ChatterName');
+  expect(document.querySelectorAll('.result-share-player .combobox-caret')).toHaveLength(1);
   choose('123'); await vi.waitFor(() => expect(mocks.render.mock.lastCall![0].kind).toBe('streamer'));
   expect(fetch).not.toHaveBeenCalled();
   expect(document.querySelector('dialog')?.textContent).not.toContain('Sign in');

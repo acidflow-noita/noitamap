@@ -2,6 +2,10 @@
 :root {
   --text: #f1f5f9; --text-muted: #b5c1d1; --text-faint: #94a3b8;
   --game-page-padding: clamp(.75rem, 2vw, 2rem);
+  --game-content-width: 72rem;
+  /* Reserve one Twitch login plus the shared field padding. */
+  --game-name-width: calc(25ch + 2 * var(--control-padding-x));
+  --game-field-height: 2.75rem;
   --game-toolbar-height: 3.5rem;
   --round-action-inset: 1rem;
   --game-gutter: 1rem; --game-action: #047857; --game-action-hover: #065f46;
@@ -107,6 +111,12 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
 .guessr-account-dialog .account-name { font-size: 1.25rem; overflow-wrap: anywhere; min-width: 0; }
 .guessr-account-dialog .badge.pro { position: relative; top: -2px; color: var(--pro-fg); border: 1.5px solid transparent; border-radius: 999px; background: linear-gradient(var(--pro-surface),var(--pro-surface)) padding-box,var(--pro-gradient) border-box; background-size: 200% 100%; animation: pro-border-pan 6s linear infinite; }
 #guess-app > .shell { padding: 1rem var(--game-page-padding); }
+/* Keep lobby cards, page headings and tables on the same column edges. */
+#guess-app > .history-shell,
+#guess-app > .shell:has(> .guessr-lobby, > .guessr-leaderboard, > .daily-page-title, > .page-heading .daily-page-title, > .daily-score-summary) {
+  max-inline-size: calc(var(--game-content-width) + 2 * var(--game-page-padding));
+  margin-inline: auto;
+}
 #guess-app :is(.game-shell, .stream-viewer-shell) { block-size: auto; min-block-size: 0; padding-block-end: 3.5rem; }
 #guess-app > .stream-viewer-shell { display: block; }
 #guess-app.stream-viewer-page { block-size: auto; min-block-size: 100dvh; }
@@ -425,7 +435,7 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
 #guess-app .round-settings-fields :is(input, .combobox-toggle) {
   min-inline-size: 0;
   inline-size: 100%;
-  block-size: 2.75rem;
+  block-size: var(--game-field-height);
   color: var(--text);
 }
 #guess-app .stream-setup-card .form-text {
@@ -479,10 +489,6 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
   font-size: clamp(3.75rem, 8vw, 5.5rem);
   line-height: 1;
 }
-#guess-app .shell:has(> .daily-page-title, > .page-heading .daily-page-title) {
-  max-inline-size: 68rem;
-  margin-inline: auto;
-}
 .shell:has(.daily-page-title) > .empty-state {
   margin-inline: auto;
   text-align: center;
@@ -496,10 +502,6 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
 #guess-app .daily-start-date {
   color: var(--text);
   font-size: 1.125rem;
-}
-#guess-app .shell:has(> .daily-score-summary) {
-  max-inline-size: 68rem;
-  margin-inline: auto;
 }
 #guess-app .daily-score-summary {
   display: grid;
@@ -672,7 +674,11 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  #guess-app .header-identity .combobox-caret,
+  #guess-app .site-header .header-identity .combobox-toggle {
+    grid-auto-flow: column;
+    justify-content: center;
+    column-gap: var(--control-gap);
+  }
   #guess-app .guessr-board-link:not(.menu-item) > .badge,
   #guess-app .guessr-account > .badge {
     display: none;

@@ -6,7 +6,7 @@ import { localizedError } from './messages';
 import { guessRouteUrl } from './routes';
 import { channelResultsForm } from './channel-results-form';
 import { readPublishedStreamVisits } from './stream-history-records';
-import Combobox from '../bootstrap-combobox';
+import { mountPlayerPicker } from './player-picker';
 import { savedTwitchViewerId } from './twitch-viewer';
 import { streamHistorySummary, type StreamHistorySummary } from './stream-history-summary';
 
@@ -18,20 +18,18 @@ interface HistoryRow {
 
 /** One indexed request per requested page. Local unpublished games remain
  * discoverable; neither pagination nor rendering fetches individual results. */
-let historyPickerId = 0;
 export async function streamHistorySection(main: HTMLElement, channel?: string): Promise<() => void> {
   const section = document.createElement('section'); section.className = 'stream-history';
   const toolbar = document.createElement('div'); toolbar.className = 'history-toolbar';
   if (!channel) {
     const lookup = document.createElement('div'); lookup.className = 'history-lookup';
-    const { form, input, submit } = channelResultsForm('', login => {
+    const { form, input } = channelResultsForm('', login => {
       location.assign(guessRouteUrl('history', location.href, { channel: login }).href);
     });
     const title = document.createElement('h2'), label = document.createElement('label');
     const icon = document.createElement('i'); icon.className = 'bi bi-twitch'; icon.setAttribute('aria-hidden', 'true');
     input.id = label.htmlFor = 'history-channel';
     bindText(label, 'Find matches by channel');
-    submit.className = 'btn primary';
     title.append(icon, label); lookup.append(title, form); section.append(lookup);
     toolbar.append(bindText(document.createElement('h2'), 'Saved on this device'));
   }
@@ -113,34 +111,11 @@ export async function streamHistorySection(main: HTMLElement, channel?: string):
     const names = [...players].sort((a, b) => a[1].localeCompare(b[1]));
     const key = JSON.stringify(names);
     if (key === optionsKey) return;
-    optionsKey = key; disposePicker(); picker.replaceChildren();
-    const label = bindText(document.createElement('span'), 'Player'); label.id = `history-player-${++historyPickerId}`;
-    const container = document.createElement('div'); container.className = 'combobox';
-    const toggle = document.createElement('button'); toggle.type = 'button';
-    toggle.className = 'btn btn-outline theme-secondary combobox-toggle'; toggle.dataset.bsToggle = 'combobox';
-    toggle.setAttribute('role', 'combobox'); toggle.setAttribute('aria-haspopup', 'listbox');
-    toggle.setAttribute('aria-expanded', 'false'); toggle.setAttribute('aria-labelledby', label.id);
-    const value = document.createElement('span'); value.className = 'combobox-value'; toggle.append(value);
-    const menu = document.createElement('div'); menu.className = 'menu'; menu.id = label.id + '-options';
-    menu.setAttribute('role', 'listbox'); toggle.setAttribute('aria-controls', menu.id);
-    const search = document.createElement('input'); search.type = 'search'; search.className = 'form-control combobox-search-input';
-    bindAttribute(search, 'placeholder', 'Find a player'); bindAttribute(search, 'aria-label', 'Find a player'); menu.append(search);
-    for (const [id, name] of [[':host', tr('Streamer')], ...names]) {
-      const option = document.createElement('button'); option.type = 'button'; option.className = 'menu-item';
-      option.dataset.bsValue = id; option.tabIndex = -1; option.setAttribute('role', 'option');
-      if (id === ':host') bindText(option, 'Streamer'); else option.textContent = name;
-      option.setAttribute('aria-selected', String(selected === id)); option.classList.toggle('selected', selected === id);
-      menu.append(option);
-    }
-    container.append(toggle, menu); picker.append(label, container);
-    const combo = new Combobox(toggle, { search: true, placement: 'bottom-start' });
-    bindText(value, () => selected === ':host' ? tr('Streamer') : players.get(selected) ?? tr('You'));
-    const choose = (event: Event) => {
-      const id = (event as Event & { value?: string }).value;
-      if (id && (id === ':host' || players.has(id)) && id !== selected) { selected = id; render(); }
-    };
-    toggle.addEventListener('change.bs.combobox', choose);
-    disposePicker = () => { combo.dispose(); toggle.removeEventListener('change.bs.combobox', choose); };
+    optionsKey = key; disposePicker();
+    disposePicker = mountPlayerPicker(picker, [[':host', () => tr('Streamer')], ...names], selected, id => {
+      selected = id;
+      render();
+    });
   };
   const render = () => {
     if (!main.isConnected) return;

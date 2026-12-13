@@ -9,15 +9,11 @@ export function createGuessrLanguagePicker(): HTMLDivElement {
   picker.className = 'guessr-language-picker';
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'btn btn-outline theme-secondary combobox-toggle';
-  button.dataset.bsToggle = 'combobox';
+  button.className = 'btn btn-outline theme-secondary';
   button.dataset.bsPlacement = 'bottom-start';
-  button.setAttribute('aria-expanded', 'false');
-  button.setAttribute('aria-haspopup', 'listbox');
   const menu = document.createElement('div');
   menu.className = 'menu';
   menu.id = `guessr-languages-${++pickerId}`;
-  button.setAttribute('aria-controls', menu.id);
   picker.append(button, menu);
   const selector = mountLanguageSelector({ button, menu, label: language => tr('Language: {{language}}', { language }) });
   disposers.set(picker, () => {

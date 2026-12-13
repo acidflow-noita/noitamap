@@ -318,6 +318,7 @@ describe('shared language selector', () => {
     const choices = [...picker.querySelectorAll<HTMLElement>('[data-lang]')];
     expect(choices.map(choice => choice.dataset.lang)).toEqual(Object.keys(SUPPORTED_LANGUAGES));
     expect(button.getAttribute('aria-label')).toBe('Language: English');
+    expect(button.querySelectorAll('svg.combobox-caret[aria-hidden="true"]')).toHaveLength(1);
     expect(button.getAttribute('role')).toBe('combobox');
     expect(button.getAttribute('aria-haspopup')).toBe('listbox');
     expect(picker.querySelector('.menu')?.getAttribute('role')).toBe('listbox');
@@ -336,6 +337,7 @@ describe('shared language selector', () => {
     picker.querySelector('[data-lang="fr"] img')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(i18n.language).toBe('fr'));
     expect(button.getAttribute('aria-label')).toBe('Langue : Français');
+    expect(button.querySelectorAll('.combobox-caret')).toHaveLength(1);
     expect(picker.querySelector('[aria-selected="true"]')?.getAttribute('data-lang')).toBe('fr');
     expect(window.localStorage.getItem('i18nextLng')).toBe('fr');
     expect(new URL(location.href).searchParams.get('lng')).toBe('fr');

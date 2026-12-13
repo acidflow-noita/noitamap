@@ -1,8 +1,6 @@
 @import "../../public/css/bootstrap-layers.css";
 
 .guessr-lobby {
-  max-inline-size: 72rem;
-  margin-inline: auto;
   padding-block-end: 2rem;
   display: grid;
   gap: 1.25rem;
