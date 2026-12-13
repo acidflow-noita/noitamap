@@ -94,7 +94,7 @@ describe("full-pixel mode", () => {
     expect(isHDRendererEnabled()).toBe(false);
     expect(isInstantTerrainEnabled()).toBe(false);
     expect((await loadTelescopeModules()).fork).toBe('legacy');
-    expect(telescopeCacheKey('42-all')).toBe('42-all');
+    expect(telescopeCacheKey('42-all')).toBe(telescopeCacheKey('42-all', false));
   });
   it('does not opt native code into live rendering without a browser window', async () => {
     vi.stubGlobal('window', undefined);
@@ -132,7 +132,7 @@ describe("full-pixel mode", () => {
     expect((await loadWorkerTelescopeModules(true)).fork).toBe("full-worker");
   });
   it("cannot confuse legacy/daily and full-pixel generation or fallback images", () => {
-    expect(telescopeCacheKey("42-all", false)).toBe("42-all");
+    expect(telescopeCacheKey("42-all", false)).toBe("approx-pyramid-v1|42-all");
     expect(telescopeCacheKey("42-all", true).split("|")).toContain(TERRAIN_PIXEL_REVISION);
     expect(telescopeCacheKey("42-all", true)).not.toBe(
       telescopeCacheKey("42-all", false),

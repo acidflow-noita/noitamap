@@ -122,6 +122,47 @@ describe.sequential(
         ),
       ).rejects.toThrow(/scanning main-plane spawns[\s\S]*TypeError/);
     }, 60000);
+    it("uses the original Crypt pixels and Pyramid callbacks in approximate rooms", async () => {
+      // A single 0x00ac33 Wang marker rolls three different rooms. The
+      // archived pyramid.lua and director_helpers.lua select these nine
+      // entities from their original game PNGs, in scan order.
+      const seed = 63343790;
+      const fixture = await execute({
+        mode: "fixture", entry: fixtureEntry, output: fixtureOutput, fullPixels: false, seed,
+      });
+      expect(fixture.missing).toEqual([]);
+      for (const [pw, name, expected] of [
+        [-1, "symbolroom", [
+          ["skullrat", -26065.337252616882, 191.66274738311768],
+          ["thunderskull", -26229.90653038025, 444.093469619751],
+        ]],
+        [0, "pit", [
+          ["arrowtrap_right", 9595, 88], ["arrowtrap_right", 9671, 272],
+          ["skullfly", 9618.03721523285, 453.0372152328491],
+        ]],
+        [1, "lavaroom", [
+          ["arrowtrap_right", 45435, 135], ["arrowtrap_left", 45620, 147],
+          ["arrowtrap_right", 45435, 191], ["arrowtrap_left", 45611, 260],
+        ]],
+      ] as const) {
+        const left = 9575 + pw * 35840;
+        // Include both raw archive input and the production scene pack.
+        const result = await execute({ entry: workerEntry, output }, {
+          ...fixture.data, pw, workerScenes: pw === 0 ? undefined : fixture.data.workerScenes,
+        });
+        expect(result.missing).toEqual([]);
+        const rooms = result.data.pixelScenes.filter((s: any) => s?.biome === "pyramid");
+        expect(rooms).toContainEqual(expect.objectContaining({ key: "pyramid/" + name, x: left, y: 27 }));
+        if (pw === 0) {
+          expect(rooms).toContainEqual(expect.objectContaining({ key: "pyramid/stairs_right", x: 10151, y: -933 }));
+          expect(rooms).toContainEqual(expect.objectContaining({ key: "pyramid/stairs_left", x: 10610, y: -343 }));
+        }
+        const entities = result.data.pois.filter((p: any) =>
+          p.biome === "pyramid" && p.type === "enemies" && p.x >= left && p.x < left + 220 && p.y >= 27 && p.y < 467)
+          .flatMap((p: any) => p.items.map((item: any) => [item.entity, item.x, item.y]));
+        expect(entities).toEqual(expected);
+      }
+    }, 120000);
     for (const fullPixels of [false, true])
       for (const seed of [1, 42])
         for (const pw of [-1, 1]) {

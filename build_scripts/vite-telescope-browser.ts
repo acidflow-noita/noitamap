@@ -1,3 +1,4 @@
+import { PYRAMID_SCENES, PIXEL_SCENE_LIST_OFFSETS } from '../lib/noita-telescope-vm/js/pixel_scene_config.js';
 import { exposeWangOverlay, exposeWangScan, useWangKernel } from "./wasm-wang.ts";
 import { transform } from "esbuild";
 import { dirname, resolve } from "node:path";
@@ -451,12 +452,28 @@ export function projectWorkerSpawns(packet, data, pw, short, elevators) {
       "false",
     );
     if (source.includes("export async function loadPixelSceneData") &&
-        !source.includes("export function ensureScenePixels"))
+        !source.includes("export function ensureScenePixels")) {
       replaceExpected(
         /import \{ loadPNG \} from (['"]\.\/png_sanitizer\.js['"]);/,
         "import { loadPNG as loadPNGWithBitmap } from $1;\nconst loadPNG = url => loadPNGWithBitmap(url, { bitmap: false });",
         "scene PNG import",
       );
+      // The approximate fork lists the Pyramid shell only. Its four room
+      // pools use Crypt images, scanned with the Pyramid callback table.
+      const hash = createHash('sha256').update(code.replace(/\r\n/g, '\n')).digest('hex');
+      if (hash !== '69e13ffdac37ef0f5d44b247c24c811c77c57e4b2c39f6021fed7c178f632770')
+        throw new Error(`Review changed Telescope Pyramid rooms: ${id}`);
+      const { extras: _shell, ...rooms } = PYRAMID_SCENES;
+      const offsets = Object.entries(PIXEL_SCENE_LIST_OFFSETS.pyramid).map(([name, [x, y]]) =>
+        `if (scene_list === pyramidRooms.${name}) { x += ${x}; y += ${y}; }`).join('\n');
+      replaceExpected(/getBiomeAlias\(biome\)/,
+        "(biome === 'pyramid' && scene.dir ? scene.dir : getBiomeAlias(biome))", 'Pyramid room folder');
+      // pyramid.lua adjusts the callback position before the scene roll.
+      replaceExpected(/export function loadRandomPixelScene\([^\n]*\) \{/,
+        `$&\n    if (biomeName === 'pyramid') { ${offsets} }`, 'Pyramid room placement');
+      source += `\nconst pyramidRooms = ${JSON.stringify(rooms)};
+Object.assign(PIXEL_SCENE_BIOME_MAP.pyramid, pyramidRooms);\n`;
+    }
     if (/import\(['"]\.\/gl\/material_atlas\.js['"]\)/.test(source)) {
       // This import MUST stay dynamic. utils -> pixel_scene_generation ->
       // material_atlas -> potion_config otherwise forms a static cycle, and
