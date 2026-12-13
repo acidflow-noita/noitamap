@@ -1,6 +1,40 @@
 import { expect, it } from 'vitest';
 import { decodeMaterialRuns, decodeTextureWords, encodeMaterialRuns, encodeTextureWords, materialPairTexture } from '../src/telescope/terrain-upload-codec';
 
+it.each([32, 28])('keeps all pair bits when a run crosses an eight-column stripe or a %i-cell row', columns => {
+  const cells = columns * 1024;
+  const coverage = new Uint32Array(cells), materials = new Uint16Array(cells);
+  // Different local palettes, including a negative zero, NaN payload and
+  // repeated material-only entries. The second width has a partial stripe.
+  for (let n = 0; n < 768; n++) {
+    const i = n * 33;
+    coverage.fill(n % 3 ? 0x80000000 : 0x7fa12345, i, i + 31);
+    materials.fill((n % 115) + 1, i, i + 31);
+    materials[i + 31] = 65535;
+  }
+  const runs = encodeMaterialRuns(new Float32Array(coverage.buffer), materials)!;
+  const packed = materialPairTexture(runs, cells, columns)!;
+  expect(packed.indices).toBeInstanceOf(Uint8Array);
+  expect(packed.width).toBe(256);
+  expect(packed.height).toBe(2 * Math.ceil(columns / 8));
+  const raw = new Uint32Array(packed.data.buffer);
+  for (let i = 0; i < cells; i++) {
+    const at = Math.floor((i % columns) / 8) * 512 + packed.indices[i];
+    if (raw[at] !== coverage[i] || packed.data[at + 256] !== materials[i])
+      throw Error('Wrong material at ' + i);
+  }
+});
+
+it('uses the lossless whole-world table if a stripe exceeds 255 nonempty pairs', () => {
+  const cells = 32768, coverage = new Float32Array(cells), materials = new Uint16Array(cells);
+  for (let i = 0; i < 256; i++) materials[i] = i + 1;
+  const runs = encodeMaterialRuns(coverage, materials)!;
+  const packed = materialPairTexture(runs, cells, 8)!;
+  expect(packed.indices).toBeInstanceOf(Uint16Array);
+  expect(packed.height).toBe(2);
+  for (let i = 0; i < 257; i++) expect(packed.data[packed.width + packed.indices[i]]).toBe(materials[i]);
+});
+
 it('keeps exact material pairs across both run limits, collisions and unaligned views', () => {
   const raw = new Uint32Array(100007).subarray(1, -1);
   const mat = new Uint16Array(raw.length + 3).subarray(1, -2);

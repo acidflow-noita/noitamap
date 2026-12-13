@@ -273,7 +273,9 @@ export class SharedInstantTerrainResources {
           ),
         ),
         cov: own(pairs ? createR32FTexture(gl, pairs) : createCoverageLatticeTexture(gl, engine.lattice)),
-        latMat: own(createMaterialLatticeTexture(gl, pairs ? { GW, GH, mat: pairs.indices } : engine.lattice)),
+        latMat: own(pairs?.indices instanceof Uint8Array
+          ? createRegionAtlasTexture(gl, { width: GW, height: GH, data: pairs.indices })
+          : createMaterialLatticeTexture(gl, pairs ? { GW, GH, mat: pairs.indices } : engine.lattice)),
         engTable: own(
           createFloatTableTexture(gl, liquids),
         ),

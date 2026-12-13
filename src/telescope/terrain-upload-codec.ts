@@ -7,8 +7,11 @@ type Runs = {
 };
 const SLOTS = 1024;
 export const pairTextureWidth = SLOTS + 1;
+export const pairStripeShift = 3;
+const stripeWidth = 1 << pairStripeShift;
 const EMPTY_RUN = 0x8000;
-const MAX_CELLS = Math.trunc(70 * 512 / 10) * Math.trunc(48 * 512 / 10);
+const MAX_COLUMNS = Math.trunc(70 * 512 / 10);
+const MAX_CELLS = MAX_COLUMNS * Math.trunc(48 * 512 / 10);
 const MAX_TEXTURE_WORDS = 16 * 1024 * 1024;
 
 /** Zero runs span up to 32,768 cells, including gaps between claimed chunks.
@@ -77,11 +80,56 @@ export function decodeMaterialRuns(packet: Runs, cells: number) {
   return { cov: new Float32Array(raw.buffer), mat };
 }
 
+/** A world can contain hundreds of distinct material and coverage pairs.
+ * Eight adjacent columns usually fit in one byte. Use local slot zero for
+ * empty cells and retain the full-width format if any stripe overflows. */
+function stripeTexture({ runs, coverage, materials }: Runs, cells: number, columns: number) {
+  const stripes = Math.ceil(columns / stripeWidth);
+  const width = 256, height = 2 * stripes;
+  if (width * height * 4 >= cells) return;
+  const data = new Float32Array(width * height), raw = new Uint32Array(data.buffer);
+  const indices = new Uint8Array(cells);
+  const slots = new Uint8Array(stripes * SLOTS), counts = new Uint16Array(stripes);
+  let p = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const token = runs[i];
+    if (token >= EMPTY_RUN) {
+      p += token - EMPTY_RUN + 1;
+      continue;
+    }
+    const pair = token & (SLOTS - 1), end = p + (token >>> 10) + 1;
+    if (end > cells) return;
+    do {
+      const x = p % columns;
+      const stripe = x >> pairStripeShift;
+      const address = stripe * SLOTS + pair;
+      let slot = slots[address];
+      if (!slot) {
+        slot = ++counts[stripe];
+        if (slot >= width) return;
+        slots[address] = slot;
+        const at = stripe * 2 * width + slot;
+        raw[at] = coverage[pair];
+        data[at + width] = materials[pair];
+      }
+      // Runs can cross both a stripe boundary and the short last stripe
+      // at the end of a Nightmare or NG+ row.
+      const stop = Math.min(end, p + columns - x, p + stripeWidth - (x & (stripeWidth - 1)));
+      while (p < stop) indices[p++] = slot;
+    } while (p < end);
+  }
+  if (p === cells) return { width, height, data, indices };
+}
+
 /** Build after successful encoding or decoding in the upload worker. An
  * empty range maps to slot zero. The first float row preserves coverage
  * bits and the second holds integer IDs, all exactly representable in f32. */
-export function materialPairTexture(packet: Runs, cells: number) {
+export function materialPairTexture(packet: Runs, cells: number, columns?: number) {
   if (!Number.isSafeInteger(cells) || cells < 1 || cells > MAX_CELLS) return;
+  if (columns !== undefined && Number.isInteger(columns) && columns > 0 && columns <= MAX_COLUMNS && cells % columns === 0) {
+    const compact = stripeTexture(packet, cells, columns);
+    if (compact) return compact;
+  }
   const { runs, coverage, materials } = packet;
   const width = pairTextureWidth, data = new Float32Array(width * 2);
   new Uint32Array(data.buffer).set(coverage, 1);

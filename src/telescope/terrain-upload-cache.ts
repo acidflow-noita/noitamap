@@ -125,7 +125,7 @@ function withPairs(upload: RestoredUpload, compact: CompactUpload, indexed: bool
   if (!indexed) return upload;
   const grid = compact.engine.lattice;
   // The original two textures remain valid if the optional allocation fails.
-  try { return { ...upload, pairs: materialPairTexture(grid, grid.GW * grid.GH) }; }
+  try { return { ...upload, pairs: materialPairTexture(grid, grid.GW * grid.GH, grid.GW) }; }
   catch { return upload; }
 }
 

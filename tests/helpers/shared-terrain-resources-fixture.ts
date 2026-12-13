@@ -340,8 +340,9 @@ export async function verifySharedTerrainResources() {
   const upload = await buildSharedTerrainUpload(generation.tileLayers, generation.biomeData, options,
     shaftRenderer.gl.getParameter(shaftRenderer.gl.MAX_TEXTURE_SIZE));
   const grid = upload.engine.lattice, runs = encodeMaterialRuns(grid.cov, grid.mat);
-  const pairs = runs && materialPairTexture(runs, grid.mat.length);
-  if (!pairs) throw Error('Expected indexed terrain upload');
+  if (!runs) throw Error('Expected a compressible material lattice');
+  const pairs = materialPairTexture(runs, grid.mat.length, grid.GW);
+  if (!(pairs?.indices instanceof Uint8Array)) throw Error('Expected an eight-bit striped terrain upload');
   await shaftOwner.ensureResources(generation.tileLayers, generation.biomeData,
     { ...options, upload: { ...upload, pairs } });
   const indexedUploadedBytes = payloadBytes("elevator");
@@ -391,6 +392,19 @@ export async function verifySharedTerrainResources() {
   const elevatorDeletes = trace.deletes.filter((entry: any) => entry.phase === "elevator").map((entry: any) => entry.texture);
   const elevatorTexturesReleased = elevatorCreates.length === elevatorDeletes.length &&
     elevatorCreates.every((texture: any) => elevatorDeletes.includes(texture));
+  // Reuse the same shader with the whole-world table for unusual levels
+  // where a single stripe needs more than 255 distinct pairs.
+  phase('wide-pair-fallback');
+  const wide = materialPairTexture(runs, grid.mat.length);
+  if (!(wide?.indices instanceof Uint16Array)) throw Error('Expected whole-world material table');
+  await shaftOwner.ensureResources(generation.tileLayers, generation.biomeData,
+    { ...options, upload: { ...upload, pairs: wide } });
+  for (const sample of samples) {
+    shaftOwner.setPlane(sample.plane);
+    if (difference(expected.get(sample)!, pixels(shaftRenderer, () => shaftOwner.render(view(sample)))))
+      throw Error('Whole-world material table changed pixels');
+  }
+  shaftOwner.invalidate();
   if (shaftRenderer.program) shaftRenderer.gl.deleteProgram(shaftRenderer.program);
   return { samples: compared, comparedPixels, mixedSamples, materialSamples, retentionCompression,
     planeChunkFormats, elevatorChunkFormats,

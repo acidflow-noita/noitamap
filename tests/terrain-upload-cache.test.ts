@@ -142,7 +142,8 @@ it('stores complete uploads losslessly, rejects damaged payloads and can still r
   expect(restored.pairs).toBeUndefined();
   const indexed = await readTerrainUpload('world', 4096, undefined, true);
   expect(indexed?.pairs?.indices.length).toBe(lattice.cov.length);
-  expect(indexed?.pairs?.data[indexed.pairs.indices[51]]).toBe(-1);
+  expect(indexed?.pairs?.indices).toBeInstanceOf(Uint8Array);
+  expect(indexed?.pairs?.data[(51 >> 3) * 512 + indexed.pairs.indices[51]]).toBe(-1);
   expect(stored.pairs).toBeUndefined();
   for (const [a, b] of [[lattice.cov, restored.engine.lattice.cov], [lattice.mat, restored.engine.lattice.mat],
     [atlas.data, restored.resources.atlas.data], [fresh.liquids.data, restored.liquids.data]]) {

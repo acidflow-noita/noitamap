@@ -106,7 +106,7 @@ describe.skipIf(process.platform !== "linux")("shared terrain resources with nat
     expect(result.referenceLargeUploads).toBe(result.sharedLargeUploads * 3);
     expect(result.sharedLargeUploads).toBeGreaterThanOrEqual(3);
     expect(result.sharedUploadedBytes).toBeLessThan(result.referenceUploadedBytes);
-    expect(result.indexedUploadedBytes).toBeLessThan(result.sharedUploadedBytes - 32 * 1024 * 1024);
+    expect(result.indexedUploadedBytes).toBeLessThan(result.sharedUploadedBytes - 40 * 1024 * 1024);
     expect(result.smallBytesPerPlane).toBeGreaterThan(0);
     expect(result.allPlaneUploadedBytes).toBe(result.smallBytesPerPlane * 3);
     expect(result.switchUploads).toBe(0);
