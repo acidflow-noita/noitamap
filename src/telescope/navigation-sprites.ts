@@ -5,6 +5,8 @@ type Pass = {
   layers: Map<object, SpriteBatch>;
   scratch?: OffscreenCanvasRenderingContext2D;
   painted: boolean;
+  direct: boolean;
+  projected: number;
   failed: boolean;
 };
 
@@ -24,8 +26,26 @@ export function drawNavigationSprites(ctx: CanvasRenderingContext2D, source: obj
     pass.failed = true;
     return false;
   }
-  if (!copy) pass.painted = true;
+  if (copy) pass.direct = false;
+  else { pass.painted = true; pass.projected++; }
   return true;
+}
+
+/** The mountain border belongs below the scenes. Reuse the patch texture
+ * before the first sprite batch so an otherwise empty screen-sized Canvas
+ * never has to be sent to the compositor just for this small strip. */
+export function navigationBorderPainter(ctx: CanvasRenderingContext2D, source: object) {
+  const pass = active.get(ctx);
+  if (!pass?.direct || !pass.layers.has(source) || pass.failed) return;
+  return (border: OffscreenCanvasRenderingContext2D | undefined, left: number, top: number) => {
+    if (!border) { pass.direct = false; return; }
+    if (pass.failed) return;
+    try {
+      const pixels = border.getImageData(0, 0, border.canvas.width, border.canvas.height);
+      if (!pass.renderer.paintPatch(ctx, pixels, left, top, pass.painted ? 'over' : 'first')) pass.failed = true;
+      else pass.painted = true;
+    } catch { pass.failed = true; }
+  };
 }
 
 /** Paint the few visible patches between the scene and marker batches.
@@ -62,11 +82,20 @@ export class NavigationSprites {
   private renderer?: SpriteRenderer;
   private layers = new Map<object, SpriteBatch>();
   private visible = false;
+  private hidden?: { canvas: HTMLCanvasElement; visibility: string };
   private idle?: number;
 
   constructor(private viewer: any) {}
 
-  private show(visible: boolean) {
+  private show(visible: boolean, empty?: HTMLCanvasElement) {
+    if (this.hidden && this.hidden.canvas !== empty) {
+      this.hidden.canvas.style.visibility = this.hidden.visibility;
+      this.hidden = undefined;
+    }
+    if (empty && !this.hidden) {
+      this.hidden = { canvas: empty, visibility: empty.style.visibility };
+      empty.style.visibility = 'hidden';
+    }
     if (visible !== this.visible) {
       this.visible = visible;
       this.renderer!.surface.style.visibility = visible ? 'visible' : 'hidden';
@@ -112,7 +141,8 @@ export class NavigationSprites {
     this.show(false);
   }
 
-  draw(ctx: CanvasRenderingContext2D, items: any[], draw: () => void, exact = draw, scratch?: OffscreenCanvasRenderingContext2D) {
+  draw(ctx: CanvasRenderingContext2D, items: any[], draw: () => void, exact = draw, scratch?: OffscreenCanvasRenderingContext2D,
+    direct = false) {
     const vp = this.viewer.viewport;
     const [scene, markers] = items;
     const canvas = ctx.canvas;
@@ -156,7 +186,7 @@ export class NavigationSprites {
       return native();
     }
     const renderer = this.renderer!;
-    const pass: Pass = { renderer, scratch, layers: this.layers, painted: false, failed: false };
+    const pass: Pass = { renderer, scratch, direct, projected: 0, layers: this.layers, painted: false, failed: false };
     active.set(ctx, pass);
     try { draw(); } finally { active.delete(ctx); }
     if (pass.failed || !pass.painted) {
@@ -172,7 +202,9 @@ export class NavigationSprites {
       surface.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
       canvas.after(surface);
     }
-    this.show(true);
+    // Hide the original surface only if both batches were projected.
+    // A fallback draw or copied scene still needs its Canvas pixels.
+    this.show(true, pass.direct && pass.projected === items.length ? canvas : undefined);
   }
 
   destroy() {

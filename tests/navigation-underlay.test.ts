@@ -154,3 +154,35 @@ it('resolves fractional nearest samples even when a selected row and column inte
       Buffer.from(moving.getImageData(left, top, width, height).data))).toBe(0);
   }
 });
+
+it('presents the biome and sky in the same 4K canvas without affecting the normal or resized view', () => {
+  const f = fixture();
+  f.background.width = f.sky.width = 3840;
+  f.background.height = f.sky.height = 2082;
+  f.background.style.visibility = 'visible';
+  Object.assign(f.below, { blendSketch: vi.fn() });
+  f.cost(60);
+  f.draw(); f.draw(); f.draw();
+  expect(f.pass.combined).toBe(true);
+  expect(f.sky.parentElement).toBeNull();
+  expect((f.below as any).blendSketch).toHaveBeenCalledOnce();
+  expect(f.background.style.visibility).toBe('hidden');
+  expect(f.ctx.drawImage).toHaveBeenLastCalledWith(f.background, 0, 0);
+  const output = { drawImage: vi.fn() };
+  f.pass.snapshot(output as any);
+  expect(output.drawImage).toHaveBeenCalledOnce();
+  expect(output.drawImage).toHaveBeenCalledWith(f.background.previousElementSibling!.firstElementChild, 0, 0);
+  f.capture.getFullyLoaded = () => false;
+  f.draw();
+  expect(f.pass.combined).toBe(false);
+  expect(f.background.style.visibility).toBe('visible');
+  f.capture.getFullyLoaded = () => true;
+  f.draw();
+  expect(f.pass.combined).toBe(true);
+  f.background.width = 1920; f.background.height = 1002;
+  f.draw(); f.draw(); f.draw();
+  expect(f.pass.combined).toBe(false);
+  expect(f.background.style.visibility).toBe('visible');
+  f.pass.clear();
+  expect(f.background.previousElementSibling).toBeNull();
+});

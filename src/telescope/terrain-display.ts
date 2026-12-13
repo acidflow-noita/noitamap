@@ -122,11 +122,11 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
       try { this.context.resetTransform(); this.context.drawImage(spriteDrawer.canvas, 0, 0); }
       finally { this.context.restore(); }
     };
-    if (sprites) sprites.draw(this.context, above, paint, paintReduced, spriteDrawer?.context);
+    if (sprites) sprites.draw(this.context, above, paint, paintReduced, spriteDrawer?.context, backdrop?.combined);
     else paint();
     display.snapshot = output => {
       backdrop?.snapshot(output);
-      output.drawImage(background, 0, 0);
+      if (!backdrop?.combined) output.drawImage(background, 0, 0);
       output.save();
       output.scale(density, density); output.transform(...matrix);
       if (clipped) {

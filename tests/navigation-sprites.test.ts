@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { drawNavigationSprites, navigationEdgePainter, NavigationSprites } from '../src/telescope/navigation-sprites';
+import { drawNavigationSprites, navigationBorderPainter, navigationEdgePainter, NavigationSprites } from '../src/telescope/navigation-sprites';
 
 const gl = vi.hoisted(() => ({
   prepare: vi.fn(), draw: vi.fn(), paintPatch: vi.fn(), release: vi.fn(), destroy: vi.fn(),
@@ -20,7 +20,7 @@ function fixture() {
   let idle: IdleRequestCallback | undefined;
   vi.stubGlobal('requestIdleCallback', (f: IdleRequestCallback) => { idle = f; return 1; });
   vi.stubGlobal('cancelIdleCallback', () => { idle = undefined; });
-  const canvas = { parentElement: {}, width: 1280, height: 720, after: vi.fn() };
+  const canvas = { parentElement: {}, style: { visibility: 'visible' }, width: 1280, height: 720, after: vi.fn() };
   const ctx = { canvas, globalAlpha: 1, drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
   const viewer = { viewport: {
     getZoom: () => 0.00001, getCenter: () => ({ x: 0, y: 0 }),
@@ -225,4 +225,35 @@ it('keeps the exact reduced painter available without WebGL batches or an idle s
   expect(regular).not.toHaveBeenCalled();
   expect(reduced).toHaveBeenCalledOnce();
   f.overlay.destroy();
+});
+
+it('places the border before both sprite batches and only hides an empty original surface', () => {
+  const f = fixture(), image = {} as ImageData, exact = vi.fn();
+  const patch = { canvas: { width: 80, height: 80 }, getImageData: vi.fn(() => image) };
+  const frame = (copy = false, missing = false) => f.overlay.draw(f.ctx, f.items, () => {
+    const scene = f.items[0].source;
+    if (!copy) navigationBorderPainter(f.ctx, scene)?.(missing ? undefined : patch as any, -2, 5);
+    drawNavigationSprites(f.ctx, scene, copy);
+    drawNavigationSprites(f.ctx, f.items[1].source);
+  }, exact, undefined, true);
+  gl.paintPatch.mockReturnValue(true);
+  frame();
+  expect(gl.paintPatch).toHaveBeenCalledWith(f.ctx, image, -2, 5, 'first');
+  expect(gl.draw.mock.calls.map(row => row[2])).toEqual(['over', 'over']);
+  expect(f.canvas.style.visibility).toBe('hidden');
+  frame(true);
+  expect(f.canvas.style.visibility).toBe('visible');
+  frame();
+  frame(false, true);
+  expect(f.canvas.style.visibility).toBe('visible');
+  gl.paintPatch.mockReturnValueOnce(false);
+  frame();
+  expect(exact).toHaveBeenCalledOnce();
+  expect(f.canvas.style.visibility).toBe('visible');
+  frame();
+  f.overlay.draw(f.ctx, f.items, () => drawNavigationSprites(f.ctx, f.items[1].source), exact, undefined, true);
+  expect(f.canvas.style.visibility).toBe('visible');
+  frame();
+  f.overlay.destroy();
+  expect(f.canvas.style.visibility).toBe('visible');
 });

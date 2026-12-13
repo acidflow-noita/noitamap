@@ -17,6 +17,8 @@ export class NavigationUnderlay {
   private bounds?: Rect;
   private tiles?: NearestTiles;
   private unsupported = false;
+  private priorVisibility?: string;
+  private combine = false;
   private reset = () => { this.slow = 0; this.below.viewer.forceRedraw(); };
 
   private releaseSky() {
@@ -43,10 +45,14 @@ export class NavigationUnderlay {
       const canvas = document.createElement('canvas');
       const context = canvas.getContext('2d');
       if (!context) { this.unsupported = true; return; }
+      // Above four megapixels two extra transparent canvas uploads can
+      // dominate a frame. Paint into the map directly on those wide views.
+      this.combine = width * height > 4 * 1024 * 1024;
       const stack = this.stack = document.createElement('div');
       stack.className = 'map-tile-layers';
       stack.setAttribute('aria-hidden', 'true');
       stack.style.cssText = 'position:absolute;inset:0;overflow:hidden;isolation:isolate;pointer-events:none';
+      if (this.combine) stack.style.isolation = 'auto';
       canvas.style.cssText = this.background.style.cssText;
       canvas.addEventListener('contextrestored', this.reset);
       stack.append(canvas);
@@ -65,7 +71,7 @@ export class NavigationUnderlay {
         } finally { context.restore(); }
       };
       map.blendSketch = (options: any) => {
-        if (options.compositeOperation !== 'lighter' || !options.bounds)
+        if (this.combine || options.compositeOperation !== 'lighter' || !options.bounds)
           return this.below.blendSketch.call(map, options);
         const image: HTMLCanvasElement = map.sketchCanvas;
         if (this.sky !== image) {
@@ -86,6 +92,15 @@ export class NavigationUnderlay {
   }
 
   get visible() { return !!this.stack?.parentElement; }
+  get combined() { return this.priorVisibility !== undefined; }
+
+  private hide() {
+    if (this.priorVisibility !== undefined) {
+      this.background.style.visibility = this.priorVisibility;
+      this.priorVisibility = undefined;
+    }
+    this.stack?.remove();
+  }
 
   private supports(item: any, scale: number) {
     if (item.opacity !== 1 || item.getRotation?.(true) || item.getFlip?.() || item.getClip?.() ||
@@ -136,16 +151,25 @@ export class NavigationUnderlay {
     if (moving && this.slow >= 2) {
       const map = this.prepare(width, height);
       if (map && !map.context.isContextLost?.() && !map.sketchContext?.isContextLost?.()) {
-        if (!this.visible) this.background.before(this.stack!);
+        if (!this.visible) {
+          this.background.before(this.stack!);
+          if (this.combine) {
+            this.priorVisibility = this.background.style.visibility;
+            this.background.style.visibility = 'hidden';
+          }
+        }
         this.tiles!.reset();
         this.bounds = undefined;
         original.call(map, items.slice(0, split));
         if (this.sky) this.sky.style.display = this.bounds ? 'block' : 'none';
         original.call(this.below, items.slice(split));
+        // Keep the original biome raster and submit both layers on the
+        // same animation tick. A transferred canvas can trail the camera.
+        if (this.combine) map.context.drawImage(this.background, 0, 0);
         return;
       }
     }
-    if (this.visible) this.stack!.remove();
+    if (this.visible) this.hide();
     const t = performance.now();
     original.call(this.below, items);
     // Wait for repeated expensive paints. Below 11 ms the ordinary path
@@ -171,7 +195,7 @@ export class NavigationUnderlay {
   }
 
   clear() {
-    this.stack?.remove();
+    this.hide();
     if (this.map) {
       this.map.canvas.removeEventListener('contextrestored', this.reset);
       this.map.canvas.width = this.map.canvas.height = 0;
@@ -181,6 +205,7 @@ export class NavigationUnderlay {
     this.bounds = undefined;
     this.map = undefined;
     this.tiles = undefined;
+    this.combine = false;
     this.slow = 0;
   }
 }

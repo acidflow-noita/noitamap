@@ -23,19 +23,22 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   // During wide navigation the border remains below the GPU scene layer.
   // Reduce it with the stationary painter's nearest samples, then copy 1:1.
   // A 512px patch at 0.15× fits in 80px including both fractional edges.
+  type Upload = (border: OffscreenCanvasRenderingContext2D | undefined, left: number, top: number) => void;
   let reduced: OffscreenCanvasRenderingContext2D | null | undefined;
-  function paint(ctx: CanvasRenderingContext2D, image: ImageBitmap, x: number, y: number) {
+  function paint(ctx: CanvasRenderingContext2D, image: ImageBitmap, x: number, y: number, upload?: Upload) {
     const m = ctx.getTransform();
+    const original = () => { upload?.(undefined, 0, 0); ctx.drawImage(image, x, y); };
     if (typeof OffscreenCanvas === 'undefined' || m.b || m.c || m.a <= 0 || m.d <= 0 || Math.max(m.a, m.d) > .15)
-      return ctx.drawImage(image, x, y);
+      return original();
     if (reduced === undefined) reduced = new OffscreenCanvas(80, 80).getContext('2d', { willReadFrequently: true });
-    if (!reduced || reduced.isContextLost?.()) return ctx.drawImage(image, x, y);
+    if (!reduced || reduced.isContextLost?.()) return original();
     const left = Math.floor(x * m.a + m.e) - 1, top = Math.floor(y * m.d + m.f) - 1;
     reduced.resetTransform();
     reduced.clearRect(0, 0, 80, 80);
     reduced.imageSmoothingEnabled = false;
     reduced.setTransform(m.a, 0, 0, m.d, m.e - left, m.f - top);
     reduced.drawImage(image, x, y);
+    if (upload) return upload(reduced, left, top);
     ctx.save();
     try { ctx.resetTransform(); ctx.drawImage(reduced.canvas, left, top); }
     finally { ctx.restore(); }
@@ -80,10 +83,10 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   }
   return {
     contains(area: Bounds) { return patches.some(p => overlaps(p, area)); },
-    viewport(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number) {
+    viewport(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, upload?: Upload) {
       for (const patch of patches) {
         if (!overlaps(patch, area)) continue;
-        if (patch.bitmap) paint(ctx, patch.bitmap, patch.x - ox, patch.y - oy);
+        if (patch.bitmap) paint(ctx, patch.bitmap, patch.x - ox, patch.y - oy, upload);
         else if (!patch.pending) void load(patch).catch(error => { if (!disposed) console.warn('[Terrain] Mountain border unavailable', error); });
       }
     },

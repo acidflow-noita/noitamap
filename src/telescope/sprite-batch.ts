@@ -222,22 +222,22 @@ export class SpriteRenderer {
 
   /** A native 256px patch and its 1:8 overview both fit at their display
    * scales. Reuse one texture and one quad, with a pixel margin for clipping. */
-  paintPatch(ctx: CanvasRenderingContext2D, pixels: ImageData, left: number, top: number): boolean {
+  paintPatch(ctx: CanvasRenderingContext2D, pixels: ImageData, left: number, top: number, mode: 'first' | 'over' = 'over'): boolean {
     const gl = this.gl, side = SpriteRenderer.patchSide;
-    if (!this.overlay || !gl || gl.isContextLost() || pixels.width > side || pixels.height > side) return false;
+    if (!this.overlay || gl === null || gl?.isContextLost() || pixels.width > side || pixels.height > side) return false;
     const batch = this.patch ??= { width: side, height: side,
       vertices: new Float32Array(8), atlas: [{ image: pixels, x: 0, y: 0 }] };
     batch.vertices.set([left, top, pixels.width, pixels.height, 0, 0, pixels.width, pixels.height]);
     batch.atlas[0].image = pixels;
     const layer = this.layers.get(batch);
-    if (layer) {
+    if (layer && gl) {
       gl.bindTexture(gl.TEXTURE_2D, layer.texture);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.vertices);
     }
     ctx.save();
-    try { ctx.resetTransform(); return this.draw(ctx, batch, 'over'); }
+    try { ctx.resetTransform(); return this.draw(ctx, batch, mode); }
     finally { ctx.restore(); }
   }
 

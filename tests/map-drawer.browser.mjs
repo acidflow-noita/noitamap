@@ -156,6 +156,10 @@ try {
     await new Promise(resolve => setTimeout(resolve, 50));
     lose.restoreContext();
     await restoredOverlay;
+    if (!layer.paintPatch(context, edges, 0, 0, 'first') || read(1, 0) !== '255,255,0,255')
+      throw Error('The border could not open a frame after graphics recovery');
+    if (!layer.draw(context, upper, 'over') || read(3, 2) !== '0,51,255,255')
+      throw Error('A scene did not cover the border');
     patchFrame();
     layer.destroy();
     if (layer.patch || layer.layers.size) throw Error('Patch survived renderer teardown');

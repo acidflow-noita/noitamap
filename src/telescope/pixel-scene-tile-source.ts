@@ -1,5 +1,5 @@
 import { packScenes, useSpriteBatch, type SpriteRenderer } from './sprite-batch';
-import { drawNavigationSprites, navigationEdgePainter } from './navigation-sprites';
+import { drawNavigationSprites, navigationEdgePainter, navigationBorderPainter } from './navigation-sprites';
 import { createPaintOrder } from './paint-order';
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
@@ -98,11 +98,11 @@ export function createPixelSceneTileSource(options: {
     return drawViewportArt(context, item, viewport, width, height, bounds => {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
-      edges?.borders.viewport(context, area, originX, originY);
       const paint = edges && navigationEdgePainter(context, source);
       // Cap sparse uploads at eight patches (about 2 MiB even at the
       // largest projection). Denser sets use the original Canvas pass.
       const copy = edges?.hasVisibleDetail(area, bounds.scale, paint ? 8 : 0);
+      edges?.borders.viewport(context, area, originX, originY, copy ? undefined : navigationBorderPainter(context, source));
       if (drawNavigationSprites(context, source, copy)
         || (batch && useSpriteBatch(bounds, width, height) && options.renderer?.draw(context, batch))) {
         edges?.viewport(context, area, bounds.scale, originX, originY, copy ? undefined : paint);
