@@ -206,3 +206,30 @@ it('keeps small run-specific images separate from large backgrounds, winter temp
   for (const name of ['crypt.png', 'winter_caves_2.png'])
     expect(page('wang_tiles', name)).toEqual(page('main', 'data/wang_tiles/' + name));
 });
+
+it('packs one lossless background per file and preserves transparent PNG overrides', async () => {
+  const { default: sharp } = await import('sharp');
+  const root = await fixture(), dir = resolve(root, 'public/biome_bg');
+  const opaque = await readFile('public/biome_bg/background_coalmine.png');
+  const translucent = await sharp({ create: { width: 64, height: 64, channels: 4,
+    background: { r: 70, g: 90, b: 20, alpha: 0.5 } } }).png().toBuffer();
+  await writeFile(resolve(dir, 'opaque.png'), opaque);
+  await writeFile(resolve(dir, 'alpha.png'), translucent);
+  const prepared = await buildRuntimeAssets(root);
+  const manifest = prepared.manifests.biome_backgrounds;
+  const index: RuntimeAssetIndex = JSON.parse(prepared.assets.get(manifest.file)!.toString());
+  expect(Object.keys(index.entries)).toEqual(['alpha.png', 'opaque.webp']);
+  expect(index.pages).toHaveLength(1);
+  const page = prepared.assets.get(index.pages[0].file)!;
+  expect(page.length).toBeLessThan(opaque.length + translucent.length);
+  const read = (name: string) => {
+    const [, start, length] = index.entries[name];
+    return page.subarray(start, start + length);
+  };
+  expect(read('alpha.png')).toEqual(translucent);
+  const pixels = (bytes: Buffer) => sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const [before, after] = await Promise.all([pixels(opaque), pixels(read('opaque.webp'))]);
+  expect(after.info).toMatchObject({ width: before.info.width, height: before.info.height, channels: 4 });
+  expect(after.data.equals(before.data)).toBe(true);
+  expect(await readFile(resolve(dir, 'opaque.png'))).toEqual(opaque);
+});

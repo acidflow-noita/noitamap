@@ -102,7 +102,7 @@ async function loadTexture(path: string, pack: Awaited<ReturnType<typeof getZip>
     return createImageBitmap(new Blob([await file.async('arraybuffer')], { type: 'image/png' }));
   }
   const filename = path.split('/').pop()!;
-  const entry = pack?.file(filename);
+  const entry = pack?.file(filename) ?? pack?.file(filename.replace(/\.png$/i, '.webp'));
   if (entry) {
     try { return await createImageBitmap(await entry.async('blob')); }
     catch { /* An older offline installation may only have the standalone PNG. */ }

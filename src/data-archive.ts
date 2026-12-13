@@ -54,6 +54,7 @@ class AssetEntry {
   async async<T extends keyof EntryOutputs>(type: T): Promise<EntryOutputs[T]> {
     const bytes = await readPage(this.page, this.base);
     const mime = this.name.endsWith('.png') ? 'image/png'
+      : this.name.endsWith('.webp') ? 'image/webp'
       : this.name.endsWith('.json') ? 'application/json' : 'application/octet-stream';
     const range = new Uint8Array(bytes, this.offset, this.length);
     switch (type) {

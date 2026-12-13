@@ -49,8 +49,7 @@ function renderGroup(archive, path) {
   if (/^data\/biome_impl\/[^/]+\.png$/.test(path)) return 'biome-scenes';
 }
 
-/** Build-only extraction. Pages contain the original file bytes, including PNGs;
- * no decoding, recolouring, atlas packing or extra compression takes place. */
+/** Build-only extraction. ZIP pages retain every original file byte. */
 export async function buildRuntimeAssets(root) {
   root = resolve(root);
   // Match the existing manifest's byte-based freshness, even on filesystems
@@ -76,7 +75,29 @@ export async function buildRuntimeAssets(root) {
   }
 }
 
-async function prepare(sources, backgrounds) {
+/** Transparent artwork can round differently in browser image decoders even
+ * when the encoded channels agree. Compact only opaque standalone backdrops.
+ * Preserve the original for unsupported overrides and optional build tools. */
+async function backgroundImage(source) {
+  const { name, bytes } = source;
+  if (bytes.length < 64) return source;
+  try {
+    const { default: sharp } = await import('sharp');
+    const image = sharp(bytes, { limitInputPixels: 1024 * 1024 }), meta = await image.metadata();
+    if (meta.format !== 'png' || meta.space !== 'srgb' || meta.depth !== 'uchar' || meta.hasProfile
+      || meta.orientation || meta.pages > 1) return source;
+    const original = await image.clone().ensureAlpha().raw().toBuffer();
+    for (let i = 3; i < original.length; i += 4) if (original[i] !== 255) return source;
+    const webp = await image.webp({ lossless: true, exact: true, effort: 5 }).toBuffer();
+    if (webp.length >= bytes.length) return source;
+    const { data, info } = await sharp(webp).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    if (info.width !== meta.width || info.height !== meta.height || !data.equals(original)) return source;
+    return { name: name.replace(/\.png$/i, '.webp'), bytes: webp };
+  } catch { return source; }
+}
+
+async function prepare(sources, backgroundFiles) {
+  const backgroundPage = Promise.all(backgroundFiles.map(backgroundImage));
   const assets = new Map();
   const manifests = {};
   const archiveRevisions = {};
@@ -131,8 +152,9 @@ async function prepare(sources, backgrounds) {
     for (const bucket of groupPages.values()) flush(bucket.files);
     manifests[key] = add(Buffer.from(JSON.stringify(index)), 'json');
   }
-  // All native biome backgrounds are opened together on F5. Keep their exact
-  // published PNGs in one content-addressed page, including standalone overrides.
+  // Native backdrops are opened together. Keep a single page with one copy
+  // per texture. The standalone PNGs remain available at their original URLs.
+  const backgrounds = await backgroundPage;
   const entries = {};
   let offset = 0;
   for (const { name, bytes } of backgrounds) {

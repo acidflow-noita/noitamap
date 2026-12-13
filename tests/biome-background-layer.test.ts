@@ -341,3 +341,21 @@ it('allows retry after both asynchronous and synchronous attachment failures', a
   attach();
   expect(layer.tiles.createSource).toHaveBeenCalledTimes(3);
 });
+
+it.each([true, false])('keeps the original PNG available with WebP support set to %s', async supported => {
+  const webp = new Blob(['coal'], { type: 'image/webp' }), png = new Blob(['wand'], { type: 'image/png' });
+  const file = vi.fn((name: string) => {
+    if (name === 'background_coalmine.webp') return { async: async () => webp };
+    if (name === 'background_wandcave.png') return { async: async () => png };
+    return null;
+  });
+  state.pack.mockResolvedValue({ file });
+  if (!supported) vi.mocked(createImageBitmap).mockRejectedValueOnce(new Error('Unsupported WebP'));
+  const { prepareBiomeBackgroundLayer } = await import('../src/telescope/biome-background-layer');
+  await prepareBiomeBackgroundLayer();
+  expect(createImageBitmap).toHaveBeenCalledWith(webp);
+  expect(createImageBitmap).toHaveBeenCalledWith(png);
+  expect(fetch).toHaveBeenCalledTimes(supported ? 0 : 1);
+  if (!supported) expect(fetch).toHaveBeenCalledWith('./biome_bg/background_coalmine.png?noitamap_revision=coal-revision',
+    expect.objectContaining({ cache: 'force-cache' }));
+});
