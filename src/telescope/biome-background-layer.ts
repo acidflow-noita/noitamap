@@ -233,6 +233,20 @@ export function attachBiomeBackgroundLayer(
           if (destroyed || !entry.isCurrent()) {
             removeBackground(viewer, entry); return;
           }
+          // The neutral sky can enter at index zero between queuing this
+          // layer and OSD attaching it. Recheck its place relative to the
+          // opaque capture and both sky layers before the first draw.
+          const world = viewer.world;
+          const own = world.getIndexOfItem?.(item);
+          if (own >= 0) {
+            for (let i = world.getItemCount() - 1; i > own; --i) {
+              const base = world.getItemAt(i).source;
+              if (base?.__staticBackground || base?.__seededSkyOverview || base?.__simplisticBase) {
+                world.setItemIndex(item, i);
+                break;
+              }
+            }
+          }
           entry.onAttach(item);
         },
         error: () => source.destroy(),

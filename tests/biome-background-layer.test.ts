@@ -234,6 +234,29 @@ it('paints each NG+ orb biome with its own game texture on both renderers', asyn
   expect(createBackgroundOwnership(terrain, pixels, GENERATOR_CONFIG, 0)).toBe(terrain);
 });
 
+it('places a queued biome layer above the captures when both sky sources arrive first', async () => {
+  const { prepareBiomeBackgroundLayer, attachBiomeBackgroundLayer } = await import('../src/telescope/biome-background-layer');
+  const layer = await prepareBiomeBackgroundLayer();
+  const capture = { source: { __staticBackground: true } }, sky = { source: { __seededSkyOverview: true } };
+  const detail = { source: { __seededSkyOverview: true, __seededSkyDetail: true } };
+  const terrain = { source: { __instantViewport: true } };
+  const items: any[] = [capture];
+  const viewer = { world: { getItemCount: () => items.length, getItemAt: (i: number) => items[i],
+    getIndexOfItem: (item: any) => items.indexOf(item),
+    setItemIndex: (item: any, index: number) => {
+      items.splice(items.indexOf(item), 1); items.splice(index, 0, item);
+    } }, addTiledImage: vi.fn() };
+  const order = vi.fn();
+  attachBiomeBackgroundLayer(viewer, layer, [0], () => true, () => order(items.slice()));
+  const job = viewer.addTiledImage.mock.calls[0][0], biome = { source: job.tileSource };
+  items.unshift(sky);
+  items.push(detail, terrain);
+  items.splice(job.index, 0, biome);
+  expect(items).toEqual([sky, biome, capture, detail, terrain]);
+  job.success({ item: biome });
+  expect(order).toHaveBeenCalledExactlyOnceWith([sky, capture, detail, biome, terrain]);
+});
+
 it('places independently phased PW sources below subsequent terrain layers', async () => {
   const { prepareBiomeBackgroundLayer, attachBiomeBackgroundLayer } = await import('../src/telescope/biome-background-layer');
   const layer = await prepareBiomeBackgroundLayer();
