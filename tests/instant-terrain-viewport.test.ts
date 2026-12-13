@@ -65,7 +65,7 @@ describe('live GPU buffer sizing', () => {
 });
 
 function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number,
-  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady' | 'openLive'> & { realCamera?: boolean; display?: boolean } = {}) {
+  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady' | 'openLive' | 'cachedLiveFrame'> & { realCamera?: boolean; display?: boolean } = {}) {
   OSD.pixelDensityRatio = 1;
   const viewer: any = new OSD.EventSource(), world: any = new OSD.EventSource();
   const items: any[] = [], canvas = createCanvas(32, 24), lifetime = new AbortController();
@@ -210,6 +210,38 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     f.layer.source.destroy();
     expect(gpu.parentElement).toBeNull();
     expect(f.drawer.canvas.previousSibling).toBeNull();
+  });
+
+  it('returns to the same sampling grid after a small zoom even with a denser live and cached frame', async () => {
+    const canvas = document.createElement('canvas');
+    let cached: InstantTerrainViewportPlan | undefined;
+    const liveFrame = vi.fn((plan: InstantTerrainViewportPlan) => {
+      canvas.width = plan.pixelWidth;
+      canvas.height = plan.pixelHeight;
+      return canvas;
+    });
+    const cachedLiveFrame = vi.fn(() => cached);
+    const f = fixture(undefined, undefined, { display: true, liveReady: () => true, liveFrame, cachedLiveFrame });
+    await drain(); f.image(); await drain(); f.draw(); await drain();
+    f.navigate(-480, 960, 0, 'zoom', -360); f.draw();
+    const original = f.layer.getLivePlan()!;
+    expect(original.scale).toBe(30);
+    f.navigate(-464, 928, 0, 'zoom', -348); f.draw();
+    cached = f.layer.getLivePlan()!;
+    expect(cached.scale).toBe(29);
+    const submitted = liveFrame.mock.calls.length;
+    const bounds = f.viewport.getBoundsNoRotate;
+    f.viewport.getBoundsNoRotate = (current: boolean) => current ? bounds() : new OSD.Rect(-496, -372, 992, 744);
+    f.navigate(-480, 960, 0, 'zoom', -360); f.draw();
+    expect(liveFrame).toHaveBeenCalledTimes(submitted);
+    f.viewport.getBoundsNoRotate = bounds;
+    cachedLiveFrame.mockClear();
+    f.navigate(-480, 960, 0, 'zoom', -360); f.draw();
+    expect(cachedLiveFrame).toHaveBeenCalledOnce();
+    expect(f.layer.getLivePlan()).toEqual(original);
+    expect(liveFrame).toHaveBeenCalledTimes(submitted + 1);
+    f.draw();
+    expect(liveFrame).toHaveBeenCalledTimes(submitted + 1);
   });
 
   function frameClock() {

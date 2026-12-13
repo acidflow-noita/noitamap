@@ -811,7 +811,12 @@ export function createInstantTerrainViewport(options: {
     const coverage = planArea(visible, bounds, scale);
     if (!coverage) { livePlan = undefined; return; }
     const maxScale = Math.max(1, pitch);
-    if (livePlan && livePlan.scale <= maxScale && livePlan.x <= coverage.x && livePlan.y <= coverage.y
+    // A denser grid is useful in transition, but it samples different
+    // world positions. At the destination the same camera must select the
+    // same world-aligned grid regardless of the preceding zoom direction.
+    const usable = (plan: InstantTerrainViewportPlan) =>
+      pitch === destinationPitch ? plan.scale === scale : plan.scale <= maxScale;
+    if (livePlan && usable(livePlan) && livePlan.x <= coverage.x && livePlan.y <= coverage.y
       && livePlan.x + livePlan.width >= coverage.x + coverage.width && livePlan.y + livePlan.height >= coverage.y + coverage.height && liveCanvas) {
       saveLiveView(livePlan, liveCanvas);
       return { canvas: liveCanvas, plan: livePlan, bounds };
@@ -823,7 +828,8 @@ export function createInstantTerrainViewport(options: {
     const right = Math.min(visible.width * .18, Math.max(0, destination.x + destination.width - visible.x - visible.width));
     const bottom = Math.min(visible.height * .18, Math.max(0, destination.y + destination.height - visible.y - visible.height));
     const margin = 32 * scale;
-    const region = options.cachedLiveFrame?.(coverage, maxScale) ?? fitLiveTerrainBuffer(
+    const cached = options.cachedLiveFrame?.(coverage, maxScale);
+    const region = cached && usable(cached) ? cached : fitLiveTerrainBuffer(
       planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
         width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!,
       livePlan, bounds);
