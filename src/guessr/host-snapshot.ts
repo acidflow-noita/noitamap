@@ -1,4 +1,4 @@
-import type { StreamGame, StreamParticipant } from './stream-types';
+import { publicResultReview, type StreamGame, type StreamParticipant } from './stream-types';
 
 export function submittedCounts(game: StreamGame): number[] {
   return game.session.rounds.map((_, round) => game.participants.filter(p => p.id !== game.session.host.id && p.guesses[round]?.point).length);
@@ -9,8 +9,7 @@ export function hostPlayer(game: StreamGame, player: StreamParticipant): StreamP
 }
 /** Hosting does not grant advance access to opponents' pins or future clues. */
 export function hostSnapshot(game: StreamGame): StreamGame {
-  const { reviewFlags, ...visible } = game;
-  return { ...visible, ...(game.stage === 'complete' && reviewFlags?.length ? { reviewSuggested: true as const } : {}), recentNonces: undefined, receipts: undefined, submittedCounts: submittedCounts(game),
+  return { ...publicResultReview(game), recentNonces: undefined, receipts: undefined, submittedCounts: submittedCounts(game),
     participants: game.participants.map(player => hostPlayer(game, player)),
     session: { ...game.session, token: '', rounds: game.session.rounds.map((round, i) => ({ ...round, token: '',
       clue: game.reveals[i] ? game.session.privateClues ? {frames:round.clue.frames} : round.clue

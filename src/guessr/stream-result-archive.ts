@@ -1,6 +1,6 @@
 import { openDB } from 'idb';
 import { streamResult } from './stream-state';
-import { validStreamRoundCount, STREAM_SESSION_KEY, type StreamGame, type StreamResult } from './stream-types';
+import { publicResultReview, validStreamRoundCount, STREAM_SESSION_KEY, type StreamGame, type StreamResult } from './stream-types';
 
 /** Private retry credentials stay in browser storage, outside public result data. */
 export interface ArchivedStreamResult {
@@ -24,7 +24,7 @@ export function clearCompletedHostTokens(game: StreamGame, storage: Storage = lo
   if (saved?.session.id !== game.session.id || saved.stage !== 'complete') return;
   saved.session.token = '';
   for (const round of saved.session.rounds) round.token = '';
-  try { storage.setItem(STREAM_SESSION_KEY, JSON.stringify(saved)); }
+  try { storage.setItem(STREAM_SESSION_KEY, JSON.stringify(publicResultReview(saved))); }
   catch { storage.removeItem(STREAM_SESSION_KEY); }
 }
 const fallbackPrefix = 'noitamap-guessr-archive:';
@@ -44,6 +44,7 @@ function keys(storage: Storage): string[] {
 }
 function merge(old: ArchivedStreamResult | undefined, entry: ArchivedStreamResult): ArchivedStreamResult {
   const value = { ...old, ...entry, published: !!old?.published || entry.published };
+  value.result = publicResultReview(value.result);
   value.pendingToken ??= old?.pendingToken;
   if (value.published || value.result.createdAt + 30 * 86400000 <= Date.now()) delete value.pendingToken;
   return value;
@@ -66,7 +67,10 @@ export class StreamResultArchive {
   constructor(private storage: () => Storage = () => localStorage, private makeStore = browserStore) {}
   private database(): ResultArchiveStore { return this.store ??= this.makeStore(); }
   private fallback(id: string): ArchivedStreamResult | undefined {
-    try { return read(this.storage(), fallbackPrefix + id); } catch { return undefined; }
+    try {
+      const entry = read<ArchivedStreamResult>(this.storage(), fallbackPrefix + id);
+      return entry && valid(entry.result) ? merge(undefined, entry) : undefined;
+    } catch { return undefined; }
   }
   async save(entry: ArchivedStreamResult): Promise<void> {
     if (!valid(entry.result)) throw new Error('Invalid result.');
@@ -112,7 +116,8 @@ export class StreamResultArchive {
     try {
       const stored = await this.database().get(id), backup = this.fallback(id);
       const value = backup ? merge(stored, backup) : stored && merge(undefined, stored);
-      if (value && stored?.pendingToken && !value.pendingToken) await this.save(value);
+      if (value && stored && ((stored.pendingToken && !value.pendingToken) ||
+          publicResultReview(stored.result) !== stored.result)) await this.save(value);
       return value;
     }
     catch { return this.fallback(id); }
@@ -123,7 +128,7 @@ export class StreamResultArchive {
     try { for (const key of keys(this.storage())) {
       if (!key.startsWith(fallbackPrefix)) continue;
       const entry = read<ArchivedStreamResult>(this.storage(), key);
-      if (entry && valid(entry.result)) entries.set(entry.result.id, entry);
+      if (entry && valid(entry.result)) entries.set(entry.result.id, merge(undefined, entry));
     } } catch { /* IndexedDB may still be available. */ }
     try { for (const entry of await this.database().all()) entries.set(entry.result.id, merge(entries.get(entry.result.id), entry)); }
     catch { /* Local storage fallback already collected. */ }

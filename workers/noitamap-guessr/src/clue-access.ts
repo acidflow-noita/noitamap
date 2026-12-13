@@ -8,12 +8,14 @@ import {
 import type { PreparedFrame } from '../../../src/guessr/clue-camera';
 import { ClueImages } from './clue-images';
 import type { GrantReview } from './replay-review';
+import { MAX_ROUND_VIEWS } from './review-evidence';
 import { maximumScore } from '../../../src/guessr/rules';
 
 export interface PrivateRoundImage {
   frames: PreparedFrame[];
   root: string;
   reviewOpensAt?: number;
+  reviewVisit?: number;
 }
 
 /** Per-player allowances are durable. Compressed crops can be shared within
@@ -51,14 +53,17 @@ export class ClueAccess {
       const saved = this.grants(player, roundId),
         next = grantView(saved, from, camera);
       if (!next) throw Error('View unavailable.');
-      // Record when a paid view was actually granted, after the image
-      // succeeded. Revisiting a cached view leaves the recorded time intact.
+      // Only record distinct successful grants for an authenticated visit.
       let review = saved.review;
-      if (current.reviewOpensAt !== undefined && maximumScore(next.progress) < maximumScore(saved.progress)) {
+      const prior = saved.progress;
+      if (current.reviewVisit && current.reviewOpensAt !== undefined &&
+          (camera.dx !== prior.dx || camera.dy !== prior.dy || camera.level !== prior.level)) {
         const elapsed = Math.max(0, Date.now() - current.reviewOpensAt);
-        review ??= { firstPaidMs: elapsed };
-        if (next.progress.widest > saved.progress.widest)
-          review = { ...review, widest: next.progress.widest, widestMs: elapsed };
+        const views = review?.views?.slice() ?? [];
+        const event = [elapsed, camera.dx, camera.dy, camera.level, maximumScore(next.progress), current.reviewVisit];
+        if (views.length < MAX_ROUND_VIEWS) views.push(event);
+        else views[MAX_ROUND_VIEWS - 1] = event;
+        review = { views, ...(review?.views?.length === MAX_ROUND_VIEWS && {truncated:true as const}) };
       }
       const data = JSON.stringify({ ...next, review });
       if (data !== JSON.stringify(saved))

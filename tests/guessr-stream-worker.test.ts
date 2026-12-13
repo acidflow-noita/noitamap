@@ -486,7 +486,7 @@ it('allows owner/admin removal without Pro, blocks other users and prevents re-p
   expect((await f.call('/results/' + nextId + '/delete', {}, admin.token)).status).toBe(204);
 });
 
-it('redacts review reasons from public results and requires the matching host ticket for an explicit private read', async () => {
+it('strips legacy moderation metadata and rejects the retired endpoint even with a valid host ticket', async () => {
   const f = await fixture();
   const input = await f.completed();
   await f.publish(input);
@@ -509,7 +509,7 @@ it('redacts review reasons from public results and requires the matching host ti
   );
   for (const compressed of [false, true]) {
     const id = crypto.randomUUID();
-    const raw = JSON.stringify({ ...publicResult, id, reviewFlags: flags });
+    const raw = JSON.stringify({ ...publicResult, id, reviewFlags: flags, reviewSuggested: true, hasReviewReasons: true });
     const gz = compressed
       ? new Uint8Array(
           await new Response(new Response(raw).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
@@ -525,15 +525,19 @@ it('redacts review reasons from public results and requires the matching host ti
       )
       .run(id, meta, gz, sourceId);
     const safe = (await (await f.call('/results/' + id, undefined, null)).json()) as any;
-    expect(safe.reviewSuggested).toBe(true);
-    expect(safe).not.toHaveProperty('reviewFlags');
-    expect((await f.call('/results/' + id + '/review', {}, null)).status).toBe(401);
-    expect((await f.call('/results/' + id + '/review', {}, stranger.token)).status).toBe(404);
-    const res = await f.call('/results/' + id + '/review', {}, owner.token);
-    expect(res.headers.get('Cache-Control')).toBe('no-store');
-    const details = (await res.json()) as { reasons: string[] };
-    expect(details.reasons.join(' ')).toContain('round 1');
-    expect(details).not.toHaveProperty('flags');
+    expect(safe).toEqual({ ...publicResult, id });
+    const prior = f.sqlite.prepare('SELECT owner FROM stream_results WHERE id=?').get(id) as { owner:string };
+    const old = JSON.parse(raw);
+    const retry = await persistStreamResult(f.env, prior.owner, old, streamNow);
+    expect(retry.status).toBe(200);
+    await expect(persistStreamResult(f.env, 'other-owner', old, streamNow)).rejects.toMatchObject({ status:409 });
+    old.players[0].score++;
+    await expect(persistStreamResult(f.env, prior.owner, old, streamNow)).rejects.toMatchObject({ status:409 });
+    for (const ticket of [null, stranger.token, owner.token]) {
+      const res = await f.call('/results/' + id + '/review', {}, ticket);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Game route not found.' });
+    }
   }
 });
 

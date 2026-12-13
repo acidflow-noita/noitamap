@@ -3,7 +3,7 @@ import { leaderboardSince } from '../../../src/guessr/scoreboard-query';
 import { rememberResultColors } from './result-colors';
 import { ImageGameError } from '../../../src/guessr/image-game-server';
 import type { StreamPublishedResult } from '../../../src/guessr/stream-types';
-import { STREAM_MAX_DOCUMENT_BYTES } from '../../../src/guessr/stream-types';
+import { publicResultReview, STREAM_MAX_DOCUMENT_BYTES } from '../../../src/guessr/stream-types';
 import { readStoredResult, type StoredResultBody, encodeStoredResult, STREAM_STORAGE_BUDGET_BYTES, STREAM_RESULT_OVERHEAD_BYTES } from './result-storage';
 import type { Database, Env } from './index';
 interface StoredResult { owner: string; digest: string; result_json: string }
@@ -11,6 +11,8 @@ const json = (value: unknown, status = 200) => Response.json(value, { status, he
 /** Trusted coordinator publication. Admission limits must not block finishing games. */
 export async function persistStreamResult(env: Env, owner: string, result: StreamPublishedResult,
   hostVerifiedAt: number, now = Date.now(), replayBytes = 0): Promise<Response> {
+  const original = result;
+  result = publicResultReview(result);
   const scores = { ...result, host: { ...result.host, color: undefined },
     players: result.players.map(player => ({ ...player, color: undefined })) };
   const serialized = JSON.stringify(scores),
@@ -36,6 +38,19 @@ export async function persistStreamResult(env: Env, owner: string, result: Strea
     .bind(result.id)
     .first<StoredResult>();
   if (existing) {
+    // A pre-upgrade room can resume halfway through replay publication.
+    // Its original digest included obsolete fields. Check the same owner
+    // and the exact public scores without rewriting an immutable result.
+    if (existing.owner === owner && existing.digest !== digest && original !== result) {
+      const row = await env.DB.prepare('SELECT result_json,result_gzip FROM stream_results WHERE id=?').bind(result.id).first<StoredResultBody>();
+      if (row) {
+        const saved = await readStoredResult(row);
+        const visible = publicResultReview(saved);
+        if (visible !== saved && JSON.stringify({ ...visible, transportStats: undefined }) ===
+            JSON.stringify({ ...scores, transportStats: undefined }))
+          return json({ id: result.id, published: true });
+      }
+    }
     if (existing.owner !== owner || existing.digest !== digest)
       throw new ImageGameError(
         409,

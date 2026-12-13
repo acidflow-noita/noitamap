@@ -93,8 +93,6 @@ export interface StreamParticipant extends StreamPlayer {
 }
 export interface StreamGame {
   submittedCounts?: number[];
-  reviewSuggested?: true;
-  reviewFlags?: NetworkReviewFlag[];
   pvp?: { ready: string[]; declined: string[]; controllers?: Record<string, number>; concededBy?: string };
   schema: 1;
   session: StreamSession;
@@ -134,8 +132,6 @@ export interface StreamPlayerResult extends StreamPlayer {
 /** No credentials, unrevealed tokens, raw chat, or account IDs in public results. */
 export interface StreamResult {
   clueReplays?: true;
-  reviewSuggested?: true;
-  reviewFlags?: NetworkReviewFlag[];
   dataset?: StreamSession['dataset'];
   mode?: import('./match-settings').MultiplayerMode;
   concededBy?: string;
@@ -155,17 +151,14 @@ export interface StreamResult {
     rounds: Pick<AreaGuessResult, "score" | "areaScore" | "positionScore">[];
   })[];
 }
-export interface NetworkReviewFlag {
-  round: number;
-  highScorers: string[];
-  explorers: string[];
-  nonSubmitting: string[];
-}
-/** Historical results can contain evidence inline. Strip it at every public boundary. */
-export function publicResultReview<T extends { reviewFlags?: NetworkReviewFlag[]; reviewSuggested?: true }>(result: T): T {
-  if (!Object.hasOwn(result, 'reviewFlags')) return result;
-  const { reviewFlags, ...rest } = result;
-  return { ...rest, ...(reviewFlags?.length ? { reviewSuggested: true } : {}) } as T;
+/** Old archives and hibernating rooms can contain either the details or
+ * just a notice. Both must disappear, even for the game's host. */
+export function publicResultReview<T extends object>(result: T): T {
+  if (!Object.hasOwn(result, 'reviewFlags') && !Object.hasOwn(result, 'reviewSuggested') &&
+      !Object.hasOwn(result, 'hasReviewReasons')) return result;
+  const safe = { ...result };
+  for (const field of ['reviewFlags', 'reviewSuggested', 'hasReviewReasons']) Reflect.deleteProperty(safe, field);
+  return safe;
 }
 export interface StreamPublishInput {
   token: string;

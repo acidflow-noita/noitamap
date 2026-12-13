@@ -28,6 +28,20 @@ function store(): ResultArchiveStore {
   const rows = new Map<string, ArchivedStreamResult>();
   return { get: async id => rows.get(id), all: async () => [...rows.values()], put: async entry => { rows.set(entry.result.id, structuredClone(entry)); } };
 }
+it('scrubs old host indicators from both cache paths while retaining the scores', async () => {
+  const result = streamResult(await completed());
+  const old = { published:true, result:{ ...result, reviewSuggested:true, reviewFlags:[{round:1}], hasReviewReasons:true } };
+  const database = store();
+  await database.put(old);
+  const archive = new StreamResultArchive(() => localStorage, () => database);
+  expect((await archive.get(result.id))?.result).toEqual(result);
+  expect((await database.get(result.id))?.result).toEqual(result);
+  localStorage.setItem('noitamap-guessr-archive:' + result.id, JSON.stringify(old));
+  const fallback = new StreamResultArchive(() => localStorage, () => { throw Error('unavailable'); });
+  expect((await fallback.get(result.id))?.result).toEqual(result);
+  expect((await fallback.list())[0]?.result).toEqual(result);
+});
+
 it('retains every pending publication after a newer game replaces the active session and the page reloads', async () => {
   const database = store(), archive = new StreamResultArchive(() => localStorage, () => database);
   const first = await completed(), second = await completed();

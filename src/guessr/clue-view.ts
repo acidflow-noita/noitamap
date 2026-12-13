@@ -111,8 +111,17 @@ export function attachClueControls(
     button.setAttribute('aria-keyshortcuts', shortcut);
     const content = letter.cloneNode(true) as HTMLElement;
     content.removeAttribute('aria-hidden');
-    const popover = new Popover(anchor, { title: () => shortcutTitle(label), content, html: true, trigger: 'hover focus',
-      placement: 'top', container: 'body', animation: false, delay: { show: 80, hide: 120 } });
+    const popover = new Popover(anchor, {
+      title: () => shortcutTitle(label), content, html: true, trigger: 'hover focus',
+      placement: 'top', fallbackPlacements: ['bottom'], container: 'body', customClass: 'guessr-clue-hint pe-none',
+      // Keep the hint clear of both rows even when the toolbar wraps or the hint flips.
+      offset: ({ placement }) => {
+        const bar = toolbar.getBoundingClientRect(), control = anchor.getBoundingClientRect();
+        const clearance = placement === 'bottom' ? bar.bottom - control.bottom : control.top - bar.top;
+        return [0, 8 + Math.max(0, clearance)];
+      },
+      animation: false, delay: { show: 80, hide: 0 },
+    });
     anchor.addEventListener('show.bs.popover', event => {
       if (typeof matchMedia === 'function' && matchMedia('(hover: none), (pointer: coarse)').matches && !anchor.matches(':focus-visible') && !button.matches(':focus-visible')) event.preventDefault();
     });

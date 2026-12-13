@@ -45,6 +45,8 @@ export interface Env {
   DAILY_REQUEST_BUDGET?: string;
   STREAM_ENABLED?: string;
   STREAM_SIGNING_SECRET?: string;
+  /** Optional dedicated public encryption key. The Worker never holds the private key. */
+  STREAM_REVIEW_PUBLIC_KEY?: string;
   STREAM_IMAGE_ROOT?: string;
   STREAM_REFERENCE_ROOT?: string;
   DAILY_PUBLISH_SECRET?: string;
@@ -747,11 +749,20 @@ export async function handle(
   const init = { status: response.status, headers, ...(precompressed ? { encodeBody: 'manual' as const } : {}) };
   return new Response(response.body, init);
 }
+export function expireReviewEvidence(db: Database, now: number) {
+  return db.prepare('DELETE FROM stream_review_evidence WHERE expires_at <= ?').bind(now).run();
+}
+
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
     return handle(request, env);
   },
   async scheduled(_event: unknown, env: Env) {
+    // Keep expiry running after capture is disabled. Older deployments
+    // without the optional table can still run their other maintenance.
+    await expireReviewEvidence(env.DB, Date.now()).catch(() => {
+      if (env.STREAM_REVIEW_PUBLIC_KEY) console.warn('Guessr review expiry failed');
+    });
     await indexPendingColors(env.DB, 12);
     await env.DB.prepare("DELETE FROM usage_limits WHERE expires_at<?")
       .bind(Date.now())

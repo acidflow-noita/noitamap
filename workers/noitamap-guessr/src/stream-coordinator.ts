@@ -10,7 +10,7 @@ import type { ParallelClientMessage, ParallelIdentity, ParallelInitialization, P
 import { streamSnapshot } from '../../../src/guessr/stream-snapshot';
 import { advanceStreamRound, streamResult } from '../../../src/guessr/stream-state';
 import type { StreamParticipant } from '../../../src/guessr/stream-types';
-import { STREAM_MAX_PLAYERS } from '../../../src/guessr/stream-types';
+import { publicResultReview, STREAM_MAX_PLAYERS } from '../../../src/guessr/stream-types';
 import { ImageGameError } from '../../../src/guessr/image-game-server';
 import { streamPlayerName } from '../../../src/guessr/stream-display-name';
 import { streamRoundData, type StreamRoundView } from '../../../src/guessr/stream-round-data';
@@ -21,10 +21,11 @@ import { ClueAccess } from './clue-access';
 import { maximumScore } from '../../../src/guessr/rules';
 import { hostMayGuess } from '../../../src/guessr/stream-timing';
 import { acceptedReplayGuess, appendReplayGuess, type AcceptedReplayGuess, appendClueFrames, archiveReplayBatch, createReplayTable, releasedClueReplay, replayReservation } from './clue-replay-store';
-import { networkTag, newNetworkKey, newPlayerReview, roundNetworkFlags } from '../../../src/guessr/network-review';
-import { joinHints, type JoinHints, type PlayerReview } from './replay-review';
+import type { PlayerReview } from './replay-review';
+import { connectionFacts, notePin, storeRoundEvidence, storeVisit } from './review-evidence';
+import { reviewKey } from './review-crypto';
 
-interface Attachment { protocol?: number; networkTag?: string; hints?: JoinHints; revealed?: number; generation?: number; identity?: ParallelIdentity; opened: number; count: number; since: number }
+interface Attachment { protocol?: number; visit?: number; revealed?: number; generation?: number; identity?: ParallelIdentity; opened: number; count: number; since: number }
 class GameStorageError extends Error {
   constructor(cause: unknown) { super('Game storage is temporarily unavailable.', { cause }); }
 }
@@ -37,6 +38,8 @@ export class StreamCoordinator extends DurableObject<Env> {
   private roundViews = new Map<number, StreamRoundView>();
   private storedRounds = new Set<number>();
   private reviews = new Map<string, PlayerReview>();
+  // Never serialize request headers or addresses on hibernating sockets.
+  private pendingFacts = new WeakMap<WebSocket, ReturnType<typeof connectionFacts>>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.clueAccess = new ClueAccess(ctx.storage.sql);
@@ -52,7 +55,11 @@ export class StreamCoordinator extends DurableObject<Env> {
     this.reviews.clear();
     this.record!.game.participants = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM players ORDER BY ordinal').toArray().map(r => {
       const value = JSON.parse(r.data);
-      if (value.player && value.review) { this.reviews.set(value.player.id, value.review); return value.player; }
+      if (value.player && value.review) {
+        // Old rooms can hibernate with the previous player wrapper.
+        if (value.review.audit) this.reviews.set(value.player.id, { audit: value.review.audit });
+        return value.player;
+      }
       return value;
     });
     this.storedRounds = new Set(this.ctx.storage.sql.exec<{ ordinal: number }>('SELECT ordinal FROM round_results').toArray().map(r => r.ordinal));
@@ -90,8 +97,6 @@ export class StreamCoordinator extends DurableObject<Env> {
         for (const id of removed) record.metrics.storageRowsWritten += this.ctx.storage.sql.exec('DELETE FROM players WHERE id=?', id).rowsWritten;
         record.game.reveals.forEach((reveal, round) => {
           if (!reveal || this.storedRounds.has(round)) return;
-          const flags = roundNetworkFlags(record.game, round, this.reviews);
-          if (flags.length) record.game.reviewFlags = [...(record.game.reviewFlags ?? []), ...flags];
           const view = streamRoundData(record.game, round);
           const write = this.ctx.storage.sql.exec('INSERT INTO round_results(ordinal,data) VALUES(?,?)', round, JSON.stringify(view));
           record.metrics.storageRowsWritten += write.rowsWritten; this.storedRounds.add(round); this.roundViews.set(round, view);
@@ -122,18 +127,15 @@ export class StreamCoordinator extends DurableObject<Env> {
     if (!origin || !(this.env.ALLOWED_ORIGINS ?? '').split(',').map(v => v.trim()).includes(origin)) return new Response('Forbidden', { status: 403 });
     if (!this.record || Date.now() >= this.retentionDeadline()) return new Response('Game unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('WebSocket required', { status: 426, headers: { 'Cache-Control': 'no-store' } });
-    this.record.networkKey ??= newNetworkKey();
     const sockets = this.ctx.getWebSockets();
     if (sockets.length >= (this.record.game.pvp ? 8 : STREAM_MAX_PLAYERS * 2 + 32)
       || sockets.filter(s => !this.attachment(s).identity).length >= (this.record.game.pvp ? 4 : 64)) return new Response('Game is busy', { status: 503 });
     const pair = new WebSocketPair(), client = pair[0], server = pair[1];
     this.ctx.acceptWebSocket(server);
-    const [tag, hints] = await Promise.all([
-      networkTag(this.record.networkKey, this.record.game.session.id, request.headers.get('CF-Connecting-IP')),
-      !this.record.game.pvp && this.record.game.session.clueReplays
-        ? joinHints(request, this.record.networkKey).catch(() => undefined) : undefined,
-    ]);
-    server.serializeAttachment({ ...(tag ? { networkTag: tag } : {}), hints, opened: Date.now(), count: 0, since: Date.now() } satisfies Attachment);
+    if (this.env.STREAM_REVIEW_PUBLIC_KEY && !this.record.game.pvp && !this.record.ended &&
+        this.record.game.stage !== 'complete' && this.record.game.session.clueReplays)
+      this.pendingFacts.set(server, connectionFacts(request));
+    server.serializeAttachment({ opened: Date.now(), count: 0, since: Date.now() } satisfies Attachment);
     this.record.metrics.upgrades++;
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null || alarm > Date.now() + 15000) await this.ctx.storage.setAlarm(Date.now() + 15000);
@@ -161,8 +163,7 @@ export class StreamCoordinator extends DurableObject<Env> {
       const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM round_results WHERE ordinal=?', round).toArray()[0];
       if (row) {
         const saved: StreamRoundView = JSON.parse(row.data);
-        delete saved.reviewFlags;
-        this.roundViews.set(round, saved);
+        this.roundViews.set(round, publicResultReview(saved));
       }
     }
     return this.roundViews.get(round);
@@ -205,6 +206,8 @@ export class StreamCoordinator extends DurableObject<Env> {
     try { message = JSON.parse(raw); } catch { socket.close(1007, 'Invalid message'); return; }
     if (!message || typeof message !== 'object') { socket.close(1007, 'Invalid message'); return; }
     if (message.type === 'authorize') {
+      const facts = this.pendingFacts.get(socket);
+      this.pendingFacts.delete(socket);
       if (message.protocol !== GAME_PROTOCOL) { socket.close(4004, 'Reload required'); return; }
       if (this.record?.game.session.privateClues && message.privateClues!==true) { socket.close(4004,'Reload required'); return; }
       if (!attachment.identity && now - attachment.opened > 15000) { socket.close(1008, 'Authentication expired'); return; }
@@ -216,6 +219,9 @@ export class StreamCoordinator extends DurableObject<Env> {
         if (this.record!.game.pvp && identity.id === this.record!.game.session.host.id) {
           identity.role = 'host'; identity.owner = this.record!.owner;
         }
+        const visitKey = this.env.STREAM_REVIEW_PUBLIC_KEY && identity.role === 'player' && !attachment.identity &&
+          !this.record!.game.pvp && this.record!.game.session.clueReplays
+          ? await reviewKey(this.env.STREAM_REVIEW_PUBLIC_KEY) : undefined;
         await this.exclusive(async () => {
           const record = this.record!;
           const existing = record.game.participants.find(p => p.id === identity.id);
@@ -240,11 +246,12 @@ export class StreamCoordinator extends DurableObject<Env> {
           };
           // Strip authorization fields before participant persistence/publication.
           delete (player as Partial<ParallelIdentity>).role; delete (player as Partial<ParallelIdentity>).owner; delete (player as Partial<ParallelIdentity>).expiresAt;
-          if (active && !record.game.pvp && (attachment.networkTag || attachment.hints)) {
-            const review: PlayerReview = this.reviews.get(player.id) ?? newPlayerReview();
-            if (identity.role !== 'host') review.joinedFrom ??= attachment.hints;
-            if (attachment.networkTag && !review.joined.includes(attachment.networkTag) && review.joined.length < 4)
-              review.joined.push(attachment.networkTag);
+          let visit: number | undefined;
+          if (active && visitKey && !record.game.pvp && player.id !== record.game.session.host.id) {
+            const review: PlayerReview = this.reviews.get(player.id) ?? { audit: { connections: 0, pins: {} } };
+            // A room can hibernate between upgrade and authorization.
+            if (!facts) review.audit.truncated = true;
+            visit = attachment.visit = ++review.audit.connections;
             this.reviews.set(player.id, review);
           }
           if (attachment.identity) record.metrics.reauthorizations = (record.metrics.reauthorizations ?? 0) + 1;
@@ -268,6 +275,10 @@ export class StreamCoordinator extends DurableObject<Env> {
             if (other !== socket && prior?.id === identity.id && prior.role === identity.role) other.close(4002, 'Opened in another tab');
           }
           if (active || record.game.pvp) await this.persist(active ? [player] : []);
+          if (visit && visitKey && facts) {
+            this.ctx.waitUntil(storeVisit(this.env.DB, visitKey, record.game, player.id, visit, now, facts)
+              .catch(() => console.warn('Guessr connection review unavailable')));
+          }
           this.send(socket, { type: 'authorized', ...(record.game.session.clueReplays ? { clueReplays: true, guessMapReplays: true } : {}),
             player: { id: player.id, login: player.login, name: player.name, color: player.color },
             ticket: await socketTicket(this.env, record.game.session.id, identity), expiresAt: identity.expiresAt, now: Date.now(),
@@ -310,7 +321,8 @@ export class StreamCoordinator extends DurableObject<Env> {
         if (game.pvp && (this.attachment(socket).generation!==game.pvp.controllers?.[identity.id]
           || game.participants.find(p=>p.id===identity.id)?.guesses[round])) return;
         return {frames:game.session.rounds[round].clue.frames!,root:game.session.imageRoot??this.env.STREAM_IMAGE_ROOT!,
-          reviewOpensAt: !host && !game.pvp && game.session.clueReplays ? window?.opensAt : undefined};
+          reviewOpensAt: !host && !game.pvp && game.session.clueReplays ? window?.opensAt : undefined,
+          reviewVisit: this.env.STREAM_REVIEW_PUBLIC_KEY ? attachment.visit : undefined};
       });
       return;
     }
@@ -358,13 +370,8 @@ export class StreamCoordinator extends DurableObject<Env> {
     if (message.type === 'activity') {
       const round = record.game.session.rounds.findIndex(r => r.id === message.roundId);
       if (!/^[a-zA-Z0-9_-]{1,80}$/.test(message.id) || round < 0) throw new ParallelActionError('Invalid activity.');
-      const player = record.game.participants.find(p => p.id === identity.id), tag = this.attachment(socket).networkTag;
-      const window = record.game.timing?.windows[round];
-      if (player && tag && identity.role !== 'host' && !record.game.pvp && !record.ended && record.game.stage !== 'complete'
-        && window && now >= window.opensAt && !record.game.reveals[round] && (window.closesAt === null || now <= window.closesAt + 5000)) {
-        const review = this.reviews.get(identity.id) ?? newPlayerReview();
-        if (!review.explored[round]) { review.explored[round] = tag; this.reviews.set(identity.id, review); await this.persist([player]); }
-      }
+      // Older clients still expect an acknowledgement. Only the server's
+      // successful view grants can establish what was actually revealed.
       this.send(socket, { type: 'command', id: message.id, accepted: true }); return;
     }
     if (record.game.pvp) {
@@ -392,13 +399,12 @@ export class StreamCoordinator extends DurableObject<Env> {
       const player = record.game.participants.find(p => p.id === identity.id);
       if (status === 'accepted' && player) {
         player.guesses[command.round - 1]!.automatic = message.submission.automatic;
-        const tag = this.attachment(socket).networkTag;
-        const review: PlayerReview = this.reviews.get(identity.id) ?? newPlayerReview();
-        if (tag) review.submitted[command.round - 1] = tag;
+        const { visit } = this.attachment(socket);
+        const review = this.reviews.get(identity.id);
         const opensAt = record.game.timing?.windows[command.round - 1]?.opensAt;
-        if (record.game.session.clueReplays && opensAt != null && player.guesses[command.round - 1]?.point)
-          (review.firstPinMs ??= {})[command.round - 1] ??= Math.max(0, now - opensAt);
-        this.reviews.set(identity.id, review);
+        const guess = player.guesses[command.round - 1];
+        if (review && visit && this.env.STREAM_REVIEW_PUBLIC_KEY && opensAt != null && guess?.point)
+          notePin(review, command.round, Math.max(0, now - opensAt), command.revision, guess.maximum, !!guess.automatic, visit);
         record.metrics.firstBySocket++;
         await this.persist([player], [], acceptedReplayGuess(record.game, command.round - 1, player.id, message.mapMoves)); await this.schedule();
         if (record.game.timing!.revision !== oldRevision) this.broadcast();
@@ -505,8 +511,7 @@ export class StreamCoordinator extends DurableObject<Env> {
     const result = parallelResult(record); result.transportStats = { ...record.metrics }; await this.persist();
     try {
       const replayBytes = replayReservation(this.ctx.storage.sql, record.game);
-      const stored = record.game.reviewFlags?.length ? { ...result, reviewFlags: record.game.reviewFlags } : result;
-      const response = await persistStreamResult(this.env, record.owner, stored, record.game.session.createdAt, Date.now(), replayBytes);
+      const response = await persistStreamResult(this.env, record.owner, result, record.game.session.createdAt, Date.now(), replayBytes);
       if (!response.ok) {
         const data = await response.json() as { error?: string };
         record.publicationRetryAt = Date.now() + Math.max(60, Math.min(86400, Number(response.headers.get('Retry-After')) || 60)) * 1000;
@@ -514,7 +519,7 @@ export class StreamCoordinator extends DurableObject<Env> {
       }
       if (replayBytes && await this.env.DB.prepare('SELECT id FROM stream_results WHERE id=? AND replay_bytes>0')
         .bind(result.id).first()) {
-        record.replayCursor = await archiveReplayBatch(this.env.DB, this.ctx.storage.sql, record.game, record.replayCursor, this.reviews);
+        record.replayCursor = await archiveReplayBatch(this.env.DB, this.ctx.storage.sql, record.game, record.replayCursor);
         if (record.replayCursor) {
           record.publicationRetryAt = Date.now() + 1000;
           await this.persist();
@@ -522,6 +527,11 @@ export class StreamCoordinator extends DurableObject<Env> {
         }
       }
       record.game.published = true; record.publishedAt = Date.now(); record.publicationError = undefined;
+      if (!record.game.pvp && this.env.STREAM_REVIEW_PUBLIC_KEY) {
+        this.ctx.waitUntil(reviewKey(this.env.STREAM_REVIEW_PUBLIC_KEY)
+          .then(key => key && storeRoundEvidence(this.env.DB, key, this.ctx.storage.sql, record.game, this.reviews, result))
+          .catch(() => console.warn('Guessr round review unavailable')));
+      }
     } catch (error) {
       record.publicationError = error instanceof ImageGameError ? error.message : 'Publishing is unavailable. Your local game is safe; download the result or retry later.';
       if (error instanceof ImageGameError && error.status === 410) {
@@ -573,6 +583,6 @@ export class StreamCoordinator extends DurableObject<Env> {
       await this.schedule(); this.broadcast();
     });
   }
-  webSocketClose(socket: WebSocket, code: number): void { try { socket.close(code); } catch {} }
-  webSocketError(socket: WebSocket): void { try { socket.close(1011, 'Connection interrupted'); } catch {} }
+  webSocketClose(socket: WebSocket, code: number): void { this.pendingFacts.delete(socket); try { socket.close(code); } catch {} }
+  webSocketError(socket: WebSocket): void { this.pendingFacts.delete(socket); try { socket.close(1011, 'Connection interrupted'); } catch {} }
 }

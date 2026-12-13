@@ -5,6 +5,7 @@ import type {
   StreamResult,
 } from "./stream-types";
 import { twitchColor } from './player-color';
+import { publicResultReview } from './stream-types';
 
 /** Numeric pairs keep the once-per-game upload/store small. Local state and
  * downloads retain readable field names; no player or score is omitted. */
@@ -32,6 +33,7 @@ export function packStreamPublish(
 export function expandStreamResult(
   input: StreamPublishedResult | StreamResult,
 ): StreamResult {
+  input = publicResultReview(input);
   if (!("format" in input)) return input;
   if (input.format !== "compact-scores-v1")
     throw new Error("This result format is not supported.");

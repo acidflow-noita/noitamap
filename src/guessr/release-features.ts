@@ -33,10 +33,6 @@ export const guessrFeatures = {
     title: 'Player pins',
     note: 'Select a player in the round scores to see their pin and the correct location on the map.',
   },
-  hostReview: {
-    title: 'Host-only review',
-    note: 'If a game needs review, only the host can see why.',
-  },
   limits: {
     title: 'Daily limit countdown',
     note: 'When the daily limit stops you from playing, the notice shows how long to wait and the reset time in your time zone.',

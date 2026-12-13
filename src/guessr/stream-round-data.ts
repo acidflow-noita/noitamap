@@ -5,7 +5,6 @@ import { streamHostName } from './stream-display-name';
 
 export interface StreamRoundView {
   clueReplays?: true;
-  reviewFlags?: import('./stream-types').NetworkReviewFlag[];
   mode?: 'stream' | 'pvp';
   round: number;
   host: StreamPlayer;

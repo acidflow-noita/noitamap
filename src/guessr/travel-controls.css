@@ -14,6 +14,8 @@
 
 .control-help { display: inline-flex; }
 .control-help > button:disabled { pointer-events: none; }
+/* A hint above the whole pad would otherwise point at the wrong row. */
+.guessr-clue-hint .popover-arrow { display: none; }
 
 .icon-button,
 .camera-controls .icon-button {

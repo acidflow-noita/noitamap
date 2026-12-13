@@ -1,6 +1,5 @@
 import { scoreBoard } from './scoreboards';
 import { CapacityError, capacityResponse, gameRequests, reserveFinish, cancelFinish, DAY_MS } from './capacity';
-import { privateReviewReasons } from './private-review';
 import { ImageGameError } from "../../../src/guessr/image-game-server";
 import { preparedSource } from "./prepared-source";
 import {
@@ -13,7 +12,7 @@ import {
 } from "../../../src/guessr/stream-types";
 import { verifyGameTicket, verifyResultManagementTicket } from "./tickets";
 import type { Env } from "./index";
-import { archivedClueReplay, publicStoredResultResponse, readStoredResult, type StoredResultBody } from './result-storage';
+import { archivedClueReplay, publicStoredResultResponse, type StoredResultBody } from './result-storage';
 import { GAME_PROTOCOL, GAME_RELOAD_MESSAGE } from '../../../src/guessr/game-protocol';
 import { storedHistorySummary } from './history-summary';
 import { generatedStreamSource } from './generated-stream-source';
@@ -125,19 +124,6 @@ export async function streamRoute(
         .bind(game).first()) replay = await env.STREAM_COORDINATORS.getByName(game).publishedClueReplay?.(round, player) ?? null;
       if (!replay) throw new ImageGameError(404, 'Replay unavailable');
       return Response.json(replay, { headers: { 'Cache-Control': 'public, max-age=60' } });
-    }
-    const reviewMatch = /^\/api\/streams\/results\/([a-f0-9-]{36})\/review$/.exec(path);
-    if (reviewMatch) {
-      if (!idPattern.test(reviewMatch[1])) throw new ImageGameError(404, 'Result not found.');
-      if (request.method !== 'POST') throw new ImageGameError(405, 'Method not allowed.');
-      const bearer = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1] ?? '';
-      const manager = await verifyResultManagementTicket(bearer, env.GAME_TICKET_PUBLIC_KEY ?? '', now);
-      if (!manager) throw new ImageGameError(401, 'Sign in to view these results.');
-      const stored = await env.DB.prepare(`SELECT result_json,result_gzip FROM stream_results
-        WHERE id=? AND (owner=? OR host_id=?)`).bind(reviewMatch[1], manager.sub, manager.twitchUserId ?? null).first<StoredResultBody>();
-      if (!stored) throw new ImageGameError(404, 'Result not found.');
-      const result = await readStoredResult(stored);
-      return json({ reasons: privateReviewReasons(result, request.headers.get('Accept-Language') ?? 'en') });
     }
     const deleteMatch = /^\/api\/streams\/results\/([a-f0-9-]{36})\/delete$/.exec(path);
     if (deleteMatch) {

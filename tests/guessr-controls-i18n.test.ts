@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18next from '../src/i18n';
 import { attachClueControls } from '../src/guessr/clue-view';
 import { ClueViewport } from '../src/guessr/clue-viewport';
+import { Popover } from '../src/bootstrap';
 import { initializeGuessrTranslations } from '../src/guessr/i18n';
 import { maximumScore, newClueProgress, type ClueProgress } from '../src/guessr/rules';
 import { difficultyIndicator, maximumIndicator, updateRoundIndicators } from '../src/guessr/round-status';
@@ -59,6 +60,21 @@ async function fixture(progress: ClueProgress = newClueProgress()) {
   const button = (label: string) => document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
   return { clue, changed, onCamera, progress, button };
 }
+
+it('keeps the south hint out of the pointer path to the north button', async () => {
+  const f = await fixture();
+  const down = f.button('Travel south'), up = f.button('Travel north');
+  const help = Popover.getInstance(down.parentElement!)!;
+  await help.show();
+  const tip = document.querySelector('.guessr-clue-hint')!;
+  expect(tip.classList.contains('pe-none')).toBe(true);
+  expect(tip.textContent).toContain('Travel south');
+  expect(tip.querySelector('.hotkey-letter')?.textContent).toBe('S');
+  up.click();
+  await flush();
+  expect(f.progress.dy).toBe(-11);
+  expect(maximumScore(f.progress)).toBe(4900);
+});
 
 it('routes WASD and Q/E through the same costed actions and ignores typing and browser shortcuts', async () => {
   const f = await fixture();

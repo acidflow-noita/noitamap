@@ -13,7 +13,6 @@ import type { ReplayLoader } from './clue-replay';
 import { createScoreReplay, publishedReplayLoader } from './clue-replay-view';
 import type { ImageGameConfig } from './image-game';
 import { pvpResultHeadline } from './pvp-results';
-import { privateResultReview } from './network-review-view';
 import { focusScoreRow, scoreSummary } from './score-summary';
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -85,7 +84,6 @@ export function streamResultsView(result: StreamResult, viewerId?: string, onBac
   menu.append(download, json); section.append(hero);
   if (summary) section.append(summary);
   section.append(menu);
-  const review = privateResultReview(result); if (review) section.append(review.element);
   const readReplay = result.clueReplays && result.rounds.length ? liveReplay ?? publishedReplayLoader(result.id) : undefined;
   const reviews = streamResultReviews(result, config, readReplay, viewerId); section.append(reviews.element);
   const controls = el("div", "", "stream-table-controls"),
@@ -217,7 +215,7 @@ export function streamResultsView(result: StreamResult, viewerId?: string, onBac
   }
   filter.addEventListener("input", render);
   render();
-  return Object.assign(section, { destroy: () => { replays?.destroy(); review?.destroy(); share?.destroy(); reviews.destroy(); } });
+  return Object.assign(section, { destroy: () => { replays?.destroy(); share?.destroy(); reviews.destroy(); } });
 }
 function playerCount(total:number) {
   return tr('{{amount}} players', { amount:formatGuessrNumber(total), count:total });
