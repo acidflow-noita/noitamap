@@ -27,6 +27,19 @@ export async function browserTelescopeSource(code: string, id: string) {
     if (hash !== 'b1ec3e634e8f8edbc77c6e026e2bc02ae93c268d20800a5afd4dc5dc96fc7cdb')
       throw new Error(`Review changed Telescope coordinate seeding: ${id}`);
     source = source.replace(/let ([ef]) = r \? \(r & 0xffffffff\) >>> 0 : 2;/g, 'let $1 = r >>> 0;');
+    // Clear the sign bit of each coordinate without going through BigInt.
+    // At 32-bit seeds both products in Next stay below 2^47, hence exact.
+    // Nonintegral quotients differ from an integer by at least 1 / 127773,
+    // comfortably above the division error. Retain the general path outside.
+    source = source.replace(/let _x = NollaPrng\.f2i\(x_\)[\s\S]*?if \(NollaPrng\.i2f\(_y\) >= 102400\.0 \|\| NollaPrng\.i2f\(_x\) <= 1\.0\)/g,
+      'if (Math.abs(y_) >= 102400.0 || Math.abs(x_) <= 1.0)')
+      .replace('let s = BigInt(Math.floor(this.Seed));', `const n = Math.floor(this.Seed);
+        if (n >= -4294967295 && n <= 4294967295) {
+            const value = 16807 * n - 2147483647 * Math.trunc(n / 127773);
+            this.Seed = value <= 0 ? value + 2147483647 : value;
+            return this.Seed / 2147483647;
+        }
+        let s = BigInt(n);`);
     return { code: source, map: null };
   }
   if (id.endsWith('/image_processing.js')) {
@@ -61,6 +74,21 @@ export async function browserTelescopeSource(code: string, id: string) {
        [[BIOME_BACKGROUND_COLORS, BIOME_COLOR_LOOKUP], [TILE_OVERLAY_COLORS, TILE_FOREGROUND_COLORS]] =
          await Promise.all([createBiomeColorLookup('$1', baseImage), createBiomeColorLookup('$2', baseImage)]);`,
       'shared biome palette initialization');
+  }
+  if (id.endsWith('/stbhw.js')) {
+    const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
+    if (hash !== '5622a9f6ffbd7a49d939cbd0400f779e110b6067c5fda046b45a2229f36fc74c')
+      throw new Error(`Review changed Telescope Wang tiles: ${id}`);
+    // Only corner mode is active. Its first pass writes the complete grid
+    // consumed by later passes, including the overscan, on every attempt.
+    replaceExpected(/c_color\.fill\(-1\); h_color\.fill\(-1\); v_color\.fill\(-1\);/, '', 'Wang scratch reset');
+    replaceExpected(/let v_color = [^;]+;\s*let h_color = [^;]+;/, '', 'unused edge grids');
+    replaceExpected(/function stbhw__draw_h_tile\([\s\S]*?\n\}/,
+      'function stbhw__draw_h_tile(out, stride, w, h, x, y, tile, sz) { copyWangTile(out, stride, w, h, x, y, tile.pixels, sz * 2, sz); }', 'horizontal tile draw');
+    replaceExpected(/function stbhw__draw_v_tile\([\s\S]*?\n\}/,
+      'function stbhw__draw_v_tile(out, stride, w, h, x, y, tile, sz) { copyWangTile(out, stride, w, h, x, y, tile.pixels, sz, sz * 2); }', 'vertical tile draw');
+    const helper = resolve(import.meta.dirname, '../src/telescope/wang-layout.ts');
+    source = `import { copyWangTile } from ${JSON.stringify(helper)};\n` + source;
   }
   if (id.endsWith('/pathfinding.js')) {
     const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
@@ -102,6 +130,16 @@ export async function browserTelescopeSource(code: string, id: string) {
       .replace('for (let i = 0; i < regions.length; i++) {', '$&' + checkpoint)
       .replace('while (!valid && attempts < MAX_PATHFINDING_ATTEMPTS) {', '$&' + checkpoint);
     source = source.replace(original, () => scheduled);
+    // Each retry re-seeds the same stream, then advances it one extra draw.
+    // At the PRNG fixed point the other 99 candidates are identical. Use
+    // the exact failed-layout fallback immediately, including its empty path.
+    const raw = /function generateRawTileBuffer\([\s\S]*?\n\}/;
+    if (fingerprint(source.match(raw)?.[0] ?? '') !== 'f78398402eacd2d91d068cee48b7b293bd955c89338641d59ce42903f4bc3749')
+      throw new Error(`Review changed Telescope Wang rerolls: ${id}`);
+    replaceExpected(/prng\.Seed = prng\.NextU\(\);/, 'const fixedReroll = prng.Seed === 2147483647;\n    $&', 'fixed reroll');
+    replaceExpected(/pathStart: pathStart/, 'fixedReroll, $&', 'fixed reroll result');
+    replaceExpected(/else \{ currentRerolls\+\+; attempts\+\+; \}/,
+      'else if (rawResult.fixedReroll) { valid = true; finalPath = []; }\n                $&', 'fixed reroll fallback');
     replaceExpected(/applyPostprocessingHacks\(rawResult\.buffer,[^;]+;/, `$&
                 const mineContacts = biomeName === 'coalmine' ? minePathContacts(rawResult) : undefined;`, 'mine connectivity');
     replaceExpected(/pixelSceneRooms: rawResult\.pixelSceneRooms/,
@@ -143,17 +181,32 @@ export async function browserTelescopeSource(code: string, id: string) {
     if (!lookup || createHash('sha256').update(lookup.replace(/\r\n/g, '\n')).digest('hex') !==
       'd7a397fb8046fcfb1c226ea2d35a804c752d01fd5e6d9393cfb2d4420d5a6b7e')
       throw new Error(`Review changed Telescope spawn-function lookup: ${id}`);
-    // Build once per layer, not once per opaque pixel. No persistent memo:
-    // later seeds/settings must see the current table, including inactive and
+    // A shortcut below relies on the exact map folding and edge widths.
+    // Only the code used for that decision participates in this check.
+    const coordinates = await readFile(resolve(dirname(id), 'utils.js'), 'utf8');
+    const rules = coordinates.match(/export function (?:getWorldSize|getWorldCenter|bandBiomeMap|getBiomeAtWorldCoordinates|getResolvedBiome)\([\s\S]*?\n\}/g);
+    const rulesHash = createHash('sha256').update((rules ?? []).join('\n').replace(/\r\n/g, '\n')).digest('hex');
+    if (rulesHash !== 'edef2fd4f06aa40e08f819356ed5e8ff74a8b0212ed9bbf40e64725adc8dd2fb' &&
+        rulesHash !== '6056c844d6f949691e3d2da0164ce63d7a4b1c333b4e8157a27aa7d6240494e4')
+      throw new Error(`Review changed Telescope spawn biome lookup: ${id}`);
+    // Build the table once per layer so
+    // later seeds and settings see the current table, including inactive and
     // duplicate entries (the first occurrence always wins).
     const indexed = original
       .replace('spawnFunctionIndex: index', 'spawnFunctionIndex: index, ...(layer.mineContacts?.[y * width + x] && { openPath: true })')
       .replace('if (sourceSpawnFunctions.length === 0) continue;', `$&
         const indexByColor = new Map();
+        const possible = new Uint8Array(2048);
         for (let i = 0; i < sourceSpawnFunctions.length; i++) {
             const color = sourceSpawnFunctions[i].color;
             if (!indexByColor.has(color)) indexByColor.set(color, i);
+            if (typeof color === 'number' && color !== 0 && color !== 0xffffff)
+                possible[Math.imul(color, 0x9e3779b1) >>> 21] = 1;
         }`)
+      // Most pixels are terrain. The small hash table can only reject
+      // absent colours. Collisions still go through the exact lookup.
+      .replace('if (colorInt === 0x000000 || colorInt === 0xffffff) continue;',
+        'if (!possible[Math.imul(colorInt, 0x9e3779b1) >>> 21]) continue; $&')
       .replace('const index = getSpawnFunctionIndex(sourceBiome, colorInt);',
         'const index = indexByColor.get(colorInt) ?? null;');
     source = source.replace(original, indexed);
@@ -182,18 +235,52 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
     return passesSpawnAxis(emitX, getWorldCenter(isNGP, gameMode) * CHUNK_SIZE) &&
            passesSpawnAxis(emitY, WORLD_CHUNK_CENTER_Y * CHUNK_SIZE);
 }`, 'spawn chunk gate');
+    const scan = fingerprint(/export function scanSpawnFunctions\([\s\S]*?\n\}/);
+    if ((scan !== '0c2036fb58fb98736b47d86f62653bd3cefddbb042bc18ee0c98ac58bcabfb24' &&
+         scan !== 'e1b87eaff4e20630c4c1f0abea475caef1e0fc2a6f20a07c150cc1363138319c') ||
+        fingerprint(/function getTileScanPoint\([\s\S]*?\n\}/) !== '02d12e12146cd9d49564abbe96c72d61bb34244d27b0e25cde4b9022a0e0a4dc')
+      throw new Error(`Review changed Telescope spawn dispatch: ${id}`);
+    // The initial tile pass consumes each row synchronously. Reuse one
+    // projection instead of cloning every site once per plane per world.
+    // Scene-spawn cycles keep their own records and biome remapping.
     replaceExpected(projection, `let detectedSpawns = [];
-    const shiftX = pwIndex * getWorldSize(ngPlusCount > 0, gameMode) * 512 -
-        ((ngPlusCount > 0 || gameMode === 'nightmare') ? 8 * pwIndex : 0);
-    const shiftY = pwIndexVertical * 24570;
-    for (const spawn of tileSpawns) {
-        const x = spawn.x + shiftX;
-        const y = spawn.y + shiftY;
-        if (passesSpawnChunkGate(x, y, ngPlusCount > 0, gameMode))
-            detectedSpawns.push({sourceBiome: spawn.sourceBiome, x, y, spawnFunctionIndex: spawn.spawnFunctionIndex, fromPixelScene: false, openPath: spawn.openPath});
+    const mapWidth = getWorldSize(ngPlusCount > 0, gameMode);
+    function visitTiles(visit) {
+        const shiftX = pwIndex * mapWidth * 512 -
+            ((ngPlusCount > 0 || gameMode === 'nightmare') ? 8 * pwIndex : 0);
+        const shiftY = pwIndexVertical * 24570;
+        const row = {sourceBiome: '', x: 0, y: 0, spawnFunctionIndex: 0, openPath: undefined, fromPixelScene: false};
+        for (const spawn of tileSpawns) {
+            const x = spawn.x + shiftX, y = spawn.y + shiftY;
+            if (!passesSpawnChunkGate(x, y, ngPlusCount > 0, gameMode)) continue;
+            row.sourceBiome = spawn.sourceBiome;
+            row.x = x;
+            row.y = y;
+            row.spawnFunctionIndex = spawn.spawnFunctionIndex;
+            row.openPath = spawn.openPath;
+            visit(row);
+        }
     }`, 'spawn projection');
+    replaceExpected(/const axis = \(w\) => \{/, `$&
+        if (Number.isSafeInteger(w)) {
+            const phase = (w & 511) % 10;
+            return w + ((phase <= 5 ? 10 : 20) - phase);
+        }`, 'integer scan position');
+    replaceExpected(/import \{ GENERATOR_CONFIG \}/, 'import { GENERATOR_CONFIG, BIOME_COLOR_TO_NAME }', 'spawn biome lookup');
+    replaceExpected(/detectedSpawns\.forEach\(spawn => \{\s*let targetBiome;/, `const visit = spawn => {
+            const interior = spawn.fromPixelScene ? undefined :
+                interiorSpawnBiome(biomeData, mapWidth, spawn.x, spawn.y, BIOME_COLOR_TO_NAME);
+            let targetBiome = interior;
+            if (interior === undefined) {`, 'spawn visitor');
+    replaceExpected(/if \(targetBiome\) \{/, '}\n            $&', 'spawn resolution');
     replaceExpected(/gameMode, spawn\.fromPixelScene\);/,
-      'gameMode, spawn.fromPixelScene, spawn.openPath);', 'Mines open path callback');
+      'gameMode, spawn.fromPixelScene || interior !== undefined, spawn.openPath);', 'Mines open path callback');
+    replaceExpected(/\}\);\s*\/\/ Clear processed spawns/, `};
+        if (scanCycles === 0) visitTiles(visit);
+        else detectedSpawns.forEach(visit);
+        // Clear processed spawns`, 'spawn passes');
+    const helper = resolve(import.meta.dirname, '../src/telescope/worker-spawns.ts');
+    source = `import { interiorSpawnBiome } from ${JSON.stringify(helper)};\n` + source;
   }
   if (id.endsWith("/engine_resolve/bitmap_caves.js")) {
     const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
@@ -335,7 +422,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
 // only inside the plugin would otherwise be silently skipped in production.
 const browserModules = [
   'image_processing', 'translations', 'png_sanitizer', 'utils', 'pixel_scene_generation',
-  'icon_sheets', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer',
+  'icon_sheets', 'stbhw', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer',
   'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng', 'spawn_functions',
 ];
 export const telescopeBrowserFilter = new RegExp(`/(?:${browserModules.join('|')})\\.js$`);

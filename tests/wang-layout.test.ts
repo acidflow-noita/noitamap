@@ -80,3 +80,39 @@ it.each(forks)('matches padded RGB, alpha-independent static art and sparse chun
   }
   await expect(browserTelescopeSource(source.replace('offsetY = 4)', 'offsetY = 5)'), file)).rejects.toThrow('Review changed Telescope tile buffers');
 });
+
+it.each(forks)('preserves clipped RGB, stride, tile IDs and RNG consumption across reused %s Wang grids', async fork => {
+  const file = resolve(import.meta.dirname, '../lib', fork, 'js/stbhw.js');
+  const source = await readFile(file, 'utf8');
+  const { code } = await browserTelescopeSource(source, file);
+  const { copyWangTile } = await import('../src/telescope/wang-layout');
+  class Stream {
+    pulls = 0;
+    NextU() { return Math.imul(++this.pulls, 2654435761) >>> 0; }
+  }
+  function compile(js: string) {
+    return new Function('NollaPrng', 'copyWangTile',
+      js.replace(/^import [^;]+;/gm, '').replace(/export \{[^}]*\};?/g, '').replace(/^export /gm, '')
+        + '\nreturn { run: stbhw_generate_image, reset: stbhw_set_prng };')(Stream, copyWangTile);
+  }
+  const old = compile(source), fast = compile(code);
+  const a = new Stream(), b = new Stream();
+  old.reset(a); fast.reset(b);
+  for (const [width, height, size] of [[49, 101, 13], [7, 3, 5], [1030, 1034, 23], [123, 51, 7], [20, 37, 1]]) {
+    const tiles = Array.from({ length: 128 }, (_, i) => ({
+      a: i & 1, b: (i >> 1) & 1, c: (i >> 2) & 1, d: (i >> 3) & 1, e: (i >> 4) & 1, f: (i >> 5) & 1,
+      pixels: Uint8Array.from({ length: size * size * 6 }, (_, n) => (i * 97 + n * 13) & 255),
+    }));
+    const ts = { short_side_len: size, num_vary_x: 1, num_vary_y: 2, is_corner: true,
+      num_color: [2, 2, 2, 2], h_tiles: tiles, v_tiles: tiles, num_h_tiles: 128, num_v_tiles: 128 };
+    const stride = width * 3 + 13;
+    const out = new Uint8Array(stride * height).fill(0x5f);
+    const expected = old.run(ts, out.slice(), stride, width, height);
+    const actual = fast.run(ts, out, stride, width, height);
+    expect(expected).not.toBeNull();
+    expect(Buffer.from(actual.pixels).equals(Buffer.from(expected.pixels))).toBe(true);
+    expect(actual.tileIndices).toEqual(expected.tileIndices);
+    expect(b.pulls).toBe(a.pulls);
+  }
+  await expect(browserTelescopeSource(source + '\n', file)).rejects.toThrow('Review changed Telescope Wang tiles');
+});

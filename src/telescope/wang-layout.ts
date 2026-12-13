@@ -1,3 +1,19 @@
+/** Copy only visible RGB spans. The first and last herringbone tiles
+ * can straddle a boundary, and a repeating region's stride can be wider
+ * than its 1024-pixel drawing window. */
+export function copyWangTile(
+  out: Uint8Array, stride: number, width: number, height: number,
+  x: number, y: number, pixels: Uint8Array, tileWidth: number, tileHeight: number,
+) {
+  const first = Math.max(0, -x), end = Math.min(tileHeight, height - y);
+  const bytes = 3 * (Math.min(tileWidth, width - x) - first);
+  if (bytes <= 0) return;
+  for (let row = Math.max(0, -y); row < end; row++) {
+    const offset = 3 * (row * tileWidth + first);
+    out.set(pixels.subarray(offset, offset + bytes), (row + y) * stride + 3 * (x + first));
+  }
+}
+
 /** Telescope's layout buffers have four leading RGB rows outside the map.
  * Only unclaimed chunks need writes: the intermediate RGBA canvas of the
  * original viewer does not appear in any layer returned to Noitamap. */

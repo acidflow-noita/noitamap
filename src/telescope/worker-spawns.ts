@@ -51,3 +51,25 @@ export function unpackWorkerSpawns(spawns: WorkerSpawns): TileSpawn[] {
   }
   return result;
 }
+
+/** At local offsets 36..465 the next scan point is 50..470. Both points
+ * are inside one chunk, the scan cannot wobble, and the marker is clear
+ * of the blocked edge. For these sites both lookups in the pinned forks
+ * therefore return the same name. Keep all other sites on the full path.
+ * Undefined requests that fallback, null denotes a genuine unnamed biome. */
+export function interiorSpawnBiome(
+  data: { pixels: Uint32Array; heavenPixels: Uint32Array; hellPixels: Uint32Array },
+  width: number, x: number, y: number, names: Record<number, string>,
+): string | null | undefined {
+  const tx = x & 511, ty = y & 511;
+  if (tx < 36 || tx > 465 || ty < 36 || ty > 465 ||
+      (x | 0) !== x || (y | 0) !== y || x > 0x7fffffff - width * 256 || y > 0x7fffffff - 7168) return;
+  const column = (((x >> 9) + width / 2) % width + width) % width;
+  const row = (y >> 9) + 14;
+  const band = row < 0 ? data.heavenPixels : row > 47 ? data.hellPixels : data.pixels;
+  const color = band[(row < 0 ? 0 : row > 47 ? 47 : row) * width + column] & 0xffffff;
+  // Heaven and Hell broadcast the terminal rows. An alternate map with
+  // different clamped and wrapped cells must retain both original lookups.
+  if ((row < 0 || row > 47) && (band[((row % 48 + 48) % 48) * width + column] & 0xffffff) !== color) return;
+  return names[color] || null;
+}
