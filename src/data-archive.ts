@@ -74,7 +74,10 @@ export class AssetCatalog {
     if (!index || index.version !== 1 || !Array.isArray(index.pages)
       || !index.pages.every(validPage) || !index.entries || typeof index.entries !== 'object' || Array.isArray(index.entries))
       throw new Error('Unsupported game asset index');
-    for (const [path, range] of Object.entries(index.entries)) {
+    // The main catalog contains over 14,000 files. Avoid building a second
+    // array of [path, value] pairs while reading or walking the index.
+    for (const path of Object.keys(index.entries)) {
+      const range = index.entries[path];
       if (!Array.isArray(range) || range.length !== 3) throw new Error(`Invalid game asset range: ${path}`);
       const [pageId, offset, length] = range, page = index.pages[pageId];
       if (!Number.isSafeInteger(pageId) || !page || !Number.isSafeInteger(offset) || !Number.isSafeInteger(length)
@@ -85,7 +88,7 @@ export class AssetCatalog {
   }
   file(path: string): AssetEntry | null { return this.files[path] ?? null; }
   forEach(callback: (path: string, entry: AssetEntry) => void): void {
-    for (const [path, entry] of Object.entries(this.files)) callback(path, entry);
+    for (const path of Object.keys(this.files)) callback(path, this.files[path]);
   }
 }
 

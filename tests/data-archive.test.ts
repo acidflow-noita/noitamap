@@ -162,6 +162,21 @@ it.each(['HTML','wrong hash','truncated','404'])('rejects a %s deployment respon
   expect(await api.readText('stable.txt')).toBe('current pixels');
 });
 
+it('enumerates only indexed paths in order, including filenames shadowing object properties', async () => {
+  const { AssetCatalog } = await import('../src/data-archive');
+  const names = ['stable.txt', '__proto__', 'constructor', 'toString'];
+  const entries = Object.fromEntries(names.map(name => [name, [0, 0, 1] as [number, number, number]]));
+  Object.setPrototypeOf(entries, { inherited: [9, 0, 0] });
+  const catalog = new AssetCatalog({ version: 1, pages: [page], entries }, base);
+  const visited: string[] = [];
+  catalog.forEach((path, entry) => {
+    expect(entry).toBe(catalog.file(path));
+    visited.push(entry.name);
+  });
+  expect(visited).toEqual(names);
+  expect(catalog.file('inherited')).toBeNull();
+});
+
 it('validates index ranges and distinguishes absent groups and files',async()=>{
   const {AssetCatalog,getZip}=await import('../src/data-archive');
   expect(()=>new AssetCatalog({version:1,pages:[page],entries:{bad:[0,1,page.bytes]}} as any,base)).toThrow('Invalid game asset range');
