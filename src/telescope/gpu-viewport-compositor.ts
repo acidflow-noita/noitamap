@@ -262,9 +262,17 @@ export async function createGPUViewportCompositor(
     const uniforms = Object.fromEntries(['color','cached','data','dataWidth','gridSize','gridOrigin','originInt','originFrac','size','scale']
       .map(name => [name, gl.getUniformLocation(program, 'u_' + name)]));
     type Resources = { setPlane(plane: -1 | 0 | 1): void; render(view: any): any };
+    function sizeOutput(plan: TerrainViewportPlan) {
+      if (renderer.canvas.width !== plan.pixelWidth) renderer.canvas.width = plan.pixelWidth;
+      if (renderer.canvas.height !== plan.pixelHeight) renderer.canvas.height = plan.pixelHeight;
+    }
     function begin(plan: TerrainViewportPlan) {
       if (disposed) throw new DOMException('Terrain view disposed', 'AbortError');
       if (plan.pixelWidth > maximum || plan.pixelHeight > maximum) throw new Error('Terrain viewport exceeds GPU capacity');
+      // Resizing can synchronously wait for all prior GPU commands. Set up
+      // the output before the expensive terrain draw to keep that wait off
+      // the input thread, especially on software WebGL implementations.
+      sizeOutput(plan);
       frameWidth = plan.pixelWidth; frameHeight = plan.pixelHeight;
       const key = [plan.x, plan.y, plan.scale, frameWidth, frameHeight, JSON.stringify(plan.samplingPlan)].join('/');
       if (camera === key) return key;
@@ -313,8 +321,6 @@ export async function createGPUViewportCompositor(
     }
     function composite(plan: TerrainViewportPlan, texture = color) {
       const { pixelWidth: frameWidth, pixelHeight: frameHeight } = plan;
-      if (renderer.canvas.width !== frameWidth) renderer.canvas.width = frameWidth;
-      if (renderer.canvas.height !== frameHeight) renderer.canvas.height = frameHeight;
       gl.viewport(0, 0, frameWidth, frameHeight);
       gl.useProgram(program);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -372,6 +378,7 @@ export async function createGPUViewportCompositor(
           }
           cached.checked = true;
           views.set(plan, cached);
+          sizeOutput(plan);
           return composite(plan, cached.texture);
         }
         const pixels = plan.pixelWidth * plan.pixelHeight, budget = 16 * 1024 * 1024;

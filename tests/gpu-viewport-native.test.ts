@@ -25,6 +25,7 @@ it.skipIf(process.platform!=='linux')('matches Canvas terrain composition with G
     expect(result.diagnostics).toEqual([]);expect(result.samples).toHaveLength(42);
     // None of the 35 new frames may block on an optional cache validation.
     expect(result.firstVisits).toBe(0);
+    expect(result.sizeChecks).toBeGreaterThan(0);
     expect(result.checks).toBe(7);
     expect(result.rejected).toBe(1);
     for(const s of result.samples){

@@ -31,6 +31,7 @@ export async function run() {
   const ownership=createInstantClip(owners,[]);
   const read=(image:any)=>image.getContext('2d').getImageData(0,0,image.width,image.height).data;
   const gl = resources.renderer.gl;
+  let sizeChecks = 0;
   const status = gl.checkFramebufferStatus.bind(gl);
   let checks = 0, rejected = 0, firstVisits = 0;
   gl.checkFramebufferStatus = (target: number) => {
@@ -62,7 +63,18 @@ export async function run() {
           const cached=returning ? gpu.covering(plan,plan.scale) : undefined;
           if(returning && (!cached || cached.x!==first.x || cached.y!==first.y)) throw new Error('Missing previously drawn GPU view');
           const beforeChecks = checks;
-          const start=performance.now(), image=gpu.present(resources,cached ?? plan), actualMs=performance.now()-start;
+          const output = resources.renderer.canvas;
+          if (!index || returning) { output.width = 1; output.height = 1; }
+          const checked = {
+            setPlane: resources.setPlane.bind(resources),
+            render(view: any) {
+              if (output.width !== pw || output.height !== ph) throw Error('Output resized after terrain submission');
+              sizeChecks++;
+              return resources.render(view);
+            },
+          };
+          const start=performance.now(), image=gpu.present(checked,cached ?? plan), actualMs=performance.now()-start;
+          if (output.width !== pw || output.height !== ph) throw Error('Wrong output size after cached draw');
           if (!returning) firstVisits += checks - beforeChecks;
           const a=read(image);
           let differences=0,maxDifference=0,visiblePixels=0,alphaDifferences=0;
@@ -78,6 +90,6 @@ export async function run() {
         }
       } finally {reference.dispose();}
     }
-    return {seed:gen.seed,samples,checks,rejected,firstVisits,scope:'Native software GLES: GPU clipping versus existing Canvas composition; no hardware performance claim.'};
+    return {seed:gen.seed,samples,checks,rejected,firstVisits,sizeChecks,scope:'Native software GLES: GPU clipping versus existing Canvas composition; no hardware performance claim.'};
   } finally {gpu.dispose();gl.deleteProgram(linked);ownership.dispose();resources.invalidate();releaseParallelWorlds();}
 }
