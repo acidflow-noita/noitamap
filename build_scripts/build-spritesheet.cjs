@@ -930,7 +930,10 @@ async function main() {
     fs.mkdirSync(OUT_DIR, { recursive: true });
   }
 
-  const pngBuf = PNG.sync.write(sheet, { colorType: 6 });
+  // PNG's adaptive filter and run-only deflate strategy are expensive for
+  // thousands of small, repeated sprites. Preserve RGBA including colors
+  // beneath fully transparent pixels and let deflate reuse real sequences.
+  const pngBuf = PNG.sync.write(sheet, { colorType: 6, filterType: 0, deflateStrategy: 0, deflateLevel: 9 });
   writeFileSyncRetry(OUT_PNG, pngBuf);
   console.log(`[build-spritesheet] Wrote ${OUT_PNG} (${(pngBuf.length / 1024).toFixed(1)} KB)`);
 
