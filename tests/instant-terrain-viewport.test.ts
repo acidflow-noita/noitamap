@@ -875,3 +875,28 @@ it('commits a finished native region while the camera is moving and draws only r
   expect(f.firstPaint).toHaveBeenCalledOnce();
   expect(f.failure).not.toHaveBeenCalled();
 });
+
+it.each(['late', 'blending', 'normal', 'retired', 'moving', 'detached'])('draws a complete opening only for an attached stationary camera with a delayed frame (%s)', async mode => {
+  vi.useFakeTimers();
+  try {
+    const canvas = document.createElement('canvas');
+    const f = fixture(undefined, undefined, { display: true, liveReady: () => true,
+      openLive: async submit => submit(), liveFrame: plan => {
+        canvas.width = plan.pixelWidth; canvas.height = plan.pixelHeight;
+        return canvas;
+      } });
+    const draw = vi.fn(f.draw);
+    Object.assign(f.world, { draw, update: vi.fn() });
+    f.viewer.isOpen = () => true;
+    f.viewer.isAnimating = () => mode === 'moving' || mode === 'blending';
+    if (mode === 'moving') f.viewport.getBounds = (live = false) => new OSD.Rect(live ? 0 : 15, 0, 32, 24);
+    await drain();
+    if (mode === 'normal') f.draw();
+    if (mode === 'retired') f.lifetime.abort();
+    if (mode === 'detached') f.items.splice(0);
+    await vi.advanceTimersByTimeAsync(70);
+    expect(draw).toHaveBeenCalledTimes(['late', 'blending'].includes(mode) ? 1 : 0);
+    expect(f.firstPaint).toHaveBeenCalledTimes(['late', 'normal', 'blending'].includes(mode) ? 1 : 0);
+    expect(f.failure).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});

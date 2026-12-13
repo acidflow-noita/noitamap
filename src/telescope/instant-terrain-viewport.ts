@@ -502,6 +502,7 @@ export function createInstantTerrainViewport(options: {
 
   let savedCamera: string | undefined, captureNext = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let openingTimer: ReturnType<typeof setTimeout> | undefined;
   function scheduleSave() {
     // Direct cameras save the complete set of resting surfaces together.
     if (directOpening || !options.saveRestingFrame || signal.aborted || !painted) return;
@@ -540,6 +541,7 @@ export function createInstantTerrainViewport(options: {
     edges?.setNavigation(false);
     edges = undefined;
     clearTimeout(saveTimer);
+    clearTimeout(openingTimer);
     clearTimeout(preloadTimer);
     osd.removeHandler?.('zoom', prepareZoomFocus);
     osd.removeHandler?.('animation-finish', scheduleSave);
@@ -763,6 +765,7 @@ export function createInstantTerrainViewport(options: {
   function markFirstDraw(firstImage: CanvasImageSource, key?: string) {
     if (!painted && !signal.aborted) {
       painted = true;
+      clearTimeout(openingTimer);
       if (vp.update) {
         // Artwork for the incoming seed is attached before first paint. The
         // outgoing seed can still be present until the first-paint callback.
@@ -881,6 +884,32 @@ export function createInstantTerrainViewport(options: {
           stats.renderMs += performance.now() - start;
           osd.raiseEvent?.('terrain-frame-ready');
           osd.forceRedraw?.();
+          // A mod handoff can leave the receiving tab with a suspended
+          // animation clock. Once the GPU and all layers are ready, allow
+          // one ordinary OSD world draw if the next frame never arrived.
+          // Only a real draw of this source may fire the first-paint callback.
+          if (!painted) openingTimer = setTimeout(() => {
+            if (destroyed || signal.aborted || failed || painted || !osd.isOpen?.()) return;
+            if (osd.isAnimating?.()) {
+              // OSD also reports animation while tiles blend at a still
+              // camera. Compare the camera itself in display pixels.
+              const live = vp.getBounds(true), target = vp.getBounds(false);
+              const scale = vp.getContainerSize().x / live.width;
+              const drift = Math.max(Math.abs(live.x - target.x), Math.abs(live.y - target.y),
+                Math.abs(live.width - target.width), Math.abs(live.height - target.height));
+              if (live.degrees !== target.degrees || !(scale > 0 && drift * scale < .01)) return;
+            }
+            const world = osd.world;
+            for (let i = 0; i < world.getItemCount(); ++i) {
+              if (world.getItemAt(i)?.source !== source) continue;
+              try {
+                world.update(true);
+                world.draw();
+                osd.raiseEvent?.('update-viewport', {});
+              } catch (error) { fail(error); }
+              return;
+            }
+          }, 64);
         } else startRestore();
         refresh();
       }).catch(fail);

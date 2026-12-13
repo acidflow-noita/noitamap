@@ -14,8 +14,20 @@ export async function waitForTerrainGPU(gl: WebGL2RenderingContext, signal?: Abo
       if (status === gl.WAIT_FAILED) throw new Error('Terrain GPU frame failed');
       if (nextPoll) await nextPoll();
       else await new Promise<void>((resolve, reject) => {
-        const frame = requestAnimationFrame(() => { signal?.removeEventListener('abort', abort); resolve(); });
-        const abort = () => { cancelAnimationFrame(frame); reject(signal?.reason); };
+        // A tab receiving a mod URL may have a one-Hz animation clock.
+        // The fence, not the timer, decides whether the image is complete.
+        const tick = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', abort);
+          resolve();
+        };
+        const frame = requestAnimationFrame(tick);
+        const timer = setTimeout(() => { cancelAnimationFrame(frame); tick(); }, 16);
+        const abort = () => {
+          clearTimeout(timer);
+          cancelAnimationFrame(frame);
+          reject(signal?.reason);
+        };
         signal?.addEventListener('abort', abort, { once: true });
       });
     }
