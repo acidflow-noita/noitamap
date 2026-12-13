@@ -153,3 +153,34 @@ it('cancels a speculative read independently and reports a thread failure to the
   expect(next.preparing).toBeUndefined();
   next.dispose();
 });
+
+it('preserves the original order fingerprint across batch boundaries and escaped IDs', async () => {
+  const ids = Array.from({ length: 40987 }, (_, i) => ({ id: 'd-pw_-1_0_enemies_' + i }));
+  const check = async (pois: typeof ids) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(pois.map(p => p.id)));
+    const original = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    expect((await key(pois)).order).toEqual(original);
+  };
+  for (const size of [0, 511, 512, 513, 1024, 1025, ids.length]) await check(ids.slice(0, size));
+  ids[511].id = ',"\\\n\0';
+  ids[512].id = '世界';
+  ids[1023].id = '\ud800';
+  ids.at(-1)!.id = '☂️';
+  await check(ids);
+  await check([...ids].reverse());
+  const Encoder = TextEncoder;
+  vi.stubGlobal('TextEncoder', class { encode(s: string) { return new Encoder().encode(s); } });
+  await check(ids);
+});
+
+it('captures the requested IDs before a fresh dictionary finishes building', async () => {
+  const pois = Array.from({ length: 600 }, (_, i) => ({ id: String(i) }));
+  const previous = await key(pois);
+  let start!: () => void;
+  const afterBuild = new Promise<void>(resolve => { start = resolve; });
+  const deferred = identifySearchText('dy', 'en', pois, afterBuild);
+  pois[200].id = 'later';
+  start();
+  expect(await deferred).toEqual(previous);
+  expect(await key(pois)).not.toEqual(previous);
+});

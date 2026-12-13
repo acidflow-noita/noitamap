@@ -100,10 +100,13 @@ export class WorldSearch {
   private matches?: Uint32Array;
   readonly preparing?: Promise<Prepared | undefined>;
   private closed = false;
-  constructor(private refresh: () => void, failed: () => void, private world?: string) {
+  constructor(private refresh: () => void, failed: () => void, private world?: string, previous?: WorldSearch) {
     const slot = opening?.world === world ? opening : undefined;
     slot?.detach();
-    this.worker = slot?.worker ?? startSearchThread();
+    // A new seed has no dictionary read to adopt. Reuse the current thread
+    // for its fresh index, still isolated in a separate owner slot.
+    this.worker = slot?.worker ?? (world && previous && previous.worker === active
+      ? previous.worker.open() : startSearchThread());
     if (world) active = this.worker;
     this.preparing = slot?.ready;
     this.worker.onmessage = ({ data }) => {

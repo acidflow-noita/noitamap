@@ -294,3 +294,37 @@ describe("dynamic POI preparation and proximity", () => {
     expect(ids()).toEqual(["replacement-0"]);
   });
 });
+
+it('shares a worker between fresh seeds and defers saving until the active dictionary is built', async () => {
+  vi.useFakeTimers();
+  const packets: any[] = [], workers: any[] = [];
+  vi.stubGlobal('indexedDB', {});
+  const digest = vi.fn(async () => new ArrayBuffer(32));
+  vi.stubGlobal('crypto', { subtle: { digest } });
+  vi.stubGlobal('Worker', class {
+    onmessage?: (event: any) => void;
+    constructor() { workers.push(this); }
+    postMessage(packet: any) {
+      if (packet.type === 'build') expect(digest).not.toHaveBeenCalled();
+      packets.push(packet);
+    }
+    terminate = vi.fn();
+  });
+  const { search } = fixture(), pois = records(600, 'new');
+  search.prepareDynamicPOIs(records(600, 'old'), 'a');
+  search.prepareDynamicPOIs(pois, 'b');
+  search.setDynamicPOIs(pois, 'b');
+  expect(workers).toHaveLength(1);
+  expect(digest).not.toHaveBeenCalled();
+  await vi.runAllTimersAsync();
+  expect(digest).toHaveBeenCalledOnce();
+  expect(packets.map(p => [p.type, p.slot, p.world])).toEqual([
+    ['close', 0, undefined], ['build', 1, undefined], ['save', 1, 'b'],
+  ]);
+  workers[0].onmessage({ data: { type: 'ready', slot: 0 } });
+  expect(search.getIndexingState()).toBe('indexing');
+  workers[0].onmessage({ data: { type: 'ready', slot: 1 } });
+  expect(search.getIndexingState()).toBe('ready');
+  search.setDynamicPOIs([]);
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
+});

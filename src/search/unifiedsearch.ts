@@ -1121,7 +1121,7 @@ export class UnifiedSearch extends EventEmitter2 {
 
   /** Build a FlexSearch Document index over the dynamic POI array for fast text queries. */
   private rebuildDynamicIndex(pois: DynamicPOI[], useWorker = true): void {
-    this.worldSearch?.dispose();
+    const previous = this.worldSearch;
     this.worldSearch = undefined;
     this.cancelDynamicIndex?.();
     this.cancelDynamicIndex = undefined;
@@ -1135,9 +1135,12 @@ export class UnifiedSearch extends EventEmitter2 {
       const fallback = () => {
         if (this.worldSearch === worldSearch) this.rebuildDynamicIndex(pois, false);
       };
-      try { worldSearch = this.worldSearch = new WorldSearch(refresh, fallback, this.stagedPOIs ? this.searchWorld : undefined); }
+      try { worldSearch = this.worldSearch = new WorldSearch(refresh, fallback, this.stagedPOIs ? this.searchWorld : undefined, previous); }
       catch { /* Use the time-sliced in-page index when workers are unavailable. */ }
     }
+
+    // The incoming world can now own a separate slot on the same worker.
+    previous?.dispose();
 
     // A worker match is already a direct slot into pois. The local Document
     // and ID-to-object map are needed only by the fallback.
@@ -1444,6 +1447,7 @@ export class UnifiedSearch extends EventEmitter2 {
     };
     this.cancelDynamicIndex = cancel;
     let receipt: ReturnType<typeof identifySearchText> | undefined;
+    let startDigest: (() => void) | undefined;
     const complete = () => { if (this.worldSearch === worldSearch) publish(); };
     const batch = () => {
       if (cancelled) return;
@@ -1467,8 +1471,10 @@ export class UnifiedSearch extends EventEmitter2 {
       else {
         cancel();
         this.cancelDynamicIndex = undefined;
-        if (worldSearch) worldSearch.finish(complete, receipt);
-        else publish();
+        if (worldSearch) {
+          worldSearch.finish(complete, receipt);
+          startDigest?.();
+        } else publish();
       }
     };
     const post = () => {
@@ -1491,7 +1497,10 @@ export class UnifiedSearch extends EventEmitter2 {
     } catch { channel = undefined; }
     const locale = i18next.resolvedLanguage || i18next.language;
     if (worldSearch && this.stagedPOIs && this.searchWorld && locale && typeof indexedDB !== 'undefined') {
-      receipt = identifySearchText(this.currentMap, locale, pois);
+      // A fresh seed needs the fingerprint only to save its dictionary.
+      // Snapshot the IDs now, then hash them while the worker indexes.
+      const afterBuild = worldSearch.preparing ? undefined : new Promise<void>(resolve => { startDigest = resolve; });
+      receipt = identifySearchText(this.currentMap, locale, pois, afterBuild);
       if (worldSearch.preparing) {
         const owner = worldSearch;
         // Start the normal bounded build if the worker's early read stalls.
