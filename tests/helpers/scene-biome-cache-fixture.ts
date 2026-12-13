@@ -1,3 +1,4 @@
+import { pixelSceneConfig } from '../../src/telescope/scene-options';
 import { checkOrbRoomFloors } from './orb-room-floor-fixture';
 import { checkBiomeShops } from './biome-shop-fixture';
 import { minesEntranceTiles } from '../../src/telescope/mines-entrance';
@@ -14,6 +15,44 @@ import { loadSceneMaterialPainter, type TerrainSceneData } from '../../src/teles
 import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
 const pixels = (bitmap: any): Uint8ClampedArray => bitmap.getContext('2d').getImageData(0, 0, bitmap.width, bitmap.height).data;
 const digest = async (bitmap: any) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', pixels(bitmap) as any))).map(v => v.toString(16).padStart(2, '0')).join('');
+
+/** Keep each independently composed image as a reference across seed changes. */
+async function checkMaterialReuse(generation: GenerationResult) {
+  const scenes = generation.pixelScenesByPW['0,0'].filter(scene =>
+    scene.key === 'snowcave/shop' || /^general\/watercave_layout_/.test(scene.key) || /^altar_(snowcave|snowcastle|vault)_capsule$/.test(scene.name));
+  if (scenes.length !== 5) throw new Error('Missing material scene fixtures');
+  const index = await getScenePngIndex();
+  const target = { ...generation, pixelScenesByPW: { '0,0': scenes } };
+  const first = await __warmSceneBuild(target, [], true);
+  const next = { ...target, seed: 0 };
+  const warm = await __warmSceneBuild(next, [], true);
+  const shared = scenes.every(scene => first.bitmapByKey.get(first.renderKey(scene)) === warm.bitmapByKey.get(warm.renderKey(scene)));
+  first.release();
+  __clearSceneMemory();
+  const disk = await __warmSceneBuild({ ...target, seed: 4294967295 }, [], true);
+  try {
+    const results = [];
+    for (const scene of scenes) {
+      const key = sceneRenderKey(scene, 0, true);
+      const isolated = [
+        { x: scene.x + 1 }, { y: scene.y - 1 }, { width: scene.width + 1 }, { height: scene.height + 1 },
+        { variantKey: scene.variantKey + '&f0bbee=902F554C' },
+      ].every(change => sceneRenderKey({ ...scene, ...change }, 0, true) !== key);
+      const layer = scene.key === 'snowcave/shop' ? 'visual' : 'background';
+      const previous = pixelSceneConfig.layers[layer];
+      pixelSceneConfig.layers[layer] = !previous;
+      const layerChanged = sceneRenderKey(scene, 0, true) !== key;
+      pixelSceneConfig.layers[layer] = previous;
+      const painted = await compositeSceneBitmap(scene.key, scene, index, next.seed);
+      const expected = await digest(painted.bitmap);
+      painted.bitmap.close();
+      results.push({ isolated, layerChanged, seeded: sceneRenderKey(scene, 0) !== sceneRenderKey(scene, generation.seed),
+        warm: await digest(warm.bitmapByKey.get(warm.renderKey(scene))) === expected,
+        disk: await digest(disk.bitmapByKey.get(disk.renderKey(scene))) === expected });
+    }
+    return { shared, results };
+  } finally { warm.release(); disk.release(); }
+}
 
 async function checkMountainHallWater() {
   const zip = (await getDataZip())!;
@@ -181,6 +220,6 @@ export async function run() {
     return { references, differentPixels, cold, coldComposites, warm, warmComposites, shared, disk, diskComposites,
       roof, opening, edges, detail, capsules, hallWater: await checkMountainHallWater(),
       legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors(),
-      biomeShops: await checkBiomeShops() };
+      materialReuse: await checkMaterialReuse(generation), biomeShops: await checkBiomeShops() };
   } finally { for (const lease of leases) lease.release(); releaseParallelWorlds(); }
 }

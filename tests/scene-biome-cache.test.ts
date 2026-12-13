@@ -2,10 +2,11 @@ import { expect, it } from 'vitest';
 import { build } from 'vite';
 import { Worker } from 'node:worker_threads';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 it.each([true, false])('preserves shop variants, Holy Mountain exit layers and location-specific NG+ orb floors (full=%s)', async fullPixels => {
-  const root = resolve(import.meta.dirname, '..'), bundle = await mkdtemp('/tmp/noitamap-scene-biome-');
+  const root = resolve(import.meta.dirname, '..'), bundle = await mkdtemp(resolve(tmpdir(), 'noitamap-scene-biome-'));
   try {
     await build({ configFile: resolve(root, 'vite.config.ts'), publicDir: false, logLevel: 'error',
       plugins: [{ name: 'scene-biome-cache-fixture', enforce: 'pre', transform(code, id) {
@@ -48,6 +49,10 @@ it.each([true, false])('preserves shop variants, Holy Mountain exit layers and l
       expect(shop.shelves, shop.key).toBeGreaterThan(0);
     }
     expect(passes).toEqual([2, 0, 0].map(composites => ({composites, distinct: true, stable: true})));
+    expect(result.materialReuse.shared).toBe(fullPixels);
+    expect(result.materialReuse.results).toHaveLength(5);
+    for (const scene of result.materialReuse.results)
+      expect(scene).toEqual({ isolated: true, layerChanged: true, seeded: true, warm: true, disk: true });
     expect(result.hallWater).toEqual({ material: 160, artwork: 255, composite: 160 });
     expect(result.capsules.map((s: { name: string }) => s.name).sort()).toEqual([
       'altar_snowcastle_capsule', 'altar_snowcave_capsule', 'altar_vault_capsule',

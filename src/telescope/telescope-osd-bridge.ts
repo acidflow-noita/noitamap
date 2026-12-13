@@ -1760,14 +1760,17 @@ async function worldEdgesFor(result: GenerationResult, current: () => boolean, r
  * biome part is normally implied by scene.key. The shared sky/hell shop needs
  * its explicit biome, while unrelated scenes retain their existing keys.
  */
-function sceneRenderKey(scene: { key: string; variantKey?: string; x?: number; y?: number; entranceParts?: PixelScene[] }, seed: number): string {
+function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false): string {
   const vk = scene.variantKey || '';
   if (scene.entranceParts) return entranceTileKey(scene.entranceParts, scene, seed, entranceLayers);
-  // Native materials are phased in world space and edge decorations depend on the seed.
+  // Shops, exit capsules and Water Cave use immutable source pixels textured
+  // at absolute world coordinates. Only the optional edge pass reads the world.
+  // A size tag cannot collide with a numeric seed, even on seed zero.
   if (biomeShopVisualPath(scene.key)) {
     const name = scene.key.split('/')[1];
     const { mid, visual } = { ...pixelSceneConfig.layers, ...(pixelSceneConfig.layerOverrides[name] ?? pixelSceneConfig.layerOverrides[scene.key]) };
-    return `${scene.key}|shop-materials-v1|${seed}|${vk}|${scene.x},${scene.y}|${+mid}${+visual}`;
+    const scope = separateEdges ? `${scene.width}x${scene.height}` : seed;
+    return `${scene.key}|shop-materials-v1|${scope}|${vk}|${scene.x},${scene.y}|${+mid}${+visual}`;
   }
   if (isWaterCaveLayout(scene.key) || exitCapsuleBackgrounds.has(scene.key)) {
     const name = scene.key.substring(scene.key.lastIndexOf('/') + 1);
@@ -1776,7 +1779,8 @@ function sceneRenderKey(scene: { key: string; variantKey?: string; x?: number; y
     const mid = layers?.mid ?? pixelSceneConfig.layers.mid;
     const waterCave = isWaterCaveLayout(scene.key);
     const version = waterCave ? 'watercave-world-edges-v3' : 'exit-capsule-v1';
-    return `${scene.key}|${version}|${seed}|${vk || (waterCave ? 'biome=watercave' : '')}|${scene.x ?? 0},${scene.y ?? 0}|${+background},${+mid}`;
+    const scope = separateEdges ? `${scene.width}x${scene.height}` : seed;
+    return `${scene.key}|${version}|${scope}|${vk || (waterCave ? 'biome=watercave' : '')}|${scene.x ?? 0},${scene.y ?? 0}|${+background},${+mid}`;
   }
   if (pitPart(scene.key) >= 0) return `${scene.key}|${seed}|${vk}`;
   const mat = vk.split('&').filter(p => p && !p.startsWith('biome='));
@@ -2017,8 +2021,9 @@ async function buildSceneBitmaps(
 ) {
   const contextKey = [worldResult.worldSize, worldResult.gameMode || 'normal', worldResult.ngPlus,
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
+  const separateEdges = detailOnTop && generationId !== null && useRenderPerfGeneration();
   const renderKey = (scene: PixelScene) => {
-    const key = sceneRenderKey(scene, result.seed);
+    const key = sceneRenderKey(scene, result.seed, separateEdges);
     if (!scene.entranceParts && !isWaterCaveLayout(scene.key) && !exitCapsuleBackgrounds.has(scene.key) && !biomeShopVisualPath(scene.key) && scene.key !== 'general/orbroom#floor') return key;
     return key + (detailOnTop ? '|undressed' : '|world=' + contextKey);
   };
@@ -2069,8 +2074,7 @@ async function buildSceneBitmaps(
         if (!uniqueKeys.has(rk)) uniqueKeys.set(rk, scene);
       }
     }
-    // Most scene bitmaps are seed-independent; Water Cave keys include its
-    // seeded edges. Bulk-fetch every cached bitmap in one IDB transaction
+    // Bulk-fetch every cached bitmap in one IDB transaction
     // (~138 separate read transactions add 1-3s on Brave/FF).
     const keyArr: Array<[string, PixelScene]> = [];
     let memoryHitCount = 0;
@@ -2098,16 +2102,16 @@ async function buildSceneBitmaps(
     // A burst of fifty cached decodes/recolors could monopolize the UI thread.
     // Share bounded foreground preparation with real task yields between slices.
     const prepared = new Map<string, NonNullable<ReturnType<typeof preparedSceneArt>>>();
-    if (detailOnTop && memory && useRenderPerfGeneration()) {
+    if (separateEdges) {
       for (const [key, scene] of keyArr) {
         if (scene.entranceParts || bulkSceneCache.has(key)) continue;
         const record = preparedSceneArt(scene, pixelSceneConfig);
         if (record) prepared.set(key, record);
       }
     }
-    const artists = detailOnTop && memory && worldResult.parallelWorlds?.length > 1 &&
-      keyArr.some(([key, scene]) => !scene.entranceParts && !bulkSceneCache.has(key) && !prepared.has(key)) &&
-      useRenderPerfGeneration() ? sceneArtists() : undefined;
+    const artists = separateEdges && worldResult.parallelWorlds?.length > 1 &&
+      keyArr.some(([key, scene]) => !scene.entranceParts && !bulkSceneCache.has(key) && !prepared.has(key))
+      ? sceneArtists() : undefined;
     const entrances = detailOnTop && memory ? pendingEntrances.get(worldResult.tileLayers) : undefined;
     const rememberPainted = (rk: string, composited: Awaited<ReturnType<typeof compositeSceneBitmap>>) => {
       if (!composited) {
