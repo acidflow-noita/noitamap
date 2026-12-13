@@ -1,0 +1,25 @@
+// Placement rules can change without a new terrain format. Enemy and perk
+// sprites are painted into the tiles, so replacing just the POIs is unsafe.
+export const BAKED_PLACEMENT_VERSION = 1;
+
+// These pre-versioned renders use the old enemy scan. The Nightmare one
+// also deals Regular perks, and the NG+ run has no altar slots. Match the
+// render, never a seed or a Daily slot that can receive a corrected bake.
+const obsolete = new Set([
+  'patch-d2fd043c83a2d42d3df3c3520fa09697',
+  'regular-674809122-full-pixel-v21-instant-gold-cavern-0249e25379e68edc-cpu',
+  'ng-plus-674809122-full-pixel-v21-instant-gold-cavern-caaee97d970ce8a6-cpu',
+]);
+
+export function incompatiblePlacements(file: { renderId?: string; placementVersion?: number }) {
+  return (file.placementVersion !== undefined && file.placementVersion !== BAKED_PLACEMENT_VERSION) ||
+    (file.renderId !== undefined && obsolete.has(file.renderId));
+}
+
+/** Old report caches contain a list of serialized world publication tuples.
+ * A live world has no publication, including a freshly generated replacement. */
+export function obsoleteBakedSnapshot(publication?: string) {
+  if (!publication) return false;
+  for (const renderId of obsolete) if (publication.includes(renderId)) return true;
+  return false;
+}

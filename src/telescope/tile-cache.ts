@@ -2,6 +2,7 @@ import { finalizeGeneration } from "./finalize-generation";
 import { OptionalCacheDatabase, warnCacheFailure } from "./cache-storage";
 import { serializeTileLayer, restoreTileLayer, type CachedTileLayer } from "./tile-layer-cache";
 import { telescopeCacheKey } from "./cache-identity";
+import { obsoleteBakedSnapshot } from "./baked-placements";
 import { readReportInventorySnapshot, type ReportInventorySnapshot } from "../report-inventory";
 import { expireGenerationCache, GENERATION_READ_WAIT_MS, matchesGenerationProof, readGenerationCache,
   writeGenerationCache, type GenerationProof } from './generation-cache-records';
@@ -318,7 +319,7 @@ export async function getCachedGeneration(cacheKey: string,
     }
     entry ??= await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey, onTerrain && notify);
 
-    if (!entry) return null;
+    if (!entry || obsoleteBakedSnapshot(entry.bakedPublication)) return null;
     if (Date.now() - entry.timestamp > MAX_AGE_MS) {
       if (!expiring.has(cacheKey)) {
         const pending = expireGenerationCache(storage, db, STORE_NAME, cacheKey, Date.now() - MAX_AGE_MS)

@@ -424,12 +424,13 @@ async function runDynamicMapRequest(
           showSeededSky(viewer, bakedSeed, ngPlus, skyStartTime(sky, stamp, skySelectedAt), sky.skyOverviewUrl, modeSky);
       };
       let probe = initial ?? await probeBakedDZIs(prefix, seed, undefined, startSky);
-      if (!probe.baked && !probe.unpublishedNGPlus && myToken === generationToken)
+      if (!probe.baked && !probe.unpublishedNGPlus && !probe.incompatiblePlacements && myToken === generationToken)
         probe = await probeBakedDZIs(prefix, seed, AbortSignal.timeout(15000), startSky);
       if (myToken !== generationToken) return null;
       if (!probe.baked) {
         // An NG+1 Daily can be opened before the independent baker publishes it.
         // Partial publications and failed POI reads keep their baked ownership.
+        if (probe.incompatiblePlacements && !isLocalBakeView()) bakeOnly = false;
         if (ngPlus === 1 && probe.unpublishedNGPlus) bakeOnly = false;
         return { probe, generation: null };
       }
@@ -514,6 +515,10 @@ async function runDynamicMapRequest(
     // Baked terrain needs no live renderer or speculative asset preparation.
     const bakedData = await bakedProbePromise;
     if (myToken !== generationToken) return null;
+    // The baked terrain is inseparable from its old sprites. Keep the
+    // published sky clock while rendering a consistent replacement.
+    if (bakedData && !bakedData.probe.baked && bakedData.probe.incompatiblePlacements)
+      skySelectedAt = bakedData.probe.skyStartedAt ?? skySelectedAt;
     if (showSky && !noBaked) {
       const publication = bakedData?.probe.baked ? bakedData.probe : undefined;
       const stamp = publication?.placements.find(placement => placement.pw === 0)?.bust;

@@ -147,6 +147,30 @@ describe('URL seed request ownership', () => {
     } finally { pipeline.clearDynamicMap({}); sky.mockRestore(); frame.mockRestore(); }
   });
 
+  it.each([
+    ['nightmare', 786433191, 0, false],
+    ['normal', previous, 1, true],
+    ['normal', previous, 0, true],
+  ] as const)('regenerates incompatible %s tiles at seed %i, NG+%i with the original sky', async (gameMode, seed, ngPlus, daily) => {
+    const frame = livePipeline(), pipeline = await import('../src/dynamic-map');
+    const skyStartedAt = Date.UTC(2026, 11, 12, 0, 3);
+    const sky = vi.spyOn(await import('../src/sky/layer'), 'showSeededSky').mockImplementation(() => {});
+    vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
+    vi.mocked(probeBakedDZIs).mockResolvedValue({ baked: false, incompatiblePlacements: true, reason: 'old', skyStartedAt });
+    try {
+      const output = await pipeline.runDynamicMap(seed, daily, { gameMode, ngPlus, viewer: {} });
+      expect(output).toMatchObject({ seed, ngPlus, tileLayers: [{}] });
+      expect(probeBakedDZIs).toHaveBeenCalledOnce();
+      expect(addBakedDZIsToOSD).not.toHaveBeenCalled();
+      expect(fetchBakedGeneration).not.toHaveBeenCalled();
+      expect(generateDynamicMap).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        seed, ngPlus, gameMode, dailySeed: daily, skyStartedAt, unlocks: null,
+      }));
+      expect(sky).toHaveBeenCalledWith(expect.any(Object), seed, ngPlus, skyStartedAt, undefined, expect.any(String));
+      expect(vi.mocked(renderGenerationResult).mock.calls[0].slice(6, 8)).toEqual([null, false]);
+    } finally { pipeline.clearDynamicMap({}); sky.mockRestore(); frame.mockRestore(); }
+  });
+
   it.each([true, false])('keeps the fixed Nightmare tiles even when published POIs are missing (hit=%s)', async hit => {
     history.replaceState(null, '', '/?m=dn');
     const frame = livePipeline(), seed = 786433191;

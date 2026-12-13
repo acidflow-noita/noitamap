@@ -33,6 +33,16 @@ const blob = (bytes: Uint8Array) => new Blob([Uint8Array.from(bytes)]);
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('compact Daily metadata', () => {
+  it('rejects stale cached and downloaded report metadata outside the tile probe', async () => {
+    const renderId = 'regular-674809122-full-pixel-v21-instant-gold-cavern-0249e25379e68edc-cpu';
+    const old = { ...file(), seed: 674809122, renderId };
+    vi.spyOn(bakedImages, 'get').mockResolvedValue({ blob: new Blob([JSON.stringify(old)]) } as any);
+    const lookup = vi.fn(async () => new Response(JSON.stringify(old)));
+    vi.stubGlobal('fetch', lookup);
+    expect(await fetchBakedGeneration('previous-daily', ['middle'], old.seed)).toBeNull();
+    expect(lookup).toHaveBeenCalledOnce();
+  });
+
   it('reconstructs every field in order, including independent children and fractional or asymmetric offsets', async () => {
     const input = { ...file(), extra: { name: 'íce', id: 0 } };
     const { info, bytes } = packGeneration(input);

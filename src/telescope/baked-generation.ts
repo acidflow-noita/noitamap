@@ -34,11 +34,13 @@ import { getStartingLoadout } from "./starting-equipment/loadout.js";
 
 import type { GenerationResult } from "./telescope-adapter";
 import { originFor, type World, type WorldRenderIds, type BakedMapPrefix, type BakedDziProbeOk } from "./baked-dzi-loader";
+import { incompatiblePlacements } from "./baked-placements";
 
 export const BAKED_GENERATION_VERSION = 1;
 
 export interface BakedGenerationFile {
   version: number;
+  placementVersion?: number;
   /** Absent in legacy bakes whose decoration pixels omitted some mimics. */
   mimicSpritesVersion?: number;
   physicsSpritesVersion?: number;
@@ -255,7 +257,8 @@ export async function fetchBakedGeneration(
         const owner = prefix === 'nightmare' ? 'nightmare' : (ngPlus ? 'ng1:' : 'regular:') + seed;
         const key = 'generation/' + owner + '/' + w;
         function validated(j: BakedGenerationFile | null) {
-          if (!j || j.version !== BAKED_GENERATION_VERSION || j.seed !== seed || !j.biomeDataPixels) return null;
+          if (!j || j.version !== BAKED_GENERATION_VERSION || j.seed !== seed || !j.biomeDataPixels ||
+              incompatiblePlacements(j)) return null;
           if (expectedTime && j.generatedAt && expectedTime !== j.generatedAt) return null;
           if (prefix === "nightmare" || ngPlus) {
             const pw = { left: -1, middle: 0, right: 1 }[w];

@@ -6,6 +6,7 @@ import {
 import { skyOverviewVersion } from "../src/sky/overview";
 import { TERRAIN_VERSION } from "../src/telescope/terrain-policy";
 import { getDailyBakeStatus } from '../src/telescope/daily-bake-status';
+import { BAKED_PLACEMENT_VERSION, incompatiblePlacements, obsoleteBakedSnapshot } from '../src/telescope/baked-placements';
 import {
   isGLTerrainEnabled,
   isInstantTerrainEnabled,
@@ -16,6 +17,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("baked DZI rendering", () => {
+  it.each([
+    ['nightmare', 786433191, 'patch-d2fd043c83a2d42d3df3c3520fa09697'],
+    ['previous-daily', 674809122, 'regular-674809122-full-pixel-v21-instant-gold-cavern-0249e25379e68edc-cpu'],
+    ['ng-plus-previous-daily', 674809122, 'ng-plus-674809122-full-pixel-v21-instant-gold-cavern-caaee97d970ce8a6-cpu'],
+  ] as const)('rejects the obsolete %s sprites and report data without pinning their seed', async (prefix, seed, renderId) => {
+    const ngPlus = prefix.startsWith('ng-plus-') ? 1 : 0;
+    const gameMode = prefix === 'nightmare' ? 'nightmare' : 'normal';
+    const skyStartedAt = Date.UTC(2026, 11, 12, 0, 3);
+    const sky = vi.fn();
+    const receipt = JSON.stringify([JSON.stringify([gameMode, ngPlus, seed, 'middle', 'map.dzi', renderId, 'time'])]);
+    expect(obsoleteBakedSnapshot(receipt)).toBe(true);
+    expect(obsoleteBakedSnapshot(receipt.replace(renderId, 'replacement'))).toBe(false);
+    expect(obsoleteBakedSnapshot()).toBe(false);
+    expect(incompatiblePlacements({ renderId: 'replacement', placementVersion: BAKED_PLACEMENT_VERSION })).toBe(false);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const world = new URL(url).hostname.split('.')[0].split('-').at(-1)!;
+      return { ok: true, json: async () => ({ world, seed, renderId, gameMode, ngPlus, skyStartedAt, regions: [{}] }) };
+    }));
+    expect(await probeBakedDZIs(prefix, seed, undefined, sky))
+      .toMatchObject({ baked: false, incompatiblePlacements: true, skyStartedAt });
+    expect(sky).not.toHaveBeenCalled();
+  });
+
+  it('rejects an incompatible side world before attaching any region and accepts a corrected publication', async () => {
+    let stale = true;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const world = new URL(url).hostname.split('.')[0].split('-').at(-1)!;
+      const pw = ['left', 'middle', 'right'].indexOf(world) - 1;
+      return { ok: true, json: async () => ({ world, seed: 674809122, baked: true, complete: true, renderId: 'replacement',
+        placementVersion: stale && pw === 1 ? BAKED_PLACEMENT_VERSION + 1 : BAKED_PLACEMENT_VERSION,
+        regions: [{ pw, dzi: 'map.dzi', minX: 0, minY: -31744, fullW: 35840, fullH: 73728 }] }) };
+    });
+    expect(await probeBakedDZIs('previous-daily', 674809122)).toMatchObject({ baked: false, incompatiblePlacements: true });
+    stale = false;
+    expect(await probeBakedDZIs('previous-daily', 674809122)).toMatchObject({ baked: true });
+  });
+
   it('can paint the middle manifest’s sky while an outer-world manifest is still in flight', async () => {
     let releaseEast!: () => void;
     const east = new Promise<void>(done => { releaseEast = done; });

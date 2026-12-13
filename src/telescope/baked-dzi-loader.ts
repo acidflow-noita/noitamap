@@ -1,5 +1,6 @@
 import { loadRasterTile } from '../osd-pixel-rendering';
 import { validGenerationPack, type GenerationPack } from './baked-generation-pack';
+import { incompatiblePlacements } from './baked-placements';
 import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
 import type { BakedIndexExtras } from './baked-tile-index';
 import { confirmBakedPublication } from './baked-retention-client';
@@ -111,6 +112,9 @@ export interface BakedDziProbeMiss {
   /** Reason captured for logs/telemetry — never user-facing. */
   reason: string;
   unpublishedNGPlus?: true;
+  /** Regenerate the whole map before attaching any incompatible pixels. */
+  incompatiblePlacements?: true;
+  skyStartedAt?: number;
 }
 export type BakedDziProbeResult = BakedDziProbeOk | BakedDziProbeMiss;
 
@@ -126,6 +130,7 @@ interface PerWorldManifestRegion {
 }
 interface PerWorldManifest {
   seed: number;
+  placementVersion?: number;
   gameMode?: string;
   ngPlus?: number;
   generatedAt?: string;
@@ -214,7 +219,7 @@ export async function probeBakedDZIs(
     // The sky spans the three worlds in a single image. Its identity only
     // depends on this manifest. Terrain still validates all three below.
     void requests[middleIndex].then(m => {
-      if (m?.world === 'middle' && m.seed === seed && !signal?.aborted &&
+      if (m?.world === 'middle' && m.seed === seed && !signal?.aborted && !incompatiblePlacements(m) &&
           (m.gameMode ?? 'normal') === (prefix === 'nightmare' ? 'nightmare' : 'normal') &&
           (m.ngPlus ?? 0) === (prefix.startsWith('ng-plus-') ? 1 : 0))
         onSky(seed, publishedSky(prefix, m), m.generatedAt);
@@ -227,6 +232,15 @@ export async function probeBakedDZIs(
   };
   const manifests = await pending;
   const ngPlus = prefix.startsWith('ng-plus-');
+  if (manifests.some(m => m?.seed === seed && incompatiblePlacements(m))) {
+    const middle = manifests[middleIndex];
+    const skyStartedAt = middle?.world === 'middle' && middle.seed === seed &&
+      (middle.gameMode ?? 'normal') === (prefix === 'nightmare' ? 'nightmare' : 'normal') &&
+      (middle.ngPlus ?? 0) === (ngPlus ? 1 : 0) && Number.isSafeInteger(middle.skyStartedAt)
+      ? middle.skyStartedAt : undefined;
+    return finish({ baked: false, incompatiblePlacements: true, skyStartedAt,
+      reason: `Incompatible spawn placements for ${prefix} seed ${seed}` });
+  }
   const publicationKey = `noitamap-published-seed:${prefix}`;
   if (ngPlus && !publishedNGPlus.has(prefix)) {
     try {

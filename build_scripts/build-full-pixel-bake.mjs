@@ -34,6 +34,7 @@ import {
 import { writeBakedTileIndex } from "./baked-tile-index.mjs";
 import { writeGenerationPack } from "./baked-generation-pack.mjs";
 import { MOON_LAYER_VERSION } from "../src/telescope/quest-moon.ts";
+import { BAKED_PLACEMENT_VERSION } from "../src/telescope/baked-placements.ts";
 import { bakedSkyOverviewName, skyOverviewVersion } from "../src/sky/overview.ts";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -274,7 +275,8 @@ if (!baseline && selected.length === 3) {
         const m = JSON.parse(
           await readFile(resolve(out, world, "manifest.json"), "utf8"),
         );
-        if (!m.complete || m.renderId !== renderId || m.reportInventoryVersion !== REPORT_INVENTORY_VERSION || m.moonLayerVersion !== MOON_LAYER_VERSION)
+        if (!m.complete || m.renderId !== renderId || m.reportInventoryVersion !== REPORT_INVENTORY_VERSION ||
+            m.moonLayerVersion !== MOON_LAYER_VERSION || m.placementVersion !== BAKED_PLACEMENT_VERSION)
           return false;
         if (world === "middle" &&
             (m.skyOverviewVersion !== skyOverviewVersion || !await completeFile(resolve(out, world, bakedSkyOverviewName(seed, m.skyStartedAt))))) return false;
@@ -599,6 +601,7 @@ try {
       renderId,
       baked: true,
       terrainVersion: data.version,
+      placementVersion: BAKED_PLACEMENT_VERSION,
       renderBackend: backend,
       reportInventoryVersion: REPORT_INVENTORY_VERSION,
       moonLayerVersion: MOON_LAYER_VERSION,
@@ -618,7 +621,8 @@ try {
       resolve(publish, world, "map.dzi"),
       JSON.stringify(descriptor),
     );
-    const metadata = await writeBakedWorldMetadata(publish, world, { ...data.metadata, renderId, generatedAt }, seed);
+    const metadata = await writeBakedWorldMetadata(publish, world,
+      { ...data.metadata, renderId, generatedAt, placementVersion: BAKED_PLACEMENT_VERSION }, seed);
     const generationPack = await writeGenerationPack(resolve(publish, world), metadata);
     await atomicWrite(
       resolve(publish, world, "manifest.json"),
