@@ -110,8 +110,9 @@ describe('compact Daily metadata', () => {
       vi.spyOn(bakedImages, 'put').mockImplementation(async (key, value) => { cache.set(key, value); });
       if (mode === 'unsupported') vi.stubGlobal('DecompressionStream', undefined);
       const requests: string[] = [];
-      vi.stubGlobal('fetch', async (url: string) => {
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
         requests.push(new URL(url).pathname);
+        expect(init.priority).toBe('high');
         if (url.includes('generation.json')) return Response.json(good);
         expect(url).toBe('https://daily-middle.acidflow.stream/' + generationPackFile + '?v=' + info.sha256);
         if (mode === 'blocked') throw Error('offline');

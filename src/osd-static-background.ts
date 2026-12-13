@@ -120,6 +120,11 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     }
     return true;
   }
+  function queueVisible(item: any, level: number, x: number, y: number) {
+    const tile = item._getTile(x, y, level, OpenSeadragon.now(), item.source.getNumTiles(level));
+    if (tile.exists && !tile.loaded && !tile.loading) destination.set(tile, item);
+    return true;
+  }
   let cameraScheduled = false;
   function prepareCamera() {
     if (cameraScheduled || disposed) return;
@@ -128,11 +133,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       cameraScheduled = false;
       if (disposed) return;
       destination.clear();
-      visitCamera(false, (item, level, x, y) => {
-        const tile = item._getTile(x, y, level, OpenSeadragon.now(), item.source.getNumTiles(level));
-        if (tile.exists && !tile.loaded && !tile.loading) destination.set(tile, item);
-        return true;
-      });
+      visitCamera(false, queueVisible);
       if (destination.size) schedule();
     });
   }
@@ -244,14 +245,12 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
           entries.push(entry); pinned.add(entry.tile); queue.push(entry);
         }
       }
-      // Baked layers join after the initial camera pass. Promote only the
-      // tiles already reserved here that match the opening view.
+      // Baked layers join after the initial camera pass. Prime their
+      // visible level before OSD queues every intermediate zoom level.
       const area = source.__bakedDzi && item.opacity && item.getLoadArea();
       if (area) {
         const level = cameraLevel(item, false);
-        for (const { tile } of entries) {
-          if (tile.level === level && area.intersection(tile.bounds)) destination.set(tile, item);
-        }
+        item._visitTiles(level, area, (x: number, y: number) => queueVisible(item, level, x, y));
       }
       // All three worlds' tiny whole-image tiles precede larger overviews.
       queue.sort((a, b) => a.tile.level - b.tile.level);

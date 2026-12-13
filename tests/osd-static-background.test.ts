@@ -414,10 +414,13 @@ it.each(['daily', 'previous-daily'] as const)('keeps %s covered on the first zoo
     });
     const middle = items[0];
     const fine = middle._getTile(35, 72, 17, OSD.now(), middle.source.getNumTiles(17));
-    middle._loadTile(fine, OSD.now());
-    await vi.waitFor(() => expect(fine.loaded).toBe(true));
+    expect(fine.loaded).toBe(true);
+    const detail = requests.filter(job => job.tile.level > 11);
+    expect(detail.length).toBeGreaterThan(0);
+    expect(detail.every(job => job.source === middle.source && job.tile.level === 17)).toBe(true);
+    expect(requests.some(job => job.tile.level === 10)).toBe(false);
     // Hold every further tile request through rapid zoom changes and pans.
-    // Only the resident whole-map coverage and one fine tile can be drawn.
+    // Only the resident whole-map coverage and opening detail can be drawn.
     for (let i = 0; i < viewer.world.getItemCount(); i++) viewer.world.getItemAt(i)._loadTile = vi.fn();
     viewer.viewport.fitBounds(new OSD.Rect(0, 5120, 512, 512), true);
     draw(viewer);
@@ -439,7 +442,7 @@ it.each(['daily', 'previous-daily'] as const)('keeps %s covered on the first zoo
     expect(viewer.staticBackgroundResidency.reservedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
 
     // Other overlays must not evict the baked fallback between camera frames.
-    const overviews = items.flatMap(item => viewer.tileCache.getLoadedTilesFor(item).filter((tile: any) => tile !== fine));
+    const overviews = items.flatMap(item => viewer.tileCache.getLoadedTilesFor(item).filter((tile: any) => tile.level <= 11));
     expect(overviews).toHaveLength(21);
     viewer.tileCache._maxCacheItemCount = 8;
     const other = new OSD.TileSource({ width: 32, height: 1, tileSize: 1, minLevel: 0, maxLevel: 5 });

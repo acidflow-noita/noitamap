@@ -313,7 +313,7 @@ export async function fetchBakedGeneration(
         if (renderId) query.set('v', renderId);
         if (expectedTime) query.set('published', expectedTime);
         const resp = await fetch(query.size ? url + '?' + query : url,
-          { signal: AbortSignal.timeout(prefix === "nightmare" ? 10000 : 30000) });
+          { signal: AbortSignal.timeout(prefix === "nightmare" ? 10000 : 30000), priority: 'high' });
         if (!resp.ok) return null;
         const blob = await resp.blob();
         const file = validated(JSON.parse(await blob.text()));
