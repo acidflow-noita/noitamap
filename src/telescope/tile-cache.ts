@@ -5,7 +5,7 @@ import { telescopeCacheKey } from "./cache-identity";
 import { obsoleteBakedSnapshot } from "./baked-placements";
 import { readReportInventorySnapshot, type ReportInventorySnapshot } from "../report-inventory";
 import { expireGenerationCache, GENERATION_READ_WAIT_MS, matchesGenerationProof, readGenerationCache,
-  writeGenerationCache, type GenerationProof } from './generation-cache-records';
+  writeGenerationCache, type GenerationProof, type PackedSnapshot } from './generation-cache-records';
 /**
  * tile-cache.ts
  *
@@ -111,19 +111,23 @@ export interface PreviousGeneration {
   skyStartedAt: number;
 }
 
-function canReadAhead() {
-  return typeof window !== 'undefined' && typeof requestIdleCallback === 'function' &&
-    typeof cancelIdleCallback === 'function' && typeof globalThis.crypto?.randomUUID === 'function' &&
-    navigator.maxTouchPoints === 0 &&
-    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 0) >= 8 &&
-    !window.matchMedia?.('(any-pointer: coarse)').matches;
+function readAheadMode() {
+  if (typeof window === 'undefined' || typeof requestIdleCallback !== 'function' ||
+      typeof cancelIdleCallback !== 'function' || typeof globalThis.crypto?.randomUUID !== 'function' ||
+      navigator.maxTouchPoints !== 0 || window.matchMedia?.('(any-pointer: coarse)').matches) return;
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  if (memory !== undefined) return memory >= 8 ? 'full' : undefined;
+  // Desktop Firefox omits deviceMemory. On a desktop with eight or more
+  // logical processors, retain only a small compressed snapshot.
+  if (navigator.hardwareConcurrency >= 8) return 'packed';
 }
 
 // Charge actual backing buffers and UTF-16 lengths. Object/slot sizes are
 // engine-specific; reserve extra space and count shared values repeatedly.
 // Reject exotic/cyclic data rather than walking an arbitrary object graph.
-function snapshotBudget() {
-  let bytes = 96 * 1024 * 1024;
+function snapshotBudget(packed: boolean) {
+  // Reserve room for the additional references to at most 128 stored pages.
+  let bytes = packed ? 16 * 1024 * 1024 - 2048 : 96 * 1024 * 1024;
   function fits(value: any, depth = 0): boolean {
     if (depth > 20 || (bytes -= 8) < 0) return false;
     if (value == null || typeof value === 'number' || typeof value === 'boolean') return true;
@@ -144,7 +148,10 @@ function snapshotBudget() {
   return fits;
 }
 
-let previous: { entry: CachedGeneration; proof: GenerationProof } | undefined;
+type Snapshot = { cacheKey: string; proof: GenerationProof } & (
+  { entry: CachedGeneration } | { packed: PackedSnapshot<CachedGeneration> }
+);
+let previous: Snapshot | undefined;
 let epoch = 0, expire: ReturnType<typeof setTimeout> | undefined;
 function discardPrevious() {
   epoch++;
@@ -157,8 +164,9 @@ function discardPrevious() {
  * Never block a fast switch on a pending background read. */
 export function readAheadGeneration(identity: PreviousGeneration, signal: AbortSignal) {
   discardPrevious();
-  if (!canReadAhead() || signal.aborted || document.hidden) return;
-  const owner = epoch, fits = snapshotBudget();
+  const mode = readAheadMode();
+  if (!mode || signal.aborted || document.hidden) return;
+  const owner = epoch, fits = snapshotBudget(mode === 'packed');
   const current = () => owner === epoch && !signal.aborted && !document.hidden;
   const idle = requestIdleCallback(async () => {
     if (!current()) return;
@@ -166,7 +174,9 @@ export function readAheadGeneration(identity: PreviousGeneration, signal: AbortS
       const db = await openDB();
       if (!current()) return;
       let proof: GenerationProof | undefined;
+      let packed: PackedSnapshot<CachedGeneration> | undefined;
       const entry = await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, identity.cacheKey, undefined, {
+        retain: mode === 'packed' ? snapshot => { packed = snapshot; } : undefined,
         accepts: header => header.seed === identity.seed && header.ngPlus === identity.ngPlus &&
           header.gameMode === identity.gameMode && header.skyStartedAt === identity.skyStartedAt &&
           header.isNGP === (identity.ngPlus > 0) && header.dailySeed === false && !header.bakedPublication &&
@@ -177,8 +187,10 @@ export function readAheadGeneration(identity: PreviousGeneration, signal: AbortS
         fits: part => current() && fits(part),
         verified: value => { proof = value; },
       });
-      if (!current() || !entry || !proof) return;
-      previous = { entry, proof };
+      if (!current() || !proof) return;
+      if (packed) previous = { cacheKey: identity.cacheKey, packed, proof };
+      else if (entry) previous = { cacheKey: identity.cacheKey, entry, proof };
+      else return;
       expire = setTimeout(discardPrevious, 60_000);
       performance.mark?.('noitamap.generation.previous-ready');
     } catch { /* Optional. The next request can use the ordinary reader. */ }
@@ -256,7 +268,7 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
     };
 
     const nonce = !bakedPublication && entry.dailySeed === false && result.worldCacheKey &&
-      entry.tileLayers.length && entry.parallelWorlds.length > 1 && canReadAhead() ? crypto.randomUUID() : undefined;
+      entry.tileLayers.length && entry.parallelWorlds.length > 1 && readAheadMode() ? crypto.randomUUID() : undefined;
     if (await writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce)) {
       console.log(`[TileCache] Cached generation for key ${cacheKey}`);
     }
@@ -304,7 +316,8 @@ export async function getCachedGeneration(cacheKey: string,
       onTerrain(preview);
     };
     let entry: CachedGeneration | undefined;
-    if (onTerrain && previous?.entry.cacheKey === cacheKey && canReadAhead()) {
+    const mode = previous && readAheadMode();
+    if (onTerrain && previous?.cacheKey === cacheKey && mode && (mode === 'full' || 'packed' in previous)) {
       // Drop our only reference before the first await: one foreground owner
       // can mutate/transfer these buffers; a sibling must do a fresh read.
       const snapshot = previous;
@@ -312,9 +325,13 @@ export async function getCachedGeneration(cacheKey: string,
       const owner = epoch;
       const store = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME);
       if (await matchesGenerationProof(storage, store, cacheKey, snapshot.proof).catch(() => false) && owner === epoch) {
-        entry = snapshot.entry;
-        notify(entry, Object.entries(entry.poisByPW).map(([world, pois]) => [world, pois.length]));
-        performance.mark?.('noitamap.generation.previous-used');
+        if ('packed' in snapshot) {
+          entry = await readGenerationCache(storage, db, STORE_NAME, cacheKey, notify, undefined, snapshot.packed);
+        } else {
+          entry = snapshot.entry;
+          notify(entry, Object.entries(entry.poisByPW).map(([world, pois]) => [world, pois.length]));
+        }
+        if (entry) performance.mark?.('noitamap.generation.previous-used');
       }
     }
     entry ??= await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey, onTerrain && notify);

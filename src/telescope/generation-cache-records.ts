@@ -1,3 +1,4 @@
+import { createGenerationCheckpoint } from './generation-task';
 import { packGenerationPage, unpackGenerationPage, type GenerationPage } from './generation-page';
 import { startLayerPacking, startLayerRestore, type GenerationLayer, type LayerRuns } from './generation-layer-runs';
 import type { OptionalCacheDatabase } from './cache-storage';
@@ -134,7 +135,14 @@ export async function matchesGenerationProof(storage: OptionalCacheDatabase, sto
     (i === 1 ? k.length === 4 && k[3] === proof.nonce : k.length === 3));
 }
 
-interface ReadAhead<T> {
+/** Stored pages are one-shot inputs. Defer expansion and full payload
+ * validation until a foreground owner has rechecked the atomic witness. */
+export interface PackedSnapshot<T extends GenerationEntry> {
+  header: Header<T>;
+  records: Page[];
+}
+interface ReadAhead<T extends GenerationEntry> {
+  retain?(snapshot: PackedSnapshot<T>): void;
   accepts(header: T): boolean;
   fits(value: unknown): boolean;
   verified(proof: GenerationProof): void;
@@ -170,14 +178,14 @@ export async function expireGenerationCache(
 export async function readGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, cacheKey: string,
   onHeader?: (header: Readonly<T>, groups?: [string, number][]) => void,
-  ahead?: ReadAhead<T>,
+  ahead?: ReadAhead<T>, saved?: PackedSnapshot<T>,
 ): Promise<T | undefined> {
-  const transaction = db.transaction(storeName, 'readonly');
-  const store = transaction.objectStore(storeName);
-  const header = await storage.read<Header<T> | undefined>(store.get(key(cacheKey, -1)), GENERATION_READ_WAIT_MS);
+  const store = saved ? undefined : db.transaction(storeName, 'readonly').objectStore(storeName);
+  const header = saved ? saved.header :
+    await storage.read<Header<T> | undefined>(store!.get(key(cacheKey, -1)), GENERATION_READ_WAIT_MS);
   if (ahead && (!header?.nonce || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(header.nonce) ||
       header.pageItems !== PAGE_ITEMS || header.timestamp !== header.value?.timestamp)) return;
-  if (!header?.format) return storage.read<T | undefined>(store.get(cacheKey), GENERATION_READ_WAIT_MS);
+  if (!header?.format) return store && storage.read<T | undefined>(store.get(cacheKey), GENERATION_READ_WAIT_MS);
   if ((header.format !== FORMAT && header.format !== COMPACT) || header.value?.cacheKey !== cacheKey || !Array.isArray(header.arrays)
     || !Number.isSafeInteger(header.pageItems) || header.pageItems < 1) return;
   const value = header.value;
@@ -197,6 +205,10 @@ export async function readGenerationCache<T extends GenerationEntry>(
   for (const section of sections) for (const world in value[section])
     if (Object.hasOwn(value[section], world) && !counts[section].has(world)) return;
   const compact = header.format === COMPACT;
+  if (ahead?.retain && (!compact || pages > 128)) return;
+  if (saved && (!compact || saved.records.length !== pages || ahead)) return;
+  const retained: Page[] | undefined = ahead?.retain ? [] : undefined;
+  const checkpoint = saved && createGenerationCheckpoint();
   const restoreLayer = compact ? startLayerRestore(value.tileLayers, header.layerRuns, pages,
     ahead && (buffer => ahead.fits(buffer))) : undefined;
   if (compact ? !restoreLayer || header.timestamp !== value.timestamp : header.layerRuns !== undefined) return;
@@ -210,7 +222,7 @@ export async function readGenerationCache<T extends GenerationEntry>(
   let page = 0, issued = 0;
   let batch: Page[] = [];
   function fillQueue() {
-    while (pending.length < depth && issued < pages) {
+    while (store && pending.length < depth && issued < pages) {
       const end = Math.min(issued + width, pages);
       const request = storage.read<Page[]>(store.getAll(range(cacheKey, issued, end - 1), end - issued), GENERATION_READ_WAIT_MS);
       // A malformed earlier range may end the read before this settles.
@@ -234,14 +246,29 @@ export async function readGenerationCache<T extends GenerationEntry>(
   for (const { section, world, length } of header.arrays) {
     for (let offset = 0; offset < length;) {
       if (!batch.length) {
-        fillQueue();
-        batch = await pending.shift()!;
+        if (saved) {
+          // IDB normally supplies a task boundary between page groups.
+          // Retained input still yields to the camera and user events.
+          const pause = checkpoint?.();
+          if (pause) await pause;
+          batch = saved.records.slice(page, page + width);
+        } else {
+          fillQueue();
+          batch = await pending.shift()!;
+        }
         if (batch.length !== Math.min(width, pages - page)) return;
       }
       const record = batch.shift();
       if (!record || record.cacheKey?.[2] !== page++ || record.timestamp !== header.timestamp) return;
+      const count = Math.min(header.pageItems, length - offset);
+      if (retained) {
+        if (!ahead!.fits(record)) return;
+        retained.push(record);
+        offset += count;
+        continue;
+      }
       if (restoreLayer && !restoreLayer()) return;
-      const values = unpackGenerationPage(record.values, world, offset, Math.min(header.pageItems, length - offset));
+      const values = unpackGenerationPage(record.values, world, offset, count);
       if (!values || (ahead && (page > 128 || !ahead.fits(values)))) return;
       value[section][world].push(...values);
       offset += values.length;
@@ -249,8 +276,12 @@ export async function readGenerationCache<T extends GenerationEntry>(
   }
   if (ahead) {
     const proof = { nonce: header.nonce!, pages: page };
-    if (!await matchesGenerationProof(storage, store, cacheKey, proof)) return;
+    if (!store || !await matchesGenerationProof(storage, store, cacheKey, proof)) return;
     ahead.verified(proof);
+    if (retained) {
+      ahead.retain!({ header, records: retained });
+      return; // Never expose the unexpanded header as a generation.
+    }
   }
   return value;
 }

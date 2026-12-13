@@ -179,3 +179,74 @@ it.each(['daily', 'baked', 'comparison', 'light'])('never adds a witness for a %
   await api.cacheGeneration(key, 42, live, kind === 'baked' ? 'publication' : undefined);
   expect([...fixture.records.values()].some(v => v.nonce)).toBe(false);
 });
+
+function packedWorld() {
+  const base = generated(), width = 256, mapH = 512;
+  const layer = { ...base.tileLayers[0], width, mapH, buffer: new Uint8Array(3 * width * (mapH + 4)).fill(255) };
+  return { ...base, tileLayers: [layer], pixelScenesByPW: {
+    '0,0': Array.from({ length: 4100 }, (_, i) => ({ ...base.pixelScenesByPW['0,0'][0], x: 15 * i })),
+  } };
+}
+const unknownDesktop = { maxTouchPoints: 0, hardwareConcurrency: 8 };
+
+it('defers a compact previous world until one foreground reader verifies it and yields between groups', async () => {
+  vi.stubGlobal('navigator', unknownDesktop);
+  await api.cacheGeneration(key, 42, packedWorld());
+  const baseline = await api.getCachedGeneration(key);
+  const resume = vi.fn(async () => {});
+  vi.stubGlobal('scheduler', { yield: resume });
+  let time = performance.now();
+  vi.spyOn(performance, 'now').mockImplementation(() => time += 9);
+  const close = api.readAheadGeneration(previous(), new AbortController().signal);
+  await idle();
+  expect(marked(ready)).toBe(1);
+  expect(resume).not.toHaveBeenCalled();
+  expect(await api.getCachedGeneration('wrong-key', vi.fn())).toBeNull();
+  const inspect = vi.fn();
+  const [first, second] = await Promise.all([api.getCachedGeneration(key, inspect), api.getCachedGeneration(key, inspect)]);
+  expect(resume).toHaveBeenCalled();
+  expect(marked(used)).toBe(1);
+  expect(inspect).toHaveBeenCalledTimes(2);
+  expect(first).toStrictEqual(baseline);
+  expect(second).toStrictEqual(baseline);
+  first.tileLayers[0].buffer.fill(0);
+  first.pixelScenesByPW['0,0'][7].x++;
+  expect(second).toStrictEqual(baseline);
+  close?.();
+});
+
+it.each(['nonce', 'replacement', 'limit', 'uncompressed', 'cancelled'])(
+  'uses normal storage after a compact previous snapshot fails its %s guard', async cause => {
+    vi.stubGlobal('navigator', unknownDesktop);
+    const map = cause === 'uncompressed' ? generated() : packedWorld();
+    await api.cacheGeneration(key, 42, map);
+    const header = [...fixture.records.values()].find(record => record.format)!;
+    if (cause === 'limit') header.value.sage = new Uint8Array(16 * 1024 * 1024);
+    const controller = new AbortController();
+    const close = api.readAheadGeneration(previous(), controller.signal);
+    if (cause === 'cancelled') controller.abort();
+    await idle();
+    expect(marked(ready)).toBe(cause === 'nonce' || cause === 'replacement' ? 1 : 0);
+    if (cause === 'nonce') {
+      const witness = [...fixture.records.entries()].find(([, r]) => r.cacheKey.length === 4)!;
+      fixture.records.delete(witness[0]);
+    }
+    if (cause === 'replacement') {
+      map.poisByPW['0,0'][0].x = 901;
+      await api.cacheGeneration(key, 42, map);
+    }
+    const current = await api.getCachedGeneration(key, vi.fn());
+    expect(current.poisByPW['0,0'][0].x).toBe(map.poisByPW['0,0'][0].x);
+    expect(marked(used)).toBe(0);
+    close?.();
+  });
+
+it.each([{ hardwareConcurrency: 4 }, { maxTouchPoints: 1 }, { deviceMemory: 4 }, { coarse: true }])(
+  'does no extra work on touch, coarse-pointer and constrained clients %o', async changes => {
+    vi.stubGlobal('navigator', { ...unknownDesktop, ...changes });
+    if ('coarse' in changes) vi.stubGlobal('window', { location: { search: '?terrain=gpu' }, matchMedia: () => ({ matches: true }) });
+    await api.cacheGeneration(key, 42, packedWorld());
+    api.readAheadGeneration(previous(), new AbortController().signal);
+    expect(requestIdleCallback).not.toHaveBeenCalled();
+    expect([...fixture.records.values()].some(r => r.nonce)).toBe(false);
+  });
