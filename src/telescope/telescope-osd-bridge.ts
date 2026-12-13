@@ -1,6 +1,7 @@
 import { sceneArtists, releaseSceneArtists } from './scene-art-client';
 import { primeEdgePatches } from "./edge-patch-cache";
-import { preparedWorldPart } from "./prepared-world-cache";
+import { preparedWorldPart, primeWorldPart } from "./prepared-world-cache";
+import { clippingPart, worldBounds } from './viewport-clipping-key';
 import { pitPart } from './nightmare-lava-pit';
 import { getScenePngIndex, compositeSceneBitmap, pixelSceneConfig, exitCapsuleBackgrounds } from './scene-art';
 export { pixelSceneConfig };
@@ -103,6 +104,7 @@ import { getCurrentIsDaily, getCurrentDynamicSeed } from '../dynamic-map';
 import {
   buildMarkerData,
   canPrepareMarkersInWorker,
+  primeMarkerRecords,
   getAtlas,
   getSpritesheet,
   getSpriteKey,
@@ -2245,11 +2247,22 @@ function sceneEdgePrefix(result: Pick<GenerationResult, 'worldCacheKey'>) {
     pixelSceneConfig.layerOverrides]) + '/' : undefined;
 }
 
-export function primeCachedSceneEdges(viewer: OSDViewer, world: string, signal: AbortSignal) {
+/** Begin independent reads under the large POI transaction. Each consumer
+ * computes its key again against the complete, validated generation. */
+export function primeCachedPresentation(viewer: OSDViewer, world: string, signal: AbortSignal,
+  { groupSizes, worldSize, parallelWorlds }: {
+    groupSizes?: [string, number][]; worldSize?: number; parallelWorlds?: number[];
+  }) {
+  if (signal.aborted) return;
   const osd = viewer?.viewer ?? viewer;
-  if (signal.aborted || !osd?.viewport?.getBounds || !osd.viewport.getContainerSize || !pixelSceneConfig.enabled) return;
-  const prefix = sceneEdgePrefix({ worldCacheKey: world });
-  if (prefix) return primeEdgePatches(osd, world, prefix, signal, ...sceneEdgeCamera(osd));
+  const markers = groupSizes && primeMarkerRecords(world, groupSizes, signal);
+  const config = sceneFilterConfig({ worldCacheKey: world });
+  const clips = worldSize && parallelWorlds && config ? primeWorldPart(world,
+    clippingPart(worldBounds(worldSize, parallelWorlds), JSON.stringify(config)), signal) : undefined;
+  const prefix = pixelSceneConfig.enabled && sceneEdgePrefix({ worldCacheKey: world });
+  const edges = prefix && osd?.viewport?.getBounds && osd.viewport.getContainerSize
+    ? primeEdgePatches(osd, world, prefix, signal, ...sceneEdgeCamera(osd)) : undefined;
+  return () => { markers?.(); clips?.(); edges?.(); };
 }
 
 function prepareSceneCamera(osd: any, current: () => boolean, edges: import('./world-edge-detail').WorldEdgeDetail) {

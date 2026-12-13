@@ -15,7 +15,7 @@ import spritesheetRevision from '../data/spritesheet-revision.json';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
 import { url as markerAtlasUrl, revision as markerAtlasRevision } from 'virtual:noitamap-marker-atlas';
 
-import { readWorldPart } from './prepared-world-cache';
+import { primeWorldPart, readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type PackedMarkers } from './marker-records';
 import { collectPortals } from '../portals/placements';
 import { FIRST_FRAME_SIZE, fixedMarkers, packMarkerBatch, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
@@ -92,14 +92,21 @@ export function canPrepareMarkersInWorker(result: GenerationResult): boolean {
   return typeof Worker !== 'undefined' && Object.values(result.poisByPW).some(pois => pois.length >= 512);
 }
 
+// Bump the format when world-to-marker projection or record layout changes.
+const markerPart = (sizes: PackedMarkers['groups'], skipCreatures: boolean) =>
+  ['marker-records-v1', markerAtlasRevision, Number(skipCreatures), JSON.stringify(sizes)].join('/');
+
+export function primeMarkerRecords(world: string, sizes: PackedMarkers['groups'], signal: AbortSignal) {
+  return primeWorldPart(world, markerPart(sizes, isSkipCreatures()), signal);
+}
+
 /** Keep worker messages bounded: Firefox serializes a postMessage argument on its caller. */
 async function prepareMarkerItems(result: GenerationResult, atlas: Record<string, AtlasEntry>, signal?: AbortSignal, cacheWorld = false) {
   const groups = Object.entries(result.poisByPW);
   const skipCreatures = isSkipCreatures();
   const { worldSize, worldCenter, worldCacheKey } = result;
   const groupSizes = groups.map(([key, pois]): [string, number] => [key, pois.length]);
-  // Bump the format when world-to-marker projection or record layout changes.
-  const part = ['marker-records-v1', markerAtlasRevision, Number(skipCreatures), JSON.stringify(groupSizes)].join('/');
+  const part = markerPart(groupSizes, skipCreatures);
   const checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
   if (cacheWorld && worldCacheKey) {
     const cached = await readWorldPart<PackedMarkers>(worldCacheKey, part);

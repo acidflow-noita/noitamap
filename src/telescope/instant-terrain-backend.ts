@@ -3,7 +3,8 @@ import type {
   GLTerrainDeps,
   GLTerrainGeneration,
 } from "./gl-terrain-tile-source";
-import { WORLD_TOP, WORLD_HEIGHT, type VerticalPlane } from "./terrain-metadata";
+import type { VerticalPlane } from "./terrain-metadata";
+import { worldBounds } from './viewport-clipping-key';
 import { prepareTerrainPlane } from "./terrain-planes";
 import { serializeTileLayer } from "./tile-layer-cache";
 import { scheduleTerrainWork } from "./terrain-work-queue";
@@ -155,10 +156,7 @@ const fallbackSignal = new AbortController().signal;
 
 function viewportBounds(gen: GLTerrainGeneration, deps: GLTerrainDeps) {
   const worlds = (gen as GLTerrainGeneration & {parallelWorlds?: number[]}).parallelWorlds ?? [0, -1, 1];
-  const worldWidth = deps.getWorldSize(gen.isNGP, gen.gameMode) * 512;
-  const bounds = { x: (Math.min(...worlds) - .5) * worldWidth, y: WORLD_TOP - WORLD_HEIGHT,
-    width: (Math.max(...worlds) - Math.min(...worlds) + 1) * worldWidth, height: WORLD_HEIGHT * 3 };
-  return bounds;
+  return worldBounds(deps.getWorldSize(gen.isNGP, gen.gameMode), worlds);
 }
 
 // The CPU worker can pack the placement masks during the GPU texture upload.

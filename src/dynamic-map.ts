@@ -50,7 +50,7 @@ import {
   prefetchAllSceneBitmaps,
   prepareInstantTerrainResources,
   prewarmMapPresentation,
-  primeCachedSceneEdges,
+  primeCachedPresentation,
 } from "./telescope/telescope-osd-bridge";
 import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult, type BakedSky, type WorldRenderIds } from "./telescope/baked-dzi-loader";
 import { perkNameKey } from "./telescope/perk-i18n";
@@ -563,7 +563,7 @@ async function runDynamicMapRequest(
     // The stored result already has terrain, placements and POIs for this
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
-    let restoreAllowed = true, cancelRestore: (() => void) | undefined, cancelEdges: (() => void) | undefined;
+    let restoreAllowed = true, cancelRestore: (() => void) | undefined, cancelPresentation: (() => void) | undefined;
     const readGeneration = takeInitialGeneration(viewer, myToken, cacheKey);
     const cacheReady = ensureTelescopeCacheVersion().then(() => !instant
       ? getCachedGeneration(cacheKey)
@@ -575,7 +575,7 @@ async function runDynamicMapRequest(
           if (!changingWorld && !isDaily && Number.isSafeInteger(header.skyStartedAt))
             void showOpeningCamera(viewer, openingKey(id), signal).catch(() => {});
           cancelRestore = primeTerrainRestore(id, seed, signal);
-          cancelEdges = primeCachedSceneEdges(viewer, id, signal);
+          cancelPresentation = primeCachedPresentation(viewer, id, signal, header);
         }));
     const assetsReady = earlyInit
       ? earlyInit.then(failure => { if (failure) throw failure.error; })
@@ -591,7 +591,7 @@ async function runDynamicMapRequest(
       if (!usable) {
         restoreAllowed = false;
         cancelRestore?.();
-        cancelEdges?.();
+        cancelPresentation?.();
         clearOpeningCamera(viewer);
         // The independent painters load their catalogues during generation.
         // Never start them speculatively for a baked Daily or a cache hit.

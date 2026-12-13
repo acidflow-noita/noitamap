@@ -14,10 +14,37 @@ async function readPart<T>(db: IDBDatabase, world: string, part: string): Promis
   return value;
 }
 
+// The generation header can arrive hundreds of milliseconds before its
+// last POI page. Read only named, versioned, camera-independent parts.
+// Adoption is one-shot because a worker may transfer the resulting buffers.
+type EarlyRead = { value: Promise<unknown>; release: () => void };
+const early = new Map<string, EarlyRead>();
+const readKey = (world: string, part: string) => JSON.stringify([world, part]);
+
+export function primeWorldPart(world: string, part: string, signal: AbortSignal) {
+  if (signal.aborted || !world || !part || typeof indexedDB === 'undefined') return;
+  const key = readKey(world, part);
+  const value = readWorldPart(world, part);
+  const release = () => {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', release);
+    if (early.get(key)?.release === release) early.delete(key);
+  };
+  const timeout = setTimeout(release, 5000);
+  early.set(key, { value, release });
+  signal.addEventListener('abort', release, { once: true });
+  return release;
+}
+
 /** A CPU worker can restore a complete texture upload before the page copies
  * any raw Wang layer buffers across its boundary. */
 export async function readWorldPart<T>(world: string, part: string): Promise<T | undefined> {
   if (typeof indexedDB === "undefined") return;
+  const pending = early.size && early.get(readKey(world, part));
+  if (pending) {
+    pending.release();
+    return pending.value as Promise<T | undefined>;
+  }
   try { return await readPart<T>(await storage.open(), world, part); }
   catch (error) { warnCacheFailure("[World cache] Read failed", error); }
 }

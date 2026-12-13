@@ -7,7 +7,7 @@ vi.mock('../src/telescope/cache-storage', () => ({
   OptionalCacheDatabase: class { open = storage.open; read = storage.read; complete = storage.complete; },
   warnCacheFailure: storage.failure,
 }));
-import { preparedWorldPart, saveWorldParts } from '../src/telescope/prepared-world-cache';
+import { preparedWorldPart, primeWorldPart, readWorldPart, saveWorldParts } from '../src/telescope/prepared-world-cache';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -62,4 +62,50 @@ it('returns the live data and aborts the inventory update on a synchronous clone
   expect(await preparedWorldPart('seed', 'part', async () => 42, 'clone')).toBe(42);
   expect(storage.abort).toHaveBeenCalled();
   expect(storage.failure).toHaveBeenCalledOnce();
+});
+
+it('adopts the exact in-flight part once and avoids exposing transferred data on later reads', async () => {
+  const lifetime = new AbortController();
+  let resolve!: (value: Uint8Array) => void;
+  const bytes = new Uint8Array([77]);
+  storage.read.mockReturnValueOnce(new Promise<Uint8Array>(done => { resolve = done; }));
+  primeWorldPart('A', 'markers/1', lifetime.signal);
+  await vi.waitFor(() => expect(storage.get).toHaveBeenCalledWith(['A', 'markers/1']));
+  const adopted = readWorldPart('A', 'markers/1');
+  lifetime.abort();
+  resolve(bytes);
+  expect(await adopted).toBe(bytes);
+  expect(storage.read).toHaveBeenCalledTimes(1);
+  structuredClone(bytes, { transfer: [bytes.buffer] });
+  storage.read.mockResolvedValueOnce(new Uint8Array([77]));
+  expect(await readWorldPart('A', 'markers/1')).toEqual(new Uint8Array([77]));
+  expect(storage.read).toHaveBeenCalledTimes(2);
+});
+
+it('keeps world identities and filters separate on abort, replacement or one-shot adoption', async () => {
+  const old = new AbortController(), current = new AbortController();
+  storage.read.mockResolvedValueOnce('old').mockResolvedValueOnce('new');
+  const releaseOld = primeWorldPart('A/0','markers',old.signal);
+  primeWorldPart('A/0','markers',current.signal);
+  old.abort();
+  releaseOld?.();
+  expect(await readWorldPart('A', '0/markers')).toBe('new');
+  expect(await readWorldPart('A/0', 'markers-v2')).toBeUndefined();
+  expect(await readWorldPart('A/0', 'markers')).toBe('old');
+  expect(storage.get).toHaveBeenCalledTimes(3);
+  primeWorldPart('B', 'clip', current.signal);
+  current.abort();
+  expect(primeWorldPart('C', 'clip', current.signal)).toBeUndefined();
+  await readWorldPart('B','clip');
+  expect(storage.get).toHaveBeenCalledTimes(5);
+});
+
+it('drops an opening hint if another camera or renderer takes over', async () => {
+  vi.useFakeTimers();
+  try {
+    storage.read.mockResolvedValueOnce('old').mockResolvedValueOnce('new');
+    primeWorldPart('A', 'clip', new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(5100);
+    expect(await readWorldPart('A','clip')).toBe('new');
+  } finally { vi.useRealTimers(); }
 });

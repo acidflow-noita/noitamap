@@ -1,13 +1,10 @@
+import { clippingPart } from './viewport-clipping-key';
 import { preparedWorldPart, readWorldPart } from "./prepared-world-cache";
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 import { renderWorkerViewport, terrainViewportBands, terrainViewportStrips } from './terrain-viewport-compositor';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-metadata';
 import { createGenerationCheckpoint } from './generation-task';
 import { linkTerrainProgram } from './terrain-shader-program';
-
-function clippingPart(bounds: Pick<TerrainViewportPlan, 'x' | 'y' | 'width' | 'height'>, variant?: string) {
-  return "clipping/v2/" + JSON.stringify([bounds, variant]);
-}
 
 export function readViewportClipping(world: string, bounds: Pick<TerrainViewportPlan, 'x' | 'y' | 'width' | 'height'>,
   variant: string) {
