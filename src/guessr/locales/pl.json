@@ -9,6 +9,7 @@
   "{{games}} played, {{ties}} tied": "Rozegrane: {{games}}, remisy: {{ties}}",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "Pierwsze miejsca ex aequo liczą się jako wygrane, jeśli co najmniej dwóch graczy oddało typ. Perfekcyjna runda daje 5000 punktów.",
   "Leaderboards": "Rankingi",
+  "Games": "Gry",
   "All channels": "Wszystkie kanały",
   "Average per game": "Średnia na grę",
   "Average per round": "Średnia na rundę",

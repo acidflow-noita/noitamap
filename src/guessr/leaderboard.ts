@@ -4,6 +4,7 @@ import { bindAttribute, bindText, formatGuessrNumber, tr } from './i18n';
 import { newFeatureBadge } from './release-features';
 import { playerColor } from './player-color';
 import { gameFetch } from './quota-state';
+import { channelResultsForm } from './channel-results-form';
 
 export type BoardScope = 'global' | 'channel' | 'daily';
 const scopes = { global: 'All channels', channel: 'Twitch channel', daily: 'Daily' } as const;
@@ -31,21 +32,7 @@ export async function showScoreBoard(
   section.append(toolbar);
   main.append(section);
   if (scope === 'channel') {
-    const form = document.createElement('form'), input = document.createElement('input');
-    form.className = 'leaderboard-channel';
-    input.type = 'search';
-    input.required = true;
-    input.maxLength = 25;
-    input.pattern = '[a-zA-Z0-9_]{1,25}';
-    input.className = 'form-control';
-    input.value = channel;
-    bindAttribute(input, 'placeholder', 'Twitch channel');
-    bindAttribute(input, 'aria-label', 'Twitch channel');
-    const submit = bindText(document.createElement('button'), 'View results');
-    submit.className = 'btn btn-outline theme-secondary';
-    submit.type = 'submit';
-    form.onsubmit = event => { event.preventDefault(); navigate('channel', input.value.toLowerCase()); };
-    form.append(input, submit);
+    const { form, input } = channelResultsForm(channel, login => navigate('channel', login));
     section.append(form);
     if (!channel) { input.focus(); return; }
   }

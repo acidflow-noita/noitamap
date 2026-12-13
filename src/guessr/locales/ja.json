@@ -9,6 +9,7 @@
   "{{games}} played, {{ties}} tied": "{{games}}戦・引き分け{{ties}}回",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "2人以上が回答したゲームでは同率1位も勝利に含まれます。ラウンドの満点は5,000点です。",
   "Leaderboards": "ランキング",
+  "Games": "ゲーム",
   "All channels": "すべてのチャンネル",
   "Average per game": "1ゲームの平均点",
   "Average per round": "1ラウンドの平均点",

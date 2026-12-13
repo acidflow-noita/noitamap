@@ -4,6 +4,7 @@ import { streamHostName } from './stream-display-name';
 import { bindAttribute, bindText, formatGuessrNumber, guessrLocale, tr } from './i18n';
 import { localizedError } from './messages';
 import { guessRouteUrl } from './routes';
+import { channelResultsForm } from './channel-results-form';
 import { readPublishedStreamVisits } from './stream-history-records';
 import Combobox from '../bootstrap-combobox';
 import { savedTwitchViewerId } from './twitch-viewer';
@@ -22,6 +23,10 @@ export async function streamHistorySection(main: HTMLElement, channel?: string):
   const section = document.createElement('section'); section.className = 'stream-history';
   if (!channel) {
     const heading = document.createElement('h2'); bindText(heading, 'Multiplayer results'); section.append(heading);
+    const { form } = channelResultsForm('', login => {
+      location.assign(guessRouteUrl('history', location.href, { channel: login }).href);
+    });
+    section.append(form);
   }
   const status = document.createElement('p'); status.className = 'fine-print'; status.setAttribute('role', 'status');
   bindText(status, 'Loading results…'); section.append(status); main.append(section);
@@ -127,7 +132,8 @@ export async function streamHistorySection(main: HTMLElement, channel?: string):
     const localRows = visibleLocal();
     for (const game of localRows.slice(0, localLimit)) entries.set(game.id, game);
     for (const [id, game] of remote) entries.set(id, game);
-    renderPicker(entries.values());
+    picker.hidden = !entries.size;
+    if (entries.size) renderPicker(entries.values());
     const fragment = document.createDocumentFragment();
     for (const game of entries.values()) fragment.append(row(game));
     body.replaceChildren(fragment);

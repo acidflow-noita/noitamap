@@ -42,12 +42,15 @@ export function updateGameConnection(state: Connection, detail = '') {
   if (indicator) indicators.get(indicator)?.(state, detail);
 }
 
-/** Put secondary links in a menu when six full-size touch targets would crowd the wordmark. */
-export function compactHeaderNavigation(back: HTMLAnchorElement | undefined, help: HTMLButtonElement, scores: HTMLAnchorElement) {
+/** Put secondary links in a menu when full-size touch targets would crowd the wordmark. */
+export function compactHeaderNavigation(back: HTMLAnchorElement | undefined, help: HTMLButtonElement,
+  scores: HTMLAnchorElement, games: HTMLAnchorElement) {
   const compact = window.matchMedia?.('(max-width: 30rem)');
   if (!compact) return;
   const identity = back?.parentElement;
-  const links = back ? [back, scores, help] : [scores, help];
+  const pages = [scores, games, help];
+  const links = back ? [back, ...pages] : pages;
+  let returnFocus: HTMLElement = help;
   const group = document.createElement('div');
   group.className = 'guessr-nav';
   const toggle = document.createElement('button');
@@ -77,12 +80,13 @@ export function compactHeaderNavigation(back: HTMLAnchorElement | undefined, hel
     } else if (help.parentElement === menu) {
       void Menu.getInstance(toggle)?.hide();
       if (back) identity?.append(back);
-      group.after(scores, help);
+      group.after(...pages);
     }
     for (const link of links) link.classList.toggle('menu-item', compact.matches);
-    if (focused === back || focused === help || focused === scores || focused === toggle) {
-      const direct = focused === back && back ? back : focused === scores ? scores : help;
-      (compact.matches ? toggle : direct).focus({ preventScroll: true });
+    const focusedLink = links.find(link => link === focused);
+    if (focusedLink || focused === toggle) {
+      if (focusedLink) returnFocus = focusedLink;
+      (compact.matches ? toggle : returnFocus).focus({ preventScroll: true });
     }
   };
   layout();

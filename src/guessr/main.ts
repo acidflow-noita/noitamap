@@ -233,22 +233,31 @@ function shell(game = false): HTMLElement {
     }
   };
   identity.append(back);
-  const scoresUrl = guessRouteUrl('leaderboard', location.href, { channel: route.channel ?? '' });
-  const scores = node('a', 'btn btn-sm btn-outline theme-secondary with-icon guessr-board-link');
-  scores.href = scoresUrl.href;
-  const trophy = node('i', 'bi bi-trophy'); trophy.setAttribute('aria-hidden', 'true');
-  const scoresLabel = bindText(document.createElement('span'), 'Leaderboards');
-  scores.append(trophy, scoresLabel, newFeatureBadge('leaderboards'));
-  bindAttribute(scores, 'aria-label', 'Leaderboards'); bindAttribute(scores, 'title', 'Leaderboards');
-  if (route.pane === 'leaderboard') scores.setAttribute('aria-current', 'page');
-  actions.append(scores);
+  const directoryLink = (pane: 'leaderboard' | 'history', label: string, icon: string, className: string) => {
+    const entry = node('a', 'btn btn-sm btn-outline theme-secondary with-icon ' + className);
+    // Carry a selected channel across pages. Games on a channel's history
+    // page leads back to the directory of saved games.
+    const channel = pane === 'history' && route.pane === 'history' ? '' : route.channel ?? '';
+    entry.href = guessRouteUrl(pane, url, { channel }).href;
+    const glyph = node('i', 'bi bi-' + icon);
+    glyph.setAttribute('aria-hidden', 'true');
+    entry.append(glyph, bindText(document.createElement('span'), label));
+    bindAttribute(entry, 'aria-label', label);
+    bindAttribute(entry, 'title', label);
+    if (route.pane === pane && channel === (route.channel ?? '')) entry.setAttribute('aria-current', 'page');
+    return entry;
+  };
+  const scores = directoryLink('leaderboard', 'Leaderboards', 'trophy', 'guessr-board-link');
+  scores.append(newFeatureBadge('leaderboards'));
+  const games = directoryLink('history', 'Games', 'collection-play', 'guessr-games-link');
+  actions.append(scores, games);
   const helpButton: HTMLButtonElement = button(msg("How to play"), () => help(helpButton), "small secondary guessr-help", 'info-circle');
   bindAttribute(helpButton, 'aria-label', 'How to play'); bindAttribute(helpButton, 'title', 'How to play'); actions.append(helpButton);
   const updatesButton = button(msg("What's new"), () => showGuessrChangelog(updatesButton), 'small secondary guessr-updates', 'clock-history');
   updatesButton.setAttribute('aria-haspopup', 'dialog');
   bindAttribute(updatesButton, 'aria-label', "What's new"); bindAttribute(updatesButton, 'title', "What's new"); actions.append(updatesButton);
   const clearAccount = mountAccountMenu(actions);
-  const clearNavigation = compactHeaderNavigation(back, helpButton, scores);
+  const clearNavigation = compactHeaderNavigation(back, helpButton, scores, games);
   clearHeader = () => { logo.dispose(); clearAccount(); clearNavigation?.(); };
   header.append(identity, actions);
   root.append(header);
@@ -1020,7 +1029,7 @@ function history(): void {
   }
   const entries = readHistory(storage);
   main.append(
-    pageHeading(node("h1", "", msg("History"), 'clock-history'), button(msg('Back'), home)),
+    pageHeading(node("h1", "", msg("Games"), 'clock-history'), button(msg('Back'), home)),
   );
   void streamHistorySection(main).then(dispose => { if (main.isConnected) clearClue = dispose; else dispose(); });
   main.append(node("h2", "", msg("Demo")), node("p", "muted", msg("Your last 30 games in Demo mode on this device.")));

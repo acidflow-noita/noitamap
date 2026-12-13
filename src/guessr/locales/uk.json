@@ -9,6 +9,7 @@
   "{{games}} played, {{ties}} tied": "Ігор: {{games}}, нічиїх: {{ties}}",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "Якщо відповіли щонайменше двоє гравців, перемогу зараховують усім, хто посів перше місце. За ідеальний раунд нараховують 5 000 очок.",
   "Leaderboards": "Таблиці лідерів",
+  "Games": "Ігри",
   "All channels": "Усі канали",
   "Average per game": "У середньому за гру",
   "Average per round": "У середньому за раунд",

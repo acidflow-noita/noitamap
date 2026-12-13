@@ -9,6 +9,7 @@
   "{{games}} played, {{ties}} tied": "共 {{games}} 场，平局 {{ties}} 场",
   "Wins include tied first places in games where at least two players guessed. A perfect round earns 5,000 points.": "至少有两名玩家提交猜测时，并列第一也算获胜。回合满分为 5,000 分。",
   "Leaderboards": "排行榜",
+  "Games": "对局",
   "All channels": "所有频道",
   "Average per game": "每局平均分",
   "Average per round": "每轮平均分",

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { streamHistorySection } from '../src/guessr/stream-history';
+import { channelResultsForm } from '../src/guessr/channel-results-form';
 import { readPublishedStreamVisits, rememberPublishedStream } from '../src/guessr/stream-history-records';
 import { StreamResultArchive, type ArchivedStreamResult } from '../src/guessr/stream-result-archive';
 const request = vi.hoisted(() => vi.fn());
@@ -14,6 +15,28 @@ beforeEach(() => {
     removeItem: (key: string) => data.delete(key) });
 });
 afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it('offers a channel lookup even when this device has no past games', async () => {
+  vi.spyOn(StreamResultArchive.prototype, 'list').mockResolvedValue([]);
+  const main = document.body.appendChild(document.createElement('main'));
+  const dispose = await streamHistorySection(main);
+  const search = main.querySelector<HTMLInputElement>('input[type=search]')!;
+  expect(search.placeholder).toBe('Twitch channel');
+  expect(search.form?.querySelector('button')?.textContent).toBe('View results');
+  expect(main.querySelector<HTMLElement>('.stream-history-player')?.hidden).toBe(true);
+  expect(request).not.toHaveBeenCalled();
+  dispose();
+});
+
+it('normalizes valid channel names and rejects invalid input before navigation', () => {
+  const open = vi.fn();
+  const { form, input } = channelResultsForm('', open);
+  document.body.append(form);
+  input.value = 'bad/path'; form.requestSubmit();
+  expect(open).not.toHaveBeenCalled();
+  input.value = 'Example_123'; form.requestSubmit();
+  expect(open).toHaveBeenCalledExactlyOnceWith('example_123');
+});
 
 it('shows numeric placement and score for the host or any selected player with no extra requests', async () => {
   vi.spyOn(StreamResultArchive.prototype, 'list').mockResolvedValue([]);

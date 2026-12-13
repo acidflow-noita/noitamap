@@ -67,6 +67,8 @@ body:has(#guess-app) .pro-gift-link {
   .poll-invite strong { grid-area: 1 / 2; }
 }
 #guess-app .header-identity, #guess-app .header-actions { flex-wrap: nowrap; gap: .5rem; min-inline-size: 0; }
+#guess-app .header-identity { flex-shrink: 0; }
+#guess-app .header-actions .with-icon { white-space: nowrap; }
 .guessr-nav { position: relative; }
 #guess-app .guessr-nav .menu-item {
   display: flex; align-items: center; justify-content: flex-start; gap: .625rem;
@@ -611,6 +613,13 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
     --round-action-inset: .75rem;
   }
 }
+/* Keep Games and Leaderboards readable while the other controls fit as icons. */
+@media (64rem < width <= 88rem) {
+  #guess-app .site-header :is(.map-return, .guessr-help, .guessr-updates, .guessr-exit) {
+    flex: none; inline-size: 2.75rem; padding-inline: 0; justify-content: center;
+  }
+  #guess-app .site-header :is(.map-return, .guessr-help, .guessr-updates, .guessr-exit) > span { display: none; }
+}
 @media (max-width: 64rem) {
   #guess-app > .site-header {
     gap: 0.375rem;
@@ -638,7 +647,7 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
   #guess-app .logo-status-trigger { top: 50%; }
   #guess-app
     .site-header
-    :is(.map-return, .guessr-board-link, .guessr-help, .guessr-updates, .guessr-exit, .guessr-account, .combobox-toggle, .guessr-nav-toggle):not(.menu-item) {
+    :is(.map-return, .guessr-board-link, .guessr-games-link, .guessr-help, .guessr-updates, .guessr-exit, .guessr-account, .combobox-toggle, .guessr-nav-toggle):not(.menu-item) {
     display: inline-grid;
     place-items: center;
     inline-size: 2.75rem;
@@ -651,7 +660,7 @@ body:has(#guess-app) .pro-gift-link { padding: .5rem 1rem; text-decoration: none
   }
   #guess-app
     .site-header
-    :is(.map-return, .guessr-board-link, .guessr-help, .guessr-updates, .guessr-exit, .guessr-account):not(.menu-item)
+    :is(.map-return, .guessr-board-link, .guessr-games-link, .guessr-help, .guessr-updates, .guessr-exit, .guessr-account):not(.menu-item)
     > span:not(.badge) {
     position: absolute;
     inline-size: 1px;

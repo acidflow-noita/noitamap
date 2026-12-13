@@ -114,6 +114,10 @@ it.each(['/guess/?channel=wuote#clue=snapshot', '/guess/stream/wuote/#clue=snaps
   expect(location.pathname).toBe('/guess/stream/wuote/');
   expect(location.search).toBe('');
   expect(location.hash).toBe('#clue=snapshot');
+  const games = document.querySelector<HTMLAnchorElement>('.header-actions .guessr-games-link')!;
+  expect(games.pathname).toBe('/guess/wuote/');
+  expect(games.hash).toBe('');
+  expect(games.previousElementSibling?.classList.contains('guessr-board-link')).toBe(true);
   expect(document.querySelector('.header-actions')!.textContent).not.toContain('Back to map');
 });
 

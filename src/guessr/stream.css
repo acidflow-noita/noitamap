@@ -812,7 +812,7 @@
   display: flex;
   flex-direction: column;
 }
-.stream-history-player {
+.stream-history-player:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -836,11 +836,12 @@
 .guessr-leaderboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--game-gutter); min-inline-size: 0; }
 .guessr-leaderboard > p { margin: 0; }
 .guessr-leaderboard > button { justify-self: start; }
-.leaderboard-toolbar, .leaderboard-toolbar > [role="group"], .leaderboard-channel {
+.leaderboard-toolbar, .leaderboard-toolbar > [role="group"], .channel-results-form {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--section-gap);
 }
 .leaderboard-detail { display: block; font-size: .75rem; white-space: nowrap; }
-.leaderboard-channel input { inline-size: 16rem; max-inline-size: 100%; min-inline-size: 0; }
+.channel-results-form input { inline-size: 16rem; max-inline-size: 100%; min-inline-size: 0; }
+.stream-history .channel-results-form { margin-block-end: var(--game-gutter); }
 .guessr-leaderboard .stream-score-frame {
   container-type: normal; justify-self: start; max-inline-size: 100%;
 }
