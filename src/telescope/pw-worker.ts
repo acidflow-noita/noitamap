@@ -1,4 +1,5 @@
 import './worker-dom';
+import { packWorldPOIs } from './worker-results';
 import { loadWangTemplates } from "./wang-templates";
 import { installWorkerScenes } from "./worker-scenes";
 import { scanWorldSpawns } from "./scan-world-spawns";
@@ -145,14 +146,16 @@ async function generateParallelWorld(e: MessageEvent) {
 
     // Return the payload back to main thread to apply Wand patching and boss patching
     phase = "posting worker results";
+    const compact = e.data.compactEnemies ? packWorldPOIs(combinedPois) : undefined;
     self.postMessage({
       success: true,
       requestId: e.data.requestId,
       pw,
-      pois: combinedPois,
+      pois: compact?.raw ?? combinedPois,
+      ...(compact && { packedEnemies: compact.packed }),
       surfaceSceneCount,
       pixelScenes: slimPixelScenes
-    });
+    }, compact ? [compact.packed.numbers.buffer] : []);
   } catch (error) {
     self.postMessage({
       success: false,
