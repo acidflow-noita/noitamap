@@ -2104,6 +2104,20 @@ async function buildSceneBitmaps(
       keyArr.some(([key, scene]) => !scene.entranceParts && !bulkSceneCache.has(key) && !prepared.has(key)) &&
       useRenderPerfGeneration() ? sceneArtists() : undefined;
     const entrances = detailOnTop && memory ? pendingEntrances.get(worldResult.tileLayers) : undefined;
+    const rememberPainted = (rk: string, composited: Awaited<ReturnType<typeof compositeSceneBitmap>>) => {
+      if (!composited) {
+        missingCount++;
+        return;
+      }
+      remember(rk, composited.bitmap);
+      if (composited.kind === 'fallback') fallbackCount++;
+      else compositeCount++;
+      if (composited.blob) {
+        cacheSceneBitmap(rk, composited.blob, composited.width, composited.height).catch(e =>
+          console.warn('[OSD Bridge] cacheSceneBitmap failed:', rk, e)
+        );
+      }
+    };
     const loadBitmap = async (rk: string, scene: PixelScene, cached: Awaited<ReturnType<typeof getCachedSceneBitmap>> | undefined) => {
       if (!current()) return;
       if (entrances && scene.entranceParts) {
@@ -2140,31 +2154,29 @@ async function buildSceneBitmaps(
         }
         if (!current()) return;
       }
-      const remote = artists && !scene.entranceParts && !scene.key.startsWith('general/orbroom')
-        ? await artists.paint(scene, result.seed, pixelSceneConfig, current) : undefined;
-      if (!current()) { remote?.bitmap.close(); return; }
-      const composited = remote ?? (scene.entranceParts ? await renderEntranceTile(scene, entranceLayers, worldResult, detailOnTop ? undefined : await edgeWorld())
-        : await compositeSceneBitmap(scene.key, scene, idx!, result.seed, detailOnTop ? undefined : edgeWorld));
-      if (!composited) {
-        missingCount++;
-        return;
-      }
-      remember(rk, composited.bitmap);
-      if (composited.kind === 'fallback') fallbackCount++;
-      else compositeCount++;
-      if (composited.blob) {
-        cacheSceneBitmap(rk, composited.blob, composited.width, composited.height).catch(e =>
-          console.warn('[OSD Bridge] cacheSceneBitmap failed:', rk, e)
-        );
-      }
+      const composited = scene.entranceParts ? await renderEntranceTile(scene, entranceLayers, worldResult, detailOnTop ? undefined : await edgeWorld())
+        : await compositeSceneBitmap(scene.key, scene, idx!, result.seed, detailOnTop ? undefined : edgeWorld);
+      rememberPainted(rk, composited);
     };
     const load = ([rk, scene]: [string, PixelScene]) => loadBitmap(rk, scene, bulkSceneCache.get(rk));
     if (artists) {
-      // The entrance needs the world's Wang buffers. Keep it local and in
-      // flight alongside the workers, rather than queuing it behind every shop.
-      const local = keyArr.filter(([, scene]) => scene.entranceParts);
-      const remote = keyArr.filter(([, scene]) => !scene.entranceParts);
-      await Promise.all([prepareAssetJobs(remote, load), prepareAssetJobs(local, load)]);
+      // Feed the bounded worker queue in one turn. Completed scenes can
+      // release a slot immediately even if the UI is yielding to input or
+      // decoding a cached bitmap. Local fallback retains its own bound.
+      const local: typeof keyArr = [], cached: typeof keyArr = [], retry: typeof keyArr = [];
+      const painted: Promise<void>[] = [];
+      for (const entry of keyArr) {
+        const [rk, scene] = entry;
+        if (scene.entranceParts) local.push(entry);
+        else if (bulkSceneCache.has(rk) || prepared.has(rk) || scene.key.startsWith('general/orbroom')) cached.push(entry);
+        else painted.push(artists.paint(scene, result.seed, pixelSceneConfig, current).then(art => {
+          if (!current()) { art?.bitmap.close(); return; }
+          if (art) rememberPainted(rk, art);
+          else retry.push(entry);
+        }));
+      }
+      await Promise.all([prepareAssetJobs(cached, load), prepareAssetJobs(local, load), ...painted]);
+      if (retry.length && current()) await prepareAssetJobs(retry, load);
     } else await prepareAssetJobs(keyArr, load, background);
     if (!current()) {
       release();
@@ -2309,7 +2321,7 @@ async function prepareSceneEdges(viewer: OSDViewer, result: GenerationResult, ge
   const osd = viewer.viewer ?? viewer;
   let world: Promise<SceneEdgeWorld> | undefined;
   const edges = api.createWorldEdgeDetail(result, () => world ??= worldEdgesFor(result, current, restoring),
-    () => capturedSceneMasks(result), () => osd.forceRedraw?.(), sceneEdgePrefix(result), restoring ? osd : undefined);
+    () => capturedSceneMasks(result), () => osd.forceRedraw?.(), sceneEdgePrefix(result), restoring ? osd : undefined, !restoring);
   try { await prepareSceneCamera(osd, current, edges); return edges; }
   catch (error) { edges.dispose(); throw error; }
 }
@@ -2537,10 +2549,12 @@ function rebuildHighValueOverlays(): void {
     const r = Math.max(8, Math.max(item.w, item.h) * 0.8);
     const el = document.createElement('div');
     el.className = 'poi-hv-ring';
+    // A border forces a 4px minimum box and shifts small markers down
+    // and right. An inset outline keeps OSD's exact projected centre.
     el.style.cssText =
-      'width:100%;height:100%;border:2px solid ' +
+      'width:100%;height:100%;outline:2px solid ' +
       HV_RING_COLOR +
-      ';border-radius:50%;pointer-events:none;box-sizing:border-box;';
+      ';outline-offset:-2px;border-radius:50%;pointer-events:none;';
     viewer.addOverlay({
       element: el,
       location: new (OpenSeadragon as any).Rect(item.osdX - r, item.osdY - r, r * 2, r * 2),

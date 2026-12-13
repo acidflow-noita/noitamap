@@ -50,7 +50,7 @@ function edgeCanvas() {
  * edge pass in fixed world coordinates. One completed patch can be drawn at
  * any magnification. Bare baked DZIs already contain these pixels. */
 export function createWorldEdgeDetail(result: GenerationResult, load: () => Promise<SceneEdgeWorld>,
-  masks: () => Promise<StaticTerrainMask[]>, redraw: () => void, partPrefix?: string, openingOwner?: object) {
+  masks: () => Promise<StaticTerrainMask[]>, redraw: () => void, partPrefix?: string, openingOwner?: object, newWorld = false) {
   const bounds = { left: (Math.min(...result.parallelWorlds) * result.worldSize - result.worldCenter) * 512,
     right: ((Math.max(...result.parallelWorlds) + 1) * result.worldSize - result.worldCenter) * 512,
     top: WORLD_TOP - WORLD_HEIGHT, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
@@ -238,7 +238,12 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   async function preparePatches(ready: { x: number; y: number }[], wanted: () => boolean, region?: Bounds) {
     const missing = ready.map(({ x, y }) => x + ',' + y).filter(key => !cached.has(key));
     const fresh = new Map<string, EdgePixels | null>();
-    if (world && partPrefix && missing.length) {
+    if (newWorld && world && missing.length) {
+      // This identity was just generated. Do not compete with its upload
+      // write by reading patches which have never existed.
+      newWorld = false;
+      pool?.prepareEdgeWorkers(missing.length);
+    } else if (world && partPrefix && missing.length) {
       // A slow or unavailable disk must never hold the camera. Late hits can
       // still satisfy patches the workers haven't reached.
       let timer: ReturnType<typeof setTimeout> | undefined;

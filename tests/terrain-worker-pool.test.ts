@@ -227,3 +227,28 @@ describe("hardware/memory worker budget", () => {
       expect(terrainWorkerLimit(cores, memory)).toBe(wanted),
   );
 });
+
+it('primes edge modules only for known work and keeps the terrain pool bounded', async () => {
+  const workers: WorkerDouble[] = [];
+  const pool = new TerrainWorkerPool(2, () => {
+    const worker = new WorkerDouble();
+    workers.push(worker);
+    return worker;
+  });
+  pool.prepareEdgeWorkers(0);
+  expect(workers).toHaveLength(0);
+  pool.prepareEdgeWorkers(1);
+  pool.prepareEdgeWorkers(1);
+  expect(workers).toHaveLength(1);
+  expect(workers[0].messages).toEqual([{ data: { type: 'prepare-edges' }, transfer: [] }]);
+  const context = pool.context({ kind: 'world-edges' });
+  const pending = pool.ready(context, new AbortController().signal);
+  pool.prepareEdgeWorkers(99);
+  expect(workers).toHaveLength(2);
+  expect(workers[0].messages.at(-1)?.data.type).toBe('init');
+  expect(workers[1].messages[0].data.type).toBe('prepare-edges');
+  workers[0].ready();
+  await pending;
+  pool.dispose();
+  expect(workers.every(w => w.terminated)).toBe(true);
+});

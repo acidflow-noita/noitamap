@@ -99,6 +99,22 @@ export class TerrainWorkerPool {
       completed: this.completed,
     };
   }
+  /** Start only the immutable edge modules for known missing patches. No
+   * terrain data changes hands, and occupied slots never lose a live job. */
+  prepareEdgeWorkers(patches: number) {
+    const count = Math.min(this.limit, patches);
+    if (this.queue.length || !Number.isInteger(count)) return;
+    while (this.slots.length < count) {
+      let slot: Slot | undefined;
+      try {
+        slot = this.spawn();
+        slot.worker.postMessage({ type: 'prepare-edges' });
+      } catch (error) {
+        if (slot) this.breakWorker(slot, error);
+        return;
+      }
+    }
+  }
   ready(context: TerrainWorkerContext, signal: AbortSignal, priority = -1): Promise<any> {
     return this.enqueue(context, undefined, signal, () => priority);
   }

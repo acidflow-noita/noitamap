@@ -28,6 +28,10 @@ const cancelled = new Set<number>();
 const active = new Set<number>();
 self.onmessage = async ({ data }) => {
   const { id, type } = data;
+  if (type === 'prepare-edges') {
+    void import('./worker-edge-raster').then(api => api.prepareEdgeAtlas()).catch(() => {});
+    return;
+  }
   if (type === 'reset') {
     terrain = null; surface = null; edges = null;
     return;
