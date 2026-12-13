@@ -1,6 +1,10 @@
 import { bindAttribute, bindText } from './i18n';
 
 export const guessrFeatures = {
+  realtimeReplay: {
+    title: 'Realtime replay',
+    note: 'Watch the round at the player’s pace, including pauses. Leave the switch off for smooth playback, now twice as fast.',
+  },
   gameLinks: {
     title: 'Copy game links',
     note: 'Added both game links to the message shared with a score image.',
@@ -52,7 +56,7 @@ export const guessrFeatures = {
 } as const;
 
 type Feature = keyof typeof guessrFeatures;
-export const latestFeatures: readonly Feature[] = ['gameLinks', 'leaderboards'];
+export const latestFeatures: readonly Feature[] = ['realtimeReplay'];
 
 export function newFeatureBadge(feature: Feature) {
   const badge = document.createElement('span');
@@ -70,7 +74,7 @@ export function featureLabel(feature: Feature, text: string = guessrFeatures[fea
 }
 
 export function replayLegend() {
-  const label = featureLabel('replays', 'Replays');
-  bindAttribute(label, 'title', guessrFeatures.replays.note);
+  const label = featureLabel('realtimeReplay', 'Replays');
+  bindAttribute(label, 'title', guessrFeatures.realtimeReplay.note);
   return label;
 }

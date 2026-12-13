@@ -65,6 +65,7 @@ interface ReplayRound {
 }
 let tableSequence = 0;
 const activeReplays = new WeakMap<Element, () => void>();
+const realtimeReviews = new WeakSet<Element>();
 
 /** One full-width replay per results page. Sorting rebinds the return button by player and round. */
 export function createScoreReplay(load: ReplayLoader, anchor: HTMLElement, config?: ImageGameConfig) {
@@ -141,7 +142,7 @@ export function createScoreReplay(load: ReplayLoader, anchor: HTMLElement, confi
       panel.dataset.round = String(round.number);
       anchor.before(panel);
       const destroy = openClueReplay(player.id, player.name, round, load, {
-        mount: panel, config, onToggle: open => { if (!open && active?.panel === panel) close(true); },
+        mount: panel, scope, config, onToggle: open => { if (!open && active?.panel === panel) close(true); },
       });
       active = { player: player.id, round: round.number, panel, scope, trigger: button, destroy };
       panel.querySelector('summary')?.focus({preventScroll:true});
@@ -162,7 +163,7 @@ export function createScoreReplay(load: ReplayLoader, anchor: HTMLElement, confi
   };
 }
 const MIN_STEP_WIDTH = 32;
-const STEP_HOLD_MS = 500;
+const STEP_HOLD_MS = 250;
 
 /** The selected score opens one round in a native accordion. Closing stops playback and pending image work. */
 export function openClueReplay(
@@ -170,7 +171,7 @@ export function openClueReplay(
   name: string,
   round: ReplayRound,
   load: ReplayLoader,
-  context: { mount: HTMLElement; config?: ImageGameConfig; onToggle?: (open: boolean) => void }
+  context: { mount: HTMLElement; scope?: Element; config?: ImageGameConfig; onToggle?: (open: boolean) => void }
 ): () => void {
   const item = document.createElement('details');
   item.className = 'accordion-item replay-item border rounded-9 overflow-hidden';
@@ -190,9 +191,19 @@ export function openClueReplay(
   toolbar.className = 'clue-replay-toolbar';
   const play = control('Pause', 'pause-fill');
   play.classList.add('replay-play');
+  const speed = document.createElement('label');
+  speed.className = 'replay-speed';
+  const track = document.createElement('span');
+  track.className = 'switch theme-primary';
+  const realtime = document.createElement('input');
+  realtime.type = 'checkbox';
+  realtime.setAttribute('role', 'switch');
+  realtime.checked = !!context.scope && realtimeReviews.has(context.scope);
+  track.append(realtime);
+  speed.append(track, bindText(document.createElement('span'), 'Realtime replay'));
   const closeButton = control('Close', 'x-lg');
   closeButton.onclick = () => { item.open = false; context.onToggle?.(false); };
-  toolbar.append(play, closeButton);
+  toolbar.append(play, speed, closeButton);
   const stage = document.createElement('div');
   stage.className = 'clue-replay-stage border rounded-9 overflow-hidden';
   const clue = document.createElement('div');
@@ -264,7 +275,12 @@ export function openClueReplay(
     dead = false;
   let playback: 'playing' | 'paused' | 'finished' = 'paused';
   let sequencing = false;
-  let nextStep: { index: number; delay: number; due: number } | undefined;
+  let nextStep: { index: number; due: number } | undefined;
+  // All deadlines share one playback clock. Rendering a slow tile or a
+  // burst of camera moves must not push every later action back in time.
+  let origin = 0, pausedAt: number | undefined;
+  const now = () => (pausedAt ?? performance.now()) - origin;
+  const recordedTime = (index: number) => steps[index].elapsedMs ?? steps[index].second * 1000;
   let timeout: ReturnType<typeof setTimeout> | undefined, fade: ReturnType<typeof setTimeout> | undefined;
   const nodes = new Map<number, HTMLButtonElement>();
   const stamp = (sec: number) =>
@@ -290,17 +306,17 @@ export function openClueReplay(
     ++run;
     clearTimeout(timeout);
     nextStep = undefined;
+    pausedAt = undefined;
     sequencing = false;
     setPlayback(finished ? 'finished' : 'paused');
   }
   function scheduleNext() {
     if (!nextStep || playback !== 'playing') return;
-    const { index, delay } = nextStep, token = run;
-    nextStep.due = performance.now() + delay;
+    const { index, due } = nextStep, token = run;
     timeout = setTimeout(() => {
       nextStep = undefined;
       void sequence(index, token);
-    }, delay);
+    }, Math.max(0, due - now()));
   }
   let columns = 1,
     rowHeight = 56;
@@ -371,18 +387,20 @@ export function openClueReplay(
       else node.removeAttribute('aria-current');
     }
   }
-  async function display(i: number, presented?: () => void): Promise<boolean> {
-    const serial = ++paint,
-      step = steps[i];
+  async function display(i: number, presented?: () => void, smooth = !realtime.checked): Promise<boolean> {
+    const serial = ++paint;
+    // A guess-only track can have a long wait before its first action.
+    const step: PlaybackStep = i < 0 ? { action: 'view', second: 0, camera: { dx: 0, dy: 0, level: 0 } } : steps[i];
     if (dead || !step || !viewport) return false;
     interrupt();
-    const movement = motion = new ReplayMotion();
+    const movement = motion = smooth ? new ReplayMotion() : undefined;
     rendering = true;
     active = i;
     renderStrip();
     clearTimeout(fade);
+    if (i < 0) badge.classList.remove('visible');
     const announce = () => {
-      if (dead || paint !== serial) return;
+      if (dead || paint !== serial || i < 0) return;
       presented?.();
       badge.replaceChildren(glyph(actions[step.action][0]), bindText(document.createElement('span'), label(i)));
       badge.classList.add('visible');
@@ -401,7 +419,7 @@ export function openClueReplay(
         shownClue = -2;
         const cameraStep = steps[clueIndex], previous = steps[priorCamera[i]];
         const camera = cameraStep && 'camera' in cameraStep ? cameraStep.camera : { dx:0, dy:0, level:0 };
-        const transition = 'camera' in step && previous && 'camera' in previous ? { replayFrom: previous.camera, motion: movement } : false;
+        const transition = movement && 'camera' in step && previous && 'camera' in previous ? { replayFrom: previous.camera, motion: movement } : false;
         work.push(viewport.show(camera, 'camera' in step ? announce : undefined, transition).then(drawn => {
           if (drawn && serial === paint && !dead) shownClue = clueIndex;
         }));
@@ -425,7 +443,7 @@ export function openClueReplay(
         if (pose && board && (shownMap !== mapIndex || shownGuess !== guessIndex || 'map' in step)) {
           const previous = steps[priorMap[i]];
           const from = previous && 'map' in previous ? previous.map : initialMap;
-          if ('map' in step && from && shownMap !== priorMap[i]) {
+          if (movement && 'map' in step && from && shownMap !== priorMap[i]) {
             await board.setReplayPose(from);
           }
           if (dead || serial !== paint) return false;
@@ -442,7 +460,7 @@ export function openClueReplay(
             if (board) {
               board.setPlayers(pins, round.answer, () => {});
               const pin = board.highlightPlayer('current');
-              if (pin && 'point' in step && !movement.reduced) {
+              if (pin && 'point' in step && movement && !movement.reduced) {
                 const carrier = document.createElementNS('http://www.w3.org/2000/svg','g');
                 pin.before(carrier); carrier.append(pin);
                 const dx = prior ? prior.x - step.point.x : 0;
@@ -474,20 +492,23 @@ export function openClueReplay(
     }
   }
   async function sequence(index: number, token: number) {
-    moveIntoView(index);
-    let presentedAt = performance.now();
-    if (!(await display(index, () => { presentedAt = performance.now(); })) || dead || token !== run) return;
+    moveIntoView(Math.max(0, index));
+    let presentedAt = now();
+    if (!(await display(index, () => { presentedAt = now(); })) || dead || token !== run) return;
     if (index + 1 === steps.length) {
       stopSequence(true);
       return;
     }
     const initialView = index === 0 && steps[index].action === 'view';
-    const remaining = initialView ? 0 : Math.max(0, REPLAY_MOVE_MS - (performance.now() - presentedAt));
-    nextStep = { index: index + 1, delay: remaining + STEP_HOLD_MS, due: 0 };
+    const due = realtime.checked ? recordedTime(index + 1)
+      : Math.max(now(), presentedAt + (initialView ? 0 : REPLAY_MOVE_MS)) + STEP_HOLD_MS;
+    nextStep = { index: index + 1, due };
     scheduleNext();
   }
-  function startSequence(index: number) {
+  function startSequence(from?: number) {
+    const index = from ?? (realtime.checked && recordedTime(0) > 0 ? -1 : 0);
     sequencing = true;
+    origin = performance.now() - (realtime.checked && from !== undefined ? recordedTime(from) : 0);
     setPlayback('playing');
     void sequence(index, ++run);
   }
@@ -552,7 +573,7 @@ export function openClueReplay(
       toolbar.hidden = play.hidden = false;
       status.hidden = !data.partial;
       if (data.partial) bindText(status, 'Recording limit reached');
-      startSequence(0);
+      startSequence();
     } catch {
       if (!controller.signal.aborted) {
         boards.hidden = !viewport;
@@ -565,14 +586,30 @@ export function openClueReplay(
   play.onclick = () => {
     if (playback === 'playing') {
       clearTimeout(timeout);
-      if (nextStep) nextStep.delay = Math.max(0, nextStep.due - performance.now());
+      pausedAt = performance.now();
       setPlayback('paused');
       motion?.pause();
     } else if (sequencing) {
+      if (pausedAt !== undefined) origin += performance.now() - pausedAt;
+      pausedAt = undefined;
       setPlayback('playing');
       motion?.resume();
       scheduleNext();
-    } else startSequence(playback === 'finished' ? 0 : Math.min(active + 1, steps.length - 1));
+    } else if (playback === 'finished' || active < 0) startSequence();
+    else startSequence(realtime.checked ? active : Math.min(active + 1, steps.length - 1));
+  };
+  realtime.onchange = () => {
+    if (context.scope) {
+      if (realtime.checked) realtimeReviews.add(context.scope);
+      else realtimeReviews.delete(context.scope);
+    }
+    const state = playback;
+    stopSequence(state === 'finished');
+    // Autoplay can already have skipped a long opening pause. Let the
+    // viewer watch it from the start. Keep an explicitly paused selection.
+    if (state === 'paused') void display(active, undefined, false);
+    else if (realtime.checked || active < 0) startSequence();
+    else if (state === 'playing') startSequence(active);
   };
   timeline.onscroll = renderStrip;
   timeline.onkeydown = event => {

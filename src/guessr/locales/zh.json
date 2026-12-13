@@ -23,6 +23,8 @@
   "Pan guess map": "平移猜测地图",
   "Follow actions": "跟随操作",
   "Replay view": "回放视图",
+  "Realtime replay": "实时回放",
+  "Watch the round at the player’s pace, including pauses. Leave the switch off for smooth playback, now twice as fast.": "按玩家的实际节奏回放整轮游戏，保留操作之间的停顿。关闭此开关即可使用平滑回放，速度现已提升至原来的两倍。",
   "No guess-map movement was recorded.": "未记录猜测地图的移动。",
   "Watch both maps play back together. On a phone, follow the action automatically or pick one map to watch.": "两张地图可以同步回放。在手机上，可以自动跟随当前操作，也可以固定观看一张地图。",
   "Replay": "重新播放",

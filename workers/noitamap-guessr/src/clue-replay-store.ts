@@ -1,4 +1,5 @@
 import type { Database } from './index';
+import { roundReview, type GrantReview, type PlayerReview } from './replay-review';
 import type { ParallelIdentity } from '../../../src/guessr/parallel-types';
 import type { ParallelRecord } from '../../../src/guessr/parallel-core';
 import { ParallelActionError } from '../../../src/guessr/parallel-core';
@@ -238,7 +239,8 @@ export async function archiveReplayBatch(
   db: Database,
   sql: SqlStorage,
   game: StreamGame,
-  cursor?: ReplayArchiveCursor
+  cursor?: ReplayArchiveCursor,
+  reviews?: ReadonlyMap<string, PlayerReview>
 ): Promise<ReplayArchiveCursor | undefined> {
   let { round, after } = cursor ?? { round: 1, after: '' };
   const writes = [];
@@ -249,21 +251,32 @@ export async function archiveReplayBatch(
       )
       .bind(game.session.id, round, first, payload);
   while (round <= game.reveals.length && writes.length < 8) {
-    const entries: Record<string, StoredClueTrack> = Object.create(null);
+    const entries: Record<string, StoredClueTrack & { review?: ReturnType<typeof roundReview> }> = Object.create(null);
     let first = '',
       bytes = 0;
-    const rows = sql.exec<TrackRow & { player: string }>(
-      'SELECT player,track,maps,opens,guesses,partial FROM clue_replays WHERE round=? AND player>? ORDER BY player LIMIT 256',
-      round,
-      after
+    const withGrants = !game.pvp && !!game.session.privateClues;
+    const rows = sql.exec<TrackRow & { player: string; grantReview?: string | null }>(
+      `SELECT r.player,r.track,r.maps,r.opens,r.guesses,r.partial
+       ${withGrants ? ",json_extract(g.data,'$.review') AS grantReview" : ''}
+       FROM clue_replays r
+       ${withGrants ? 'LEFT JOIN clue_grants g ON g.player=r.player AND g.round=?' : ''}
+       WHERE r.round=? AND r.player>? ORDER BY r.player LIMIT 256`,
+      ...(withGrants ? [game.session.rounds[round - 1].id] : []), round, after
     );
     for (const row of rows) {
       const { player } = row;
-      const size = row.track.length + row.maps.length + row.guesses.length + player.length + 96;
+      const grant: GrantReview | undefined = row.grantReview ? JSON.parse(row.grantReview) : undefined;
+      const review = game.pvp || player === game.session.host.id ? undefined :
+        roundReview(reviews?.get(player), round - 1, grant);
+      // The reservation includes 256 bytes per track for the JSON
+      // envelope. Keep the optional, ASCII-only fields inside that limit.
+      const extra = review ? JSON.stringify(review).length + 10 : 0;
+      const size = row.track.length + row.maps.length + row.guesses.length + player.length + 96 + Math.min(160, extra);
       if (first && bytes + size > 128 * 1024) break;
       first ||= player;
       after = player;
       entries[player] = privateTrack(row);
+      if (review && extra <= 160) entries[player].review = review;
       bytes += size;
     }
     if (first) writes.push(insert(first, JSON.stringify(entries)));

@@ -94,7 +94,7 @@ it('honors the daily limit across tabs and browser restarts without consuming ne
   const newerBuild = create(); newerBuild.setSafe(true); await flush(); expect(dialog()).toBeNull();
   vi.setSystemTime(localNoon(3));
   window.dispatchEvent(new Event('pageshow')); await flush();
-  expect(unread()).toEqual(['2026-11-29', '2026-11-27']);
+  expect(unread()).toEqual(['2026-12-13', '2026-11-29', '2026-11-27']);
   expect(archive().textContent).toContain('Invite someone to play 1v1');
   expect(archive().textContent).not.toContain('Round replays');
 });
@@ -109,11 +109,11 @@ it('recalls the highlights when reopened and can show new changes manually on th
   first.destroy();
   const next = create(); next.setSafe(true); await flush(); expect(dialog()).toBeNull();
   await next.show();
-  expect(unread()).toEqual(['2026-11-29']);
+  expect(unread()).toEqual(['2026-12-13', '2026-11-29']);
 });
 
 it('distinguishes two announcements on the same release date and ignores old deployed bundles', async () => {
-  const newer = [{ id: '2026-11-29.01', features: ['replays'] }, ...GUESSR_RELEASES] satisfies typeof GUESSR_RELEASES;
+  const newer = [{ id: GUESSR_RELEASES[0].id + '.01', features: ['replays'] }, ...GUESSR_RELEASES] satisfies typeof GUESSR_RELEASES;
   const first = create(); first.setSafe(true); await flush(); first.destroy();
   const next = create(newer); next.setSafe(true); await flush(); expect(dialog()).toBeNull();
   vi.setSystemTime(localNoon(3)); document.dispatchEvent(new Event('visibilitychange')); await flush();
@@ -128,7 +128,22 @@ it('migrates the old tab guard once and resumes the next day, including in a lon
   legacy('2026-11-28-round-maps'); sessionStorage.setItem('noitamap-guessr-changelog-shown', '1');
   const current = create(); current.setSafe(true); await flush(); expect(dialog()).toBeNull();
   vi.setSystemTime(localNoon(3)); document.dispatchEvent(new Event('visibilitychange')); await flush();
-  expect(unread()).toEqual(['2026-11-29']);
+  expect(unread()).toEqual(['2026-12-13', '2026-11-29']);
+});
+
+it('only announces the two replay speeds to returning players and translates the open announcement', async () => {
+  legacy('2026-12-03');
+  const c = create(); c.setSafe(true); await flush();
+  expect(unread()).toEqual(['2026-12-13']);
+  const group = dialog()!.querySelector('.dialog-body > .release-group')!;
+  expect(group.querySelectorAll('.release-feature')).toHaveLength(1);
+  expect(group.textContent).toContain(guessrFeatures.realtimeReplay.title);
+  expect(group.textContent).toContain(guessrFeatures.realtimeReplay.note);
+  expect(group.querySelector('figure')).toBeNull();
+  await i18next.changeLanguage('de');
+  expect(group.textContent).toContain(germanGuessr[guessrFeatures.realtimeReplay.title]);
+  expect(group.textContent).toContain(germanGuessr[guessrFeatures.realtimeReplay.note]);
+  expect(group.textContent).not.toContain(guessrFeatures.realtimeReplay.note);
 });
 
 it.each(['/guess/stream/wuote/', '/guess/stream/', '/guess/daily/', '/guess/pvp/', '/guess/wuote/', '/guess/results/2e7f4b1a-8698-40de-839f-f420a945939e/'])('keeps %s available for play and permits a manual opening', async path => {
@@ -185,7 +200,7 @@ it('keeps separate read histories and applies the same grouping to map releases'
 
 it.each([
   ['map', '2026-12-05.01', createMapChangelog, 'Snow buildup and rain puddles'],
-  ['guessr', '2026-12-03', createGuessrChangelog, 'Leaderboards'],
+  ['guessr', '2026-12-03', () => createGuessrChangelog(GUESSR_RELEASES.filter(r => r.id < '2026-12-03')), 'Leaderboards'],
 ] as const)('preserves the %s read history when a minor update is removed', async (name, through, make, feature) => {
   const key = 'noitamap-' + name + '-changelog-history';
   const saved = JSON.stringify({ through, day: '2026-12-05', before: '2026-11-15' });
@@ -256,7 +271,7 @@ it('badges unread features, translates dates and text in place, and restores foc
   expect(archive().querySelector('.badge')).toBeNull();
   await i18next.changeLanguage('de');
   expect(dialog()).toBe(element); expect(element.querySelector('h1')?.textContent).toBe(german.changelog.title);
-  expect(element.querySelector('time')?.textContent).toMatch(/November/);
+  expect(element.querySelector('time')?.textContent).toMatch(/Dezember/);
   expect(element.querySelector('.btn-close')?.getAttribute('aria-label')).toBe('Schließen');
   expect(badges.every(b => b.textContent === 'Neu')).toBe(true);
   const leaderboard = element.querySelector('[data-new-feature="leaderboards"]')?.closest('.release-feature');

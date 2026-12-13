@@ -198,9 +198,17 @@
 .replay-action-badge.visible { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) { .replay-action-badge { transition: opacity 120ms ease; } }
 .replay-status, .replay-content > button { justify-self: start; margin: 0; }
-.clue-replay-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--game-gutter); }
+.clue-replay-toolbar { display: flex; align-items: center; gap: .625rem; container-type: inline-size; }
+.clue-replay-toolbar > :last-child { margin-inline-start: auto; }
+.replay-speed { display: inline-flex; align-items: center; gap: .375rem; min-block-size: 2.5rem;
+  min-inline-size: 0; overflow-wrap: anywhere; cursor: pointer; font-size: .9375rem; line-height: 1.2; }
+.replay-speed .switch { flex: none; }
 #guess-app .replay-play { display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
   min-inline-size: 0; padding-inline: .75rem; line-height: 1.25; }
+@container (max-width: 30rem) {
+  #guess-app .clue-replay-toolbar > button { flex: none; inline-size: 2.5rem; padding-inline: 0; justify-content: center; }
+  .clue-replay-toolbar > button > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .replay-play > .bi { display: inline-flex; line-height: 1; }
 .replay-play > .bi-play-fill { margin-inline-start: -.15em; }
 .replay-step-time { color: var(--text-muted); font-size: .75rem; font-weight: 600; line-height: 1rem; white-space: nowrap; }

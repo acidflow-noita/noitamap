@@ -31,6 +31,7 @@ it('keeps both camera clocks ordered within a public second and preserves a deep
   expect(replay.steps).toHaveLength(3);
   expect(playbackSteps(replay).map(s=>s.action)).toEqual(['view','map-pan','right','map-zoom-in','submit']);
   expect(playbackSteps(replay).every(s=>s.second===0)).toBe(true);
+  expect(playbackSteps(replay).map(s=>s.elapsedMs)).toEqual([0,1,25,40,40]);
   expect(JSON.stringify(replay)).not.toContain('2540');
 });
 
@@ -75,7 +76,15 @@ it('round-trips signed offsets, zoom, return-to-start, and the original timing a
     ['return', 2],
   ]);
   expect(result).not.toHaveProperty('track');
+  expect(result.steps.map(s => s.elapsedMs)).toEqual([0, 200, 529, 2555, 2570, 2585]);
+  expect(result).not.toHaveProperty('opens');
   expect(() => publicClueReplay({}, { ...stored, track: track + track })).toThrow();
+});
+
+it('clamps a countdown view to zero and times legacy tracks from their first recorded camera', () => {
+  const track = encodeReplayFrames([[100, 0, 0, 0], [1412, 24, 0, 0, 'right']], 0);
+  expect(publicClueReplay({}, { track, opens: 1000, guesses: [] })!.steps.map(s => s.elapsedMs)).toEqual([0, 412]);
+  expect(publicClueReplay({}, { track, opens: null, guesses: [] })!.steps.map(s => s.elapsedMs)).toEqual([0, 1312]);
 });
 
 it('sends the first view once, batches real changes, and sends nothing while idle', () => {

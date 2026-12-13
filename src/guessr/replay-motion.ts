@@ -1,4 +1,4 @@
-export const REPLAY_MOVE_MS = 700;
+export const REPLAY_MOVE_MS = 350;
 const timing: KeyframeAnimationOptions = {
   duration: REPLAY_MOVE_MS,
   easing: 'cubic-bezier(0.333333, 0, 0.666667, 1)',

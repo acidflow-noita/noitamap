@@ -5,12 +5,18 @@ import { decodeMapFrames, type MapPose, type MapReplayAction } from './guess-map
 export const cameraActions = ['view', 'up', 'down', 'left', 'right', 'zoom-in', 'zoom-out', 'return'] as const;
 export type CameraAction = (typeof cameraActions)[number];
 export type ReplayFrame = [time: number, dx: number, dy: number, level: number, action?: CameraAction];
-export type ReplayStep =
-  | { action: CameraAction; second: number; camera: Camera }
-  | { action: 'submit' | 'update' | 'automatic'; second: number; point: Point };
-export interface MapReplayStep { action: MapReplayAction; second: number; map: MapPose; before: number }
+interface ReplayTime {
+  second: number;
+  /** Older replay responses have only the whole-second label. */
+  elapsedMs?: number;
+}
+export type ReplayStep = ReplayTime & (
+  | { action: CameraAction; camera: Camera }
+  | { action: 'submit' | 'update' | 'automatic'; point: Point }
+);
+export interface MapReplayStep extends ReplayTime { action: MapReplayAction; map: MapPose; before: number }
 export type PlaybackStep = ReplayStep | MapReplayStep;
-/** This is the public response. Only whole seconds since the player's round opened leave the Worker. */
+/** Public times are relative to the player's round. The session and opening timestamps stay private. */
 export interface ClueReplay {
   clue: ClueSource;
   steps: ReplayStep[];
@@ -61,7 +67,10 @@ export function publicClueReplay(clue: ClueSource, stored: StoredClueTrack): Clu
   const bytes = Uint8Array.from(atob(stored.track), c => c.charCodeAt(0));
   const view = new DataView(bytes.buffer);
   const opens = stored.opens ?? (bytes.length ? view.getUint32(0) : (stored.guesses[0]?.[0] ?? 0));
-  const second = (at: number) => Math.max(0, Math.floor((at - opens) / 1000));
+  function timing(at: number) {
+    const elapsedMs = Math.max(0, at - opens);
+    return { second: Math.floor(elapsedMs / 1000), elapsedMs };
+  }
   const steps: ReplayStep[] = [];
   const times: number[] | undefined = stored.maps ? [] : undefined;
   let guess = 0;
@@ -70,7 +79,7 @@ export function publicClueReplay(clue: ClueSource, stored: StoredClueTrack): Clu
       const [at, x, y, automatic] = stored.guesses[guess];
       times?.push(at);
       steps.push({
-        second: second(at),
+        ...timing(at),
         action: automatic ? 'automatic' : guess ? 'update' : 'submit',
         point: { x, y },
       });
@@ -84,13 +93,13 @@ export function publicClueReplay(clue: ClueSource, stored: StoredClueTrack): Clu
     if (!supportedCamera(clue, camera) || (p && at <= view.getUint32(p - 9))) throw Error('Invalid clue replay');
     appendGuesses(at);
     times?.push(at);
-    steps.push({ second: second(at), action: cameraActions[(tag >> 3) - 1] ?? 'view', camera });
+    steps.push({ ...timing(at), action: cameraActions[(tag >> 3) - 1] ?? 'view', camera });
   }
   appendGuesses(Infinity);
   let before = 0;
   const mapSteps = stored.maps && times ? decodeMapFrames(stored.maps, 0, REPLAY_LIMIT).map(({ at, action, map }) => {
     while (before < times.length && (times[before] < at || (times[before] === at && 'camera' in steps[before]))) before++;
-    return { before, second: second(at), action, map };
+    return { before, ...timing(at), action, map };
   }) : [];
   return steps.length || mapSteps.length ? { clue, steps, ...(mapSteps.length ? { mapSteps } : {}),
     ...(stored.partial ? { partial: true } : {}) } : null;

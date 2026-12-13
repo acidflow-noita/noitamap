@@ -202,6 +202,26 @@ it('shows the round rank, round score and running total in a jump link for the c
   } finally { destroy(); }
 });
 
+it('keeps realtime on for the same results page and starts a different page in smooth mode', async () => {
+  const first = document.createElement('section'), second = document.createElement('section');
+  first.className = second.className = 'stream-results';
+  document.body.append(first, second);
+  const cleanup = [first, second].map(page =>
+    sharedRoundResults(page, config, round, document.createElement('div'), { readReplay: async () => replay }));
+  const open = async (page: HTMLElement, index: number) => {
+    page.querySelectorAll<HTMLButtonElement>('.clue-replay-open')[index].click();
+    await vi.waitFor(() => expect(page.querySelectorAll('.replay-step')).toHaveLength(4));
+    return page.querySelector<HTMLInputElement>('.replay-speed input')!;
+  };
+  try {
+    const speed = await open(first, 0);
+    expect(speed.checked).toBe(false);
+    speed.click();
+    expect((await open(first, 1)).checked).toBe(true);
+    expect((await open(second, 0)).checked).toBe(false);
+  } finally { cleanup.forEach(dispose => dispose()); }
+});
+
 it('switches the one open replay between players and tables, aborting stale loads', async () => {
   const releases: ((r: ClueReplay) => void)[] = [];
   const read = vi.fn(
@@ -243,7 +263,7 @@ it('switches the one open replay between players and tables, aborting stale load
   }
 });
 
-it('holds each completed action for half a second and stops when closed', async () => {
+it('defaults to double speed, holds completed steps for 250 ms and stops when closed', async () => {
   vi.useFakeTimers();
   try {
     const close = openClueReplay(
@@ -265,7 +285,8 @@ it('holds each completed action for half a second and stops when closed', async 
     expect(document.querySelector('[aria-current="step"]')?.getAttribute('data-step')).toBe('0');
     expect(play.textContent).toBe('Resume');
     play.click();
-    await vi.advanceTimersByTimeAsync(495);
+    expect(document.querySelector<HTMLInputElement>('.replay-speed input')?.checked).toBe(false);
+    await vi.advanceTimersByTimeAsync(245);
     expect(document.querySelector('[aria-current="step"]')?.getAttribute('data-step')).toBe('0');
     let finishPan!: (painted: boolean) => void;
     seen.show.mockImplementationOnce((_camera, ready) => {
@@ -274,10 +295,10 @@ it('holds each completed action for half a second and stops when closed', async 
     });
     await vi.advanceTimersByTimeAsync(10);
     expect(document.querySelector('[aria-current="step"]')?.getAttribute('data-step')).toBe('1');
-    await vi.advanceTimersByTimeAsync(700);
+    await vi.advanceTimersByTimeAsync(350);
     expect(document.querySelector('[aria-current="step"]')?.getAttribute('data-step')).toBe('1');
     finishPan(true);
-    await vi.advanceTimersByTimeAsync(499);
+    await vi.advanceTimersByTimeAsync(249);
     expect(document.querySelector('[aria-current="step"]')?.getAttribute('data-step')).toBe('1');
     await vi.advanceTimersByTimeAsync(1);
     expect(document.querySelector('[aria-current="step"]')?.getAttribute('data-step')).toBe('2');
@@ -289,6 +310,129 @@ it('holds each completed action for half a second and stops when closed', async 
     vi.useRealTimers();
   }
 });
+
+async function watchReplay(data: ClueReplay, test: (controls: {
+  play: HTMLButtonElement; speed: HTMLInputElement; active: () => string | undefined;
+}) => Promise<void>) {
+  vi.useFakeTimers();
+  const read = vi.fn(async () => data);
+  const close = openClueReplay(player.id, player.name, { number: 1, answer: round.answer, location: 'Mines' },
+    read, { mount: document.body, config });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    const speed = document.querySelector<HTMLInputElement>('.replay-speed input[role="switch"]')!;
+    const play = document.querySelector<HTMLButtonElement>('.replay-play')!;
+    expect(speed.checked).toBe(false);
+    expect(speed.labels?.[0]?.textContent).toBe('Realtime replay');
+    const active = () => document.querySelector<HTMLElement>('[aria-current="step"]')?.dataset.step;
+    await test({ play, speed, active });
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    close();
+    vi.useRealTimers();
+  }
+}
+
+it('uses 350 ms of motion and 250 ms of rest at the default speed', () =>
+  watchReplay(replay, async ({ active }) => {
+    await vi.advanceTimersByTimeAsync(249);
+    expect(active()).toBe('0');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active()).toBe('1');
+    await vi.advanceTimersByTimeAsync(599);
+    expect(active()).toBe('1');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active()).toBe('2');
+  }));
+
+it('preserves subsecond order, idle time and pause position across both maps and every revision', () => {
+  const map = { x: 8000000, y: 8000000, w: 32768, h: 32768 };
+  const data: ClueReplay = { ...replay,
+    steps: replay.steps.map((s, i) => ({ ...s, second: i === 3 ? 8 : 0, elapsedMs: [0, 156, 403, 8134][i] })),
+    mapSteps: [
+      { action: 'map-view', map, before: 1, second: 0, elapsedMs: 0 },
+      { action: 'map-pan', map: { ...map, x: 7000000 }, before: 2, second: 0, elapsedMs: 249 },
+    ],
+  };
+  return watchReplay(data, async ({ play, speed, active }) => {
+    speed.click();
+    await vi.advanceTimersByTimeAsync(155);
+    expect(active()).toBe('0');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active()).toBe('1');
+    expect(seen.show).toHaveBeenLastCalledWith({ dx: 24, dy: 0, level: 0 }, expect.any(Function), false);
+    await vi.advanceTimersByTimeAsync(93);
+    expect(active()).toBe('2');
+    expect(seen.pose).toHaveBeenLastCalledWith(data.mapSteps![1].map, undefined, undefined);
+    await vi.advanceTimersByTimeAsync(154);
+    expect(active()).toBe('3');
+    await vi.advanceTimersByTimeAsync(1500);
+    play.click();
+    await vi.advanceTimersByTimeAsync(24000);
+    expect(active()).toBe('3');
+    play.click();
+    await vi.advanceTimersByTimeAsync(6230);
+    expect(active()).toBe('3');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active()).toBe('4');
+    expect(play.textContent).toBe('Replay');
+    play.click();
+    await vi.advanceTimersByTimeAsync(156);
+    expect(active()).toBe('1');
+    speed.click();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(active()).toBe('2');
+  });
+});
+
+it('uses the whole-second clock for old responses and resumes from a selected step', () =>
+  watchReplay(replay, async ({ active, play, speed }) => {
+    speed.click();
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(active()).toBe('0');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active()).toBe('1');
+    document.querySelector<HTMLButtonElement>('[data-step="2"]')!.click();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(active()).toBe('2');
+    expect(play.textContent).toBe('Resume');
+    play.click();
+    await vi.advanceTimersByTimeAsync(13999);
+    expect(active()).toBe('2');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(play.textContent).toBe('Replay');
+  }));
+
+it('hides the pin until the recorded time when the first action is a delayed guess', () =>
+  watchReplay({ ...replay, steps: [replay.steps[2]] }, async ({ active, speed }) => {
+    expect(active()).toBe('0');
+    seen.players.mockClear();
+    speed.click();
+    await vi.advanceTimersByTimeAsync(8999);
+    expect(active()).toBeUndefined();
+    expect(document.querySelector<HTMLElement>('.replay-guess-map')!.hidden).toBe(true);
+    expect(seen.players).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active()).toBe('0');
+    expect(seen.players).toHaveBeenCalledOnce();
+  }));
+
+it('keeps the next deadline when a clue image takes time to decode', () =>
+  watchReplay(replay, async ({ speed, active }) => {
+    speed.click();
+    await vi.advanceTimersByTimeAsync(0);
+    let finish!: (painted: boolean) => void;
+    seen.show.mockImplementationOnce((_camera, ready) => new Promise<boolean>(resolve => {
+      finish = painted => { ready?.(); resolve(painted); };
+    }));
+    await vi.advanceTimersByTimeAsync(6100);
+    expect(active()).toBe('1');
+    finish(true);
+    await vi.advanceTimersByTimeAsync(2899);
+    expect(active()).toBe('1');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active()).toBe('2');
+  }));
 
 it('opens the pressed player when a previous replay moves their button before release', async () => {
   const destroy = sharedRoundResults(document.body, config, round, document.createElement('div'), {

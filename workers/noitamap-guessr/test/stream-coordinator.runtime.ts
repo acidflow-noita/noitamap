@@ -17,6 +17,7 @@ import { encodeReplayFrames, type ReplayFrame } from '../../../src/guessr/clue-r
 import { encodeMapFrames, MAP_RECORD_CHARS } from '../../../src/guessr/guess-map-replay';
 import { archiveReplayBatch } from '../src/clue-replay-store';
 import { archivedClueReplay } from '../src/result-storage';
+import { joinHints, roundReview, type PlayerReview } from '../src/replay-review';
 import { decodeCluePixels, unpackClueImage } from '../../../src/guessr/private-clue';
 
 const sockets: WebSocket[] = [];
@@ -31,6 +32,29 @@ async function installReplayTestSchema() {
       if (sql.trim()) await env.DB.prepare(sql).run();
   }
 }
+it('groups countries only within a game and keeps identifying headers out of review records', async () => {
+  const get = (country: string, agent: string, key = 'a'.repeat(64)) => joinHints({
+    cf: { country }, headers: new Headers({ 'User-Agent': agent, 'CF-IPCountry': 'US', 'CF-Connecting-IP': '192.0.2.8' })
+  } as Request, key);
+  const [mobile, tablet, desktop, next, unknown] = await Promise.all([
+    get('BR', 'iPhone Mobile private-string'), get('BR', 'iPad Mobile'), get('DE', 'X11 Linux'),
+    get('BR', 'Android Mobile', 'b'.repeat(64)), get('XX', 'unrecognized'),
+  ]);
+  expect(mobile).toEqual({ deviceHint: 'mobile', countryGroup: expect.stringMatching(/^[a-f0-9]{16}$/) });
+  expect(tablet).toEqual({ deviceHint: 'tablet', countryGroup: mobile.countryGroup });
+  expect(desktop.deviceHint).toBe('desktop');
+  expect(desktop.countryGroup).not.toBe(mobile.countryGroup);
+  expect(next.countryGroup).not.toBe(mobile.countryGroup);
+  expect(unknown.countryGroup).toBeUndefined();
+  expect(unknown.deviceHint).toBeUndefined();
+  const record: PlayerReview = { joinedFrom: mobile, joined: ['private'], explored: {0: 'private'},
+    submitted: {0: 'private'}, firstPinMs: {0: 820, 1: 1411} };
+  const summary = roundReview(record, 0, {firstPaidMs: 307, widest: 2, widestMs: 562});
+  expect(JSON.parse(JSON.stringify(summary))).toEqual({ ...mobile, firstPinMs: 820, firstPaidMs: 307, widest: 2, widestMs: 562 });
+  expect(JSON.stringify(summary)).not.toMatch(/private|iPhone|192\.0\.2\.|BR/);
+  expect(roundReview(undefined, 0)).toBeUndefined();
+});
+
 it.each(['stream', 'pvp'] as const)(
   'keeps %s camera traces private until reveal and preserves them through hibernation and publication',
   async mode => {
@@ -107,8 +131,9 @@ it.each(['stream', 'pvp'] as const)(
       [0,{dx:0,dy:0,level:0}], [0,{dx:24,dy:0,level:0}], [0,{dx:24,dy:0,level:1}],
     ]);
     expect(live.replay).not.toHaveProperty('track');
-    expect(live.replay.mapSteps).toEqual([{before:1,second:0,action:'map-view',map:center},
-      {before:2,second:0,action:'map-pan',map:{...center,x:8100000}}]);
+    expect(live.replay.steps.map(step => step.elapsedMs)).toEqual([0, 1, 2]);
+    expect(live.replay.mapSteps).toEqual([{before:1,second:0,elapsedMs:0,action:'map-view',map:center},
+      {before:2,second:0,elapsedMs:1,action:'map-pan',map:{...center,x:8100000}}]);
     expect(live.replay.clue).toEqual(session.rounds[0].clue);
     const late = player.wait(m => m.type === 'clue-ack');
     player.send({ ...input, frames: [[t + 3, 0, 0, 0]] });
@@ -134,6 +159,13 @@ it.each(['stream', 'pvp'] as const)(
     const archive = await read('200');
     expect(archive.status).toBe(200);
     expect(await archive.json()).toEqual(live.replay);
+    const page = await env.DB.prepare("SELECT payload FROM stream_result_replay_pages WHERE game_id=? AND round=1 AND first_player<>''")
+      .bind(session.id).first<{payload: string}>();
+    const records = JSON.parse(page!.payload);
+    expect(records['100'].review).toBeUndefined();
+    if (mode === 'stream') expect(records['200'].review.deviceHint).toBe('mobile');
+    else expect(records['200'].review).toBeUndefined();
+    expect(JSON.stringify(live.replay)).not.toMatch(/countryGroup|deviceHint|firstPinMs|firstPaidMs|widestMs/);
     expect((await read('100')).status).toBe(200);
     expect((await read('999')).status).toBe(404);
     expect((await read('200', 2)).status).toBe(404);
@@ -277,7 +309,8 @@ async function fixture(mode: 'stream' | 'pvp' = 'stream', privateClues=false) {
       : { id: playerId, login: 'omicron', name: '\u061c\u061c007', role, expiresAt: now + 600000 };
     const ticket = await socketTicket({ STREAM_SIGNING_SECRET: secret } as Env, session.id, identity);
     const response = await handle(new Request(`https://api.test/api/streams/live/${session.id}/socket`, {
-      headers: { Origin: 'https://dynamic-map.noitamap.com', Upgrade: 'websocket', ...(address ? { 'CF-Connecting-IP': address } : {}) },
+      headers: { Origin: 'https://dynamic-map.noitamap.com', Upgrade: 'websocket', 'Sec-CH-UA-Mobile': '?1',
+        ...(address ? { 'CF-Connecting-IP': address } : {}) },
     }), { ...env, STREAM_ENABLED: 'true', GAME_SIGNING_SECRET: '' } as Env);
     expect(response.status).toBe(101);
     const socket = response.webSocket!; sockets.push(socket); socket.binaryType='arraybuffer';socket.accept();
@@ -332,6 +365,35 @@ it.each(['stream','pvp'] as const)('grants exact %s pixels per player, persists 
   expect(await receipt).toMatchObject({accepted:true,maximum:4600});
   const remaining=await runInDurableObject(stub,(_,s)=>s.storage.sql.exec<{player:string}>('SELECT player FROM clue_grants').toArray());
   expect(remaining).toEqual([{player:'200'}]);
+  const timing = await runInDurableObject(stub, (_, state) => {
+    const grant = state.storage.sql.exec<{data:string}>('SELECT data FROM clue_grants').one();
+    const player = state.storage.sql.exec<{data:string}>("SELECT data FROM players WHERE id='200'").one();
+    return { grant: JSON.parse(grant.data).review, receipt: JSON.parse(player.data).review?.firstPinMs?.[0] };
+  });
+  if (mode === 'stream') {
+    expect(timing.grant.firstPaidMs).toBeGreaterThanOrEqual(1000);
+    expect(timing.grant.widest).toBe(1);
+    expect(timing.grant.widestMs).toBe(timing.grant.firstPaidMs);
+    expect(timing.receipt).toBeGreaterThanOrEqual(timing.grant.widestMs);
+    await installReplayTestSchema();
+    await env.DB.prepare('INSERT INTO stream_results(id,owner,day,created_at,bytes,digest,result_json) VALUES(?,?,?,?,?,?,?)')
+      .bind(session.id, 'owner', '2026-12-13', 1, 2, 'test', '{}').run();
+    await runInDurableObject(stub, async (_, state) => {
+      const { game, privateReveals } = JSON.parse(state.storage.sql.exec<{data:string}>('SELECT data FROM game').one().data);
+      game.reveals = privateReveals.slice(0, 1);
+      const { review } = JSON.parse(state.storage.sql.exec<{data:string}>("SELECT data FROM players WHERE id='200'").one().data);
+      await archiveReplayBatch(env.DB, state.storage.sql, game, undefined, new Map([['200', review]]));
+    });
+    const page = await env.DB.prepare("SELECT payload FROM stream_result_replay_pages WHERE game_id=? AND first_player='200'")
+      .bind(session.id).first<{payload: string}>();
+    expect(JSON.parse(page!.payload)['200'].review).toMatchObject({
+      deviceHint: 'mobile', firstPinMs: timing.receipt, ...timing.grant,
+    });
+    const shown = await archivedClueReplay(env.DB, session.id, 1, '200');
+    expect(shown?.steps[0].action).toBe('submit');
+    expect(JSON.stringify(shown)).not.toMatch(/review|deviceHint|countryGroup|firstPinMs|firstPaidMs|widestMs/);
+  } else expect(timing).toEqual({ grant: undefined, receipt: undefined });
+  expect(JSON.stringify([player.messages, host.messages, image.progress])).not.toMatch(/countryGroup|deviceHint|firstPinMs|firstPaidMs|widestMs/);
 });
 it('persists one latest guess across hibernation and reconnect, and rejects retired relays', async () => {
   const { stub, session, join } = await fixture();
@@ -364,10 +426,14 @@ it('persists one latest guess across hibernation and reconnect, and rejects reti
   await evictDurableObject(stub, { webSockets: 'hibernate' });
   receipt = player.wait(m => m.type === 'receipt'); player.send({ type: 'guess', submission });
   expect(await receipt).toMatchObject({ accepted: false, reason: 'superseded' });
-  const saved = await runInDurableObject(stub, (_, state) => JSON.parse(state.storage.sql.exec<{ data: string }>("SELECT data FROM players WHERE id='200'").one().data));
+  const stored = await runInDurableObject(stub, (_, state) => JSON.parse(state.storage.sql.exec<{ data: string }>("SELECT data FROM players WHERE id='200'").one().data));
+  const saved = stored.player;
+  expect(stored.review.firstPinMs[0]).toBeGreaterThanOrEqual(100);
+  expect(saved).not.toHaveProperty('review');
   expect(saved.name).toBe('007'); expect(saved.guesses[0]).toMatchObject({ nonce: '2222222222222222', maximum: 4900, revision: 2 });
   expect(saved).not.toHaveProperty('role'); expect(saved).not.toHaveProperty('expiresAt');
   expect(player.messages.filter(m => m.type === 'state').every(m => !JSON.stringify(m).includes('privateReveals') && !JSON.stringify(m).includes(session.token))).toBe(true);
+  expect(JSON.stringify(player.messages)).not.toMatch(/firstPinMs|deviceHint|countryGroup/);
   const again = await join(); const recovery = again.wait(m => m.type === 'receipt'); again.send({ type: 'recover' });
   expect(await recovery).toMatchObject({ accepted: true, revision: 2, maximum: 4900 });
 });

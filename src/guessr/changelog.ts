@@ -5,6 +5,7 @@ import { readGuessRoute } from './routes';
 import { guessrFeatures } from './release-features';
 
 export const GUESSR_RELEASES: readonly Release<keyof typeof guessrFeatures>[] = [
+  { id: '2026-12-13', features: ['realtimeReplay'] },
   { id: '2026-11-29', features: ['leaderboards'] },
   { id: '2026-11-27', features: ['replays', 'roundCount'] },
   {

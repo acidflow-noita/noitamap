@@ -23,6 +23,8 @@
   "Pan guess map": "回答用マップを移動",
   "Follow actions": "操作に追従",
   "Replay view": "リプレイ表示",
+  "Realtime replay": "リアルタイム再生",
+  "Watch the round at the player’s pace, including pauses. Leave the switch off for smooth playback, now twice as fast.": "プレイヤーが操作を止めた時間も含めて、実際のペースでラウンドを再生します。スイッチをオフにしたときの滑らかな再生は、従来の2倍の速さになりました。",
   "No guess-map movement was recorded.": "回答用マップの移動は記録されていません。",
   "Watch both maps play back together. On a phone, follow the action automatically or pick one map to watch.": "2枚のマップのリプレイを同時に見られます。スマートフォンでは操作中のマップに自動で切り替えるか、片方を選んで表示できます。",
   "Replay": "もう一度再生",

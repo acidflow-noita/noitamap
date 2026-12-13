@@ -21,9 +21,10 @@ import { ClueAccess } from './clue-access';
 import { maximumScore } from '../../../src/guessr/rules';
 import { hostMayGuess } from '../../../src/guessr/stream-timing';
 import { acceptedReplayGuess, appendReplayGuess, type AcceptedReplayGuess, appendClueFrames, archiveReplayBatch, createReplayTable, releasedClueReplay, replayReservation } from './clue-replay-store';
-import { networkTag, newNetworkKey, newPlayerReview, roundNetworkFlags, type PrivatePlayerReview } from '../../../src/guessr/network-review';
+import { networkTag, newNetworkKey, newPlayerReview, roundNetworkFlags } from '../../../src/guessr/network-review';
+import { joinHints, type JoinHints, type PlayerReview } from './replay-review';
 
-interface Attachment { protocol?: number; networkTag?: string; revealed?: number; generation?: number; identity?: ParallelIdentity; opened: number; count: number; since: number }
+interface Attachment { protocol?: number; networkTag?: string; hints?: JoinHints; revealed?: number; generation?: number; identity?: ParallelIdentity; opened: number; count: number; since: number }
 class GameStorageError extends Error {
   constructor(cause: unknown) { super('Game storage is temporarily unavailable.', { cause }); }
 }
@@ -35,7 +36,7 @@ export class StreamCoordinator extends DurableObject<Env> {
   private queue: Promise<unknown> = Promise.resolve();
   private roundViews = new Map<number, StreamRoundView>();
   private storedRounds = new Set<number>();
-  private reviews = new Map<string, PrivatePlayerReview>();
+  private reviews = new Map<string, PlayerReview>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.clueAccess = new ClueAccess(ctx.storage.sql);
@@ -127,8 +128,12 @@ export class StreamCoordinator extends DurableObject<Env> {
       || sockets.filter(s => !this.attachment(s).identity).length >= (this.record.game.pvp ? 4 : 64)) return new Response('Game is busy', { status: 503 });
     const pair = new WebSocketPair(), client = pair[0], server = pair[1];
     this.ctx.acceptWebSocket(server);
-    const tag = this.record.networkKey ? await networkTag(this.record.networkKey, this.record.game.session.id, request.headers.get('CF-Connecting-IP')) : undefined;
-    server.serializeAttachment({ ...(tag ? { networkTag: tag } : {}), opened: Date.now(), count: 0, since: Date.now() } satisfies Attachment);
+    const [tag, hints] = await Promise.all([
+      networkTag(this.record.networkKey, this.record.game.session.id, request.headers.get('CF-Connecting-IP')),
+      !this.record.game.pvp && this.record.game.session.clueReplays
+        ? joinHints(request, this.record.networkKey).catch(() => undefined) : undefined,
+    ]);
+    server.serializeAttachment({ ...(tag ? { networkTag: tag } : {}), hints, opened: Date.now(), count: 0, since: Date.now() } satisfies Attachment);
     this.record.metrics.upgrades++;
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null || alarm > Date.now() + 15000) await this.ctx.storage.setAlarm(Date.now() + 15000);
@@ -235,9 +240,11 @@ export class StreamCoordinator extends DurableObject<Env> {
           };
           // Strip authorization fields before participant persistence/publication.
           delete (player as Partial<ParallelIdentity>).role; delete (player as Partial<ParallelIdentity>).owner; delete (player as Partial<ParallelIdentity>).expiresAt;
-          if (active && attachment.networkTag && !record.game.pvp) {
-            const review = this.reviews.get(player.id) ?? newPlayerReview();
-            if (!review.joined.includes(attachment.networkTag) && review.joined.length < 4) review.joined.push(attachment.networkTag);
+          if (active && !record.game.pvp && (attachment.networkTag || attachment.hints)) {
+            const review: PlayerReview = this.reviews.get(player.id) ?? newPlayerReview();
+            if (identity.role !== 'host') review.joinedFrom ??= attachment.hints;
+            if (attachment.networkTag && !review.joined.includes(attachment.networkTag) && review.joined.length < 4)
+              review.joined.push(attachment.networkTag);
             this.reviews.set(player.id, review);
           }
           if (attachment.identity) record.metrics.reauthorizations = (record.metrics.reauthorizations ?? 0) + 1;
@@ -302,7 +309,8 @@ export class StreamCoordinator extends DurableObject<Env> {
         if (host ? !hostMayGuess(game,at) : !window || window.closed || at<window.opensAt || window.closesAt!==null && at>=window.closesAt) return;
         if (game.pvp && (this.attachment(socket).generation!==game.pvp.controllers?.[identity.id]
           || game.participants.find(p=>p.id===identity.id)?.guesses[round])) return;
-        return {frames:game.session.rounds[round].clue.frames!,root:game.session.imageRoot??this.env.STREAM_IMAGE_ROOT!};
+        return {frames:game.session.rounds[round].clue.frames!,root:game.session.imageRoot??this.env.STREAM_IMAGE_ROOT!,
+          reviewOpensAt: !host && !game.pvp && game.session.clueReplays ? window?.opensAt : undefined};
       });
       return;
     }
@@ -385,7 +393,12 @@ export class StreamCoordinator extends DurableObject<Env> {
       if (status === 'accepted' && player) {
         player.guesses[command.round - 1]!.automatic = message.submission.automatic;
         const tag = this.attachment(socket).networkTag;
-        if (tag) { const review = this.reviews.get(identity.id) ?? newPlayerReview(); review.submitted[command.round - 1] = tag; this.reviews.set(identity.id, review); }
+        const review: PlayerReview = this.reviews.get(identity.id) ?? newPlayerReview();
+        if (tag) review.submitted[command.round - 1] = tag;
+        const opensAt = record.game.timing?.windows[command.round - 1]?.opensAt;
+        if (record.game.session.clueReplays && opensAt != null && player.guesses[command.round - 1]?.point)
+          (review.firstPinMs ??= {})[command.round - 1] ??= Math.max(0, now - opensAt);
+        this.reviews.set(identity.id, review);
         record.metrics.firstBySocket++;
         await this.persist([player], [], acceptedReplayGuess(record.game, command.round - 1, player.id, message.mapMoves)); await this.schedule();
         if (record.game.timing!.revision !== oldRevision) this.broadcast();
@@ -501,7 +514,7 @@ export class StreamCoordinator extends DurableObject<Env> {
       }
       if (replayBytes && await this.env.DB.prepare('SELECT id FROM stream_results WHERE id=? AND replay_bytes>0')
         .bind(result.id).first()) {
-        record.replayCursor = await archiveReplayBatch(this.env.DB, this.ctx.storage.sql, record.game, record.replayCursor);
+        record.replayCursor = await archiveReplayBatch(this.env.DB, this.ctx.storage.sql, record.game, record.replayCursor, this.reviews);
         if (record.replayCursor) {
           record.publicationRetryAt = Date.now() + 1000;
           await this.persist();
