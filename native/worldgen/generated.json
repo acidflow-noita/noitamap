@@ -7,9 +7,9 @@
     "src/lib.rs": "ab0f206f7f58d8a334565a37d9ce86823553ae0ee3ef3a0a176e62343625daac",
     "src/pyramid.rs": "012f4078db019d6d293363d387a5f540752741563cd210db65f6a17988b20f3d",
     "src/spawn_projection.rs": "6e10c2929c53207a6d9c8eceb8a0d752a0f8d16fce5b6998a1acbb097d13a6b3",
-    "src/wang.rs": "2abcb4653cb7b4e5144a7f59b6afa066ca66dbcff5559a9eb0ddc701648d5b30",
-    "src/wang_finish.rs": "7caca4af17ae0f960989ff3b5a2eaba4a263cc29beb23a0098498dc69aba43cf",
+    "src/wang.rs": "c8255bd7142745dc2252a46566f18261c62bd27f776117bdd61f660b974d19c0",
+    "src/wang_finish.rs": "ecc0da52bd09227077ce87e8dcb8c09ff931349f023668d069b3b323c3709fe3",
     "src/wang_scan.rs": "969705c2360d3b2afaf66b6b5a972ecfe5bfbc7f85ec48299b547e473597fc45"
   },
-  "wasm": "a5ea4a263642fc0fcd5659314d5e3264623a3999d1a91ace462aa29c6f84f752"
+  "wasm": "576cc17ab57c9bda5323c09d6f02946c65478309560200c42f164b9a9dd3f1af"
 }

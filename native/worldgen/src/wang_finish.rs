@@ -1,8 +1,6 @@
 //! Complete only an accepted Wang candidate. No calls here affect
 //! corner placement or advance the stream used on the next retry.
-use super::{rgb_at, Overlay, Stream, Work, HEADER_ROWS, MODULUS};
-
-const COFFEE: u32 = 0xc0ffee;
+use super::{rgb_at, Overlay, Stream, Work, HEADER_ROWS, MODULUS, RANDOM_WALL, RANDOM_WALL_RGB};
 
 // Mark before pushing, so each cell is visited at most once. No further
 // randomness is consumed while walking a connected colour component.
@@ -46,6 +44,7 @@ impl Work {
         h: usize,
         seed: u32,
         ng: u32,
+        has_random_walls: bool,
         entrance: Option<&Overlay>,
         palette: &[u8],
     ) -> bool {
@@ -63,23 +62,28 @@ impl Work {
         if let Some(mask) = entrance {
             mask.apply(self, w, h, true)
         }
-        for &xy in &self.path {
-            let index = (xy >> 16) as usize * w + (xy & 65535) as usize;
-            fill(&mut self.pixels, w, &mut self.queue, index, COFFEE, 0);
-        }
-        // The wall/air coin flip is keyed to the original world seed,
-        // including in NG+. Its scan starts on row four, but connected
-        // cells can run back into the top padding.
-        let mut coin = Stream::seeded(seed as u64);
-        for i in HEADER_ROWS * w..w * h {
-            if self.pixels[3 * i] != 0xc0 || rgb_at(&self.pixels, i) != COFFEE {
-                continue;
+        // No operation before this pass adds the random wall marker.
+        // Most templates never contain it, so neither scan is necessary.
+        if has_random_walls {
+            for &xy in &self.path {
+                let index = (xy >> 16) as usize * w + (xy & 65535) as usize;
+                fill(&mut self.pixels, w, &mut self.queue, index, RANDOM_WALL, 0);
             }
-            coin.advance();
-            let color = if coin.0 <= MODULUS / 2 { 0xffffff } else { 0 };
-            fill(&mut self.pixels, w, &mut self.queue, i, COFFEE, color);
+            // The wall/air coin flip is keyed to the original world seed,
+            // including in NG+. Its scan starts on row four, but connected
+            // cells can run back into the top padding.
+            let mut coin = Stream::seeded(seed as u64);
+            for i in HEADER_ROWS * w..w * h {
+                if self.pixels[3 * i] != RANDOM_WALL_RGB[0]
+                    || rgb_at(&self.pixels, i) != RANDOM_WALL
+                {
+                    continue;
+                }
+                coin.advance();
+                let color = if coin.0 <= MODULUS / 2 { 0xffffff } else { 0 };
+                fill(&mut self.pixels, w, &mut self.queue, i, RANDOM_WALL, color);
+            }
         }
-
         // The optional replacement colours use the complete width,
         // unlike the repeating corner grid. Each rule resets its stream.
         if !palette.is_empty() {
@@ -151,8 +155,8 @@ mod tests {
         for i in [11, 12, 15] {
             pixels[3 * i..3 * i + 3].copy_from_slice(&[0xc0, 0xff, 0xee]);
         }
-        fill(&mut pixels, 3, &mut Vec::new(), 15, COFFEE, 0);
-        assert_eq!(rgb_at(&pixels, 11), COFFEE);
+        fill(&mut pixels, 3, &mut Vec::new(), 15, RANDOM_WALL, 0);
+        assert_eq!(rgb_at(&pixels, 11), RANDOM_WALL);
         assert_eq!(rgb_at(&pixels, 12), 0);
         assert_eq!(rgb_at(&pixels, 15), 0);
     }

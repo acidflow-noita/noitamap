@@ -8,6 +8,11 @@ use std::cell::RefCell;
 mod finish;
 
 const HEADER_ROWS: usize = 4;
+const RANDOM_WALL: u32 = 0xc0ffee;
+const RANDOM_WALL_RGB: [u8; 3] = {
+    let [_, red, green, blue] = RANDOM_WALL.to_be_bytes();
+    [red, green, blue]
+};
 const CHECK_ROUTE: u32 = 1;
 const BLOCK_ROOMS: u32 = 2;
 const MINE: u32 = 4;
@@ -73,6 +78,7 @@ impl Stream {
 // Computing the exact rank avoids repeated linear searches in the atlas.
 struct Tiles {
     rgb: Vec<u8>,
+    has_random_walls: bool,
     width: usize,
     height: usize,
     counts: [usize; 6],
@@ -111,12 +117,14 @@ impl Tiles {
             return None;
         }
         let mut rgb = Vec::with_capacity(bytes);
+        let mut has_random_walls = false;
         for row in 0..rows {
             for col in 0..cols {
                 let start = (top + row * (h + 3) + 1) * pitch + col * (w + 3) + 1;
                 for y in 0..h {
                     let offset = (start + y * pitch) * 4;
                     for src in source[offset..offset + 4 * w].chunks_exact(4) {
+                        has_random_walls |= src[..3] == RANDOM_WALL_RGB;
                         rgb.extend_from_slice(&src[..3]);
                     }
                 }
@@ -124,6 +132,7 @@ impl Tiles {
         }
         Some(Self {
             rgb,
+            has_random_walls,
             width: w,
             height: h,
             counts,
@@ -283,6 +292,18 @@ impl Template {
     }
 }
 
+// One byte stores each predecessor direction, unvisited space or a wall.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    Open,
+    Blocked,
+    Start,
+    Above,
+    Right,
+    Left,
+    Below,
+}
+
 #[derive(Default)]
 struct Work {
     pixels: Vec<u8>,
@@ -290,7 +311,7 @@ struct Work {
     ids: Vec<u32>,
     rooms: Vec<[u32; 5]>,
     path: Vec<u32>,
-    parents: Vec<u32>,
+    parents: Vec<Step>,
     queue: Vec<u32>,
     starts: Vec<usize>,
     exits: Vec<usize>,
@@ -304,7 +325,7 @@ fn rgb_at(image: &[u8], index: usize) -> u32 {
 
 #[inline]
 fn open(image: &[u8], index: usize) -> bool {
-    matches!(rgb_at(image, index), 0 | 0xc0ffee)
+    matches!(rgb_at(image, index), 0 | RANDOM_WALL)
 }
 
 // One candidate at the midpoint of each contiguous opening.
@@ -381,59 +402,90 @@ impl Work {
         if self.exits.is_empty() {
             return false;
         }
-        let first = HEADER_ROWS * w;
-        let last = (h - 1) * w;
-        self.parents.resize(w * h, 0);
-        self.parents.fill(0);
+        use Step::*;
+        // A closed rim makes all four neighbour probes valid. Keep the
+        // four template padding rows outside the route, as in openings().
+        let stride = w + 2;
+        let rows = h - HEADER_ROWS;
+        let first = stride + 1;
+        let last = rows * stride + 1;
+        self.parents.resize((rows + 2) * stride, Blocked);
         let seen = &mut self.parents;
+        seen[..stride].fill(Blocked);
+        seen[(rows + 1) * stride..].fill(Blocked);
+        let prepare_row = |row: usize, grid: &mut [Step]| {
+            let start = (row + HEADER_ROWS) * w * 3;
+            let pixels = &self.pixels[start..start + w * 3];
+            let line = &mut grid[(row + 1) * stride..(row + 2) * stride];
+            line[0] = Blocked;
+            line[w + 1] = Blocked;
+            for (entry, rgb) in line[1..=w].iter_mut().zip(pixels.chunks_exact(3)) {
+                *entry = if rgb == [0, 0, 0] || rgb == RANDOM_WALL_RGB {
+                    Open
+                } else {
+                    Blocked
+                };
+            }
+        };
+        prepare_row(0, seen);
+        let mut loaded = 1;
+        // A forced entrance may start on a solid pixel.
+        if let Some(x) = forced {
+            seen[first + x] = Open;
+        }
         let queue = &mut self.queue;
         let target = last + self.exits[0];
         for &x in &self.starts {
             let root = first + x;
-            if seen[root] != 0 {
+            if seen[root] != Open {
                 continue;
             }
             queue.clear();
             queue.push(root as u32);
-            seen[root] = u32::MAX;
+            seen[root] = Start;
             let mut next = 0;
-            while next < queue.len() && seen[target] == 0 {
+            while next < queue.len() && (loaded < rows || seen[target] == Open) {
                 let i = queue[next] as usize;
                 next += 1;
-                let mut visit = |cell: usize| {
-                    if seen[cell] == 0 && open(&self.pixels, cell) {
-                        seen[cell] = i as u32;
+                // A failed attempt often visits only the first few rows.
+                // Expand the next row before the first probe into it.
+                if loaded < rows && i >= loaded * stride {
+                    prepare_row(loaded, seen);
+                    loaded += 1;
+                }
+                let mut visit = |cell: usize, previous: Step| {
+                    if seen[cell] == Open {
+                        seen[cell] = previous;
                         queue.push(cell as u32);
                     }
                 };
-                let column = i % w;
-                // Ties select the predecessor in this order. Starts and
-                // bottom openings are considered from left to right.
-                if i < last {
-                    visit(i + w)
-                }
-                if column > 0 {
-                    visit(i - 1)
-                }
-                if column + 1 < w {
-                    visit(i + 1)
-                }
-                if i >= first + w {
-                    visit(i - w)
-                }
+                // Preserve the tie order for paths and left-to-right exits.
+                visit(i + stride, Above);
+                visit(i - 1, Right);
+                visit(i + 1, Left);
+                visit(i - stride, Below);
+            }
+            // Unvisited rows may still contain bytes from a previous region.
+            if loaded < rows {
+                continue;
             }
             for &end in &self.exits {
                 let mut cell = last + end;
-                if seen[cell] == 0 {
+                if seen[cell] == Open {
                     continue;
                 }
                 loop {
-                    self.path
-                        .push(((cell / w) as u32) << 16 | (cell % w) as u32);
-                    if cell == root {
-                        break;
-                    }
-                    cell = seen[cell] as usize;
+                    let y = cell / stride - 1 + HEADER_ROWS;
+                    let x = cell % stride - 1;
+                    self.path.push(((y as u32) << 16) | x as u32);
+                    cell = match seen[cell] {
+                        Above => cell - stride,
+                        Right => cell + 1,
+                        Left => cell - 1,
+                        Below => cell + stride,
+                        Start => break,
+                        _ => unreachable!(),
+                    };
                 }
                 self.path.reverse();
                 return true;
@@ -633,12 +685,17 @@ pub extern "C" fn wang_region(
             retries += 1;
         }
         if flags & FINISH != 0 {
+            let has_random_walls =
+                template.horizontal.has_random_walls || template.vertical.has_random_walls;
             let ok = if flags & COLORS != 0 {
                 with_input(|palette| {
-                    u32::from(!palette.is_empty() && work.finish(w, h, seed, ng, entrance, palette))
+                    u32::from(
+                        !palette.is_empty()
+                            && work.finish(w, h, seed, ng, has_random_walls, entrance, palette),
+                    )
                 }) == 1
             } else {
-                work.finish(w, h, seed, ng, entrance, &[])
+                work.finish(w, h, seed, ng, has_random_walls, entrance, &[])
             };
             if !ok {
                 return 0;
@@ -679,6 +736,54 @@ pub extern "C" fn wang_region(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn route(work: &mut Work, rows: &[&str], forced: Option<usize>) -> Vec<(u32, u32)> {
+        let w = rows[0].len();
+        work.pixels.clear();
+        work.pixels.resize(HEADER_ROWS * w * 3, 0);
+        for row in rows {
+            assert_eq!(row.len(), w);
+            for b in row.bytes() {
+                let rgb = match b {
+                    b'.' => 0u32,
+                    b'?' => RANDOM_WALL,
+                    _ => 0xffffff,
+                };
+                work.pixels.extend_from_slice(&rgb.to_be_bytes()[1..]);
+            }
+        }
+        work.path.clear();
+        let found = work.find_path(w, HEADER_ROWS + rows.len(), forced);
+        assert_eq!(found, !work.path.is_empty());
+        work.path.iter().map(|xy| (xy & 0xffff, xy >> 16)).collect()
+    }
+
+    #[test]
+    fn paths_keep_tie_order_entrances_and_isolated_components() {
+        let mut work = Work::default();
+        assert_eq!(
+            route(&mut work, &["..#..", ".....", ".###."], None),
+            [(1, 4), (1, 5), (0, 5), (0, 6)]
+        );
+        assert_eq!(
+            route(&mut work, &[".#.", "##?", "##."], None),
+            [(2, 4), (2, 5), (2, 6)]
+        );
+        assert_eq!(
+            route(&mut work, &["#.."], Some(0)),
+            [(0, 4), (1, 4), (2, 4)]
+        );
+        assert!(route(&mut work, &["."], Some(1)).is_empty());
+    }
+
+    #[test]
+    fn closed_or_unreachable_rows_cannot_reuse_an_old_exit() {
+        let mut work = Work::default();
+        assert_eq!(route(&mut work, &[".", "?", ".", "."], None).len(), 4);
+        assert!(route(&mut work, &[".", "#", ".", "."], None).is_empty());
+        assert!(route(&mut work, &["##.", ".##", ".##"], None).is_empty());
+        assert_eq!(route(&mut work, &["."], None), [(0, 4)]);
+    }
 
     #[test]
     fn seeded_stream_matches_integer_remainder_at_seed_boundaries() {
