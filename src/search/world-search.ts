@@ -2,10 +2,57 @@ import { sameSearchText, type TextReceipt } from './world-text-cache';
 import WorldSearchWorker from './world-search-worker?worker';
 import { POITextTable } from './poi-text-index';
 
+type SearchSlot = {
+  onmessage: ((event: MessageEvent) => void) | null;
+  onerror: (() => void) | null;
+  postMessage(message: object, transfer?: Transferable[]): void;
+  open(): SearchSlot;
+  close(): void;
+};
+let active: SearchSlot | undefined;
+
+// On a revisit the current index still serves the displayed map while the
+// next index opens. Give the new request its own slot on the same thread.
+// Closing either owner cannot terminate the other or deliver a late reply.
+function startSearchThread(): SearchSlot {
+  const worker = new WorldSearchWorker();
+  const slots = new Map<number, SearchSlot>();
+  let next = 0;
+  function open() {
+    const id = next++;
+    const slot: SearchSlot = {
+      onmessage: null, onerror: null, open,
+      postMessage(message, transfer) {
+        if (!slots.has(id)) return;
+        const packet = id ? { ...message, slot: id } : message;
+        if (transfer) worker.postMessage(packet, transfer);
+        else worker.postMessage(packet);
+      },
+      close() {
+        if (!slots.delete(id)) return;
+        if (active === slot) active = undefined;
+        if (slots.size) worker.postMessage({ type: 'close', slot: id });
+        else worker.terminate();
+      },
+    };
+    slots.set(id, slot);
+    return slot;
+  }
+  worker.onmessage = event => slots.get(event.data.slot ?? 0)?.onmessage?.(event);
+  worker.onerror = worker.onmessageerror = () => {
+    const lost = [...slots.values()];
+    slots.clear();
+    if (active && lost.includes(active)) active = undefined;
+    worker.terminate();
+    for (const slot of lost) slot.onerror?.();
+  };
+  return open();
+}
+
 type Prepared = TextReceipt & { count: number; buildMs: number };
 type Opening = {
   world: string;
-  worker: Worker;
+  worker: SearchSlot;
   ready: Promise<Prepared | undefined>;
   report(value?: Prepared): void;
   detach(): void;
@@ -18,8 +65,8 @@ let opening: Opening | undefined;
 export function primeSearchText(world: string, signal: AbortSignal) {
   if (!world || signal.aborted || typeof Worker === 'undefined' || typeof indexedDB === 'undefined') return;
   opening?.close();
-  let worker: Worker;
-  try { worker = new WorldSearchWorker(); } catch { return; }
+  let worker: SearchSlot;
+  try { worker = active?.open() ?? startSearchThread(); } catch { return; }
   let report!: Opening['report'];
   const ready = new Promise<Prepared | undefined>(resolve => { report = resolve; });
   const slot: Opening = { world, worker, ready, report,
@@ -30,13 +77,13 @@ export function primeSearchText(world: string, signal: AbortSignal) {
     },
     close() {
       if (opening !== slot) return;
-      slot.detach(); worker.terminate();
+      slot.detach(); worker.close();
     },
   };
   const timer = setTimeout(slot.close, 5000);
   opening = slot;
   worker.onmessage = ({ data }) => { if (data.type === 'prepared') report(data.saved); };
-  worker.onerror = worker.onmessageerror = slot.close;
+  worker.onerror = slot.close;
   signal.addEventListener('abort', slot.close, { once: true });
   try { worker.postMessage({ type: 'prepare', world }); }
   catch { slot.close(); }
@@ -46,7 +93,7 @@ export function primeSearchText(world: string, signal: AbortSignal) {
 /** Only the compact text dictionary crosses the worker boundary. Repeated
  * queries while panning reuse positions in the current POI array. */
 export class WorldSearch {
-  private worker: Worker;
+  private worker: SearchSlot;
   private table = new POITextTable();
   private ready?: () => void;
   private query?: string;
@@ -56,7 +103,8 @@ export class WorldSearch {
   constructor(private refresh: () => void, failed: () => void, private world?: string) {
     const slot = opening?.world === world ? opening : undefined;
     slot?.detach();
-    this.worker = slot?.worker ?? new WorldSearchWorker();
+    this.worker = slot?.worker ?? startSearchThread();
+    if (world) active = this.worker;
     this.preparing = slot?.ready;
     this.worker.onmessage = ({ data }) => {
       if (data.type === 'error') failed();
@@ -69,7 +117,7 @@ export class WorldSearch {
         this.refresh();
       }
     };
-    this.worker.onerror = this.worker.onmessageerror = failed;
+    this.worker.onerror = failed;
   }
   add(row: { id: string; searchText: string }): void { this.table.add(row); }
   restore(saved: Prepared | undefined, receipt: TextReceipt | undefined, count: number) {
@@ -97,7 +145,7 @@ export class WorldSearch {
   }
   dispose(): void {
     this.closed = true;
-    this.worker.onmessage = this.worker.onerror = this.worker.onmessageerror = null;
-    this.worker.terminate();
+    this.worker.onmessage = this.worker.onerror = null;
+    this.worker.close();
   }
 }

@@ -106,3 +106,50 @@ it('never saves a late fingerprint after replacing a live index', async () => {
     if (!cancelled) search.dispose();
   }
 });
+
+it('shares the running search thread without crossing owner boundaries during a map change', async () => {
+  const all = workers(), refresh = vi.fn(), old = new WorldSearch(vi.fn(), vi.fn(), 'old');
+  const worker = all[0], query = '["wand"]';
+  old.search(['wand']);
+  const parent = new AbortController();
+  primeSearchText('next', parent.signal);
+  expect(all).toHaveLength(1);
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'prepare', world: 'next', slot: 1 });
+  worker.receive({ type: 'result', query, slots: Uint32Array.of(8) });
+  expect(old.search(['wand'])).toEqual(Uint32Array.of(8));
+  const receipt = await key();
+  worker.receive({ type: 'prepared', slot: 1, saved: { ...receipt, count: 3, buildMs: 1 } });
+  old.dispose();
+  expect(worker.terminate).not.toHaveBeenCalled();
+  const next = new WorldSearch(refresh, vi.fn(), 'next');
+  expect(next.restore(await next.preparing, receipt, 3)).toBe(true);
+  parent.abort();
+  expect(next.search(['wand'])).toBeUndefined();
+  worker.receive({ type: 'result', slot: 0, query, slots: Uint32Array.of(8) });
+  expect(refresh).not.toHaveBeenCalled();
+  worker.receive({ type: 'result', slot: 1, query, slots: Uint32Array.of(1) });
+  expect(next.search(['wand'])).toEqual(Uint32Array.of(1));
+  expect(refresh).toHaveBeenCalledOnce();
+  next.dispose();
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it('cancels a speculative read independently and reports a thread failure to the current owner once', () => {
+  const all = workers(), failed = vi.fn();
+  const old = new WorldSearch(vi.fn(), failed, 'existing');
+  const stale = primeSearchText('candidate', new AbortController().signal)!;
+  stale();
+  const thread = all[0];
+  expect(thread.postMessage).toHaveBeenLastCalledWith({ type: 'close', slot: 1 });
+  expect(thread.terminate).not.toHaveBeenCalled();
+  primeSearchText('replacement', new AbortController().signal);
+  expect(thread.postMessage).toHaveBeenLastCalledWith({ type: 'prepare', world: 'replacement', slot: 2 });
+  thread.onerror!();
+  expect(failed).toHaveBeenCalledOnce();
+  old.dispose();
+  expect(thread.terminate).toHaveBeenCalledOnce();
+  const next = new WorldSearch(vi.fn(), vi.fn(), 'replacement');
+  expect(all).toHaveLength(2);
+  expect(next.preparing).toBeUndefined();
+  next.dispose();
+});
