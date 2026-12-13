@@ -1,12 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { drawNavigationSprites, NavigationSprites } from '../src/telescope/navigation-sprites';
+import { drawNavigationSprites, navigationEdgePainter, NavigationSprites } from '../src/telescope/navigation-sprites';
 
 const gl = vi.hoisted(() => ({
-  prepare: vi.fn(), draw: vi.fn(), release: vi.fn(), destroy: vi.fn(),
+  prepare: vi.fn(), draw: vi.fn(), paintPatch: vi.fn(), release: vi.fn(), destroy: vi.fn(),
   surface: { style: { visibility: '' }, remove: vi.fn(), setAttribute: vi.fn() },
 }));
 vi.mock('../src/telescope/sprite-batch', () => ({
   SpriteRenderer: class {
+    static readonly patchSide = 258;
+    paintPatch = gl.paintPatch;
     prepare = gl.prepare; draw = gl.draw; release = gl.release; destroy = gl.destroy; surface = gl.surface;
   },
 }));
@@ -66,6 +68,47 @@ it('keeps native edges above scenes and below markers', () => {
   const f = fixture();
   f.draw(true);
   expect(gl.draw.mock.calls).toEqual([[f.ctx, f.scenes, 'copy'], [f.ctx, f.sprites, 'first']]);
+  f.overlay.destroy();
+});
+
+it('uses the current device matrix for sparse edge uploads and replays the full painter on failure', () => {
+  const f = fixture();
+  const matrix = { a: .125, b: 0, c: 0, d: .125, e: 10.4, f: 22.2 };
+  Object.assign(f.ctx, { getTransform: () => matrix, imageSmoothingEnabled: true });
+  const image = {} as ImageBitmap, pixels = {} as ImageData;
+  const scratch = {
+    canvas: { width: f.canvas.width, height: f.canvas.height }, isContextLost: () => false,
+    save: vi.fn(), restore: vi.fn(), resetTransform: vi.fn(), setTransform: vi.fn(),
+    clearRect: vi.fn(), drawImage: vi.fn(), getImageData: vi.fn(() => pixels),
+  };
+  const native = vi.fn();
+  const frame = () => f.overlay.draw(f.ctx, f.items, () => {
+    const scene = f.items[0].source;
+    const paint = navigationEdgePainter(f.ctx, scene);
+    expect(drawNavigationSprites(f.ctx, scene, !paint)).toBe(true);
+    paint?.(image, -16, 40, 2048);
+    drawNavigationSprites(f.ctx, f.items[1].source);
+  }, native, scratch as unknown as OffscreenCanvasRenderingContext2D);
+  gl.paintPatch.mockReturnValue(true);
+  frame();
+  expect(scratch.setTransform).toHaveBeenCalledWith(matrix);
+  expect(scratch.clearRect).toHaveBeenCalledWith(7, 26, 258, 258);
+  expect(scratch.getImageData).toHaveBeenCalledWith(7, 26, 258, 258);
+  expect(gl.paintPatch).toHaveBeenCalledWith(f.ctx, pixels, 7, 26);
+  expect(gl.draw.mock.calls.map(row => row[2])).toEqual(['first', 'over']);
+  expect(native).not.toHaveBeenCalled();
+  gl.paintPatch.mockReturnValue(false);
+  frame();
+  expect(native).toHaveBeenCalledOnce();
+  expect(gl.surface.style.visibility).toBe('hidden');
+  expect(scratch.restore).toHaveBeenCalledTimes(2);
+  scratch.canvas.width--;
+  frame();
+  scratch.canvas.width++;
+  scratch.isContextLost = () => true;
+  frame();
+  expect(gl.paintPatch).toHaveBeenCalledTimes(2);
+  expect(gl.draw.mock.calls.slice(-4).map(row => row[2])).toEqual(['copy', 'first', 'copy', 'first']);
   f.overlay.destroy();
 });
 

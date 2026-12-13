@@ -75,6 +75,24 @@ it('shares a slow read started on the header and publishes all native pixels at 
   detail.dispose();
 });
 
+it('counts the actual visible edge draws on both sides of the overview cutoff', async () => {
+  const f = fixture();
+  reads.get.mockResolvedValueOnce(new Map([['-256,0', pixel], ['0,0', pixel]]));
+  f.start();
+  const detail = f.open();
+  await detail.prepare(area, 512, 512);
+  const context = createCanvas(512, 256).getContext('2d');
+  for (const [scale, span] of [[.125, 2048], [.1251, 256]]) {
+    expect(detail.hasVisibleDetail(area, scale, 1)).toBe(true);
+    expect(detail.hasVisibleDetail(area, scale, 2)).toBe(false);
+    const paint = vi.fn();
+    detail.viewport(context as any, area, scale, -256, 0, paint);
+    expect(paint.mock.calls.map(row => row.slice(1))).toEqual([[256 - span, 0, span], [256, 0, span]]);
+    expect(context.getImageData(1, 1, 1, 1).data[3]).toBe(0);
+  }
+  detail.dispose();
+});
+
 it.each(['partial', 'invalid', 'unreadable', 'stalled', 'fresh'])('uses normal computation for missing detail (%s)', async reason => {
   vi.useFakeTimers();
   const f = fixture();

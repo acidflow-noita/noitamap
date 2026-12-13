@@ -312,11 +312,11 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     preparation = { area: region, done };
     return done;
   }
-  // With no painter the same intersection test stops at the first visible
-  // patch. A patch visited earlier in another world must not force a full
-  // WebGL-to-Canvas copy on every subsequent frame.
+  // With no painter the same test stops when visible patches exceed the
+  // caller's upload budget. A distant patch must not force a full
+  // WebGL-to-Canvas copy on every frame.
   function drawVisible<T extends { x: number; y: number }>(entries: Map<string, T>, span: number, area: Bounds,
-    draw?: (part: T, key: string) => void) {
+    draw?: (part: T, key: string) => void, budget = 0) {
     if (!entries.size) return false;
     const left = Math.floor(Math.max(bounds.left, area.left) / span) * span;
     const top = Math.floor(Math.max(bounds.top, area.top) / span) * span;
@@ -328,14 +328,14 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       for (let y = top; y < bottom; y += span) for (let x = left; x < right; x += span) {
         const key = x + ',' + y, piece = entries.get(key);
         if (!piece) continue;
-        if (!draw) return true;
-        draw(piece, key);
+        if (draw) draw(piece, key);
+        else if (budget-- === 0) return true;
       }
     } else {
       for (const [key, piece] of entries) if (piece.x < right && piece.x + span > area.left &&
         piece.y < bottom && piece.y + span > area.top) {
-        if (!draw) return true;
-        draw(piece, key);
+        if (draw) draw(piece, key);
+        else if (budget-- === 0) return true;
       }
     }
     return false;
@@ -343,9 +343,9 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   return {
     bounds,
     borders,
-    hasVisibleDetail(area: Bounds, scale: number) {
-      return scale <= 1 / reduction ? drawVisible(overview, size * reduction, area)
-        : drawVisible(published, size, area);
+    hasVisibleDetail(area: Bounds, scale: number, budget = 0) {
+      return scale <= 1 / reduction ? drawVisible(overview, size * reduction, area, undefined, budget)
+        : drawVisible(published, size, area, undefined, budget);
     },
     prepare,
     async prefetch(area: Bounds, displayWidth: number, displayHeight: number, wanted: () => boolean) {
@@ -370,7 +370,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       }
       return true;
     },
-    viewport(ctx: CanvasRenderingContext2D, area: Bounds, scale: number, ox: number, oy: number) {
+    viewport(ctx: CanvasRenderingContext2D, area: Bounds, scale: number, ox: number, oy: number,
+      paint?: (image: CanvasImageSource, x: number, y: number, size: number) => void) {
       if (disposed) return;
       if (!navigation) void prepare(area, ctx.canvas.width, ctx.canvas.height)
         .catch(error => { if (!disposed) console.warn('[Terrain edges] Detail unavailable', error); });
@@ -378,9 +379,11 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       ctx.imageSmoothingEnabled = scale < 1;
       if (scale <= 1 / reduction) {
         const span = size * reduction;
-        drawVisible(overview, span, area, ({ canvas, x, y }) => ctx.drawImage(canvas, x - ox, y - oy, span, span));
+        drawVisible(overview, span, area, ({ canvas, x, y }) => paint
+          ? paint(canvas, x - ox, y - oy, span) : ctx.drawImage(canvas, x - ox, y - oy, span, span));
       } else {
-        drawVisible(published, size, area, ({ pixels, x, y }, key) => ctx.drawImage(bitmap(key, pixels), x - ox, y - oy));
+        drawVisible(published, size, area, ({ pixels, x, y }, key) => paint
+          ? paint(bitmap(key, pixels), x - ox, y - oy, size) : ctx.drawImage(bitmap(key, pixels), x - ox, y - oy));
       }
       ctx.restore();
     },

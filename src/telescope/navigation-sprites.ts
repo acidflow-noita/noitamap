@@ -3,6 +3,7 @@ import { SpriteRenderer, type SpriteBatch } from './sprite-batch';
 type Pass = {
   renderer: SpriteRenderer;
   layers: Map<object, SpriteBatch>;
+  scratch?: OffscreenCanvasRenderingContext2D;
   painted: boolean;
   failed: boolean;
 };
@@ -25,6 +26,33 @@ export function drawNavigationSprites(ctx: CanvasRenderingContext2D, source: obj
   }
   if (!copy) pass.painted = true;
   return true;
+}
+
+/** Paint the few visible patches between the scene and marker batches.
+ * Keep the stationary painter's device coordinates, including its exact
+ * subpixel rounding. Only the affected pixels cross into WebGL. */
+export function navigationEdgePainter(ctx: CanvasRenderingContext2D, source: object) {
+  const pass = active.get(ctx), scratch = pass?.scratch;
+  if (!pass?.layers.has(source) || !scratch || scratch.isContextLost?.()
+    || scratch.canvas.width !== ctx.canvas.width || scratch.canvas.height !== ctx.canvas.height) return;
+  const m = ctx.getTransform();
+  return (image: CanvasImageSource, x: number, y: number, size: number) => {
+    if (pass.failed) return;
+    const left = Math.floor(x * m.a + m.e) - 1, top = Math.floor(y * m.d + m.f) - 1;
+    const w = Math.ceil(size * m.a) + 2, h = Math.ceil(size * m.d) + 2;
+    if (w > SpriteRenderer.patchSide || h > SpriteRenderer.patchSide) { pass.failed = true; return; }
+    scratch.save();
+    try {
+      scratch.resetTransform();
+      scratch.clearRect(left, top, w, h);
+      scratch.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+      scratch.setTransform(m);
+      scratch.drawImage(image, x, y, size, size);
+      const pixels = scratch.getImageData(left, top, w, h);
+      if (!pass.renderer.paintPatch(ctx, pixels, left, top)) pass.failed = true;
+    } catch { pass.failed = true; }
+    finally { scratch.restore(); }
+  };
 }
 
 /** Keep one WebGL surface directly above the terrain drawer while navigating
@@ -84,7 +112,7 @@ export class NavigationSprites {
     this.show(false);
   }
 
-  draw(ctx: CanvasRenderingContext2D, items: any[], draw: () => void, exact = draw) {
+  draw(ctx: CanvasRenderingContext2D, items: any[], draw: () => void, exact = draw, scratch?: OffscreenCanvasRenderingContext2D) {
     const vp = this.viewer.viewport;
     const [scene, markers] = items;
     const canvas = ctx.canvas;
@@ -128,7 +156,7 @@ export class NavigationSprites {
       return native();
     }
     const renderer = this.renderer!;
-    const pass: Pass = { renderer, layers: this.layers, painted: false, failed: false };
+    const pass: Pass = { renderer, scratch, layers: this.layers, painted: false, failed: false };
     active.set(ctx, pass);
     try { draw(); } finally { active.delete(ctx); }
     if (pass.failed || !pass.painted) {

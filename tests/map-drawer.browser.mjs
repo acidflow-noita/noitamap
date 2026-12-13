@@ -122,7 +122,43 @@ try {
       throw Error('Partial upload consumed the idle budget');
     if (!layer.draw(context, staged) || uploads !== 2 || !layer.draw(context, staged) || uploads !== 2)
       throw Error('Drawing did not resume and finish the pending upload exactly once');
+    // Sparse edge pixels are between the scene and POI passes. Upload a
+    // 41px patch to catch precision errors from normalizing device texels.
+    canvas.width = canvas.height = 48;
+    const edges = new ImageData(41, 41);
+    for (let i = 0; i < 41 * 41; i++) edges.data.set(i % 2 ? [255, 255, 0, 255] : [0, 255, 255, 255], i * 4);
+    const read = (x, y) => {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(layer.surface, 0, 0);
+      return Array.from(context.getImageData(x, y, 1, 1).data).join(',');
+    };
+    const patchFrame = () => {
+      if (!layer.draw(context, batch, 'first') || !layer.paintPatch(context, edges, 2, 2)) throw Error('Missing edge layer');
+      if (read(2, 2) !== '0,255,255,255' || read(3, 2) !== '255,255,0,255' || read(31, 30) !== '255,255,0,255')
+        throw Error('Device-space edge texels were resampled ' + JSON.stringify([read(2, 2), read(3, 2), read(31, 30)]));
+      const small = new ImageData(new Uint8ClampedArray([0, 255, 0, 255]), 1, 1);
+      if (!layer.paintPatch(context, small, 2, 2) || read(2, 2) !== '0,255,0,255' || read(3, 2) !== '255,255,0,255')
+        throw Error('Patch texture reuse leaked old pixels');
+      if (!layer.draw(context, upper, 'over') || read(3, 2) !== '0,51,255,255') throw Error('Marker was under edge artwork');
+      if (layer.paintPatch(context, new ImageData(259, 1), 0, 0)) throw Error('Oversized edge upload escaped its budget');
+    };
+    patchFrame();
+    const lose = layer.gl.getExtension('WEBGL_lose_context');
+    const event = name => new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(Error('Missing overlay ' + name)), 5000);
+      layer.surface.addEventListener(name, () => { clearTimeout(timeout); resolve(); }, { once: true });
+    });
+    const lostOverlay = event('webglcontextlost');
+    lose.loseContext();
+    await lostOverlay;
+    if (layer.paintPatch(context, edges, 0, 0) || layer.patch || layer.layers.size) throw Error('Patch survived context loss');
+    const restoredOverlay = event('webglcontextrestored');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    lose.restoreContext();
+    await restoredOverlay;
+    patchFrame();
     layer.destroy();
+    if (layer.patch || layer.layers.size) throw Error('Patch survived renderer teardown');
     texture.close();
     image.close();
     return { initial, resized, rotated, lost, after, redraws, released: !renderer.draw(context, batch) };
@@ -130,7 +166,7 @@ try {
   const top = ['0,51,255,255', '255,51,0,255', '0,0,0,0', 2];
   const rotated = [top[1], top[0], top[2], 2];
   assert.deepEqual(result, { initial: top, resized: top, rotated, lost: false, after: rotated, redraws: 2, released: true });
-  console.log('Sprite orientation, opacity, resize, context loss, recovery and disposal passed.');
+  console.log('Sprite orientation, opacity, resize, edge uploads, context loss, recovery and disposal passed.');
 } finally {
   await browser?.close();
   await server.close();

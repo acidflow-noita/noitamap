@@ -61,7 +61,10 @@ void main() {
   } else if (any(lessThanEqual(p, vec2(0.))) || any(greaterThan(p, area.zw))) discard;
   vec2 uv = p / area.zw;
   if (bounds.z < 0.) uv = vec2(1. - uv.y, uv.x);
-  vec2 size = abs(bounds.zw), texel = uv * size;
+  vec2 size = abs(bounds.zw);
+  // Device-sized edge patches are already sampled. Avoid moving a
+  // texel off its exact centre through a divide/multiply round trip.
+  vec2 texel = all(equal(area.zw, bounds.zw)) ? p : uv * size;
   if (!filtered) {
     color = sampleAt(ceil(texel) - 1., size) * (alpha / 255.);
     return;

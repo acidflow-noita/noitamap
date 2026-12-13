@@ -117,7 +117,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
       try { this.context.resetTransform(); this.context.drawImage(spriteDrawer.canvas, 0, 0); }
       finally { this.context.restore(); }
     };
-    if (sprites) sprites.draw(this.context, above, paint, paintReduced);
+    if (sprites) sprites.draw(this.context, above, paint, paintReduced, spriteDrawer?.context);
     else paint();
     display.snapshot = output => {
       output.drawImage(background, 0, 0);

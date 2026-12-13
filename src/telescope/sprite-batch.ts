@@ -13,7 +13,7 @@ export function useSpriteBatch(bounds: ViewportArtBounds, width: number, height:
  * indicating a quarter turn about the centre (living wand sprites). */
 export type SpriteBatch = {
   vertices: Float32Array;
-  atlas: Array<{ image: ImageBitmap | HTMLImageElement; x: number; y: number }>;
+  atlas: Array<{ image: ImageBitmap | HTMLImageElement | ImageData; x: number; y: number }>;
   width: number;
   height: number;
 };
@@ -79,6 +79,8 @@ export class SpriteRenderer {
   private program?: WebGLProgram;
   private camera?: WebGLUniformLocation;
   private screen?: WebGLUniformLocation;
+  static readonly patchSide = 258;
+  private patch?: SpriteBatch;
   private layers = new Map<SpriteBatch, { texture: WebGLTexture; buffer: WebGLBuffer; next: number }>();
   private failed = new WeakSet<SpriteBatch>();
 
@@ -91,6 +93,7 @@ export class SpriteRenderer {
     event.preventDefault();
     this.program = this.camera = this.screen = undefined;
     this.layers.clear();
+    this.patch = undefined;
     this.redraw();
   };
   private restored = () => { this.failed = new WeakSet(); this.redraw(); };
@@ -217,6 +220,27 @@ export class SpriteRenderer {
     }
   }
 
+  /** A native 256px patch and its 1:8 overview both fit at their display
+   * scales. Reuse one texture and one quad, with a pixel margin for clipping. */
+  paintPatch(ctx: CanvasRenderingContext2D, pixels: ImageData, left: number, top: number): boolean {
+    const gl = this.gl, side = SpriteRenderer.patchSide;
+    if (!this.overlay || !gl || gl.isContextLost() || pixels.width > side || pixels.height > side) return false;
+    const batch = this.patch ??= { width: side, height: side,
+      vertices: new Float32Array(8), atlas: [{ image: pixels, x: 0, y: 0 }] };
+    batch.vertices.set([left, top, pixels.width, pixels.height, 0, 0, pixels.width, pixels.height]);
+    batch.atlas[0].image = pixels;
+    const layer = this.layers.get(batch);
+    if (layer) {
+      gl.bindTexture(gl.TEXTURE_2D, layer.texture);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.vertices);
+    }
+    ctx.save();
+    try { ctx.resetTransform(); return this.draw(ctx, batch, 'over'); }
+    finally { ctx.restore(); }
+  }
+
   release(batch: SpriteBatch) {
     const layer = this.layers.get(batch);
     if (!layer) return;
@@ -232,6 +256,7 @@ export class SpriteRenderer {
     if (this.program) this.gl?.deleteProgram(this.program);
     this.gl?.getExtension('WEBGL_lose_context')?.loseContext();
     this.gl = null;
+    this.patch = undefined;
     this.canvas.width = this.canvas.height = 1;
   }
 }
