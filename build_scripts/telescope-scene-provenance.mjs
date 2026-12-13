@@ -12,6 +12,7 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
   const files = [
     "public/data.zip",
     "public/pixel_scenes.zip",
+    "public/wang_tiles.zip",
     "build_scripts/telescope-scene-fixture.ts",
     "build_scripts/prepare-scene-art.ts",
     "src/telescope/scene-art-pack.ts",
@@ -23,6 +24,9 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
     "src/telescope/scene-liquid-palette.json",
     "src/telescope/terrain-metadata.ts",
     "build_scripts/vite-telescope-browser.ts",
+    "build_scripts/vite-telescope-inputs.ts",
+    "build_scripts/wasm-wang.ts",
+    "src/telescope/template-inputs.ts",
     "src/telescope/scene-pack.ts",
     "src/telescope/scene-pixel-runs.ts",
     "src/telescope/static-terrain-mask.ts",

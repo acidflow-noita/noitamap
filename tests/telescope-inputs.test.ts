@@ -1,12 +1,21 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { telescopeInputsPlugin, telescopeTemplateIndex } from '../build_scripts/vite-telescope-inputs';
+import { createRuntimeAssetInputs } from '../build_scripts/vite-data-archives';
+import { browserTelescopeSource } from '../build_scripts/vite-telescope-browser';
+import { preparedTemplate } from '../src/telescope/template-inputs';
+import { telescopePathToZipPath } from '../src/telescope/telescope-asset-paths';
 import type { RuntimeAssetIndex } from '../build_scripts/runtime-assets';
 
 const root = resolve(import.meta.dirname, '..');
 const forks = ['noita-telescope', 'noita-telescope-vm'].map(name => resolve(root, 'lib', name, 'js'));
 const page = (file: string) => ({ file, revision: file, bytes: 500 });
+const templates = vi.hoisted(() => ({ default: {}, packedTemplates: {} }));
+vi.mock('virtual:noitamap-telescope-templates', () => templates);
+vi.mock('../src/data-archive', () => ({}));
+vi.mock('../src/telescope/zip-extraction-shim', () => ({}));
 
 it('preserves template page ranges and main-first lookup without the full game index', () => {
   const main: RuntimeAssetIndex = {
@@ -28,6 +37,59 @@ it('preserves template page ranges and main-first lookup without the full game i
     'data/wang_tiles/static/watchtower_fg.png': [2, 11, 20],
     'data/wang_tiles/extra_layers/mine.png': [0, 90, 23],
   });
+});
+
+const inputs = createRuntimeAssetInputs(root);
+
+it.each(forks)('restores each startup PNG byte in %s and makes the entrance synchronous despite unavailable downloads', async dir => {
+  const plugin = telescopeInputsPlugin(root, forks, inputs);
+  const [module, { assets }, originalPng, originalOverlay] = await Promise.all([
+    (plugin.load as any).handler.call({ addWatchFile() {} }, '\0virtual:noitamap-telescope-templates'),
+    inputs.read(), readFile(resolve(dir, 'png_sanitizer.js'), 'utf8'), readFile(resolve(dir, 'biome_hacks.js'), 'utf8'),
+  ]);
+  const index = new Function(module.replace('export const', 'const').replace('export default', 'const index =') +
+    '\nreturn { index, packedTemplates };')();
+  Object.assign(templates.packedTemplates, index.packedTemplates);
+  const original = async (url: string) => {
+    const path = telescopePathToZipPath(url);
+    const entry = index.index.entries[path];
+    if (!entry) {
+      expect(path).toBe('data/biome_impl/biome_map_nightmare.png');
+      return new Blob([Uint8Array.from(await readFile(resolve(dir, '../data/biome_maps/biome_map_nightmare.png')))]);
+    }
+    const [page, at, size] = entry;
+    return new Blob([Uint8Array.from(assets.get(index.index.pages[page].file)!.subarray(at, at + size))]);
+  };
+  const file = resolve(dir, 'png_sanitizer.js');
+  const transformed = (plugin.transform as any).handler(originalPng, file).code;
+  const [plain, optimized, overlay] = await Promise.all([
+    browserTelescopeSource(originalPng, file), browserTelescopeSource(transformed, file),
+    browserTelescopeSource(originalOverlay, resolve(dir, 'biome_hacks.js')),
+  ]);
+  const make = (code: string, get: typeof original) => new Function(
+    'loadUpng', 'getFromZipFirst', 'preparedTemplate', 'createImageBitmap',
+    code.slice(code.indexOf('async function loadPNG('), code.indexOf('\nexport {')) + '\nreturn loadPNG;',
+  )(async () => createRequire(import.meta.url)('upng-js'), get, preparedTemplate, async () => 'bitmap');
+  const stalled = vi.fn(() => new Promise<Blob>(() => {}));
+  const failed = vi.fn(async () => { throw Error('offline'); });
+  const read = make(plain.code, original), fast = make(optimized.code, stalled);
+  const entrance = '../data/wang_tiles/extra_layers/coalmine.png';
+  const mine = new Function('preparedTemplate', 'loadPNG', overlay.code.replace(/^import .*$/gm, '')
+    .split('\nexport {')[0] + '\nreturn mineOverlay();')(preparedTemplate, failed);
+  expect(mine).toBeDefined();
+  for (const path of Object.keys(index.packedTemplates)) {
+    const url = '../' + path.replace('biome_impl', 'biome_maps');
+    const expected = await read(url, { bitmap: false });
+    const restored = url === entrance ? mine : await fast(url, { bitmap: false });
+    expect(restored).toStrictEqual(expected);
+    restored.data.fill(0);
+    expect(await make(optimized.code, failed)(url, { bitmap: false })).toStrictEqual(expected);
+  }
+  expect(Object.keys(index.packedTemplates)).toHaveLength(6);
+  expect(stalled).not.toHaveBeenCalled();
+  expect(failed).not.toHaveBeenCalled();
+  // Explicit bitmap consumers still receive the decoded original.
+  expect((await make(optimized.code, original)(entrance)).bitmap).toBe('bitmap');
 });
 
 function fixture(entries: RuntimeAssetIndex['entries'] = {}) {

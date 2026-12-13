@@ -7,7 +7,15 @@ export function exposeWangOverlay(source: string, id: string) {
   const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
   if (hash !== 'd14601cc35908b023d66913fb998f33de10259ca5ddeeeb282a69da957eb58e3')
     throw new Error(`Review changed Telescope Mines overlay: ${id}`);
-  return source + '\nexport function mineOverlay() { return BiomeOverlays.coalmine.image; }\n';
+  // The original fire-and-forget read can finish after the first Mines
+  // region. Its four-color mask is already part of the immutable templates.
+  const reader = resolve(import.meta.dirname, '../src/telescope/template-inputs.ts');
+  return source.replace('import { loadPNG } from "./png_sanitizer.js";',
+    `import { preparedTemplate } from ${JSON.stringify(reader)};`)
+    .replace(/async function preloadOverlays\(\) \{[\s\S]*?preloadOverlays\(\);[^\n]*\n\/\/ TODO: Preload[^\n]*/,
+      `BiomeOverlays.coalmine.image = preparedTemplate(BiomeOverlays.coalmine.path);
+       if (!BiomeOverlays.coalmine.image) throw Error("Missing Mines entrance");`)
+    + '\nexport function mineOverlay() { return BiomeOverlays.coalmine.image; }\n';
 }
 
 /** Install after the pinned generator has passed its source checks. Preserve

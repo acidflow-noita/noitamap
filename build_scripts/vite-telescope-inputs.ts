@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { normalizePath, type Plugin } from 'vite';
 import type { RuntimeAssetIndex } from './runtime-assets.ts';
@@ -32,6 +33,40 @@ const tables = {
   'wobble_flags.js': 'biome_flags.json',
 } as const;
 const templateId = 'virtual:noitamap-telescope-templates';
+const startupImages = [
+  'data/biome_impl/biome_map.png',
+  'data/biome_impl/biome_map_background.png',
+  'data/biome_impl/biome_map_foreground.png',
+  'data/biome_impl/biome_map_newgame_plus.png',
+  'data/biome_impl/biome_map_nightmare.png',
+  'data/wang_tiles/extra_layers/coalmine.png',
+];
+
+/** Decode with Telescope's PNG library, including RGB underneath transparent
+ * pixels. The tiny startup images have long runs and at most 256 colors.
+ * Store an RGBA palette followed by (run length - 1, palette index) pairs. */
+function packTemplate(bytes: Buffer) {
+  const png = createRequire(import.meta.url)('upng-js');
+  const image = png.decode(Uint8Array.from(bytes).buffer);
+  const pixels = new Uint32Array(png.toRGBA8(image)[0]);
+  if (!pixels.length || pixels.length !== image.width * image.height) throw Error('Invalid Telescope startup image');
+  const colors = new Map<number, number>(), palette: number[] = [], runs: number[] = [];
+  for (let i = 0; i < pixels.length;) {
+    const color = pixels[i];
+    let slot = colors.get(color);
+    if (slot === undefined) {
+      slot = colors.size;
+      if (slot >= 256) throw Error('Review changed Telescope startup palette');
+      colors.set(color, slot);
+      palette.push(...new Uint8Array(pixels.buffer, i * 4, 4));
+    }
+    const start = i++;
+    while (i < pixels.length && pixels[i] === color && i - start < 256) i++;
+    runs.push(i - start - 1, slot);
+  }
+  return [image.width, image.height, colors.size, Buffer.from([...palette, ...runs]).toString('base64')];
+}
+
 const tablePrefix = 'virtual:noitamap-telescope-table/';
 const tableId = (name: string, full: boolean) =>
   tablePrefix + (full ? 'full/' : 'default/') + name + '.js';
@@ -74,7 +109,21 @@ export function telescopeInputsPlugin(root: string, directories: string[], asset
         if (!table) {
           this.addWatchFile(resolve(root, 'public/wang_tiles.zip'));
           const wang = decodeIndex(data.get(manifests.wang_tiles.file)!);
-          return `export default ${JSON.stringify(telescopeTemplateIndex(main, wang))};`;
+          const index = telescopeTemplateIndex(main, wang);
+          const images = await Promise.all(startupImages.map(async name => {
+            const range = index.entries[name];
+            if (range) {
+              const [id, start, size] = range;
+              return [name, packTemplate(data.get(index.pages[id].file)!.subarray(start, start + size))];
+            }
+            // Same packaged fallback as telescope-assets.ts. Missing required
+            // maps or an absent Mines overlay must fail the build.
+            if (name !== 'data/biome_impl/biome_map_nightmare.png') throw Error('Missing template: ' + name);
+            const path = resolve(root, 'lib/noita-telescope/data/biome_maps/biome_map_nightmare.png');
+            this.addWatchFile(path);
+            return [name, packTemplate(await readFile(path))];
+          }));
+          return `export const packedTemplates = ${JSON.stringify(Object.fromEntries(images))};\nexport default ${JSON.stringify(index)};`;
         }
         const { name, full } = table;
         const file = (folder: string) => {
@@ -101,9 +150,17 @@ export function telescopeInputsPlugin(root: string, directories: string[], asset
         if (!forks.has(normalizePath(dirname(id)))) return;
         if (id.endsWith('/png_sanitizer.js')) {
           const source = /import \{ getFromZipFirst \} from ["']\.\/zip_extraction\.js["'];/;
-          if (!source.test(code)) throw Error('Review changed template input in ' + id);
+          const decode = 'const UPNG = await loadUpng();';
+          if (!source.test(code) || code.split(decode).length !== 2) throw Error('Review changed template input in ' + id);
           const reader = resolve(root, 'src/telescope/template-inputs.ts');
-          return { code: code.replace(source, `import { getFromZipFirst } from ${JSON.stringify(reader)};`), map: null };
+          // Both forks accept the same bitmap option after browser transforms,
+          // but only one destructures the options parameter.
+          return { code: code.replace(source, `import { getFromZipFirst, preparedTemplate } from ${JSON.stringify(reader)};`)
+            .replace(decode, `if (arguments[1]?.bitmap === false) {
+              const prepared = preparedTemplate(url);
+              if (prepared) return prepared;
+            }
+            ${decode}`), map: null };
         }
         const name = tables[id.slice(id.lastIndexOf('/') + 1) as keyof typeof tables];
         if (!name) return;
