@@ -2386,14 +2386,10 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
  * addPixelScenes is skipped (scenes are pre-rendered into the DZI pixels).
  */
 async function registerPixelSceneHoverDebug(viewer: OSDViewer, result: GenerationResult): Promise<void> {
+  // Detach from the previous viewer before replacing its helper.
+  if ((window as any).__psHoverHandler) (window as any).__pixelSceneHover?.(false);
   const allScenes = Object.values(result.pixelScenesByPW).flat().filter(Boolean) as any[];
   const items = allScenes.map(s => ({ osdX: s.x, osdY: s.y, w: s.width, h: s.height, sceneKey: s.key }));
-
-  const index = new Flatbush(Math.max(1, items.length));
-  for (const item of items) {
-    index.add(item.osdX, item.osdY, item.osdX + item.w, item.osdY + item.h);
-  }
-  index.finish();
 
   (window as any).__pixelSceneHover = (enable: boolean) => {
     const handlerKey = '__psHoverHandler';
@@ -2408,6 +2404,14 @@ async function registerPixelSceneHoverDebug(viewer: OSDViewer, result: Generatio
       }
       return;
     }
+    // Some publications have no scene metadata. Only pay to build a debug
+    // index when the helper is enabled and there are rectangles to insert.
+    if (!items.length || (window as any)[handlerKey]) return;
+    const index = new Flatbush(items.length);
+    for (const item of items) {
+      index.add(item.osdX, item.osdY, item.osdX + item.w, item.osdY + item.h);
+    }
+    index.finish();
     const handler = (event: MouseEvent) => {
       const vp = viewer.viewport.windowToViewportCoordinates(new OpenSeadragon.Point(event.clientX, event.clientY));
       const hits = index.search(vp.x, vp.y, vp.x, vp.y);

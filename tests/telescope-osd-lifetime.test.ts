@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createSourceFile, isFunctionDeclaration, ScriptTarget, transpileModule } from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
+import Flatbush from 'flatbush';
 import { isRepeatedTempleTemplate } from '../src/telescope/terrain-policy';
 
 function barrier() {
@@ -36,6 +37,30 @@ function bridgeLifecycle(dependencies: Record<string, unknown>) {
 }
 
 describe('terrain presentation lifetime', () => {
+  it('opens an empty published scene list and creates the hover index only while debugging', async () => {
+    const source = readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8');
+    const start = source.indexOf('async function registerPixelSceneHoverDebug(');
+    const js = transpileModule(source.slice(start, source.indexOf('\n}', start) + 2),
+      { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
+    const window: any = {}, document = { getElementById: () => ({ style: {} }) };
+    const canvas = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const add = new Function('window', 'document', 'Flatbush', js + '\nreturn registerPixelSceneHoverDebug;')(window, document, Flatbush);
+    const built = vi.spyOn(Flatbush.prototype, 'finish');
+    try {
+      await add({ canvas }, { pixelScenesByPW: { '0,0': [{ x: 0, y: 1, width: 8, height: 7, key: 'altar' }] } });
+      expect(built).not.toHaveBeenCalled();
+      window.__pixelSceneHover(true);
+      window.__pixelSceneHover(true);
+      expect(built).toHaveBeenCalledOnce();
+      const listener = canvas.addEventListener.mock.calls[0][1];
+      await add({ canvas }, { pixelScenesByPW: { '0,0': [] } });
+      expect(canvas.removeEventListener).toHaveBeenCalledWith('mousemove', listener);
+      window.__pixelSceneHover(true);
+      expect(built).toHaveBeenCalledOnce();
+      expect(canvas.addEventListener).toHaveBeenCalledOnce();
+    } finally { built.mockRestore(); }
+  });
+
   it.each([
     ['native', true, false, false, ['coalmine/room', 'static_tile/other']],
     ['approximate fallback', false, false, true, ['static_tile/temples-assets/potion_mimics', 'static_tile/temples-assets/darkness', 'coalmine/room', 'static_tile/other']],

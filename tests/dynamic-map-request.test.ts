@@ -97,6 +97,22 @@ describe('independent live-map startup work', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('starts the first HD cache lookup without waiting for a timer and still respects cancellation', async () => {
+    vi.useFakeTimers();
+    try {
+      const pages = barrier();
+      vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+      vi.mocked(getCachedGeneration).mockReturnValueOnce(pages.promise.then(() => generated));
+      const opening = runDynamicMap(42, true, { viewer: {} });
+      for (let i = 0; i < 10 && !vi.mocked(getCachedGeneration).mock.calls.length; i++) await Promise.resolve();
+      expect(getCachedGeneration).toHaveBeenCalledOnce();
+      clearDynamicMap({});
+      pages.resolve();
+      expect(await opening).toBeNull();
+      expect(renderGenerationResult).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('nominates the last completed live identity only after its successor is usable, and drops it on Daily', async () => {
     vi.stubGlobal('requestIdleCallback', vi.fn());
     vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);

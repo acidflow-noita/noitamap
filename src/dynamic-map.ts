@@ -365,9 +365,10 @@ async function runDynamicMapRequest(
 
   onLoadingChange?.(true);
 
-  // Yield so the browser can paint the loading indicator before telescope
-  // blocks the main thread during initialization (~700ms first load).
-  await new Promise((r) => setTimeout(r, 0));
+  // The first HD request already yields to the publication or disk lookup.
+  // A timer here can leave a completed startup read waiting behind unrelated
+  // tasks. Keep the paint opportunity for reseeds and the legacy renderer.
+  if (currentSeed !== null || !isInstantTerrainEnabled()) await new Promise(r => setTimeout(r, 0));
   if (myToken !== generationToken) return null;
 
   // The initial viewer may already have queued the validated Daily layers.

@@ -50,6 +50,22 @@ async function createCard() {
 }
 
 describe('reused static POI popovers', () => {
+  it('uses the loaded overlay factory only if the opening map still owns the viewer', async () => {
+    const { AppOSD } = await import('../src/app_osd');
+    const createOverlays = vi.fn(() => []);
+    const viewer = { overlaysContainer: document.createElement('div'), forceRedraw: vi.fn() };
+    const app = Object.assign(Object.create(AppOSD.prototype), { mapName: 'regular-main-branch', viewer });
+    const replaced = app.addMapOverlays(app.mapName, { createOverlays });
+    app.mapName = 'dynamic-main-branch';
+    await replaced;
+    expect(createOverlays).not.toHaveBeenCalled();
+    expect(viewer.forceRedraw).not.toHaveBeenCalled();
+    await app.addMapOverlays(app.mapName, { createOverlays });
+    expect(createOverlays).toHaveBeenCalledExactlyOnceWith('dynamic-main-branch');
+    expect(viewer.forceRedraw).toHaveBeenCalledOnce();
+    expect(viewer.overlaysContainer.style.display).toBe('');
+  });
+
   it('gives static Wiki links the same help and refreshes it through the existing translation lifecycle', async () => {
     const { overlay } = await createCard();
     const wiki = overlay.element.querySelector<HTMLAnchorElement>('a.wikiLink')!;

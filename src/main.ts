@@ -183,7 +183,7 @@ import {
   normalizeSpawnCreatureId,
   updateURLWithCreatureSpawn,
 } from "./data_sources/url";
-import { asOverlayKey, ensureBiomeBoundaries, showOverlay, selectSpell, OverlayKey } from "./data_sources/overlays";
+import { asOverlayKey, createOverlays, ensureBiomeBoundaries, showOverlay, selectSpell, OverlayKey } from "./data_sources/overlays";
 import { isMainPathBiome } from "./data_sources/main-path-biomes";
 import { overlayToShort } from "./data_sources/param-mappings";
 import { UnifiedSearch } from "./search/unifiedsearch";
@@ -272,7 +272,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   const storedRenderer = getStoredRenderer();
   (rendererForm.elements as any)["renderer"].value = storedRenderer;
 
-  const overlaysReady = osd.addMapOverlays(openedMap);
+  const overlaysReady = osd.addMapOverlays(openedMap, { createOverlays });
   createLanguageSelector();
   updateTranslations();
   await overlaysReady;

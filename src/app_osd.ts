@@ -455,8 +455,10 @@ export class AppOSD {
     await this.addMapOverlays(mapName);
   }
 
-  async addMapOverlays(mapName: MapName): Promise<void> {
-    const { createOverlays } = await import('./data_sources/overlays');
+  async addMapOverlays(mapName: MapName, loaded?: Pick<typeof import('./data_sources/overlays'), 'createOverlays'>): Promise<void> {
+    // The toolbar already imported the factory. Keep it out of the bare
+    // viewer entry and preserve the asynchronous ownership check below.
+    const { createOverlays } = await (loaded ?? import('./data_sources/overlays'));
     if (this.mapName !== mapName) return;
     const overlays = createOverlays(mapName);
     // OSD measures each wrapper as it is attached. Suppress layout for this
