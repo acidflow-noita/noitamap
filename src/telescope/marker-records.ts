@@ -70,6 +70,7 @@ export interface MarkerTable {
   sprites: PackedMarkers['sprites'];
   rotated: Uint8Array;
   at(index: number): MarkerItem | undefined;
+  matching(predicate: (poi: POI) => boolean): MarkerItem[];
 }
 
 function sourcePOI(packed: PackedMarkers, groups: Groups, row: number) {
@@ -110,6 +111,16 @@ export async function restoreMarkers(packed: PackedMarkers, groups: Groups, chec
 
   let items: MarkerItem[] | undefined;
   const table: MarkerTable = { count, maxDimension, spriteCapacity, coordinates, references, sprites, rotated,
+    matching(predicate) {
+      // Only matches and markers with overrides need a complete MarkerItem.
+      const found: MarkerItem[] = [];
+      for (let i = 0; i < count; ++i) {
+        const row = i * 6;
+        const poi = references[row + 5] < 0 ? sourcePOI(packed, groups, row) : table.at(i)!.poi;
+        if (predicate(poi)) found.push(table.at(i)!);
+      }
+      return found;
+    },
     at(index) {
       if (!Number.isInteger(index) || index < 0 || index >= count) return;
       if (items?.[index]) return items[index];

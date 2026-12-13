@@ -2527,6 +2527,7 @@ let _hvPredicate: ((poi: any) => boolean) | null = null;
 const HV_RING_COLOR = 'oklch(74.6% 0.16 232.661 / 0.95)';
 
 function clearHighValueOverlays(viewer: any): void {
+  viewer?.removeHandler?.('flip', rebuildHighValueOverlays);
   for (const el of _hvOverlayElements) {
     try {
       viewer.removeOverlay(el);
@@ -2542,27 +2543,46 @@ function rebuildHighValueOverlays(): void {
   clearHighValueOverlays(viewer);
   if (!_hvPredicate || !activeMarkerData) return;
 
-  const items = activeMarkerData.items;
-  let added = 0;
+  const matches = _hvPredicate;
+  const items = activeMarkerData.table?.matching(matches)
+    ?? activeMarkerData.items.filter(item => matches(item.poi));
+  // One OSD overlay per occupied region keeps the number of camera updates
+  // small. Center the coordinates so percentages stay precise at 70× zoom.
+  const size = 8192;
+  const mirror = viewer.viewport.overlayPreserveContentDirection && viewer.viewport.getFlip();
+  const groups = new Map<string, { x: number; y: number; el: HTMLDivElement }>();
   for (const item of items) {
-    if (!_hvPredicate(item.poi)) continue;
+    const x = Math.round(item.osdX / size) * size;
+    const y = Math.round(item.osdY / size) * size;
+    const key = x + ',' + y;
+    let group = groups.get(key);
+    if (!group) {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:relative;pointer-events:none';
+      group = { x, y, el };
+      groups.set(key, group);
+    }
     const r = Math.max(8, Math.max(item.w, item.h) * 0.8);
     const el = document.createElement('div');
     el.className = 'poi-hv-ring';
     // A border forces a 4px minimum box and shifts small markers down
     // and right. An inset outline keeps OSD's exact projected centre.
-    el.style.cssText =
-      'width:100%;height:100%;outline:2px solid ' +
-      HV_RING_COLOR +
+    el.style.cssText = 'position:absolute;outline:2px solid ' + HV_RING_COLOR +
       ';outline-offset:-2px;border-radius:50%;pointer-events:none;';
-    viewer.addOverlay({
-      element: el,
-      location: new (OpenSeadragon as any).Rect(item.osdX - r, item.osdY - r, r * 2, r * 2),
-    });
-    _hvOverlayElements.push(el);
-    added++;
+    el.style[mirror ? 'right' : 'left'] = (item.osdX - x - r) * 100 / size + '%';
+    el.style.top = (item.osdY - y - r) * 100 / size + '%';
+    el.style.width = el.style.height = 2 * r * 100 / size + '%';
+    group.el.append(el);
   }
-  console.log(`[HighValueFilter] applied ${added} ring overlays`);
+  for (const { x, y, el } of groups.values()) {
+    viewer.addOverlay({ element: el, location: new (OpenSeadragon as any).Rect(x, y, size, size) });
+    _hvOverlayElements.push(el);
+  }
+  // OSD normally keeps each overlay's contents facing the same direction.
+  // The ring positions inside each group must follow the flipped map.
+  if (groups.size && viewer.viewport.overlayPreserveContentDirection)
+    viewer.addHandler('flip', rebuildHighValueOverlays);
+  console.log(`[HighValueFilter] applied ${items.length} ring overlays`);
 }
 
 /**

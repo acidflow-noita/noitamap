@@ -90,3 +90,35 @@ it('rejects missing roots, broken sprite references and truncated positions befo
   packed.coordinates = packed.coordinates.slice(1);
   await expect(check()).rejects.toThrow('Malformed marker records');
 });
+
+it('only materializes matching markers while retaining the original order and POI references', async () => {
+  const { roots, packed } = fixture(4097);
+  const { table } = await restoreMarkers(packed, [['0,0', roots]], () => undefined);
+  const at = vi.spyOn(table, 'at');
+  const hits = table.matching(poi => poi === roots[17] || poi === roots[3072]);
+  expect(at.mock.calls).toEqual([[17], [3072]]);
+  expect(hits[0].poi).toBe(roots[17]);
+  expect(hits[1].poi).toBe(roots[3072]);
+  expect(table.matching(() => false)).toEqual([]);
+  expect(at).toHaveBeenCalledTimes(2);
+  expect(table.at(17)).toBe(hits[0]);
+});
+
+it('filters child, projected and synthetic POIs with the same coordinates as the click handler', async () => {
+  const child: POI = { type: 'wand', x: -4150, y: 400 };
+  const parent: POI = { type: 'enemies', x: -4150, y: 400, items: [child] };
+  const projected: POI = { ...child, x: -4100, y: 420, isTaikasauva: true };
+  const extra: POI = { type: 'wand', x: 8900, y: 40 };
+  const items = [child, projected, extra].map(poi => ({
+    poi, pw: 0, spriteKey: 'wand:test', osdX: poi.x, osdY: poi.y - 5, w: 8, h: 24,
+  }));
+  const records = new MarkerRecords();
+  records.append(items, 0, 0, [parent], new WeakMap([[projected, child]]));
+  const packed = records.finish([['0,0', 1]], indexMarkerBounds(new Float64Array(12)));
+  const { table } = await restoreMarkers(packed, [['0,0', [parent]]], () => undefined);
+  const selected = table.matching(poi => poi.x > -4150);
+  expect(selected).toStrictEqual(items.slice(1));
+  expect(selected[0]).toBe(table.at(1));
+  expect(selected[1].poi).toBe(extra);
+  expect(table.matching(poi => poi === child)).toEqual([items[0]]);
+});

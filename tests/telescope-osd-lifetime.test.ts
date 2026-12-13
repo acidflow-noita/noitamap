@@ -37,6 +37,43 @@ function bridgeLifecycle(dependencies: Record<string, unknown>) {
 }
 
 describe('terrain presentation lifetime', () => {
+  it('groups highlight rings across world coordinates and removes every overlay and flip handler', () => {
+    const source = readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8');
+    const block = source.slice(source.indexOf('let _hvOverlayElements'), source.indexOf('// Orb click data'));
+    const js = transpileModule(block.replace('export function', 'function'),
+      { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
+    const listeners = new Set<() => void>(), overlays = new Map<any, { x: number; y: number; width: number }>();
+    let flip = false;
+    const viewer = {
+      viewport: { getFlip: () => flip, overlayPreserveContentDirection: true },
+      addHandler: (_event: string, handler: () => void) => listeners.add(handler),
+      removeHandler: (_event: string, handler: () => void) => listeners.delete(handler),
+      addOverlay: ({ element, location }: any) => overlays.set(element, location),
+      removeOverlay: (el: unknown) => overlays.delete(el),
+    };
+    const document = { createElement: () => ({ style: {}, children: [] as unknown[],
+      append(el: unknown) { this.children.push(el); }, remove() {} }) };
+    const osd = { Rect: class { constructor(readonly x: number, readonly y: number, readonly width: number) {} } };
+    const items = [-4110.5, -1024.75, 0, 4062, 4120].map(osdX => ({
+      poi: { x: osdX }, osdX, osdY: 5200, w: 14, h: 18,
+    }));
+    const apply = new Function('window', 'document', 'OpenSeadragon', 'activeMarkerData',
+      js + '\nreturn applyHighValueOverlays;')({ __osdViewer: viewer }, document, osd, { items });
+    apply((poi: { x: number }) => poi.x !== 0);
+    for (const mirrored of [false, true, false]) {
+      flip = mirrored;
+      for (const handler of [...listeners]) handler();
+      expect(listeners.size).toBe(1);
+      expect(overlays.size).toBe(3);
+      const centres = [...overlays].flatMap(([el, rect]) => el.children.map(({ style }: any) =>
+        rect.x + (parseFloat(flip ? style.right : style.left) + parseFloat(style.width) / 2) * rect.width / 100));
+      expect(centres.map(x => Math.round(x * 4) / 4)).toEqual([-4110.5, -1024.75, 4062, 4120]);
+    }
+    apply(null);
+    expect(overlays.size).toBe(0);
+    expect(listeners.size).toBe(0);
+  });
+
   it('opens an empty published scene list and creates the hover index only while debugging', async () => {
     const source = readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8');
     const start = source.indexOf('async function registerPixelSceneHoverDebug(');
