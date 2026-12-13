@@ -68,12 +68,9 @@ export function bakedTileReader(publication: string, index?: BakedTileIndex, own
     if (!index || !layout) return;
     const key = 'index/' + index.sha256;
     // An unreadable or damaged IndexedDB blob must not reject every tile in its world.
-    fromDisk = bakedImages.get(key, owner)
+    return bakedImages.get(key, owner)
       .then(entry => entry && verifiedIndex(entry.blob, layout.count, index.sha256))
       .catch(() => undefined);
-    const stored = await fromDisk;
-    if (stored) return stored;
-    return downloadBakedIndex(index, layout.count, owner);
   }
   return async (src: string, cacheMode: RequestCache, signal: AbortSignal): Promise<Blob> => {
     const tile = /\/(\d+)\/(\d+)_(\d+)\.webp(?:\?|$)/.exec(src);
@@ -82,10 +79,11 @@ export function bakedTileReader(publication: string, index?: BakedTileIndex, own
     const getDigest = (data?: Uint8Array) => data && layout && tileDigest(data, layout.levels, +tile[1], +tile[2], +tile[3]);
     // Only a tile outside the manifest's verified prefix needs the full table.
     const early = overview && getDigest(await overview);
-    if (!early && index) loading ??= readIndex().then(bytes => loaded = bytes).catch(() => undefined);
+    if (!early && index) fromDisk ??= readIndex();
     // A slow first index download must never block a visible tile. The tiny
     // disk lookup completes before a promoted archive needs its first image.
-    const digest = early ?? getDigest(loaded ?? await fromDisk);
+    const table = early ? undefined : loaded ?? await fromDisk;
+    const digest = early ?? getDigest(table);
     const key = digest ? 'webp/' + digest : revisionKey;
     if (cacheMode === 'force-cache') {
       const saved = await bakedImages.get(key, owner);
@@ -96,6 +94,10 @@ export function bakedTileReader(publication: string, index?: BakedTileIndex, own
         } catch { /* Firefox can return a Blob whose backing file is missing. */ }
       }
     }
+    // The exact publication may already be cached after an earlier index
+    // timeout. Start the optional download only when a tile actually misses.
+    if (!digest && !table && index && layout)
+      loading ??= downloadBakedIndex(index, layout.count, owner).then(bytes => loaded = bytes).catch(() => undefined);
     const blob = await fetchBakedTile(src, cacheMode, signal);
     if (digest && await contentHash(blob) !== digest) throw Error('Tile does not match the published bake');
     // Never retain HTML, truncated downloads or a different image format.

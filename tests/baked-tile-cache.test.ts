@@ -163,6 +163,37 @@ it('an unavailable optional index never delays the first tile', async () => {
   expect((await read(url('first'), 'force-cache', signal)).size).toBe(old.length);
 });
 
+it('reuses a checked publication tile after an index timeout and retries only on a miss', async () => {
+  const index = { width: 1, height: 1, tileSize: 512, sha256: 'a'.repeat(64), url: '/index.bin' };
+  const fetcher = vi.fn(async (src: string) => {
+    if (src === index.url) throw new DOMException('Timeout', 'TimeoutError');
+    return new Response(old);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  await bakedTileReader('seed/rev', index)(url('daily'), 'force-cache', signal);
+  await vi.waitFor(() => expect(images.has('seed/rev/0/0/0')).toBe(true));
+  fetcher.mockClear();
+  const read = bakedTileReader('seed/rev', index);
+  expect(Buffer.from(await (await read(url('previous'), 'force-cache', signal)).arrayBuffer())).toEqual(old);
+  expect(fetcher).not.toHaveBeenCalled();
+  images.set('seed/rev/0/0/0', { blob: new Blob(['invalid']) });
+  await read(url('previous'), 'force-cache', signal);
+  expect(fetcher.mock.calls.map(([src]) => src)).toEqual([index.url, url('previous')]);
+});
+
+it('prefers a verified index over an older publication-key tile', async () => {
+  const digest = hash(fresh);
+  const index = { width: 1, height: 1, tileSize: 512, sha256: hash(digest).toString('hex'), url: '/index.bin' };
+  images.set('index/' + index.sha256, { blob: new Blob([digest]) });
+  images.set('webp/' + digest.toString('hex'), { blob: new Blob([fresh]) });
+  images.set('seed/rev/0/0/0', { blob: new Blob([old]) });
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  const result = await bakedTileReader('seed/rev', index)(url('previous'), 'force-cache', signal);
+  expect(Buffer.from(await result.arrayBuffer())).toEqual(fresh);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it('addresses each level row by row for a non-square pyramid', () => {
   const layout = bakedTileLayout(1025, 513, 512);
   const bytes = new Uint8Array(layout.count * 32);
