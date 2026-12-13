@@ -1,7 +1,7 @@
 /** With smoothing disabled, some engines still interpolate a reduced
  * sprite. Test the same software Canvas used for the stationary foreground.
  * This tiny probe runs when linking the overlay program, never per frame. */
-function filtersReducedImages() {
+export function filtersReducedImages() {
   if (typeof OffscreenCanvas === 'undefined') return false;
   try {
     const source = new OffscreenCanvas(2, 2);

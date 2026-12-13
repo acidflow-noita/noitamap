@@ -1,3 +1,4 @@
+import { NavigationUnderlay } from './navigation-underlay';
 import type { InstantTerrainViewportPlan, ViewportTerrainBounds } from './instant-terrain-viewport';
 import { NavigationSprites } from './navigation-sprites';
 
@@ -34,10 +35,12 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   const below = Object.assign(Object.create(drawer), { _renderingTarget: background, context, sketchCanvas: null, sketchContext: null });
   const original = drawer.drawRaster ?? drawer.draw;
   const sprites = !drawer.drawRaster && drawer.viewer ? new NavigationSprites(drawer.viewer) : undefined;
+  const backdrop = sprites ? new NavigationUnderlay(below, background) : undefined;
   let terrain: HTMLCanvasElement | undefined;
   let spriteDrawer: any;
   const restoreSprites = () => drawer.viewer?.forceRedraw();
   const hide = () => {
+    backdrop?.clear();
     sprites?.destroy();
     if (spriteDrawer) {
       const target = spriteDrawer.canvas;
@@ -93,7 +96,9 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     const bottom = Math.max(0, (plan.y + plan.height - bounds.y - bounds.height) / plan.scale);
     const clipped = !!(left || upper || right || bottom);
     terrain.style.clipPath = clipped ? `inset(${upper}px ${right}px ${bottom}px ${left}px)` : '';
-    original.call(below, items.slice(0, index));
+    if (backdrop) backdrop.draw(items.slice(0, index), original);
+    else original.call(below, items.slice(0, index));
+    if (backdrop?.visible) display.surfaces = undefined;
     const above = items.slice(index + 1);
     const paint = () => original.call(this, above);
     const paintReduced = () => {
@@ -120,6 +125,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     if (sprites) sprites.draw(this.context, above, paint, paintReduced, spriteDrawer?.context);
     else paint();
     display.snapshot = output => {
+      backdrop?.snapshot(output);
       output.drawImage(background, 0, 0);
       output.save();
       output.scale(density, density); output.transform(...matrix);
