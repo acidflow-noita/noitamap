@@ -17,6 +17,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("baked DZI rendering", () => {
+  it('regenerates from an incompatible middle world without waiting for either side', async () => {
+    const waits: AbortSignal[] = [];
+    const caller = new AbortController(), sky = vi.fn();
+    const seed = 786433191, skyStartedAt = Date.UTC(2026, 11, 3, 11);
+    vi.stubGlobal('fetch', vi.fn(async (url: string, { signal }: RequestInit) => {
+      if (url.includes('-middle.')) return Response.json({
+        seed, world: 'middle', gameMode: 'nightmare', ngPlus: 0, skyStartedAt,
+        regions: [{}], placementVersion: BAKED_PLACEMENT_VERSION + 1,
+      });
+      waits.push(signal!);
+      return new Promise<Response>((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason)));
+    }));
+    const result = await probeBakedDZIs('nightmare', seed, caller.signal, sky);
+    expect(result).toMatchObject({ baked: false, incompatiblePlacements: true, skyStartedAt });
+    expect(sky).not.toHaveBeenCalled();
+    expect(waits.map(signal => signal.aborted)).toEqual([true, true]);
+    expect(caller.signal.aborted).toBe(false);
+  });
+
   it.each([
     ['nightmare', 786433191, 'patch-d2fd043c83a2d42d3df3c3520fa09697'],
     ['previous-daily', 674809122, 'regular-674809122-full-pixel-v21-instant-gold-cavern-0249e25379e68edc-cpu'],

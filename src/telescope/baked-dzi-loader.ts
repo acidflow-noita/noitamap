@@ -177,13 +177,18 @@ function publishedSky(prefix: BakedMapPrefix, middle: PerWorldManifest): BakedSk
 async function fetchWorldManifest(
   prefix: BakedMapPrefix,
   world: World,
+  stop: AbortSignal,
   signal?: AbortSignal
 ): Promise<PerWorldManifest | null> {
   try {
     const origin = originFor(prefix, world);
     const url = `${origin}/manifest.json`;
     const initial = signal || prefix === 'nightmare' ? undefined : takeInitialDailyResponse(url);
-    const resp = await (initial ?? fetch(url, { cache: signal ? 'no-cache' : 'default', signal: signal ?? AbortSignal.timeout(prefix === 'nightmare' || prefix.startsWith('ng-plus-') ? 2500 : 15000) }));
+    const deadline = signal ?? AbortSignal.timeout(prefix === 'nightmare' || prefix.startsWith('ng-plus-') ? 2500 : 15000);
+    const resp = await (initial ?? fetch(url, {
+      cache: signal ? 'no-cache' : 'default',
+      signal: typeof AbortSignal.any === 'function' ? AbortSignal.any([stop, deadline]) : deadline,
+    }));
     if (!resp.ok) return null;
     const m = (await resp.json()) as PerWorldManifest;
     if (!m || typeof m.seed !== 'number' || !Array.isArray(m.regions) || m.regions.length === 0) {
@@ -211,36 +216,34 @@ export async function probeBakedDZIs(
   manageRetention = true
 ): Promise<BakedDziProbeResult> {
   const checked = Date.now();
-  const requests = WORLDS.map(w => fetchWorldManifest(prefix, w, signal));
+  const stop = new AbortController();
+  const requests = WORLDS.map(w => fetchWorldManifest(prefix, w, stop.signal, signal));
   const middleIndex = WORLDS.indexOf('middle');
-  const pending = Promise.all(requests);
   const seed = typeof requestedSeed === 'number' ? requestedSeed : await requestedSeed;
-  if (onSky) {
-    // The sky spans the three worlds in a single image. Its identity only
-    // depends on this manifest. Terrain still validates all three below.
-    void requests[middleIndex].then(m => {
-      if (m?.world === 'middle' && m.seed === seed && !signal?.aborted && !incompatiblePlacements(m) &&
-          (m.gameMode ?? 'normal') === (prefix === 'nightmare' ? 'nightmare' : 'normal') &&
-          (m.ngPlus ?? 0) === (prefix.startsWith('ng-plus-') ? 1 : 0))
-        onSky(seed, publishedSky(prefix, m), m.generatedAt);
-    });
-  }
   const report = prefix === 'nightmare' || isLocalBakeView() ? undefined : beginDailyBakeCheck(prefix, seed);
   const finish = (result: BakedDziProbeResult): BakedDziProbeResult => {
     report?.(signal?.aborted ? 'unknown' : result.baked ? 'ready' : 'unavailable');
     return result;
   };
-  const manifests = await pending;
   const ngPlus = prefix.startsWith('ng-plus-');
-  if (manifests.some(m => m?.seed === seed && incompatiblePlacements(m))) {
-    const middle = manifests[middleIndex];
-    const skyStartedAt = middle?.world === 'middle' && middle.seed === seed &&
-      (middle.gameMode ?? 'normal') === (prefix === 'nightmare' ? 'nightmare' : 'normal') &&
-      (middle.ngPlus ?? 0) === (ngPlus ? 1 : 0) && Number.isSafeInteger(middle.skyStartedAt)
-      ? middle.skyStartedAt : undefined;
-    return finish({ baked: false, incompatiblePlacements: true, skyStartedAt,
-      reason: `Incompatible spawn placements for ${prefix} seed ${seed}` });
+  const middle = await requests[middleIndex];
+  const matches = middle?.world === 'middle' && middle.seed === seed &&
+    (middle.gameMode ?? 'normal') === (prefix === 'nightmare' ? 'nightmare' : 'normal') &&
+    (middle.ngPlus ?? 0) === (ngPlus ? 1 : 0);
+  const incompatible = () => finish({ baked: false, incompatiblePlacements: true,
+    skyStartedAt: matches && Number.isSafeInteger(middle.skyStartedAt) ? middle.skyStartedAt : undefined,
+    reason: `Incompatible spawn placements for ${prefix} seed ${seed}` });
+  if (matches && !signal?.aborted) {
+    // Only the middle world supplies the sky clock. If its pixels are
+    // obsolete, neither side can make this a coherent publication.
+    if (incompatiblePlacements(middle)) {
+      stop.abort();
+      return incompatible();
+    }
+    onSky?.(seed, publishedSky(prefix, middle), middle.generatedAt);
   }
+  const manifests = await Promise.all(requests);
+  if (manifests.some(m => m?.seed === seed && incompatiblePlacements(m))) return incompatible();
   const publicationKey = `noitamap-published-seed:${prefix}`;
   if (ngPlus && !publishedNGPlus.has(prefix)) {
     try {
@@ -356,10 +359,9 @@ export async function probeBakedDZIs(
       generationPacks[world] = file.generationPack;
   }
   const renderId = worldRenderIds.left;
-  const middle = manifests[middleIndex]!;
   if (manageRetention && !signal?.aborted) confirmBakedPublication(prefix, seed, placements, checked);
   return finish({ baked: true, prefix, placements, decorationsBaked, fullPixelsBaked,
-    ...publishedSky(prefix, middle),
+    ...publishedSky(prefix, middle!),
     ...(Object.keys(generationPacks).length && { generationPacks }),
     ...(WORLDS.every(world => worldRenderIds[world] === renderId) ? { renderId } : { worldRenderIds }),
     includesNightmareEdges, sceneBasedTempleCrystals });
