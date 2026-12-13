@@ -1,0 +1,108 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { identifySearchText, sameSearchText, validSearchText } from '../src/search/world-text-cache';
+import { primeSearchText, WorldSearch } from '../src/search/world-search';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const rows = [{ id: 'a,b' }, { id: 'c' }, { id: 'ä' }];
+const key = async (pois = rows, locale = 'en', map = 'dy') => (await identifySearchText(map, locale, pois))!;
+
+it('binds a saved dictionary to the ordered IDs, language and map', async () => {
+  const first = await key();
+  expect(first.order).toHaveLength(32);
+  expect(sameSearchText(first, await key([...rows]))).toBe(true);
+  for (const other of [await key(rows.toReversed()), await key([{ id: 'a' }, { id: 'b,c' }, rows[2]]),
+    await key(rows.slice(1)), await key(rows, 'fr'), await key(rows, 'en', 'dn')])
+    expect(sameSearchText(first, other)).toBe(false);
+  vi.stubGlobal('crypto', { subtle: { digest: () => Promise.reject(new Error('blocked')) } });
+  expect(await key()).toBeUndefined();
+  vi.stubGlobal('crypto', undefined);
+  expect(await key()).toBeUndefined();
+});
+
+it('rejects invalid dictionaries, damaged digests and out-of-bounds group references', async () => {
+  const saved = { ...await key(), table: { texts: ['wand', 'spell'], groups: Int32Array.of(0, -1, 1) } };
+  expect(validSearchText(saved)).toBe(true);
+  for (const bad of [undefined, {}, { ...saved, order: new Uint8Array(30) }, { ...saved, revision: null },
+    ...[{ texts: ['wand', 5] }, { texts: new Array(2) }, { texts: [] }, { groups: [0, 1] },
+      { groups: Int32Array.of(-2, 0) }, { groups: Int32Array.of(2, 0) },
+      { groups: Int32Array.of(0) }].map(patch => ({ ...saved, table: { ...saved.table, ...patch } }))])
+    expect(validSearchText(bad as any)).toBe(false);
+});
+
+function workers() {
+  const created: FakeWorker[] = [];
+  class FakeWorker {
+    onmessage?: (message: any) => void;
+    onerror?: () => void;
+    terminate = vi.fn();
+    postMessage = vi.fn();
+    constructor() { created.push(this); }
+    receive(data: any) { this.onmessage?.({ data }); }
+  }
+  vi.stubGlobal('Worker', FakeWorker);
+  vi.stubGlobal('indexedDB', {});
+  return created;
+}
+
+it.each(['early', 'late'])('adopts an %s worker only for the matching world and receipt', async when => {
+  const all = workers(), parent = new AbortController();
+  const close = primeSearchText('a', parent.signal)!;
+  const worker = all[0], receipt = await key();
+  expect(worker.postMessage).toHaveBeenCalledWith({ type: 'prepare', world: 'a' });
+  const send = () => worker.receive({ type: 'prepared', saved: { ...receipt, count: 3, buildMs: 1 } });
+  if (when === 'early') send();
+  const other = new WorldSearch(vi.fn(), vi.fn(), 'b');
+  expect(other.preparing).toBeUndefined();
+  const active = new WorldSearch(vi.fn(), vi.fn(), 'a');
+  close();
+  parent.abort();
+  expect(worker.terminate).not.toHaveBeenCalled();
+  if (when === 'late') send();
+  const saved = await active.preparing;
+  expect(active.restore(saved, receipt, 2)).toBe(false);
+  expect(active.restore(saved, await key(rows, 'uk'), 3)).toBe(false);
+  expect(active.restore(saved, undefined, 3)).toBe(false);
+  expect(active.restore(saved, receipt, 3)).toBe(true);
+  expect(all.length).toBe(2);
+  active.search(['wand']);
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'query', query: '["wand"]', terms: ['wand'] });
+  active.dispose();
+  other.dispose();
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it('terminates unclaimed reads on replacement, abort, error and expiry', () => {
+  vi.useFakeTimers();
+  const all = workers(), parent = new AbortController();
+  const stale = primeSearchText('a', parent.signal)!;
+  primeSearchText('b', parent.signal);
+  stale();
+  expect(all[1].terminate).not.toHaveBeenCalled();
+  parent.abort();
+  primeSearchText('aborted', parent.signal);
+  primeSearchText('c', new AbortController().signal);
+  all[2].onerror!();
+  primeSearchText('d', new AbortController().signal);
+  vi.runAllTimers();
+  expect(all).toHaveLength(4);
+  for (const worker of all) expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it('never saves a late fingerprint after replacing a live index', async () => {
+  const all = workers(), receipt = await key();
+  for (const cancelled of [false, true]) {
+    const search = new WorldSearch(vi.fn(), vi.fn(), 'seed');
+    search.add({ id: 'one', searchText: 'wand' });
+    const worker = all.at(-1)!;
+    search.finish(vi.fn(), Promise.resolve(receipt));
+    if (cancelled) search.dispose();
+    await Promise.resolve();
+    expect(worker.postMessage.mock.calls.map(([data]) => data.type))
+      .toEqual(cancelled ? ['build'] : ['build', 'save']);
+    if (!cancelled) search.dispose();
+  }
+});

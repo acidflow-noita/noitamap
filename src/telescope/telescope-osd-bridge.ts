@@ -1,3 +1,4 @@
+import { primeSearchText } from '../search/world-search';
 import { entranceBackdrops } from './entrance-backdrops';
 import { loadOnce } from './load-once';
 import { sceneArtists, releaseSceneArtists } from './scene-art-client';
@@ -2304,13 +2305,14 @@ export function primeCachedPresentation(viewer: OSDViewer, world: string, signal
   if (worldSize && entrance && pixelSceneConfig.enabled)
     entranceBackdrops.prime(worldSize, entrance.center, entrance.pixels);
   const markers = groupSizes && primeMarkerRecords(world, groupSizes, signal);
+  const search = groupSizes && primeSearchText(world, signal);
   const config = sceneFilterConfig({ worldCacheKey: world });
   const clips = worldSize && parallelWorlds && config ? primeWorldPart(world,
     clippingPart(worldBounds(worldSize, parallelWorlds), JSON.stringify(config)), signal) : undefined;
   const prefix = pixelSceneConfig.enabled && sceneEdgePrefix({ worldCacheKey: world });
   const edges = prefix && osd?.viewport?.getBounds && osd.viewport.getContainerSize
     ? primeEdgePatches(osd, world, prefix, signal, ...sceneEdgeCamera(osd)) : undefined;
-  return () => { markers?.(); clips?.(); edges?.(); };
+  return () => { markers?.(); clips?.(); edges?.(); search?.(); };
 }
 
 function prepareSceneCamera(osd: any, current: () => boolean, edges: import('./world-edge-detail').WorldEdgeDetail) {

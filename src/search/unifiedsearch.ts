@@ -1,3 +1,4 @@
+import { identifySearchText } from './world-text-cache';
 import { WorldSearch } from "./world-search";
 import * as bootstrap from "../bootstrap";
 import { installSearchShortcut } from "./search-shortcut";
@@ -1178,7 +1179,7 @@ export class UnifiedSearch extends EventEmitter2 {
       const fallback = () => {
         if (this.worldSearch === worldSearch) this.rebuildDynamicIndex(pois, false);
       };
-      try { worldSearch = this.worldSearch = new WorldSearch(refresh, fallback); }
+      try { worldSearch = this.worldSearch = new WorldSearch(refresh, fallback, this.stagedPOIs ? this.searchWorld : undefined); }
       catch { /* Use the time-sliced in-page index when workers are unavailable. */ }
     }
 
@@ -1486,6 +1487,8 @@ export class UnifiedSearch extends EventEmitter2 {
       }
     };
     this.cancelDynamicIndex = cancel;
+    let receipt: ReturnType<typeof identifySearchText> | undefined;
+    const complete = () => { if (this.worldSearch === worldSearch) publish(); };
     const batch = () => {
       if (cancelled) return;
       const until = performance.now() + 4;
@@ -1508,7 +1511,7 @@ export class UnifiedSearch extends EventEmitter2 {
       else {
         cancel();
         this.cancelDynamicIndex = undefined;
-        if (worldSearch) worldSearch.finish(() => { if (this.worldSearch === worldSearch) publish(); });
+        if (worldSearch) worldSearch.finish(complete, receipt);
         else publish();
       }
     };
@@ -1530,6 +1533,28 @@ export class UnifiedSearch extends EventEmitter2 {
         channel.port1.onmessage = batch;
       }
     } catch { channel = undefined; }
+    const locale = i18next.resolvedLanguage || i18next.language;
+    if (worldSearch && this.stagedPOIs && this.searchWorld && locale && typeof indexedDB !== 'undefined') {
+      receipt = identifySearchText(this.currentMap, locale, pois);
+      if (worldSearch.preparing) {
+        const owner = worldSearch;
+        // Start the normal bounded build if the worker's early read stalls.
+        // Stop it only after verifying the exact inventory that won the race.
+        let waiting = true;
+        timer = setTimeout(() => { waiting = false; schedule(); }, 60);
+        void Promise.all([worldSearch.preparing, receipt]).then(([saved, key]) => {
+          if (cancelled || this.worldSearch !== owner) return;
+          if (!owner.restore(saved, key, pois.length)) {
+            if (waiting) { clearTimeout(timer); schedule(); }
+            return;
+          }
+          cancel();
+          this.cancelDynamicIndex = undefined;
+          publish();
+        });
+        return;
+      }
+    }
     schedule();
   }
 
