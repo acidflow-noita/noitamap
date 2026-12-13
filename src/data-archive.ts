@@ -31,14 +31,13 @@ function validPage(page: AssetPage): boolean {
     && page.file === `game-assets/assets-${page.revision}.${page.file?.endsWith('.json') ? 'json' : 'bin'}`
     && Number.isSafeInteger(page.bytes) && page.bytes >= 0;
 }
-async function readPage(page: AssetPage, base: string, priority: RequestPriority = 'auto'): Promise<Blob> {
+async function readPage(page: AssetPage, base: string, priority: RequestPriority = 'auto'): Promise<ArrayBuffer> {
   if (!validPage(page)) throw new Error('Invalid game asset descriptor');
   const url = new URL(page.file, base).href;
-  return assets.fetchBlob(page.file, page.revision, () => fetch(url, {
+  return assets.fetchPage(page.file, page.revision, () => fetch(url, {
     cache: 'force-cache', priority, signal: AbortSignal.timeout(30_000),
-  }), async response => {
-    if (!response.ok) throw new Error(`Game asset unavailable: ${page.file} (HTTP ${response.status})`);
-    const bytes = await response.arrayBuffer();
+  }), async (bytes, status) => {
+    if (status < 200 || status >= 300) throw new Error(`Game asset unavailable: ${page.file} (HTTP ${status})`);
     if (bytes.byteLength !== page.bytes) throw new Error(`Truncated game asset: ${page.file}`);
     if (globalThis.crypto?.subtle) {
       const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
@@ -56,14 +55,14 @@ class AssetEntry {
     const bytes = await readPage(this.page, this.base);
     const mime = this.name.endsWith('.png') ? 'image/png'
       : this.name.endsWith('.json') ? 'application/json' : 'application/octet-stream';
-    const blob = bytes.slice(this.offset, this.offset + this.length, mime);
+    const range = new Uint8Array(bytes, this.offset, this.length);
     switch (type) {
-      // Small sprite object URLs must not retain an entire sliced 2 MiB page.
-      case 'blob': return new Blob([await blob.arrayBuffer()], { type: mime }) as EntryOutputs[T];
+      // Blob copies only this file. A small sprite URL cannot pin a 2 MiB page.
+      case 'blob': return new Blob([range], { type: mime }) as EntryOutputs[T];
       // JSZip preserved UTF-8 BOMs; Blob.text() strips them.
-      case 'string': return new TextDecoder('utf-8', { ignoreBOM: true }).decode(await blob.arrayBuffer()) as EntryOutputs[T];
-      case 'arraybuffer': return await blob.arrayBuffer() as EntryOutputs[T];
-      case 'uint8array': return new Uint8Array(await blob.arrayBuffer()) as EntryOutputs[T];
+      case 'string': return new TextDecoder('utf-8', { ignoreBOM: true }).decode(range) as EntryOutputs[T];
+      case 'arraybuffer': return range.slice().buffer as EntryOutputs[T];
+      case 'uint8array': return range.slice() as EntryOutputs[T];
       default: throw new Error(`Unsupported asset output: ${type}`);
     }
   }
@@ -96,7 +95,7 @@ function loadCatalog(key: string, base: string): Promise<AssetCatalog> {
   const identity = `${base}/${key}/${descriptor.revision}`;
   let pending = catalogs.get(identity);
   if (!pending) {
-    pending = readPage(descriptor, base).then(async blob => new AssetCatalog(JSON.parse(await blob.text()), base))
+    pending = readPage(descriptor, base).then(bytes => new AssetCatalog(JSON.parse(new TextDecoder().decode(bytes)), base))
       .catch(error => { catalogs.delete(identity); throw error; });
     catalogs.set(identity, pending);
   }

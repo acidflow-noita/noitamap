@@ -1,9 +1,13 @@
 interface Asset {
-  body: Blob;
+  body: Blob | ArrayBuffer;
+  size: number;
   status: number;
   statusText: string;
   headers: Headers;
 }
+
+type PageValidator = (bytes: ArrayBuffer, status: number) => Promise<void>;
+type Validation = ((response: Response) => Promise<void>) | { page: PageValidator };
 
 const CACHE = "noitamap-telescope-assets-v1";
 const REVISION = "X-Noitamap-Asset-Revision";
@@ -65,14 +69,17 @@ export class ImmutableTelescopeAssets {
     return this.response(await this.getAsset(key, revision, download, signal, validate));
   }
 
-  /** Archive entries slice the same verified page without copying its entire body. */
-  async fetchBlob(
+  /** Borrow one verified archive page. Callers must copy any byte ranges
+   * handed to consumers that might mutate or transfer their buffers. */
+  async fetchPage(
     key: string,
     revision: string,
     download: () => Promise<Response>,
-    validate: (response: Response) => Promise<void>,
-  ): Promise<Blob> {
-    return (await this.getAsset(key, revision, download, undefined, validate)).body;
+    validate: PageValidator,
+  ): Promise<ArrayBuffer> {
+    const { body } = await this.getAsset(key, revision, download, undefined, { page: validate });
+    if (!('byteLength' in body)) throw new Error('Expected archive bytes');
+    return body;
   }
 
   private async getAsset(
@@ -80,11 +87,11 @@ export class ImmutableTelescopeAssets {
     revision: string,
     download: () => Promise<Response>,
     signal?: AbortSignal | null,
-    validate?: (response: Response) => Promise<void>,
+    validate?: Validation,
   ): Promise<Asset> {
     signal?.throwIfAborted();
     if (!revision) throw new Error("Immutable asset revision is required");
-    const identity = `${revision}/${key}`;
+    const identity = (typeof validate === 'object' ? 'page/' : 'response/') + revision + '/' + key;
     let ready = this.memory.get(identity);
     if (ready) {
       this.memory.delete(identity);
@@ -97,13 +104,13 @@ export class ImmutableTelescopeAssets {
           if (
             asset.status >= 200 &&
             asset.status < 300 &&
-            asset.body.size <= this.maxBytes
+            asset.size <= this.maxBytes
           ) {
             this.memory.set(identity, asset);
-            this.bytes += asset.body.size;
+            this.bytes += asset.size;
             while (this.bytes > this.maxBytes || this.memory.size > 16) {
               const oldest = this.memory.keys().next().value!;
-              this.bytes -= this.memory.get(oldest)!.body.size;
+              this.bytes -= this.memory.get(oldest)!.size;
               this.memory.delete(oldest);
             }
           }
@@ -129,18 +136,27 @@ export class ImmutableTelescopeAssets {
       },
     );
   }
-  private async asset(response: Response): Promise<Asset> {
-    const body = await response.blob();
+  private async asset(response: Response, validate?: Validation): Promise<Asset> {
+    // Catalogs and file ranges consume bytes directly. Preserve Blob-backed
+    // responses for callers that stream or decode whole assets.
+    const body = typeof validate === 'object' ? await response.arrayBuffer() : await response.blob();
+    const size = 'byteLength' in body ? body.byteLength : body.size;
     const headers = new Headers(response.headers);
     // fetch may have transparently decompressed the wire response already.
     headers.delete("Content-Encoding");
-    headers.set("Content-Length", String(body.size));
+    headers.set("Content-Length", String(size));
     return {
       body,
+      size,
       headers,
       status: response.status,
       statusText: response.statusText,
     };
+  }
+  private verify(asset: Asset, validate: Validation) {
+    if (typeof validate === 'function') return validate(this.response(asset));
+    if (!('byteLength' in asset.body)) throw new Error('Expected archive bytes');
+    return validate.page(asset.body, asset.status);
   }
   private async optional<T>(operation: Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -162,7 +178,7 @@ export class ImmutableTelescopeAssets {
     key: string,
     revision: string,
     download: () => Promise<Response>,
-    validate?: (response: Response) => Promise<void>,
+    validate?: Validation,
   ): Promise<Asset> {
     // This URL is only a CacheStorage key; it is never fetched.
     const request = cacheRequest(key);
@@ -175,9 +191,9 @@ export class ImmutableTelescopeAssets {
         if (stored?.ok && stored.headers.get(REVISION) === revision) {
           // A matching header alone cannot detect damaged cached bytes. The
           // game-asset loader verifies each page before it enters RAM reuse.
-          const asset = await this.optional(this.asset(stored));
+          const asset = await this.optional(this.asset(stored, validate));
           try {
-            if (validate) await this.optional(validate(this.response(asset)));
+            if (validate) await this.optional(this.verify(asset, validate));
             return asset;
           } catch { /* Fetch a fresh copy of the damaged page. */ }
         }
@@ -188,8 +204,8 @@ export class ImmutableTelescopeAssets {
     const response = await download();
     if (response.headers.get("Content-Type")?.includes("text/html"))
       throw new Error(`Immutable Telescope asset returned HTML: ${key}`);
-    const asset = await this.asset(response);
-    if (validate) await validate(this.response(asset));
+    const asset = await this.asset(response, validate);
+    if (validate) await this.verify(asset, validate);
     if (cache && !this.disabled && response.ok) {
       // Usable downloaded bytes do not wait for optional quota/storage writes.
       try {

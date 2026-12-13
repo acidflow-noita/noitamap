@@ -70,18 +70,36 @@ it("reuses exact immutable bytes across callers, seeds, and fresh module owners"
   expect(records.size).toBe(1);
 });
 
-it('shares one verified Blob among simultaneous and subsequent reads of an archive page', async () => {
+it('shares one verified buffer among simultaneous and subsequent reads of an archive page', async () => {
   disk();
   const assets = new ImmutableTelescopeAssets();
   const download = vi.fn(async () => new Response('two files'));
-  const verify = vi.fn(async (response: Response) => { expect(await response.text()).toBe('two files'); });
-  const read = () => assets.fetchBlob('page', 'revision', download, verify);
+  const verify = vi.fn(async (bytes: ArrayBuffer) => { expect(new TextDecoder().decode(bytes)).toBe('two files'); });
+  const read = () => assets.fetchPage('page', 'revision', download, verify);
   const [first, second] = await Promise.all([read(), read()]);
   expect(second).toBe(first);
   expect(await read()).toBe(first);
-  expect(await second.slice(4).text()).toBe('files');
+  expect(new TextDecoder().decode(second.slice(4))).toBe('files');
   expect(verify).toHaveBeenCalledOnce();
+  expect(verify.mock.calls[0][0]).toBe(first);
   expect(download).toHaveBeenCalledOnce();
+});
+
+it('shares one RAM budget and keeps a single persistent slot per asset across page and response consumers', async () => {
+  const { records } = disk();
+  const assets = new ImmutableTelescopeAssets(8);
+  const download = vi.fn(async () => new Response('12345'));
+  const verify = vi.fn(async () => {});
+  const page = () => assets.fetchPage('page', 'version', download, verify);
+  const first = await page();
+  await assets.flushWrites();
+  await assets.fetch('other', 'version', download);
+  await assets.flushWrites();
+  expect(await page()).not.toBe(first); // 5 + 5 bytes cannot both be resident
+  expect(verify).toHaveBeenCalledTimes(2);
+  expect(await (await assets.fetch('page', 'version', download)).text()).toBe('12345');
+  expect(download).toHaveBeenCalledTimes(2);
+  expect(records.size).toBe(2);
 });
 
 it('allows a temporary worker to await writes without delaying foreground asset delivery', async () => {

@@ -1,4 +1,5 @@
 import { biomeBackgroundRevisions } from 'virtual:noitamap-data-archives';
+import boundaries from '../data/biome_boundries_py.tailwind.json';
 import { getZip } from '../data-archive';
 import { BIOME_BACKGROUND_MAP, NG_PLUS_ORB_BACKGROUNDS, NG_PLUS_WALL_TEXTURE, STATIC_TERRAIN_BIOMES, CARVED_ROOM_BIOMES, WORLD_HEIGHT } from './terrain-metadata';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
@@ -144,8 +145,10 @@ async function loadLayer(geometry: ReturnType<typeof biomeBackgroundGeometry>) {
 let ready: ReturnType<typeof loadLayer> | undefined;
 /** Original artwork and bounded rendered tiles are shared across seeds/PWs. */
 export function prepareBiomeBackgroundLayer() {
-  return ready ??= import('../data/biome_boundries_py.json').then(({ default: boundaries }) =>
-    loadLayer(biomeBackgroundGeometry(boundaries.biomes))).catch(error => { ready = undefined; throw error; });
+  // The toolbar already uses these exact polygons. Background textures are
+  // selected by filename, independent of the overlay's display colors.
+  return ready ??= Promise.resolve().then(() => loadLayer(biomeBackgroundGeometry(boundaries.biomes)))
+    .catch(error => { ready = undefined; throw error; });
 }
 
 const generatedLayers = new WeakMap<Uint32Array, ReturnType<typeof loadLayer>>();

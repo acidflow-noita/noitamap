@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('virtual:noitamap-data-archives', () => ({ biomeBackgroundRevisions: state.revisions }));
 vi.mock('../src/data-archive', () => ({ getZip: state.pack }));
-vi.mock('../src/data/biome_boundries_py.json', () => ({ default: { biomes: [
+vi.mock('../src/data/biome_boundries_py.tailwind.json', () => ({ default: { biomes: [
   { filename: 'coalmine', svg_map_path: 'M 0 0 L 2 0 L 2 2 L 0 2 Z M 0.5 0.5 L 0.5 1 L 1 1 L 1 0.5 Z' },
   { filename: 'wandcave', svg_map_path: 'M 3 0 L 4 0 L 4 1 L 3 1 Z' },
 ] } }));
@@ -34,9 +34,15 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it('uses exactly the same ordered filenames and background paths as the unstyled game map', () => {
+  const paths = (file: string) => JSON.parse(readFileSync(file, 'utf8')).biomes
+    .map(({ filename, svg_map_path }: { filename: string; svg_map_path: string }) => [filename, svg_map_path]);
+  expect(paths('src/data/biome_boundries_py.tailwind.json')).toEqual(paths('src/data/biome_boundries_py.json'));
+});
+
 it('retains native world coordinates, compound holes, and static-biome exclusions', async () => {
   const { biomeBackgroundGeometry } = await import('../src/telescope/biome-background-layer');
-  const { default: boundaries } = await import('../src/data/biome_boundries_py.json');
+  const { default: boundaries } = await import('../src/data/biome_boundries_py.tailwind.json');
   const result = biomeBackgroundGeometry([...boundaries.biomes,
     { filename: 'temple_altar', svg_map_path: 'M -100 -100 L 100 -100 L 100 100 Z' },
     ...Array.from({ length: 6 }, (_, i) => ({ filename: `friend_${i + 1}`, svg_map_path: 'M -100 -100 L 100 -100 L 100 100 Z' })),

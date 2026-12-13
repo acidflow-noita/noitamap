@@ -58,6 +58,20 @@ it('loads only the catalog initially and coalesces entry reads without unpacking
   expect(fetcher.mock.calls.every(([url])=>String(url).includes('/game-assets/'))).toBe(true);
 });
 
+it('does not expose a shared page to writes or transfer through a mutable file range', async () => {
+  const api = await import('../src/data-archive');
+  const catalog = await api.getZip();
+  const file = catalog!.file('stable.txt')!;
+  const [bytes, buffer, blob] = await Promise.all([file.async('uint8array'), file.async('arraybuffer'), file.async('blob')]);
+  bytes.fill(0);
+  expect(new TextDecoder().decode(buffer)).toBe('current pixels');
+  structuredClone(buffer, { transfer: [buffer] });
+  expect(buffer.byteLength).toBe(0);
+  expect(await blob.text()).toBe('current pixels');
+  expect(await file.async('string')).toBe('current pixels');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
 it('reuses verified pages after reload without any network validation',async()=>{
   let api=await import('../src/data-archive');
   expect(await api.readText('stable.txt')).toBe('current pixels');
