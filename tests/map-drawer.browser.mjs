@@ -68,7 +68,7 @@ try {
     // into the map drawer. A snapshot must see the same composited image.
     document.body.append(canvas);
     let moving = true;
-    const viewport = { getCenter: () => ({ x: 0, y: 0 }), getZoom: () => .001 };
+    const viewport = { getCenter: () => ({ x: 0, y: 0 }), getZoom: () => .00001 };
     const compositor = new NavigationSprites({ viewport, isAnimating: () => moving, forceRedraw() {} });
     const upper = packScenes([{ bitmap: image, x: 3, y: 1, width: 4, height: 4 }], 128, 1024);
     batch.vertices[6] = 4;
@@ -97,6 +97,33 @@ try {
       throw Error('Settled sprites differ from aligned compositor output');
     compositor.destroy();
     if (overlay.isConnected) throw Error('Navigation surface survived disposal');
+
+    // A narrow sprite may miss every pixel centre. It still contributes
+    // coverage, and the adjacent green atlas entry must stay out of it.
+    const atlas = new OffscreenCanvas(16, 8), ink = atlas.getContext('2d');
+    ink.fillStyle = 'lime'; ink.fillRect(0, 0, 16, 8);
+    ink.fillStyle = 'red'; ink.fillRect(0, 0, 8, 8);
+    const texture = atlas.transferToImageBitmap();
+    const narrow = { width: 16, height: 8, atlas: [{ image: texture, x: 0, y: 0 }],
+      vertices: new Float32Array([1.125, 1.125, .25, .25, 0, 0, 8, 8]) };
+    const layer = new SpriteRenderer(() => {}, true);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    if (!layer.draw(context, narrow)) throw Error('Missing subpixel sprite renderer');
+    const [red, green, , alpha] = context.getImageData(1, 1, 1, 1).data;
+    if (red < 240 || green !== 0 || alpha < 14 || alpha > 17) throw Error('Subpixel sprite lost coverage or sampled outside its atlas entry');
+    const send = layer.gl.texSubImage2D.bind(layer.gl);
+    let uploads = 0;
+    layer.gl.texSubImage2D = (...args) => { uploads++; send(...args); };
+    const staged = packScenes([
+      { bitmap: image, x: 1, y: 1, width: 4, height: 4 },
+      { bitmap: texture, x: 8, y: 2, width: 16, height: 8 },
+    ], 128, 4096);
+    if (layer.prepare(staged, () => uploads === 1) !== undefined || uploads !== 1)
+      throw Error('Partial upload consumed the idle budget');
+    if (!layer.draw(context, staged) || uploads !== 2 || !layer.draw(context, staged) || uploads !== 2)
+      throw Error('Drawing did not resume and finish the pending upload exactly once');
+    layer.destroy();
+    texture.close();
     image.close();
     return { initial, resized, rotated, lost, after, redraws, released: !renderer.draw(context, batch) };
   });

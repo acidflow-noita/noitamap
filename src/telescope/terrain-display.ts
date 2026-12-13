@@ -35,8 +35,16 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   const original = drawer.drawRaster ?? drawer.draw;
   const sprites = !drawer.drawRaster && drawer.viewer ? new NavigationSprites(drawer.viewer) : undefined;
   let terrain: HTMLCanvasElement | undefined;
+  let spriteDrawer: any;
+  const restoreSprites = () => drawer.viewer?.forceRedraw();
   const hide = () => {
     sprites?.destroy();
+    if (spriteDrawer) {
+      const target = spriteDrawer.canvas;
+      target.removeEventListener('contextrestored', restoreSprites);
+      target.width = target.height = 0;
+      spriteDrawer = undefined;
+    }
     background.remove(); terrain?.remove(); terrain = undefined;
     display.snapshot = undefined;
     display.surfaces = undefined;
@@ -88,7 +96,28 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     original.call(below, items.slice(0, index));
     const above = items.slice(index + 1);
     const paint = () => original.call(this, above);
-    if (sprites) sprites.draw(this.context, above, paint);
+    const paintReduced = () => {
+      // Accelerated Canvas may sample outside an atlas crop while reducing
+      // sprites. Use the same software raster rules as the marker worker,
+      // then present 1:1 on the original OSD surface for snapshots and input.
+      if (typeof OffscreenCanvas === 'undefined') return paint();
+      if (!spriteDrawer) {
+        const target = new OffscreenCanvas(1, 1);
+        const context = target.getContext('2d', { willReadFrequently: true });
+        if (!context) return paint();
+        target.addEventListener('contextrestored', restoreSprites);
+        spriteDrawer = Object.assign(Object.create(drawer), {
+          _renderingTarget: target, context, sketchCanvas: null, sketchContext: null,
+        });
+      }
+      if (spriteDrawer.context.isContextLost?.()) return paint();
+      original.call(spriteDrawer, above);
+      this._prepareNewFrame();
+      this.context.save();
+      try { this.context.resetTransform(); this.context.drawImage(spriteDrawer.canvas, 0, 0); }
+      finally { this.context.restore(); }
+    };
+    if (sprites) sprites.draw(this.context, above, paint, paintReduced);
     else paint();
     display.snapshot = output => {
       output.drawImage(background, 0, 0);

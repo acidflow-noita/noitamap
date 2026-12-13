@@ -1,4 +1,5 @@
 import type { ViewportArtBounds } from './viewport-art';
+import { navigationSpriteShaders } from './navigation-sprite-shaders';
 
 /** A small view only touches a handful of indexed sprites. Avoid submitting
  * the whole world and copying a screen-sized surface for a close-up. */
@@ -77,7 +78,8 @@ export class SpriteRenderer {
   private gl?: WebGL2RenderingContext | null;
   private program?: WebGLProgram;
   private camera?: WebGLUniformLocation;
-  private layers = new Map<SpriteBatch, { texture: WebGLTexture; buffer: WebGLBuffer }>();
+  private screen?: WebGLUniformLocation;
+  private layers = new Map<SpriteBatch, { texture: WebGLTexture; buffer: WebGLBuffer; next: number }>();
   private failed = new WeakSet<SpriteBatch>();
 
   constructor(private redraw: () => void, private overlay = false) {
@@ -87,7 +89,7 @@ export class SpriteRenderer {
 
   private lost = (event: Event) => {
     event.preventDefault();
-    this.program = this.camera = undefined;
+    this.program = this.camera = this.screen = undefined;
     this.layers.clear();
     this.redraw();
   };
@@ -97,7 +99,8 @@ export class SpriteRenderer {
     const program = gl.createProgram();
     if (!program) throw Error('Could not allocate sprite program');
     try {
-      for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+      const [vs, fs] = this.overlay ? navigationSpriteShaders() : [vertex, fragment];
+      for (const [type, source] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
         const shader = gl.createShader(type);
         if (!shader) throw Error('Could not allocate sprite shader');
         gl.shaderSource(shader, source);
@@ -109,6 +112,7 @@ export class SpriteRenderer {
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program) ?? 'Sprite program failed');
       gl.useProgram(program);
       this.camera = gl.getUniformLocation(program, 'camera')!;
+      if (this.overlay) this.screen = gl.getUniformLocation(program, 'screen')!;
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -116,33 +120,29 @@ export class SpriteRenderer {
     } catch (error) { gl.deleteProgram(program); throw error; }
   }
 
-  private upload(gl: WebGL2RenderingContext, batch: SpriteBatch) {
+  private allocate(gl: WebGL2RenderingContext, batch: SpriteBatch) {
     const texture = gl.createTexture(), buffer = gl.createBuffer();
-    try {
-      if (!texture || !buffer || Math.max(batch.width, batch.height) > gl.getParameter(gl.MAX_TEXTURE_SIZE))
-        throw Error('Sprite batch exceeds device limits');
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, batch.width, batch.height);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      for (const { image, x, y } of batch.atlas)
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, image);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, batch.vertices, gl.STATIC_DRAW);
-      if (gl.getError() !== gl.NO_ERROR) throw Error('Sprite batch upload failed');
-      const layer = { texture, buffer };
-      this.layers.set(batch, layer);
-      return layer;
-    } catch (error) {
+    if (!texture || !buffer || Math.max(batch.width, batch.height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
       gl.deleteBuffer(buffer);
       gl.deleteTexture(texture);
-      throw error;
+      throw Error('Sprite batch exceeds device limits');
     }
+    const layer = { texture, buffer, next: 0 };
+    this.layers.set(batch, layer);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, batch.width, batch.height);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, batch.vertices, gl.STATIC_DRAW);
+    return layer;
   }
 
   get surface() { return this.canvas; }
 
-  prepare(batch: SpriteBatch): boolean {
+  /** Idle callers can pause between images. Only complete batches are drawn.
+   * Drawing resumes a pending upload at the first unfinished image. */
+  prepare(batch: SpriteBatch, pause?: () => boolean): boolean | undefined {
     if (this.failed.has(batch)) return false;
     if (this.gl === undefined) {
       this.gl = this.canvas.getContext('webgl2', {
@@ -153,9 +153,20 @@ export class SpriteRenderer {
     const gl = this.gl;
     if (!gl || gl.isContextLost()) return false;
     try {
-      if (!this.program) this.init(gl);
-      if (!this.layers.has(batch)) this.upload(gl, batch);
-      return true;
+      if (!this.program) {
+        if (pause?.()) return;
+        this.init(gl);
+        if (pause?.()) return;
+      }
+      const layer = this.layers.get(batch) ?? this.allocate(gl, batch);
+      if (layer.next === batch.atlas.length) return true;
+      gl.bindTexture(gl.TEXTURE_2D, layer.texture);
+      while (layer.next < batch.atlas.length && !pause?.()) {
+        const { image, x, y } = batch.atlas[layer.next++];
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      }
+      if (gl.getError() !== gl.NO_ERROR) throw Error('Sprite batch upload failed');
+      return layer.next === batch.atlas.length ? true : undefined;
     } catch (error) {
       this.failed.add(batch);
       this.release(batch);
@@ -182,8 +193,14 @@ export class SpriteRenderer {
         gl.vertexAttribDivisor(i, 1);
       }
       const { a, b, c, d, e, f } = ctx.getTransform();
-      const sx = 2 / width, sy = -2 / height;
-      gl.uniformMatrix3fv(this.camera!, false, [a * sx, b * sy, 0, c * sx, d * sy, 0, e * sx - 1, f * sy + 1, 1]);
+      if (this.overlay) {
+        if (b || c || a <= 0 || d <= 0) return false;
+        gl.uniform2f(this.screen!, width, height);
+        gl.uniformMatrix3fv(this.camera!, false, [a, 0, 0, 0, d, 0, e, f, 1]);
+      } else {
+        const sx = 2 / width, sy = -2 / height;
+        gl.uniformMatrix3fv(this.camera!, false, [a * sx, b * sy, 0, c * sx, d * sy, 0, e * sx - 1, f * sy + 1, 1]);
+      }
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.vertices.length / 8);
       if (gl.isContextLost()) return false;
       if (mode !== 'copy') return true;

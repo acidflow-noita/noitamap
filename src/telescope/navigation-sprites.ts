@@ -8,6 +8,9 @@ type Pass = {
 };
 
 const active = new WeakMap<CanvasRenderingContext2D, Pass>();
+// At a 1280×720 viewport this is about 0.096 device pixels per world
+// pixel. Smaller views are faster with the indexed native sprite painter.
+const BATCH_AREA = 96 * 1024 * 1024;
 
 /** Called inside the usual world-to-device transform. A scene with native
  * edge artwork above it must be copied into the ordered Canvas pass first.
@@ -53,6 +56,27 @@ export class NavigationSprites {
     }
   }
 
+  private warmup(scene: SpriteBatch, markers: SpriteBatch) {
+    if (typeof requestIdleCallback !== 'function' || typeof cancelIdleCallback !== 'function') return;
+    let batch = scene;
+    const step = (deadline: IdleDeadline) => {
+      this.idle = undefined;
+      // Uploading a compressed HTML image can block for several frames.
+      // The worker shares its asynchronously decoded bitmap when available.
+      if (batch === markers && (this.viewer.isAnimating?.()
+        || (typeof HTMLImageElement !== 'undefined' && markers.atlas[0].image instanceof HTMLImageElement))) return;
+      const budget = Math.min(3, deadline.timeRemaining() - 1);
+      if (budget > 0) {
+        const end = performance.now() + budget;
+        const ready = this.renderer!.prepare(batch, () => performance.now() >= end);
+        if (ready === false || (ready && batch === markers)) return;
+        if (ready) batch = markers;
+      }
+      this.idle = requestIdleCallback(step);
+    };
+    this.idle = requestIdleCallback(step);
+  }
+
   private clear() {
     this.cancelWarmup();
     for (const batch of this.layers.values()) this.renderer?.release(batch);
@@ -60,21 +84,24 @@ export class NavigationSprites {
     this.show(false);
   }
 
-  draw(ctx: CanvasRenderingContext2D, items: any[], draw: () => void) {
+  draw(ctx: CanvasRenderingContext2D, items: any[], draw: () => void, exact = draw) {
     const vp = this.viewer.viewport;
     const [scene, markers] = items;
     const canvas = ctx.canvas;
     // A clipped, rotated, translucent or differently ordered layer needs
     // CanvasDrawer's full composition. Never allocate for a close camera.
     if (items.length !== 2 || !scene.source?.__pixelScenes || !markers._isMarkerLayer
-      || !scene.source.navigationBatch || !markers.source.navigationBatch
       || items.some(item => item.opacity !== 1 || item.getClip?.() || item.getFlip?.() || item.getRotation?.(true))
       || vp.getFlip?.() || vp.getRotation?.(true) || !canvas.parentElement
       || canvas.width * canvas.height > 8 * 1024 * 1024) {
       this.clear();
       return draw();
     }
-    if (vp.getZoom(true) * canvas.width > 0.15) {
+    const scale = vp.getZoom(true) * canvas.width;
+    // The atlas has one transparent pixel between entries. Below half size
+    // the sample at an antialiased edge can reach beyond that gutter.
+    const native = scale <= .5 ? exact : draw;
+    if (scale > 0.15) {
       // A single wheel burst can cross this boundary repeatedly. Keep the
       // current pair of GPU atlases until OSD settles or the layers change.
       // Close views still draw their original Canvas artwork on every frame.
@@ -82,27 +109,23 @@ export class NavigationSprites {
         this.cancelWarmup();
         this.show(false);
       } else this.clear();
-      return draw();
+      return native();
     }
-    const a = scene.source.navigationBatch(), b = markers.source.navigationBatch();
-    if (!a || !b) { this.clear(); return draw(); }
+    const a = scene.source.navigationBatch?.(), b = markers.source.navigationBatch?.();
+    if (!a || !b) { this.clear(); return native(); }
     if (this.layers.get(scene.source) !== a || this.layers.get(markers.source) !== b) {
       this.clear();
       this.layers.set(scene.source, a);
       this.layers.set(markers.source, b);
       this.renderer ??= new SpriteRenderer(() => this.viewer.forceRedraw(), true);
-      if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
-        this.idle = requestIdleCallback(() => {
-          this.idle = undefined;
-          for (const batch of this.layers.values()) this.renderer?.prepare(batch);
-        });
-      }
+      this.warmup(a, b);
     }
     const current = vp.getCenter(true), target = vp.getCenter(false);
-    if (!this.viewer.isAnimating?.() && vp.getZoom(true) === vp.getZoom(false)
-      && current.x === target.x && current.y === target.y) {
+    if (canvas.width * canvas.height < BATCH_AREA * scale * scale
+      || (!this.viewer.isAnimating?.() && vp.getZoom(true) === vp.getZoom(false)
+        && current.x === target.x && current.y === target.y)) {
       this.show(false);
-      return draw();
+      return native();
     }
     const renderer = this.renderer!;
     const pass: Pass = { renderer, layers: this.layers, painted: false, failed: false };
@@ -112,7 +135,7 @@ export class NavigationSprites {
       this.show(false);
       // If the second batch failed, redraw the first one in its normal
       // place too. Never leave a partially composited frame on screen.
-      if (pass.failed && pass.painted) draw();
+      if (pass.failed && (pass.painted || native !== draw)) native();
       return;
     }
     const surface = renderer.surface;
