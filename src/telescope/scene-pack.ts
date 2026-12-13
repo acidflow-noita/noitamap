@@ -1,3 +1,4 @@
+import { packMaskedRuns, restoreMaskedRuns } from "./scene-pixel-runs";
 import type { WorkerScenes } from "./worker-scenes";
 
 const MAGIC = 0x3250534e; // NSP2, little endian
@@ -13,6 +14,7 @@ export function encodeScenePack(
   const blocks = new Map<string, { bytes: Bytes; offset: number }[]>();
   let length = 0;
   const metadata = JSON.stringify({ provenance, scenes }, (_key, value) => {
+    if (value?.encoding === "runs") return packMaskedRuns(value) ?? value;
     if (value instanceof Uint8Array || value instanceof Uint8ClampedArray) {
       let bytes: Bytes = value,
         encoding = "raw";
@@ -176,5 +178,6 @@ export function decodeScenePack(
     typeof payload.scenes.fullPixels !== "boolean"
   )
     throw new Error("Unsupported scene pack schema");
+  restoreMaskedRuns(payload.scenes.data);
   return payload.scenes;
 }

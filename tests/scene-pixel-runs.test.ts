@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeScenePixelRuns, decodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
+import { encodeScenePixelRuns, decodeScenePixelRuns, packMaskedRuns, restoreMaskedRuns } from '../src/telescope/scene-pixel-runs';
 import { encodeScenePack, decodeScenePack } from '../src/telescope/scene-pack';
 
 describe('prepared material pixels', () => {
@@ -52,5 +52,84 @@ describe('prepared material pixels', () => {
     else if (corruption === 'encoding') (record as any).encoding = 'unknown';
     else record.width = -1;
     expect(() => decodeScenePixelRuns(record)).toThrow();
+  });
+});
+
+describe('material palette transport', () => {
+  function masked(lengths = [1, 255, 256, 9, 8731]) {
+    const width = lengths.reduce((n, length) => n + length, 0);
+    const pixels = new Uint32Array(width);
+    const bits = new Uint8Array(Math.ceil(width / 8)), airBits = new Uint8Array(bits.length);
+    let at = 0;
+    for (const [i, n] of lengths.entries()) {
+      const flag = i % 3;
+      // The authored masks are authoritative, independent of RGB or alpha.
+      pixels.fill([0x00010313, 0xffffffff, 0x44231299][flag], at, at + n);
+      if (flag) for (let p = at; p < at + n; p++) (flag === 1 ? bits : airBits)[p >> 3] |= 1 << (p & 7);
+      at += n;
+    }
+    return { ...encodeScenePixelRuns(new Uint8Array(pixels.buffer), width, 1), bits, airBits };
+  }
+
+  it('reconstructs shared run streams, both mask types and every sub-byte boundary exactly', () => {
+    const row = masked(Array.from({ length: 512 }, (_, i) => i % 256 + 1));
+    const scenes = { version: 1 as const, fullPixels: true, data: { room: row, copy: row }, spawns: { room: [], copy: [] } };
+    const pack = encodeScenePack(scenes, 'palette-1');
+    expect(new TextDecoder().decode(pack)).toContain('palette-runs');
+    const result = decodeScenePack(pack.buffer as ArrayBuffer, 'palette-1');
+    expect(result).toEqual(scenes);
+    expect(result.data.room.bytes).toBe(result.data.copy.bytes);
+    expect(result.data.room.bits).toBe(result.data.copy.bits);
+    expect(result.data.room.airBits).toBe(result.data.copy.airBits);
+  });
+
+  it('leaves existing packs and masks that cannot be represented by a palette untouched', () => {
+    const row = masked();
+    row.bits[2] ^= 4;
+    expect(packMaskedRuns(row)).toBeUndefined();
+    const scenes = { version: 1 as const, fullPixels: true, data: { room: row }, spawns: { room: [] } };
+    const pack = encodeScenePack(scenes, 'legacy');
+    expect(new TextDecoder().decode(pack)).not.toContain('palette-runs');
+    expect(decodeScenePack(pack.buffer as ArrayBuffer, 'legacy')).toEqual(scenes);
+  });
+
+  it('retains authored coverage when the same RGBA color has two meanings', () => {
+    const row = masked([8, 8, 8, 8]);
+    row.bits[3] = 255;
+    expect(packMaskedRuns(row)).toBeUndefined();
+  });
+
+  it('restores long runs without truncating the count to 16 bits', () => {
+    const row = masked([3, 0x10021, 0x21002]);
+    const packed = packMaskedRuns(row)!;
+    restoreMaskedRuns({ room: packed });
+    expect(packed).toEqual(row);
+  });
+
+  it('preserves a full 256-color dictionary and retains runs on overflow', () => {
+    for (const colors of [256, 257]) {
+      const row = masked(Array.from({ length: colors }, () => 4));
+      const words = new DataView(row.bytes.buffer);
+      for (let i = 0; i < colors; i++) words.setUint32(i * 8 + 4, i, true);
+      const packed = packMaskedRuns(row);
+      if (colors === 257) expect(packed).toBeUndefined();
+      else {
+        restoreMaskedRuns({ room: packed });
+        expect(packed).toEqual(row);
+      }
+    }
+  });
+
+  it.each(['short', 'long', 'index', 'flags', 'runs', 'length', 'dimensions'])('rejects corrupted %s before use', damage => {
+    const row = packMaskedRuns(masked())!;
+    const firstIndex = 5 + 5 * (row.bytes[4] + 1);
+    if (damage === 'short') row.bytes = row.bytes.slice(0, -1);
+    if (damage === 'long') row.bytes = Uint8Array.from([...row.bytes, 0]);
+    if (damage === 'index') row.bytes[firstIndex] = 255;
+    if (damage === 'flags') row.bytes[9] = 3;
+    if (damage === 'runs') row.bytes.fill(255, 0, 4);
+    if (damage === 'length') row.bytes[firstIndex + 5] = 255;
+    if (damage === 'dimensions') row.width = Number.MAX_SAFE_INTEGER;
+    expect(() => restoreMaskedRuns({ room: row })).toThrow();
   });
 });
