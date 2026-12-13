@@ -1,4 +1,5 @@
 import { loadRasterTile } from '../osd-pixel-rendering';
+import { validGenerationPack, type GenerationPack } from './baked-generation-pack';
 import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
 import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
@@ -89,6 +90,7 @@ export interface BakedDziProbeOk extends BakedSky {
   renderId?: string;
   /** The origins can briefly serve different revisions during a Regular Daily deployment. */
   worldRenderIds?: WorldRenderIds;
+  generationPacks?: Partial<Record<World, GenerationPack>>;
   /** Old fixed bakes cover only three native worlds; new side pages include the capture margins. */
   includesNightmareEdges?: boolean;
   /** All three pyramids baked their crystals from actual altar scenes. */
@@ -129,6 +131,7 @@ interface PerWorldManifest {
   skyStartedAt?: number;
   skyOverviewVersion?: number;
   world: World;
+  generationPack?: GenerationPack;
   tileIndex?: { version: number; sha256: string; generatedAt: string; tileSize: number };
   /** Set by build-daily-seed-images.cjs when the upscale step blended pixel
    *  scenes + POI sprites into the region fulls before stitch. */
@@ -329,11 +332,18 @@ export async function probeBakedDZIs(
     try { localStorage.setItem(publicationKey, String(seed)); } catch { /* Storage is optional. */ }
   }
   const worldRenderIds = Object.fromEntries(WORLDS.map((world, i) => [world, manifests[i]?.renderId]));
+  const generationPacks: BakedDziProbeOk['generationPacks'] = {};
+  for (const [i, world] of WORLDS.entries()) {
+    const file = manifests[i]!;
+    if (file.world === world && file.complete && file.renderId && file.generatedAt && validGenerationPack(file.generationPack))
+      generationPacks[world] = file.generationPack;
+  }
   const renderId = worldRenderIds.left;
   const middle = manifests[middleIndex]!;
   if (manageRetention && !signal?.aborted) confirmBakedPublication(prefix, seed, placements, checked);
   return finish({ baked: true, prefix, placements, decorationsBaked, fullPixelsBaked,
     ...publishedSky(prefix, middle),
+    ...(Object.keys(generationPacks).length && { generationPacks }),
     ...(WORLDS.every(world => worldRenderIds[world] === renderId) ? { renderId } : { worldRenderIds }),
     includesNightmareEdges, sceneBasedTempleCrystals });
 }

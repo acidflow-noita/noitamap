@@ -1,4 +1,5 @@
 import { bakedImages } from './baked-tile-cache';
+import { generationPackFile, readGenerationPack, validGenerationPack } from './baked-generation-pack';
 import { bakedWorldMembers } from "./world-coverage";
 import { reconcileTempleCrystals } from "./temple-crystals";
 import { repairSnowyChasmItems } from "./snowy-chasm-items";
@@ -20,8 +21,9 @@ import { getStartingLoadout } from "./starting-equipment/loadout.js";
  *     and writes <state>/generation.json next to the region manifest.
  *   - stitch-dzis.cjs splits that file per world (left/middle/right) into each
  *     CF Static Assets deploy root, alongside the DZIs.
- *   - live map: when the baked-DZI probe hits, fetchBakedGeneration() pulls
- *     generation.json from the same workers and hydrates a GenerationResult.
+ *   - native baker: publishes both generation.json and a verified compact file.
+ *   - live map: fetchBakedGeneration() reads the version advertised by each
+ *     manifest, with the original JSON as a fallback.
  *     dynamic-map.ts then renders WITHOUT ever initializing telescope: no
  *     wasm, no generation, no data.zip on the critical path.
  *
@@ -31,7 +33,7 @@ import { getStartingLoadout } from "./starting-equipment/loadout.js";
  */
 
 import type { GenerationResult } from "./telescope-adapter";
-import { originFor, type World, type WorldRenderIds, type BakedMapPrefix } from "./baked-dzi-loader";
+import { originFor, type World, type WorldRenderIds, type BakedMapPrefix, type BakedDziProbeOk } from "./baked-dzi-loader";
 
 export const BAKED_GENERATION_VERSION = 1;
 
@@ -241,6 +243,7 @@ export async function fetchBakedGeneration(
   revision?: string | WorldRenderIds,
   includesCaptureEdges = false,
   publicationTimes?: WorldRenderIds,
+  packs?: BakedDziProbeOk['generationPacks'],
 ): Promise<(GenerationResult & { worldRenderIds?: WorldRenderIds; worldPublishedAt?: WorldRenderIds }) | null> {
   try {
     const files = await Promise.all(
@@ -264,6 +267,37 @@ export async function fetchBakedGeneration(
             if (!j.poisByPW?.[pw + ",0"]?.length) return null;
           } else if ((j.gameMode ?? "normal") !== "normal" || (j.ngPlus ?? 0) !== 0) return null;
           return j;
+        }
+        const info = packs?.[w];
+        if (renderId && expectedTime && validGenerationPack(info) &&
+            typeof DecompressionStream === 'function' && globalThis.crypto?.subtle) {
+          // Old browsers, stale publications and unsupported compressors keep
+          // using generation.json. Never reuse a pack from another manifest.
+          const part = 'packed-' + key;
+          const read = async (blob: Blob) => {
+            const file = validated(await readGenerationPack(blob, info));
+            const pw = { left: -1, middle: 0, right: 1 }[w];
+            return file?.renderId === renderId && file.generatedAt === expectedTime &&
+              file.parallelWorlds?.includes(pw) && Array.isArray(file.poisByPW?.[pw + ',0']) &&
+              Array.isArray(file.pixelScenesByPW?.[pw + ',0']) ? file : null;
+          };
+          const hit = await bakedImages.get(part, owner);
+          if (hit) {
+            const file = await read(hit.blob).catch(() => null);
+            if (file) return file;
+          }
+          try {
+            const response = await fetch(originFor(prefix, w) + '/' + generationPackFile + '?v=' + info.sha256,
+              { signal: AbortSignal.timeout(10000), priority: 'high' });
+            if (response.ok) {
+              const blob = await response.blob();
+              const file = await read(blob);
+              if (file) {
+                void bakedImages.put(part, blob, null, undefined, owner);
+                return file;
+              }
+            }
+          } catch { /* The original metadata remains independently readable. */ }
         }
         const saved = await bakedImages.get(key, owner);
         if (saved) {

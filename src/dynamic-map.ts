@@ -400,16 +400,17 @@ async function runDynamicMapRequest(
       }
       if (!prefix || myToken !== generationToken) return null;
       bakeOnly = gameMode === "nightmare" || ngPlus === 1 || isLocalBakeView();
-      // Start Daily metadata alongside manifests so tile downloads cannot queue it.
-      // Every ordinary Daily uses the published all-unlocked POIs.
+      // Fetch the reader alongside the manifests. Each publication selects
+      // its metadata format before any large response is requested.
       const worlds: ("left" | "middle" | "right")[] = lightMode ? ["middle"] : ["left", "middle", "right"];
+      const reader = import("./telescope/baked-generation");
+      void reader.catch(() => {}); // A cancelled or unavailable bake may never join.
       const readDailyMetadata = async (revision: string | WorldRenderIds = String(seed), times?: WorldRenderIds) => {
-        const { fetchBakedGeneration } = await import("./telescope/baked-generation");
+        const { fetchBakedGeneration } = await reader;
         if (times) return fetchBakedGeneration(prefix, worlds, seed, revision, false, times);
         return fetchBakedGeneration(prefix, worlds, seed, revision);
       };
       const needsRevision = prefix === "nightmare" || ngPlus === 1;
-      const generationPromise = needsRevision ? null : readDailyMetadata().catch(() => null);
       const initial = prefix === "daily" || prefix === "ng-plus-daily" ? await initialDaily?.tiles : null;
       if (myToken !== generationToken) return null;
       const startSky = (bakedSeed: number, sky: BakedSky, stamp?: string) => {
@@ -448,6 +449,11 @@ async function runDynamicMapRequest(
         if (world && placement.publication) publishedTimes[world] = placement.bust;
       }
       const times = Object.keys(publishedTimes).length ? publishedTimes : undefined;
+      const packs = probe.generationPacks;
+      const edges = ngPlus === 1 || probe.includesNightmareEdges === true;
+      const generationPromise = packs
+        ? reader.then(api => api.fetchBakedGeneration(prefix, worlds, seed, publishedRevision, edges, times, packs)).catch(() => null)
+        : needsRevision ? null : readDailyMetadata().catch(() => null);
       const matchingMetadata = (data: Awaited<typeof generationPromise>) => {
         for (const world of worlds) {
           const expected = typeof publishedRevision === "string" ? publishedRevision : publishedRevision?.[world];
@@ -459,12 +465,11 @@ async function runDynamicMapRequest(
         return data;
       };
       let generation = matchingMetadata(await generationPromise);
-      if (!generation && myToken === generationToken) {
+      if (!generation && myToken === generationToken && !packs) {
         // Nightmare validates metadata against all three manifests. A stale
         // Daily response gets one retry keyed to the publication we just read.
         if (needsRevision) {
-          const { fetchBakedGeneration } = await import("./telescope/baked-generation");
-          const edges = ngPlus === 1 || probe.includesNightmareEdges === true;
+          const { fetchBakedGeneration } = await reader;
           generation = times ? await fetchBakedGeneration(prefix, worlds, seed, probe.renderId, edges, times) :
             await fetchBakedGeneration(prefix, worlds, seed, probe.renderId, edges);
         } else {

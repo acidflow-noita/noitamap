@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import scheme from '../src/sage/seed-scheme.json';
 import { decodeSageRecord, createBakedSageSnapshot, readBakedSageSnapshot, readBakedSageComparison } from '../src/sage/records';
 import { attachSageToBake, resolveDailySageComparison } from '../build_scripts/bake-sage-seed.mjs';
+import { writeGenerationPack } from '../build_scripts/baked-generation-pack.mjs';
+import { generationPackFile, readGenerationPack } from '../src/telescope/baked-generation-pack';
 const worlds = ['left', 'middle', 'right'];
 const roots: string[] = [];
 function record(seed = 20) {
@@ -22,6 +24,25 @@ async function fixture() {
 }
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 describe('Sage data delivered with a daily bake', () => {
+  it('updates the compact publication after attaching a census and the previous Daily comparison', async () => {
+    const root = await fixture();
+    const original = { seed: 20, renderId: 'render-v1', generatedAt: '2026-12-13T00:00:00Z',
+      poisByPW: { '0,0': [] }, pixelScenesByPW: { '0,0': [] } };
+    const dir = join(root, 'middle');
+    const info = await writeGenerationPack(dir, original);
+    await writeFile(join(dir, 'generation.json'), JSON.stringify(original));
+    await writeFile(join(dir, 'manifest.json'), JSON.stringify({ ...original, world: 'middle', generationPack: info }));
+    const comparison = { kind: 'previous-daily', currentSeed: 20, previousSeed: 19,
+      observedAt: '2026-12-13T00:01:00Z', snapshot: createBakedSageSnapshot(19, null, 'offline') };
+    const snapshot = await attachSageToBake(root, { reader: { read: async () => record() },
+      resolveComparison: async () => comparison });
+    const { generationPack } = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
+    expect(generationPack.sha256).not.toBe(info!.sha256);
+    const bytes = new Blob([Uint8Array.from(await readFile(join(dir, generationPackFile)))]);
+    const data = await readGenerationPack(bytes, generationPack);
+    expect(data).toEqual(JSON.parse(await readFile(join(dir, 'generation.json'), 'utf8')));
+    expect(data.sage).toEqual(snapshot);
+  });
   it('fetches once, preserves generation data and ships identical seed-matched snapshots in all worlds', async () => {
     const root = await fixture(), reader = { read: vi.fn(async () => record()) };
     const snapshot = await attachSageToBake(root, { reader });

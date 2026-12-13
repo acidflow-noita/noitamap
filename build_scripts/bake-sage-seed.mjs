@@ -6,6 +6,7 @@
 import { readFile, writeFile, rename } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { writeGenerationPack } from './baked-generation-pack.mjs';
 import { SageRecordReader, createBakedSageSnapshot, readBakedSageSnapshot, readBakedSageComparison, locateSageSeed } from '../src/sage/records.ts';
 const worlds = ['left', 'middle', 'right'];
 const pointerOrigin = 'https://daily-seed.acidflow.stream';
@@ -147,6 +148,19 @@ export async function attachSageToBake(directory, { reader = new SageRecordReade
     data.sage = snapshot;
     await atomicJSON(path, data);
     await atomicJSON(join(directory, world, 'sage.json'), snapshot);
+    // The census is attached after rendering. Update both representations
+    // and publish the new digest last. Older bakes can omit the pack.
+    const root = join(directory, world), manifestPath = join(root, 'manifest.json');
+    const text = await readFile(manifestPath, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    const manifest = text && JSON.parse(text);
+    if (manifest?.generationPack?.version === 1) {
+      if (manifest.renderId !== data.renderId || manifest.generatedAt !== data.generatedAt ||
+          manifest.seed !== seed || manifest.world !== world) throw Error('Baked publication changed in ' + world);
+      manifest.generationPack = await writeGenerationPack(root, data);
+      await atomicJSON(manifestPath, manifest);
+    }
   }
   console.log(`[sage] ${snapshot.status} for seed ${seed}; attached to all three worlds${snapshot.reason ? ` (${snapshot.reason})` : ''}`);
   return snapshot;

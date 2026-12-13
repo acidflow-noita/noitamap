@@ -32,6 +32,7 @@ import {
 } from "./terrain-pyramid.mjs";
 
 import { writeBakedTileIndex } from "./baked-tile-index.mjs";
+import { writeGenerationPack } from "./baked-generation-pack.mjs";
 import { MOON_LAYER_VERSION } from "../src/telescope/quest-moon.ts";
 import { bakedSkyOverviewName, skyOverviewVersion } from "../src/sky/overview.ts";
 
@@ -617,10 +618,11 @@ try {
       resolve(publish, world, "map.dzi"),
       JSON.stringify(descriptor),
     );
-    await writeBakedWorldMetadata(publish, world, { ...data.metadata, renderId, generatedAt }, seed);
+    const metadata = await writeBakedWorldMetadata(publish, world, { ...data.metadata, renderId, generatedAt }, seed);
+    const generationPack = await writeGenerationPack(resolve(publish, world), metadata);
     await atomicWrite(
       resolve(publish, world, "manifest.json"),
-      JSON.stringify(manifest),
+      JSON.stringify({ ...manifest, generationPack }),
     );
   }
   // No deployable files are replaced until ALL requested tile trees validate.
