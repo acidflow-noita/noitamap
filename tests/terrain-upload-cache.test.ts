@@ -114,3 +114,50 @@ it('builds a direct upload once when the worker has already reported a miss', as
     expect(entries.has('seed/terrain/claimed-v1/4096')).toBe(true);
   } finally { stub.mockRestore(); }
 });
+
+it('stores complete uploads losslessly, rejects damaged payloads and can still read older entries', async () => {
+  const fresh = upload(70);
+  const atlas = fresh.resources.atlas;
+  Object.assign(atlas, { width: 512, height: 8, data: new Uint8Array(4096) });
+  Object.assign(fresh.liquids, { width: 512, height: 2, data: new Float32Array(4096) });
+  const lattice = fresh.engine.lattice;
+  lattice.chunkCovered[1] = 1;
+  // Include unclaimed payloads so a later renderer cannot silently lose them.
+  new Uint32Array(lattice.cov.buffer).set([0x80000000, 0x7fa12345], 12);
+  lattice.mat[13] = 65535;
+  lattice.cov[51] = -1;
+  atlas.data.set([1, 2, 3, 4], 15);
+  new Uint32Array(fresh.liquids.data.buffer).set([0x7fc12345, 0x80000000], 87);
+  const key = 'world/terrain/runs-v1/4096';
+  const build = vi.fn(async () => fresh);
+  expect(await cachedTerrainUpload('world', 4096, build, 'miss')).toBe(fresh);
+  expect(entries.size).toBe(1);
+  const stored = entries.get(key);
+  expect(stored.engine.lattice.cov).toBeUndefined();
+  expect(stored.resources.atlas.data.byteLength).toBeLessThan(atlas.data.byteLength);
+  expect(stored.liquids.data.byteLength).toBeLessThan(fresh.liquids.data.byteLength);
+  entries.set(key, structuredClone(stored));
+  const restored = await cachedTerrainUpload('world', 4096, build);
+  expect(build).toHaveBeenCalledOnce();
+  for (const [a, b] of [[lattice.cov, restored.engine.lattice.cov], [lattice.mat, restored.engine.lattice.mat],
+    [atlas.data, restored.resources.atlas.data], [fresh.liquids.data, restored.liquids.data]]) {
+    expect(a.constructor).toBe(b.constructor);
+    expect(a.buffer).not.toBe(b.buffer);
+    expect(Buffer.from(a.buffer).equals(Buffer.from(b.buffer))).toBe(true);
+  }
+  for (const mutate of [
+    (x: any) => { x.engine.lattice.GW = 1e9; },
+    (x: any) => { x.engine.lattice.runs = new Uint16Array(0); },
+    (x: any) => { x.engine.lattice.chunkCovered[3] = 2; },
+    (x: any) => { x.resources.atlas.data = new Uint32Array([0]); },
+    (x: any) => { x.liquids.width = 1e9; },
+    (x: any) => { x.liquids.data = new Uint8Array(10); },
+  ]) {
+    const copy = structuredClone(stored);
+    mutate(copy);
+    entries.set(key, copy);
+    expect(await readTerrainUpload('world', 4096)).toBeUndefined();
+  }
+  entries.set('world/terrain/4096', fresh);
+  expect(await readTerrainUpload('world', 4096)).toBe(fresh);
+});

@@ -1,3 +1,4 @@
+import { decodeMaterialRuns, decodeTextureWords, encodeMaterialRuns, encodeTextureWords } from './terrain-upload-codec';
 import { readWorldPart, saveWorldParts } from './prepared-world-cache';
 import type { TerrainUpload } from './shared-instant-terrain';
 import type { WorldMaterialLattice } from './world-material-sampler';
@@ -75,20 +76,77 @@ export function unpackTerrainLattice(grid: PackedLattice, width: number, height:
   return { GW, GH, chunkCovered, cov, mat };
 }
 
+const runsVersion = 'terrain/runs-v1/';
 const version = 'terrain/claimed-v1/';
 const legacy = 'terrain/';
 
-function validUpload(value: TerrainUpload | undefined): value is TerrainUpload {
+function validHeader(value: TerrainUpload | CompactUpload | undefined) {
   const engine = value?.engine;
   return !!engine?.lattice && (engine.width === 64 || engine.width === 70) && engine.height === 48 &&
     engine.chunk instanceof Uint16Array && engine.chunk.length === engine.width * engine.height &&
-    value?.resources?.atlas?.data instanceof Uint8Array && value.liquids?.data instanceof Float32Array &&
-    Array.isArray(value.elevatorColumns) && Array.isArray(value.hellRims);
+    Array.isArray(value?.elevatorColumns) && Array.isArray(value?.hellRims);
+}
+
+function validUpload(value: TerrainUpload | undefined): value is TerrainUpload {
+  return validHeader(value) && value?.resources?.atlas?.data instanceof Uint8Array &&
+    value?.liquids?.data instanceof Float32Array;
+}
+
+function validTexture(texture: { width: number; height: number } | undefined, limit: number) {
+  return !!texture && Number.isInteger(texture.width) && Number.isInteger(texture.height) &&
+    texture.width > 0 && texture.height > 0 && texture.width <= limit && texture.height <= limit;
+}
+
+function compactUpload(upload: TerrainUpload, limit: number) {
+  const { engine, resources, liquids } = upload;
+  const atlas = resources?.atlas;
+  if (!validUpload(upload) || !validTexture(atlas, limit) || !validTexture(liquids, limit) ||
+      atlas.data.length !== atlas.width * atlas.height || liquids.data.length !== liquids.width * liquids.height * 4)
+    return;
+  const { GW, GH, chunkCovered, mat, cov } = engine.lattice;
+  if (!layout(engine.lattice, engine.width, engine.height) || cov?.length !== GW * GH) return;
+  const runs = encodeMaterialRuns(cov, mat);
+  if (!runs) return;
+  const pixels = encodeTextureWords(atlas.data), table = encodeTextureWords(liquids.data);
+  if (!pixels || !table) return;
+  return {
+    ...upload,
+    engine: { ...engine, lattice: { GW, GH, chunkCovered, ...runs } },
+    resources: { ...resources, atlas: { ...atlas, data: pixels } },
+    liquids: { ...liquids, data: table },
+  };
+}
+type CompactUpload = NonNullable<ReturnType<typeof compactUpload>>;
+
+function restoreUpload(upload: CompactUpload, limit: number): TerrainUpload | undefined {
+  if (!validHeader(upload)) return;
+  const { engine, resources, liquids } = upload;
+  const atlas = resources?.atlas;
+  if (!validTexture(atlas, limit) || !validTexture(liquids, limit) ||
+      !layout(engine.lattice, engine.width, engine.height)) return;
+  const { GW, GH, chunkCovered } = engine.lattice;
+  const pixels = decodeTextureWords(atlas.data, atlas.width * atlas.height / 4);
+  if (!pixels) return;
+  const table = decodeTextureWords(liquids.data, liquids.width * liquids.height * 4);
+  if (!table) return;
+  const planes = decodeMaterialRuns(engine.lattice, GW * GH);
+  if (!planes) return;
+  return {
+    ...upload,
+    engine: { ...engine, lattice: { GW, GH, ...planes, chunkCovered } },
+    resources: { ...resources, atlas: { ...atlas, data: new Uint8Array(pixels.buffer) } },
+    liquids: { ...liquids, data: new Float32Array(table.buffer) },
+  };
 }
 
 /** The early worker restore and the build path must agree on cache formats.
  * Keep the legacy key readable without rewriting or duplicating old uploads. */
 export async function readTerrainUpload(world: string, limit: number): Promise<TerrainUpload | undefined> {
+  const compact = await readWorldPart<CompactUpload>(world, runsVersion + limit);
+  if (compact) {
+    const upload = restoreUpload(compact, limit);
+    if (upload) return upload;
+  }
   const packed = await readWorldPart<TerrainUpload>(world, version + limit);
   if (validUpload(packed)) {
     const { width, height } = packed.engine;
@@ -110,6 +168,11 @@ export async function cachedTerrainUpload(world: string | undefined, limit: numb
     if (hit) return hit;
   }
   const upload = await build();
+  const compact = compactUpload(upload, limit);
+  if (compact) {
+    await saveWorldParts(world, runsVersion, new Map([[String(limit), compact]]), 'clone');
+    return upload;
+  }
   const { engine } = upload;
   const lattice = packTerrainLattice(engine.lattice, engine.width, engine.height);
   const stored = lattice ? { ...upload, engine: { ...engine, lattice } } : upload;
