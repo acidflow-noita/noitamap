@@ -17,5 +17,3 @@ export * as genConfigMod from "noita-telescope/generator_config.js";
 export * as pngSanitizerMod from "noita-telescope/png_sanitizer.js";
 // @ts-ignore — Vite resolves the selected JavaScript fork.
 export * as appMod from "noita-telescope/app.js";
-// @ts-ignore — Vite resolves the selected JavaScript fork.
-export * as translationsMod from "noita-telescope/translations.js";

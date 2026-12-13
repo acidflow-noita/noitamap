@@ -1,7 +1,8 @@
 /**
  * telescope-exports.ts
  *
- * This file serves as a single "barrel" entry point to ALL noita-telescope internal files.
+ * This is the single entry point for the required Telescope generation and rendering modules.
+ * Noitamap supplies its own translated labels and tooltips.
  * By statically importing the library here, and then dynamically importing THIS FILE
  * where needed in noitamap (like telescope-adapter.ts and telescope-osd-bridge.ts), we
  * guarantee that Rollup/Vite only sees ONE dynamic branch pointing to the telescope codebase.
@@ -23,8 +24,6 @@ export * as unlocksMod from "noita-telescope/unlocks.js";
 // @ts-ignore
 export * as utilsMod from "noita-telescope/utils.js";
 // @ts-ignore
-export * as translationsMod from "noita-telescope/translations.js";
-// @ts-ignore
 export * as eyeMessagesMod from "noita-telescope/eye_messages.js";
 // @ts-ignore
 export * as imageProcessingMod from "noita-telescope/image_processing.js";
@@ -38,8 +37,6 @@ export * as nollaPrngMod from "noita-telescope/nolla_prng.js";
 export * as wandConfigMod from "noita-telescope/wand_config.js";
 // @ts-ignore
 export * as constantsMod from "noita-telescope/constants.js";
-// @ts-ignore
-export * as tooltipGenMod from "noita-telescope/tooltip_generator.js";
 // @ts-ignore
 export * as pngSanitizerMod from "noita-telescope/png_sanitizer.js";
 // @ts-ignore

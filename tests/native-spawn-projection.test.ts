@@ -63,6 +63,22 @@ it.each([false, true])('projects active tile callbacks in order for both fork th
   expect(rows).toEqual(Int32Array.from(input));
 }, 20000);
 
+it('retains independent background callbacks and skips only names without placement handlers', async () => {
+  vi.spyOn(kernel, 'worldKernel').mockReturnValue(await loaded);
+  const plane = new Uint32Array(70 * 48).fill(1);
+  const data = { pixels: plane, heavenPixels: plane, hellPixels: plane };
+  const packet = { biomes: ['alpha'], rows: Int32Array.of(0, 100, 100, 0, 0, 120, 100, 1, 0, 150, 100, 2) };
+  const run = (handlers: string[]) => {
+    const projection = projectSpawns(packet, data, 0, false, [], true, false,
+      names, tables, backgrounds, new Set(handlers))!;
+    const seen: number[] = [];
+    visitProjection(projection, 0, 0, 0, item => seen.push(item.spawnFunctionIndex));
+    return seen;
+  };
+  expect(run([])).toEqual([1]);
+  expect(run(['chest', 'skip'])).toEqual([0, 1]);
+});
+
 it('declines missing or alternate kernels, malformed packets and unsupported shifts', async () => {
   const plane = new Uint32Array(70 * 48).fill(1);
   const data = { pixels: plane, heavenPixels: plane, hellPixels: plane };

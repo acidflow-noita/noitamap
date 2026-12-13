@@ -31,7 +31,8 @@ it.each([[0, 'normal'], [7, 'normal'], [0, 'nightmare']] as const)(
 it('resolves hash collisions, inactive duplicate entries and Mines contacts while preserving input views', async () => {
   await install();
   const a = 0x123456;
-  const bucket = (color: number) => Math.imul(color, 0x9e3779b1) >>> 23;
+  const bucket = (color: number) => Math.imul(
+    (color >>> 16) | (color & 0xff00) | ((color & 255) << 16), 0x9e3779b1) >>> 23;
   let b = a + 1;
   while (bucket(a) !== bucket(b)) b++;
   const table = {
@@ -61,6 +62,30 @@ it('resolves hash collisions, inactive duplicate entries and Mines contacts whil
   expect(second.rows[3]).toBe(2);
   expect(first.rows[3]).toBe(1);
   expect(layers).toEqual(before);
+});
+
+it('skips only grayscale groups without matching markers, including partial tails and row crossings', async () => {
+  await install();
+  const gray = 0x575757, colors = [0x585757, 0x575857, 0x575758];
+  const width = 7, mapH = 3, cells = width * mapH;
+  const run = (pixels: number[], palette: number[]) => {
+    const buffer = new Uint8Array(3 * (cells + 4 * width));
+    for (const [i, rgb] of pixels.entries()) buffer.set([rgb >>> 16, rgb >>> 8, rgb], 12 * width + i * 3);
+    return tryWangScan([{ biomeName: 'test', width, mapH, buffer, minX: 0, minY: 0 }], false, 'normal',
+      { test: palette.map(color => ({ color })) }, () => ({ x: -5, y: 42 }))!.rows;
+  };
+  const plain = Array.from({ length: cells }, (_, i) => (i * 13 % 256) * 0x010101);
+  expect(run(plain, colors)).toHaveLength(0);
+  for (let i = 0; i < cells; i++) {
+    const expected = [-5 + (i % width) * 10, 42 + Math.floor(i / width) * 10];
+    for (const [index, color] of colors.entries()) {
+      const pixels = plain.slice();
+      pixels[i] = color;
+      expect(Array.from(run(pixels, colors))).toEqual([0, ...expected, index]);
+    }
+  }
+  plain[5] = gray;
+  expect(Array.from(run(plain, [gray]))).toEqual([0, 45, 42, 0]);
 });
 
 it('declines missing modules, unsupported tables, truncated pixels and unsafe coordinate ranges', async () => {

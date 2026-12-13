@@ -62,7 +62,6 @@ it("joins and promotes background Telescope initialization without waiting for i
     modules[name] = {};
   modules.genConfigMod = { GENERATOR_CONFIG: config };
   modules.settingsMod = { updateSettings: vi.fn() };
-  modules.translationsMod = { loadTranslations: vi.fn(async () => {}) };
   modules.pngSanitizerMod = {
     loadPNG: vi.fn(async (file: string) => {
       loads.push(file);
@@ -90,7 +89,7 @@ it.each([true, false])('keeps the full archive requirement for generation and th
   vi.mocked(assets.getDataZip).mockClear().mockResolvedValue(null);
   const modules: Record<string, any> = { settingsMod: { updateSettings: vi.fn() } };
   for (const key of ['biomeGenMod','tileGenMod','poiScannerMod','pixelSceneMod','unlocksMod','utilsMod','eyeMessagesMod',
-    'imageProcessingMod','staticSpawnsMod','appMod','potionConfigMod','genConfigMod','translationsMod']) modules[key] = {};
+    'imageProcessingMod','staticSpawnsMod','appMod','potionConfigMod','genConfigMod']) modules[key] = {};
   modules.genConfigMod.GENERATOR_CONFIG = {};
   vi.mocked(loader.loadTelescopeModules).mockResolvedValue(modules);
   const presentation = api.initTelescope({ presentationOnly: true });

@@ -13,7 +13,7 @@ const used = new WeakSet<WorldKernel>();
  * Only the fork can resolve a potential edge wobble or a nested scene. */
 export function projectSpawns(packet: Packet, data: Biomes, pw: number, short: boolean,
   elevators: readonly number[], full: boolean, blocked: boolean, names: Record<number, string>,
-  tables: Table, backgrounds: ReadonlySet<string>): ProjectedSpawns | undefined {
+  tables: Table, backgrounds: ReadonlySet<string>, placements?: ReadonlySet<string>): ProjectedSpawns | undefined {
   const engine = worldKernel();
   if (!engine?.spawn_projection || !littleEndian || !Number.isInteger(pw) || Math.abs(pw) > 512) return;
   const { biomes, rows } = packet;
@@ -60,7 +60,10 @@ export function projectSpawns(packet: Packet, data: Biomes, pw: number, short: b
       if (table.length > 256) return;
       for (let j = 0; j < table.length; j++) {
         const row = table[j];
-        if (row && (row.active !== false || backgrounds.has(row.funcName))) active[width + 256 * b + j] = 1;
+        if (row && (backgrounds.has(row.funcName) ||
+            (row.active !== false && (!placements || placements.has(row.funcName))))) {
+          active[width + 256 * b + j] = 1;
+        }
       }
     }
     const flags = (full ? 1 : 0) | (blocked ? 2 : 0);

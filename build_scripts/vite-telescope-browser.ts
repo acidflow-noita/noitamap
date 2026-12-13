@@ -310,7 +310,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
     // A tile's dispatch location and the biome recorded on a dropped POI
     // can differ at a seam. Keep the original metadata assignment below.
     replaceExpected(/import \{ getSpawnFunctionIndex, spawnSwitch \}/,
-      'import { getSpawnFunctionIndex, spawnSwitch, backgroundFunctions }', 'background callback test');
+      'import { getSpawnFunctionIndex, spawnSwitch, backgroundFunctions, placementFunctions }', 'background callback test');
     replaceExpected(/const spawnData = spawnSwitch\(biomeData, targetBiome, spawn\.spawnFunctionIndex,/,
       'const spawnData = spawnSwitch(biomeData, spawn.callback ?? targetBiome, spawn.spawnFunctionIndex,', 'preselected callback');
     // The fork creates a fresh record for every nested spawn point.
@@ -333,7 +333,7 @@ ${source}
 export function projectWorkerSpawns(packet, data, pw, short, elevators) {
     if (!Array.isArray(packet)) return projectSpawns(packet, data, pw, short, elevators,
         ${fullPixelRules}, appSettings.blockEdgeSpawns,
-        BIOME_COLOR_TO_NAME, BIOME_SPAWN_FUNCTION_MAP, backgroundFunctions);
+        BIOME_COLOR_TO_NAME, BIOME_SPAWN_FUNCTION_MAP, backgroundFunctions, placementFunctions);
 }
 `;
     source = exposeWangScan(`import { interiorSpawnBiome } from ${JSON.stringify(helper)};\n` + source);

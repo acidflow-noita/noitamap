@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { browserTelescopeSource, telescopeBrowserFilter } from '../build_scripts/vite-telescope-browser';
 import { allowEnemySpawn, biomeDepth, placeEnemyGroup } from '../src/telescope/enemy-placement';
 
@@ -98,7 +98,29 @@ it.each(['noita-telescope', 'noita-telescope-vm'])(
       const { appSettings } = await load('settings');
       appSettings.showEnemies = true;
       appSettings.date = { month: 12, day: 12 };
-      const { spawnSwitch, getSpawnFunctionIndex } = await load('spawn_functions');
+      const { spawnSwitch, getSpawnFunctionIndex, backgroundFunctions, placementFunctions } = await load('spawn_functions');
+      const { BIOME_SPAWN_FUNCTION_MAP } = await load('spawn_function_config');
+      const { NollaPrng } = await load('nolla_prng');
+      // Every omitted callback must return no placement and leave the RNG
+      // untouched. The full-pixel fork's background sprites still dispatch.
+      const draw = vi.spyOn(NollaPrng.prototype, 'Next');
+      const omitted = new Set<string>();
+      try {
+        for (const biome of Object.keys(BIOME_SPAWN_FUNCTION_MAP)) {
+          for (const [i, row] of BIOME_SPAWN_FUNCTION_MAP[biome].entries()) {
+            if (!row || row.active === false || !row.funcName ||
+                backgroundFunctions.has(row.funcName) || placementFunctions.has(row.funcName)) continue;
+            omitted.add(row.funcName);
+            for (const [ng, mode] of [[0, 'normal'], [7, 'normal'], [0, 'nightmare']]) {
+              expect(spawnSwitch({}, biome, i, 195331, ng, 150, 620, false, {}, mode, true)).toBeFalsy();
+            }
+          }
+        }
+        expect(omitted.has('spawn_props')).toBe(true);
+        expect(draw).not.toHaveBeenCalled();
+      } finally {
+        draw.mockRestore();
+      }
       function sample(
         seed: number,
         biome: string,

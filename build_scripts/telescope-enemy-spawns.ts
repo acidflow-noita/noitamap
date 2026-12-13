@@ -50,11 +50,17 @@ export function telescopeEnemySpawns(code: string, id: string) {
   // Derive the participating function names from the pinned source.
   const background = adjusted.match(/function backgroundSpriteSpawn\([\s\S]*?\n\}/)?.[0] ?? '';
   const funcs = [...new Set(Array.from(background.matchAll(/func === '([^']+)'/g), m => m[1]))];
+  // Both pinned switches dispatch by literal function name. Unimplemented
+  // props and lights have no handler, side effects or local RNG draws.
+  // Keep wobble remaps and background sprites independently of this list.
+  const handlers = [...new Set(Array.from(dispatch.replace(/\/\*[\s\S]*?\*\//g, '')
+    .matchAll(/\bfunc\s*===\s*['"]([^'"]+)['"]/g), match => match[1]))];
   const lookups = resolve(import.meta.dirname, '../src/telescope/spawn-lookups.ts');
   // Many table-only callbacks never draw from their own stream. Delay
   // coordinate seeding until the first use and share it within that call.
   const helpers = `
 import { shortEntity } from ${JSON.stringify(lookups)};
+export const placementFunctions = new Set([...${JSON.stringify(handlers)}, ...WOBBLE_REMAP_FUNCS]);
 export const backgroundFunctions = new Set(${JSON.stringify(funcs)});
 function spawnPrng(ws, ng, x, y) {
     ${setup}

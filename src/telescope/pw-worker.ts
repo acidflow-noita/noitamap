@@ -129,7 +129,6 @@ async function generateParallelWorld(e: MessageEvent) {
 
     if (pw === 0 && e.data.recolor) {
       Object.assign(modules.appMod.app, e.data.recolor, { ngPlusCount: ngPlus, gameMode, biomeData });
-      await modules.translationsMod.loadTranslations();
     }
     phase = "scanning main-plane spawns";
     const projected = modules.poiScannerMod.projectWorkerSpawns?.(

@@ -1,4 +1,4 @@
-/** Complete render-perf fork, lazy-loaded only in full-pixel mode. */
+/** Generation and rendering modules for the full-pixel mode. */
 // @ts-ignore
 export * as biomeGenMod from "noita-telescope-full-pixels/biome_generator.js";
 // @ts-ignore
@@ -14,8 +14,6 @@ export * as unlocksMod from "noita-telescope-full-pixels/unlocks.js";
 // @ts-ignore
 export * as utilsMod from "noita-telescope-full-pixels/utils.js";
 // @ts-ignore
-export * as translationsMod from "noita-telescope-full-pixels/translations.js";
-// @ts-ignore
 export * as eyeMessagesMod from "noita-telescope-full-pixels/eye_messages.js";
 // @ts-ignore
 export * as imageProcessingMod from "noita-telescope-full-pixels/image_processing.js";
@@ -29,8 +27,6 @@ export * as nollaPrngMod from "noita-telescope-full-pixels/nolla_prng.js";
 export * as wandConfigMod from "noita-telescope-full-pixels/wand_config.js";
 // @ts-ignore
 export * as constantsMod from "noita-telescope-full-pixels/constants.js";
-// @ts-ignore
-export * as tooltipGenMod from "noita-telescope-full-pixels/tooltip_generator.js";
 // @ts-ignore
 export * as pngSanitizerMod from "noita-telescope-full-pixels/png_sanitizer.js";
 // @ts-ignore

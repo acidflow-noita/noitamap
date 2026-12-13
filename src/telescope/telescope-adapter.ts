@@ -62,7 +62,6 @@ let UNLOCKABLES: any;
 let setUnlocks: any;
 let getWorldSize: any;
 let getWorldCenter: any;
-let loadTranslations: any;
 let findEyeMessages: any;
 let addStaticPixelScenes: any;
 let telescopeApp: any;
@@ -292,7 +291,6 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   const genConfigMod = telescope.genConfigMod;
   const unlocksMod = telescope.unlocksMod;
   const utilsMod = telescope.utilsMod;
-  const translationsMod = telescope.translationsMod;
   const eyeMessagesMod = telescope.eyeMessagesMod;
   const imageProcessingMod = telescope.imageProcessingMod;
   const staticSpawnsMod = telescope.staticSpawnsMod;
@@ -328,7 +326,6 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   setUnlocks = unlocksMod.setUnlocks;
   getWorldSize = utilsMod.getWorldSize;
   getWorldCenter = utilsMod.getWorldCenter;
-  loadTranslations = translationsMod.loadTranslations;
   findEyeMessages = eyeMessagesMod.findEyeMessages;
   addStaticPixelScenes = staticSpawnsMod.addStaticPixelScenes;
   telescopeApp = appMod.app;
@@ -336,7 +333,7 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   TILE_OVERLAY_COLORS = imageProcessingMod.TILE_OVERLAY_COLORS;
 
   // Enable all regions before scene prescanning. Seed/PRNG work starts only
-  // after the source assets and translations have finished loading.
+  // after the source assets have finished loading.
   for (const key of Object.keys(GENERATOR_CONFIG)) {
     GENERATOR_CONFIG[key].enabled = true;
   }
@@ -383,7 +380,9 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   // Failed assets may be retried by a later Generate or restored map.
   void artwork.catch(() => { presentationInit = null; });
   return { artwork, loadWang: () => loadTimed("wang-templates", () => loadWangTemplates(GENERATOR_CONFIG, pngSanitizerMod.loadPNG, background)), loadGenerator: async () => {
-    await Promise.all([loadBaseMaps(), loadTimed("translations", loadTranslations)]);
+    // Search, labels and tooltips use Noitamap's localized dictionaries.
+    // No placement callback consumes the standalone Telescope UI glossary.
+    await loadBaseMaps();
     measure("assets", assetsStarted);
     await ensureTelescopeCacheVersion();
     measure("total", started);
