@@ -1,6 +1,7 @@
 import { loadSkyPainter } from './art';
 import { SkyMatte, type MatteRect } from './matte';
 import { skyOverviewRect } from './overview';
+import { skyArt, skyCaptures, type SkyFiles } from './opening-art';
 import { startingSky } from './start-state';
 import { SkyTileCache } from './tile-cache';
 import { bakedImages } from '../telescope/baked-tile-cache';
@@ -16,7 +17,8 @@ export interface SkySetup {
 }
 type Request =
   | WeatherRequest
-  | { type: 'prime'; mode: SkyMode }
+  | { type: 'prime'; mode: SkyMode; receiving?: boolean; detail?: boolean }
+  | ({ type: 'files' } & SkyFiles)
   | { type: 'start'; setup: SkySetup; selection: number; overviewUrl?: string }
   | { type: 'release'; selection: number }
   | { type: 'paint'; rect: MatteRect; id: number; selection: number };
@@ -26,19 +28,19 @@ async function asset(url: URL | string, timeout = 12000, cache: RequestCache = '
   if (!response.ok || !response.body) throw Error('Sky asset unavailable: ' + response.status);
   return response;
 }
-async function unpack(url: URL) {
-  const response = await asset(url);
+async function unpack(url: URL, source?: ArrayBuffer) {
+  const response = source ? new Response(source) : await asset(url);
   return new Response(response.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
 // Prime only the selected capture while the viewer resolves its seed.
 const assets = {
   'regular': { matte: new URL('./regular-matte.bin', import.meta.url),
-    fine: new URL('./regular-matte-fine.bin', import.meta.url), overview: new URL('./regular-sky-overview.bin', import.meta.url) },
+    fine: new URL('./regular-matte-fine.bin', import.meta.url) },
   'ng-plus': { matte: new URL('./ng-plus-matte.bin', import.meta.url),
-    fine: new URL('./ng-plus-matte-fine.bin', import.meta.url), overview: new URL('./ng-plus-sky-overview.bin', import.meta.url) },
+    fine: new URL('./ng-plus-matte-fine.bin', import.meta.url) },
   'nightmare': { matte: new URL('./nightmare-matte.bin', import.meta.url),
-    fine: new URL('./nightmare-matte-fine.bin', import.meta.url), overview: new URL('./nightmare-sky-overview.bin', import.meta.url) },
+    fine: new URL('./nightmare-matte-fine.bin', import.meta.url) },
 };
 // Share successful decodes across seeds. A transient offline response must
 // not poison subsequent selections for the lifetime of the worker.
@@ -47,13 +49,15 @@ function reuseAsset<T>(read: () => Promise<T>) {
   return () => pending ??= read().catch(error => { pending = undefined; throw error; });
 }
 let mode: SkyMode;
-const loadPainter = reuseAsset(async () => loadSkyPainter(await asset(new URL('./sky-art.bin', import.meta.url)), mode));
+let opening: Promise<SkyFiles> | undefined;
+let receive: ((files: SkyFiles) => void) | undefined;
+const loadPainter = reuseAsset(async () => loadSkyPainter((await opening)?.art ?? await asset(skyArt), mode));
 const loadMatte = reuseAsset(async () => {
   const files = assets[mode];
   return new SkyMatte(await unpack(files.matte), () => unpack(files.fine));
 });
 const loadCapture = reuseAsset(async () => {
-  const bytes = await unpack(assets[mode].overview);
+  const bytes = await unpack(skyCaptures[mode], (await opening)?.capture);
   const { width, height } = skyOverviewRect;
   if (bytes.byteLength !== width * height * 4) throw Error('Invalid sky overview');
   const rgb = new Uint8ClampedArray(bytes);
@@ -116,9 +120,18 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
     if (data.type === 'weather-camera') { (await weather)?.setCamera(data.id, data.camera, data.fading); return; }
     if (data.type === 'weather-foreground') { await (await weather)?.setForeground(data); return; }
     if (data.type === 'weather-view') { await (await weather)?.setView(data); return; }
+    if (data.type === 'files') {
+      receive?.(data);
+      opening = receive = undefined;
+      return;
+    }
     if (data.type === 'prime') {
       mode = data.mode;
-      void Promise.all([loadPainter(), loadMatte(), loadCapture()]).catch(() => {});
+      if (data.receiving) opening = new Promise(done => { receive = done; });
+      void Promise.all([loadPainter(), loadCapture()]).catch(() => {});
+      // The matte is used by close views and precipitation. The overview
+      // carries its own coverage and can render without the extra download.
+      if (data.detail) void loadMatte().catch(() => {});
       return;
     }
     if (data.type === 'start') {

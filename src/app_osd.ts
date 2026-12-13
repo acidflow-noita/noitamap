@@ -12,6 +12,7 @@ import { installTerrainAdmission } from './osd-terrain-admission';
 import { installStaticBackgroundResidency } from './osd-static-background';
 import { installOffscreenRedrawGuard } from './osd-offscreen-redraw';
 import { skyMode } from './sky/modes';
+import { skyOverviewRect } from './sky/overview';
 import { primeSeededSky, showSeededSky } from './sky/layer';
 import { parseURL } from './data_sources/url';
 import { shouldUseBakedTerrain, useMapDrawer } from './renderer_settings';
@@ -509,7 +510,8 @@ export class AppOSD {
       const route = parseURL();
       const level = mapName === NG_PLUS_MAP ? (route.ngPlus ?? 1) : 0;
       const mode = skyMode(dynamicGameMode(mapName), level);
-      primeSeededSky(this, mode);
+      const pixelScale = (pos?.zoom ?? 0) * (this.viewer.drawer?.canvas?.width ?? 0);
+      primeSeededSky(this, mode, pixelScale * skyOverviewRect.step > 1);
       // A seed-only link can still resolve to today's or yesterday's bake.
       // Prepare its artwork now, then display the authoritative opening clock.
       const liveOnly = level > 1 || (mode === 'nightmare' && route.seed !== NIGHTMARE_DEFAULT_SEED)

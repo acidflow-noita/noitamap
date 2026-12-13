@@ -2,6 +2,7 @@ import { getTileData } from "../data_sources/tile_data";
 import { isLightMode } from "../light-mode";
 import type { SkySetup } from "./sky-worker";
 import { attachSkyImage } from "./overview-layer";
+import { startSkyFiles } from './opening-art';
 import type { attachWeather } from './weather-layer';
 import { localWeatherOptions } from './weather-options';
 import type { GenerationResult } from '../telescope/telescope-adapter';
@@ -67,12 +68,12 @@ export function setWeatherTerrain(viewer: object, generation: GenerationResult |
   if (generation) active.get(viewer)?.terrain(generation);
 }
 
-export function primeSeededSky(viewer: any, mode: SkyMode = 'regular'): Session | undefined {
+export function primeSeededSky(viewer: any, mode: SkyMode = 'regular', detail = false): Session | undefined {
   const current = active.get(viewer);
-  return current?.mode === mode ? current : createSkySession(viewer, mode, current);
+  return current?.mode === mode ? current : createSkySession(viewer, mode, detail, current);
 }
 
-function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Session | undefined {
+function createSkySession(viewer: any, mode: SkyMode, detail: boolean, previous?: Session): Session | undefined {
   if (!viewer?.world || typeof Worker !== "function" || typeof OffscreenCanvas !== "function" ||
       typeof DecompressionStream !== "function") return;
   const captures = new Map<string, Capture>();
@@ -84,9 +85,10 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
     });
   }
   let worker: Worker;
+  let stopFiles: ReturnType<typeof startSkyFiles>;
   try {
     worker = new Worker(new URL("./sky-worker.ts", import.meta.url), { type: "module" });
-    worker.postMessage({ type: "prime", mode });
+    stopFiles = startSkyFiles(worker, mode, detail);
   } catch (error) {
     console.warn("[Sky] Worker unavailable", error);
     return;
@@ -176,6 +178,7 @@ function createSkySession(viewer: any, mode: SkyMode, previous?: Session): Sessi
     paints.clear();
     pending?.(); displayed?.remove(); background?.();
     weather?.dispose();
+    stopFiles?.();
     worker.terminate();
     viewer.removeHandler('map-change-start', dispose);
     viewer.removeHandler('before-destroy', dispose);
