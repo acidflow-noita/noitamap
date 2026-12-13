@@ -29,7 +29,20 @@ export class NavigationUnderlay {
     this.sky = undefined;
   }
 
-  constructor(private below: any, private background: HTMLCanvasElement) {}
+  // OpenSeadragon raises animation-start before drawing the first changed
+  // camera, but isAnimating() still describes the preceding frame until
+  // that draw finishes. Consume the signal once and keep the rest gate.
+  private starting = false;
+  private start = () => { this.starting = true; };
+
+  constructor(private below: any, private background: HTMLCanvasElement) {
+    below.viewer.addHandler?.('animation-start', this.start);
+  }
+
+  destroy() {
+    this.below.viewer.removeHandler?.('animation-start', this.start);
+    this.clear();
+  }
 
   private prepare(width: number, height: number) {
     if (this.map) return this.map;
@@ -123,7 +136,8 @@ export class NavigationUnderlay {
   }
 
   draw(items: any[], original: Raster) {
-    const vp = this.below.viewport;
+    const vp = this.below.viewport, starting = this.starting;
+    this.starting = false;
     const { width, height } = this.background;
     const pixels = width * height, scale = vp.getZoom(true) * width;
     // One extra screen canvas, bounded to 32 MiB of RGBA. The sketch
@@ -145,7 +159,7 @@ export class NavigationUnderlay {
       items.slice(0, split).every(i => this.supports(i, scale)) &&
       items.slice(split).every(i => (i.source?.__biomeBg || i.source?.__pixelScenes)
         && typeof i.source.__drawViewport === 'function');
-    const moving = ready && this.below.viewer.isAnimating?.() &&
+    const moving = ready && (starting || this.below.viewer.isAnimating?.()) &&
       (vp.getZoom(true) !== vp.getZoom(false) || vp.getCenter(true).x !== vp.getCenter(false).x
         || vp.getCenter(true).y !== vp.getCenter(false).y);
     if (moving && this.slow >= 2) {
@@ -195,6 +209,7 @@ export class NavigationUnderlay {
   }
 
   clear() {
+    this.starting = false;
     this.hide();
     if (this.map) {
       this.map.canvas.removeEventListener('contextrestored', this.reset);

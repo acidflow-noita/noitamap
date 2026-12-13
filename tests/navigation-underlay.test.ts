@@ -32,7 +32,7 @@ function fixture() {
     translate: vi.fn(), drawImage: vi.fn(), isContextLost: () => false };
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as any);
   const zoom = 2 ** -16.85;
-  const viewer = { isAnimating: () => true, forceRedraw: vi.fn() };
+  const viewer = { isAnimating: () => true, forceRedraw: vi.fn(), addHandler: vi.fn(), removeHandler: vi.fn() };
   const viewport = { getFlip: () => false, getRotation: () => 0, getCenter: () => ({ x: 0, y: 0 }),
     getZoom: (current: boolean) => current ? zoom : zoom * 1.02 };
   const tile = { loaded: true, level: 12, opacity: 1,
@@ -185,4 +185,32 @@ it('presents the biome and sky in the same 4K canvas without affecting the norma
   expect(f.background.style.visibility).toBe('visible');
   f.pass.clear();
   expect(f.background.previousElementSibling).toBeNull();
+});
+
+it('uses the first changed camera before OSD sets its animation flag and consumes the event once', () => {
+  const f = fixture();
+  f.viewer.isAnimating = () => false;
+  const [event, start] = f.viewer.addHandler.mock.calls[0];
+  expect(event).toBe('animation-start');
+  const getZoom = f.below.viewport.getZoom;
+  f.below.viewport.getZoom = () => getZoom(true);
+  // Static openings and opacity-only animation must leave the stationary
+  // camera ready for snapshots, even after repeated expensive paints.
+  f.draw(); f.draw();
+  start(); f.draw();
+  expect(f.pass.visible).toBe(false);
+  f.below.viewport.getZoom = getZoom;
+  f.draw();
+  expect(f.pass.visible).toBe(false);
+  start(); f.draw();
+  expect(f.pass.visible).toBe(true);
+  f.draw();
+  expect(f.pass.visible).toBe(false);
+  f.below.viewport.getZoom = () => getZoom(true);
+  f.below.viewport.getCenter = (current?: boolean) => ({ x: current ? 1 : 2, y: 0 });
+  start(); f.draw();
+  expect(f.pass.visible).toBe(true);
+  f.pass.destroy();
+  expect(f.pass.visible).toBe(false);
+  expect(f.viewer.removeHandler).toHaveBeenCalledWith('animation-start', start);
 });

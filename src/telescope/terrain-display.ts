@@ -39,8 +39,9 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   let terrain: HTMLCanvasElement | undefined;
   let spriteDrawer: any;
   const restoreSprites = () => drawer.viewer?.forceRedraw();
-  const hide = () => {
-    backdrop?.clear();
+  const hide = (dispose = false) => {
+    if (dispose) backdrop?.destroy();
+    else backdrop?.clear();
     sprites?.destroy();
     if (spriteDrawer) {
       const target = spriteDrawer.canvas;
@@ -55,7 +56,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   const display: Display = { sources: new Map(), dispose() {
     if (drawer.terrainDraw === draw) drawer.terrainDraw = undefined;
     if (drawer.draw === draw) drawer.draw = original;
-    hide(); background.width = background.height = 1;
+    hide(true); background.width = background.height = 1;
     displays.delete(drawer);
   } };
   // Keep one hook per drawer, including while an old seed and its replacement
