@@ -79,6 +79,7 @@ beforeAll(async () => {
     getDataZip: async () => archive.zip,
     ensurePixelSceneData: async (key: string) => ({ ...raw.get(key), imgElement: raw.get(key)?.data }),
     getPixelSceneImgElement: (key: string) => raw.get(key)?.data,
+    getPixelSceneData: (key: string) => ({ imgElement: raw.get(key)?.data }), wrapsCaveTexture: true,
     pixelSceneConfig: { layerOverrides: {}, layers: { background: true, mid: true, visual: true } },
     preparedArtLayer: () => undefined, MATERIAL_COLOR_CONVERSION, TEMPLE_SPAWN_STRIP_COLORS: new Set(),
     require: (path: string) => {
@@ -141,6 +142,43 @@ it.each(['friendroom', 'cavern'])('fills only carved air in %s with correctly ph
     } finally { result.bitmap.close(); }
   }
   expect(snapshots[0].equals(snapshots[1])).toBe(false);
+});
+
+it.each(['friendroom', 'cavern', 'solid_wall_hidden_cavern'])(
+  'reuses %s only at the same native background phase in HD', async name => {
+    const key = 'general/' + name, image = raw.get(key)!;
+    const path = policy.BIOME_BACKGROUND_MAP[policy.carvedRoomBiome(key)!];
+    const background = decodePngToRgba(await archive.zip.file(path).async('arraybuffer'));
+    expect([background.width, background.height]).toEqual([256, 256]);
+    const scene = { key, name, width: image.width, height: image.height, imgElement: null,
+      x: -8231, y: 931, variantKey: 'biome=general@friend_1' };
+    const moved = { ...scene, x: scene.x + 35840, y: scene.y - 512, variantKey: 'biome=general@friend_6' };
+    const shared = bridge.sceneRenderKey(scene, 0, true);
+    expect(bridge.sceneRenderKey(moved, 4294967295, true)).toBe(shared);
+    expect(bridge.sceneRenderKey(moved, 0, false)).not.toBe(bridge.sceneRenderKey(scene, 0, false));
+    for (const changes of [
+      { x: moved.x + 1 }, { y: moved.y - 1 }, { width: moved.width + 1 }, { height: moved.height - 1 },
+      { variantKey: moved.variantKey + '&f0bbee=902F554C' }, { imgElement: new Uint8Array() },
+    ]) expect(bridge.sceneRenderKey({ ...moved, ...changes }, 0, true)).not.toBe(shared);
+    const render = async (where: typeof scene, seed: number) => {
+      const result = await bridge.compositeSceneBitmap(key, where, await bridge.getScenePngIndex(), seed);
+      try { return Buffer.from(result.bitmap.getContext('2d').getImageData(0, 0, where.width, where.height).data); }
+      finally { result.bitmap.close(); }
+    };
+    const first = await render(scene, 0);
+    expect(first.equals(await render(moved, 4294967295))).toBe(true);
+    expect(first.equals(await render({ ...moved, x: moved.x + 1 }, 42))).toBe(false);
+  },
+);
+
+
+it('retains the placement-specific key if a backdrop was not verified at build time', () => {
+  const fallback = functions('src/telescope/telescope-osd-bridge.ts', ['sceneRenderKey'], {
+    ...policy, ...goldRoom, ...bitmapScenePolicy(), pitPart, wrapsCaveTexture: false,
+  });
+  const scene = { key: 'general/friendroom', name: 'friendroom', x: -2048, y: 512, width: 512, height: 512 };
+  expect(fallback.sceneRenderKey(scene, 42, true)).toBe(bridge.sceneRenderKey(scene, 42, false));
+  expect(fallback.sceneRenderKey(scene, 42, true)).not.toBe(fallback.sceneRenderKey({ ...scene, x: scene.x + 256 }, 42, true));
 });
 
 it('isolates corrected, placement-specific room caches without changing unrelated scene keys', () => {

@@ -4,12 +4,33 @@ import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { sceneInputFingerprint } from "./telescope-scene-provenance.mjs";
 import { createBuildCache } from "./vite-build-cache.ts";
+import type { buildRuntimeAssets, RuntimeAssetIndex } from "./runtime-assets.ts";
 
-export function createSceneInputs(root: string) {
+type Assets = Awaited<ReturnType<typeof buildRuntimeAssets>>;
+
+/** Only the archived 256 × 256 source has been verified to repeat in the
+ * carved-room compositor. Look inside the already prepared archive page. */
+export function verifiedCaveTexture({ assets, manifests }: Assets): boolean {
+  const manifest = manifests.main && assets.get(manifests.main.file);
+  if (!manifest) return false;
+  const index: RuntimeAssetIndex = JSON.parse(manifest.toString());
+  const range = index.entries['data/weather_gfx/background_cave_02.png'];
+  if (!range) return false;
+  const [page, offset, length] = range;
+  const descriptor = index.pages[page];
+  const bytes = descriptor && assets.get(descriptor.file)?.subarray(offset, offset + length);
+  return !!bytes && bytes.length >= 24 && bytes.readUInt32BE(16) === 256 && bytes.readUInt32BE(20) === 256 &&
+    createHash('sha256').update(bytes).digest('hex') === 'b6df396384b77898d9d9b79cd3e2cce86cbf17017b80733116e9801d47ed0d78';
+}
+
+export function createSceneInputs(root: string, archives?: { read(): Promise<Assets> }) {
   return createBuildCache(async () => {
     const files: string[] = [];
-    const fingerprint = await sceneInputFingerprint(root, (file: string) => files.push(file));
-    return { fingerprint, files };
+    const [fingerprint, contents] = await Promise.all([
+      sceneInputFingerprint(root, (file: string) => files.push(file)),
+      archives?.read(),
+    ]);
+    return { fingerprint, files, wrapsCaveTexture: !!contents && verifiedCaveTexture(contents) };
   });
 }
 
@@ -37,10 +58,10 @@ export function telescopeScenesPlugin(root: string, inputs = createSceneInputs(r
       // Scene preparation itself imports the data bridge. This identity must
       // be available before the prepared pack/manifest exists.
       if (id !== internal && id !== "\0" + identity) return;
-      const { fingerprint, files } = await inputs.read();
+      const { fingerprint, files, wrapsCaveTexture } = await inputs.read();
       for (const file of files) this.addWatchFile(file);
       if (id === "\0" + identity)
-        return `export const provenance = ${JSON.stringify(fingerprint)};`;
+        return `export const provenance = ${JSON.stringify(fingerprint)}; export const wrapsCaveTexture = ${wrapsCaveTexture};`;
       const dir = resolve(root, "build_data/telescope-scenes");
       let manifest: any;
       try {

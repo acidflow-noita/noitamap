@@ -14,6 +14,7 @@ declare module "virtual:noitamap-scene-assets" {
   export const packs: Record<"full" | "approx" | "pixels", { url: string; scenes: number; bytes: number }>;
 }
 declare module "virtual:noitamap-telescope-asset-identity" {
+  export const wrapsCaveTexture: boolean;
   export const provenance: string;
 }
 declare module 'virtual:instant-terrain-shaders' {

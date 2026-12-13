@@ -46,8 +46,8 @@ console.log(`[vite] telescope fork: ${TELESCOPE_DIR}`);
 
 // The page and nested worker builds consume the same immutable inputs. Share
 // preparation within one build; each root/watch build invalidates these caches.
-const sceneInputs = createSceneInputs(import.meta.dirname);
 const runtimeAssetInputs = createRuntimeAssetInputs(import.meta.dirname);
+const sceneInputs = createSceneInputs(import.meta.dirname, runtimeAssetInputs);
 const telescopeDirectories = [TELESCOPE_JS, resolve(import.meta.dirname, "lib/noita-telescope-vm/js")];
 const generatorInputsPlugin = () => telescopeInputsPlugin(import.meta.dirname, telescopeDirectories, runtimeAssetInputs);
 const browserTelescopePlugin = () => withFilter(

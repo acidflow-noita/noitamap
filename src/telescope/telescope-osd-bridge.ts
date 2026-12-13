@@ -1,3 +1,4 @@
+import { wrapsCaveTexture } from "virtual:noitamap-telescope-asset-identity";
 import { primeSearchText } from '../search/world-search';
 import { entranceBackdrops } from './entrance-backdrops';
 import { loadOnce } from './load-once';
@@ -1799,8 +1800,20 @@ function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false):
     return `${key}|shop-biome-v1|${biome}`;
   }
   if (scene.key === GOLD_ROOM_REPAIR_KEY) return `${key}|${scene.x ?? 0},${scene.y ?? 0}`;
-  // Cave textures are phased in world space. Bypass old black room bitmaps.
-  return carvedRoomBiome(scene.key) ? `${key}|friend-bg-v1|${scene.x ?? 0},${scene.y ?? 0}` : key;
+  const cavern = carvedRoomBiome(scene.key);
+  if (!cavern) return key;
+  // The painter forces these rooms to the same 256 x 256 cave texture.
+  // Preserve its phase for negative coordinates and retain every material
+  // replacement. The artwork above the texture is local to the scene.
+  if (separateEdges && wrapsCaveTexture && scene.name === scene.key.slice('general/'.length) && Number.isSafeInteger(scene.x) && Number.isSafeInteger(scene.y)
+      && BIOME_BACKGROUND_MAP[cavern] === 'data/weather_gfx/background_cave_02.png'
+      && (!scene.imgElement || scene.imgElement === getPixelSceneData(scene.key)?.imgElement)) {
+    const layers = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
+    const { background, mid, visual } = { ...pixelSceneConfig.layers, ...layers };
+    const variant = (vk || 'biome=general').replace(/biome=[^&]+/, 'biome=' + cavern);
+    return `${scene.key}|friend-bg-v2|${variant}|${scene.width}x${scene.height}|${scene.x & 255},${scene.y & 255}|${+background}${+mid}${+visual}`;
+  }
+  return `${key}|friend-bg-v1|${scene.x ?? 0},${scene.y ?? 0}`;
 }
 
 /**

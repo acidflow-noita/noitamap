@@ -6,6 +6,7 @@ import JSZip from 'jszip';
 import { build } from 'vite';
 import { afterEach, expect, it, vi } from 'vitest';
 import { archiveFiles, buildRuntimeAssets, type RuntimeAssetIndex } from '../build_scripts/runtime-assets';
+import { verifiedCaveTexture } from '../build_scripts/vite-telescope-scenes';
 import { dataArchivesPlugin } from '../build_scripts/vite-data-archives';
 
 const roots: string[] = [];
@@ -26,6 +27,20 @@ async function fixture() {
   return root;
 }
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+
+it('shares only the verified 256px cave backdrop and keeps other assets eligible for the ordinary path', async () => {
+  const root = await fixture(), path = 'data/weather_gfx/background_cave_02.png';
+  const bytes = await (await JSZip.loadAsync(await readFile('public/data.zip'))).file(path)!.async('nodebuffer');
+  expect(verifiedCaveTexture(await buildRuntimeAssets(root))).toBe(false);
+  await archive(root, 'main', { [path]: bytes });
+  expect(verifiedCaveTexture(await buildRuntimeAssets(root))).toBe(true);
+  bytes[bytes.length - 1] ^= 1;
+  await archive(root, 'main', { [path]: bytes });
+  expect(verifiedCaveTexture(await buildRuntimeAssets(root))).toBe(false);
+  bytes.writeUInt32BE(512, 16);
+  await archive(root, 'main', { [path]: bytes });
+  expect(verifiedCaveTexture(await buildRuntimeAssets(root))).toBe(false);
+});
 
 it('serves biome artwork in one page and changes its revision when a standalone image changes', async () => {
   const root = await fixture(), dir = resolve(root, 'public/biome_bg');
