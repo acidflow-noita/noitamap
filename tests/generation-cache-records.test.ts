@@ -53,6 +53,20 @@ it('exposes a read hint before the pages are filled but never accepts a truncate
   expect(hint).toHaveBeenCalledTimes(2);
 });
 
+it('previews validated group counts in result order, including empty worlds, before reading any pages', async () => {
+  const fixture = generationCacheDB(), storage = owner(), value = entry(1025);
+  await writeGenerationCache(storage, fixture.db, 'generations', value);
+  const header = [...fixture.records.values()].find(record => record.format)!;
+  header.arrays.unshift(header.arrays.splice(1, 1)[0]); // move only the empty world, leaving page numbers intact
+  const reads = vi.spyOn(storage, 'read');
+  const hint = vi.fn((_header, groups) => {
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(groups).toEqual([['0,0', 1025], ['-1,-1', 0]]);
+  });
+  expect(await readGenerationCache(storage, fixture.db, 'generations', value.cacheKey, hint)).toEqual(value);
+  expect(hint).toHaveBeenCalledOnce();
+});
+
 it('reads an untouched legacy generation and replaces it atomically with pages', async () => {
   const fixture = generationCacheDB(), storage = owner(), original = entry(4);
   fixture.records.set(original.cacheKey, structuredClone(original));
@@ -121,14 +135,19 @@ it('uses the stored page size so future batch tuning does not invalidate existin
   expect(await readGenerationCache(storage, fixture.db, 'generations', original.cacheKey)).toEqual(original);
 });
 
-it.each(['version', 'size', 'missing world'])('rejects a malformed %s manifest as a miss', async damage => {
+it.each(['version', 'size', 'missing world', 'duplicate', 'length', 'empty'])('rejects a malformed %s manifest before previewing', async damage => {
   const fixture = generationCacheDB(), storage = owner(), original = entry(100);
   await writeGenerationCache(storage, fixture.db, 'generations', original);
   const header = [...fixture.records.values()].find(record => record.format)!;
   if (damage === 'version') header.format = 'unsupported';
   else if (damage === 'size') header.pageItems = 0;
+  else if (damage === 'duplicate') header.arrays.push(header.arrays[0]);
+  else if (damage === 'length') header.arrays[0].length = 2 ** 32;
+  else if (damage === 'empty') header.arrays[0] = null;
   else header.arrays.pop();
-  expect(await readGenerationCache(storage, fixture.db, 'generations', original.cacheKey)).toBeUndefined();
+  const hint = vi.fn();
+  expect(await readGenerationCache(storage, fixture.db, 'generations', original.cacheKey, hint)).toBeUndefined();
+  expect(hint).not.toHaveBeenCalled();
 });
 
 it('expires only the requested seed, including its header, pages and legacy record', async () => {

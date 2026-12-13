@@ -151,7 +151,7 @@ export async function expireGenerationCache(
  * pages are cache misses, never partially usable generation results. */
 export async function readGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, cacheKey: string,
-  onHeader?: (header: Readonly<T>) => void,
+  onHeader?: (header: Readonly<T>, groups?: [string, number][]) => void,
   ahead?: ReadAhead<T>,
 ): Promise<T | undefined> {
   const transaction = db.transaction(storeName, 'readonly');
@@ -164,17 +164,28 @@ export async function readGenerationCache<T extends GenerationEntry>(
     || !Number.isSafeInteger(header.pageItems) || header.pageItems < 1) return;
   const value = header.value;
   if (ahead && (header.arrays.length > 128 || !ahead.accepts(value) || !ahead.fits(header))) return;
-  // Only a hint for independent reads. Never await a consumer inside this
-  // snapshot transaction, and still require every page before returning.
-  onHeader?.(value);
-  const seen = new Set<string>();
+  const counts = { poisByPW: new Map<string, number>(), pixelScenesByPW: new Map<string, number>() };
+  for (const plan of header.arrays) {
+    if (!plan) return;
+    const { section, world, length } = plan;
+    if (!sections.includes(section) || typeof world !== 'string' || !Number.isInteger(length) ||
+        length < 0 || length > 0xffffffff || counts[section].has(world) ||
+        !Object.hasOwn(value[section] ?? {}, world) || !Array.isArray(value[section][world]) || value[section][world].length) return;
+    counts[section].set(world, length);
+  }
+  for (const section of sections) for (const world in value[section])
+    if (Object.hasOwn(value[section], world) && !counts[section].has(world)) return;
+  // Only a hint for independent reads. Use the eventual Object.entries order,
+  // even when pages in the manifest were saved in a different order.
+  if (onHeader) {
+    const groups = header.arrays.length <= 128
+      ? Object.keys(value.poisByPW).map((world): [string, number] => [world, counts.poisByPW.get(world)!])
+      : undefined;
+    onHeader(value, groups);
+  }
   let page = 0;
   let batch: Page[] = [];
   for (const { section, world, length } of header.arrays) {
-    if (!sections.includes(section) || typeof world !== 'string' || !Number.isSafeInteger(length) || length < 0
-      || !Object.hasOwn(value[section] ?? {}, world) || !Array.isArray(value[section][world])
-      || value[section][world].length || seen.has(`${section}/${world}`)) return;
-    seen.add(`${section}/${world}`);
     for (let offset = 0; offset < length;) {
       // Page numbers are consecutive across worlds and sections. One IDB
       // round trip can read several small worlds without cloning a whole seed.
@@ -189,8 +200,6 @@ export async function readGenerationCache<T extends GenerationEntry>(
       offset += values.length;
     }
   }
-  for (const section of sections) for (const world of Object.keys(value[section] ?? {}))
-    if (!seen.has(`${section}/${world}`)) return;
   if (ahead) {
     const proof = { nonce: header.nonce!, pages: page };
     if (!await matchesGenerationProof(storage, store, cacheKey, proof)) return;

@@ -264,21 +264,37 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
   }
 }
 
+type GenerationPreview = Pick<CachedGeneration, 'seed' | 'skyStartedAt' | 'gameMode' | 'ngPlus'> & {
+  groupSizes?: [string, number][];
+  worldSize?: number;
+  parallelWorlds?: number[];
+};
+
 /**
  * Retrieve a cached generation, or null if not found / expired.
  * Restores raw data only — no blob deserialization needed.
  */
 export async function getCachedGeneration(cacheKey: string,
-  onTerrain?: (identity: Pick<CachedGeneration, 'seed' | 'skyStartedAt' | 'gameMode' | 'ngPlus'>) => void,
+  onTerrain?: (identity: GenerationPreview) => void,
 ): Promise<any | null> {
   cacheKey = telescopeCacheKey(cacheKey);
   try {
     const db = await openDB();
-    const notify = (header: Readonly<CachedGeneration>) => {
+    const notify = (header: Readonly<CachedGeneration>, groups?: [string, number][]) => {
       if (!onTerrain || header.bakedPublication || !header.tileLayers?.length ||
           !(Date.now() - header.timestamp <= MAX_AGE_MS)) return;
-      const { seed, skyStartedAt, gameMode, ngPlus } = header;
-      onTerrain({ seed, skyStartedAt, gameMode, ngPlus });
+      const { seed, skyStartedAt, gameMode, ngPlus, worldSize, parallelWorlds } = header;
+      // Only small metadata can start optional I/O. A preview consumer must
+      // never acquire a mutable reference into the saved generation.
+      const preview: GenerationPreview = { seed, skyStartedAt, gameMode, ngPlus };
+      if (groups?.every(([key, count]) => key.length <= 32 && count <= 128 * 1024)) preview.groupSizes = groups;
+      if (Number.isSafeInteger(worldSize) && worldSize > 0 && worldSize <= 512 &&
+          Array.isArray(parallelWorlds) && parallelWorlds.length && parallelWorlds.length <= 128 &&
+          parallelWorlds.every(pw => Number.isSafeInteger(pw) && Math.abs(pw) <= 1024)) {
+        preview.worldSize = worldSize;
+        preview.parallelWorlds = parallelWorlds.slice();
+      }
+      onTerrain(preview);
     };
     let entry: CachedGeneration | undefined;
     if (onTerrain && previous?.entry.cacheKey === cacheKey && canReadAhead()) {
@@ -290,11 +306,11 @@ export async function getCachedGeneration(cacheKey: string,
       const store = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME);
       if (await matchesGenerationProof(storage, store, cacheKey, snapshot.proof).catch(() => false) && owner === epoch) {
         entry = snapshot.entry;
-        notify(entry);
+        notify(entry, Object.entries(entry.poisByPW).map(([world, pois]) => [world, pois.length]));
         performance.mark?.('noitamap.generation.previous-used');
       }
     }
-    entry ??= await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey, notify);
+    entry ??= await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey, onTerrain && notify);
 
     if (!entry) return null;
     if (Date.now() - entry.timestamp > MAX_AGE_MS) {

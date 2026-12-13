@@ -58,6 +58,14 @@ it('hands one independent snapshot to one owner, preserving nested POIs, pixels 
   expect(first).toStrictEqual(baseline);
   expect(sibling).toStrictEqual(baseline);
   expect(notify).toHaveBeenCalledTimes(2);
+  for (const [preview] of notify.mock.calls) {
+    expect(preview).toEqual({ seed: 42, skyStartedAt: 1234, gameMode: 'normal', ngPlus: 0,
+      worldSize: 70, parallelWorlds: [-1, 0, 1], groupSizes: [['0,0', 1]] });
+    preview.parallelWorlds.pop();
+    preview.groupSizes[0][1]++;
+  }
+  expect(first).toStrictEqual(baseline);
+  expect(sibling).toStrictEqual(baseline);
   expect(marked(used)).toBe(1);
   first.poisByPW['0,0'][0].items[0].cards.pop();
   first.tileLayers[0].buffer.fill(0);
@@ -68,6 +76,15 @@ it('hands one independent snapshot to one owner, preserving nested POIs, pixels 
   expect(await api.getCachedGeneration(key, notify)).toStrictEqual(baseline);
   expect(marked(used)).toBe(1);
   release?.();
+});
+
+it('omits oversized preview hints without making ordinary cache restoration depend on them', async () => {
+  const live = generated();
+  await api.cacheGeneration(key, 42, { ...live, parallelWorlds: Array.from({ length: 130 }, (_, i) => i),
+    poisByPW: { ['0'.repeat(200)]: live.poisByPW['0,0'] } });
+  const notify = vi.fn();
+  expect((await api.getCachedGeneration(key, notify))?.seed).toBe(42);
+  expect(notify).toHaveBeenCalledWith({ seed: 42, skyStartedAt: 1234, gameMode: 'normal', ngPlus: 0 });
 });
 
 it('checks the exact committed write, including a same-millisecond replacement in another tab', async () => {
