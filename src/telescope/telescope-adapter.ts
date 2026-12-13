@@ -374,6 +374,9 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   // exact same catalogue before letting a restored map draw or accept clicks.
   const artwork = loadTimed("pixel-scenes", async () => {
     const { installPreparedScenes } = await preparedScenes;
+    // Start the display atlas once here. The parallel-world workers only
+    // place scenes and the art workers load their painter on first use.
+    void pixelSceneMod.initPixelSceneTextures?.();
     await installPreparedScenes(pixelSceneMod, useRenderPerfGeneration());
     bindSceneInputs(pixelSceneMod, potionConfigMod);
   });

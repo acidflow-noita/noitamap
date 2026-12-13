@@ -58,8 +58,8 @@ export async function installPreparedScenes(
   fullPixels: boolean,
   inline = false,
 ): Promise<void> {
-  // Match upstream's asynchronous texture setup, independently of decoding.
-  void sceneModule.initPixelSceneTextures?.();
+  // Placement workers consume scene metadata only. A renderer that paints
+  // material pixels owns the separate atlas and band table initialization.
   installWorkerScenes(
     sceneModule,
     await prepareSceneInputs(fullPixels, inline),
