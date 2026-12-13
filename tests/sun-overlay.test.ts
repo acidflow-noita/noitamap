@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OpenSeadragon from 'openseadragon';
-import { SunOverlay } from '../src/portals/suns/overlay';
+import { prepareSunPreviews, SunOverlay } from '../src/portals/suns/overlay';
 import { SUNS, type SunEffect } from '../src/portals/suns/placements';
 import { sunVisibility } from '../src/portals/suns/visibility';
 import { SunFramePacing } from '../src/portals/suns/frame-pacing';
@@ -59,6 +59,33 @@ function setup(initialScale = 1, visible = true, enabled = true, effects: readon
   } };
 }
 describe('Sun transitions and resource lifetime', () => {
+  it('adopts only the unlocked still already in the camera and fetches the other on entry', () => {
+    const { viewer, canvas, factory, move } = setup(1, true, false);
+    overlay!.destroy();
+    expect(prepareSunPreviews(viewer, SUNS, [])).toBeUndefined();
+    expect(prepareSunPreviews(viewer, SUNS, ['dark_sun'])?.size).toBe(0);
+    expect(prepareSunPreviews(viewer, [SUNS[1]], ['sun'])?.size).toBe(0);
+    const previews = prepareSunPreviews(viewer, SUNS, ['sun', 'dark_sun'])!;
+    expect([...previews.keys()]).toEqual(['sun']);
+    const early = previews.get('sun')!;
+    expect(early.src).toContain('sun-preview.webp');
+    expect(early.isConnected).toBe(false);
+    overlay = new SunOverlay(viewer, 618, factory, false, ['sun', 'dark_sun'], SUNS, previews);
+    expect(canvas.querySelector('[data-effect="sun"] img')).toBe(early);
+    const other = canvas.querySelector<HTMLImageElement>('[data-effect="dark_sun"] img')!;
+    expect(other.hasAttribute('src')).toBe(false);
+    move(1, SUNS[1]);
+    expect(other.src).toContain('dark-sun-preview.webp');
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('skips offscreen and hidden opening previews', () => {
+    const { viewer } = setup(1, false, false);
+    expect(prepareSunPreviews(viewer, SUNS, ['sun', 'dark_sun'])?.size).toBe(0);
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    expect(prepareSunPreviews(viewer, SUNS, ['sun', 'dark_sun'])).toBeUndefined();
+  });
+
   it('skips projection on overview pans and resumes weather when zooming back in', () => {
     vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }));
     const { viewer, handlers } = setup(1, true, false, ['sun']);

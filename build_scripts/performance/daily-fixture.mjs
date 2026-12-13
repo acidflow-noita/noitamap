@@ -290,6 +290,26 @@ export function readyForMapMeasurement({ seed, worlds, requireSky = false }) {
     probe.usable = undefined;
     return false;
   }
+  // At overview zoom the quest sites use still images. A complete DZI can
+  // land several frames before the visible Sun or Dark Sun is decoded.
+  const sites = document.querySelectorAll('.noitamap-suns:not([hidden]) [data-effect]:not([hidden])');
+  let waiting = false;
+  for (const site of sites) {
+    if (site.querySelector('canvas:not([hidden])')) continue;
+    const image = site.querySelector('img');
+    if (!image?.complete || !image.naturalWidth) { waiting = true; continue; }
+    if (!image.decode) continue;
+    const previews = probe.sunPreviews ??= new WeakMap();
+    if (!previews.has(image)) {
+      previews.set(image, false);
+      void image.decode().then(() => previews.set(image, true), () => {});
+    }
+    if (!previews.get(image)) waiting = true;
+  }
+  if (waiting) {
+    probe.usable = undefined;
+    return false;
+  }
   if (probe.usable == null && h.isBakedSeed()) {
     const baked = viewer.world._items.filter(item => item.source?.__bakedDzi ||
       /(?:daily|previous-daily)-(?:left|middle|right)\./.test(String(item.source?.tilesUrl)));

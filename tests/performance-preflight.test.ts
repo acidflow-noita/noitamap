@@ -34,7 +34,7 @@ it('rejects an incomplete static world, undrawn tile or missing sky even with re
   const gen = { seed: 5, poisByPW: { '0,0': [] }, pixelScenesByPW: { '0,0': [] } };
   vi.stubGlobal('window', { __mapPerformance: probe, noitamap: { getGeneration: () => gen },
     __noitamap: { osd: viewer, getSeedParams: () => args, isBakedSeed: () => false } });
-  vi.stubGlobal('document', { querySelector: () => null, getElementById: () => null });
+  vi.stubGlobal('document', { querySelectorAll: () => [], querySelector: () => null, getElementById: () => null });
   try {
     expect(readyForMapMeasurement(args)).toBe(false);
     loaded = true;
@@ -59,7 +59,7 @@ it('waits for loaded, visible Daily artwork after a display reset and samples on
   const generation = { seed: 7, poisByPW: { '0,0': [] }, pixelScenesByPW: { '0,0': [] } };
   vi.stubGlobal('window', { __mapPerformance: probe, noitamap: { getGeneration: () => generation },
     __noitamap: { osd: viewer, getSeedParams: () => args, isBakedSeed: () => true } });
-  vi.stubGlobal('document', { querySelector: () => null, createElement: () => ({ getContext: () => context }),
+  vi.stubGlobal('document', { querySelectorAll: () => [], querySelector: () => null, createElement: () => ({ getContext: () => context }),
     getElementById: () => ({ classList: { contains: () => fading } }) });
   try {
     expect(readyForMapMeasurement(args)).toBe(false);
@@ -197,4 +197,38 @@ describe('performance prerequisite reporting', () => {
     expect(dailyOverviewUrls(daily, { width: 1280, height: 800 })[0]).toContain('/custom_tiles/0/0_0.webp');
     expect(() => dailyOverviewUrls(daily, { width: 1e9, height: 1e9 })).toThrow('bounded fixture');
   });
+});
+
+it('waits for both visible Sun stills to decode but accepts an already rendered live canvas', async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const first = { complete: false, naturalWidth: 0, decode: vi.fn(async () => {}) };
+  const second = { complete: true, naturalWidth: 512, decode: vi.fn(() => pending) };
+  let animated = false;
+  const sites = [first, second].map((image, index) => ({
+    querySelector: (selector: string) => selector === 'img' ? image : animated && index === 0 ? {} : null,
+  }));
+  const probe = { usable: 1 as number | undefined }, args = { seed: 7, worlds: [0] };
+  const viewer = { world: { _items: [] } };
+  const generation = { seed: 7, poisByPW: { '0,0': [] }, pixelScenesByPW: { '0,0': [] } };
+  vi.stubGlobal('window', { __mapPerformance: probe, noitamap: { getGeneration: () => generation },
+    __noitamap: { osd: viewer, getSeedParams: () => args, isBakedSeed: () => false } });
+  vi.stubGlobal('document', { querySelectorAll: () => sites, querySelector: () => null, getElementById: () => null });
+  try {
+    expect(readyForMapMeasurement(args)).toBe(false);
+    expect(probe.usable).toBeUndefined();
+    first.complete = true;
+    expect(readyForMapMeasurement(args)).toBe(false);
+    first.naturalWidth = 512;
+    expect(readyForMapMeasurement(args)).toBe(false);
+    await Promise.resolve();
+    expect(readyForMapMeasurement(args)).toBe(false);
+    finish(); await pending;
+    expect(readyForMapMeasurement(args)).toBe(true);
+    expect(second.decode).toHaveBeenCalledOnce();
+    first.complete = false;
+    expect(readyForMapMeasurement(args)).toBe(false);
+    animated = true;
+    expect(readyForMapMeasurement(args)).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
 });

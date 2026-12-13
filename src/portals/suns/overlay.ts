@@ -17,6 +17,39 @@ interface Viewer extends MoonViewer {
   canvas: HTMLElement;
   viewport: { pixelFromPoint(point: OSD.Point, current?: boolean): { x: number; y: number }; getFlip?(): boolean };
 }
+export type SunPreviews = Map<SunEffect, HTMLImageElement>;
+
+function cameraFor(viewer: Viewer) {
+  const width = viewer.canvas.clientWidth, height = viewer.canvas.clientHeight;
+  const matrix = readCameraMatrix((x, y) => viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true),
+    width, viewer.viewport.getFlip?.());
+  return { width, height, matrix };
+}
+
+function makePreview() {
+  const image = document.createElement('img');
+  image.alt = '';
+  image.decoding = 'async';
+  image.draggable = false;
+  return image;
+}
+
+/** Start only the stills visible at this camera. The overlay adopts these
+ * exact image elements when the matching map finishes installing. */
+export function prepareSunPreviews(viewer: Viewer, sites: readonly SunPlacement[], effects: readonly SunEffect[]) {
+  if (!sites.length || !effects.length || document.hidden) return;
+  const { width, height, matrix } = cameraFor(viewer);
+  const previews: SunPreviews = new Map();
+  for (const site of sites) {
+    if (!effects.includes(site.effect) || !sunVisibility(site, matrix, width, height, false).visible) continue;
+    const image = makePreview();
+    image.src = PREVIEWS[site.effect];
+    void image.decode?.().catch(() => {});
+    previews.set(site.effect, image);
+  }
+  return previews;
+}
+
 type Figure = {
   sun: SunPlacement; element: HTMLDivElement; preview: HTMLImageElement; canvas: HTMLCanvasElement;
   context: ImageBitmapRenderingContext | null; hasFrame: boolean; active: boolean; prepare: boolean;
@@ -47,21 +80,20 @@ export class SunOverlay {
   private submittedAt = 0;
   private moons: MoonForeground;
   constructor(private viewer: Viewer, private seed: number, private factory = makeWorker, enabled = true,
-    effects: readonly SunEffect[] = [], sites: readonly SunPlacement[] = SUNS) {
+    effects: readonly SunEffect[] = [], sites: readonly SunPlacement[] = SUNS, previews?: SunPreviews) {
     this.enabled = enabled;
     this.layer.className = 'noitamap-suns';
     this.layer.setAttribute('aria-hidden', 'true');
     Object.assign(this.layer.style, { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' });
     this.moons = new MoonForeground(viewer, sites.map(sun => sun.effect).filter(effect => !effects.includes(effect)));
     this.figures = sites.filter(sun => effects.includes(sun.effect)).map(sun => {
-      const element = document.createElement('div'), preview = document.createElement('img'), canvas = document.createElement('canvas');
+      const element = document.createElement('div'), preview = previews?.get(sun.effect) ?? makePreview(), canvas = document.createElement('canvas');
       element.dataset.effect = sun.effect;
       Object.assign(element.style, { position: 'absolute', width: `${SUN_FRAME_SIZE}px`, height: `${SUN_FRAME_SIZE}px`,
         transformOrigin: '0 0', isolation: 'isolate' });
       // The map intentionally pixelates terrain tiles. Dust's smooth Sun sprites
       // must override that rule on both the initial still and live bitmap.
       for (const image of [preview, canvas]) Object.assign(image.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', imageRendering: 'auto' });
-      preview.alt = ''; preview.decoding = 'async'; preview.draggable = false;
       canvas.hidden = true;
       element.append(preview, canvas); this.layer.append(element);
       return { sun, element, preview, canvas, context: null, hasFrame: false, active: false, prepare: false,
@@ -93,9 +125,7 @@ export class SunOverlay {
   }
   private update = () => {
     if (this.destroyed) return;
-    const width = this.viewer.canvas.clientWidth, height = this.viewer.canvas.clientHeight;
-    const matrix = readCameraMatrix((x, y) => this.viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true),
-      width, this.viewer.viewport.getFlip?.());
+    const { width, height, matrix } = cameraFor(this.viewer);
     this.layer.hidden = document.hidden;
     if (!this.layer.hidden) this.moons.update(matrix, width, height);
     for (const figure of this.figures) {

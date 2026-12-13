@@ -14,6 +14,7 @@ function barrier() {
 function bridgeLifecycle(dependencies: Record<string, unknown>) {
   dependencies = {
     pixelSceneConfig: { enabled: true, layers: { background: true } }, addMinesEntranceBackdrops: async () => {},
+    prepareVisibleSuns: () => undefined, getActiveSunUnlocks: () => [],
     minesEntranceTiles: () => [], buildSceneBitmaps: async () => null, clearLiquidWobble: vi.fn(), ...dependencies,
   };
   const source = createSourceFile('bridge.ts', readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8'), ScriptTarget.Latest);
@@ -182,7 +183,7 @@ function presentationFixture(instant = true) {
     prepareSceneEdges: vi.fn(async () => ({ dispose: vi.fn() })),
     buildMarkerData: vi.fn(async () => ({ originX: 0, originY: 0, bboxWidth: 100 })),
     addOrbOverlays: vi.fn(), installClickHandler: vi.fn(), rebuildHighValueOverlays: vi.fn(),
-    createMarkerTileSource: vi.fn(() => ({})), installPortalAnimations: vi.fn(),
+    createMarkerTileSource: vi.fn(() => ({})), installPortalAnimations: vi.fn(), prepareVisibleSuns: vi.fn(),
     clearLiquidWobble: vi.fn(), installLiquidWobble: vi.fn(),
     getActiveSunUnlocks: vi.fn(() => ['sun', 'dark_sun']), getActiveDescriptor: () => 'all',
     isSimplisticBackground: () => false, capturedWaterMap: () => 'dynamic-main-branch',
@@ -203,6 +204,21 @@ function presentationFixture(instant = true) {
 }
 
 describe('terrain before live POIs', () => {
+  it('starts in-view Sun previews before artwork is ready and hands the same images to the current overlay', async () => {
+    const f = presentationFixture();
+    const previews = new Map([['sun', {}]]);
+    f.prepareVisibleSuns.mockReturnValue(previews);
+    const opening = f.start();
+    expect(f.prepareVisibleSuns).toHaveBeenCalledExactlyOnceWith(f.viewer, f.result, ['sun', 'dark_sun']);
+    expect(f.installPortalAnimations).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(f.module.addInstantTerrain).toHaveBeenCalledOnce());
+    f.artwork.resolve();
+    await f.calls[0][9];
+    f.calls[0][6]();
+    await opening;
+    expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, f.result, ['sun', 'dark_sun'], true, previews);
+  });
+
   it('removes only seed-owned layers on a regular reseed, including a baked layer still attaching', () => {
     const f = presentationFixture();
     const base = { source: { tilesUrl: 'https://dynamic-main-branch-middle.acidflow.stream/map_files/' } };
@@ -596,7 +612,7 @@ describe('same-seed marker request ownership', () => {
     expect(f.window.dispatchEvent).not.toHaveBeenCalled();
     expect(f.installClickHandler).toHaveBeenCalledOnce();
     expect(f.bridge.markers().result).toBe(f.result);
-    expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, initial, ['sun', 'dark_sun'], true);
+    expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, initial, ['sun', 'dark_sun'], true, undefined);
     expect(f.installLiquidWobble).toHaveBeenCalledOnce();
     expect(f.viewer.world.removeItem).toHaveBeenCalledWith(f.oldImage);
   });

@@ -3,7 +3,7 @@ import { isPortalAnimations, onPortalAnimationsChange } from '../portal-animatio
 import type { PortalSeed } from './placements';
 import type { PortalGPUOverlay, PortalGPUStats } from './overlay';
 import type { PortalBackgroundPatches } from './background-patches';
-import { SunOverlay } from './suns/overlay';
+import { prepareSunPreviews, SunOverlay, type SunPreviews } from './suns/overlay';
 import { questSunSites, type SunEffect, type SunPlacement } from './suns/placements';
 export interface PortalGPUState {
   enabled:boolean; status:'off'|'waiting'|'loading'|'running'|'error'; error:string|null; stats:PortalGPUStats|null;
@@ -55,10 +55,15 @@ export function setPortalGPUEnabled(enabled:boolean):void {
   if(enabled)void start();else stop();
 }
 function sunAnimationsAllowed(){return new URLSearchParams(location.search).get('sunEffects')!=='0';}
-function startSuns(){
+export function prepareVisibleSuns(viewer: any, current: PortalSeed, effects: readonly SunEffect[]) {
+  if (isSpoilerFree() || !effects.length) return;
+  return prepareSunPreviews(viewer, questSunSites(current.pixelScenesByPW?.['0,0'] ?? []), effects);
+}
+
+function startSuns(previews?: SunPreviews){
   suns?.destroy();suns=null;
   if(owner&&seed&&sunSites.length)
-    suns=new SunOverlay(owner,seed.seed,undefined,state.enabled&&sunAnimationsAllowed(),isSpoilerFree()?[]:sunUnlocks,sunSites);
+    suns=new SunOverlay(owner,seed.seed,undefined,state.enabled&&sunAnimationsAllowed(),isSpoilerFree()?[]:sunUnlocks,sunSites,previews);
 }
 /** Unlock changes are presentation-only and must not restart portal workers. */
 export function setSunUnlocks(effects:readonly SunEffect[]):void {
@@ -74,11 +79,11 @@ export function clearPortalAnimations():void {
   publish({status:state.enabled?'waiting':'off',stats:null,error:null});
 }
 /** A neutral terrain surface always gets its quest foregrounds. The setting only controls animation. */
-export function installPortalAnimations(viewer:any,current:PortalSeed,effects:readonly SunEffect[]=[],neutralMoons=true):void {
+export function installPortalAnimations(viewer:any,current:PortalSeed,effects:readonly SunEffect[]=[],neutralMoons=true,previews?:SunPreviews):void {
   clearPortalAnimations();owner=viewer;seed=current;owner.addHandler('destroy',clearPortalAnimations);
   sunUnlocks=[...effects];
   sunSites=neutralMoons?questSunSites(current.pixelScenesByPW?.['0,0']??[]):[];
-  startSuns();
+  startSuns(previews);
   if(state.enabled)void start();
 }
 onPortalAnimationsChange(setPortalGPUEnabled);

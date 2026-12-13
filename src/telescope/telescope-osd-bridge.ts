@@ -13,7 +13,7 @@ import { entranceInput, MINE_ENTRANCE_SUFFIX, backdropCropKey, renderEntranceTil
 import type { SceneEdgeWorld } from './scene-material-edges';
 import { visibleWorldSpan } from "./world-coverage";
 import * as bootstrap from "../bootstrap";
-import { clearPortalAnimations, installPortalAnimations } from "../portals";
+import { clearPortalAnimations, installPortalAnimations, prepareVisibleSuns } from "../portals";
 import { clearLiquidWobble, installLiquidWobble } from "../liquids";
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
 import { capturedWaterMap } from "../liquids/capture-identity";
@@ -4929,6 +4929,10 @@ export async function renderGenerationResult(
   let fallbackRender: Promise<void> | undefined;
   clearLiquidWobble();
   clearPortalAnimations();
+  // Only the main world owns the two quest sites. Older bakes already
+  // contain their Moons and remain viewable until their next bake.
+  const neutralMoons = !bakedDZIs?.length || bakedDZIs.some(region => region.pw === 0 && region.neutralMoons);
+  const previews = neutralMoons ? prepareVisibleSuns(viewer, result, getActiveSunUnlocks()) : undefined;
   clearInstantTerrain();
   clearTerrainPngEncoders();
   (window as any).__osdViewer = viewer;
@@ -5350,10 +5354,7 @@ export async function renderGenerationResult(
     }
     if (currentGenerationId !== generationId) return;
 
-    // Only the main world owns the two quest sites. Older bakes already
-    // contain their Moons and remain viewable until their next bake.
-    const neutralMoons = !bakedDZIs?.length || bakedDZIs.some(region => region.pw === 0 && region.neutralMoons);
-    installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons);
+    installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons, previews);
     installLiquidWobble(viewer, {
       capture: isSimplisticBackground() ? null : capturedWaterMap(result),
       exclusions: bounds => liquidMarkerExclusions(activeMarkerData, bounds),
