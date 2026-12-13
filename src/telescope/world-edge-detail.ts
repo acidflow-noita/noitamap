@@ -12,15 +12,18 @@ import { createEdgeMaterialReader, edgeLatticeWindow } from './native-edge-patch
 import { sharedCpuTerrainPool } from './cpu-terrain-client';
 import { serializeTileLayer } from './tile-layer-cache';
 import type { TerrainWorkerContext } from './terrain-worker-pool';
+import { edgePatchRegion, edgeSize as size, nativeAreaBudget, takeEdgePatches,
+  type EdgeBounds as Bounds, type EdgePixels } from './edge-patch-cache';
 import { readWorldParts, saveWorldParts } from './prepared-world-cache';
 import { createGenerationCheckpoint } from './generation-task';
 
-type Bounds = { left: number; top: number; right: number; bottom: number };
-// Four patches cover a 512px Noita chunk and fit 16-bit pixel positions.
-const size = 256;
-const nativeAreaBudget = 512 * 128 * 128;
-
-type EdgePixels = { colors: Uint32Array; positions?: Uint16Array };
+function validEdgePixels(value: EdgePixels | null) {
+  if (value === null) return true;
+  if (!(value?.colors instanceof Uint32Array)) return false;
+  if (value.positions === undefined) return value.colors.length === size * size;
+  return value.positions instanceof Uint16Array && value.colors.length > 0 &&
+    value.colors.length === value.positions.length && value.colors.length <= size * size;
+}
 
 function storePixels(image: ImageData): EdgePixels | null {
   const rgba = new Uint32Array(image.data.buffer, image.data.byteOffset, size * size);
@@ -47,7 +50,7 @@ function edgeCanvas() {
  * edge pass in fixed world coordinates. One completed patch can be drawn at
  * any magnification. Bare baked DZIs already contain these pixels. */
 export function createWorldEdgeDetail(result: GenerationResult, load: () => Promise<SceneEdgeWorld>,
-  masks: () => Promise<StaticTerrainMask[]>, redraw: () => void, partPrefix?: string) {
+  masks: () => Promise<StaticTerrainMask[]>, redraw: () => void, partPrefix?: string, openingOwner?: object) {
   const bounds = { left: (Math.min(...result.parallelWorlds) * result.worldSize - result.worldCenter) * 512,
     right: ((Math.max(...result.parallelWorlds) + 1) * result.worldSize - result.worldCenter) * 512,
     top: WORLD_TOP - WORLD_HEIGHT, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
@@ -128,10 +131,13 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   type Request = { promise: Promise<EdgePixels | null>; callers: Set<() => boolean>; retired: boolean };
   const pending = new Map<string, Request>();
   const world = result.worldCacheKey;
-  async function restore(keys: string[]) {
+  async function restore(keys: string[], region?: Bounds) {
     if (!world || !partPrefix || !keys.length) return;
-    const hits = await readWorldParts<EdgePixels | null>(world, partPrefix, keys);
-    if (!disposed) for (const [key, value] of hits) if (!cached.has(key)) cached.set(key, value);
+    const pendingRead = region && openingOwner && takeEdgePatches(openingOwner, world, partPrefix, region);
+    openingOwner = undefined;
+    const hits = await (pendingRead ?? readWorldParts<EdgePixels | null>(world, partPrefix, keys));
+    if (!disposed) for (const [key, value] of hits)
+      if (!cached.has(key) && validEdgePixels(value)) cached.set(key, value);
   }
   async function render(x: number, y: number, wanted: () => boolean) {
     const plane = planeAtWorldY(y);
@@ -229,14 +235,14 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         list.push({ x, y });
     return list;
   }
-  async function preparePatches(ready: { x: number; y: number }[], wanted: () => boolean) {
+  async function preparePatches(ready: { x: number; y: number }[], wanted: () => boolean, region?: Bounds) {
     const missing = ready.map(({ x, y }) => x + ',' + y).filter(key => !cached.has(key));
     const fresh = new Map<string, EdgePixels | null>();
     if (world && partPrefix && missing.length) {
       // A slow or unavailable disk must never hold the camera. Late hits can
       // still satisfy patches the workers haven't reached.
       let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([restore(missing), new Promise<void>(done => { timer = setTimeout(done, 32); })]);
+      await Promise.race([restore(missing, region), new Promise<void>(done => { timer = setTimeout(done, 32); })]);
       clearTimeout(timer);
     }
     let next = 0;
@@ -265,19 +271,12 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   const contains = (outer: Bounds | undefined, inner: Bounds) => !!outer && inner.left >= outer.left
     && inner.top >= outer.top && inner.right <= outer.right && inner.bottom <= outer.bottom;
   function regionFor(area: Bounds, displayWidth: number, displayHeight: number) {
-    const left = Math.max(bounds.left, Math.floor(area.left / size) * size);
-    const top = Math.max(bounds.top, Math.floor(area.top / size) * size);
-    const right = Math.min(bounds.right, Math.ceil(area.right / size) * size);
-    const bottom = Math.min(bounds.bottom, Math.ceil(area.bottom / size) * size);
+    const region = edgePatchRegion(area, displayWidth, displayHeight, bounds);
+    if (!region) return;
+    const { left, top, right, bottom } = region;
     const count = (right - left) * (bottom - top) / (size * size);
-    const quantum = 128;
-    const extent = (start: number, end: number, min: number, max: number) =>
-      Math.min(max, Math.ceil(end / quantum) * quantum) - Math.max(min, Math.floor(start / quantum) * quantum);
-    const nativeArea = extent(area.left, area.right, bounds.left, bounds.right) * extent(area.top, area.bottom, bounds.top, bounds.bottom);
-    const screenBudget = (Math.ceil(displayWidth / quantum) + 1) * (Math.ceil(displayHeight / quantum) + 1) * quantum * quantum;
-    if (left >= right || top >= bottom || nativeArea > Math.max(nativeAreaBudget, screenBudget)) return;
     cacheLimit = Math.max(cacheLimit, count);
-    return { left, top, right, bottom };
+    return region;
   }
   function prepare(area: Bounds, displayWidth: number, displayHeight: number, currentSeed = () => true): Promise<void> {
     const region = regionFor(area, displayWidth, displayHeight);
@@ -293,7 +292,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     const wanted = () => !disposed && currentSeed() && preparation?.area === region;
     let added = false;
     const done = Promise.resolve().then(async () => {
-      await preparePatches(ready, wanted);
+      await preparePatches(ready, wanted, region);
       if (!wanted()) return;
       for (const { x, y } of ready) {
         const pixels = cached.get(x + ',' + y);

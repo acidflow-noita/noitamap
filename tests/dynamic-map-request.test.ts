@@ -12,6 +12,7 @@ vi.mock('../src/pillars-unlocks', () => ({ getPillarFlagsFromURL: vi.fn() }));
 vi.mock('../src/unlocks-toggle', () => ({ beginAltSeed: vi.fn(), prewarmAlt: vi.fn(), resetAltCache: vi.fn() }));
 vi.mock('../src/light-mode', () => ({ isLightMode: () => false }));
 vi.mock('../src/telescope/telescope-osd-bridge', () => ({
+  primeCachedSceneEdges: vi.fn(),
   renderGenerationResult: vi.fn(), clearDynamicOverlays: vi.fn(), cancelPendingDynamicTerrain: vi.fn(), getAllPOIsFlat: vi.fn(),
   hasDynamicOverlays: vi.fn(), ensurePersistentBiomeBackgrounds: vi.fn(),
   resetPersistentBiomeBackgrounds: vi.fn(), prefetchAllSceneBitmaps: vi.fn(), prepareInstantTerrainResources: vi.fn(), prewarmMapPresentation: vi.fn(),
@@ -28,7 +29,7 @@ import { isInstantTerrainEnabled } from '../src/renderer_settings';
 import { ensureTelescopeCacheVersion } from '../src/telescope/telescope-cache-version';
 import { prewarmInstantTerrain, primeTerrainRestore } from '../src/telescope/instant-terrain-backend';
 import { cacheGeneration, getCachedGeneration, readAheadGeneration } from '../src/telescope/tile-cache';
-import { cancelPendingDynamicTerrain, clearDynamicOverlays, hasDynamicOverlays, ensurePersistentBiomeBackgrounds, prefetchAllSceneBitmaps, prepareInstantTerrainResources, renderGenerationResult } from '../src/telescope/telescope-osd-bridge';
+import { primeCachedSceneEdges, cancelPendingDynamicTerrain, clearDynamicOverlays, hasDynamicOverlays, ensurePersistentBiomeBackgrounds, prefetchAllSceneBitmaps, prepareInstantTerrainResources, renderGenerationResult } from '../src/telescope/telescope-osd-bridge';
 
 function pendingSeed() {
   let resolve!: (seed: number) => void;
@@ -169,7 +170,8 @@ describe('independent live-map startup work', () => {
   });
 
   it('starts only the matching header read, discarding it when the remaining pages fail', async () => {
-    const pages = barrier(), cancel = vi.fn();
+    const pages = barrier(), cancel = vi.fn(), cancelEdges = vi.fn();
+    vi.mocked(primeCachedSceneEdges).mockReturnValueOnce(cancelEdges);
     vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
     vi.mocked(primeTerrainRestore).mockReturnValueOnce(cancel);
     vi.mocked(getCachedGeneration).mockImplementationOnce(async (_, preview) => {
@@ -182,11 +184,14 @@ describe('independent live-map startup work', () => {
     });
     const opening = runDynamicMap(42, true, { viewer: {} });
     await vi.waitFor(() => expect(primeTerrainRestore).toHaveBeenCalledOnce());
+    const [key, , signal] = vi.mocked(primeTerrainRestore).mock.calls[0];
+    expect(primeCachedSceneEdges).toHaveBeenCalledExactlyOnceWith(expect.anything(), key, signal);
     expect(JSON.parse(vi.mocked(primeTerrainRestore).mock.calls[0][0]).at(-1)).toBe(123);
     expect(renderGenerationResult).not.toHaveBeenCalled();
     pages.resolve();
     await opening;
     expect(cancel).toHaveBeenCalledOnce();
+    expect(cancelEdges).toHaveBeenCalledOnce();
     expect(generateDynamicMap).toHaveBeenCalledOnce();
   });
 

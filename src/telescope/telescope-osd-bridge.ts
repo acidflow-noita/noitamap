@@ -1,4 +1,5 @@
 import { sceneArtists, releaseSceneArtists } from './scene-art-client';
+import { primeEdgePatches } from "./edge-patch-cache";
 import { preparedWorldPart } from "./prepared-world-cache";
 import { pitPart } from './nightmare-lava-pit';
 import { getScenePngIndex, compositeSceneBitmap, pixelSceneConfig, exitCapsuleBackgrounds } from './scene-art';
@@ -1692,7 +1693,7 @@ function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, curre
   pendingEntrances.set(layout.tileLayers, work);
 }
 
-function sceneFilterConfig(result: GenerationResult) {
+function sceneFilterConfig(result: Pick<GenerationResult, 'worldCacheKey'>) {
   if (!result.worldCacheKey || (pixelSceneConfig.skipFn && pixelSceneConfig.skipFn !== defaultSceneFilter)) return;
   return [!!pixelSceneConfig.skipFn, pixelSceneConfig.enabled, pixelSceneConfig.categories,
     [...pixelSceneConfig.skipNames].sort(), [...pixelSceneConfig.skipBiomes].sort(), isSimplisticBackground()];
@@ -2228,11 +2229,28 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
   } catch (error) { release(); throw error; }
 }
 
-function prepareSceneCamera(osd: any, current: () => boolean, edges: import('./world-edge-detail').WorldEdgeDetail) {
+function sceneEdgeCamera(osd: any) {
   const rect = osd.viewport.getBounds(true), camera = rect.getBoundingBox?.() ?? rect;
   const screen = osd.viewport.getContainerSize(), density = OpenSeadragon.pixelDensityRatio || 1;
-  return edges.prepare({ left: camera.x, top: camera.y, right: camera.x + camera.width,
-    bottom: camera.y + camera.height }, screen.x * density, screen.y * density, current);
+  return [{ left: camera.x, top: camera.y, right: camera.x + camera.width,
+    bottom: camera.y + camera.height }, screen.x * density, screen.y * density] as const;
+}
+
+function sceneEdgePrefix(result: Pick<GenerationResult, 'worldCacheKey'>) {
+  const filter = sceneFilterConfig(result);
+  return filter ? 'native-edges/v1/' + JSON.stringify([...filter, pixelSceneConfig.layers,
+    pixelSceneConfig.layerOverrides]) + '/' : undefined;
+}
+
+export function primeCachedSceneEdges(viewer: OSDViewer, world: string, signal: AbortSignal) {
+  const osd = viewer?.viewer ?? viewer;
+  if (signal.aborted || !osd?.viewport?.getBounds || !osd.viewport.getContainerSize || !pixelSceneConfig.enabled) return;
+  const prefix = sceneEdgePrefix({ worldCacheKey: world });
+  if (prefix) return primeEdgePatches(osd, world, prefix, signal, ...sceneEdgeCamera(osd));
+}
+
+function prepareSceneCamera(osd: any, current: () => boolean, edges: import('./world-edge-detail').WorldEdgeDetail) {
+  return edges.prepare(...sceneEdgeCamera(osd), current);
 }
 
 async function prepareSceneEdges(viewer: OSDViewer, result: GenerationResult, generationId: number, restoring: boolean) {
@@ -2241,11 +2259,8 @@ async function prepareSceneEdges(viewer: OSDViewer, result: GenerationResult, ge
   if (!current()) return;
   const osd = viewer.viewer ?? viewer;
   let world: Promise<SceneEdgeWorld> | undefined;
-  const filter = sceneFilterConfig(result);
-  const edgeConfig = filter ? 'native-edges/v1/' + JSON.stringify([...filter, pixelSceneConfig.layers,
-    pixelSceneConfig.layerOverrides]) + '/' : undefined;
   const edges = api.createWorldEdgeDetail(result, () => world ??= worldEdgesFor(result, current, restoring),
-    () => capturedSceneMasks(result), () => osd.forceRedraw?.(), edgeConfig);
+    () => capturedSceneMasks(result), () => osd.forceRedraw?.(), sceneEdgePrefix(result), restoring ? osd : undefined);
   try { await prepareSceneCamera(osd, current, edges); return edges; }
   catch (error) { edges.dispose(); throw error; }
 }

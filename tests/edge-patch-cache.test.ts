@@ -1,0 +1,125 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createCanvas } from '@napi-rs/canvas';
+import { edgePatchRegion, primeEdgePatches, takeEdgePatches, type EdgePixels } from '../src/telescope/edge-patch-cache';
+import { createWorldEdgeDetail } from '../src/telescope/world-edge-detail';
+import type { GenerationResult } from '../src/telescope/telescope-adapter';
+
+const reads = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }));
+vi.mock('../src/telescope/prepared-world-cache', () => ({ readWorldParts: reads.get, saveWorldParts: reads.save }));
+vi.mock('../src/telescope/mountain-terrain-border', () => ({ createMountainTerrainBorders: () => ({ dispose() {} }) }));
+vi.mock('../src/telescope/mountain-terrain-ownership', () => ({
+  createPixelTerrainOwnership: () => ({ width: 70, owners: new Int16Array(70 * 48).fill(-1) }),
+}));
+vi.mock('noita-telescope-full-pixels/edge_decals.js', () => ({ EDGE_DECAL_HALO: 4 }));
+vi.mock('noita-telescope-full-pixels/generator_config.js', () => ({ GENERATOR_CONFIG: {} }));
+vi.mock('../src/telescope/scene-material-edges', () => ({ paintWorldSceneEdges: vi.fn() }));
+
+const area = { left: -190, top: 1, right: 23, bottom: 205 };
+const region = { left: -256, top: 0, right: 256, bottom: 256 };
+const world = 'world-with-calendar-and-unlocks', prefix = 'native-edges/v1/filters/';
+const pixel: EdgePixels = { colors: new Uint32Array(new Uint8Array([12, 34, 56, 255]).buffer), positions: Uint16Array.of(257) };
+
+beforeEach(() => {
+  vi.stubGlobal('indexedDB', {});
+  vi.stubGlobal('OffscreenCanvas', class {
+    constructor(w: number, h: number) { return createCanvas(w, h); }
+  });
+  reads.get.mockReset().mockResolvedValue(new Map());
+  reads.save.mockReset();
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+function fixture() {
+  const owner = {}, signal = new AbortController();
+  const gen = { seed: 1, worldSize: 70, worldCenter: 35, worldCacheKey: world,
+    parallelWorlds: [-1, 0, 1], tileLayers: [], biomeData: { pixels: new Uint32Array(70 * 48) } } as unknown as GenerationResult;
+  const load = vi.fn(async () => ({ ...gen, current: () => true, materialAt: () => 0, nearby: async () => [] }));
+  const redraw = vi.fn();
+  return { owner, signal, load, redraw,
+    start: () => primeEdgePatches(owner, world, prefix, signal.signal, area, 512, 512),
+    open: () => createWorldEdgeDetail(gen, load, async () => [], redraw, prefix, owner) };
+}
+
+it('shares a slow read started on the header and publishes all native pixels at the final camera', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  reads.get.mockImplementationOnce(() => new Promise(done => setTimeout(() =>
+    done(new Map<string, EdgePixels | null>([['-256,0', pixel], ['0,0', null]])), 90)));
+  f.start();
+  expect(reads.get).toHaveBeenCalledExactlyOnceWith(world, prefix, ['-256,0', '0,0']);
+  await vi.advanceTimersByTimeAsync(70);
+  const detail = f.open();
+  const preparing = detail.prepare(area, 512, 512);
+  await vi.advanceTimersByTimeAsync(19);
+  expect(detail.ready(area, 512, 512)).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  await preparing;
+  expect(detail.ready(area, 512, 512)).toBe(true);
+  const canvas = createCanvas(512, 256), context = canvas.getContext('2d');
+  detail.viewport(context as any, region, 1, -256, 0);
+  expect([...context.getImageData(1, 1, 1, 1).data]).toEqual([12, 34, 56, 255]);
+  expect([...context.getImageData(257, 1, 1, 1).data]).toEqual([0, 0, 0, 0]);
+  await detail.prepare(area, 512, 512);
+  expect(f.redraw).toHaveBeenCalledOnce();
+  expect(f.load).not.toHaveBeenCalled();
+  expect(reads.get).toHaveBeenCalledOnce();
+  expect(reads.save).not.toHaveBeenCalled();
+  detail.dispose();
+});
+
+it.each(['partial', 'invalid', 'unreadable', 'stalled', 'fresh'])('uses normal computation for missing detail (%s)', async reason => {
+  vi.useFakeTimers();
+  const f = fixture();
+  if (reason === 'stalled') reads.get.mockImplementationOnce(() => new Promise(() => {}));
+  if (reason === 'unreadable') reads.get.mockRejectedValueOnce(new Error('storage unavailable'));
+  if (reason === 'partial') reads.get.mockResolvedValueOnce(new Map([['-256,0', null]]));
+  if (reason === 'invalid') reads.get.mockResolvedValueOnce(new Map([
+    ['-256,0', { colors: new Uint32Array(2) }], ['0,0', { colors: new Uint32Array(3), positions: new Uint16Array(2) }],
+  ]));
+  if (reason !== 'fresh') f.start();
+  const detail = f.open();
+  const pending = detail.prepare(area, 512, 512);
+  await vi.advanceTimersByTimeAsync(reason === 'stalled' ? 32 : 0);
+  await pending;
+  expect(detail.ready(area, 512, 512)).toBe(true);
+  expect(f.load).toHaveBeenCalledTimes(reason === 'partial' ? 1 : 2);
+  expect(reads.get).toHaveBeenCalledOnce();
+  const saved = reads.save.mock.calls[0][2];
+  expect([...saved.keys()].sort()).toEqual(reason === 'partial' ? ['0,0'] : ['-256,0', '0,0']);
+  detail.dispose();
+});
+
+it.each(['wrong world', 'changed filter', 'camera moved', 'aborted', 'missing pages'])('discards mismatched read-ahead (%s)', reason => {
+  const f = fixture();
+  const cancel = f.start()!;
+  if (reason === 'aborted') f.signal.abort();
+  if (reason === 'missing pages') cancel();
+  const next = reason === 'camera moved' ? { ...region, right: 512 } : region;
+  expect(takeEdgePatches(f.owner, reason === 'wrong world' ? 'new' : world,
+    reason === 'changed filter' ? 'other' : prefix, next)).toBeUndefined();
+  expect(takeEdgePatches(f.owner, world, prefix, region)).toBeUndefined();
+});
+
+it('keeps different viewers and request lifetimes isolated, including two identical seed requests', async () => {
+  const f = fixture(), second = fixture(), fresh = new AbortController();
+  f.start(); second.start();
+  const current = new Map([['0,0', pixel]]);
+  reads.get.mockResolvedValueOnce(current);
+  primeEdgePatches(f.owner, world, prefix, fresh.signal, area, 512, 512);
+  f.signal.abort();
+  expect(await takeEdgePatches(f.owner, world, prefix, region)).toBe(current);
+  expect(await takeEdgePatches(second.owner, world, prefix, region)).toEqual(new Map());
+  expect(takeEdgePatches(f.owner, world, prefix, region)).toBeUndefined();
+});
+
+it('does no optional I/O for unavailable storage, cancelled requests, malformed cameras or wide overviews', () => {
+  const f = fixture();
+  expect(edgePatchRegion(area, 512, 512)).toEqual(region);
+  for (const right of [NaN, Infinity, -200, 1000000])
+    primeEdgePatches(f.owner, world, prefix, f.signal.signal, { ...area, right }, 512, 512);
+  f.signal.abort();
+  f.start();
+  vi.stubGlobal('indexedDB', undefined);
+  fixture().start();
+  expect(reads.get).not.toHaveBeenCalled();
+});
