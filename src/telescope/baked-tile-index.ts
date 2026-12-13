@@ -1,3 +1,11 @@
+// The first 96 digests cover every overview level through level 13 on
+// the normal three-world Daily. The manifest carries at most 3 KiB per world.
+export const overviewHashCount = 96;
+export interface BakedIndexExtras {
+  overview?: { data: string; sha256: string };
+  gzip?: true;
+}
+
 /** Digests are in Deep Zoom order, smallest level first, then row and column.
  * All coordinates refer to encoded WebP files, including their overlap. */
 export function bakedTileLayout(width: number, height: number, tileSize: number) {

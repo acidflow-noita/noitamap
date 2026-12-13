@@ -1,6 +1,7 @@
 import { loadRasterTile } from '../osd-pixel-rendering';
 import { validGenerationPack, type GenerationPack } from './baked-generation-pack';
 import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
+import type { BakedIndexExtras } from './baked-tile-index';
 import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
 import { legacyScaleShapes, legacyStatueShape, PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from "./scale-stones";
@@ -132,7 +133,7 @@ interface PerWorldManifest {
   skyOverviewVersion?: number;
   world: World;
   generationPack?: GenerationPack;
-  tileIndex?: { version: number; sha256: string; generatedAt: string; tileSize: number };
+  tileIndex?: BakedIndexExtras & { version: number; sha256: string; generatedAt: string; tileSize: number };
   /** Set by build-daily-seed-images.cjs when the upscale step blended pixel
    *  scenes + POI sprites into the region fulls before stitch. */
   baked?: boolean;
@@ -313,6 +314,8 @@ export async function probeBakedDZIs(
             Number.isSafeInteger(r.fullH) && r.fullH > 0 && r.fullH <= 262144 &&
             m.tileIndex.tileSize === 512 && /^[a-f0-9]{64}$/.test(m.tileIndex.sha256) && {
             tileIndex: { url: origin + '/tile-hashes-' + m.tileIndex.sha256 + '.bin',
+              ...(m.tileIndex.overview && { overview: m.tileIndex.overview }),
+              ...(m.tileIndex.gzip === true && { gzip: true as const }),
               sha256: m.tileIndex.sha256, width: r.fullW, height: r.fullH, tileSize: m.tileIndex.tileSize },
           }),
         }),

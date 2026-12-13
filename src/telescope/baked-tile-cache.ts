@@ -1,7 +1,7 @@
 import { MapImageCache } from './map-image-cache';
-import { bakedTileLayout, hexDigest, tileDigest } from './baked-tile-index';
+import { bakedTileLayout, hexDigest, overviewHashCount, tileDigest, type BakedIndexExtras } from './baked-tile-index';
 
-export interface BakedTileIndex { sha256: string; url: string; width: number; height: number; tileSize: number }
+export interface BakedTileIndex extends BakedIndexExtras { sha256: string; url: string; width: number; height: number; tileSize: number }
 export const bakedImages = new MapImageCache<null>('noitamap-baked-tiles-v1', 128 * 1024 * 1024, true);
 const bufferHash = async (bytes: ArrayBuffer) => hexDigest(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 const contentHash = async (blob: Blob) => bufferHash(await blob.arrayBuffer());
@@ -13,14 +13,31 @@ async function verifiedIndex(blob: Blob, count: number, expected: string) {
 }
 
 export async function downloadBakedIndex(index: BakedTileIndex, count: number, owner?: string, background = false) {
-  const r = await fetch(index.url, { cache: 'force-cache', priority: background ? 'low' : 'auto',
-    signal: AbortSignal.timeout(background ? 15000 : 3000) });
-  if (!r.ok) return;
-  const blob = await r.blob();
-  const bytes = await verifiedIndex(blob, count, index.sha256);
-  if (!bytes) return;
-  void bakedImages.put('index/' + index.sha256, blob, null, undefined, owner);
-  return bytes;
+  const signal = AbortSignal.timeout(background ? 15000 : 3000);
+  async function load(gzip: boolean) {
+    const r = await fetch(index.url + (gzip ? '.gz' : ''), {
+      cache: 'force-cache', priority: background ? 'low' : 'auto', signal });
+    if (!r.ok) return;
+    let blob = await r.blob();
+    if (gzip && blob.size !== count * 32)
+      blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+    const bytes = await verifiedIndex(blob, count, index.sha256);
+    if (!bytes) return;
+    void bakedImages.put('index/' + index.sha256, blob, null, undefined, owner);
+    return bytes;
+  }
+  if (index.gzip && typeof DecompressionStream === 'function') {
+    const packed = await load(true).catch(() => undefined);
+    if (packed || signal.aborted) return packed;
+  }
+  return load(false);
+}
+
+async function overviewIndex({ data, sha256 }: NonNullable<BakedTileIndex['overview']>) {
+  if (typeof data !== 'string' || data.length !== 4 * Math.ceil(overviewHashCount * 32 / 3) ||
+      !/^[a-f0-9]{64}$/.test(sha256)) return;
+  const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+  if (bytes.length === overviewHashCount * 32 && await bufferHash(bytes.buffer) === sha256) return bytes;
 }
 
 export async function fetchBakedTile(url: string, cacheMode: RequestCache, signal: AbortSignal): Promise<Blob> {
@@ -43,6 +60,7 @@ async function hasWebpHeader(blob: Blob) {
  */
 export function bakedTileReader(publication: string, index?: BakedTileIndex, owner?: string) {
   const layout = index && bakedTileLayout(index.width, index.height, index.tileSize);
+  const overview = index?.overview && overviewIndex(index.overview).catch(() => undefined);
   let loading: Promise<Uint8Array | undefined> | undefined;
   let fromDisk: Promise<Uint8Array | undefined> | undefined;
   let loaded: Uint8Array | undefined;
@@ -61,13 +79,13 @@ export function bakedTileReader(publication: string, index?: BakedTileIndex, own
     const tile = /\/(\d+)\/(\d+)_(\d+)\.webp(?:\?|$)/.exec(src);
     if (!tile || cacheMode === 'default') return fetchBakedTile(src, cacheMode, signal);
     const revisionKey = [publication, tile[1], tile[2], tile[3]].join('/');
-    // Start the index while OSD requests the first visible tile. Previously
-    // released archives keep their fast path and incur no index requests.
-    if (index) loading ??= readIndex().then(bytes => loaded = bytes).catch(() => undefined);
+    const getDigest = (data?: Uint8Array) => data && layout && tileDigest(data, layout.levels, +tile[1], +tile[2], +tile[3]);
+    // Only a tile outside the manifest's verified prefix needs the full table.
+    const early = overview && getDigest(await overview);
+    if (!early && index) loading ??= readIndex().then(bytes => loaded = bytes).catch(() => undefined);
     // A slow first index download must never block a visible tile. The tiny
     // disk lookup completes before a promoted archive needs its first image.
-    const getDigest = (data?: Uint8Array) => data && layout && tileDigest(data, layout.levels, +tile[1], +tile[2], +tile[3]);
-    const digest = getDigest(loaded ?? await fromDisk);
+    const digest = early ?? getDigest(loaded ?? await fromDisk);
     const key = digest ? 'webp/' + digest : revisionKey;
     if (cacheMode === 'force-cache') {
       const saved = await bakedImages.get(key, owner);

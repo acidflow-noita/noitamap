@@ -1,8 +1,29 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { atomicWrite, TILE } from './terrain-pyramid.mjs';
-import { bakedTileLayout } from '../src/telescope/baked-tile-index.ts';
+import { bakedTileLayout, overviewHashCount } from '../src/telescope/baked-tile-index.ts';
+
+/** Keep the original index and its content identity for existing clients
+ * and the publication verifier. Most overview requests never need that file. */
+export async function writeTileDigests(dir, bytes, generatedAt) {
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const path = join(dir, 'tile-hashes-' + sha256 + '.bin');
+  await atomicWrite(path, bytes);
+  /** @type {{ version: 1; sha256: string; tileSize: number; generatedAt: string } & import('../src/telescope/baked-tile-index.ts').BakedIndexExtras} */
+  const tileIndex = { version: 1, sha256, tileSize: TILE, generatedAt };
+  if (bytes.length > 32 * overviewHashCount) {
+    const prefix = bytes.subarray(0, 32 * overviewHashCount);
+    tileIndex.overview = { data: prefix.toString('base64'), sha256: createHash('sha256').update(prefix).digest('hex') };
+    const gzip = gzipSync(bytes, { level: 9 });
+    if (gzip.length < bytes.length) {
+      await atomicWrite(path + '.gz', gzip);
+      tileIndex.gzip = true;
+    }
+  }
+  return tileIndex;
+}
 
 /** Hash exactly the encoded bytes that will be published. A promoted archive
  * carries the same index. Indexing an existing bake never re-renders a pixel. */
@@ -21,7 +42,5 @@ export async function writeBakedTileIndex(dir, width, height, generatedAt) {
       }));
     }
   }
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
-  await atomicWrite(join(dir, 'tile-hashes-' + sha256 + '.bin'), bytes);
-  return { tileCount: count, tileIndex: { version: 1, sha256, tileSize: TILE, generatedAt } };
+  return { tileCount: count, tileIndex: await writeTileDigests(dir, bytes, generatedAt) };
 }

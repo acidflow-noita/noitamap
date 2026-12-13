@@ -1,8 +1,13 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { bakedTileReader } from '../src/telescope/baked-tile-cache';
-import { bakedTileLayout, tileDigest } from '../src/telescope/baked-tile-index';
+import { bakedTileReader, downloadBakedIndex } from '../src/telescope/baked-tile-cache';
+import { bakedTileLayout, tileDigest, overviewHashCount } from '../src/telescope/baked-tile-index';
+import { gzipSync } from 'node:zlib';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { writeTileDigests } from '../build_scripts/baked-tile-index.mjs';
 
 const images = vi.hoisted(() => new Map<string, { blob: Blob }>());
 vi.mock('../src/telescope/map-image-cache', () => ({
@@ -18,6 +23,74 @@ const old = pixel(1), fresh = pixel(2);
 const url = (host: string) => 'https://' + host + '/map_files/0/0_0.webp?v=publication';
 beforeEach(() => images.clear());
 afterEach(() => vi.unstubAllGlobals());
+
+function fixture() {
+  const extent = { width: 35840, height: 73728, tileSize: 512 };
+  const { count, levels } = bakedTileLayout(extent.width, extent.height, extent.tileSize);
+  const bytes = Buffer.alloc(count * 32).fill(hash(old));
+  const prefix = bytes.subarray(0, 32 * overviewHashCount);
+  const overview = { data: prefix.toString('base64'), sha256: hash(prefix).toString('hex') };
+  const sha256 = hash(bytes).toString('hex');
+  const index = { ...extent, overview, sha256, url: '/tile-hashes-' + sha256 + '.bin', gzip: true as const };
+  return { count, levels, index, bytes };
+}
+
+it('keeps both index forms and every overview digest tied to the same published tiles', async () => {
+  const path = await mkdtemp(join(tmpdir(), 'tile-digests-'));
+  try {
+    const { bytes, levels, index } = fixture();
+    const meta = await writeTileDigests(path, bytes, 'date');
+    expect(meta).toMatchObject({ version: 1, generatedAt: 'date', tileSize: index.tileSize, sha256: index.sha256,
+      gzip: true, overview: index.overview });
+    expect(bytes.equals(await readFile(join(path, index.url)))).toBe(true);
+    expect(gzipSync(bytes, { level: 9 }).equals(await readFile(join(path, index.url + '.gz')))).toBe(true);
+    const subset = Buffer.from(meta.overview!.data, 'base64');
+    expect(tileDigest(subset, levels, 13, 4, 8)).toBe(tileDigest(bytes, levels, 13, 4, 8));
+    expect(tileDigest(subset, levels, 14, 8, 17)).toBeUndefined();
+  } finally { await rm(path, { recursive: true, force: true }); }
+});
+
+it('checks the overview without fetching a full index and loads it once on a deeper zoom', async () => {
+  const { index, bytes } = fixture();
+  const fetcher = vi.fn(async (src: string) => new Response(src === index.url + '.gz'
+    ? gzipSync(bytes) : src.includes('wrong') ? fresh : old));
+  vi.stubGlobal('fetch', fetcher);
+  const read = bakedTileReader('overview', index);
+  const zoom = (host: string, level: number) => url(host).replace('/0/0_0', '/' + level + '/0_0');
+  await read(zoom('first', 11), 'force-cache', signal);
+  await read(zoom('second', 12), 'force-cache', signal);
+  expect(fetcher.mock.calls.map(([src]) => src)).toEqual([zoom('first', 11)]);
+  await expect(read(zoom('wrong', 11), 'reload', signal)).rejects.toThrow('does not match');
+  await Promise.all([16, 17].map(level => read(zoom('first', level), 'force-cache', signal)));
+  await vi.waitFor(() => expect(images.has('index/' + index.sha256)).toBe(true));
+  expect(fetcher.mock.calls.filter(([src]) => src.startsWith(index.url))).toEqual([[index.url + '.gz', expect.anything()]]);
+});
+
+it('falls back to the verified file for a damaged embedded index', async () => {
+  const { index, bytes } = fixture();
+  index.overview.sha256 = '0'.repeat(64);
+  const fetcher = vi.fn(async (src: string) => new Response(src === index.url + '.gz' ? gzipSync(bytes) : old));
+  vi.stubGlobal('fetch', fetcher);
+  await bakedTileReader('damaged', index)(url('first'), 'force-cache', signal);
+  await vi.waitFor(() => expect(images.has('index/' + index.sha256)).toBe(true));
+  expect(fetcher).toHaveBeenCalledWith(index.url + '.gz', expect.anything());
+});
+
+it.each(['gzip', 'decoded', 'missing', 'invalid digest', 'unsupported'])('accepts only the full index digest for %s', async mode => {
+  const { index, bytes, count } = fixture();
+  if (mode === 'unsupported') vi.stubGlobal('DecompressionStream', undefined);
+  const fetcher = vi.fn(async (src: string) => {
+    if (src === index.url || mode === 'decoded') return new Response(bytes);
+    if (mode === 'missing') return new Response(null, { status: 404 });
+    return new Response(gzipSync(mode === 'invalid digest' ? Buffer.alloc(bytes.length) : bytes));
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const verified = await downloadBakedIndex(index, count, 'daily');
+  expect(verified && bytes.equals(verified)).toBe(true);
+  const expected = mode === 'unsupported' ? [index.url] : mode === 'gzip' || mode === 'decoded' ?
+    [index.url + '.gz'] : [index.url + '.gz', index.url];
+  expect(fetcher.mock.calls.map(([src]) => src)).toEqual(expected);
+});
 
 it.each(['unreadable', 'damaged'])('repairs a %s stored index while serving visible tiles', async failure => {
   const bytes = hash(old);
