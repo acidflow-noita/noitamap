@@ -42,6 +42,7 @@ const createBridge = new Function('exports', 'attachBiomeBackgroundLayer', '_bgL
   const isGLTerrainEnabled = () => false, isInstantTerrainEnabled = () => false, isLightMode = () => false;
   const isSimplisticBackground = () => false, capturedWaterMap = () => null;
   const clearPortalAnimations = () => {}, clearInstantTerrain = () => {}, clearTerrainPngEncoders = () => {};
+  const getActiveSunUnlocks = () => [], prepareVisibleSuns = () => undefined;
   const clearLiquidWobble = () => {};
   const pixelSceneConfig = { enabled: true, layers: { background: true } };
   const addMinesEntranceBackdrops = () => {};
@@ -277,7 +278,9 @@ describe("native biome backgrounds through installed OSD and native canvas", () 
           width: f.width, success() {} });
         const replaced = items.at(-1);
         const paint = vi.fn(), pending = bridge.render(viewer, {}, undefined, false, paint);
-        await bridge.ready;
+        // Surface an initialization error immediately if the bridge rejects
+        // before it has handed control to the foreground layer.
+        await Promise.race([bridge.ready, pending]);
         for (const item of items) item.update(true);
         drawer.draw(items);
         expect([...drawer.context.getImageData(12, 12, 1, 1).data]).toEqual([192, 32, 64, 255]);
