@@ -33,7 +33,7 @@ async function generateParallelWorld(e: MessageEvent) {
     installFetchInterceptor(!!e.data.fullPixels);
     // Start compilation under the immutable inputs. An unavailable module
     // must never hold up the JavaScript path or the side-world scanners.
-    if (e.data.kind === 'layout' || e.data.eagerLayout || e.data.warmLayout) void prepareWorldKernel();
+    void prepareWorldKernel();
     if (e.data.eagerLayout && e.data.fullPixels && e.data.prepareOnly) {
       // Start the immutable template inputs before the worker barrel waits
       // for palettes and scenes. Neither of these two modules runs the RNG.
@@ -132,8 +132,11 @@ async function generateParallelWorld(e: MessageEvent) {
       await modules.translationsMod.loadTranslations();
     }
     phase = "scanning main-plane spawns";
+    const projected = modules.poiScannerMod.projectWorkerSpawns?.(
+      tileSpawns, biomeData, pw, ngPlus > 0 || gameMode === "nightmare", elevatorColumns,
+    );
     const { pois: combinedPois, pixelScenes, surfaceSceneCount } = await scanWorldSpawns(
-      { biomeData, tileSpawns: unpackWorkerSpawns(tileSpawns), seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns },
+      { biomeData, tileSpawns: projected ?? unpackWorkerSpawns(tileSpawns), seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns },
       { scanSpawnFunctions, getSpecialPoIs, addStaticPixelScenes },
     );
 

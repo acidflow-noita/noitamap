@@ -12,7 +12,7 @@ export function telescopeEnemySpawns(code: string, id: string) {
 
   const helper = resolve(import.meta.dirname, '../src/telescope/enemy-placement.ts');
   const imports = `import { allowEnemySpawn, enemyRoll, placeEnemyGroup } from ${JSON.stringify(helper)};\n`;
-  return imports + source
+  const adjusted = imports + source
     .replace(/(export function spawnWithRandomOffset\([^\n]+|function spawnEntities\([^\n]+)\) \{/g,
       '$1, biome, callback) {')
     .replace(/(spawnWithRandomOffset\(ws, ng, x, y, spawnChoice, offsetX, offsetY, gameMode, perks)\);/,
@@ -37,4 +37,27 @@ export function telescopeEnemySpawns(code: string, id: string) {
           (func === 'spawn_small_enemies' || func === 'spawn_big_enemies') &&
           !allowEnemySpawn(biomeData, biomeName, func, x, y, enemyRoll(prng), openPath)) return null;
     `);
+  const boundary = adjusted.indexOf('export function spawnSwitch(');
+  const setup = 'const prng = new NollaPrng(0);\n\tprng.SetRandomSeed(ws + ng, x, y);';
+  const body = adjusted.slice(boundary);
+  if (boundary < 0 || body.split(setup).length !== 2) throw new Error('Review spawn switch seed setup');
+  const [start, dispatch] = body.split(setup);
+  // The full-pixel fork can emit sprites from otherwise inactive sites.
+  // Derive the participating function names from the pinned source.
+  const background = adjusted.match(/function backgroundSpriteSpawn\([\s\S]*?\n\}/)?.[0] ?? '';
+  const funcs = [...new Set(Array.from(background.matchAll(/func === '([^']+)'/g), m => m[1]))];
+  const lookups = resolve(import.meta.dirname, '../src/telescope/spawn-lookups.ts');
+  // Many table-only callbacks never draw from their own stream. Delay
+  // coordinate seeding until the first use and share it within that call.
+  const helpers = `
+import { shortEntity } from ${JSON.stringify(lookups)};
+export const backgroundFunctions = new Set(${JSON.stringify(funcs)});
+function spawnPrng(ws, ng, x, y) {
+    ${setup}
+    return prng;
+}
+`;
+  return adjusted.slice(0, boundary).replace("path.split('/').pop().replace('.xml', '')", 'shortEntity(path)') +
+    helpers + start.replace('const bg = func ?', 'const bg = func && backgroundFunctions.has(func) ?') +
+    'let prng;' + dispatch.replace(/\bprng\b/g, '(prng ??= spawnPrng(ws, ng, x, y))');
 }

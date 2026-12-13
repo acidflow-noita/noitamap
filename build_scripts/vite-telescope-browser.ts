@@ -20,6 +20,27 @@ export function compactTelescopeTranslations(csv: string): string {
 export async function browserTelescopeSource(code: string, id: string) {
   let source = code;
   if (id.endsWith('/spawn_functions.js')) return { code: telescopeEnemySpawns(code, id), map: null };
+  if (id.endsWith('/spell_generator.js')) {
+    if (createHash('sha256').update(code.replace(/\r\n/g, '\n')).digest('hex') !==
+        '358c7c62357123a86f675c03551a9a34207abcf82f9f64c583c1a0c34100cd77')
+      throw new Error(`Review changed Telescope spell pools: ${id}`);
+    const helper = resolve(import.meta.dirname, '../src/telescope/spawn-lookups.ts');
+    source = `import { chooseSpell } from ${JSON.stringify(helper)};\n` + source
+      .replace('prng.SetRandomSeed(worldSeed + offset, x, y);',
+        '$&\n    if (Number.isInteger(level) && level >= 0) return chooseSpell(ALL_SPELLS, unlockedSpells, level, true, type, prng.Next());')
+      .replace('prng.SetRandomSeed(ws + offset, x, y);',
+        '$&\n    if (Number.isInteger(level) && level >= 0) return chooseSpell(ALL_SPELLS, unlockedSpells, level, false, 0, prng.Next());');
+  }
+  if (id.endsWith('/gun_generation.js')) {
+    const scoring = source.match(/function (?:wandDiff|getWandSprite)\([\s\S]*?\n\}/g);
+    if (createHash('sha256').update((scoring ?? []).join('\n').replace(/\r\n/g, '\n')).digest('hex') !==
+        'd205a2fed7d18b33a5c084436baffc1d3d6637a57cdc19d432ee4bfb9f293a29')
+      throw new Error(`Review changed Telescope wand scoring: ${id}`);
+    const helper = resolve(import.meta.dirname, '../src/telescope/spawn-lookups.ts');
+    source = `import { nearbyShape } from ${JSON.stringify(helper)};\n` + source
+      .replace('for (let i = 0; i < WAND_SHAPES.length; i++) {',
+        'bestWand = nearbyShape(WAND_SHAPES, gunInWandSpace, wandDiff, prng);\n    if (!bestWand) $&');
+  }
   if (id.endsWith('/nolla_prng.js')) {
     // Noita 9dbd52c SetRandomSeed calls the same integer conversion on
     // both coordinate products. 0xdfde89 returns 0 for either signed zero.
@@ -189,8 +210,8 @@ export async function browserTelescopeSource(code: string, id: string) {
     const coordinates = await readFile(resolve(dirname(id), 'utils.js'), 'utf8');
     const rules = coordinates.match(/export function (?:tileToWorldCoordinates|getWorldSize|getWorldCenter|bandBiomeMap|getBiomeAtWorldCoordinates|getResolvedBiome)\([\s\S]*?\n\}/g);
     const rulesHash = createHash('sha256').update((rules ?? []).join('\n').replace(/\r\n/g, '\n')).digest('hex');
-    if (rulesHash !== '3b902b1a94015d83e8270118fda0328bbad09971e1ab3b12a3dbd80a5e953abe' &&
-        rulesHash !== '0b32a5975b1cc5770fb028c13365a66d40185d849077b139f92c008e87a18fde')
+    const fullPixelRules = rulesHash === '0b32a5975b1cc5770fb028c13365a66d40185d849077b139f92c008e87a18fde';
+    if (!fullPixelRules && rulesHash !== '3b902b1a94015d83e8270118fda0328bbad09971e1ab3b12a3dbd80a5e953abe')
       throw new Error(`Review changed Telescope spawn biome lookup: ${id}`);
     // Build the table once per layer so
     // later seeds and settings see the current table, including inactive and
@@ -252,6 +273,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
         const shiftX = pwIndex * mapWidth * 512 -
             ((ngPlusCount > 0 || gameMode === 'nightmare') ? 8 * pwIndex : 0);
         const shiftY = pwIndexVertical * 24570;
+        if (!Array.isArray(tileSpawns)) return visitProjection(tileSpawns, pwIndexVertical, shiftX, shiftY, visit);
         const row = {sourceBiome: '', x: 0, y: 0, spawnFunctionIndex: 0, openPath: undefined, fromPixelScene: false};
         for (const spawn of tileSpawns) {
             const x = spawn.x + shiftX, y = spawn.y + shiftY;
@@ -272,17 +294,47 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
     replaceExpected(/import \{ GENERATOR_CONFIG \}/, 'import { GENERATOR_CONFIG, BIOME_COLOR_TO_NAME }', 'spawn biome lookup');
     replaceExpected(/detectedSpawns\.forEach\(spawn => \{\s*let targetBiome;/, `const visit = spawn => {
             const interior = spawn.fromPixelScene ? undefined :
+                spawn.callback !== undefined ? (spawn.direct ? spawn.callback : undefined) :
                 interiorSpawnBiome(biomeData, mapWidth, spawn.x, spawn.y, BIOME_COLOR_TO_NAME);
             let targetBiome = interior;
             if (interior === undefined) {`, 'spawn visitor');
     replaceExpected(/if \(targetBiome\) \{/, '}\n            $&', 'spawn resolution');
     replaceExpected(/gameMode, spawn\.fromPixelScene\);/,
-      'gameMode, spawn.fromPixelScene || interior !== undefined, spawn.openPath);', 'Mines open path callback');
+      'gameMode, spawn.fromPixelScene || interior !== undefined || spawn.callback !== undefined, spawn.openPath);', 'Mines open path callback');
     replaceExpected(/\}\);\s*\/\/ Clear processed spawns/, `};
         if (scanCycles === 0) visitTiles(visit);
         else detectedSpawns.forEach(visit);
         // Clear processed spawns`, 'spawn passes');
     const helper = resolve(import.meta.dirname, '../src/telescope/worker-spawns.ts');
+    // A tile's dispatch location and the biome recorded on a dropped POI
+    // can differ at a seam. Keep the original metadata assignment below.
+    replaceExpected(/import \{ getSpawnFunctionIndex, spawnSwitch \}/,
+      'import { getSpawnFunctionIndex, spawnSwitch, backgroundFunctions }', 'background callback test');
+    replaceExpected(/const spawnData = spawnSwitch\(biomeData, targetBiome, spawn\.spawnFunctionIndex,/,
+      'const spawnData = spawnSwitch(biomeData, spawn.callback ?? targetBiome, spawn.spawnFunctionIndex,', 'preselected callback');
+    // The fork creates a fresh record for every nested spawn point.
+    // All points from one scene share the same center lookup.
+    replaceExpected(/const target = getBiomeAtWorldCoordinates\(biomeData, pixelScene\.x,/,
+      'const target = pixelScene.biome ? null : getBiomeAtWorldCoordinates(biomeData, pixelScene.x,', 'scene biome');
+    replaceExpected(/detectedSpawns\.push\(\.\.\.pixelSceneResults\.detectedSpawns\.map\(.*;/,
+      'for (const site of pixelSceneResults.detectedSpawns) { site.fromPixelScene = true; detectedSpawns.push(site); }', 'scene spawns');
+    replaceExpected(/const visit = spawn => \{/, 'let lastX, lastY, lastBiome;\n        $&', 'scene lookup cache');
+    replaceExpected(/const target = getBiomeAtWorldCoordinates\(biomeData, ccx, ccy,[\s\S]*?const centerBiome = target \? target\.biome : null;/,
+      `if (ccx !== lastX || ccy !== lastY) {
+                    lastX = ccx;
+                    lastY = ccy;
+                    lastBiome = getBiomeAtWorldCoordinates(biomeData, ccx, ccy, ngPlusCount > 0, gameMode, true)?.biome ?? null;
+                }
+                const centerBiome = lastBiome;`, 'scene center');
+    const project = resolve(import.meta.dirname, '../src/telescope/spawn-projection.ts');
+    source = `import { projectSpawns, visitProjection } from ${JSON.stringify(project)};
+${source}
+export function projectWorkerSpawns(packet, data, pw, short, elevators) {
+    if (!Array.isArray(packet)) return projectSpawns(packet, data, pw, short, elevators,
+        ${fullPixelRules}, appSettings.blockEdgeSpawns,
+        BIOME_COLOR_TO_NAME, BIOME_SPAWN_FUNCTION_MAP, backgroundFunctions);
+}
+`;
     source = exposeWangScan(`import { interiorSpawnBiome } from ${JSON.stringify(helper)};\n` + source);
   }
   if (id.endsWith("/engine_resolve/bitmap_caves.js")) {
@@ -454,7 +506,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
 const browserModules = [
   'image_processing', 'translations', 'png_sanitizer', 'utils', 'pixel_scene_generation',
   'icon_sheets', 'biome_hacks', 'stbhw', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer', 'gl/terrain_resources',
-  'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng', 'spawn_functions',
+  'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng', 'spawn_functions', 'gun_generation', 'spell_generator',
 ];
 export const telescopeBrowserFilter = new RegExp(`/(?:${browserModules.join('|')})\\.js$`);
 

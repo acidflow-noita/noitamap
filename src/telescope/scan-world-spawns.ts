@@ -1,8 +1,9 @@
+import type { ProjectedSpawns } from "./spawn-projection";
 import { lowerPlaneSpawnInputs } from "./terrain-elevator";
 import type { POI, PixelScene } from "./telescope-adapter";
 
 type World = {
-  biomeData: any; tileSpawns: any[]; seed: number; ngPlus: number; pw: number; gameMode: string;
+  biomeData: any; tileSpawns: any[] | ProjectedSpawns; seed: number; ngPlus: number; pw: number; gameMode: string;
   perks: Record<string, unknown>; skipCosmeticScenes: boolean; dailySeed: boolean; elevatorColumns: number[];
 };
 type Scanner = {
@@ -40,7 +41,9 @@ export async function scanWorldSpawns(
     }
 
     const width = biomeData.pixels.length / 48;
-    const vtSources = pvt === 1
+    // The native projection has already removed the lower elevator's
+    // interior cells. Keep the original gate for ordinary JS arrays.
+    const vtSources = pvt === 1 && Array.isArray(tileSpawns)
       ? lowerPlaneSpawnInputs(tileSpawns, elevatorColumns, width, pw, ngPlus > 0 || gameMode === "nightmare")
       : tileSpawns;
     const vtScan = scanSpawnFunctions(biomeData, vtSources, seed, ngPlus, pw, pvt, skipCosmeticScenes, perks, gameMode);
