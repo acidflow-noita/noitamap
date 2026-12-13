@@ -1,4 +1,4 @@
-//! Resolve the material samples needed by the pyramid ceiling pass. This
+//! Resolve material samples for the pyramid ceiling and edge decals. This
 //! mirrors Telescope's topology-2 resolver, with the same float32 rounding.
 //! The caller still owns biome edges, the material bands, and the RNG draws.
 use super::{with_input, with_output};
@@ -204,7 +204,7 @@ impl Grid<'_> {
 
     // Negative means an explicit material, zero is air, and positive values
     // are the exact density to resolve through the original biome bands.
-    fn sample(&self, x: i32, y: i32, center: i32) -> Option<f32> {
+    fn sample<const EDGE: bool>(&self, x: i32, y: i32, center: i32) -> Option<f32> {
         let sx = x + center;
         let sy = y + 7168;
         // At integer world pixels the initial, unwarped coordinate has
@@ -223,7 +223,9 @@ impl Grid<'_> {
         let scale = float(self.data, i);
         let threshold = float(self.data, i + 4);
         let mode = float(self.data, i + 8);
-        if !(0.0..=1.0).contains(&scale) || !(mode == 0. || mode == 1. || mode == 2.) {
+        if !(0.0..=if EDGE { 3.5 } else { 1.0 }).contains(&scale)
+            || !(mode == 0. || mode == 1. || mode == 2.)
+        {
             return None;
         }
         let (gx, gy) = lookup(self.data, sx, sy, scale);
@@ -280,11 +282,68 @@ pub extern "C" fn pyramid_samples(x0: i32, y0: i32, center: i32, count: u32, col
                     return 0;
                 }
                 for row in 0..ROWS {
-                    let Some(value) = grid.sample(x, y0 + row as i32, center) else {
+                    let Some(value) = grid.sample::<false>(x, y0 + row as i32, center) else {
                         return 0;
                     };
                     let i = 4 * (col + row * cols);
                     out[i..i + 4].copy_from_slice(&value.to_le_bytes());
+                }
+            }
+            1
+        })
+    })
+}
+
+// The worker shares a 64x64 sample window between its 32px cache blocks.
+// The pyramid path conservatively declines unusual warp scales. The larger
+// local margin here also covers the three table entries above scale one.
+const BLOCK: usize = 32;
+#[no_mangle]
+pub extern "C" fn edge_samples(
+    x: i32,
+    y: i32,
+    center: i32,
+    left: i32,
+    top: i32,
+    params: u32,
+) -> u32 {
+    let count = params as usize;
+    if !(1..=1024).contains(&count)
+        || !matches!(center, 16384 | 17920)
+        || x.unsigned_abs() > 500000
+        || y.unsigned_abs() > 500000
+        || left.unsigned_abs() > 60000
+        || top.unsigned_abs() > 60000
+    {
+        return 0;
+    }
+    // Verify the initial unwarped lookup of every cell fits the window.
+    // Grid::sample separately checks the final warped coordinate.
+    let dx = (x + center + 5).div_euclid(10) - left;
+    let dy = (y + 7168 + 5).div_euclid(10) - top;
+    if !(2..58).contains(&dx) || !(2..58).contains(&dy) {
+        return 0;
+    }
+    with_input(|data| {
+        if data.len() != TABLE + count * 12 {
+            return 0;
+        }
+        let grid = Grid {
+            data,
+            left,
+            top,
+            count,
+        };
+        with_output(|out| {
+            out.resize(BLOCK * BLOCK * 4, 0);
+            for (row, bytes) in out.chunks_exact_mut(BLOCK * 4).enumerate() {
+                for (col, value) in bytes.chunks_exact_mut(4).enumerate() {
+                    let Some(material) =
+                        grid.sample::<true>(x + col as i32, y + row as i32, center)
+                    else {
+                        return 0;
+                    };
+                    value.copy_from_slice(&material.to_le_bytes());
                 }
             }
             1

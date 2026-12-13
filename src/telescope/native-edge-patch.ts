@@ -32,7 +32,8 @@ export function edgeLatticeWindow(lattice: WorldMaterialLattice, worldSize: numb
 export function createEdgeMaterialReader(materialAt: (x: number, y: number) => number) {
   const materials = new Map<string, Int16Array>();
   return async (cells: Int16Array, left: number, top: number,
-    width: number, height: number, current: () => boolean) => {
+    width: number, height: number, current: () => boolean,
+    batch?: (data: Int16Array, x: number, y: number) => boolean) => {
     const block = EDGE_DECAL_HALO, right = left + width, bottom = top + height;
     const checkpoint = createGenerationCheckpoint();
     for (let y = Math.floor(top / block) * block; y < bottom; y += block) {
@@ -42,9 +43,11 @@ export function createEdgeMaterialReader(materialAt: (x: number, y: number) => n
         let data = materials.get(key);
         if (!data) {
           data = new Int16Array(block * block);
-          for (let row = 0; row < block; row++)
-            for (let col = 0; col < block; col++)
-              data[row * block + col] = materialAt(x + col, y + row);
+          if (!batch?.(data, x, y)) {
+            for (let row = 0; row < block; row++)
+              for (let col = 0; col < block; col++)
+                data[row * block + col] = materialAt(x + col, y + row);
+          }
           materials.set(key, data);
           if (materials.size > 2048) materials.delete(materials.keys().next().value!);
         }

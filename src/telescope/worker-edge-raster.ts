@@ -1,3 +1,4 @@
+import { edgeSamples } from './edge-samples';
 import { EDGE_DECAL_HALO, initEdgeDecalAtlas } from 'noita-telescope-full-pixels/edge_decals.js';
 import { createEdgeMaterialReader, type edgeLatticeWindow } from './native-edge-patch';
 import { stampWorldMaterialTile, type SceneGrid } from './scene-material-edges';
@@ -25,7 +26,8 @@ export async function createWorkerEdgeRaster(seed: number, worldSize: number, pi
     grid = window;
     const pad = EDGE_DECAL_HALO, stride = width + 2 * pad, rows = height + 2 * pad;
     const materials = new Int16Array(stride * rows);
-    await readMaterials(materials, x - pad, y - pad, stride, rows, current);
+    const batch = window && 'covered' in source ? edgeSamples(window, field, source.covered, materialAt) : undefined;
+    await readMaterials(materials, x - pad, y - pad, stride, rows, current, batch);
     const image = new Uint8ClampedArray(width * height * 4);
     if (!current()) return image;
     const decals = stampWorldMaterialTile(field, materials, stride, rows, x - pad, y - pad, scenes);

@@ -29,6 +29,7 @@ const active = new Set<number>();
 self.onmessage = async ({ data }) => {
   const { id, type } = data;
   if (type === 'prepare-edges') {
+    void prepareWorldKernel();
     void import('./worker-edge-raster').then(api => api.prepareEdgeAtlas()).catch(() => {});
     return;
   }
@@ -49,6 +50,7 @@ self.onmessage = async ({ data }) => {
       edges = null;
       if (data.generation.kind === 'world-edges') {
         const { seed, worldSize, pixels, covered, layers } = data.generation;
+        if (covered) void prepareWorldKernel();
         const { createWorkerEdgeRaster } = await import('./worker-edge-raster');
         edges = await createWorkerEdgeRaster(seed, worldSize, pixels,
           covered ? { covered } : { layers: layers.map(restoreTileLayer) });
