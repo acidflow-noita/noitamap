@@ -38,6 +38,7 @@ const VERSION_KEY = 'noitamap-map-version:';
 const fallbackVersion = typeof __BUILD_VERSION__ === 'undefined' ? 'startup' : __BUILD_VERSION__;
 
 const validVersion = /^[A-Za-z0-9_.:-]{1,128}$/;
+export const isRegularBackground = (version?: string | null) => !!version && /^regular-bg-v1-\d+$/.test(version);
 
 /** Used only to revalidate a provisional tile URL. Never publish this hint
  * or substitute it for a stored version or the live version check. */
@@ -61,7 +62,11 @@ export function getCachedMapVersions(mapName: MapName, unconfirmed?: Set<string>
     const origin = new URL(url).origin;
     // Unversioned captures still validate each provisional tile with the
     // server. A stamp from a previous deployment cannot make it permanent.
-    const version = versionHint === null ? undefined : confirmedMapVersion(origin);
+    let version = versionHint === null ? undefined : confirmedMapVersion(origin);
+    // The original year-cached black captures have a numeric stamp. On the
+    // first visit after migration, revalidate the published URL immediately.
+    if (mapName === 'dynamic-main-branch' && isRegularBackground(versionHint) && version && /^\d+$/.test(version))
+      version = undefined;
     if (!version) unconfirmed?.add(origin);
     return [origin, version ?? fallbackVersion];
   }));

@@ -7,13 +7,13 @@ import {
   DEFAULT_PARAMS,
   K,
   resolvePixel,
-} from "noita-telescope-full-pixels/engine_resolve/topo2_resolve.js";
+} from "../../lib/noita-telescope-vm/js/engine_resolve/topo2_resolve.js";
 import {
   WANG_PARAMS_BY_ID,
   BIOME_ENGINE,
-} from "noita-telescope-full-pixels/engine_resolve/engine_data.js";
-import { selectComponentForCell } from "noita-telescope-full-pixels/engine_resolve/band_select.js";
-import { resolveCellFull } from "noita-telescope-full-pixels/engine_resolve/chunk_wobble.js";
+} from "../../lib/noita-telescope-vm/js/engine_resolve/engine_data.js";
+import { selectComponentForCell } from "../../lib/noita-telescope-vm/js/engine_resolve/band_select.js";
+import { resolveCellFull } from "../../lib/noita-telescope-vm/js/engine_resolve/chunk_wobble.js";
 
 type Grid = { cval(x: number, y: number): number; mval(x: number, y: number): number };
 const params = WANG_PARAMS_BY_ID.map(

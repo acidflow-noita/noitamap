@@ -133,17 +133,17 @@
     {
       "url": "https://dynamic-main-branch-middle.acidflow.stream/maps/dynamic-main-branch-middle/dynamic-main-branch-middle-2025-01-25-78633191.dzi",
       "dziContent": "{\"Image\":{\"xmlns\":\"http://schemas.microsoft.com/deepzoom/2008\",\"Format\":\"webp\",\"Overlap\":\"2\",\"TileSize\":\"512\",\"Size\":{\"Width\":\"36352\",\"Height\":\"73728\"},\"TopLeft\":{\"X\":\"-17920\",\"Y\":\"-31744\"}}}\n",
-      "versionHint": "1772697330"
+      "versionHint": "regular-bg-v1-1797316979"
     },
     {
       "url": "https://dynamic-main-branch-left.acidflow.stream/maps/dynamic-main-branch-left/dynamic-main-branch-left-2025-01-25-78633191.dzi",
       "dziContent": "{\"Image\":{\"xmlns\":\"http://schemas.microsoft.com/deepzoom/2008\",\"Format\":\"webp\",\"Overlap\":\"2\",\"TileSize\":\"512\",\"Size\":{\"Width\":\"36352\",\"Height\":\"73728\"},\"TopLeft\":{\"X\":\"-53760\",\"Y\":\"-31744\"}}}\n",
-      "versionHint": "1772697308"
+      "versionHint": "regular-bg-v1-1797317045"
     },
     {
       "url": "https://dynamic-main-branch-right.acidflow.stream/maps/dynamic-main-branch-right/dynamic-main-branch-right-2025-01-25-78633191.dzi",
       "dziContent": "{\"Image\":{\"xmlns\":\"http://schemas.microsoft.com/deepzoom/2008\",\"Format\":\"webp\",\"Overlap\":\"2\",\"TileSize\":\"512\",\"Size\":{\"Width\":\"35840\",\"Height\":\"73728\"},\"TopLeft\":{\"X\":\"17920\",\"Y\":\"-31744\"}}}\n",
-      "versionHint": "1772697351"
+      "versionHint": "regular-bg-v1-1797317053"
     }
   ],
   "ups-main": [

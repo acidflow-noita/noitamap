@@ -85,6 +85,26 @@ it('rejects wrong file formats and dimensions even when the area needs no paint'
   for (const input of [png, short]) await expect(paintCaptureTile(input, tile, bounds, '', [])).rejects.toThrow('71x144 WebP');
 });
 
+it('reduces the combined roof and background before painting a coarser tile', async () => {
+  const ids = Buffer.alloc(gridWidth * worldRows * 2);
+  ids[0] = 1;
+  const raw = rgba(514, 516);
+  raw.set(green, 2 * 514 * 4);
+  const mixed = new Map<number, Buffer>();
+  const native = await paintCaptureTile(await webp(raw, 514, 516), { level: 17, x: 0, y: 48, column: 0 },
+    { width: 36352, height: 73728 }, ids.toString('latin1'), [rgba(512, 512, red)], mixed);
+  expect(pixel(native, 0, 2)).toEqual(green);
+  expect(mixed.size).toBe(1);
+  mixed.set(0, reduce2(mixed.get(0)!, 512, 512).data);
+  const old = rgba(514, 516);
+  old.set([0, 48, 0, 255], 2 * 514 * 4);
+  const small = await paintCaptureTile(await webp(old, 514, 516), { level: 16, x: 0, y: 24, column: 0 },
+    { width: 18176, height: 36864 }, ids.toString('latin1'), [rgba(256, 256, red)], mixed);
+  expect(pixel(small, 0, 2)).toEqual([120, 48, 0, 255]);
+  expect(pixel(small, 1, 2)).toEqual(red);
+  expect(pixel(small, 0, 1)).toEqual(black);
+});
+
 it('keeps Hell on the final biome row and reduces all eight thumbnails from the painted level', async () => {
   const dir = await scratch(), source = join(dir, 'input'), output = join(dir, 'output');
   // A narrow test crop exercises the full vertical pyramid without storing a whole capture.
@@ -100,8 +120,8 @@ it('keeps Hell on the final biome row and reduces all eight thumbnails from the 
       await writeFile(join(source, String(level), '0_' + y + '.webp'), await files.get(key)!);
     }
   }
-  const grid = Buffer.alloc(gridWidth * worldRows);
-  grid[47 * gridWidth] = 1;
+  const grid = Buffer.alloc(gridWidth * worldRows * 2);
+  for (let y = 47; y < 2 * worldRows; y++) grid[y * gridWidth] = 1;
   const summary = await paintRegularPyramid(source, output, image, 0, { grid, cells: [rgba(chunk, chunk, red)] });
   const readLevel = async (level: number) => sharp(await readFile(join(output, String(level), '0_0.webp')))
     .ensureAlpha().raw().toBuffer({ resolveWithObject: true });

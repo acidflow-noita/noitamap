@@ -9,6 +9,9 @@ import { installStaticBackgroundResidency } from '../src/osd-static-background';
 import { addBakedDZIsToOSD } from '../src/telescope/baked-dzi-loader';
 
 vi.mock('../src/data_sources/overlays', () => ({ createOverlays: () => [] }));
+// Synthetic legacy stamps can start the rollback path. The viewer fixture
+// has no terrain archives or generation worker.
+vi.mock('../src/telescope/telescope-osd-bridge', () => ({ ensurePersistentBiomeBackgrounds: vi.fn() }));
 const versionRequest = vi.hoisted(() => ({
   pending: undefined as Promise<Record<string, string>> | undefined, checks: new Map<string, Promise<string | undefined>>(),
 }));

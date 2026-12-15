@@ -10,9 +10,9 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import sharp from 'sharp';
-import { regularBackdrop } from './vite-regular-background.ts';
+import { regularBackdrop } from './regular-background.ts';
 import { levelSize, reduce2 } from './terrain-pyramid.mjs';
-import { backdropCells, chunk, firstLevel, nativeLevel, overlap, regularCaptureColumn, stampBackdrop } from '../src/regular-background/tiles.ts';
+import { backdropCells, chunk, firstLevel, gridWidth, includesTemple, nativeLevel, overlap, regularCaptureColumn, stampBackdrop, worldRows } from '../src/regular-background/tiles.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const format = 'regular-bg-v1';
@@ -36,7 +36,7 @@ async function encode({ data, width, height }) {
   return output;
 }
 
-export async function paintCaptureTile(bytes, tile, bounds, grid, cells) {
+export async function paintCaptureTile(bytes, tile, bounds, grid, cells, mixed) {
   const span = (extent, index) =>
     Math.min(extent, (index + 1) * chunk + overlap) - Math.max(0, index * chunk - overlap);
   const width = span(bounds.width, tile.x), height = span(bounds.height, tile.y);
@@ -45,16 +45,51 @@ export async function paintCaptureTile(bytes, tile, bounds, grid, cells) {
   if (!regions.length) return { bytes, data, width, height };
   const pixels = words(data), before = Buffer.from(data);
   const size = 2 ** (tile.level - firstLevel);
-  for (const cell of regions) stampBackdrop(pixels, width, cell, words(cells[cell.tile]), size);
+  const x0 = Math.max(0, tile.x * chunk - overlap), y0 = Math.max(0, tile.y * chunk - overlap);
+  for (const cell of regions) {
+    const col = (x0 + cell.left) / size, row = (y0 + cell.top) / size;
+    const index = (row - worldRows) * gridWidth + tile.column + col;
+    const reduced = mixed !== undefined && tile.level < nativeLevel;
+    const art = (reduced && mixed.get(index)) || cells[cell.tile];
+    stampBackdrop(pixels, width, cell, words(art), size, reduced);
+    if (!mixed || reduced || col !== tile.x || row !== tile.y ||
+        cell.left + chunk > width || cell.top + chunk > height) continue;
+    // Preserve authored pixels inside a generated cell *before* reducing it.
+    // Most cells are a single repeated background. Allocate a private mip
+    // chain only where the original 1x capture also contains artwork.
+    let core;
+    for (let y = 0; y < chunk; y++) {
+      const start = ((cell.top + y) * width + cell.left) * 4;
+      const line = data.subarray(start, start + chunk * 4), offset = y * chunk * 4;
+      if (!core && line.equals(art.subarray(offset, offset + chunk * 4))) continue;
+      core ??= Buffer.from(art);
+      core.set(line, offset);
+    }
+    if (core) mixed.set(index, core);
+  }
   if (!data.equals(before)) bytes = await encode({ data, width, height });
   return { bytes, data, width, height };
 }
 
-// Keep the source pyramid's own pixels at every representable scale. The
-// coarsest eight thumbnails have less than one texel per biome chunk.
+// Filter each painted cell, including its authored details, from the native
+// image. Outside those cells keep the original DZI. Below one texel per
+// chunk, reduce the entire finished thumbnail together.
 export async function paintRegularPyramid(source, destination, image, column, backdrop) {
   const grid = backdrop.grid.toString('latin1');
   let cells = backdrop.cells;
+  const mixed = new Map();
+  const temples = backdrop.temples;
+  const templeGrid = temples?.grid.toString('latin1');
+  // Keep the completed base and the loading variant independent. The latter
+  // is used only until the first live terrain frame or daily overlay.
+  let stone = temples?.cells.slice(cells.length), templeThumbnail;
+  const variants = createHash('sha256');
+  let templeTiles = 0;
+  async function writeVariant(path, image) {
+    const bytes = await encode(image);
+    await writeFile(join(destination, 'temples', path), bytes, { flag: 'wx' });
+    return digest(bytes);
+  }
   // Proof records use descending levels then row-major order, independent
   // of completion order. Hash each UTF-8 line as <level>/<x>_<y>.webp <sha256> followed by LF.
   const capture = createHash('sha256'), result = createHash('sha256');
@@ -62,12 +97,19 @@ export async function paintRegularPyramid(source, destination, image, column, ba
   for (let level = nativeLevel; level >= 0; level--) {
     const folder = String(level);
     await mkdir(join(destination, folder), { recursive: true });
+    if (temples) await mkdir(join(destination, 'temples', folder), { recursive: true });
     const bounds = levelSize(+image.Size.Width, +image.Size.Height, nativeLevel, level);
     if (level < firstLevel) {
       thumbnail = reduce2(thumbnail.data, thumbnail.width, thumbnail.height);
       const bytes = await encode(thumbnail);
       await writeFile(join(destination, folder, '0_0.webp'), bytes, { flag: 'wx' });
       result.update(folder + '/0_0.webp ' + digest(bytes) + '\n');
+      if (temples) {
+        templeThumbnail = reduce2(templeThumbnail.data, templeThumbnail.width, templeThumbnail.height);
+        const path = folder + '/0_0.webp';
+        variants.update(path + ' ' + await writeVariant(path, templeThumbnail) + '\n');
+        templeTiles++;
+      }
       tileCount++;
       continue;
     }
@@ -78,9 +120,27 @@ export async function paintRegularPyramid(source, destination, image, column, ba
         const x = (i + j) % columns, y = Math.floor((i + j) / columns);
         const path = folder + '/' + x + '_' + y + '.webp';
         const input = await readFile(join(source, path));
-        const tile = await paintCaptureTile(input, { x, y, level, column }, bounds, grid, cells)
+        const tile = await paintCaptureTile(input, { x, y, level, column }, bounds, grid, cells, mixed)
           .catch(error => { throw Error(path + ' ' + error.message, { cause: error }); });
         if (level === firstLevel) thumbnail = tile;
+        let variant;
+        if (temples && includesTemple({ level, x, y })) {
+          const { width, height } = tile;
+          const data = Buffer.from(tile.data);
+          const regions = backdropCells(templeGrid, { x, y, level, column }, width, height);
+          for (const cell of regions) {
+            if (cell.tile < cells.length) continue;
+            const size = 2 ** (level - firstLevel);
+            // A future capture might already contain temple pixels. Never
+            // cover those up, even in a temporary loading image.
+            if (level === nativeLevel && cell.left >= 0 && cell.left < chunk && cell.top >= 0 && cell.top < chunk &&
+                mixed.has((y - worldRows) * gridWidth + column + x)) throw Error('Nonempty Hell temple ' + path);
+            stampBackdrop(words(data), width, cell, words(stone[cell.tile - cells.length]), size, true);
+          }
+          const image = { width, height, data };
+          if (level === firstLevel) templeThumbnail = image;
+          variant = await writeVariant(path, image);
+        }
         if (tile.bytes === input) await copyFile(join(source, path), join(destination, path),
           constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
         else {
@@ -88,11 +148,15 @@ export async function paintRegularPyramid(source, destination, image, column, ba
           paintedTiles++;
         }
         const inputHash = digest(input);
-        return [path, inputHash, tile.bytes === input ? inputHash : digest(tile.bytes)];
+        return [path, inputHash, tile.bytes === input ? inputHash : digest(tile.bytes), variant];
       }));
       for (const item of batch) {
         if (item.status === 'rejected') throw item.reason;
-        const [path, inputHash, outputHash] = item.value;
+        const [path, inputHash, outputHash, variant] = item.value;
+        if (variant) {
+          variants.update(path + ' ' + variant + '\n');
+          templeTiles++;
+        }
         capture.update(path + ' ' + inputHash + '\n');
         result.update(path + ' ' + outputHash + '\n');
         tileCount++;
@@ -101,9 +165,12 @@ export async function paintRegularPyramid(source, destination, image, column, ba
     if (level > firstLevel) {
       const size = 2 ** (level - firstLevel);
       cells = cells.map(data => reduce2(data, size, size).data);
+      if (temples) stone = stone.map(data => reduce2(data, size, size).data);
+      for (const [id, data] of mixed) mixed.set(id, reduce2(data, size, size).data);
     }
   }
-  return { tileCount, paintedTiles, reducedTiles: firstLevel,
+  return { tileCount, paintedTiles, mixedCells: mixed.size, reducedTiles: firstLevel,
+    templeTiles, templeSha256: variants.digest('hex'),
     sourceDetailSha256: capture.digest('hex'), tilesSha256: result.digest('hex') };
 }
 
@@ -155,7 +222,7 @@ export async function prepaintRegularCapture(input, output) {
   await mkdir(dirname(destination), { recursive: true });
   const stage = await mkdtemp(join(dirname(destination), '.prepaint-'));
   try {
-    const backdrop = await regularBackdrop(root, () => {});
+    const backdrop = await regularBackdrop(root);
     const summary = await paintRegularPyramid(join(source, tiles), join(stage, tiles), dzi.Image, column, backdrop);
     for (const path of files) {
       if (path === stamp) continue;
@@ -165,6 +232,8 @@ export async function prepaintRegularCapture(input, output) {
     const version = format + '-' + Math.floor(Date.now() / 1000);
     const art = createHash('sha256').update(backdrop.grid);
     for (const cell of backdrop.cells) art.update(cell);
+    art.update(backdrop.temples.grid);
+    for (const cell of backdrop.temples.cells.slice(backdrop.cells.length)) art.update(cell);
     const manifest = { format, version, sourceVersion, url: entry.url, descriptorSha256: digest(raw),
       backdropSha256: art.digest('hex'), ...summary };
     await writeFile(join(stage, proof), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });

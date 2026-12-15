@@ -9,12 +9,6 @@ declare module "virtual:noitamap-public-report" {
 // The pinned render-perf fork is JavaScript and is resolved by Vite in both entries.
 declare module "noita-telescope-full-pixels/*";
 
-declare module 'virtual:noitamap-regular-background' {
-  export const grid: string;
-  export const cellCount: number;
-  export const levels: string[][];
-}
-
 declare module "virtual:noitamap-sky-strips" {
   const indices: Partial<Record<import('./sky/modes').SkyMode, import('./sky/matte-strips').SkyStripIndex>>;
   export default indices;

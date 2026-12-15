@@ -5119,6 +5119,7 @@ export async function renderGenerationResult(
   const wrappedOnFirstPaint = () => {
     if (currentGenerationId !== generationId || terrainPainted) return;
     terrainPainted = true;
+    (viewer.viewer ?? viewer).raiseEvent?.('terrain-ready', {});
     cleanupOldItems();
     (viewer.viewer ?? viewer).forceRedraw?.();
     try {

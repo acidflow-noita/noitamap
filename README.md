@@ -104,18 +104,21 @@ complete pyramids remain available for baking and offline performance work.
 
 ### Regular map backgrounds
 
-The Regular dynamic map uses the game's fixed 70 × 48 biome map. Vite bakes a
-lossless square per distinct texture and offset at each DZI scale. A worker
-fills opaque black placeholders in the matching capture cells before OSD shows
-the tile. It keeps colored details such as temple roofs, the two-pixel gutters
-and the shared column between worlds. The last row continues through Hell.
-The same cached tiles stay in the viewer when the seed changes.
+The Regular map uses the game's fixed 70 × 48 biome layout. Each of the three
+Pages projects serves a complete DZI. The offline baker fills only opaque black
+placeholders in eligible cells at native resolution. It keeps the original
+temple roofs, gutters and shared world columns. Each smaller level uses the
+finished artwork from the level above. The browser reuses the same background
+tiles across seeds without a separate texture pass.
 
-The sky, terrain, entrances, rooms and markers still depend on the selected
-world. NG+ and Nightmare use their own generated background layouts. The
-original live layer also handles unsupported browsers and missing artwork.
+The `temples/` directory inside each pyramid contains alternate tiles for
+Henkevä and Ominous in Hell. Each world has its own stonework at all 18 zoom
+levels. While the camera is there during loading, OSD can show these tiles in
+place of the ordinary ones. The first terrain frame uses the plain backdrop
+so the stonework never shows through the live outlines. Liquids, edge details
+and markers remain live. NG+ and Nightmare keep their generated layouts.
 
-To bake the same pixels into a standalone capture, run the following from the
+To prepare a new capture for publication, run the following command from the
 repository root once for each Regular capture host. Give each run the original
 public directory with its `maps/` tree and a new output path.
 
@@ -126,9 +129,11 @@ node --import tsx build_scripts/prepaint-regular-capture.mjs path/to/source/publ
 The tool checks the descriptor and tiles at levels 8–17, rebuilds the smaller
 thumbnails, and verifies every changed WebP. It writes a separate directory
 with `regular-background.json` and `currentVersion.txt`. Keep both files with
-the tiles. The viewer recognizes the `regular-bg-v1-` version prefix and skips
-the worker pass for that host. The command leaves the source unchanged and
-does not upload anything.
+the tiles. Publish each complete output to its existing Pages project. Update
+the corresponding `versionHint` in `src/data/tilesources.json` after checking
+each host. The viewer recognizes the `regular-bg-v1-` stamp and falls back to
+live backgrounds if a host rolls back. The command leaves the input unchanged
+and does not upload anything.
 
 ### Native daily bake (no GPU/browser)
 

@@ -1,16 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { TileInvalidatedEvent } from 'openseadragon';
-import { regularBackdrop } from '../build_scripts/vite-regular-background';
+import { regularBackdrop } from '../build_scripts/regular-background';
 import { getTileData } from '../src/data_sources/tile_data';
 import { installRegularBackground } from '../src/regular-background/capture';
-import { backdropCells, firstLevel, gridWidth, regularCaptureColumn, stampBackdrop } from '../src/regular-background/tiles';
+import { backdropCells, firstLevel, gridWidth, hellTemples, includesTemple, regularCaptureColumn, stampBackdrop } from '../src/regular-background/tiles';
 import { decodePngToRgba } from '../src/telescope/png-decode';
 
 const root = resolve(import.meta.dirname, '..');
 const capture = getTileData('dynamic-main-branch');
-const prepared = regularBackdrop(root, () => {});
+const prepared = regularBackdrop(root);
 
 it('recognizes only the Regular grid and preserves the shared column between adjacent captures', () => {
   expect(capture.map(regularCaptureColumn)).toEqual([70, 0, 140]);
@@ -25,7 +24,7 @@ it('uses the original native texture phase and applies the last row through Hell
   const { grid, cells } = await prepared;
   const image = (name: string) => decodePngToRgba(Uint8Array.from(readFileSync(
     resolve(root, 'public/biome_bg/background_' + name + '.png'))).buffer);
-  const at = (x: number, y: number) => cells[grid[Math.min(47, y) * gridWidth + x] - 1];
+  const at = (x: number, y: number) => cells[grid[y * gridWidth + x] - 1];
   for (const start of [0, 70, 140]) {
     let main = 0, hell = 0;
     for (let y = 0; y < 96; y++) for (let x = 0; x < 70; x++)
@@ -83,86 +82,117 @@ it('preserves the temple roof, adjacent rock, air and colored marks inside a bio
   expect([...captured]).toEqual([black, 0xff212023, 0xff171617, 0, black, 0xff2d64e7, 0x80000000, black]);
 });
 
-describe('Regular capture publication', () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
-  function fixture() {
-    vi.useFakeTimers();
-    const handlers = new Map<string, Function>();
-    const viewer = {
-      __regularBackground: false,
-      addHandler: (key: string, fn: Function) => handlers.set(key, fn),
-      removeHandler: (key: string) => handlers.delete(key),
-    };
-    const post = vi.fn(), stop = vi.fn(), failure = vi.fn();
-    let worker: any;
-    vi.stubGlobal('Worker', class {
-      postMessage = post;
-      terminate = stop;
-      constructor() { worker = this; }
-    });
-    vi.stubGlobal('OffscreenCanvas', class {});
-    vi.stubGlobal('createImageBitmap', vi.fn());
-    const source = { __staticBackground: true, __bakedDzi: false, queryParams: '?v=11',
-      tilesUrl: capture[0].url.replace(/\.dzi$/, '_files/'), maxLevel: 17, getTileBounds: () => ({ width: 516, height: 516 }) };
-    const get = vi.fn(async () => new Blob(['raw'])), set = vi.fn(), reset = vi.fn(), outdated = vi.fn(async () => false);
-    const event = { getData: get, setData: set, resetData: reset, outdated,
-      tile: { level: 17, x: 35, y: 62 }, tiledImage: { source } } as unknown as TileInvalidatedEvent;
-    installRegularBackground(viewer, [{ tileSource: source }], failure);
-    const render = () => handlers.get('tile-invalidated')?.(event);
-    const reply = (data: object) => worker.onmessage({ data: { id: post.mock.calls.at(-1)?.[0].id, ...data } });
-    return { viewer, source, handlers, render, reply, post, stop, failure, get, set, reset, outdated };
+it('bakes only the two Hell structures and preserves the underlying live background', async () => {
+  const { grid, cells, temples } = await prepared;
+  const footprints = new Set<number>();
+  for (const col of [0, 70, 140]) for (const t of hellTemples) {
+    for (let i = 0; i < t.h; i++) for (let j = 0; j < t.w; j++) {
+      const index = (t.y + i - 48) * gridWidth + col + t.x + j;
+      footprints.add(index);
+      expect(grid[index]).toBe(grid[47 * gridWidth + col + t.x + j]);
+      expect(temples.grid[index]).toBeGreaterThan(cells.length);
+      expect(temples.cells[temples.grid[index] - 1].equals(cells[grid[index] - 1])).toBe(false);
+    }
+    expect(includesTemple({ x: t.x - 1, y: t.y, level: 17 })).toBe(true);
+    expect(includesTemple({ x: t.x - 2, y: t.y, level: 17 })).toBe(false);
+    for (let level = 0; level <= 17; level++) {
+      const scale = 2 ** (17 - level);
+      expect(includesTemple({ x: Math.floor(t.x / scale), y: Math.floor(t.y / scale), level })).toBe(true);
+    }
   }
-  it('leaves completed capture versions, baked dailies and other tile sources untouched', async () => {
+  expect(footprints.size).toBe(45);
+  for (let i = 0; i < grid.length; i++)
+    if (!footprints.has(i) && grid[i] !== temples.grid[i]) throw Error('Unexpected temple square ' + i);
+  for (const t of hellTemples) {
+    const center = (t.y - 47) * gridWidth + t.x + 1;
+    const copies = [0, 70, 140].map(col => temples.cells[temples.grid[center + col] - 1]);
+    expect(copies[0].equals(copies[1]) || copies[1].equals(copies[2]) || copies[0].equals(copies[2])).toBe(false);
+  }
+});
+
+describe('Regular capture publication', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  function fixture(stamp = 'regular-bg-v1-1797300000') {
+    const events = () => {
+      const handlers = new Map<string, Set<Function>>();
+      return {
+        addHandler(name: string, fn: Function) {
+          if (!handlers.has(name)) handlers.set(name, new Set());
+          handlers.get(name)!.add(fn);
+        },
+        removeHandler(name: string, fn: Function) { handlers.get(name)?.delete(fn); },
+        raiseEvent(name: string, detail?: unknown) { handlers.get(name)?.forEach(fn => fn(detail)); },
+      };
+    };
+    const images: any[] = [];
+    vi.stubGlobal('Image', class {
+      complete = false;
+      naturalWidth = 516;
+      naturalHeight = 516;
+      constructor() { images.push(this); }
+    });
+    const original = { canvas: { width: 516, height: 516 } };
+    const get = (_tile: any) => original;
+    const world = { ...events(), _items: [] as any[] };
+    const viewer = { ...events(), world, forceRedraw: vi.fn(), __regularBackground: false,
+      drawer: { getType: () => 'canvas', getDataToDraw: get } };
+    const url = capture[0].url, origin = new URL(url).origin;
+    const source = { __staticBackground: true, queryParams: '?v=' + stamp, width: 36352,
+      tilesUrl: url.replace(/\.dzi$/, '_files/'), maxLevel: 17 };
+    const item = { source, getDrawArea: () => ({ x: 30 / 71, y: 99 / 71, width: .03, height: .03 }) };
+    const tile = { x: 30, y: 99, level: 17, tiledImage: item };
+    let resolve!: (value: string) => void;
+    const promise = new Promise<string>(accept => { resolve = accept; });
+    const check = { promise, resolve }, failure = vi.fn();
+    installRegularBackground(viewer, [{ tileSource: source }], {
+      mapName: 'dynamic-main-branch', pending: new Map([[origin, check.promise]]),
+      cached: { [origin]: stamp }, unconfirmed: new Set(),
+    }, failure);
+    const draw = (t = tile) => viewer.drawer.getDataToDraw(t).canvas;
+    return { viewer, images, item, tile, get, draw, failure, check, base: original.canvas };
+  }
+
+  it('keeps ordinary openings free of preview requests and draws each available tile without blocking', () => {
     const f = fixture();
     expect(f.viewer.__regularBackground).toBe(true);
-    f.source.queryParams = '?v=regular-bg-v1-1797300000';
-    await f.render();
-    f.source.queryParams = '?v=1797300000';
-    f.source.__bakedDzi = true;
-    await f.render();
-    f.source.__bakedDzi = false;
-    f.source.tilesUrl = 'https://another.example/';
-    await f.render();
-    expect(f.get).not.toHaveBeenCalled();
-    f.handlers.get('before-destroy')!();
-    expect(f.stop).toHaveBeenCalledOnce();
-    expect(f.handlers.size).toBe(0);
-  });
-  it('publishes the final bitmap only while the original camera owns the tile', async () => {
-    const f = fixture();
-    const first = f.render();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.post.mock.calls[0][0].tile).toEqual({ level: 17, x: 35, y: 62, column: 70 });
-    const bitmap = { close: vi.fn() };
-    f.reply({ bitmap });
-    await first;
-    expect(f.set).toHaveBeenCalledExactlyOnceWith(bitmap, 'imageBitmap');
-    const stale = f.render();
-    await vi.advanceTimersByTimeAsync(0);
-    f.outdated.mockResolvedValue(true);
-    f.reply({ bitmap });
-    await stale;
-    expect(bitmap.close).toHaveBeenCalledOnce();
-    expect(f.set).toHaveBeenCalledOnce();
-    const late = f.render();
-    f.handlers.get('map-change-start')!();
-    await late;
-    expect(f.stop).toHaveBeenCalledOnce();
-    expect(f.failure).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-  it.each(['timeout', 'error'])('releases pending tiles and falls back once on %s', async cause => {
-    const f = fixture();
-    const first = f.render(), second = f.render();
-    await vi.advanceTimersByTimeAsync(0);
-    if (cause === 'error') f.reply({ error: 'decode failed' });
-    else await vi.advanceTimersByTimeAsync(30001);
-    await Promise.all([first, second]);
-    expect(f.set).not.toHaveBeenCalled();
+    expect(f.draw({ ...f.tile, x: 35, y: 62 })).toBe(f.base);
+    expect(f.images).toHaveLength(0);
+    expect(f.draw()).toBe(f.base);
+    const image = f.images[0];
+    expect(image.src).toMatch(/_files\/temples\/17\/30_99\.webp\?v=regular-bg-v1-1797300000$/);
+    image.complete = true;
+    image.onload();
+    expect(f.draw()).toBe(image);
+    expect(f.images).toHaveLength(1);
+    f.viewer.world._items.push({ source: { canPresentTerrain: () => true } });
+    expect(f.draw()).toBe(f.base);
+    expect(f.viewer.drawer.getDataToDraw).toBe(f.get);
+    expect(f.viewer.__regularBackground).toBe(true);
+    f.viewer.raiseEvent('map-change-start');
     expect(f.viewer.__regularBackground).toBe(false);
+  });
+
+  it('retires the presentation before a baked daily and ignores late images and version checks', async () => {
+    const f = fixture();
+    f.draw();
+    f.viewer.world.raiseEvent('add-item', { item: { source: { __bakedDzi: true } } });
+    f.images[0].complete = true;
+    f.images[0].onload();
+    expect(f.viewer.forceRedraw).not.toHaveBeenCalled();
+    expect(f.draw()).toBe(f.base);
+    f.viewer.raiseEvent('before-destroy');
+    f.check.resolve('1772697330');
+    await f.check.promise;
+    expect(f.failure).not.toHaveBeenCalled();
+  });
+
+  it('uses live artwork for an old capture or a rollback', async () => {
+    expect(fixture('1772697330').viewer.__regularBackground).toBe(false);
+    const f = fixture();
+    f.check.resolve('1772697330');
+    await f.check.promise;
     expect(f.failure).toHaveBeenCalledOnce();
-    expect(f.stop).toHaveBeenCalledOnce();
-    expect(f.handlers.size).toBe(0);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(f.viewer.drawer.getDataToDraw).toBe(f.get);
+    expect(f.viewer.__regularBackground).toBe(false);
   });
 });

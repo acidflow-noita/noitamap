@@ -371,12 +371,11 @@ export class AppOSD {
 
   private cacheBustHandler?: any;
   private cacheBustRevision = 0;
-  private bindCacheBustHandler(initial?: VersionCheck): void {
+  private bindCacheBustHandler(check: VersionCheck): void {
     if (this.mapName === null) throw new Error('this.mapName should not be null');
     if (this.cacheBustHandler) this.world.removeHandler('add-item', this.cacheBustHandler);
     const mapName = this.mapName, revision = ++this.cacheBustRevision;
-    const { cached: versions, unconfirmed, pending } =
-      initial?.mapName === mapName ? initial : startMapVersionCheck(mapName);
+    const { cached: versions, unconfirmed, pending } = check;
     const active = () => revision === this.cacheBustRevision && mapName === this.mapName && this.viewer.world;
     const openingQueries = new WeakMap<object, OpeningQuery>();
     this.cacheBustHandler = (event: any) => {
@@ -503,7 +502,8 @@ export class AppOSD {
     this.openingCamera = undefined;
     this.viewer.raiseEvent('map-change-start', { mapName });
     this.mapName = mapName;
-    this.bindCacheBustHandler(versions);
+    const check = versions?.mapName === mapName ? versions : startMapVersionCheck(mapName);
+    this.bindCacheBustHandler(check);
     this.world.removeAll();
     let sources: any = AppOSD.getTileSources(mapName);
     // Simplistic background only applies to the dynamic map (its PNG is sized
@@ -524,7 +524,7 @@ export class AppOSD {
         const current = () => revision === this.cacheBustRevision && this.mapName === mapName &&
           this.viewer.world && !this.viewer.__regularBackground &&
           !this.getAllItems().some(item => item.source?.__bakedDzi);
-        installRegularBackground(this.viewer, sources, () => {
+        installRegularBackground(this.viewer, sources, check, () => {
           void import('./telescope/telescope-osd-bridge').then(api => {
             if (current()) return api.ensurePersistentBiomeBackgrounds(this, current);
           }).catch(error => console.warn('[Map] Biome artwork unavailable', error));
