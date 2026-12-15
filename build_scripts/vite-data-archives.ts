@@ -9,11 +9,13 @@ import { createBuildCache } from './vite-build-cache.ts';
 export const createRuntimeAssetInputs = (root: string) =>
   createBuildCache(async () => addWangPage(await buildRuntimeAssets(root)));
 
-// A restored regular world needs four backdrop PNGs. The nine eye images
+// A restored regular world needs four backdrop PNGs. Search and the marker
+// cards also share one small bestiary icon. The nine eye images
 // currently come from public/data. Keep archive overrides authoritative if
 // they appear in a future game build, including explicit misses otherwise.
 export function openingArt(index: RuntimeAssetIndex) {
   const names = [
+    'data/ui_gfx/animal_icons/wand_ghost.png',
     ...['left_stub', 'left_entrance_below', 'right', 'right_stub'].map(part =>
       'data/biome_impl/mountain/' + part + '_background.png'),
     ...['E1', 'W1', 'E2', 'W2', 'E3', 'W3', 'E4', 'W4', 'E5'].map(key =>
@@ -69,7 +71,7 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
           JSON.parse(prepared.assets.get(prepared.manifests[group].file)!.toString());
         const art = openingArt(index('main')), backgrounds = index('biome_backgrounds');
         const manifests = Object.values(prepared.manifests).filter(page =>
-          !prepared.manifests.render || page !== prepared.manifests.main);
+          page !== prepared.manifests.cards && (!prepared.manifests.render || page !== prepared.manifests.main));
         const ordered = new Map([...manifests, ...prepared.warmPages].map(page => [page.file, page]));
         const warm = [...ordered.values()], packed = prepared.wang;
         const pages = warm.filter(page => !packed?.replaced.has(page.file)).map(page => JSON.stringify(page));

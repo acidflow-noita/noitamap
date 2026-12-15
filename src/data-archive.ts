@@ -1,6 +1,6 @@
 /** Original game files indexed into immutable byte bundles at build time.
  * Compatibility accessor names stay in place; no ZIP parsing runs here. */
-import { isRenderAsset } from './data_sources/render-archive.mjs';
+import { isCardAsset, isRenderAsset } from './data_sources/render-archive.mjs';
 import { assetManifests, openingAssets } from "virtual:noitamap-asset-pages";
 import { ImmutableTelescopeAssets } from "./telescope/immutable-assets";
 
@@ -96,7 +96,8 @@ export class AssetCatalog {
 
 function loadCatalog(key: string, base: string, paths?: string | readonly string[]): Promise<AssetCatalog> {
   const descriptor = assetManifests[key];
-  if (key === 'render' && (!descriptor || catalogs.has(`${base}/main/${assetManifests.main?.revision}`)))
+  const subset = key === 'render' || key === 'cards';
+  if (subset && (!descriptor || catalogs.has(`${base}/main/${assetManifests.main?.revision}`)))
     return loadCatalog('main', base);
   if (!descriptor) return Promise.reject(new Error(`Unknown game asset group: ${key}`));
   const onlyPath = typeof paths === 'string' ? paths : undefined;
@@ -105,9 +106,11 @@ function loadCatalog(key: string, base: string, paths?: string | readonly string
       openingAssets.missing.includes(onlyPath)) ? openingAssets.main : undefined;
   // Never narrow an unrestricted lookup or an alias family containing
   // paths outside the rendering directory.
-  if (key === 'main' && !inline && paths?.length &&
-      (typeof paths === 'string' ? isRenderAsset(paths) : paths.every(isRenderAsset)))
-    return loadCatalog('render', base);
+  if (key === 'main' && !inline && paths?.length) {
+    const names = typeof paths === 'string' ? [paths] : paths;
+    if (names.every(isRenderAsset)) return loadCatalog('render', base);
+    if (names.every(isCardAsset)) return loadCatalog('cards', base);
+  }
   const identity = `${base}/${key}/${descriptor.revision}${inline ? '/opening' : ''}`;
   let pending = catalogs.get(identity);
   if (!pending) {
@@ -116,8 +119,8 @@ function loadCatalog(key: string, base: string, paths?: string | readonly string
         .then(bytes => new AssetCatalog(JSON.parse(new TextDecoder().decode(bytes)), base))
         .catch(error => {
           catalogs.delete(identity);
-          // The full index includes every render entry with the same offsets.
-          if (key === 'render') return loadCatalog('main', base);
+          // The full index includes every subset entry with the same offsets.
+          if (subset) return loadCatalog('main', base);
           throw error;
         });
     catalogs.set(identity, pending);

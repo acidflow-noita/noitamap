@@ -2,6 +2,39 @@ import { readFileSync } from 'node:fs';
 import { decode, encode } from 'fast-png';
 import { expect, it } from 'vitest';
 import { packMarkerSheet, type MarkerAtlas } from '../build_scripts/marker-sheet';
+import JSZip from 'jszip';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { decodePngToRgba } from '../src/telescope/png-decode';
+
+it('keeps every numbered wand card identical to the original rotated PNG', async () => {
+  const atlas: MarkerAtlas = JSON.parse(readFileSync('src/data/atlas.json', 'utf8'));
+  const sheet = await loadImage(readFileSync('public/assets/spritesheet.png'));
+  const archive = await JSZip.loadAsync(readFileSync('public/data.zip'));
+  let count = 0;
+  for (const [key, { x, y, w, h }] of Object.entries(atlas)) {
+    if (!/^wand:wand_\d{4}$/.test(key)) continue;
+    const source = archive.file('data/items_gfx/wands/' + key.slice(5) + '.png');
+    expect(source, key).toBeTruthy();
+    const image = decodePngToRgba(await source!.async('arraybuffer'));
+    expect([w, h], key).toEqual([image.height, image.width]);
+    // Exercise the actual native-size crop. The PNG decoder and canvas
+    // both clear unused RGB in fully transparent pixels.
+    const ctx = createCanvas(w, h).getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sheet, x, y, w, h, 0, 0, w, h);
+    const card = ctx.getImageData(0, 0, w, h).data;
+    for (let row = 0; row < h; row++) for (let col = 0; col < w; col++) {
+      const a = (row * w + col) * 4;
+      const b = (col * h + h - row - 1) * 4;
+      for (let c = 0; c < 4; c++) if (card[a + c] !== image.data[b + c])
+        throw Error(`Mismatched card ${key} at ${col},${row}`);
+      if (card[a + 3] !== 0 && card[a + 3] !== 255)
+        throw Error('Review translucent card ' + key);
+    }
+    count++;
+  }
+  expect(count).toBe(1001);
+}, 15000);
 
 it('retains every atlas key, animation field and RGBA channel while compacting the runtime sheet', () => {
   const atlas: MarkerAtlas = JSON.parse(readFileSync('src/data/atlas.json', 'utf8'));

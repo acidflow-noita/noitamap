@@ -269,6 +269,25 @@ it('shares the render catalog across scene aliases but preserves general readers
   } finally { delete manifests.render; }
 });
 
+it('keeps card-only lookups independent and uses the complete index for mixed paths', async () => {
+  const path = renderFixture();
+  const icon = 'data/items_gfx/wands/icon.png';
+  const data = new TextEncoder().encode(JSON.stringify({
+    version: 1, pages: [page], entries: { [icon]: [0, 2, 14] },
+  }));
+  manifests.cards = pageOf(data, 'json');
+  served.set(base + manifests.cards.file, data);
+  try {
+    const api = await import('../src/data-archive');
+    const cards = await api.getZip('main', true, [icon, 'data/items_gfx/icon.png']);
+    expect(cards?.file(icon)).toBeTruthy();
+    expect(cards?.file(path)).toBeNull();
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(await api.getZip('main', false, [icon, path])).toBe(await api.getDataZip());
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally { delete manifests.render; delete manifests.cards; }
+});
+
 it.each(['missing', 'truncated', 'hash'])('uses the complete catalog when the optional render index is %s', async failure => {
   const path = renderFixture();
   try {

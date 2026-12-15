@@ -79,7 +79,7 @@ import {
   getAllPixelSceneKeys,
   TILE_OVERLAY_COLORS,
 } from './telescope-adapter';
-import { getDataZip } from '../data-archive';
+import { getDataZip, getZip } from '../data-archive';
 import { readTelescopeAsset } from './telescope-assets';
 import { installTelescopeShim } from './telescope-dom-shim';
 import { installFetchInterceptor, installImageSrcInterceptor } from './telescope-data-bridge';
@@ -250,41 +250,34 @@ const BIOME_RENDER_ORDER: string[] = [
 const spriteUrlCache: Map<string, string> = new Map();
 const rotatedSpriteUrlCache: Map<string, { url: string; w: number; h: number }> = new Map();
 
-/**
- * Fetch an unrotated sprite from data.zip and return a blob URL.
- */
-export async function getWandSprite(spriteName: string): Promise<string | null> {
-  if (spriteUrlCache.has(spriteName)) return spriteUrlCache.get(spriteName)!;
-
-  const zip = await getDataZip();
-  if (!zip) return null;
-
+/** Try the original path first. Custom and starting loadouts also use bare
+ * names directly under items_gfx. All aliases must see the same catalog. */
+async function wandSpriteFile(spriteName: string) {
   const paths = [
-    `data/items_gfx/wands/${spriteName}.png`,
-    `data/items_gfx/wands/${spriteName}`,
-    // Some starting/special wands live one level up (e.g. data/items_gfx/bomb_wand.png).
-    `data/items_gfx/${spriteName}.png`,
-    `data/items_gfx/${spriteName}`,
-    spriteName.startsWith('data/') ? spriteName : null,
+    `data/items_gfx/wands/${spriteName}.png`, `data/items_gfx/wands/${spriteName}`,
+    `data/items_gfx/${spriteName}.png`, `data/items_gfx/${spriteName}`,
   ];
+  if (spriteName.startsWith('data/')) paths.push(spriteName);
   const lastSlash = spriteName.lastIndexOf('/');
   if (lastSlash >= 0) {
     const base = spriteName.slice(lastSlash + 1);
-    paths.push(`data/items_gfx/wands/${base}.png`);
-    paths.push(`data/items_gfx/${base}.png`);
+    paths.push(`data/items_gfx/wands/${base}.png`, `data/items_gfx/${base}.png`);
   }
-  const filtered = paths.filter(Boolean) as string[];
-
-  for (const path of filtered) {
+  const zip = await getZip('main', true, paths);
+  if (zip) for (const path of paths) {
     const file = zip.file(path);
-    if (file) {
-      const blob = await file.async('blob');
-      const url = URL.createObjectURL(blob);
-      spriteUrlCache.set(spriteName, url);
-      return url;
-    }
+    if (file) return file;
   }
   return null;
+}
+
+export async function getWandSprite(spriteName: string): Promise<string | null> {
+  if (spriteUrlCache.has(spriteName)) return spriteUrlCache.get(spriteName)!;
+  const file = await wandSpriteFile(spriteName);
+  if (!file) return null;
+  const url = URL.createObjectURL(await file.async('blob'));
+  spriteUrlCache.set(spriteName, url);
+  return url;
 }
 
 /**
@@ -294,9 +287,10 @@ export async function getWandSprite(spriteName: string): Promise<string | null> 
 export async function getTaikasauvaIcon(): Promise<string | null> {
   const cacheKey = 'ui_animal_icons/wand_ghost';
   if (spriteUrlCache.has(cacheKey)) return spriteUrlCache.get(cacheKey)!;
-  const zip = await getDataZip();
+  const path = 'data/ui_gfx/animal_icons/wand_ghost.png';
+  const zip = await getZip('main', true, path);
   if (zip) {
-    const file = zip.file('data/ui_gfx/animal_icons/wand_ghost.png');
+    const file = zip.file(path);
     if (file) {
       const blob = await file.async('blob');
       const url = URL.createObjectURL(blob);
@@ -309,42 +303,25 @@ export async function getTaikasauvaIcon(): Promise<string | null> {
 }
 
 /**
- * Fetch a sprite from data.zip, rotate it 90deg CCW, and return a blob URL + dimensions.
+ * Return a tip-up sprite with its native dimensions.
  */
 export async function getRotatedWandSprite(spriteName: string): Promise<{ url: string; w: number; h: number } | null> {
   if (rotatedSpriteUrlCache.has(spriteName)) return rotatedSpriteUrlCache.get(spriteName)!;
 
-  const zip = await getDataZip();
-  if (!zip) return null;
-
-  const paths = [
-    `data/items_gfx/wands/${spriteName}.png`,
-    `data/items_gfx/wands/${spriteName}`,
-    // Some starting/special wands live one level up (e.g. data/items_gfx/bomb_wand.png).
-    `data/items_gfx/${spriteName}.png`,
-    `data/items_gfx/${spriteName}`,
-    spriteName.startsWith('data/') ? spriteName : null,
-  ];
-
-  // Also try the basename only — starting loadout sprites come through as
-  // "custom/handgun" / "custom/bomb_wand" but the actual files are at
-  // data/items_gfx/handgun.png and data/items_gfx/bomb_wand.png (no "custom/"
-  // prefix in the real archive).
-  const lastSlash = spriteName.lastIndexOf('/');
-  if (lastSlash >= 0) {
-    const base = spriteName.slice(lastSlash + 1);
-    paths.push(`data/items_gfx/wands/${base}.png`);
-    paths.push(`data/items_gfx/${base}.png`);
+  // Numbered wands are already rotated in the exact same way in the live
+  // marker sheet. Some custom icons are trimmed or remapped, so retain the
+  // original PNG path for them and for baked maps without a loaded sheet.
+  const frame = /^wand_\d{4}$/.test(spriteName) && getSpritesheet() && getAtlas()?.[`wand:${spriteName}`];
+  if (frame && !isSpoilerFree()) {
+    const url = await getPOISpriteFirstFrame({ type: 'wand', sprite: spriteName });
+    if (url) {
+      const result = { url, w: frame.w, h: frame.h };
+      rotatedSpriteUrlCache.set(spriteName, result);
+      return result;
+    }
   }
-  const filtered = paths.filter(Boolean) as string[];
-
-  let file = null;
-  for (const path of filtered) {
-    file = zip.file(path);
-    if (file) break;
-  }
+  const file = await wandSpriteFile(spriteName);
   if (!file) return null;
-
   const buf = await file.async('arraybuffer');
   const srcImg = decodePngToRgba(buf);
   const sw = srcImg.width;
@@ -3178,9 +3155,8 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
         if (url) spriteImg.src = url;
       });
     } else {
-      // Use getRotatedWandSprite (data.zip + CCW90) so wands without baked
-      // wand:<filename> atlas keys (e.g. bomb_wand) still render correctly.
-      // CSS rotate(90deg) on top of CCW-90 = native (tip-right).
+      // The header uses the same tip-up coordinates as map markers and
+      // turns the icon back to its native orientation for display.
       spriteImg.style.cssText =
         'width:2.4em;height:2.4em;image-rendering:pixelated;object-fit:contain;transform:rotate(90deg)';
       if (poi.sprite) {

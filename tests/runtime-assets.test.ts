@@ -155,6 +155,26 @@ it('keeps on-demand files in the catalog and warms shared scene inputs only once
   }
 });
 
+it('keeps optional card sprites in small pages outside the idle queue', async () => {
+  const root = await fixture();
+  const wand = 'data/items_gfx/wands/wand_0023.png';
+  const ghost = 'data/ui_gfx/animal_icons/wand_ghost.png';
+  const other = 'data/entities/player.xml';
+  await archive(root, 'main', { [wand]: 'wand', [ghost]: 'ghost', [other]: 'xml' });
+  const built = await buildRuntimeAssets(root);
+  const read = (key: string): RuntimeAssetIndex =>
+    JSON.parse(built.assets.get(built.manifests[key].file)!.toString());
+  const main = read('main'), cards = read('cards');
+  expect(Object.keys(cards.entries)).toEqual([wand, ghost]);
+  expect(main.entries[other]).toBeDefined();
+  for (const path of [wand, ghost]) {
+    const descriptor = cards.pages[cards.entries[path][0]];
+    expect(built.warmPages).not.toContainEqual(descriptor);
+    expect(descriptor.bytes).toBe(path === wand ? 4 : 5);
+    expect(main.entries[path]).toEqual(cards.entries[path]);
+  }
+});
+
 it('shares concurrent builds, ignores ZIP metadata for page identity and detects changed source bytes', async () => {
   const root = await fixture();
   const entries = { 'b.txt': 'second', 'a.txt': 'first' };

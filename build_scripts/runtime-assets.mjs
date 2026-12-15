@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import JSZip from 'jszip';
-import { isRenderAsset } from '../src/data_sources/render-archive.mjs';
+import { isCardAsset, isRenderAsset } from '../src/data_sources/render-archive.mjs';
 
 export const archiveFiles = {
   main: 'data.zip', pixel_scenes: 'pixel_scenes.zip', wang_tiles: 'wang_tiles.zip',
@@ -34,6 +34,8 @@ function renderGroup(archive, path) {
   if (archive === 'wang_tiles') return wangGroup(path);
   if (archive === 'pixel_scenes') return 'scene-art';
   if (archive !== 'main') return;
+  // Card icons are tiny and are opened individually from the UI.
+  if (isCardAsset(path)) return path.startsWith('data/ui_gfx/') ? 'wand-ghost' : 'card-icons';
   if (path.startsWith('data/wang_tiles/') && path.endsWith('.png'))
     return wangGroup(path.slice('data/wang_tiles/'.length));
   if (path === 'data/materials.xml') return 'materials';
@@ -154,7 +156,7 @@ async function prepare(sources, backgroundFiles) {
       const group = renderGroup(key, name);
       if (group) {
         let bucket = groupPages.get(group);
-        const limit = group === 'wang' ? pageBytes :
+        const limit = group === 'wang' ? pageBytes : group === 'card-icons' ? 16 * 1024 :
           (group === 'scene-art' || group === 'biome-scenes') ? 64 * 1024 : 512 * 1024;
         if (!bucket || (bucket.bytes && bucket.bytes + content.length > limit)) {
           if (bucket) flush(bucket.files, group);
@@ -172,8 +174,10 @@ async function prepare(sources, backgroundFiles) {
     if (key === 'main') {
       // Keep the main catalog and its page addresses intact. Scene placement,
       // biome textures and terrain only need a subset of its directory.
-      const entries = Object.fromEntries(Object.entries(index.entries).filter(([name]) => isRenderAsset(name)));
-      manifests.render = add(Buffer.from(JSON.stringify({ ...index, entries })), 'json');
+      for (const [scope, include] of [['render', isRenderAsset], ['cards', isCardAsset]]) {
+        const entries = Object.fromEntries(Object.entries(index.entries).filter(([name]) => include(name)));
+        manifests[scope] = add(Buffer.from(JSON.stringify({ ...index, entries })), 'json');
+      }
     }
   }
   // Native backdrops are opened together. Keep a single page with one copy
