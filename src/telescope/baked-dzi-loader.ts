@@ -472,7 +472,6 @@ export function addBakedDZIsToOSD(
   for (const p of ordered) {
     const versionQuery = `?v=${encodeURIComponent(p.bust)}`;
     const exactBake = /^\d{4}-\d\d-\d\dT/.test(p.bust) && Number.isFinite(Date.parse(p.bust));
-    const reader = exactBake && p.publication ? bakedTileReader(p.publication, p.tileIndex, p.tileOwner) : undefined;
     const descriptorKey = 'noitamap-dzi:' + p.dziUrl;
     let tileSource: any = exactBake ? p.dziUrl + versionQuery : p.dziUrl;
     if (exactBake && p.tileIndex) {
@@ -534,6 +533,15 @@ export function addBakedDZIsToOSD(
         try {
           event.item.source.hasTransparency = () => true;
         } catch {}
+        const { item } = event;
+        const reader = exactBake && p.publication ? bakedTileReader(p.publication, p.tileIndex, p.tileOwner,
+          (level, x, y) => {
+            // A pan can move a pending job outside the camera before its deadline.
+            const world = (viewer.viewer ?? viewer).world;
+            if (!world || world.getIndexOfItem(item) < 0) return false;
+            const area = item.getDrawArea?.();
+            return !!area && !!area.intersection(item.source.getTileBounds(level, x, y));
+          }) : undefined;
         installPhysicsRepair(viewer.viewer ?? viewer, event.item, p, exactBake ? versionQuery : undefined, reader);
         cropLegacyCrystals(event.item, p);
         // The clear above happens at the tile's exact (fractional) screen

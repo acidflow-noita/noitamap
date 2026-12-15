@@ -40,8 +40,9 @@ async function overviewIndex({ data, sha256 }: NonNullable<BakedTileIndex['overv
   if (bytes.length === overviewHashCount * 32 && await bufferHash(bytes.buffer) === sha256) return bytes;
 }
 
-export async function fetchBakedTile(url: string, cacheMode: RequestCache, signal: AbortSignal): Promise<Blob> {
+export async function fetchBakedTile(url: string, cacheMode: RequestCache, signal: AbortSignal, headers?: () => void): Promise<Blob> {
   const r = await fetch(url, { cache: cacheMode, signal });
+  headers?.();
   if (!r.ok) throw Error('Tile HTTP ' + r.status);
   const blob = await r.blob();
   if (!blob.size || blob.type.includes('text/html')) throw Error('Invalid baked tile');
@@ -54,11 +55,60 @@ async function hasWebpHeader(blob: Blob) {
     String.fromCharCode(...head.slice(8, 12)) === 'WEBP';
 }
 
+type TileStart = {
+  x: number; y: number; level: number; started: number;
+  signal: AbortSignal; controller: AbortController; waiting: boolean;
+  canRetry: () => boolean; timer?: ReturnType<typeof setTimeout>;
+};
+
+function metered() {
+  const connection = (globalThis.navigator as (Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }) | undefined)?.connection;
+  return connection?.saveData || connection?.effectiveType?.includes('2g');
+}
+
+/** A single detail request can wait on a dead connection while its neighbor
+ * finishes normally. Recover only when the same publication has a verified
+ * checksum for the stalled tile. As soon as headers arrive, leave the
+ * response alone, however long the body takes on a shared connection. */
+function watchHeaders(active: Set<TileStart>, tile: RegExpExecArray, outer: AbortSignal, canRetry: () => boolean) {
+  if (typeof AbortSignal.any !== 'function' || metered()) return;
+  const controller = new AbortController(), signal = AbortSignal.any([outer, controller.signal]);
+  const entry: TileStart = { x: +tile[2], y: +tile[3], level: +tile[1],
+    started: performance.now(), signal, controller, canRetry, waiting: true };
+  active.add(entry);
+  return {
+    signal,
+    headers: () => { entry.waiting = false; clearTimeout(entry.timer); },
+    finish(ok: boolean) {
+      clearTimeout(entry.timer);
+      active.delete(entry);
+      const ms = performance.now() - entry.started;
+      // An HTTP cache hit or a slow batch is not evidence of an isolated stall.
+      if (!ok || signal.aborted || ms < 50 || ms > 1000 || active.size !== 1) return;
+      const last = active.values().next().value!;
+      if (!last.waiting || last.timer !== undefined || last.level !== entry.level ||
+          Math.abs(last.started - entry.started) > 500 ||
+          Math.abs(last.x - entry.x) + Math.abs(last.y - entry.y) !== 1) return;
+      const deadline = last.started + Math.max(3500, 6 * ms);
+      last.timer = setTimeout(() => {
+        if (last.signal.aborted || !last.waiting || !active.has(last) || active.size !== 1 ||
+            globalThis.navigator?.onLine === false || globalThis.document?.hidden || metered() ||
+            performance.now() - deadline > 1000 || !last.canRetry()) return;
+        // readVersionedTile already permits one reload on a failed cached read.
+        // Abort this fetch, never the OSD job or any other tile.
+        last.controller.abort(new DOMException('Baked tile did not respond', 'TimeoutError'));
+      }, deadline - performance.now());
+    },
+  };
+}
+
 /** Daily and Yesterday serve the same archive on different hostnames.
  * A legacy archive identifies its pixels by publication/world/coordinate.
  * New archives can also identify identical tile bytes across different seeds.
  */
-export function bakedTileReader(publication: string, index?: BakedTileIndex, owner?: string) {
+export function bakedTileReader(publication: string, index?: BakedTileIndex, owner?: string,
+  visible?: (level: number, x: number, y: number) => boolean) {
+  const active = new Set<TileStart>();
   const layout = index && bakedTileLayout(index.width, index.height, index.tileSize);
   const overview = index?.overview && overviewIndex(index.overview).catch(() => undefined);
   let loading: Promise<Uint8Array | undefined> | undefined;
@@ -98,10 +148,18 @@ export function bakedTileReader(publication: string, index?: BakedTileIndex, own
     // timeout. Start the optional download only when a tile actually misses.
     if (!digest && !table && index && layout)
       loading ??= downloadBakedIndex(index, layout.count, owner).then(bytes => loaded = bytes).catch(() => undefined);
-    const blob = await fetchBakedTile(src, cacheMode, signal);
-    if (digest && await contentHash(blob) !== digest) throw Error('Tile does not match the published bake');
-    // Never retain HTML, truncated downloads or a different image format.
-    if (!await hasWebpHeader(blob)) throw Error('Invalid baked WebP');
+    const watch = cacheMode === 'force-cache' && index && +tile[1] > 13
+      ? watchHeaders(active, tile, signal, () => !!(digest ?? getDigest(loaded)) &&
+          (!visible || visible(+tile[1], +tile[2], +tile[3]))) : undefined;
+    let blob: Blob;
+    let ok = false;
+    try {
+      blob = await fetchBakedTile(src, cacheMode, watch?.signal ?? signal, watch?.headers);
+      if (digest && await contentHash(blob) !== digest) throw Error('Tile does not match the published bake');
+      // Never retain HTML, truncated downloads or a different image format.
+      if (!await hasWebpHeader(blob)) throw Error('Invalid baked WebP');
+      ok = blob.size >= 4096;
+    } finally { watch?.finish(ok); }
     if (!digest && loading) {
       // If the tile wins the race against a new index, seed the same content
       // key for later visits as soon as its checksum becomes available.

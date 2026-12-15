@@ -202,3 +202,61 @@ it('addresses each level row by row for a non-square pyramid', () => {
   expect(tileDigest(bytes, layout.levels, level, 2, 1)).toBe('ab'.repeat(32));
   expect(tileDigest(bytes, layout.levels, level, 3, 1)).toBeUndefined();
 });
+
+it.each(['stalled', 'streaming', 'slow-peer', 'offscreen', 'panned', 'distant', 'cancelled', 'metered', 'save-data'])(
+  'only interrupts a lone no-header detail request after a quick adjacent download (%s)', async scenario => {
+    const { index, bytes, levels } = fixture();
+    const large = Buffer.concat([old, Buffer.alloc(4096)]);
+    const peer = levels[17].offset + 73 * levels[17].columns + 10;
+    hash(large).copy(bytes, 32 * peer);
+    index.sha256 = hash(bytes).toString('hex');
+    images.set('index/' + index.sha256, { blob: new Blob([bytes]) });
+    let visible = true;
+    const reader = bakedTileReader('camera', index, undefined, () => visible);
+    const controller = new AbortController();
+    const address = (x: number) => 'https://daily/map_files/17/' + x + '_73.webp?v=publication';
+    let both!: () => void, release!: (response: Response) => void, headers!: (response: Response) => void;
+    const pending = new Promise<void>(resolve => { both = resolve; });
+    let suspended!: AbortSignal, started = 0;
+    vi.stubGlobal('fetch', vi.fn((input: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
+      if (input === address(10)) release = resolve;
+      else {
+        suspended = init.signal!;
+        headers = resolve;
+        suspended.addEventListener('abort', () => reject(suspended.reason));
+      }
+      if (++started === 2) both();
+    })));
+    if (scenario === 'metered') vi.stubGlobal('navigator', { onLine: true, connection: { saveData: true } });
+    if (scenario === 'offscreen') vi.stubGlobal('document', { hidden: true });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const intent = reader(address(scenario === 'distant' ? 13 : 11), 'force-cache', controller.signal)
+        .then(blob => blob.size, error => error.name);
+      const nearby = reader(address(10), 'force-cache', signal);
+      await pending;
+      await vi.advanceTimersByTimeAsync(scenario === 'slow-peer' ? 1800 : 460);
+      release(new Response(large));
+      expect((await nearby).size).toBe(large.length);
+      let finish!: () => void;
+      if (scenario === 'streaming') headers(new Response(new ReadableStream({
+        start(stream) { finish = () => { stream.enqueue(old); stream.close(); }; },
+      })));
+      if (scenario === 'panned') visible = false;
+      if (scenario === 'save-data') vi.stubGlobal('navigator', { connection: { saveData: true } });
+      if (scenario === 'cancelled') controller.abort();
+      await vi.advanceTimersByTimeAsync(7000);
+      if (scenario === 'stalled') {
+        expect(await intent).toBe('TimeoutError');
+        expect(controller.signal.aborted).toBe(false);
+      } else if (scenario === 'cancelled') expect(await intent).toBe('AbortError');
+      else {
+        expect(suspended.aborted).toBe(false);
+        if (scenario === 'streaming') finish(); else headers(new Response(old));
+        expect(await intent).toBe(old.length);
+      }
+      expect(started).toBe(2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  },
+);
