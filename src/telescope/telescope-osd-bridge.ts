@@ -458,11 +458,11 @@ export async function prepareInstantTerrainResources(
 }
 
 /** Start independent presentation downloads alongside generation. */
-export function prewarmMapPresentation(gameMode = "normal"): Promise<PromiseSettledResult<unknown>[]> {
+export function prewarmMapPresentation(gameMode = "normal", capturedBackground = false): Promise<PromiseSettledResult<unknown>[]> {
   const instant = isInstantTerrainEnabled();
   return Promise.allSettled([loadSpritesheetAndAtlas(),
     ...(instant ? [] : [getScenePngIndex()]),
-    ...(gameMode === "normal" ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
+    ...(gameMode === "normal" && !capturedBackground ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
     ...(useRenderPerfGeneration() ? [prepareScenePixelInputs()] : []),
     ...(instant ? [loadInstantTerrain(), primeEntranceBackdrops(),
       sceneTiles(), sceneEdges()] : [])]);
@@ -616,7 +616,7 @@ let _bgEpoch = 0;
 
 /** Prepare original artwork once and show native tiled backgrounds immediately. */
 export async function ensurePersistentBiomeBackgrounds(viewer: any, isCurrent = () => true): Promise<void> {
-  if (isGLTerrainEnabled()) return;
+  if (isGLTerrainEnabled() || (viewer.viewer ?? viewer).__regularBackground) return;
   const epoch = _bgEpoch;
   _bgLayer = await prepareBiomeBackgroundLayer();
   if (epoch !== _bgEpoch || !isCurrent()) return;
@@ -5062,7 +5062,7 @@ export async function renderGenerationResult(
         result.worldSize, result.parallelWorlds, () => currentGenerationId === generationId,
         item => dynamicTiledImages.add(item));
     }
-  } else if (keepBiomeBackgrounds) {
+  } else if (keepBiomeBackgrounds && !(viewer.viewer ?? viewer).__regularBackground) {
     addBiomeBgToOSD(viewer);
   }
   if (keepBiomeBackgrounds && pixelSceneConfig.enabled && pixelSceneConfig.layers.background)

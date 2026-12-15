@@ -17,6 +17,7 @@ import { primeSeededSky, showSeededSky } from './sky/layer';
 import { parseURL } from './data_sources/url';
 import { shouldUseBakedTerrain, useMapDrawer } from './renderer_settings';
 import { mapDrawer } from './telescope/map-drawer';
+import { installRegularBackground } from './regular-background/capture';
 
 declare const OpenSeadragon: any;
 
@@ -518,6 +519,17 @@ export class AppOSD {
       }
     }
     if (isDynamicMap(mapName) && !isSimplisticBackground()) {
+      if (mapName === 'dynamic-main-branch') {
+        const revision = this.cacheBustRevision;
+        const current = () => revision === this.cacheBustRevision && this.mapName === mapName &&
+          this.viewer.world && !this.viewer.__regularBackground &&
+          !this.getAllItems().some(item => item.source?.__bakedDzi);
+        installRegularBackground(this.viewer, sources, () => {
+          void import('./telescope/telescope-osd-bridge').then(api => {
+            if (current()) return api.ensurePersistentBiomeBackgrounds(this, current);
+          }).catch(error => console.warn('[Map] Biome artwork unavailable', error));
+        });
+      }
       const route = parseURL();
       const level = mapName === NG_PLUS_MAP ? (route.ngPlus ?? 1) : 0;
       const mode = skyMode(dynamicGameMode(mapName), level);

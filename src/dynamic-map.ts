@@ -308,7 +308,7 @@ async function runDynamicMapRequest(
     } else cancelPendingDynamicTerrain();
   }
   if (noBaked && isInstantTerrainEnabled()) {
-    prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode);
+    prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode, (viewer.viewer ?? viewer).__regularBackground);
   }
   async function prepareArtwork() {
     const start = performance.now();
@@ -537,7 +537,7 @@ async function runDynamicMapRequest(
     // Ordinary custom seeds can start downloading artwork once the baked
     // route is known. A saved viewport can draw before the GPU starts linking.
     if (!noBaked && !bakedData?.probe.baked && isInstantTerrainEnabled()) {
-      prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode);
+      prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode, (viewer.viewer ?? viewer).__regularBackground);
     }
     // UI hooks (spoiler-free toggle) need to know when the view is served
     // from baked pyramids: identities are flattened into the pixels there,
