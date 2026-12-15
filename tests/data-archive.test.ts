@@ -236,3 +236,51 @@ it('uses verified single-file ranges for opening art, respects eye overrides and
   expect(await (await getZip())!.file('stable.txt')!.async('string')).toBe('current pixels');
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+function renderFixture() {
+  const png = 'data/biome_impl/temple/test.png';
+  const entries = { [png]: [0, 2, 14] };
+  const catalog = (table: object) => {
+    const data = new TextEncoder().encode(JSON.stringify({ version: 1, pages: [page], entries: table }));
+    const descriptor = pageOf(data, 'json');
+    served.set(base + descriptor.file, data);
+    return descriptor;
+  };
+  manifests.main = catalog({ ...entries, 'stable.txt': [0, 2, 14] });
+  manifests.render = catalog(entries);
+  Object.assign(openingAssets, { missing: [], main: { version: 1, pages: [], entries: {} } });
+  return png;
+}
+
+it('shares the render catalog across scene aliases but preserves general readers and unrestricted enumeration', async () => {
+  const path = renderFixture();
+  try {
+    const api = await import('../src/data-archive');
+    const scope = await api.getDataZip('render');
+    expect(await api.getZip('main', true, path)).toBe(scope);
+    expect(await api.getZip('main', false, ['data/pixel_scenes/temple/test.png', path])).toBe(scope);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(await scope!.file(path)!.async('string')).toBe('current pixels');
+    const full = await api.getZip('main', false, [path, 'stable.txt']);
+    expect(full).toBe(await api.getDataZip());
+    expect(await api.readText('stable.txt')).toBe('current pixels');
+    expect(await api.listEntries('')).toEqual([path, 'stable.txt']);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  } finally { delete manifests.render; }
+});
+
+it.each(['missing', 'truncated', 'hash'])('uses the complete catalog when the optional render index is %s', async failure => {
+  const path = renderFixture();
+  try {
+    const api = await import('../src/data-archive');
+    const key = base + manifests.render.file, bytes = served.get(key)!;
+    if (failure === 'missing') served.delete(key);
+    else served.set(key, failure === 'truncated' ? bytes.slice(0, -1) : new Uint8Array(bytes.length));
+    const [first, second] = await Promise.all([api.getDataZip('render'), api.getZip('main', true, path)]);
+    expect(first).toBe(second);
+    expect(first).toBe(await api.getDataZip());
+    expect(await first!.file(path)!.async('string')).toBe('current pixels');
+    expect(await api.getDataZip('render')).toBe(first);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  } finally { delete manifests.render; }
+});

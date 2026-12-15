@@ -241,7 +241,7 @@ export async function initTelescope(options: { background?: boolean; presentatio
   // ordinary archive requirement, including the original failure handling.
   if (options.presentationOnly && isInstantTerrainEnabled()) return (await presentationInit).artwork;
   const start = performance.now();
-  const [inputs, archive] = await Promise.all([presentationInit, getDataZip()]);
+  const [inputs, archive] = await Promise.all([presentationInit, getDataZip('render')]);
   if (!archive) throw new Error("[Telescope] Game asset index failed to load");
   performance.measure?.("noitamap.telescope.init.archive", { start, end: performance.now() });
   if (options.presentationOnly) return inputs.artwork;

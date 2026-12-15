@@ -51,7 +51,7 @@ export async function ensurePixelSceneData(
   if (data && options.art !== false && !data.visualArt) {
     const path = biomeShopVisualPath(key);
     if (path) {
-      const file = (await getDataZip())?.file(path);
+      const file = (await getDataZip('render'))?.file(path);
       if (!file) throw new Error(`Missing biome shop shelf artwork: ${path}`);
       data.visualArt = decodePngToRgba(await file.async('arraybuffer'));
     }

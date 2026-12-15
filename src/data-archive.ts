@@ -1,5 +1,6 @@
 /** Original game files indexed into immutable byte bundles at build time.
  * Compatibility accessor names stay in place; no ZIP parsing runs here. */
+import { isRenderAsset } from './data_sources/render-archive.mjs';
 import { assetManifests, openingAssets } from "virtual:noitamap-asset-pages";
 import { ImmutableTelescopeAssets } from "./telescope/immutable-assets";
 
@@ -93,30 +94,43 @@ export class AssetCatalog {
   }
 }
 
-function loadCatalog(key: string, base: string, onlyPath?: string): Promise<AssetCatalog> {
+function loadCatalog(key: string, base: string, paths?: string | readonly string[]): Promise<AssetCatalog> {
   const descriptor = assetManifests[key];
+  if (key === 'render' && (!descriptor || catalogs.has(`${base}/main/${assetManifests.main?.revision}`)))
+    return loadCatalog('main', base);
   if (!descriptor) return Promise.reject(new Error(`Unknown game asset group: ${key}`));
+  const onlyPath = typeof paths === 'string' ? paths : undefined;
   const inline = key === 'biome_backgrounds' ? openingAssets.backgrounds :
     key === 'main' && onlyPath && (Object.hasOwn(openingAssets.main.entries, onlyPath) ||
       openingAssets.missing.includes(onlyPath)) ? openingAssets.main : undefined;
+  // Never narrow an unrestricted lookup or an alias family containing
+  // paths outside the rendering directory.
+  if (key === 'main' && !inline && paths?.length &&
+      (typeof paths === 'string' ? isRenderAsset(paths) : paths.every(isRenderAsset)))
+    return loadCatalog('render', base);
   const identity = `${base}/${key}/${descriptor.revision}${inline ? '/opening' : ''}`;
   let pending = catalogs.get(identity);
   if (!pending) {
     pending = inline ? Promise.resolve(new AssetCatalog(inline, base))
       : readPage(descriptor, base)
         .then(bytes => new AssetCatalog(JSON.parse(new TextDecoder().decode(bytes)), base))
-        .catch(error => { catalogs.delete(identity); throw error; });
+        .catch(error => {
+          catalogs.delete(identity);
+          // The full index includes every render entry with the same offsets.
+          if (key === 'render') return loadCatalog('main', base);
+          throw error;
+        });
     catalogs.set(identity, pending);
   }
   return pending;
 }
 
-/** onlyPath opts into a partial index for a single file. Enumeration and
- * callers with multiple aliases always use the complete catalog. */
-export async function getZip(key = 'main', silent = false, onlyPath?: string): Promise<AssetCatalog | null> {
+/** Supplying the complete list of possible paths permits a narrower index.
+ * Unrestricted lookups and enumeration keep the original full catalog. */
+export async function getZip(key = 'main', silent = false, paths?: string | readonly string[]): Promise<AssetCatalog | null> {
   try {
-    const catalog = await loadCatalog(key, getBaseUrl(), onlyPath);
-    if (key === 'main' && !reportedMain && !silent && !workerRealm && typeof document !== 'undefined' && document.baseURI
+    const catalog = await loadCatalog(key, getBaseUrl(), paths);
+    if ((key === 'main' || key === 'render') && !reportedMain && !silent && !workerRealm && typeof document !== 'undefined' && document.baseURI
       && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
       reportedMain = true;
       window.dispatchEvent(new CustomEvent('dataZipProgress', { detail: { loaded: 1, total: 1, percentage: 100 } }));
@@ -136,7 +150,9 @@ export async function warmAssetPage(page: AssetPage, base: string): Promise<void
   await assets.flushWrites();
   if (!await assets.isStored(page.file, page.revision)) throw Error('Cannot save game asset');
 }
-export async function getDataZip(): Promise<AssetCatalog | null> { return getZip('main'); }
+/** Only renderers enumerating biome_impl or reading known terrain files
+ * opt into the smaller index. General readers keep the complete archive. */
+export async function getDataZip(scope: 'main' | 'render' = 'main'): Promise<AssetCatalog | null> { return getZip(scope); }
 
 /**
  * Read a text file from the game asset index.

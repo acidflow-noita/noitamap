@@ -68,7 +68,9 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
         const index = (group: string): RuntimeAssetIndex =>
           JSON.parse(prepared.assets.get(prepared.manifests[group].file)!.toString());
         const art = openingArt(index('main')), backgrounds = index('biome_backgrounds');
-        const ordered = new Map([...Object.values(prepared.manifests), ...prepared.warmPages].map(page => [page.file, page]));
+        const manifests = Object.values(prepared.manifests).filter(page =>
+          !prepared.manifests.render || page !== prepared.manifests.main);
+        const ordered = new Map([...manifests, ...prepared.warmPages].map(page => [page.file, page]));
         const warm = [...ordered.values()], packed = prepared.wang;
         const pages = warm.filter(page => !packed?.replaced.has(page.file)).map(page => JSON.stringify(page));
         if (packed) {

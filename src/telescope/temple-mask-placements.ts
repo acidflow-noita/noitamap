@@ -62,7 +62,7 @@ export function loadTempleMaskPixels(key: string) {
   if (key !== EXTRA) return undefined;
   return extension ??= (async () => {
     const { getDataZip } = await import('../data-archive');
-    const file = (await getDataZip())?.file('data/biome_impl/temple/altar_right_extra.png');
+    const file = (await getDataZip('render'))?.file('data/biome_impl/temple/altar_right_extra.png');
     if (!file) throw new Error('Missing Holy Mountain exit mask');
     const { width, height, data } = decodePngToRgba(await file.async('arraybuffer'));
     if (width !== templeExitMask.width || height !== templeExitMask.height)

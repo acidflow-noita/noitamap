@@ -9,7 +9,7 @@ let backgroundReady: Promise<RawImageData> | undefined;
 function background() {
   return backgroundReady ??= (async () => {
     const { getZip } = await import('../data-archive');
-    const file = (await getZip('main'))?.file(BACKGROUND_PATH);
+    const file = (await getZip('render'))?.file(BACKGROUND_PATH);
     if (!file) throw new Error(`Missing Water Cave background: ${BACKGROUND_PATH}`);
     return decodePngToRgba(await file.async('arraybuffer'));
   })().catch(error => { backgroundReady = undefined; throw error; });

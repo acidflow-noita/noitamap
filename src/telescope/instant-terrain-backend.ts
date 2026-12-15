@@ -337,7 +337,7 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
         throw new DOMException("Terrain backend released", "AbortError");
       installTelescopeShim();
       installFetchInterceptor(true);
-      if (!(await getDataZip()))
+      if (!(await getDataZip('render')))
         throw new Error("Terrain assets unavailable for main-context prewarm");
     }
     const [

@@ -18,7 +18,7 @@ const landmarks = [
 let ready: Promise<NGPlusSurfaceLandmarkMask[]> | undefined;
 
 async function readMasks(): Promise<NGPlusSurfaceLandmarkMask[]> {
-  const archive = await getDataZip();
+  const archive = await getDataZip('render');
   if (!archive) throw new Error('NG+ surface landmark archive unavailable');
   const read = async (name: string) => {
     const file = archive.file('data/biome_impl/' + name + '.png');

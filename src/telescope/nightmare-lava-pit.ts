@@ -38,7 +38,7 @@ let materials: Promise<Uint8Array[]> | undefined;
 export function loadPitMaterials(): Promise<Uint8Array[]> {
   return materials ??= (async () => {
     const { getZip } = await import("../data-archive");
-    const file = (await getZip("main"))?.file("data/biome_impl/spliced/lavalake_pit_bottom.png");
+    const file = (await getZip("render"))?.file("data/biome_impl/spliced/lavalake_pit_bottom.png");
     if (!file) throw new Error("Missing original lava pit material image");
     const strip = decodePngToRgba(await file.async("arraybuffer"));
     return parts.map((_, part) => pitMaterialSlice(strip, part));

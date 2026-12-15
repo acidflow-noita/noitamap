@@ -23,7 +23,7 @@ export const exitCapsuleBackgrounds = new Map<string, string | null>([
 
 export async function getScenePngIndex(): Promise<ScenePngIndex> {
   if (_pngIndex) return _pngIndex;
-  const zip = await getDataZip();
+  const zip = await getDataZip('render');
   const visualByPath = new Map<string, string>();
   const visualByName = new Map<string, string>();
   const bgByPath = new Map<string, string>();

@@ -97,7 +97,7 @@ export function generatedBiomeBackgroundGeometry(pixels: Uint32Array, worldSize:
 const decodedTextures = new Map<string, ImageBitmap>();
 async function loadTexture(path: string, pack: Awaited<ReturnType<typeof getZip>>) {
   if (path === NG_PLUS_WALL_TEXTURE) {
-    const file = (await getZip('main'))?.file(path);
+    const file = (await getZip('render'))?.file(path);
     if (!file) throw new Error('Missing NG+ wall material texture');
     return createImageBitmap(new Blob([await file.async('arraybuffer')], { type: 'image/png' }));
   }

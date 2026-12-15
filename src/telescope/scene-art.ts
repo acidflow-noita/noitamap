@@ -108,7 +108,7 @@ export async function compositeSceneBitmap(
   }
   if (key === GOLD_ROOM_REPAIR_KEY) {
     const raw = await ensurePixelSceneData(GOLD_ROOM_KEY, { art: false });
-    const file = (await getDataZip())?.file('data/materials_gfx/rock_hard_border.png');
+    const file = (await getDataZip('render'))?.file('data/materials_gfx/rock_hard_border.png');
     if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement) || !file)
       throw new Error('Missing captured gold room repair data');
     const texture = decodePngToRgba(await file.async('arraybuffer'));
@@ -145,7 +145,7 @@ export async function compositeSceneBitmap(
   const bgPath = skipBg || !wantBg ? undefined : part >= 0 ? pitBackground(part)
     : resolveScenePath(idx, key, 'background');
 
-  const zip = await getDataZip();
+  const zip = await getDataZip('render');
   let bgData: ImageData | null = null;
   let visualData: ImageData | null = null;
 

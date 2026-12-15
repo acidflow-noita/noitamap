@@ -13,7 +13,7 @@ export async function loadTerrainBackgrounds(
 ): Promise<Map<string, TerrainTexture>> {
   const pending: Promise<readonly [string, TerrainTexture]>[] = [];
   const { getZip } = await import("../data-archive");
-  const archive = await getZip("main");
+  const archive = await getZip("render");
   if (!archive)
     throw new Error(
       "World data archive is unavailable for terrain backgrounds",

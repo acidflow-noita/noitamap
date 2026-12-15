@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import JSZip from 'jszip';
+import { isRenderAsset } from '../src/data_sources/render-archive.mjs';
 
 export const archiveFiles = {
   main: 'data.zip', pixel_scenes: 'pixel_scenes.zip', wang_tiles: 'wang_tiles.zip',
@@ -168,6 +169,12 @@ async function prepare(sources, backgroundFiles) {
     flush(remaining);
     for (const [group, bucket] of groupPages) flush(bucket.files, group);
     manifests[key] = add(Buffer.from(JSON.stringify(index)), 'json');
+    if (key === 'main') {
+      // Keep the main catalog and its page addresses intact. Scene placement,
+      // biome textures and terrain only need a subset of its directory.
+      const entries = Object.fromEntries(Object.entries(index.entries).filter(([name]) => isRenderAsset(name)));
+      manifests.render = add(Buffer.from(JSON.stringify({ ...index, entries })), 'json');
+    }
   }
   // Native backdrops are opened together. Keep a single page with one copy
   // per texture. The standalone PNGs remain available at their original URLs.

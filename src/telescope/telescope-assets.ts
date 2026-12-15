@@ -81,7 +81,8 @@ export async function readTelescopeAsset(url: string): Promise<Blob | null> {
     if (!archives.has(candidate.archive))
       archives.set(candidate.archive, candidates.length === 1
         ? await getZip(candidate.archive, true, candidate.path)
-        : await getZip(candidate.archive));
+        : await getZip(candidate.archive, false,
+          candidates.filter(c => c.archive === candidate.archive).map(c => c.path)));
     const zip = archives.get(candidate.archive);
     const file = zip?.file(candidate.path);
     if (!file) continue;

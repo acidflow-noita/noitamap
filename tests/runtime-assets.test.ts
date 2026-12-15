@@ -293,3 +293,34 @@ it('packs one lossless background per file and preserves transparent PNG overrid
   expect(after.data.equals(before.data)).toBe(true);
   expect(await readFile(resolve(dir, 'opaque.png'))).toEqual(opaque);
 });
+
+it('shares every terrain and scene range with the ordinary game index without dropping unrelated files', async () => {
+  const root = await fixture();
+  const wanted = [
+    'data/biome_impl/mountain/left_entrance_bottom.png',
+    'data/biome_impl/temple/altar_right_extra.png',
+    'data/biome_impl/overworld/essence_altar_visual.png',
+    'data/biome_impl/spliced/lavalake_pit_bottom.png',
+    'data/biome_impl/coalmine/other.lua',
+    'data/weather_gfx/background_cave_02.png',
+    'data/materials_gfx/rock_hard_border.png',
+    'data/wang_tiles/extra_layers/other.lua',
+    'data/pixel_scenes/general/cauldron.png',
+    'data/materials.xml',
+  ].sort();
+  const all = [...wanted, 'data/items_gfx/wands/test.png', 'data/entities/player.xml'].sort();
+  await archive(root, 'main', Object.fromEntries(all.map(name => [name, name])));
+  const built = await buildRuntimeAssets(root);
+  const read = (key: string): RuntimeAssetIndex =>
+    JSON.parse(built.assets.get(built.manifests[key].file)!.toString());
+  const main = read('main'), render = read('render');
+  expect(Object.keys(main.entries)).toEqual(all);
+  expect(Object.keys(render.entries)).toEqual(wanted);
+  expect(render.pages).toEqual(main.pages);
+  for (const name of wanted) expect(render.entries[name]).toEqual(main.entries[name]);
+  const plugin = dataArchivesPlugin(root);
+  const code = await (plugin.load as Function).call({ addWatchFile() {} }, '\0virtual:noitamap-asset-pages');
+  const warm = new Function(code.replaceAll('export const', 'const') + '\nreturn warmPages.map(p => p.file)')();
+  expect(warm).toContain(built.manifests.render.file);
+  expect(warm).not.toContain(built.manifests.main.file);
+});
