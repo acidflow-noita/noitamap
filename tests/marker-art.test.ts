@@ -1,6 +1,43 @@
 import { DOMMatrix } from '@napi-rs/canvas';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createMarkerArt } from '../src/telescope/marker-art';
+import { paintMarkerSprite, prepareMarkerSurface } from '../src/telescope/marker-paint';
+
+it('copies the transferred sheet just once before repeated crops and closes only the worker handle', () => {
+  const bitmap = { width: 1280, height: 1991, close: vi.fn() } as unknown as ImageBitmap;
+  const drawImage = vi.fn(), context = { drawImage, imageSmoothingEnabled: true };
+  const getContext = vi.fn(() => context);
+  vi.stubGlobal('OffscreenCanvas', class {
+    constructor(public width: number, public height: number) {}
+    getContext = getContext;
+  });
+  const surface = prepareMarkerSurface(bitmap);
+  expect(surface).toMatchObject({ width: 1280, height: 1991 });
+  expect(getContext).toHaveBeenCalledWith('2d', { willReadFrequently: true });
+  expect(context.imageSmoothingEnabled).toBe(false);
+  expect(drawImage).toHaveBeenCalledExactlyOnceWith(bitmap, 0, 0);
+  expect(bitmap.close).toHaveBeenCalledOnce();
+  const target = { drawImage: vi.fn() } as unknown as OffscreenCanvasRenderingContext2D;
+  for (let i = 0; i < 5; i++) paintMarkerSprite(target, surface, 1, 2, 3, 4, i, 6, 3, 4, false);
+  expect(target.drawImage).toHaveBeenCalledTimes(5);
+  expect(drawImage).toHaveBeenCalledOnce();
+});
+
+it.each(['missing', 'lost', 'allocation', 'draw'])('retains the sheet when canvas preparation fails (%s)', failure => {
+  const bitmap = { width: 123, height: 78, close: vi.fn() } as unknown as ImageBitmap;
+  vi.stubGlobal('OffscreenCanvas', class {
+    constructor() { if (failure === 'allocation') throw new RangeError(); }
+    getContext() {
+      if (failure === 'missing') return null;
+      return {
+        drawImage() { if (failure === 'draw') throw new Error(); },
+        isContextLost: () => failure === 'lost',
+      };
+    }
+  });
+  expect(prepareMarkerSurface(bitmap)).toBe(bitmap);
+  expect(bitmap.close).not.toHaveBeenCalled();
+});
 
 afterEach(() => vi.unstubAllGlobals());
 
