@@ -97,7 +97,7 @@ function fixture(entries: RuntimeAssetIndex['entries'] = {}) {
   const assets = new Map([['index', index], ['table', Buffer.from('xx{"override":true}yy')]]);
   const plugin = telescopeInputsPlugin(root, forks, {
     invalidate() {},
-    async read() { return { assets, manifests: { main: page('index'), wang_tiles: page('index') }, archiveRevisions: {} }; },
+    async read() { return { assets, manifests: { main: page('index'), wang_tiles: page('index') }, archiveRevisions: {}, warmPages: [] }; },
   });
   const transform = (plugin.transform as any).handler;
   const load = (plugin.load as any).handler;

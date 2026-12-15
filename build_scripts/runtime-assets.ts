@@ -14,6 +14,7 @@ interface PreparedAssets {
   assets: Map<string, Buffer>;
   manifests: Record<string, RuntimeAsset>;
   archiveRevisions: Record<string, string>;
+  warmPages: RuntimeAsset[];
 }
 
 export { archiveFiles };

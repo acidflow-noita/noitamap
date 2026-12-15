@@ -65,22 +65,10 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
         for (const [, path] of paths) this.addWatchFile(path);
         const prepared = await inputs.read();
         if (config?.command === 'serve') devAssets = prepared.assets;
-        const ordered = new Map(Object.values(prepared.manifests).map(page => [page.file, page]));
-        const later = [];
-        let art: ReturnType<typeof openingArt> | undefined, backgrounds: RuntimeAssetIndex | undefined;
-        for (const [group, descriptor] of Object.entries(prepared.manifests)) {
-          const index: RuntimeAssetIndex = JSON.parse(prepared.assets.get(descriptor.file)!.toString());
-          if (group === 'main') art = openingArt(index);
-          if (group === 'biome_backgrounds') backgrounds = index;
-          const common = new Set(Object.entries(index.entries)
-            .filter(([path]) => /^(?:data\/)?(?:biome(?:s|_impl)?\/|wang_tiles\/|scripts\/biomes\/)/.test(path))
-            .map(([, [page]]) => page));
-          for (const [i, page] of index.pages.entries()) {
-            if (group === 'wang_tiles' || (group === 'main' && common.has(i))) ordered.set(page.file, page);
-            else later.push(page);
-          }
-        }
-        for (const page of later) ordered.set(page.file, page);
+        const index = (group: string): RuntimeAssetIndex =>
+          JSON.parse(prepared.assets.get(prepared.manifests[group].file)!.toString());
+        const art = openingArt(index('main')), backgrounds = index('biome_backgrounds');
+        const ordered = new Map([...Object.values(prepared.manifests), ...prepared.warmPages].map(page => [page.file, page]));
         const warm = [...ordered.values()], packed = prepared.wang;
         const pages = warm.filter(page => !packed?.replaced.has(page.file)).map(page => JSON.stringify(page));
         if (packed) {

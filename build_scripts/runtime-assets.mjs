@@ -19,6 +19,13 @@ function wangGroup(path) {
   return 'wang';
 }
 
+// Only prefetch inputs reused across seeds. The scene cache already warms
+// individual renderable rooms. Keep the rest of the archives on demand.
+const sharedGroups = new Set([
+  'wang', 'foreground', 'biome-maps', 'mountain-entrance', 'variable-scenes',
+  'coalmine-background', 'cave-backgrounds', 'room-backgrounds', 'gold-repair',
+]);
+
 // Group by what is consumed together. Alternate scene art and materials
 // can be touched just once, so keep these pages considerably smaller than
 // the sequential 2 MiB archive partitions.
@@ -103,6 +110,7 @@ async function prepare(sources, backgroundFiles) {
   const backgroundPage = Promise.all(backgroundFiles.map(backgroundImage));
   const assets = new Map();
   const manifests = {};
+  const warm = new Map();
   const archiveRevisions = {};
   const add = (bytes, extension) => {
     const revision = hash(bytes), file = `game-assets/assets-${revision}.${extension}`;
@@ -115,7 +123,7 @@ async function prepare(sources, backgroundFiles) {
     const index = { version: 1, pages: [], entries: Object.create(null) };
     const groupPages = new Map();
     let remaining = [], originalLength = 0;
-    const flush = files => {
+    const flush = (files, group) => {
       if (!files.length) return;
       const page = index.pages.length;
       let offset = 0;
@@ -123,7 +131,13 @@ async function prepare(sources, backgroundFiles) {
         index.entries[name] = [page, offset, content.length];
         offset += content.length;
       }
-      index.pages.push(add(Buffer.concat(files.map(([, bytes]) => bytes), offset), 'bin'));
+      const descriptor = add(Buffer.concat(files.map(([, bytes]) => bytes), offset), 'bin');
+      index.pages.push(descriptor);
+      // Mines devices and Vault labs have placement-specific variants. A
+      // cached default scene alone cannot supply the art for a new seed.
+      const variants = group === 'scene-art' && files.some(([name]) =>
+        /^data\/biome_impl\/(?:coalmine\/|vault\/lab)/.test(name));
+      if (sharedGroups.has(group) || variants) warm.set(descriptor.file, descriptor);
     };
     // Retain each original 2 MiB boundary for unrelated files. A page with
     // no render inputs then keeps its URL and existing browser cache entry.
@@ -142,7 +156,7 @@ async function prepare(sources, backgroundFiles) {
         const limit = group === 'wang' ? pageBytes :
           (group === 'scene-art' || group === 'biome-scenes') ? 64 * 1024 : 512 * 1024;
         if (!bucket || (bucket.bytes && bucket.bytes + content.length > limit)) {
-          if (bucket) flush(bucket.files);
+          if (bucket) flush(bucket.files, group);
           bucket = { files: [], bytes: 0 };
           groupPages.set(group, bucket);
         }
@@ -152,7 +166,7 @@ async function prepare(sources, backgroundFiles) {
       originalLength += content.length;
     }
     flush(remaining);
-    for (const bucket of groupPages.values()) flush(bucket.files);
+    for (const [group, bucket] of groupPages) flush(bucket.files, group);
     manifests[key] = add(Buffer.from(JSON.stringify(index)), 'json');
   }
   // Native backdrops are opened together. Keep a single page with one copy
@@ -166,5 +180,6 @@ async function prepare(sources, backgroundFiles) {
   }
   const page = add(Buffer.concat(backgrounds.map(file => file.bytes)), 'bin');
   manifests.biome_backgrounds = add(Buffer.from(JSON.stringify({ version: 1, pages: [page], entries })), 'json');
-  return { assets, manifests, archiveRevisions };
+  warm.set(page.file, page);
+  return { assets, manifests, archiveRevisions, warmPages: [...warm.values()] };
 }

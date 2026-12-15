@@ -126,6 +126,33 @@ it('loads the Mines border without fetching the vegetation and unrelated weather
   expect(built.assets.get(index.pages[page].file)).toEqual(source);
   expect(index.entries[foliage][0]).toBe(index.entries[other][0]);
   expect(index.entries[foliage][0]).not.toBe(page);
+  expect(built.warmPages).toContainEqual(index.pages[page]);
+  expect(built.warmPages).not.toContainEqual(index.pages[index.entries[foliage][0]]);
+});
+
+it('keeps on-demand files in the catalog and warms shared scene inputs only once', async () => {
+  const root = await fixture();
+  const names = {
+    'data/biome_impl/mountain/left_stub_background.png': 'entrance',
+    'data/biome_impl/crypt/shop_visual.png': 'shop',
+    'data/biome_impl/vault/lab_puzzle_background.png': 'vault lab',
+    'data/wang_tiles/crypt.png': 'shared',
+    'data/entities/animals/wolf.xml': 'enemy',
+    'data/biome_impl/rare/oneoff.png': 'one room',
+    'data/scripts/biomes/test.lua': 'script',
+  };
+  await archive(root, 'main', names);
+  await archive(root, 'wang_tiles', { 'crypt.png': 'shared' });
+  const built = await buildRuntimeAssets(root);
+  const index: RuntimeAssetIndex = JSON.parse(built.assets.get(built.manifests.main.file)!.toString());
+  const keys = built.warmPages.map(page => page.file);
+  expect(new Set(keys).size).toBe(keys.length);
+  for (const [name, text] of Object.entries(names)) {
+    const [id, start, length] = index.entries[name];
+    const { file } = index.pages[id];
+    expect(built.assets.get(file)!.subarray(start, start + length).toString()).toBe(text);
+    expect(keys.includes(file)).toBe(['entrance', 'shop', 'vault lab', 'shared'].includes(text));
+  }
 });
 
 it('shares concurrent builds, ignores ZIP metadata for page identity and detects changed source bytes', async () => {
