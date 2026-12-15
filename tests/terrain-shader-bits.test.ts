@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { correctEdgeMaterialTypes, correctTerrainShaderBits, POLKA_FLOAT_BITS, TOPOLOGY_WARP_FLOAT_BITS, standaloneTerrainShaders, shareTerrainMaterialResolve } from "../build_scripts/vite-terrain-shaders";
+import { compactTerrainNoise, correctEdgeMaterialTypes, correctTerrainShaderBits, POLKA_FLOAT_BITS, TOPOLOGY_WARP_FLOAT_BITS, standaloneTerrainShaders, shareTerrainMaterialResolve } from "../build_scripts/vite-terrain-shaders";
 const root=resolve(import.meta.dirname,"..");
 const original=readFileSync(resolve(root,"lib/noita-telescope-vm/js/gl/shaders.js"),"utf8");
 const float=(bits:number)=>new Float32Array(new Uint32Array([bits]).buffer)[0];
@@ -27,6 +27,39 @@ it('shares the expensive material resolve while retaining both color and encoded
 it('requires review if the pinned upstream material branch changes', () => {
  expect(()=>shareTerrainMaterialResolve(original.replace('int mat = -1;', 'int mat = -2;')))
    .toThrow('Review changed Telescope material resolve');
+});
+it('uses a single cell resolver in the retry loop and preserves every signed noise gradient', () => {
+ const source=compactTerrainNoise(standaloneTerrainShaders(resolve(root,'lib/noita-telescope-vm/js')));
+ const fs:string=new Function(source.replace(/export (?=const |function )/g,'')+'\nreturn TERRAIN_FS;')();
+ const main=fs.slice(fs.indexOf('void main()'));
+ expect(main.match(/engResolveCell\(/g)).toHaveLength(1);
+ expect(main.indexOf('engResolveCell(')).toBeGreaterThan(main.indexOf('for (int pass = 0;'));
+ expect(main).toContain('if (pass == 0)');
+ expect(main).toContain('u_materialIdOut && !u_liquidMaskOut');
+ const signs=fs.match(/const int SIGNS\[48\] = int\[48\]\(([^;]+)\);/)![1].split(',').map(Number);
+ const gradients=fs.match(/const vec2 GRAD8\[8\] = vec2\[8\]\(([^;]+)\);/)![1];
+ const rows=[...gradients.matchAll(/vec2\((-?[01])\.,(-?[01])\.\)/g)];
+ expect(rows).toHaveLength(8);
+ const check=(token:string, expected:number[][], count:number) => {
+   const lookups=[...fs.matchAll(new RegExp('float\\(\\(\\((\\d+) >> \\(('+token+') \\* 2\\)\\) & 3\\) - 1\\)', 'g'))];
+   expect(lookups).toHaveLength(count);
+   const tables=[...new Set(lookups.map(m=>Number(m[1])))].map(bits=>
+     expected[0].map((_,i)=>((bits >>> (2*i)) & 3) - 1));
+   expect(tables).toEqual(expect.arrayContaining(expected));
+ };
+ check('m12',[0,1].map(axis=>signs.filter((_,i)=>i%4===axis)),6);
+ check('g[01][01]',[1,2].map(axis=>rows.map(row=>Number(row[axis]))),8);
+});
+
+it('preserves floor division and positive wrap for west worlds and all texture sizes', () => {
+ for (const b of [1,2,3,8,10,64,70,96,512,2457,3276,3584,32760,35840])
+   for (const a of [-2147483648,-53761,-35841,-35840,-32768,-513,-512,-1,0,1,511,512,32760,53760,2147483647]) {
+     const sign=a<0?-1:0, magnitude=(a^sign)>>>0;
+     const q=Math.floor(magnitude/b)^sign;
+     const r=(b & (b-1))===0 ? a & (b-1) : ((magnitude % b)^sign)+(sign & b);
+     expect(q).toBe(Math.floor(a/b));
+     expect(r).toBe(a-q*b);
+   }
 });
 it('makes prewarm shader sources independent of archive and generator imports', () => {
  const source=standaloneTerrainShaders(resolve(root,'lib/noita-telescope-vm/js'));

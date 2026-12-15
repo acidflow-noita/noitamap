@@ -153,6 +153,7 @@ export function levelTerrainLiquids(source: string): string {
   replaceOnce('void main() {\n    // Screen pixel center', `
 vec4 nmLiquidRecord(int index) {
     int width = textureSize(u_engTableTex, 0).x;
+    if (width == 512) return engTable(index & 511, u_liquidRow + (index >> 9));
     return engTable(index % width, u_liquidRow + index / width);
 }
 vec4 nmLiquidChunk(ivec2 w) {
@@ -164,9 +165,11 @@ vec4 nmLiquidChunk(ivec2 w) {
 bool nmLiquidOwned(ivec2 w) {
     return (int(nmLiquidChunk(w).z) & (1 << (u_verticalPlane + 1))) != 0;
 }
-ivec3 nmLiquidSurface(ivec2 w) {
+ivec3 nmLiquidSurface(ivec2 w, out int plantRow) {
+    plantRow = 0;
     if (u_liquidRow == 0 || (u_materialIdOut && !u_liquidMaskOut)) return ivec3(0);
     vec4 chunk = nmLiquidChunk(w);
+    plantRow = int(chunk.z) >> ${PLANT_ROW_SHIFT};
     if ((int(chunk.z) & (1 << (u_verticalPlane + 1))) == 0) return ivec3(0);
     if ((int(chunk.w) & (1 << (pmod(w.y + u_baseY, CHUNK) / 32))) == 0) return ivec3(0);
     int x = pmod(w.x + u_centerPx, u_worldWidth) - u_centerPx;
@@ -194,19 +197,27 @@ void main() {
   // Only air in a covered Collapsed Mines chunk can probe the grass support.
   source = source.slice(0, start) + `        // Noitamap: resolve once for color and material-id output.
         ivec2 originalW = w;
-        ivec3 liquid = nmLiquidSurface(w);
+        int plantRow;
+        ivec3 liquid = nmLiquidSurface(w, plantRow);
         int mat = -1;
-        bool mine = (physicalInfo & 1023u) == ${256 + COLLAPSED_MINES_SLOT}u &&
-            u_verticalPlane == 0 && !u_materialIdOut;
+        bool mine = false;
         int grassProbe = 0;
         for (int pass = 0; pass < 5; pass++) {
-            if (pass != 0) {
-                mat = -1;
-                cell = engResolveCell(w, physicalInfo);
-                info = engInfoAt(cell.x, cell.y);
-                mode = (info >> 8) & 3u;
+            mat = -1;
+            uint physicalInfo;
+            uint info = engResolveCell(w, physicalInfo);
+            if (pass == 0) {
+                bool elevatorAir = u_verticalPlane == 1 && (physicalInfo & ${ELEVATOR_AIR_FLAG}u) != 0u;
+                bool protectedWater = (physicalInfo & ${WATER_SHORE_FLAG}u) != 0u && (info & ${SHORE_DONOR_FLAG}u) == 0u;
+                if (elevatorAir || protectedWater) {
+                    if (u_materialIdOut) outColor = vec4(1.0 / 255.0, 0.0, 0.0, 1.0);
+                    return;
+                }
+                mine = (physicalInfo & 1023u) == ${256 + COLLAPSED_MINES_SLOT}u &&
+                    u_verticalPlane == 0 && !u_materialIdOut;
             }
-${resolve.slice(resolve.indexOf('        if ((info & 2048u)')).trimEnd()}
+            uint mode = (info >> 8) & 3u;
+${resolve.slice(resolve.indexOf('        if ((info & 2048u)')).trimEnd().replace(/^/gm, '    ')}
             if (grassProbe != 0) {
                 if (grassProbe == 1) {
                     if (mat == ${SOIL_ID}) { mat = ${GRASS_ID}; break; }
@@ -238,7 +249,8 @@ ${resolve.slice(resolve.indexOf('        if ((info & 2048u)')).trimEnd()}
         }
         w = originalW;
         if (mat == 0 && u_verticalPlane == 0 && u_liquidRow > 0) {
-            int row = int(nmLiquidChunk(w).z) >> ${PLANT_ROW_SHIFT};
+            // The material ID pass skips the liquid lookup but still needs plants.
+            int row = (u_materialIdOut && !u_liquidMaskOut) ? int(nmLiquidChunk(w).z) >> ${PLANT_ROW_SHIFT} : plantRow;
             int pw = fdiv(w.x + u_centerPx, u_worldWidth);
             if (row > 0 && abs(pw) <= 2) {
                 ivec4 root = ivec4(engTable(pmod(w.x, CHUNK), row));
@@ -303,22 +315,27 @@ vec2 engLookupCoord(float scale, ivec2 w) {`);
       "clamp(cy - u_verticalPlane * 48, 0, u_maxRow)), 0).r;",
     );
   }
-  // Share the physical-cell fetch with edge-noise resolution.
-  if (!source.includes("bool elevatorAir")) {
-    source = source.replace("ivec2 engResolveCell(ivec2 w) {", "ivec2 engResolveCell(ivec2 w, out uint physicalInfo) {")
-      .replace("if ((engInfoAt(cx, cy) & 1024u)", "physicalInfo = engInfoAt(cx, cy);\n    if ((physicalInfo & 1024u)");
-    const lookup = "if (u_engineTerrain) {\n        ivec2 cell = engResolveCell(w);\n        uint info = engInfoAt(cell.x, cell.y);";
-    if (source.split(lookup).length !== 2) throw new Error("Review changed terrain chunk lookup");
-    source = source.replace(lookup, `if (u_engineTerrain) {
-        uint physicalInfo;
-        ivec2 cell = engResolveCell(w, physicalInfo);
+  // Both physical and displaced cell records are already fetched while
+  // resolving the border. Return the record itself instead of reloading it.
+  if (!source.includes('uint engResolveCell(')) {
+    const start = source.indexOf('ivec2 engResolveCell(ivec2 w) {');
+    const end = source.indexOf('\n}', start);
+    const resolver = source.slice(start, end);
+    if (start < 0 || end < start || resolver.split('return ivec2(cx, cy);').length !== 5)
+      throw new Error('Review changed terrain cell lookup');
+    const direct = resolver.replace('ivec2 engResolveCell(ivec2 w)', 'uint engResolveCell(ivec2 w, out uint physicalInfo)')
+      .replace('if ((engInfoAt(cx, cy) & 1024u)', 'physicalInfo = engInfoAt(cx, cy);\n    if ((physicalInfo & 1024u)')
+      .replaceAll('return ivec2(cx, cy);', 'return physicalInfo;');
+    source = source.replace(resolver, replaceSurfaceRule(direct,
+      'if ((engInfoAt(wCx, wCy) & 1024u) == 0u) return physicalInfo;\n    return ivec2(wCx, wCy);',
+      'uint candidate = engInfoAt(wCx, wCy);\n    return (candidate & 1024u) == 0u ? physicalInfo : candidate;'));
+    // The shared retry loop now resolves the first sample as well.
+    const lookup = `        ivec2 cell = engResolveCell(w);
         uint info = engInfoAt(cell.x, cell.y);
-        bool elevatorAir = u_verticalPlane == 1 && (physicalInfo & ${ELEVATOR_AIR_FLAG}u) != 0u;
-        bool protectedWater = (physicalInfo & ${WATER_SHORE_FLAG}u) != 0u && (info & ${SHORE_DONOR_FLAG}u) == 0u;
-        if (elevatorAir || protectedWater) {
-            if (u_materialIdOut) outColor = vec4(1.0 / 255.0, 0.0, 0.0, 1.0);
-            return;
-        }`);
+        uint mode = (info >> 8) & 3u;
+`;
+    if (source.split(lookup).length !== 2) throw new Error('Review changed terrain chunk lookup');
+    source = source.replace(lookup, '');
   }
   source = shareTerrainMaterialResolve(source);
   source = replaceSurfaceRule(source, 'float engDepthRatio(', `int engSurfacePixel(int shifted) {
@@ -334,10 +351,60 @@ float engDepthRatio(`);
   return levelTerrainLiquids(source);
 }
 
+/** Divisors are positive. Flipping the bits of a negative input computes
+ * -1-a without negating INT_MIN. Only unsigned values reach division. */
+function compactTerrainCoordinates(source: string) {
+  source = replaceSurfaceRule(source,
+    'int pmod(int a, int b) { return a >= 0 ? a % b : b - 1 - ((-1 - a) % b); }',
+    `int pmod(int a, int b) {
+    if ((b & (b - 1)) == 0) return a & (b - 1);
+    int bits = a < 0 ? -1 : 0;
+    return (int(uint(a ^ bits) % uint(b)) ^ bits) + (bits & b);
+}`);
+  source = replaceSurfaceRule(source,
+    'int fdiv(int a, int b) { return a >= 0 ? a / b : -1 - ((-1 - a) / b); }',
+    `int fdiv(int a, int b) {
+    int bits = a < 0 ? -1 : 0;
+    return int(uint(a ^ bits) / uint(b)) ^ bits;
+}`);
+  return replaceSurfaceRule(source,
+    'return texelFetch(u_engChunkTex, ivec2(pmod(cx, u_mapWidth), clamp(cy - u_verticalPlane * 48, 0, u_maxRow)), 0).r;',
+    `int xx = u_mapWidth == 70 ? pmod(cx, 70) : u_mapWidth == 64 ? (cx & 63) : pmod(cx, u_mapWidth);
+    return texelFetch(u_engChunkTex, ivec2(xx, clamp(cy - u_verticalPlane * 48, 0, u_maxRow)), 0).r;`);
+}
+
+/** Each gradient component is -1, 0 or +1. Two bits per component let the
+ * shader select a direction without indexing arrays in the noise loop. */
+function packTerrainGradients(source: string) {
+  const table = source.match(/const vec2 GRAD8\[8\] = vec2\[8\]\(([^;]+)\);/)?.[1] ?? '';
+  const rows = [...table.matchAll(/vec2\((-?[01])\.,(-?[01])\.\)/g)];
+  if (rows.length !== 8) throw new Error('Review changed terrain gradients');
+  for (const axis of [0, 1]) {
+    const edge = 'float(SIGNS[m12 * 4' + (axis ? ' + 1' : '') + '])';
+    if (source.split(edge).length !== 4) throw new Error('Review changed edge gradients');
+    // The generated module and standalone prewarm both supply EDGE_SIGNS.
+    const signs = '${EDGE_SIGNS.reduce((bits, v, i) => i % 4 === ' + axis
+      + ' ? bits | ((v + 1) << ((i >> 2) * 2)) : bits, 0)}';
+    source = source.replaceAll(edge, `float(((${signs} >> (m12 * 2)) & 3) - 1)`);
+    const bits = rows.reduce((value, row, i) => value | ((Number(row[axis + 1]) + 1) << (i * 2)), 0);
+    for (const name of ['g00', 'g01', 'g10', 'g11'])
+      source = replaceSurfaceRule(source, `GRAD8[${name}].${'xy'[axis]}`, `float(((${bits} >> (${name} * 2)) & 3) - 1)`);
+  }
+  return source;
+}
+
 /** Telescope spells out four copies of both simplex implementations. Drivers
  * inline them at every call site. The biome already provides the octave count,
  * so one loop can preserve the sample order, weights and float operations. */
 export function compactTerrainNoise(source: string): string {
+  source = packTerrainGradients(compactTerrainCoordinates(source));
+  // The main world and its immediate neighbors need at most one wrap in
+  // either direction. Retain the full modulus beyond those three worlds.
+  const wrap = `ivec2 p = ivec2(x, y);
+    p += s * ivec2(lessThan(p, ivec2(0)));
+    p -= s * ivec2(greaterThanEqual(p, s));
+    if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, s)))
+        p = ivec2(pmod(x, s.x), pmod(y, s.y));`;
   // Dense, whole-world and per-stripe tables share the two samplers.
   // Wrap world coordinates before selecting the local palette.
   source = replaceSurfaceRule(source, `float covAt(int x, int y) {
@@ -355,14 +422,14 @@ int latMatAt(int x, int y) {
 }
 float covAt(int x, int y) {
     ivec2 s = textureSize(u_latMatTex, 0);
-    ivec2 p = ivec2(pmod(x, s.x), pmod(y, s.y));
+    ${wrap}
     int row = pairRow(p, s.x);
     if (row >= 0) p = ivec2(int(texelFetch(u_latMatTex, p, 0).r), row);
     return texelFetch(u_covTex, p, 0).r;
 }
 int latMatAt(int x, int y) {
     ivec2 s = textureSize(u_latMatTex, 0);
-    ivec2 p = ivec2(pmod(x, s.x), pmod(y, s.y));
+    ${wrap}
     int i = int(texelFetch(u_latMatTex, p, 0).r);
     int row = pairRow(p, s.x);
     if (row >= 0) return int(texelFetch(u_covTex, ivec2(i, row + 1), 0).r);
