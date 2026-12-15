@@ -56,7 +56,7 @@ it('preserves floor division and positive wrap for west worlds and all texture s
    for (const a of [-2147483648,-53761,-35841,-35840,-32768,-513,-512,-1,0,1,511,512,32760,53760,2147483647]) {
      const sign=a<0?-1:0, magnitude=(a^sign)>>>0;
      const q=Math.floor(magnitude/b)^sign;
-     const r=(b & (b-1))===0 ? a & (b-1) : ((magnitude % b)^sign)+(sign & b);
+     const r=((magnitude % b)^sign)+(sign & b);
      expect(q).toBe(Math.floor(a/b));
      expect(r).toBe(a-q*b);
    }

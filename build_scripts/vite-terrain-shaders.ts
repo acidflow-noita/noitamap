@@ -352,12 +352,13 @@ float engDepthRatio(`);
 }
 
 /** Divisors are positive. Flipping the bits of a negative input computes
- * -1-a without negating INT_MIN. Only unsigned values reach division. */
+ * -1-a without negating INT_MIN. Only unsigned values reach division.
+ * Let the compiler fold constant divisors. Testing for powers of two here
+ * expands every inlined call and slows first-use shader compilation. */
 function compactTerrainCoordinates(source: string) {
   source = replaceSurfaceRule(source,
     'int pmod(int a, int b) { return a >= 0 ? a % b : b - 1 - ((-1 - a) % b); }',
     `int pmod(int a, int b) {
-    if ((b & (b - 1)) == 0) return a & (b - 1);
     int bits = a < 0 ? -1 : 0;
     return (int(uint(a ^ bits) % uint(b)) ^ bits) + (bits & b);
 }`);
