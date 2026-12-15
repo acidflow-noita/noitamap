@@ -13,6 +13,7 @@ import { pitPart, pitBackground } from '../src/telescope/nightmare-lava-pit';
 import type { PixelScene } from '../src/telescope/telescope-adapter';
 import { prepareAssetJobs } from '../src/telescope/background-idle';
 import { SceneBitmapCache } from '../src/telescope/scene-bitmap-cache';
+import { encodeSceneBitmap } from '../src/telescope/scene-bitmap-storage';
 import { MATERIAL_COLOR_CONVERSION, MATERIAL_WANG_COLORS } from '../lib/noita-telescope/js/potion_config.js';
 
 const archive = { zip: null as any };
@@ -75,7 +76,7 @@ beforeAll(async () => {
         return Object.assign(canvas, { convertToBlob: async () => new Blob([new Uint8Array(await canvas.encode('png'))]) });
       }
     },
-    createImageBitmap: bitmap,
+    createImageBitmap: bitmap, encodeSceneBitmap,
     getDataZip: async () => archive.zip,
     ensurePixelSceneData: async (key: string) => ({ ...raw.get(key), imgElement: raw.get(key)?.data }),
     getPixelSceneImgElement: (key: string) => raw.get(key)?.data,
@@ -291,7 +292,7 @@ it('caches the repair through the real scene builder and omits it with the simpl
     ...bitmapScenePolicy(), ...goldRoom, isSimplisticBackground: () => simplistic, prepareAssetJobs,
     renderableScenes: (result: any) => Object.values(result.pixelScenesByPW).flat(),
     joinScenePixelInputs: () => undefined, preparedSceneArt: () => undefined, sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
-    compositeSceneBitmap: composite, createImageBitmap: bitmap,
+    compositeSceneBitmap: composite, decodeSceneBitmap: ({ blob }: { blob: Blob }) => bitmap(blob),
     getCachedSceneBitmapsBulk: async (keys: string[]) => new Map(keys.filter(key => cache.has(key)).map(key => [key, cache.get(key)])),
     cacheSceneBitmap: async (key: string, blob: Blob, width: number, height: number) => { cache.set(key, { blob, width, height }); },
   });
@@ -323,7 +324,7 @@ it('reuses native room artwork across live seeds without closing the incoming la
     ...bitmapScenePolicy(), ...goldRoom, isSimplisticBackground: () => false, prepareAssetJobs, liveSceneBitmaps: memory,
     renderableScenes: (result: any) => Object.values(result.pixelScenesByPW).flat(),
     joinScenePixelInputs: () => undefined, preparedSceneArt: () => undefined, sceneRenderKey: bridge.sceneRenderKey, getScenePngIndex: bridge.getScenePngIndex,
-    compositeSceneBitmap: composite, createImageBitmap: decode, getCachedSceneBitmapsBulk: read,
+    compositeSceneBitmap: composite, decodeSceneBitmap: ({ blob }: { blob: Blob }) => decode(blob), getCachedSceneBitmapsBulk: read,
     cacheSceneBitmap: async (key: string, blob: Blob, width: number, height: number) => { disk.set(key, { blob, width, height }); },
   });
   const material = raw.get(goldRoom.GOLD_ROOM_KEY)!;
@@ -374,7 +375,7 @@ it.each(['cancelled', 'failed'])('releases a late decoded image after its scene 
     renderableScenes: () => keys.map(key => ({ key, name: key, width: 4, height: 4, x: 0, y: 0 })),
     sceneRenderKey: (scene: any) => scene.key, getScenePngIndex: async () => ({}),
     compositeSceneBitmap: async () => { throw new Error('Scene preparation failed'); },
-    createImageBitmap: decode,
+    decodeSceneBitmap: ({ blob }: { blob: Blob }) => decode(blob),
     getCachedSceneBitmapsBulk: async () => new Map(keys.map(key => [key, { blob: key === 'late' ? blob : new Blob() }])),
     cacheSceneBitmap: vi.fn(),
   });

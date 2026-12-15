@@ -1,6 +1,7 @@
 import { prepareAssetJobs } from './background-idle';
 import { SceneBitmapCache } from './scene-bitmap-cache';
 import { getCachedSceneBitmapsBulk } from './tile-cache';
+import { decodeSceneBitmap } from './scene-bitmap-storage';
 
 function readInWorker(keys: string[], budget: number, signal?: AbortSignal): Promise<[string, ImageBitmap][]> {
   return new Promise((resolve, reject) => {
@@ -89,7 +90,7 @@ export function restoreRecentSceneBitmaps(generation: string, current: () => boo
       if (!active() || size > budget) return;
       budget -= size;
       try {
-        const image = await createImageBitmap(entry.blob);
+        const image = await decodeSceneBitmap(entry);
         if (active()) {
           liveSceneBitmaps.adopt(entry.key, image).release();
           restored++;

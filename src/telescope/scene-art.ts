@@ -5,6 +5,7 @@ import { pixelSceneConfig } from './scene-options';
 import { getDataZip } from '../data-archive';
 import { pitPart, pitBackground } from './nightmare-lava-pit';
 import { applyFlatLiquidArt } from './scene-liquid-art';
+import { encodeSceneBitmap } from './scene-bitmap-storage';
 import { GOLD_ROOM_KEY, GOLD_ROOM_REPAIR_KEY, capturedGoldRepairPixels } from './captured-gold-room';
 import { biomeShopVisualPath, carvedRoomBiome, isWaterCaveLayout } from './terrain-metadata';
 import { decodePngToRgba } from './png-decode';
@@ -119,8 +120,8 @@ export async function compositeSceneBitmap(
     ctx.putImageData(image, 0, 0);
     const bitmap = await createImageBitmap(canvas);
     let blob: Blob | null = null;
-    try { blob = await canvas.convertToBlob({ type: 'image/png' }); }
-    catch (error) { console.warn("[OSD Bridge] convertToBlob failed (scene won't be cached):", key, error); }
+    try { blob = await encodeSceneBitmap(ctx); }
+    catch (error) { console.warn("[OSD Bridge] Scene encoding failed:", key, error); }
     canvas.width = canvas.height = 0;
     return { bitmap, blob, width: scene.width, height: scene.height, kind: 'composite' };
   }
@@ -239,7 +240,7 @@ export async function compositeSceneBitmap(
   // Determine canvas dimensions matching the original per-branch behavior:
   // single-layer paths used the source's own dimensions, multi-layer used
   // scene.width/height (or max of bg/vis as fallback). Going through a canvas
-  // for every path is necessary so we can convertToBlob for the IDB cache.
+  // for every path lets the cache preserve the drawn colors.
   let cw: number;
   let ch: number;
   let kind: 'composite' | 'fallback';
@@ -263,7 +264,7 @@ export async function compositeSceneBitmap(
   if (cw <= 0 || ch <= 0) return null;
 
   const canvas = new OffscreenCanvas(cw, ch);
-  // These inputs are decoded CPU pixels and the result is PNG-encoded
+  // These inputs are decoded CPU pixels and the result is encoded
   // for persistence. A GPU canvas forces a readback for every scene
   // and competes with the first terrain draw; only the preparatory canvas
   // uses CPU rasterization. The displayed ImageBitmap stays unchanged.
@@ -285,9 +286,9 @@ export async function compositeSceneBitmap(
   const bitmap = await createImageBitmap(canvas);
   let blob: Blob | null = null;
   try {
-    blob = await canvas.convertToBlob({ type: 'image/png' });
+    blob = await encodeSceneBitmap(ctx);
   } catch (e) {
-    console.warn("[OSD Bridge] convertToBlob failed (scene won't be cached):", key, e);
+    console.warn("[OSD Bridge] Scene encoding failed:", key, e);
   }
 
   if (bgBmp) bgBmp.close();

@@ -1,5 +1,6 @@
 import type { PixelScene } from './telescope-adapter';
 import { ensurePixelSceneData } from './scene-inputs';
+import { encodeSceneBitmap } from './scene-bitmap-storage';
 import { decodePngToRgba } from './png-decode';
 import { readTelescopeAsset } from './telescope-assets';
 import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrain-backgrounds';
@@ -100,7 +101,7 @@ export async function renderOrbRoomArt(scene: Placement, layers: Layers, world?:
     }
     ctx.putImageData(out, 0, 0);
     const bitmap = await createImageBitmap(canvas);
-    const blob = await canvas.convertToBlob({ type: 'image/png' }).catch(() => null);
+    const blob = await encodeSceneBitmap(ctx).catch(() => null);
     return { bitmap, blob, width, height, kind: 'composite' as const };
   } finally {
     canvas.width = canvas.height = 0;

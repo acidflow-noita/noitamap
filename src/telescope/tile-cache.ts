@@ -21,7 +21,7 @@ const DB_VERSION = 14; // invalidate scene pixels/geometry derived from raw asse
 const STORE_NAME = "generations";
 const RENDER_STORE_NAME = "biome_renders";
 const SCENE_BITMAP_STORE_NAME = "pixel_scene_bitmaps";
-const SCENE_BITMAP_PREFIX = "liquid-alpha-v1/";
+const SCENE_BITMAP_PREFIX = "scene-rgba-v2/";
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 

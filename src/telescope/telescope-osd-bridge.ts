@@ -84,6 +84,7 @@ import { readTelescopeAsset } from './telescope-assets';
 import { installTelescopeShim } from './telescope-dom-shim';
 import { installFetchInterceptor, installImageSrcInterceptor } from './telescope-data-bridge';
 import { decodePngToRgba, rgbaToPngBlobUrl, rgbaToPngBlob } from './png-decode';
+import { decodeSceneBitmap } from './scene-bitmap-storage';
 import {
   getCachedBiomeRender,
   cacheBiomeRender,
@@ -2176,7 +2177,7 @@ async function buildSceneBitmaps(
       }
       if (cached) {
         try {
-          const bmp = await createImageBitmap(cached.blob);
+          const bmp = await decodeSceneBitmap(cached);
           remember(rk, bmp);
           cacheHitCount++;
           return;

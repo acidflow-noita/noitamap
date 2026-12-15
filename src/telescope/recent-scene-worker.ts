@@ -1,4 +1,5 @@
 import { getCachedSceneBitmapsBulk } from './tile-cache';
+import { decodeSceneBitmap } from './scene-bitmap-storage';
 import { prepareAssetJobs } from './background-idle';
 
 self.onmessage = async ({ data }: MessageEvent<{ keys: string[]; budget: number }>) => {
@@ -11,7 +12,7 @@ self.onmessage = async ({ data }: MessageEvent<{ keys: string[]; budget: number 
       if (size > remaining) return;
       remaining -= size;
       try {
-        const image = await createImageBitmap(blob);
+        const image = await decodeSceneBitmap({ blob, width, height });
         images.push([key, image]);
       } catch { remaining += size; }
     });

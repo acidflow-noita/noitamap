@@ -1,5 +1,6 @@
 import { serializeTileLayer, type CachedTileLayer } from './tile-layer-cache';
 import { loadOnce } from './load-once';
+import { encodeSceneBitmap } from './scene-bitmap-storage';
 import type { GenerationResult, PixelScene } from './telescope-adapter';
 import type { ScenePixels, TerrainSceneSource } from './terrain-scenes';
 import { decodePngToRgba } from './png-decode';
@@ -306,7 +307,7 @@ async function entranceBitmap(width: number, height: number, pixels: Uint8Clampe
     image.data.set(pixels);
     ctx.putImageData(image, 0, 0);
     const bitmap = await createImageBitmap(canvas);
-    const encoding = canvas.convertToBlob({ type: 'image/png' }).catch(() => null);
+    const encoding = encodeSceneBitmap(ctx).catch(() => null);
     if (persist) {
       // The complete bitmap is already drawable. Keep the source alive only
       // for encoding, independently of the caller's IndexedDB transaction.
