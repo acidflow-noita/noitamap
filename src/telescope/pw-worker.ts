@@ -132,7 +132,7 @@ async function generateParallelWorld(e: MessageEvent) {
     }
     phase = "scanning main-plane spawns";
     const projected = modules.poiScannerMod.projectWorkerSpawns?.(
-      tileSpawns, biomeData, pw, ngPlus > 0 || gameMode === "nightmare", elevatorColumns,
+      tileSpawns, biomeData, pw, ngPlus > 0 || gameMode === "nightmare", elevatorColumns, seed, ngPlus,
     );
     const { pois: combinedPois, pixelScenes, surfaceSceneCount } = await scanWorldSpawns(
       { biomeData, tileSpawns: projected ?? unpackWorkerSpawns(tileSpawns), seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns },

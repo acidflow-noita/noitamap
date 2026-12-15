@@ -19,6 +19,12 @@ host imports. The tests compare computed results with the pinned reference.
 
 The layout worker registers decoded templates once and transfers each accepted
 region to JS. The terrain worker consumes one borrowed material plane at a time.
+The spawn worker uses the active Telescope fork's weighted tables for ordinary
+small and big enemies inside a biome. It preserves the order of the tables and
+the rounding of each random draw. JS handles seams, mixed groups, seasonal
+tables, special biomes and Nightmare. Run the placement comparison for both
+forks with `npm test -- tests/enemy-placement.test.ts tests/native-spawn-projection.test.ts`.
+
 Each worker has its own instance. Callers acquire a new memory view after each
 call that can grow memory and copy any results they need to keep. The renderer
 can still use the JavaScript implementation when compilation is unavailable,

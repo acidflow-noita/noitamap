@@ -312,7 +312,7 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
     replaceExpected(/import \{ getSpawnFunctionIndex, spawnSwitch \}/,
       'import { getSpawnFunctionIndex, spawnSwitch, backgroundFunctions, placementFunctions }', 'background callback test');
     replaceExpected(/const spawnData = spawnSwitch\(biomeData, targetBiome, spawn\.spawnFunctionIndex,/,
-      'const spawnData = spawnSwitch(biomeData, spawn.callback ?? targetBiome, spawn.spawnFunctionIndex,', 'preselected callback');
+      'const spawnData = spawn.enemies ?? spawnSwitch(biomeData, spawn.callback ?? targetBiome, spawn.spawnFunctionIndex,', 'preselected callback');
     // The fork creates a fresh record for every nested spawn point.
     // All points from one scene share the same center lookup.
     replaceExpected(/const target = getBiomeAtWorldCoordinates\(biomeData, pixelScene\.x,/,
@@ -329,11 +329,13 @@ function passesSpawnChunkGate(emitX, emitY, isNGP, gameMode) {
                 const centerBiome = lastBiome;`, 'scene center');
     const project = resolve(import.meta.dirname, '../src/telescope/spawn-projection.ts');
     source = `import { projectSpawns, visitProjection } from ${JSON.stringify(project)};
+import { BIOME_ENEMY_MAP } from './enemy_config.js';
 ${source}
-export function projectWorkerSpawns(packet, data, pw, short, elevators) {
+export function projectWorkerSpawns(packet, data, pw, short, elevators, seed, ng) {
     if (!Array.isArray(packet)) return projectSpawns(packet, data, pw, short, elevators,
         ${fullPixelRules}, appSettings.blockEdgeSpawns,
-        BIOME_COLOR_TO_NAME, BIOME_SPAWN_FUNCTION_MAP, backgroundFunctions, placementFunctions);
+        BIOME_COLOR_TO_NAME, BIOME_SPAWN_FUNCTION_MAP, backgroundFunctions, placementFunctions,
+        appSettings.showEnemies && appSettings.gameMode === 'normal' ? {seed, ng, lists: BIOME_ENEMY_MAP} : undefined);
 }
 `;
     source = exposeWangScan(`import { interiorSpawnBiome } from ${JSON.stringify(helper)};\n` + source);

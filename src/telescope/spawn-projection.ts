@@ -1,10 +1,10 @@
 import { worldKernel, type WorldKernel } from './world-kernel';
+import { enemyTables, type EnemyPlan } from './enemy-tables';
 
 type Table = Record<string, readonly { funcName: string; active?: boolean }[]>;
-type Project = (width: number, count: number, shift: number, flags: number, slots: number) => number;
 type Packet = { biomes: string[]; rows: Int32Array };
 type Biomes = { pixels: Uint32Array; heavenPixels: Uint32Array; hellPixels: Uint32Array };
-export type ProjectedSpawns = Packet & { indices: Uint32Array; slots: string[] };
+export type ProjectedSpawns = Packet & { indices: Uint32Array; slots: string[]; species?: string[] };
 const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 const used = new WeakSet<WorldKernel>();
 
@@ -13,7 +13,7 @@ const used = new WeakSet<WorldKernel>();
  * Only the fork can resolve a potential edge wobble or a nested scene. */
 export function projectSpawns(packet: Packet, data: Biomes, pw: number, short: boolean,
   elevators: readonly number[], full: boolean, blocked: boolean, names: Record<number, string>,
-  tables: Table, backgrounds: ReadonlySet<string>, placements?: ReadonlySet<string>): ProjectedSpawns | undefined {
+  tables: Table, backgrounds: ReadonlySet<string>, placements?: ReadonlySet<string>, enemies?: EnemyPlan): ProjectedSpawns | undefined {
   const engine = worldKernel();
   if (!engine?.spawn_projection || !littleEndian || !Number.isInteger(pw) || Math.abs(pw) > 512) return;
   const { biomes, rows } = packet;
@@ -45,9 +45,13 @@ export function projectSpawns(packet: Packet, data: Biomes, pw: number, short: b
     }
     const shift = pw * (width * 512 - (short ? 8 : 0));
     const fixed = rows.byteLength + bands.byteLength;
-    const ptr = engine.input_ptr(fixed + width + slots.length * 256);
+    const plan = enemies && Number.isSafeInteger(enemies.seed) && Number.isSafeInteger(enemies.ng)
+      ? enemyTables(enemies.lists, enemies.ng) : undefined;
+    const bytes = fixed + width + slots.length * 256;
+    const ptr = engine.input_ptr(bytes + (plan?.bytes.length ?? 0));
     if (!ptr || ptr % 4) return;
     const memory = engine.memory.buffer;
+    if (plan) new Uint8Array(memory, ptr + bytes, plan.bytes.length).set(plan.bytes);
     new Int32Array(memory, ptr, rows.length).set(rows);
     new Uint8Array(memory, ptr + rows.byteLength, bands.byteLength).set(bands);
     const active = new Uint8Array(memory, ptr + fixed, width + slots.length * 256);
@@ -62,21 +66,24 @@ export function projectSpawns(packet: Packet, data: Biomes, pw: number, short: b
         const row = table[j];
         if (row && (backgrounds.has(row.funcName) ||
             (row.active !== false && (!placements || placements.has(row.funcName))))) {
-          active[width + 256 * b + j] = 1;
+          const id = plan && row.active !== false && !backgrounds.has(row.funcName)
+            ? plan.handlers.get(slots[b] + '/' + row.funcName) : undefined;
+          active[width + 256 * b + j] = id ?? 1;
         }
       }
     }
-    const flags = (full ? 1 : 0) | (blocked ? 2 : 0);
-    if (!(engine.spawn_projection as Project)(width, rows.length / 4, shift, flags, slots.length)) return;
+    const flags = (full ? 1 : 0) | (blocked ? 2 : 0) | (plan ? 4 : 0);
+    const seed = enemies ? (enemies.seed + enemies.ng) >>> 0 : 0;
+    if (!engine.spawn_projection(width, rows.length / 4, shift, flags, slots.length, seed)) return;
     const offset = engine.output_ptr(), length = engine.output_len();
-    if (!offset || offset % 4 || length % 4 || length < 12 || length > 12 + 3 * rows.length) return;
+    if (!offset || offset % 4 || length % 4 || length < 12 || length > 12 + 3 * rows.length * (plan ? 18 : 1)) return;
     const indices = new Uint32Array(engine.memory.buffer, offset, length / 4).slice();
     if (indices[0] < 3 || indices[1] < indices[0] || indices[2] !== indices.length || indices[2] < indices[1]) return;
     if (!used.has(engine)) {
       used.add(engine);
       performance.mark?.('noitamap.worldgen.projected');
     }
-    return { biomes, rows, indices, slots };
+    return { biomes, rows, indices, slots, species: plan?.names };
   } catch {
     // The original, transferable row packet is still available to JS.
     return;
@@ -86,17 +93,19 @@ export function projectSpawns(packet: Packet, data: Biomes, pw: number, short: b
 type Site = {
   sourceBiome: string; x: number; y: number; spawnFunctionIndex: number;
   openPath?: true; fromPixelScene: false; callback: string; direct: boolean;
+  enemies?: { type: 'enemies'; items: { type: 'entity'; entity: string; x: number; y: number }[]; x: number; y: number; biome: string };
 };
 
 /** The visitor consumes a site synchronously and never retains its row. */
 export function visitProjection(projection: ProjectedSpawns, plane: number, shiftX: number,
   shiftY: number, visit: (row: Site) => void) {
   const { rows, biomes, indices, slots } = projection;
+  const jitter = new Float32Array(indices.buffer, indices.byteOffset, indices.length);
   const site: Site = { sourceBiome: '', x: 0, y: 0, spawnFunctionIndex: 0,
     openPath: undefined, fromPixelScene: false, callback: '', direct: false };
   const begin = plane < 0 ? 3 : indices[plane], end = indices[plane + 1];
   for (let p = begin; p < end; p++) {
-    const tag = indices[p], i = (tag >>> 9) * 4, flag = rows[i];
+    const tag = indices[p], i = ((tag & 0x7fffffff) >>> 9) * 4, flag = rows[i];
     site.sourceBiome = biomes[flag < 0 ? ~flag : flag];
     site.x = rows[i + 1] + shiftX;
     site.y = rows[i + 2] + shiftY;
@@ -104,6 +113,17 @@ export function visitProjection(projection: ProjectedSpawns, plane: number, shif
     site.openPath = flag < 0 ? true : undefined;
     site.callback = slots[(tag >>> 1) & 255];
     site.direct = (tag & 1) !== 0;
+    site.enemies = undefined;
+    if (tag & 0x80000000) {
+      const word = indices[++p], count = word >>> 16;
+      const entity = projection.species![word & 65535];
+      const items = new Array(count);
+      for (let j = 0; j < count; j++) {
+        const delta = jitter[++p];
+        items[j] = { type: 'entity', entity, x: site.x + 5 + delta, y: site.y + 5 + delta };
+      }
+      site.enemies = { type: 'enemies', items, x: site.x, y: site.y, biome: site.callback };
+    }
     visit(site);
   }
 }
