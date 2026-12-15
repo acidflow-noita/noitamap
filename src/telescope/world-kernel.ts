@@ -18,12 +18,13 @@ export type WorldKernel = WebAssembly.Exports & {
   material_region(width: number, height: number, spawnCount: number): number;
 };
 
-let active: WorldKernel | undefined;
+let active: { kernel: WorldKernel; module: WebAssembly.Module } | undefined;
 let preparation: Promise<boolean> | undefined;
-export const worldKernel = () => active;
+export const worldKernel = () => active?.kernel;
+export const worldKernelModule = () => active?.module;
 
-export async function instantiateWorldKernel(bytes: ArrayBuffer): Promise<WorldKernel> {
-  const { instance } = await WebAssembly.instantiate(bytes, {});
+async function loadKernel(bytes: ArrayBuffer) {
+  const { instance, module } = await WebAssembly.instantiate(bytes, {});
   const exports = instance.exports as WorldKernel;
   if (!(exports.memory instanceof WebAssembly.Memory) || exports.kernel_version() !== 1 ||
       !['input_ptr', 'output_ptr', 'output_len', 'material_table', 'material_region',
@@ -31,7 +32,11 @@ export async function instantiateWorldKernel(bytes: ArrayBuffer): Promise<WorldK
         'atlas_begin', 'atlas_layer', 'atlas_finish', 'pyramid_samples', 'spawn_projection', 'edge_samples']
         .every(name => typeof exports[name] === 'function'))
     throw new Error('Unexpected world generation module');
-  return exports;
+  return { kernel: exports, module };
+}
+
+export async function instantiateWorldKernel(bytes: ArrayBuffer): Promise<WorldKernel> {
+  return (await loadKernel(bytes)).kernel;
 }
 
 /** This is an optimization. A network failure, older embedded browser or a
@@ -44,7 +49,7 @@ export function prepareWorldKernel(): Promise<boolean> {
       const bytes = await readMapAsset(signal => fetch(url, { cache: 'force-cache', signal }),
         async response => response.ok ? response.arrayBuffer() : undefined, { retry: false });
       if (!bytes) return false;
-      active = await instantiateWorldKernel(bytes);
+      active = await loadKernel(bytes);
       performance.mark?.('noitamap.worldgen.loaded');
       return true;
     } catch {

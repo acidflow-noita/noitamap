@@ -7,7 +7,8 @@ import { initMaterialAtlas } from '../lib/noita-telescope-vm/js/gl/material_atla
 import { createTerrainComposition } from '../src/telescope/terrain-composition';
 import { CEILING_PLANT_ID, PYRAMID_COLOR, pyramidPlants } from '../src/telescope/pyramid-plants';
 import { pyramidCeilingAnchors, pyramidCeilingColumns } from '../src/telescope/vegetation-anchors';
-import { pyramidSampler } from '../src/telescope/pyramid-samples';
+import { pyramidJob, pyramidSampler } from '../src/telescope/pyramid-samples';
+import { samplePyramidJob } from '../src/telescope/pyramid-job';
 import { createWorldMaterialSampler } from '../src/telescope/world-material-sampler';
 import { instantiateWorldKernel } from '../src/telescope/world-kernel';
 import capture from './fixtures/terrain/pyramid-ceilings.json';
@@ -46,6 +47,14 @@ it('resolves every candidate material and the same row-ordered anchors across al
     const x = tile.x0 + pw * worldSize * 512, y = tile.y0;
     const fast = pyramidSampler(seed, x, y, worldSize, biomeData.pixels, lattice, material, engine);
     expect(fast).not.toBe(material);
+    const job = pyramidJob(seed, lattice, x, y, worldSize)!;
+    const moved = structuredClone(job, { transfer: [job.input] });
+    expect(job.input.byteLength).toBe(0);
+    const rows = samplePyramidJob(engine, moved);
+    expect(rows).toBeInstanceOf(Float32Array);
+    const remote = pyramidSampler(seed, x, y, worldSize, biomeData.pixels, lattice, material, engine, rows);
+    expect(pyramidPlants(seed, biomeData.pixels, worldSize, remote, x, y))
+      .toStrictEqual(pyramidPlants(seed, biomeData.pixels, worldSize, fast, x, y));
     for (const col of pyramidCeilingColumns(seed, x)) for (let row = y; row < y + 510; row++) {
       const actual = fast(col, row), expected = material(col, row);
       if (actual !== expected) throw Error(`Pyramid mismatch at ${col},${row}: ${actual} != ${expected}`);

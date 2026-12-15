@@ -26,6 +26,7 @@ export interface GLTerrainDeps {
 }
 export interface GLTerrainGeneration {
   worldCacheKey?: string;
+  parallelWorlds?: number[];
   plane?: VerticalPlane;
   ngPlus?: number;
   sceneData?: TerrainSceneData;

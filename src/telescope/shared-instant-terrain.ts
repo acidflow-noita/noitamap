@@ -112,8 +112,12 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
     ? new Set(opts.liquidMaterialIds) : await loadLiquidMaterialIds();
   const isNGP = opts.isNGP ?? false, gameMode = opts.gameMode ?? 'normal';
   const width = getWorldSize(isNGP, gameMode);
-  const resources = buildTerrainResources(layers, biomeData, { isNGP, gameMode, maxTextureSize: limit, lut: opts.lut });
   const engine = buildEngineResources(layers, biomeData, opts.generatorConfig ?? {}, width);
+  // Pyramid sampling only needs the completed lattice. Let the helpers
+  // work while this worker builds the palette, atlas and liquids.
+  const plants = terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice, opts.parallelPlants);
+  if (!Array.isArray(plants)) void plants.catch(() => {}); // The atlas can fail before the join.
+  const resources = buildTerrainResources(layers, biomeData, { isNGP, gameMode, maxTextureSize: limit, lut: opts.lut });
   const elevatorColumns = bottomElevatorColumns(layers, biomeData.pixels, width);
   const owners = ([-1, 0, 1] as const).map(plane => {
     const pixels = plane === 0 ? biomeData.pixels : new Uint32Array(width * 48);
@@ -127,8 +131,7 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
   flagWaterShores(engine.chunk, owners[1]);
   const liquids = packLiquidSurfaces(buildEngineTable(opts.seed ?? 0),
     findLiquidSurfaces(engine.lattice, liquidIds, width), owners.map(o => o.owners), width, limit);
-  insertPlantRows(liquids,
-    terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice), CEILING_PLANT_ID, limit);
+  insertPlantRows(liquids, await plants, CEILING_PLANT_ID, limit);
   // The palette lookup closure is only used while building the atlas above.
   const { indexOf: _lookup, ...palette } = resources.palette;
   return { resources: { ...resources, palette }, engine, elevatorColumns, hellRims: owners[2].hellRims, liquids };

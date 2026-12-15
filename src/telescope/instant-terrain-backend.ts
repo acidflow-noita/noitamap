@@ -169,7 +169,7 @@ let nextToken = 0;
 const fallbackSignal = new AbortController().signal;
 
 function viewportBounds(gen: GLTerrainGeneration, deps: GLTerrainDeps) {
-  const worlds = (gen as GLTerrainGeneration & {parallelWorlds?: number[]}).parallelWorlds ?? [0, -1, 1];
+  const worlds = gen.parallelWorlds ?? [0, -1, 1];
   return worldBounds(deps.getWorldSize(gen.isNGP, gen.gameMode), worlds);
 }
 
@@ -539,6 +539,8 @@ export async function prepareInstantTerrain(
           const data = await slot.worker.request('prepare', { token, limit, generation: {
             seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode, tileLayers: layers,
             biomeData: prepared.biomeData, liquidMaterialIds,
+            parallelPlants: (gen.parallelWorlds?.length ?? 0) > 1 &&
+              typeof navigator !== 'undefined' && navigator.maxTouchPoints === 0 && navigator.hardwareConcurrency >= 8,
           } }, undefined, transfer);
           current();
           if (!data.upload) throw new Error('GPU terrain preparation returned no resource data');

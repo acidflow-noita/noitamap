@@ -5,10 +5,11 @@ import { PYRAMID_COLOR } from './pyramid-plants';
 import { pyramidCeilingColumns } from './vegetation-anchors';
 import { worldKernel, type WorldKernel } from './world-kernel';
 import type { WorldMaterialLattice } from './world-material-sampler';
+import { pyramidRows as rows, readPyramidSamples, type PyramidJob } from './pyramid-job';
 
 type Sampler = (x: number, y: number) => number;
 const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
-const size = 64, area = size * size, rows = 510;
+const size = 64, area = size * size;
 const params = Float32Array.from(WANG_PARAMS_BY_ID.flat());
 const hasEdgeNoise = (color: number) => engineBiomeForColor(color)?.noiseBiomeEdges !== false;
 const wrap = (n: number, limit: number) => (n % limit + limit) % limit;
@@ -17,13 +18,15 @@ const wrap = (n: number, limit: number) => (n % limit + limit) % limit;
  * window and halo, retaining the native 10-pixel phase in parallel worlds.
  * The shader's lattice wraps on its true dimensions (including NG+ drift).
  * The columns and lookup coordinates remain absolute. */
-function samples(engine: WorldKernel, grid: WorldMaterialLattice, columns: number[], x0: number, y0: number, center: number) {
+function sampleInput(grid: WorldMaterialLattice, columns: number[], x0: number, y0: number,
+  center: number, engine?: WorldKernel) {
   const { GW, GH, mat, cov } = grid;
   if (GW < size || GH < size || mat.length !== GW * GH || cov.length !== mat.length ||
       !columns.length || columns.length > 64) return;
-  const ptr = engine.input_ptr(512 + area * 6 + params.byteLength + columns.length * 4);
-  if (!ptr || ptr % 4) return;
-  const memory = engine.memory.buffer;
+  const length = 512 + area * 6 + params.byteLength + columns.length * 4;
+  const ptr = engine ? engine.input_ptr(length) : 0;
+  if (engine && (!ptr || ptr % 4)) return;
+  const memory = engine ? engine.memory.buffer : new ArrayBuffer(length);
   const permutations = new Uint8Array(memory, ptr, 512);
   permutations.set(PERM_CLASSIC);
   permutations.set(PERM_CUSTOM, 256);
@@ -44,26 +47,35 @@ function samples(engine: WorldKernel, grid: WorldMaterialLattice, columns: numbe
       material.set(mat.subarray(row, row + size - first), y * size + first);
     }
   }
-  if (!engine.pyramid_samples(x0, y0, center, params.length / 3, columns.length)) return;
-  const out = engine.output_ptr();
-  if (!out || out % 4 || engine.output_len() !== rows * columns.length * 4) return;
-  // Independent of later kernel calls, including ones in the fallback sampler.
-  return new Float32Array(engine.memory.buffer, out, rows * columns.length).slice();
+  return memory;
+}
+
+export function pyramidJob(seed: number, grid: WorldMaterialLattice, x: number, y: number, worldSize: number): PyramidJob | undefined {
+  if (!littleEndian) return;
+  const columns = pyramidCeilingColumns(seed, x), center = worldSize * 256;
+  const input = sampleInput(grid, columns, x, y, center);
+  if (input) return { input, x, y, center, parameters: params.length / 3, columns: columns.length };
 }
 
 /** Keep the seeded row scan, biome selection and material band rules shared
  * with the JS path. Only the repeated topology-2 grid queries are batched.
  * The caller has checked that this chunk is a covered pyramid cell. */
 export function pyramidSampler(seed: number, x0: number, y0: number, worldSize: number, pixels: Uint32Array,
-  lattice: WorldMaterialLattice, fallback: Sampler, kernel = worldKernel()): Sampler {
+  lattice: WorldMaterialLattice, fallback: Sampler, kernel = worldKernel(), prepared?: Float32Array): Sampler {
   if (!littleEndian || !kernel || typeof kernel.pyramid_samples !== 'function') return fallback;
   const biome = engineBiomeForColor(PYRAMID_COLOR);
   if (!biome?.supported || biome.topo !== 2) return fallback;
   const columns = pyramidCeilingColumns(seed, x0);
-  let data;
-  try { data = samples(kernel, lattice, columns, x0, y0, worldSize * 256); }
-  catch { return fallback; }
+  let data = prepared;
+  if (!data || data.length !== rows * columns.length) {
+    const center = worldSize * 256;
+    try {
+      if (!sampleInput(lattice, columns, x0, y0, center, kernel)) return fallback;
+      data = readPyramidSamples(kernel, x0, y0, center, params.length / 3, columns.length);
+    } catch { return fallback; }
+  }
   if (!data) return fallback;
+  const values = data;
   const positions = new Int16Array(512).fill(-1);
   for (let i = 0; i < columns.length; i++) positions[columns[i] - x0] = i;
   const map = { w: worldSize, colorAt: (x: number, y: number) => pixels[y * worldSize + x] & 0xffffff };
@@ -76,7 +88,7 @@ export function pyramidSampler(seed: number, x0: number, y0: number, worldSize: 
       resolveCellFull(map, x, y, hasEdgeNoise, cell);
       if (cell.color !== PYRAMID_COLOR || !lattice.chunkCovered[cell.cy * worldSize + cell.cx]) return fallback(x, y);
     }
-    const value = data[dy * columns.length + column];
+    const value = values[dy * columns.length + column];
     if (value <= 0) return value === 0 ? 0 : -value;
     return Math.max(0, selectComponentForCell(biome, x, y, value));
   };

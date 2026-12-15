@@ -160,6 +160,7 @@ self.onmessage = ({ data }) => {
           // A direct upload request arrives only after the lookup missed,
           // or when a new generation has a new, unique sky start time.
           terrainLookup: 'miss', indexed: true, cave: { seed, texture: sinHash }, liquidMaterialIds: gen.liquidMaterialIds,
+          parallelPlants: gen.parallelPlants,
           lut: { recolorMaterials: true, clearSpawnPixels: true }, generatorConfig: GENERATOR_CONFIG,
         }, data.limit);
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
