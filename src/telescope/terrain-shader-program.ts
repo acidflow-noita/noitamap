@@ -31,7 +31,9 @@ export async function linkTerrainProgram(
         if (parallel) {
           if (gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) break;
         } else {
-          const status = gl.clientWaitSync(fence!, gl.SYNC_FLUSH_COMMANDS_BIT, 0);
+          // The link and fence were already flushed. Repeating the flush
+          // during polling can block Firefox for the rest of a cold link.
+          const status = gl.clientWaitSync(fence!, 0, 0);
           if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) break;
           if (status === gl.WAIT_FAILED) throw new Error('Terrain program fence failed');
         }

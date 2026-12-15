@@ -173,13 +173,32 @@ it("keeps the page responsive while a driver without parallel compile links terr
     SYNC_FLUSH_COMMANDS_BIT: 1, CONDITION_SATISFIED: 0x911c, WAIT_FAILED: 0x911d });
   const warm = prewarmTerrainShader(gpu.renderer);
   expect(gpu.gl.flush).toHaveBeenCalledOnce();
-  expect(clientWaitSync).toHaveBeenCalledWith(fence, 1, 0);
+  expect(clientWaitSync).toHaveBeenCalledWith(fence, 0, 0);
   expect(gpu.gl.getProgramParameter).not.toHaveBeenCalled();
   expect(gpu.gl.getUniformLocation).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(8);
   await warm;
   expect(gpu.gl.getProgramParameter).toHaveBeenCalledWith(gpu.renderer.program, gpu.gl.LINK_STATUS);
   expect(deleteSync).toHaveBeenCalledWith(fence);
+});
+
+it("flushes the link once even when a cold driver needs many fence polls", async () => {
+  vi.useFakeTimers();
+  const gpu = renderer();
+  gpu.gl.getExtension.mockReturnValue(null as any);
+  const clientWaitSync = vi.fn().mockReturnValue(0x911b);
+  Object.assign(gpu.gl, { fenceSync: () => ({}), clientWaitSync, deleteSync: vi.fn(),
+    SYNC_FLUSH_COMMANDS_BIT: 1, CONDITION_SATISFIED: 0x911c });
+  const warm = prewarmTerrainShader(gpu.renderer);
+  await vi.advanceTimersByTimeAsync(800);
+  expect(gpu.renderer.program).toBeNull();
+  expect(clientWaitSync).toHaveBeenCalledTimes(101);
+  clientWaitSync.mockReturnValue(0x911c);
+  await vi.advanceTimersByTimeAsync(8);
+  await warm;
+  expect(gpu.gl.flush).toHaveBeenCalledOnce();
+  expect(clientWaitSync.mock.calls.every(([, flags, timeout]) => flags === 0 && timeout === 0)).toBe(true);
+  expect(gpu.renderer.program).not.toBeNull();
 });
 
 it("reuses an already valid program without compiling or linking again", async () => {
