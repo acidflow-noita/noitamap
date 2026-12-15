@@ -1,3 +1,4 @@
+import { isConstrainedConnection } from '../map-connection';
 import { MapImageCache } from './map-image-cache';
 import { bakedTileLayout, hexDigest, overviewHashCount, tileDigest, type BakedIndexExtras } from './baked-tile-index';
 
@@ -60,11 +61,6 @@ type TileStart = {
   signal: AbortSignal; controller: AbortController; waiting: boolean;
   canRetry: () => boolean; timer?: ReturnType<typeof setTimeout>;
 };
-
-export function isConstrainedConnection() {
-  const connection = (globalThis.navigator as (Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }) | undefined)?.connection;
-  return connection?.saveData || connection?.effectiveType?.includes('2g');
-}
 
 /** A single detail request can wait on a dead connection while its neighbor
  * finishes normally. Recover only when the same publication has a verified

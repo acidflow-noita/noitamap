@@ -67,6 +67,11 @@ it('rejects an incomplete static world, undrawn tile or missing sky even with re
     expect(readyForMapMeasurement(args)).toBe(false);
     sky.opacity = 1;
     expect(readyForMapMeasurement(args)).toBe(true);
+    Object.assign(viewer, { staticBackgroundResidency: { cameraComplete: () => false } });
+    expect(readyForMapMeasurement(args)).toBe(false);
+    expect(probe.usable).toBeUndefined();
+    Object.assign(viewer, { staticBackgroundResidency: { cameraComplete: () => true } });
+    expect(readyForMapMeasurement(args)).toBe(true);
     tile.loaded = false;
     expect(readyForMapMeasurement(args)).toBe(false);
     expect(probe.usable).toBeUndefined();

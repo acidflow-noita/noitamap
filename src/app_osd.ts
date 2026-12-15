@@ -18,6 +18,7 @@ import { parseURL } from './data_sources/url';
 import { shouldUseBakedTerrain, useMapDrawer } from './renderer_settings';
 import { mapDrawer } from './telescope/map-drawer';
 import { installRegularBackground } from './regular-background/capture';
+import { readPublishedTile, regularPublication, snapshotURL } from './regular-background/publication';
 
 declare const OpenSeadragon: any;
 
@@ -405,25 +406,29 @@ export class AppOSD {
           if (version !== undefined) {
             source.queryParams = `?v=${encodeURIComponent(version)}`;
             if (isDynamicMap(mapName)) source.__staticBackground = true;
-            if (unconfirmed.has(origin) && event.item.loadTilesWithAjax &&
+            const publication = mapName === 'dynamic-main-branch' && regularPublication(source.tilesUrl);
+            if ((unconfirmed.has(origin) || publication) && event.item.loadTilesWithAjax &&
               navigator.onLine !== false && typeof AbortSignal.any === 'function') {
               const query = source.queryParams, hint = openingTileHint(mapName, source.tilesUrl);
-              const opening: OpeningQuery = { query };
-              openingQueries.set(source, opening);
+              const opening: OpeningQuery | undefined = unconfirmed.has(origin) ? { query } : undefined;
+              if (opening) openingQueries.set(source, opening);
               const download = source.downloadTileStart;
               source.downloadTileStart = function(job: ImageJob) {
-                if (!job.src.endsWith(query)) return download.call(this, job);
+                // OSD freezes the URL when a tile is queued. Revalidate a
+                // provisional URL with the latest known version at dispatch.
+                let url = job.src;
+                const revalidate = opening && url.endsWith(query);
+                if (revalidate && active() && url.startsWith(source.tilesUrl)) {
+                  const provisional = unconfirmed.has(origin);
+                  const current = provisional ? hint : versions[origin];
+                  if (provisional) opening.usedHint = hint;
+                  if (current) url = url.slice(0, -query.length) + `?v=${encodeURIComponent(current)}`;
+                }
+                const mirror = publication && snapshotURL(publication, url);
+                if (mirror) return loadRasterTile(job, signal =>
+                  readPublishedTile(publication, url, mirror, revalidate ? 'no-cache' : 'default', signal));
+                if (!revalidate) return download.call(this, job);
                 return loadRasterTile(job, async signal => {
-                  // OSD freezes the URL when a tile is queued. Use the live
-                  // version at dispatch, or revalidate the DZI's last known
-                  // URL so an immediate reload can reuse the HTTP response.
-                  let url = job.src;
-                  if (active() && url.startsWith(source.tilesUrl)) {
-                    const provisional = unconfirmed.has(origin);
-                    const current = provisional ? hint : versions[origin];
-                    if (provisional) opening.usedHint = hint;
-                    if (current) url = url.slice(0, -query.length) + `?v=${encodeURIComponent(current)}`;
-                  }
                   const response = await fetch(url, { cache: 'no-cache', signal });
                   if (!response.ok) throw new Error(`Static tile returned HTTP ${response.status}`);
                   return response.blob();

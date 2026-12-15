@@ -129,6 +129,7 @@ describe('Regular capture publication', () => {
       complete = false;
       naturalWidth = 516;
       naturalHeight = 516;
+      removeAttribute = vi.fn();
       constructor() { images.push(this); }
     });
     const original = { canvas: { width: 516, height: 516 } };
@@ -176,6 +177,7 @@ describe('Regular capture publication', () => {
     const f = fixture();
     f.draw();
     f.viewer.world.raiseEvent('add-item', { item: { source: { __bakedDzi: true } } });
+    expect(f.images[0].removeAttribute).toHaveBeenCalledExactlyOnceWith('src');
     f.images[0].complete = true;
     f.images[0].onload();
     expect(f.viewer.forceRedraw).not.toHaveBeenCalled();

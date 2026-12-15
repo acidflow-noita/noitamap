@@ -314,6 +314,10 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   }
   const stats = {
     prepareCamera, cameraReady,
+    // A failed tile no longer blocks navigation, but a coarser fallback
+    // underneath it cannot count as complete detail in a measurement.
+    cameraComplete: () => visitCamera(true, (item, level, x, y) =>
+      !!item.tilesMatrix[level]?.[x]?.[y]?.loaded),
     get images() { return images.size; }, get tiles() { return pinned.size; },
     get readyTiles() { return [...pinned].filter(tile => tile.loaded).length; },
     get reservedBytes() { return bytes; },

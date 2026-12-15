@@ -1,7 +1,8 @@
+import { isConstrainedConnection } from '../map-connection';
 import { loadRasterTile } from '../osd-pixel-rendering';
 import { validGenerationPack, type GenerationPack } from './baked-generation-pack';
 import { incompatiblePlacements } from './baked-placements';
-import { bakedTileReader, fetchBakedTile, isConstrainedConnection, type BakedTileIndex } from './baked-tile-cache';
+import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
 import type { BakedIndexExtras } from './baked-tile-index';
 import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";

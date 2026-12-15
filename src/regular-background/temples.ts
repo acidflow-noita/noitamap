@@ -8,10 +8,14 @@ export function showLoadingTemples(viewer: any) {
   if (drawer?.getType?.() !== 'canvas' || !drawer.getDataToDraw) return;
   const original = drawer.getDataToDraw;
   const variants = new WeakMap<object, HTMLImageElement>();
+  const pending = new Set<HTMLImageElement>();
   let closed = false;
   function finish() {
     if (closed) return;
     closed = true;
+    // Do not leave an unanswered preview competing with live map tiles.
+    for (const image of pending) image.removeAttribute('src');
+    pending.clear();
     if (drawer.getDataToDraw === select) drawer.getDataToDraw = original;
     viewer.world.removeHandler('add-item', added);
     viewer.removeHandler('before-destroy', finish);
@@ -46,9 +50,11 @@ export function showLoadingTemples(viewer: any) {
         area.y * cols < t.y + t.h && (area.y + area.height) * cols > t.y)) return normal;
     const variant = new Image();
     variants.set(tile, variant);
+    pending.add(variant);
     variant.crossOrigin = 'anonymous';
     variant.decoding = 'async';
-    variant.onload = () => { if (!closed) viewer.forceRedraw(); };
+    variant.onload = () => { pending.delete(variant); if (!closed) viewer.forceRedraw(); };
+    variant.onerror = () => pending.delete(variant);
     variant.src = source.tilesUrl + 'temples/' + tile.level + '/' + tile.x + '_' + tile.y + '.webp' + source.queryParams;
     return normal;
   }

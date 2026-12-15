@@ -261,6 +261,7 @@ it('loads native destination tiles while displaying a wide view and releases nav
     for (const job of pending) paint(job);
     await vi.waitFor(() => expect(residency.cameraReady()).toBe(true));
     expect(missing.tile.exists).toBe(false);
+    expect(residency.cameraComplete()).toBe(false);
   } finally { f.close(); }
 });
 
@@ -276,6 +277,7 @@ for (const trigger of ['controls', 'wheel', 'terrain']) {
       const stats = f.viewer.staticBackgroundResidency;
       await vi.waitFor(() => {
         expect(stats.cameraReady()).toBe(true);
+        expect(stats.cameraComplete()).toBe(true);
         expect(stats.readyTiles).toBe(3);
       });
       expect(levels()).toEqual([9, 17]);

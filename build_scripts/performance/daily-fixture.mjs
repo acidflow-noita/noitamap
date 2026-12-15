@@ -301,7 +301,8 @@ export function readyForMapMeasurement({ seed, worlds, requireSky = false }) {
   // captures. A finished tile list can still show a dark or missing world.
   const sources = viewer.world._items;
   const sky = sources.find(item => item.source?.__seededSkyDetail && item.opacity === 1);
-  if (sources.some(item => item.source?.__staticBackground && item.opacity && !visibleAndReady(item)) ||
+  if (viewer.staticBackgroundResidency?.cameraComplete?.() === false ||
+      sources.some(item => item.source?.__staticBackground && item.opacity && !visibleAndReady(item)) ||
       ((requireSky || sources.some(item => item.source?.__seededSkyOverview)) && (!sky || !visibleAndReady(sky)))) {
     probe.usable = undefined;
     return false;
