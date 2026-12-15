@@ -140,3 +140,29 @@ it('restores mixed pages atomically and retains the prior generation after faile
   pages[1].values.strings.length = 0;
   expect(await readGenerationCache(owner, fixture.db, 'generations', original.cacheKey)).toBeUndefined();
 });
+
+it('restores exact canonical IDs across signs, decimal boundaries, groups and fallback pages', () => {
+  const xValues = [0, -0, -0.5, 0.5, 9.49, 9.5, -99.5, -99.51, 100.5, 999.5, 10000, 99999.51, -1000000, 9999999, -9999999];
+  for (const [worldKey, offset, special] of [
+    [world, 9998976, -9999999],
+    [world, 0, NaN],
+    [world, 0, Infinity],
+    [world, 0, 1e30],
+    [world, 10000000, 0],
+    ['wörld,🌠\n', 0, 0],
+  ] as const) {
+    const values = Array.from({ length: 1024 }, (_, i) => {
+      const x = xValues[i % xValues.length], y = xValues[(i + 1) % xValues.length];
+      const id = 'd-pw_' + worldKey.replaceAll(',', '_') + '_enemies_' + Math.round(x) + '_' + Math.round(y) + '_' + (i + offset);
+      const items = Array.from({ length: i % 64 === 0 ? 32 : 1 }, (_, j) => {
+        const cx = i === 1023 ? special : xValues[(i + j + 2) % xValues.length], cy = -x;
+        return { type: 'entity', entity: 'bat', x: cx, y: cy,
+          id: 'd-' + id + '_item_entity_' + Math.round(cx) + '_' + Math.round(cy) + '_' + j };
+      });
+      return { type: 'enemies', items, x, y, biome: 'coalmine', id };
+    });
+    const page = packGenerationPage(values, worldKey, offset);
+    if (Array.isArray(page)) throw Error('Expected a packed page');
+    expect(unpackGenerationPage(structuredClone(page), worldKey, offset, values.length)).toStrictEqual(values);
+  }
+});

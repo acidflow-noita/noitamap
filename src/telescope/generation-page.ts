@@ -149,6 +149,75 @@ export function packGenerationPage(values: unknown[], world: string, offset: num
   return { format: FORMAT, world, offset, data, strings: [...dict.keys()], other };
 }
 
+// A regular three-world restore expands over 60,000 IDs. Construct one ASCII
+// block per page so the final strings don't keep many intermediate strings
+// alive until search and marker code first read the IDs. This is local scratch,
+// never part of the stored representation or the resulting object graph.
+const ID_BUFFER_SIZE = 256 * 1024;
+const encoder = new TextEncoder(), decoder = new TextDecoder();
+const childLabel = encoder.encode('_item_entity_');
+let idBuffer: Uint8Array | undefined;
+
+// Called only for finite values in the seven-digit range. Math.round and
+// writing a plain zero for -0 match spawnID and childID exactly.
+function writeNumber(bytes: Uint8Array, at: number, value: number) {
+  let n = Math.round(value);
+  if (n < 0) { bytes[at++] = 45; n = -n; } // '-'
+  let divisor = 1;
+  while (divisor * 10 <= n) divisor *= 10;
+  do {
+    const digit = Math.trunc(n / divisor);
+    bytes[at++] = 48 + digit;
+    n -= digit * divisor;
+    divisor = Math.trunc(divisor / 10);
+  } while (divisor);
+  return at;
+}
+
+function writePosition(bytes: Uint8Array, at: number, x: number, y: number, i: number) {
+  at = writeNumber(bytes, at, x); bytes[at++] = 95; // '_'
+  at = writeNumber(bytes, at, y); bytes[at++] = 95;
+  at = writeNumber(bytes, at, i); bytes[at++] = 10; // newline between IDs
+  return at;
+}
+
+// Fall back to the original formatters for scenes, unusual world names,
+// large groups or coordinates. All records still pass the normal validation.
+function pageIDs(data: Float64Array, children: Float64Array | undefined, prefix: string, offset: number) {
+  const length = data.length / STRIDE;
+  // 30 prefix bytes + three signed seven-digit fields + separators fit in
+  // 64 bytes. Adding the child labels, coordinates and index fits in 96.
+  if (data[0] < 0 || prefix.length > 30 || !/^[a-z0-9_-]+$/.test(prefix)
+      || !Number.isSafeInteger(offset) || offset < 0 || offset + length > 10_000_000
+      || length * (64 + 96) + (children?.length ?? 0) / 3 * 96 > ID_BUFFER_SIZE) return;
+  const bytes = idBuffer ??= new Uint8Array(ID_BUFFER_SIZE);
+  const label = encoder.encode(prefix);
+  let at = 0, cursor = 0;
+  for (let p = 0; p < data.length; p += STRIDE) {
+    const tag = data[p];
+    if (!(tag > 0)) continue;
+    const x = data[p + 1], y = data[p + 2], u = data[p + 3], v = data[p + 4];
+    if (!(Math.abs(x) <= 9_999_999 && Math.abs(y) <= 9_999_999)) return;
+    const start = at;
+    bytes.set(label, at); at += label.length;
+    at = writePosition(bytes, at, x, y, offset + p / STRIDE);
+    const end = at - 1; // exclude the newline when copying the parent ID
+    const count = tag === GROUP ? v : 1;
+    if (tag === GROUP && (!children || u !== cursor || !Number.isInteger(count) || count < 2 ||
+        count > MAX_CHILDREN || cursor + count * 3 > children.length)) return;
+    for (let j = 0; j < count; j++) {
+      const cx = count === 1 ? u : children![cursor + 1], cy = count === 1 ? v : children![cursor + 2];
+      if (!(Math.abs(cx) <= 9_999_999 && Math.abs(cy) <= 9_999_999)) return;
+      if (count > 1) cursor += 3;
+      bytes[at++] = 100; bytes[at++] = 45; // 'd-'
+      bytes.copyWithin(at, start, end); at += end - start;
+      bytes.set(childLabel, at); at += childLabel.length;
+      at = writePosition(bytes, at, cx, cy, j);
+    }
+  }
+  return decoder.decode(bytes.subarray(0, at)).split('\n');
+}
+
 export function unpackGenerationPage(page: GenerationPage, world: string, offset: number, length: number): unknown[] | undefined {
   if (Array.isArray(page)) return page.length === length ? page : undefined;
   if (!page || (page.format !== FORMAT && page.format !== GROUP_FORMAT) || page.world !== world || page.offset !== offset) return;
@@ -160,7 +229,8 @@ export function unpackGenerationPage(page: GenerationPage, world: string, offset
   const valid = (i: number) => Number.isInteger(i) && i >= 0 && i < strings.length && typeof strings[i] === 'string';
   const prefix = 'd-pw_' + world.replaceAll(',', '_') + '_enemies_';
   const output = new Array<unknown>(length);
-  let next = 0, cursor = 0;
+  const ids = pageIDs(data, children, prefix, offset);
+  let next = 0, cursor = 0, position = 0;
   for (let i = 0; i < length; i++) {
     const start = i * STRIDE, tag = data[start], x = data[start + 1], y = data[start + 2];
     const u = data[start + 3], v = data[start + 4], key = data[start + 5], extra = data[start + 6];
@@ -172,19 +242,19 @@ export function unpackGenerationPage(page: GenerationPage, world: string, offset
       output[i] = { x, y, width: u, height: v, name: strings[-1 - tag], key: strings[key], variantKey: strings[extra], imgData: null };
     } else {
       if (!valid(data[start + 8]) || (key !== 0 && !valid(key - 1))) return;
-      const id = spawnID(prefix, x, y, offset + i);
+      const id = ids ? ids[position++] : spawnID(prefix, x, y, offset + i);
       let items;
       if (tag === GROUP) {
         if (!children || u !== cursor || !Number.isInteger(v) || v < 2 || v > MAX_CHILDREN || cursor + v * 3 > children.length) return;
-        items = [];
+        items = new Array(v);
         for (let j = 0; j < v; j++) {
           const name = children[cursor++], cx = children[cursor++], cy = children[cursor++];
           if (!valid(name)) return;
-          items.push({ type: 'entity', entity: strings[name], x: cx, y: cy, id: childID(id, cx, cy, j) });
+          items[j] = { type: 'entity', entity: strings[name], x: cx, y: cy, id: ids ? ids[position++] : childID(id, cx, cy, j) };
         }
       } else {
         if (!valid(tag - 1)) return;
-        items = [{ type: 'entity', entity: strings[tag - 1], x: u, y: v, id: childID(id, u, v) }];
+        items = [{ type: 'entity', entity: strings[tag - 1], x: u, y: v, id: ids ? ids[position++] : childID(id, u, v) }];
       }
       const biome = strings[data[start + 8]];
       output[i] = key === 0 ? { type: 'enemies', items, x, y, biome, id }
