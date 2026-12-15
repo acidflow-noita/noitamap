@@ -908,10 +908,17 @@ export function createInstantTerrainViewport(options: {
     } catch (error) { queueMicrotask(() => { if (!destroyed && !signal.aborted) fail(error); }); }
     livePlan = nominal = undefined;
   }
-  const disposeDisplay = options.liveFrame && installTerrainDisplay(osd, source, view => {
+  const disposeDisplay = options.liveFrame && installTerrainDisplay(osd, source, (view, attach) => {
     if (!painted && !directOpening) return;
     const current = prepareDisplay(view);
-    if (current && !painted) {
+    if (!current) return;
+    if (attach(current.canvas)) {
+      // WebKit can leave a detached WebGL frame invisible until the next
+      // GPU draw. Present the same cached view once on the mounted canvas.
+      try { options.liveFrame!(current.plan); }
+      catch (error) { queueMicrotask(() => fail(error)); return; }
+    }
+    if (!painted) {
       stats.frames++;
       stats.shadedPixels += current.plan.pixelWidth * current.plan.pixelHeight;
       markFirstDraw(current.canvas);

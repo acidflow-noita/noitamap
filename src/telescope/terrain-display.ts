@@ -5,7 +5,7 @@ import { NavigationSprites } from './navigation-sprites';
 declare const OpenSeadragon: any;
 
 type Frame = { plan: InstantTerrainViewportPlan; canvas: HTMLCanvasElement; bounds: ViewportTerrainBounds };
-type PrepareFrame = (viewport: any) => Frame | undefined;
+type PrepareFrame = (viewport: any, attach: (canvas: HTMLCanvasElement) => boolean) => Frame | undefined;
 type SurfaceContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export type DrawMapSurface = (context: SurfaceContext) => void;
 
@@ -74,22 +74,25 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     hide(true); background.width = background.height = 1;
     displays.delete(drawer);
   } };
+  function attach(canvas: HTMLCanvasElement) {
+    if (terrain === canvas) return false;
+    terrain?.remove();
+    terrain = canvas;
+    terrain.setAttribute('aria-hidden', 'true');
+    terrain.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none';
+    top.before(background, terrain);
+    return true;
+  }
   // Keep one hook per drawer, including while an old seed and its replacement
   // coexist. Reuse the same lower and upper canvases for the whole generation.
   function draw(this: any, items: any[]) {
     let index = items.length, frame: Frame | undefined;
     while (index-- > 0) {
       const item = items[index];
-      if (item.opacity > 0 && (frame = display.sources.get(item.source)?.(this.viewport))) break;
+      if (item.opacity > 0 && (frame = display.sources.get(item.source)?.(this.viewport, attach))) break;
     }
     if (!frame) { if (terrain) hide(); return original.call(this, items); }
     const { plan, canvas, bounds } = frame;
-    if (terrain !== canvas) {
-      terrain?.remove(); terrain = canvas;
-      terrain.setAttribute('aria-hidden', 'true');
-      terrain.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none';
-      top.before(background, terrain);
-    }
     const vp = this.viewport;
     const point = (x: number, y: number) => {
       const pos = vp.pixelFromPoint(new OpenSeadragon.Point(x, y), true);
@@ -103,15 +106,15 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     // CSS serialization rounds this matrix, enough to change pixel ties at
     // the far side of a wide view. Keep the original for the next opening.
     const transform = `matrix(${matrix.join(',')})`;
-    terrain.style.transform = transform;
-    display.surfaces = backgroundLost ? undefined : { background, terrain, top, transform };
-    terrain.style.imageRendering = smoothing ? 'auto' : 'pixelated';
-    terrain.style.opacity = String(opacity);
+    canvas.style.transform = transform;
+    display.surfaces = backgroundLost ? undefined : { background, terrain: canvas, top, transform };
+    canvas.style.imageRendering = smoothing ? 'auto' : 'pixelated';
+    canvas.style.opacity = String(opacity);
     const left = Math.max(0, (bounds.x - plan.x) / plan.scale), upper = Math.max(0, (bounds.y - plan.y) / plan.scale);
     const right = Math.max(0, (plan.x + plan.width - bounds.x - bounds.width) / plan.scale);
     const bottom = Math.max(0, (plan.y + plan.height - bounds.y - bounds.height) / plan.scale);
     const clipped = !!(left || upper || right || bottom);
-    terrain.style.clipPath = clipped ? `inset(${upper}px ${right}px ${bottom}px ${left}px)` : '';
+    canvas.style.clipPath = clipped ? `inset(${upper}px ${right}px ${bottom}px ${left}px)` : '';
     if (backdrop) backdrop.draw(items.slice(0, index), original);
     else original.call(below, items.slice(0, index));
     if (backdrop?.visible) display.surfaces = undefined;

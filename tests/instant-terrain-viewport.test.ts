@@ -154,6 +154,27 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
 }
 
 describe('direct viewport terrain with installed OSD and native canvas', () => {
+  it('presents the prepared terrain after attachment even when the initial camera never moves', async () => {
+    const canvas = document.createElement('canvas');
+    const submissions: { connected: boolean; plan: InstantTerrainViewportPlan }[] = [];
+    const f = fixture(undefined, undefined, {
+      display: true, liveReady: () => true, openLive: async submit => submit(),
+      liveFrame(plan) {
+        submissions.push({ connected: canvas.isConnected, plan });
+        return canvas;
+      },
+    });
+    await drain();
+    expect(submissions.map(s => s.connected)).toEqual([false]);
+    f.draw(); await drain();
+    expect(submissions.map(s => s.connected)).toEqual([false, true]);
+    expect(submissions[1].plan).toBe(submissions[0].plan);
+    expect(f.firstPaint).toHaveBeenCalledExactlyOnceWith(canvas);
+    f.draw(); f.draw();
+    expect(submissions).toHaveLength(2);
+    expect(f.renderFrame).not.toHaveBeenCalled();
+  });
+
   it('repaints a restored live background at rest and releases the listener on seed change', async () => {
     const terrain = document.createElement('canvas');
     const f = fixture(undefined, undefined, {
