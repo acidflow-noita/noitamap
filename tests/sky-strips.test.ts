@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
-import { packSkyStrips } from '../build_scripts/vite-sky-strips';
+import { packSkyCounts, packSkyStrips } from '../build_scripts/vite-sky-strips';
 import { skyDirectory, SkyMatte } from '../src/sky/matte';
-import { skyStripReader, type SkyStripIndex } from '../src/sky/matte-strips';
+import { loadSkyDirectory, skyStripReader, type SkyStripIndex } from '../src/sky/matte-strips';
 import type { SkyMode } from '../src/sky/modes';
 
 function capture(mode: SkyMode) {
@@ -21,6 +21,35 @@ function capture(mode: SkyMode) {
 
 const original = capture('regular');
 const close = { x: -6144, y: -5632, width: 512, height: 512, step: 2 };
+
+it.each(['regular', 'nightmare', 'ng-plus'] as const)('reconstructs every %s opacity at all coarse levels', async mode => {
+  const { overview, all, index } = mode === 'regular' ? original : capture(mode);
+  const counts = packSkyCounts(overview, all);
+  const source = Uint8Array.from(gunzipSync(counts.gzip)).buffer;
+  const fallback = vi.fn(async () => overview);
+  const read = vi.fn(async () => source);
+  const packed: SkyStripIndex = { ...index, counts: ['counts', counts.bytes, counts.sha256] };
+  const restored = await loadSkyDirectory(packed, read, fallback);
+  expect(read).toHaveBeenCalledExactlyOnceWith('counts');
+  expect(fallback).not.toHaveBeenCalled();
+  expect(Buffer.from(restored).equals(Buffer.from(overview))).toBe(true);
+});
+
+it('uses the full matte if packed data is missing, truncated, corrupt or from a different capture', async () => {
+  const { overview, all, index } = original;
+  const counts = packSkyCounts(overview, all);
+  const source = Uint8Array.from(gunzipSync(counts.gzip)).buffer;
+  const wrong = source.slice(0);
+  new DataView(wrong).setInt32(4, 0, true); // A different origin can otherwise have a valid layout.
+  const read = vi.fn(async () => source)
+    .mockRejectedValueOnce(Error('missing')).mockResolvedValueOnce(source.slice(0, -1)).mockResolvedValueOnce(wrong);
+  const fallback = vi.fn(async () => overview);
+  for (const sha of [counts.sha256, counts.sha256, counts.sha256, 'wrong']) {
+    const result = await loadSkyDirectory({ ...index, counts: ['counts', counts.bytes, sha] }, read, fallback);
+    expect(result).toBe(overview);
+  }
+  expect(fallback).toHaveBeenCalledTimes(4);
+});
 
 it.each(['regular', 'nightmare', 'ng-plus'] as const)('preserves every compressed %s record and loads a strip once', async mode => {
   const { overview, all, index, load } = mode === 'regular' ? original : capture(mode);

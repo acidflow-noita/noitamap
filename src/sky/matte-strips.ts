@@ -1,8 +1,10 @@
 import { skyDirectory } from './matte.ts';
+import { expandSkyCounts } from './matte-counts.ts';
 
 const columnsPerStrip = 8;
 export interface SkyStripIndex {
   directory: string;
+  counts?: [url: string, bytes: number, sha256: string];
   strips: ([url: string, sha256: string] | null)[];
 }
 
@@ -33,6 +35,18 @@ export function skyStripLayout(buffer: ArrayBuffer) {
 async function sha256(bytes: Uint8Array<ArrayBuffer>) {
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return btoa(String.fromCharCode(...new Uint8Array(hash)));
+}
+
+export async function loadSkyDirectory(index: SkyStripIndex | undefined,
+  read: (url: string) => Promise<ArrayBuffer>, original: () => Promise<ArrayBuffer>) {
+  if (index?.counts && globalThis.crypto?.subtle) {
+    try {
+      const [url, size, digest] = index.counts;
+      const buffer = expandSkyCounts(await read(url), size);
+      if (await sha256(new Uint8Array(buffer)) === digest) return buffer;
+    } catch { /* The complete original also works without compact assets. */ }
+  }
+  return original();
 }
 
 /** Nothing is fetched or indexed until a mixed chunk is visible at detail

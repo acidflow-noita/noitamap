@@ -1,6 +1,6 @@
 export const CHUNK = 512;
 export const COARSE_STEP = 16;
-const coarseLevels = 1365; // (512/16)^2 + 16^2 + 8^2 + 4^2 + 2^2 + 1
+export const coarseLevels = 1365; // (512/16)^2 + 16^2 + 8^2 + 4^2 + 2^2 + 1
 
 /** Average the native binary coverage exactly once at each DZI level. */
 export function alphaLevels(bits: Uint8Array) {
@@ -40,7 +40,7 @@ export interface MatteRect {
 
 /** SKM2 uses 0 and 1 for constant chunks. Higher IDs point to one
  * independently deflated silhouette and its prefiltered overview. */
-export function skyDirectory(buffer: ArrayBuffer) {
+export function skyHeader(buffer: ArrayBuffer) {
   const header = new DataView(buffer);
   if (header.getUint32(0) !== 0x534b4d32) throw Error("Unknown sky matte");
   const cols = header.getUint32(12, true);
@@ -48,9 +48,15 @@ export function skyDirectory(buffer: ArrayBuffer) {
   const count = header.getUint32(20, true);
   const dir = new Uint16Array(buffer, 24, cols * rows);
   const offsets = new DataView(buffer, 24 + dir.byteLength, (count + 1) * 4);
+  return { header, cols, rows, count, dir, offsets };
+}
+
+export function skyDirectory(buffer: ArrayBuffer) {
+  const info = skyHeader(buffer);
+  const { offsets, count } = info;
   const coarse = new Uint8Array(buffer, offsets.byteOffset + offsets.byteLength, count * coarseLevels);
   if (coarse.byteOffset + coarse.byteLength !== buffer.byteLength) throw Error("Incomplete sky matte");
-  return { header, cols, rows, count, dir, offsets, coarse };
+  return { ...info, coarse };
 }
 
 export class SkyMatte {
