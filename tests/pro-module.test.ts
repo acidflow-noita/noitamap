@@ -33,7 +33,6 @@ async function compileLoader(
       ...config.define,
       "import.meta.env.DEV": JSON.stringify(dev),
       __LOCAL_PRO_AVAILABLE__: JSON.stringify(localAvailable),
-      __BUILD_VERSION__: JSON.stringify("pro-loader-test"),
     },
     plugins: [
       {

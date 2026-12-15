@@ -32,17 +32,16 @@ function orderBytes(ids: string[]) {
 }
 
 /** The immutable world owns the inventory. Its search labels also depend
- * on the build, map, locale and exact ordered IDs after user filtering. */
+ * on the code building the labels, map, locale and ordered IDs after filtering. */
 export async function identifySearchText(map: string, locale: string, pois: readonly { id: string }[],
-  afterBuild?: Promise<void>) {
+  afterBuild?: Promise<void>, labels = import.meta.url) {
   if (!locale || !globalThis.crypto?.subtle) return;
   try {
     const ids = pois.map(p => p.id);
     if (afterBuild) await afterBuild;
     const bytes = orderBytes(ids);
     const order = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    const build = typeof __BUILD_VERSION__ === 'string' ? __BUILD_VERSION__ : import.meta.url;
-    return { revision: JSON.stringify([build, map, locale]), order };
+    return { revision: JSON.stringify([labels, map, locale]), order };
   } catch { return; }
 }
 

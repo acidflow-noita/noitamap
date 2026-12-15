@@ -29,6 +29,9 @@ const BUILD_ONLY_PUBLIC_FILES = [
 export function deliveryPlugin(): Plugin {
   let config: ResolvedConfig;
   let enabled = false;
+  // Unversioned DZI sources still need a fresh provisional URL on each
+  // deployment. Keep the clock in the revalidated page, outside the JS graph.
+  const stamp = String(Date.now());
   return {
     name: "production-delivery",
     apply: "build",
@@ -45,12 +48,13 @@ export function deliveryPlugin(): Plugin {
     async transformIndexHtml(html) {
       if (!enabled) return html;
       html = html.replace(pinnedCode, '$1$2?delivery=2"');
-      if (!html.includes('src="/auth-bootstrap.js"')) return html;
-      const script = await readFile(resolve(config.root, 'public/auth-bootstrap.js'), 'utf8');
-      // Cleanup must not depend on another request succeeding. The generated
-      // CSP hashes these exact bytes; Rocket Loader must leave their order alone.
-      return html.replace(/<script\b[^>]*\bsrc="\/auth-bootstrap\.js"[^>]*>\s*<\/script>/,
-        `<script data-cfasync="false">${script}</script>`);
+      if (html.includes('src="/auth-bootstrap.js"')) {
+        const script = await readFile(resolve(config.root, 'public/auth-bootstrap.js'), 'utf8');
+        // The generated CSP hashes this exact bootstrap. Preserve its position.
+        html = html.replace(/<script\b[^>]*\bsrc="\/auth-bootstrap\.js"[^>]*>\s*<\/script>/,
+          `<script data-cfasync="false">${script}</script>`);
+      }
+      return { html, tags: [{ tag: 'meta', attrs: { name: 'noitamap-build', content: stamp }, injectTo: 'head' }] };
     },
     async writeBundle(options, bundle) {
       if (!enabled || !bundle["index.html"]) return;

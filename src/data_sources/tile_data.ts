@@ -35,7 +35,9 @@ const tileSources = json satisfies TileSourceMap;
 const versionCache = new Map<string, string>();
 const latestCheck = new Map<string, symbol>();
 const VERSION_KEY = 'noitamap-map-version:';
-const fallbackVersion = typeof __BUILD_VERSION__ === 'undefined' ? 'startup' : __BUILD_VERSION__;
+const fallbackVersion = typeof document !== 'undefined'
+  ? document.querySelector?.<HTMLMetaElement>('meta[name="noitamap-build"]')?.content || 'startup'
+  : 'startup';
 
 const validVersion = /^[A-Za-z0-9_.:-]{1,128}$/;
 export const isRegularBackground = (version?: string | null) => !!version && /^regular-bg-v1-\d+$/.test(version);

@@ -1500,7 +1500,9 @@ export class UnifiedSearch extends EventEmitter2 {
       // A fresh seed needs the fingerprint only to save its dictionary.
       // Snapshot the IDs now, then hash them while the worker indexes.
       const afterBuild = worldSearch.preparing ? undefined : new Promise<void>(resolve => { startDigest = resolve; });
-      receipt = identifySearchText(this.currentMap, locale, pois, afterBuild);
+      // The production module URL fingerprints label code and its imports,
+      // including translations, independently of the deployment date.
+      receipt = identifySearchText(this.currentMap, locale, pois, afterBuild, import.meta.url);
       if (worldSearch.preparing) {
         const owner = worldSearch;
         // Start the normal bounded build if the worker's early read stalls.

@@ -4,6 +4,19 @@ import { STARTUP_REQUEST_TIMEOUT_MS } from '../src/startup';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it('keeps the HTML deployment stamp provisional for captures without a version file', async () => {
+  vi.resetModules();
+  const querySelector = vi.fn(() => ({ content: '1797319900000' }));
+  vi.stubGlobal('document', { querySelector });
+  const { startMapVersionCheck } = await import('../src/data_sources/tile_data');
+  const { cached, unconfirmed, pending } = startMapVersionCheck('nightmare-dynamic-main-branch');
+  expect(querySelector).toHaveBeenCalledWith('meta[name="noitamap-build"]');
+  expect(Object.values(cached)).toEqual(Array(3).fill('1797319900000'));
+  expect(unconfirmed).toEqual(new Set(Object.keys(cached)));
+  expect(pending.size).toBe(0);
+  vi.resetModules();
+});
+
 it('publishes only validated responses while another origin is still pending', async () => {
   const [first, invalid, slow] = getTileData('dynamic-main-branch').map(item => new URL(item.url).origin);
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

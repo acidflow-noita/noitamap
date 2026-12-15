@@ -90,6 +90,7 @@ describe("production delivery output", () => {
     expect(headers).toContain(existingHeaders);
     const html = await readFile(join(root, "dist/index.html"), "utf8");
     const script = html.match(/src="(\/build\/[^"]+\.js)"/)![1];
+    expect(html).toMatch(/<meta name="noitamap-build" content="\d+">/);
     expect(script).toMatch(/^\/build\/[^/]+-[\w-]{8}\.js$/);
     expect(headers).toContain("/build/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable");
     expect(headers).toContain("/game-assets/assets-*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable");

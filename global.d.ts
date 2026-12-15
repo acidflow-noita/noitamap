@@ -201,7 +201,6 @@ declare global {
     __noitamapInitialDaily?: { started: number; responses: Map<string, Promise<Response>> };
   }
 
-  const __BUILD_VERSION__: string;
   const __LOCAL_PRO_AVAILABLE__: boolean;
 
   interface CSSStyleDeclaration {
