@@ -1155,15 +1155,28 @@ export class UnifiedSearch extends EventEmitter2 {
     // Both loose spells and boss/shop/chest spell records must match the same
     // IDs and translated names. Pillar cards can also query common.csv action
     // keys, including their raw-key fallback before a translation is available.
+    // The forward index keeps only the first occurrence of a word. A wand
+    // can repeat a spell many times. Expand its aliases once per language
+    // rebuild and append them once per POI, in first-occurrence order.
+    const spellLabels = new Map<string, string>();
+    const includedSpells = new Set<string>();
     const appendSpell = (parts: string[], id: unknown) => {
       if (typeof id !== "string" || !id) return;
-      parts.push(id);
-      const spell = spellById.get(id) ?? spellById.get(id.toUpperCase());
-      if (spell) {
-        parts.push(spell.id, spell.name, gameTranslator.translateSpell(spell.name));
-        const key = `action_${spell.id.toLowerCase()}`;
-        parts.push(key, gameTranslator.translateItem(key));
+      if (includedSpells.has(id)) return;
+      includedSpells.add(id);
+      let label = spellLabels.get(id);
+      if (label === undefined) {
+        const spell = spellById.get(id) ?? spellById.get(id.toUpperCase());
+        label = id;
+        if (spell) {
+          const key = `action_${spell.id.toLowerCase()}`;
+          const aliases = new Set([id, spell.id, spell.name, gameTranslator.translateSpell(spell.name),
+            key, gameTranslator.translateItem(key)]);
+          label = Array.from(aliases).filter(Boolean).join(" ");
+        }
+        spellLabels.set(id, label);
       }
+      parts.push(label);
     };
     const spellPickupId = (poi: { type: string; item?: string; spell?: string }) =>
       poi.type === "spell" ? poi.spell ?? poi.item : poi.item === "spell" ? poi.spell : undefined;
@@ -1374,10 +1387,10 @@ export class UnifiedSearch extends EventEmitter2 {
 
       // Preserve raw perk IDs as well as labels for pillar OR-query fallbacks.
       if (p.item === "perk" && p.perk) appendPerk(parts, p.perk);
+      if (includedSpells.size) includedSpells.clear();
       appendSpell(parts, spellPickupId(p));
-      for (const spellId of [...(p.cards || []), ...(p.always_casts || [])]) {
-        appendSpell(parts, spellId);
-      }
+      if (p.cards) for (const id of p.cards) appendSpell(parts, id);
+      if (p.always_casts) for (const id of p.always_casts) appendSpell(parts, id);
 
       // Only unexpanded containers (e.g. chest loot) own nested items here.
       // Expanded contents and boss rewards are indexed on their own records.
@@ -1405,9 +1418,8 @@ export class UnifiedSearch extends EventEmitter2 {
           if (ci.item === "potion" || ci.item === "potion_normal") {
             parts.push("flask");
           }
-          for (const cSpellId of [...(ci.cards || []), ...(ci.always_casts || [])]) {
-            appendSpell(parts, cSpellId);
-          }
+          if (ci.cards) for (const id of ci.cards) appendSpell(parts, id);
+          if (ci.always_casts) for (const id of ci.always_casts) appendSpell(parts, id);
         }
       }
 

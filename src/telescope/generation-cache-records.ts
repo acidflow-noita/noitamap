@@ -1,5 +1,5 @@
 import { createGenerationCheckpoint } from './generation-task';
-import { packGenerationPage, unpackGenerationPage, type GenerationPage } from './generation-page';
+import { PAGE_ITEMS, packGenerationPage, unpackGenerationPage, type GenerationPage, type SharedPOIPages } from './generation-page';
 import { startLayerPacking, startLayerRestore, type GenerationLayer, type LayerRuns } from './generation-layer-runs';
 import type { OptionalCacheDatabase } from './cache-storage';
 
@@ -9,7 +9,6 @@ const FORMAT = 'generation-pages-v1';
 // Keep the physical key prefix unchanged. Old readers reject a v2 header
 // and an old writer still replaces every page in the same transaction.
 const COMPACT = 'generation-pages-v2';
-const PAGE_ITEMS = 1024;
 const WRITE_DEPTH = 2;
 const READ_BATCH = 4;
 const READ_DEPTH = 4;
@@ -46,7 +45,7 @@ const range = (cacheKey: string, first = -1, last = Number.MAX_SAFE_INTEGER) =>
 
 /** Generated inputs stay owned by the completed generation. Slice only the
  * page being saved; never stringify or clone the entire POI graph first. */
-export function* generationCacheRecords<T extends GenerationEntry>(entry: T): Generator<Page | Header<T>> {
+export function* generationCacheRecords<T extends GenerationEntry>(entry: T, shared?: SharedPOIPages): Generator<Page | Header<T>> {
   const arrays: ArrayPlan[] = [];
   const value = { ...entry };
   const pack = entry.bakedPublication ? undefined : startLayerPacking(entry.tileLayers);
@@ -59,7 +58,8 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T): Ge
       for (let offset = 0; offset < values.length; offset += PAGE_ITEMS) {
         layerRuns ??= pack?.();
         yield { cacheKey: key(entry.cacheKey, page++), timestamp: entry.timestamp,
-          values: packGenerationPage(values.slice(offset, offset + PAGE_ITEMS), world, offset) };
+          values: shared && section === 'poisByPW' ? shared(world, offset)
+            : packGenerationPage(values.slice(offset, offset + PAGE_ITEMS), world, offset) };
       }
     }
   }
@@ -79,7 +79,7 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T): Ge
  * A failed page rolls back both replacement and deletion. */
 export async function writeGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, entry: T, validSince = 0,
-  nonce?: string,
+  nonce?: string, shared?: SharedPOIPages,
 ): Promise<boolean> {
   const transaction = db.transaction(storeName, 'readwrite');
   const complete = storage.complete(transaction);
@@ -97,7 +97,7 @@ export async function writeGenerationCache<T extends GenerationEntry>(
     }
     await storage.read(store.delete(range(entry.cacheKey)));
     const pending: Promise<unknown>[] = [];
-    for (const record of generationCacheRecords(entry)) {
+    for (const record of generationCacheRecords(entry, shared)) {
       if (nonce && 'format' in record) {
         // Sort the witness between the header and page 0. All writers, even
         // older ones, remove it when replacing or expiring this generation.

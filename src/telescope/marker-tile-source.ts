@@ -154,9 +154,11 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     if (batch) renderer?.release(batch);
     batch = undefined;
   }
+  function spriteCapacity() {
+    return table?.spriteCapacity ?? items!.reduce((n, item) => n + (Array.isArray(item.spriteKey) ? Math.max(1, item.spriteKey.length) : 1), 0);
+  }
   function compileBatch(): SpriteBatch {
-    const count = table?.spriteCapacity ?? items!.reduce((n, item) => n + (Array.isArray(item.spriteKey) ? Math.max(1, item.spriteKey.length) : 1), 0);
-    const values = new Float32Array(count * 8);
+    const values = new Float32Array(spriteCapacity() * 8);
     let used = 0;
     const emit: DrawSprite = (sx, sy, w, h, x, y, dw, dh, rotated) => {
       values[used++] = x; values[used++] = y; values[used++] = dw; values[used++] = dh;
@@ -188,17 +190,22 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     const current = isSpoilerFree();
     if (spoiler !== current) { art?.dispose(); art = undefined; viewportSprites = undefined; spoiler = current; }
     return art ??= createMarkerArt(bboxWidth, bboxHeight, spritesheet, async signal => {
-      const commands: number[] = [], checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
-      const emit: DrawSprite = (sx, sy, w, h, x, y, _dw, _dh, rotated) => { commands.push(sx, sy, w, h, x, y, Number(rotated)); };
+      const checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
+      const commands = new Float64Array(spriteCapacity() * 7);
+      let used = 0;
+      const emit: DrawSprite = (sx, sy, w, h, x, y, _dw, _dh, rotated) => {
+        commands[used++] = sx; commands[used++] = sy; commands[used++] = w; commands[used++] = h;
+        commands[used++] = x; commands[used++] = y; commands[used++] = Number(rotated);
+      };
       const offsets = new Uint32Array(markerCount + 1);
       for (let i = 0; i < markerCount; ++i) {
-        const pause = checkpoint(); if (pause) await pause;
-        offsets[i] = commands.length;
+        if ((i & 63) === 0) { const pause = checkpoint(); if (pause) await pause; }
+        offsets[i] = used;
         markerSprites(i, 0, 0, 1, 0, emit);
       }
       signal.throwIfAborted();
-      offsets[markerCount] = commands.length;
-      const compiled = new Float64Array(commands);
+      offsets[markerCount] = used;
+      const compiled = commands.subarray(0, used);
       viewportSprites = { commands: compiled, offsets };
       // The worker takes ownership of its buffer. Retain the original for
       // painting native sprites in spatial-index order during a gesture.

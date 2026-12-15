@@ -1,4 +1,5 @@
 import { finalizeGeneration } from "./finalize-generation";
+import type { SharedPOIPages } from './generation-page';
 import { OptionalCacheDatabase, warnCacheFailure } from "./cache-storage";
 import { serializeTileLayer, restoreTileLayer, type CachedTileLayer } from "./tile-layer-cache";
 import { telescopeCacheKey } from "./cache-identity";
@@ -205,7 +206,8 @@ export function readAheadGeneration(identity: PreviousGeneration, signal: AbortS
  * Store a generation result in the cache.
  * Only stores raw data (buffers, biome pixels, POIs) — no canvas blobs.
  */
-export async function cacheGeneration(cacheKey: string, seed: number, result: any, bakedPublication?: string): Promise<void> {
+export async function cacheGeneration(cacheKey: string, seed: number, result: any, bakedPublication?: string,
+  shared?: SharedPOIPages): Promise<void> {
   cacheKey = telescopeCacheKey(cacheKey);
   try {
     const db = await openDB();
@@ -269,7 +271,7 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
 
     const nonce = !bakedPublication && entry.dailySeed === false && result.worldCacheKey &&
       entry.tileLayers.length && entry.parallelWorlds.length > 1 && readAheadMode() ? crypto.randomUUID() : undefined;
-    if (await writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce)) {
+    if (await writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce, shared)) {
       console.log(`[TileCache] Cached generation for key ${cacheKey}`);
     }
   } catch (e) {

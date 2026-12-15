@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { OptionalCacheDatabase } from '../src/telescope/cache-storage';
-import { packGenerationPage, unpackGenerationPage } from '../src/telescope/generation-page';
-import { readGenerationCache, writeGenerationCache } from '../src/telescope/generation-cache-records';
+import { PAGE_ITEMS, packGenerationPage, sharePOIPages, unpackGenerationPage } from '../src/telescope/generation-page';
+import { generationCacheRecords, readGenerationCache, writeGenerationCache } from '../src/telescope/generation-cache-records';
+import { readMarkerTransfer } from '../src/telescope/marker-transfer';
 import { generationCacheDB } from './helpers/generation-cache-db';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -31,6 +32,31 @@ function group(i: number, count = 3) {
 const snapshot = (count: number) => ({
   cacheKey: 'example', timestamp: 11, poisByPW: { [world]: Array.from({ length: count }, (_, i) => entry(i)) },
   pixelScenesByPW: { [world]: Array.from({ length: count }, (_, i) => scene(i)) },
+});
+
+it('encodes live placements once when marker and storage readers overtake each other', () => {
+  const input = snapshot(PAGE_ITEMS + 150);
+  const rows = input.poisByPW[world];
+  rows[PAGE_ITEMS] = group(PAGE_ITEMS);
+  rows[2].items[0].id = 'preserve-custom-id';
+  const shared = sharePOIPages(input.poisByPW);
+  const records = generationCacheRecords(input, shared);
+  const last = shared(world, PAGE_ITEMS);
+  const firstStored = records.next().value;
+  const first = shared(world, 0);
+  expect(firstStored.values).toBe(first);
+  expect(records.next().value.values).toBe(last);
+  expect(records.next().value.values).not.toBe(first); // scene page at the same offset
+  if (Array.isArray(first) || Array.isArray(last)) throw Error('Expected packed pages');
+  for (const [page, offset] of [[first, 0], [last, PAGE_ITEMS]] as const) {
+    const expected = rows.slice(offset, offset + PAGE_ITEMS);
+    const packet = structuredClone({ page, length: expected.length });
+    expect(readMarkerTransfer(packet, world, offset)).toStrictEqual(expected);
+    expect(unpackGenerationPage(structuredClone(page), world, offset, expected.length)).toStrictEqual(expected);
+  }
+  // Neither a later read nor another seed should retain the earlier page.
+  expect(shared(world, 0)).not.toBe(first);
+  expect(sharePOIPages(input.poisByPW)(world, PAGE_ITEMS)).not.toBe(last);
 });
 
 it('round-trips canonical enemy groups, original biomes and scenes at nonzero page offsets', () => {

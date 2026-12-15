@@ -6,7 +6,7 @@ import { fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry,
 import type { PortalPlacement } from '../portals/placements';
 
 type Settings = { type: 'start'; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
-  worldCacheKey?: string; part?: string; groups: PackedMarkers['groups']; skipCreatures: boolean };
+  worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean };
 type Request = (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[] };
 let settings: Settings;
 const items: MarkerItem[] = [];
@@ -34,8 +34,13 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       records = new MarkerRecords();
       // The owner already checked for a saved projection (or is building
       // a brand-new world). Re-reading here races a repair after corruption.
-      if (settings.worldCacheKey && settings.part)
-        await saveWorldParts(settings.worldCacheKey, settings.part, new Map([['', packed]]));
+      if (settings.worldCacheKey && settings.part) {
+        // Once IDB has cloned these buffers a retained worker can finish the
+        // transaction while the viewer uses the markers. Short-lived workers
+        // retire immediately on return, so finish their write here.
+        await saveWorldParts(settings.worldCacheKey, settings.part, new Map([['', packed]]),
+          settings.persistent ? 'clone' : 'commit');
+      }
       self.postMessage({ packed }, { transfer: [packed.bounds.data, packed.coordinates.buffer, packed.references.buffer] });
     }
   } catch (error) {

@@ -41,6 +41,7 @@ import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import { createGenerationCheckpoint, yieldMapTask } from './telescope/generation-task';
 import { assignPoiIds } from './telescope/poi-ids';
+import { sharePOIPages, type SharedPOIPages } from './telescope/generation-page';
 import {
   renderGenerationResult,
   clearDynamicOverlays,
@@ -551,6 +552,7 @@ async function runDynamicMapRequest(
     let result: GenerationResult | null = null;
     let restoreTerrain = false;
     let saving: Promise<void> | undefined;
+    let freshPages: SharedPOIPages | undefined;
     let recentScenes: ReturnType<typeof restoreRecentSceneBitmaps> | undefined;
     // Daily equipment differs from a normal run of the same seed.
     // Keep old daily records out of this lookup without clearing terrain assets.
@@ -657,11 +659,7 @@ async function runDynamicMapRequest(
       console.log(`[DynamicMap] Generation: ${((performance.now() - t) / 1000).toFixed(2)}s`);
 
       result.worldCacheKey = worldCacheKey;
-      // Persistence is optional. Navigation and indexing never wait for the disk.
-      const saveStarted = performance.now();
-      saving = cacheGeneration(cacheKey, seed, result).then(() => {
-        performance.measure?.("noitamap.generation.persistence", { start: saveStarted });
-      }).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
+      freshPages = sharePOIPages(result.poisByPW);
     }
     } // end telescope path
 
@@ -698,6 +696,13 @@ async function runDynamicMapRequest(
 
     await assignPoiIds(result.poisByPW, signal);
     if (myToken !== generationToken) return null;
+    // Wait for stable link IDs before either reader starts packing pages.
+    if (freshPages) {
+      const saveStarted = performance.now();
+      saving = cacheGeneration(cacheKey, seed, result, undefined, freshPages).then(() => {
+        performance.measure?.("noitamap.generation.persistence", { start: saveStarted });
+      }).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
+    }
     if (bakedData?.generation && bakedData.probe.baked) {
       // Offline reports use these same deep-link IDs. Snapshot the completed
       // data only once per verified set of world publications.
@@ -752,7 +757,7 @@ async function runDynamicMapRequest(
     }
     await backgroundReady;
     if (myToken !== generationToken) return null;
-    await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, cacheKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain, recentScenes);
+    await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, cacheKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain, recentScenes, freshPages);
     if (myToken !== generationToken) return null;
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);
     lastResult = result;

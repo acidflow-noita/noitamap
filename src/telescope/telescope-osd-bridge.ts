@@ -4911,6 +4911,7 @@ export async function renderGenerationResult(
   generationStartedAt = performance.now(),
   restoreTerrain = false,
   recentScenes?: ReturnType<typeof restoreRecentSceneBitmaps>,
+  freshPages?: import('./generation-page').SharedPOIPages,
 ): Promise<void> {
   const generationId = ++currentGenerationId;
   const markerRequest = beginMarkerRequest(generationId);
@@ -4972,7 +4973,7 @@ export async function renderGenerationResult(
         const { spritesheet } = await loadSpritesheetAndAtlas();
         visible = Object.assign(repairs, { spritesheet });
       } else {
-        visible = await buildMarkerData(result, markerRequest.signal, fresh ? 'new' : true);
+        visible = await buildMarkerData(result, markerRequest.signal, fresh ? freshPages ?? 'new' : true);
         value = visible;
       }
       markerRequest.signal.throwIfAborted();

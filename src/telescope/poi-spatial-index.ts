@@ -8,7 +8,8 @@
 import Flatbush from "flatbush";
 import { rememberMarkerSheet } from './marker-sheet';
 import { markerBuffers, markerTransfer } from './marker-transfer';
-import { takeMarkerWorker, releaseMarkerWorker } from './marker-worker-client';
+import { PAGE_ITEMS, type SharedPOIPages } from './generation-page';
+import { takeMarkerWorker, releaseMarkerWorker, mayRetainMarkerWorker } from './marker-worker-client';
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import type { GenerationResult } from "./telescope-adapter";
 import { applySpoilerFree } from "../spoiler-free";
@@ -108,8 +109,10 @@ export function primeMarkerRecords(world: string, sizes: PackedMarkers['groups']
   return primeWorldPart(world, markerPart(sizes, isSkipCreatures()), signal);
 }
 
+type MarkerCache = boolean | 'new' | SharedPOIPages;
+
 /** Keep worker messages bounded: Firefox serializes a postMessage argument on its caller. */
-async function prepareMarkerItems(result: GenerationResult, atlas: Record<string, AtlasEntry>, signal?: AbortSignal, cacheWorld: boolean | 'new' = false) {
+async function prepareMarkerItems(result: GenerationResult, atlas: Record<string, AtlasEntry>, signal?: AbortSignal, cacheWorld: MarkerCache = false) {
   const groups = Object.entries(result.poisByPW);
   const skipCreatures = isSkipCreatures();
   const { worldSize, worldCenter, worldCacheKey } = result;
@@ -142,13 +145,24 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
       // Sending later batches yields to input. Observe a failure even if it arrives during that yield.
       void finished.catch(() => {});
       active.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed, worldCenter, worldSize, worldCacheKey,
-        part: cacheWorld ? part : undefined, skipCreatures, groups: groupSizes });
+        part: cacheWorld ? part : undefined, persistent: mayRetainMarkerWorker(), skipCreatures, groups: groupSizes });
       for (const [group, [key, pois]] of groups.entries()) {
         const pw = parseInt(key);
-        for (let offset = 0; offset < pois.length; offset += 256) {
+        for (let offset = 0; offset < pois.length;) {
           const pause = checkpoint(); if (pause) await pause;
+          if (typeof cacheWorld === 'function' && offset % PAGE_ITEMS === 0) {
+            const page = cacheWorld(key, offset);
+            if (!Array.isArray(page)) {
+              // Keep the backing buffers intact for the concurrent cache write.
+              const batch = { page, length: Math.min(PAGE_ITEMS, pois.length - offset) };
+              active.postMessage({ type: 'group', pw, group, offset, batch });
+              offset += PAGE_ITEMS;
+              continue;
+            }
+          }
           const batch = markerTransfer(pois.slice(offset, offset + 256), key, offset);
           active.postMessage({ type: 'group', pw, group, offset, batch }, markerBuffers(batch));
+          offset += 256;
         }
       }
       active.postMessage({ type: 'finish', portals });
@@ -173,7 +187,7 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
   return { items, table: undefined, bounds: await prepareMarkerBounds(items, atlas, worldCacheKey, checkpoint) };
 }
 
-export async function buildMarkerData(result: GenerationResult, signal?: AbortSignal, cacheWorld: boolean | 'new' = false): Promise<MarkerData> {
+export async function buildMarkerData(result: GenerationResult, signal?: AbortSignal, cacheWorld: MarkerCache = false): Promise<MarkerData> {
   const [index, spritesheet] = await Promise.all([buildMarkerIndex(result, signal, cacheWorld), loadSpritesheet()]);
   signal?.throwIfAborted();
   return Object.assign(index, { spritesheet });
@@ -181,7 +195,7 @@ export async function buildMarkerData(result: GenerationResult, signal?: AbortSi
 
 /** Baked markers still need their hit targets but do not need a second copy
  * of the sheet that painted them. */
-export async function buildMarkerIndex(result: GenerationResult, signal?: AbortSignal, cacheWorld: boolean | 'new' = false): Promise<MarkerIndex> {
+export async function buildMarkerIndex(result: GenerationResult, signal?: AbortSignal, cacheWorld: MarkerCache = false): Promise<MarkerIndex> {
   const atlas = await loadAtlas();
   signal?.throwIfAborted();
   const projection = await prepareMarkerItems(result, atlas, signal, cacheWorld);

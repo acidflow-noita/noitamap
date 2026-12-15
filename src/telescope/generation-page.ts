@@ -29,6 +29,28 @@ interface Placements {
   other: unknown[];
 }
 export type GenerationPage = unknown[] | Placements;
+export const PAGE_ITEMS = 1024;
+
+/** A fresh generation has two readers of the same immutable, ID-stamped
+ * inventory. Either the marker worker or the IndexedDB writer can get there
+ * first. Keep each encoded page only until its other reader catches up.
+ * Never transfer a shared buffer, since IndexedDB might still need it. */
+export function sharePOIPages(worlds: Record<string, unknown[]>) {
+  const pending = new Map<string, Map<number, GenerationPage>>();
+  return (world: string, offset: number) => {
+    let pages = pending.get(world);
+    if (!pages) pending.set(world, pages = new Map());
+    const saved = pages.get(offset);
+    if (saved) {
+      pages.delete(offset);
+      return saved;
+    }
+    const page = packGenerationPage(worlds[world].slice(offset, offset + PAGE_ITEMS), world, offset);
+    pages.set(offset, page);
+    return page;
+  };
+}
+export type SharedPOIPages = ReturnType<typeof sharePOIPages>;
 
 function shape(value: object, fields: string[]) {
   if (Object.getPrototypeOf(value) !== Object.prototype) return false;

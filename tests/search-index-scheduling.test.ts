@@ -220,6 +220,32 @@ describe("scheduled dynamic search indexing", () => {
 describe("dynamic POI preparation and proximity", () => {
   afterEach(() => history.replaceState({}, "", "/"));
 
+  it("expands repeated spell aliases once per record and refreshes their translations", () => {
+    const { search, indexes } = fixture();
+    const translate = vi.spyOn(gameTranslator, "translateSpell").mockReturnValue("Lumière");
+    const [wand, second] = records(2);
+    const repeated = { ...wand, cards: ["LIGHT_BULLET", "BOMB", "LIGHT_BULLET"], always_casts: ["BOMB"] };
+    const chest = { ...second, type: "chest", cards: [], always_casts: [],
+      items: [{ spell: "LIGHT_BULLET", cards: ["LIGHT_BULLET"] }, { spell: "BOMB", ignore: true }] };
+    search.setDynamicPOIs([repeated, chest]);
+    // The Regular viewer appends eleven orbs after the two supplied records.
+    const labels = indexes[0].add.mock.calls.slice(0, 2).map(([row]: any[]) => row.searchText);
+    expect(labels).toHaveLength(2);
+    for (const text of labels) {
+      expect(text.match(/action_light_bullet/g)).toHaveLength(1);
+      expect(text).toContain("Lumière");
+    }
+    expect(labels[0].match(/action_bomb/g)).toHaveLength(1);
+    expect(labels[1]).not.toContain("action_bomb");
+    expect(translate).toHaveBeenCalledTimes(2);
+    translate.mockReturnValue("Свет");
+    search.refreshTranslations();
+    const refreshed = indexes[1].add.mock.calls[0][0].searchText;
+    expect(refreshed).toContain("Свет");
+    expect(refreshed).not.toContain("Lumière");
+    expect(repeated.cards).toEqual(["LIGHT_BULLET", "BOMB", "LIGHT_BULLET"]);
+  });
+
   it("reuses only matching creature labels across a build, preserving loot and translations", () => {
     const { search, indexes } = fixture();
     const translated = vi.spyOn(gameTranslator, "translateItem").mockImplementation(k =>

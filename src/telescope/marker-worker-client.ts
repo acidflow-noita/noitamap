@@ -5,7 +5,7 @@ type Slot = { worker: Worker; epoch: number; atlas?: Record<string, AtlasEntry> 
 let idle: Slot | undefined, epoch = 0;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 
-function mayRetain() {
+export function mayRetainMarkerWorker() {
   const nav = globalThis.navigator as (Navigator & { deviceMemory?: number }) | undefined;
   return typeof Worker !== 'undefined' && !!nav && !nav.maxTouchPoints && nav.hardwareConcurrency >= 4 &&
     (nav.deviceMemory === undefined || nav.deviceMemory >= 4);
@@ -22,7 +22,7 @@ export function takeMarkerWorker(): Slot {
 
 export function releaseMarkerWorker(slot: Slot) {
   const { worker } = slot;
-  if (!mayRetain() || slot.epoch !== epoch || idle) { worker.terminate(); return; }
+  if (!mayRetainMarkerWorker() || slot.epoch !== epoch || idle) { worker.terminate(); return; }
   idle = slot;
   const retire = () => {
     if (idle === slot) discardMarkerWorker();
@@ -33,7 +33,7 @@ export function releaseMarkerWorker(slot: Slot) {
 
 /** Only called on a real live generation miss, while the layout starts. */
 export function warmMarkerWorker() {
-  if (idle || !mayRetain()) return;
+  if (idle || !mayRetainMarkerWorker()) return;
   try { releaseMarkerWorker(takeMarkerWorker()); }
   catch { /* Ordinary projection can fall back on the UI thread. */ }
 }
