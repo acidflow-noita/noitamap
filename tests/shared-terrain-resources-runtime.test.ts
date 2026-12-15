@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { standaloneTerrainShaders } from "../build_scripts/vite-terrain-shaders";
+import { ELEVATOR_AIR_FLAG } from '../src/telescope/terrain-elevator';
+import { WATER_SHORE_FLAG, SHORE_DONOR_FLAG } from '../src/telescope/water-shore';
 
 describe.skipIf(process.platform !== "linux")("shared terrain resources with native GLES", () => {
   const root = resolve(import.meta.dirname, "..");
@@ -21,15 +23,27 @@ describe.skipIf(process.platform !== "linux")("shared terrain resources with nat
           if (id !== '\0terrain-shader-reference') return;
           const directory = resolve(root, 'lib/noita-telescope-vm/js');
           const original = readFileSync(resolve(directory, 'gl/shaders.js'), 'utf8');
-          const start = original.indexOf('        // Material-id output (edge-decal tiles, terrain_renderer.js');
+          const start = original.indexOf('        ivec2 cell = engResolveCell(w);');
           const end = original.indexOf('    }\n\n    ivec2 pos;', start);
           const patched = standaloneTerrainShaders(directory);
+          const resolver = (source: string) => source.match(/(?:ivec2|uint) engResolveCell\([^]*?\n\}/)?.[0];
+          const upstreamCell = resolver(original), sharedCell = resolver(patched);
           const sharedStart = patched.indexOf('        // Noitamap: resolve once for color and material-id output.');
           const sharedEnd = patched.indexOf('    }\n\n    ivec2 pos;', sharedStart);
-          if ([start, end, sharedStart, sharedEnd].some(n => n < 0)) throw new Error('Review terrain shader reference boundaries');
-          // Keep accepted geometry/precision corrections, but compile the
-          // untouched upstream material/color branches as the independent oracle.
-          return patched.slice(0, sharedStart) + original.slice(start, end) + patched.slice(sharedEnd);
+          if (!upstreamCell || !sharedCell || [start, end, sharedStart, sharedEnd].some(n => n < 0))
+            throw new Error('Review terrain shader reference boundaries');
+          // The optimized pass resolves the cell inside its retry loop. Restore
+          // the upstream coordinate lookup along with its material and color
+          // paths so this test still checks an independent implementation.
+          const guard = `
+        uint physical = engInfoAt(fdiv(w.x + u_centerPx, CHUNK), fdiv(w.y + u_baseY, CHUNK));
+        if ((u_verticalPlane == 1 && (physical & ${ELEVATOR_AIR_FLAG}u) != 0u) ||
+            ((physical & ${WATER_SHORE_FLAG}u) != 0u && (info & ${SHORE_DONOR_FLAG}u) == 0u)) {
+            if (u_materialIdOut) outColor = vec4(1.0 / 255.0, 0.0, 0.0, 1.0);
+            return;
+        }`;
+          const reference = original.slice(start, end).replace('uint info = engInfoAt(cell.x, cell.y);', '$&' + guard);
+          return patched.slice(0, sharedStart).replace(sharedCell, upstreamCell) + reference + patched.slice(sharedEnd);
         },
         transform(source, id) {
           if (!id.replace(/\\/g, "/").endsWith("/lib/noita-telescope-vm/js/engine_resolve/lattice_builder.js")) return;
