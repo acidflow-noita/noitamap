@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { build } from "vite";
-import { deliveryPlugin } from "../build_scripts/vite-delivery";
+import { deliveryPlugin, mapPreloads } from "../build_scripts/vite-delivery";
 import { createHash } from 'node:crypto';
 import { contentSecurityPolicy } from '../build_scripts/security-headers';
 
@@ -45,6 +45,21 @@ async function compile(root: string, input = "index.html") {
     },
   });
 }
+
+it("reserves startup preloads for the viewer, large toolbar modules and stylesheets", () => {
+  const host = { hostType: "js", hostId: "build/map-entry-abcdef12.js" };
+  const roots = ["main", "vendor", "i18n", "bootstrap-ui", "attribution", "map-data-biome_boundries_py.tailwind", "dynamic-map"]
+    .map(name => `build/${name}-Ab-c_561.js`);
+  const css = "build/main-A123456789.css";
+  const deps = [...roots, css, "build/vendor-png-a1234567.js", "build/vendor-osd-a1234567.js",
+    "build/map-data-biome_boundries_py-12345678.js", "build/generator-layout-12345678.js"];
+  expect(mapPreloads(roots[0], deps, host)).toEqual([...roots, css]);
+  expect(mapPreloads("build/initial-generation-abc12345.js", deps, host)).toEqual([css]);
+  expect(mapPreloads("build/terrain-scenes-abc12345.js", deps, host)).toEqual(deps);
+  expect(mapPreloads("build/other-abc12345.js", deps, host)).toEqual([]);
+  expect(mapPreloads(host.hostId, deps, { hostType: "html", hostId: "index.html" })).toEqual(deps);
+  expect(mapPreloads(host.hostId, deps, { hostType: "html", hostId: "guess/index.html" })).toEqual([]);
+});
 
 describe("production delivery output", () => {
   it('hashes the callback and embeds auth cleanup before other executable scripts', async () => {

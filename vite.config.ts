@@ -1,4 +1,4 @@
-import { codeCacheKey, deliveryPlugin } from "./build_scripts/vite-delivery.ts";
+import { codeCacheKey, deliveryPlugin, mapPreloads } from "./build_scripts/vite-delivery.ts";
 import { guessrAssetsPlugin } from "./build_scripts/vite-guessr-assets.ts";
 import { localeAssetsPlugin } from "./build_scripts/vite-locales.ts";
 import { packedTerrainTexturesPlugin } from "./build_scripts/vite-terrain-textures.ts";
@@ -223,11 +223,7 @@ export default defineConfig({
     // must still be loaded only after Telescope installs its interceptors.
     modulePreload: {
       polyfill: false,
-      resolveDependencies(file, dependencies, { hostType, hostId }) {
-        if (hostType === "html" && hostId === "index.html") return dependencies;
-        if (hostType === "js" && /^build\/(?:main|initial-generation|full-pixel-telescope-exports|scene-texture-entry|pixel-scene-tile-source|terrain-shader-prewarm|terrain-backgrounds|terrain-scenes|scene-material-grid|scene-material-edges|world-material-sampler|shared-instant-terrain|terrain-viewport-compositor|gpu-viewport-compositor|liquid-surfaces|terrain-gpu-ready)-[^/]+\.js$/.test(file)) return dependencies;
-        return [];
-      },
+      resolveDependencies: mapPreloads,
     },
 
     rollupOptions: {

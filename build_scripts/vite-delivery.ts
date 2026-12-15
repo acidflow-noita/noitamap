@@ -16,6 +16,22 @@ export function codeCacheKey(): Plugin {
   };
 }
 
+// Vite's [name]-[hash].js uses eight characters, including '-' or '_'. Match
+// whole chunk names so "vendor" does not pull in vendor-png or vendor-osd.
+const toolbarRoots = /^build\/(?:main|vendor|i18n|bootstrap-ui|attribution|map-data-biome_boundries_py\.tailwind|dynamic-map)-[^/]{8}\.js$/;
+const terrainRoots = /^build\/(?:full-pixel-telescope-exports|scene-texture-entry|pixel-scene-tile-source|terrain-shader-prewarm|terrain-backgrounds|terrain-scenes|scene-material-grid|scene-material-edges|world-material-sampler|shared-instant-terrain|terrain-viewport-compositor|gpu-viewport-compositor|liquid-surfaces|terrain-gpu-ready)-[^/]+\.js$/;
+
+/** Reserve bandwidth for visible tiles and controls. The browser still loads
+ * the full static import graph, including the generation cache lookup. */
+export function mapPreloads(file: string, dependencies: string[], { hostType, hostId }: { hostType: string; hostId: string }) {
+  if (hostType === "html") return hostId === "index.html" ? dependencies : [];
+  if (/^build\/main-[^/]+\.js$/.test(file))
+    return dependencies.filter(path => path.endsWith(".css") || toolbarRoots.test(path));
+  if (/^build\/initial-generation-[^/]+\.js$/.test(file))
+    return dependencies.filter(path => path.endsWith(".css"));
+  return terrainRoots.test(file) ? dependencies : [];
+}
+
 // Build inputs / duplicate metadata. Runtime translations use locales and
 // telescope's data/translations.csv; sprite metadata uses generated JS chunks.
 const BUILD_ONLY_PUBLIC_FILES = [

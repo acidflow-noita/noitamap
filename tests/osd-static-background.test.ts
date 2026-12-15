@@ -264,6 +264,34 @@ it('loads native destination tiles while displaying a wide view and releases nav
   } finally { f.close(); }
 });
 
+for (const trigger of ['controls', 'wheel', 'terrain']) {
+  it('admits detail before the second static overview until ' + trigger, async () => {
+    const nav = document.createElement('nav');
+    nav.className = 'mapNavbar';
+    nav.setAttribute('data-navbar-loading', '');
+    document.body.appendChild(nav);
+    const f = await appFixture({ zoom: 1 / 256 });
+    try {
+      const levels = () => [...new Set(f.requests.map(job => job.tile.level))].sort((a, b) => a - b);
+      const stats = f.viewer.staticBackgroundResidency;
+      await vi.waitFor(() => {
+        expect(stats.cameraReady()).toBe(true);
+        expect(stats.readyTiles).toBe(3);
+      });
+      expect(levels()).toEqual([9, 17]);
+      expect(stats.tiles).toBe(21);
+      if (trigger === 'controls') nav.removeAttribute('data-navbar-loading');
+      if (trigger === 'wheel') window.dispatchEvent(new WheelEvent('wheel'));
+      if (trigger === 'terrain') f.viewer.raiseEvent('terrain-ready', {});
+      await vi.waitFor(() => {
+        expect(stats.pending).toBe(0);
+        expect(stats.readyTiles).toBe(21);
+      });
+      expect(levels()).toEqual([9, 11, 17]);
+    } finally { f.close(); nav.remove(); }
+  });
+}
+
 it('starts only the overview and visible native detail while first-frame downloads are pending', async () => {
   const f = await appFixture({ hold: true, zoom: 1 / 256 });
   try {

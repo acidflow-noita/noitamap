@@ -1,6 +1,6 @@
 declare const OpenSeadragon: any;
 
-type Entry = { item: any; tile: any; bytes: number; recent?: boolean };
+type Entry = { item: any; tile: any; bytes: number; recent?: boolean; secondary?: boolean };
 type Detail = [level: number, x: number, y: number];
 const recentLimit = 8;
 
@@ -149,6 +149,33 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     return ready;
   }
 
+  // The closest level already spans the entire capture. While the toolbar
+  // modules arrive, reserve the second overview without competing for the
+  // same bandwidth. Camera requests always bypass this background queue.
+  let releaseOverview: (() => void) | undefined;
+  const navbar = document.querySelector('.mapNavbar[data-navbar-loading]');
+  if (navbar && typeof MutationObserver !== 'undefined') {
+    const events = ['pointerdown', 'wheel', 'keydown', 'touchstart'];
+    const resume = () => {
+      if (!releaseOverview) return;
+      releaseOverview = undefined;
+      clearTimeout(timer);
+      observer.disconnect();
+      for (const name of events) window.removeEventListener(name, resume, true);
+      viewer.removeHandler('terrain-ready', resume);
+      schedule();
+    };
+    releaseOverview = resume;
+    // A failed toolbar load must never strand the reserved images.
+    const timer = setTimeout(resume, 2600);
+    const observer = new MutationObserver(() => {
+      if (!navbar.hasAttribute('data-navbar-loading')) resume();
+    });
+    observer.observe(navbar, { attributes: true, attributeFilter: ['data-navbar-loading'] });
+    for (const name of events) window.addEventListener(name, resume, { capture: true, passive: true });
+    viewer.addHandler('terrain-ready', resume);
+  }
+
   function pump(): void {
     scheduled = false;
     if (disposed) return;
@@ -172,7 +199,10 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     }
     if (recent.size) restoreDetails();
     while (active.size < 2 && queue.length) {
-      const entry = queue.shift()!, { item, tile } = entry;
+      const next = releaseOverview ? queue.findIndex(entry => !entry.secondary) : 0;
+      if (next < 0) break;
+      const entry = next === 0 ? queue.shift()! : queue.splice(next, 1)[0];
+      const { item, tile } = entry;
       if (!images.has(item) || tile.loaded || tile.loading || !tile.exists) continue;
       if (entry.recent && !item.getDrawArea()?.intersection?.(tile.bounds)) continue;
       // OSD clears its waiting download queue during camera updates without a
@@ -237,7 +267,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
           const bounds = source.getTileBounds(level, x, y, true);
           const size = Math.ceil(bounds.width) * Math.ceil(bounds.height) * 4;
           levelBytes += size;
-          candidates.push({ item, tile: item._getTile(x, y, level, OpenSeadragon.now(), count), bytes: size });
+          candidates.push({ item, tile: item._getTile(x, y, level, OpenSeadragon.now(), count),
+            bytes: size, secondary: source.__staticBackground && level > cutoff });
         }
         if (bytes + levelBytes > maxBytes) continue;
         bytes += levelBytes;
@@ -304,6 +335,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    releaseOverview?.();
     releaseOpening?.();
     viewer.world.removeHandler('add-item', add);
     viewer.world.removeHandler('remove-item', remove);
