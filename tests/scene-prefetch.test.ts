@@ -12,15 +12,24 @@ it('gates the actual bridge prefetch loop before every missing scene and resumes
   expect(start).toBeGreaterThan(0); expect(end).toBeGreaterThan(start);
   const cached = new Set<string>(), close = vi.fn();
   const composite = vi.fn(async () => ({ bitmap: { close }, blob: new Blob(['image']), width: 2, height: 2 }));
+  const prepared = new Blob(['packed'], { type: 'image/png' });
+  const saved = new Map<string, Blob>();
+  const getScenePngIndex = vi.fn(async () => ({}));
+  const openPreparedArt = vi.fn(async ({ key }: { key: string }) =>
+    key === 'two' ? { bitmap: { close }, blob: prepared } : undefined);
   const dependencies = {
     createScenePrefetch, questMoonEffect, biomeShopVisualPath,
     exitCapsuleBackgrounds: new Map([['snowcave/altar_snowcave_capsule', null]]),
-    getAllPixelSceneKeys: () => ['one', 'general/the_end_shop', 'coalmine/shop', 'crypt/shop_b', 'general/moon', 'two', 'snowcave/altar_snowcave_capsule', 'three'],
+    getAllPixelSceneKeys: () => ['one', 'general/the_end_shop', 'coalmine/shop', 'crypt/shop_b', 'general/moon',
+      'two', 'snowcave/altar_snowcave_capsule', 'three', 'ignored/room', 'mine/fixed', 'mine/alias'],
     carvedRoomBiome: () => null, isWaterCaveLayout: () => false,
-    getCachedSceneBitmapKeys: async () => cached, getScenePngIndex: async () => ({}),
-    getPixelSceneData: () => ({ width: 2, height: 2 }),
+    getCachedSceneBitmapKeys: async () => cached, getScenePngIndex,
+    pixelSceneConfig: { enabled: true, skipNames: new Set(['fixed']), skipBiomes: new Set(['ignored']) },
+    openPreparedArt,
+    preparedSceneArt: ({ key }: { key: string }) => key === 'one' ? undefined : { key, width: 2, height: 2 },
+    getPixelSceneData: (key: string) => ({ width: 2, height: 2, name: key === 'mine/alias' ? 'fixed' : undefined }),
     compositeSceneBitmap: composite,
-    cacheSceneBitmap: async (key: string) => { cached.add(key); },
+    cacheSceneBitmap: async (key: string, blob: Blob) => { cached.add(key); saved.set(key, blob); },
     console: { log() {}, warn: vi.fn() },
   };
   const prefetch = new Function(...Object.keys(dependencies),
@@ -37,10 +46,18 @@ it('gates the actual bridge prefetch loop before every missing scene and resumes
   const second = prefetch(() => true, nextGate);
   current = false; grants[1](false);
   await Promise.all([first, second]);
-  expect(composite.mock.calls.map(call => (call as unknown[])[0])).toEqual(['one', 'two', 'three']);
+  expect(composite.mock.calls.map(call => (call as unknown[])[0])).toEqual(['one', 'three']);
+  expect(openPreparedArt).toHaveBeenCalledTimes(2);
+  expect(saved.get('two')).toBe(prepared);
+  expect(saved.get('three')).not.toBe(prepared);
   expect([...cached]).toEqual(['one', 'two', 'three']);
   expect(nextGate).toHaveBeenCalledTimes(2);
   expect(close).toHaveBeenCalledTimes(3);
+  cached.clear();
+  dependencies.pixelSceneConfig.enabled = false;
+  await prefetch(() => true, nextGate);
+  expect(cached.size).toBe(0);
+  expect(nextGate).toHaveBeenCalledTimes(2);
 });
 
 it("retries after an empty pre-initialization scene table", async () => {

@@ -1825,9 +1825,12 @@ function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false):
  */
 export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, beforeScene) => {
     try {
+      if (!pixelSceneConfig.enabled) return;
       // These scenes need actual placement coordinates, seed or biome context.
       const allKeys = getAllPixelSceneKeys().filter(key => !questMoonEffect(key) && !carvedRoomBiome(key) && !isWaterCaveLayout(key)
-        && !exitCapsuleBackgrounds.has(key) && !biomeShopVisualPath(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom');
+        && !exitCapsuleBackgrounds.has(key) && !biomeShopVisualPath(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom'
+        && !pixelSceneConfig.skipBiomes.has(key.split('/')[0])
+        && !pixelSceneConfig.skipNames.has(getPixelSceneData(key)?.name || key.slice(key.indexOf('/') + 1)));
       if (allKeys.length === 0) return;
       const cached = await getCachedSceneBitmapKeys();
       const missing = allKeys.filter(k => !cached.has(k));
@@ -1838,7 +1841,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
       console.log(
         `[OSD Bridge] Pixel-scene prefetch: ${missing.length}/${allKeys.length} missing — warming cache in background...`
       );
-      const idx = await getScenePngIndex();
+      let idx;
       let warmed = 0;
       let skipped = 0;
       const t0 = performance.now();
@@ -1859,6 +1862,22 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
           key,
         };
         try {
+          // The same opaque scenes used for foreground rendering already
+          // contain their exact PNG. Avoid fetching and recompositing layers
+          // from several archive pages just to populate the persistent cache.
+          const record = preparedSceneArt(scene, pixelSceneConfig);
+          if (record) {
+            const art = await openPreparedArt(record);
+            if (art) {
+              art.bitmap.close();
+              if (!isCurrent()) break;
+              await cacheSceneBitmap(key, art.blob, record.width, record.height);
+              warmed++;
+              continue;
+            }
+          }
+          idx ??= await getScenePngIndex();
+          if (!isCurrent()) break;
           const composited = await compositeSceneBitmap(key, scene, idx, 0);
           if (!composited) {
             skipped++;
