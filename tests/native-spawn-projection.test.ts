@@ -79,6 +79,40 @@ it('retains independent background callbacks and skips only names without placem
   expect(run(['chest', 'skip'])).toEqual([0, 1]);
 });
 
+it.each([64, 70])('only rolls edge enemies when all scan probes agree at width %i', async width => {
+  vi.spyOn(kernel, 'worldKernel').mockReturnValue(await loaded);
+  // Two different RGB values can name the same biome. Edge detection uses
+  // the color itself, so the alias must still trigger ordinary resolution.
+  const colors = { 1: 'vault', 2: 'vault' };
+  const callbacks = { vault: [{ funcName: 'spawn_small_enemies' }] };
+  const lists = { vault: { small: [{ prob: 1, entity: 'animals/rat.xml' }] } };
+  const x0 = -width * 256;
+  function roll(x: number, y: number, different: number[] = []) {
+    const pixels = new Uint32Array(width * 48).fill(1);
+    for (const id of different) pixels[id] = 2;
+    const data = { pixels, heavenPixels: pixels, hellPixels: pixels };
+    const packet = { biomes: ['vault'], rows: Int32Array.of(0, x0 + x, y, 0) };
+    const result = projectSpawns(packet, data, 0, width === 64, [], true, false,
+      colors, callbacks, backgrounds, undefined, { seed: 195331, ng: width === 64 ? 7 : 0, lists })!;
+    const native: boolean[] = [];
+    visitProjection(result, 0, 0, 0, site => native.push(!!site.enemies));
+    expect(native).toHaveLength(1);
+    return native[0];
+  }
+  const left = 15 * width - 1, top = 13 * width, diagonal = 14 * width - 1;
+  expect(roll(0, 0)).toBe(true);
+  for (const neighbour of [left, top, diagonal]) expect(roll(35, 35, [neighbour])).toBe(false);
+  expect(roll(36, 36, [left, top, diagonal])).toBe(true);
+  const bottomRight = 15 * width + 1;
+  expect(roll(465, 465, [bottomRight])).toBe(true);
+  expect(roll(466, 466, [bottomRight])).toBe(false);
+  expect(roll(466, 466)).toBe(true);
+  expect(roll(100, 17408)).toBe(false);
+  // The scan point can step into a new cell. Even a uniform map keeps
+  // that decision on the original path.
+  expect(roll(100, 512 + 506)).toBe(false);
+});
+
 it('declines missing or alternate kernels, malformed packets and unsupported shifts', async () => {
   const plane = new Uint32Array(70 * 48).fill(1);
   const data = { pixels: plane, heavenPixels: plane, hellPixels: plane };

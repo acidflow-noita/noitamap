@@ -20,9 +20,12 @@ host imports. The tests compare computed results with the pinned reference.
 The layout worker registers decoded templates once and transfers each accepted
 region to JS. The terrain worker consumes one borrowed material plane at a time.
 The spawn worker uses the active Telescope fork's weighted tables for ordinary
-small and big enemies inside a biome. It preserves the order of the tables and
-the rounding of each random draw. JS handles seams, mixed groups, seasonal
-tables, special biomes and Nightmare. Run the placement comparison for both
+small and big enemies. It preserves the order of the tables and the rounding
+of each random draw. Near a chunk edge, Rust checks every color the scan point
+can reach, including diagonal neighbors. JS resolves changes of biome color,
+mixed groups, seasonal tables, special biomes and Nightmare. The worker
+can transfer the offsets without building a temporary object for each enemy.
+Run the placement comparison for both
 forks with `npm test -- tests/enemy-placement.test.ts tests/native-spawn-projection.test.ts`.
 
 Each worker has its own instance. Callers acquire a new memory view after each

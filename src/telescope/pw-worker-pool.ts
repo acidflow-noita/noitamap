@@ -1,3 +1,4 @@
+import { unpackWorkerScenes } from './worker-scene-transfer';
 import { unpackWorldPOIs } from './worker-results';
 import type { WorkerScenes } from './worker-scenes';
 import { isWorkerSpawns, type WorkerSpawns } from './worker-spawns';
@@ -128,7 +129,8 @@ export class ParallelWorldWorkerPool {
         const { input } = slot.job;
         const eagerLayout = input.fullPixels && input.prepareOnly === true && !input.warmLayout && !owner;
         if (eagerLayout || input.warmLayout || input.kind === 'layout') slot.layout = true;
-        slot.worker.postMessage({ ...input, compactEnemies: true, ...(eagerLayout && { eagerLayout: true }), requestId: slot.job.id, workerScenes });
+        slot.worker.postMessage({ ...input, compactEnemies: true, compactScenes: true,
+          ...(eagerLayout && { eagerLayout: true }), requestId: slot.job.id, workerScenes });
         if (workerScenes) this.sceneSnapshots++;
       } catch (error) {
         this.fail(slot, error instanceof Error ? error : new Error(String(error)));
@@ -151,6 +153,16 @@ export class ParallelWorldWorkerPool {
       : Array.isArray(data.pois) && Array.isArray(data.pixelScenes);
     if (!valid) {
       this.fail(slot, new Error('Invalid PW worker result')); return;
+    }
+    if (data.packedScenes !== undefined) {
+      const { packedScenes, ...rest } = data;
+      const pixelScenes = job.input.kind !== 'layout' && packedScenes && unpackWorkerScenes(data.pixelScenes, packedScenes);
+      if (!pixelScenes || !Number.isSafeInteger(data.surfaceSceneCount) ||
+          data.surfaceSceneCount < 0 || data.surfaceSceneCount > pixelScenes.length) {
+        this.fail(slot, new Error('Invalid packed PW scenes'));
+        return;
+      }
+      data = { ...rest, pixelScenes };
     }
     if (data.packedEnemies !== undefined) {
       const { packedEnemies, ...rest } = data;

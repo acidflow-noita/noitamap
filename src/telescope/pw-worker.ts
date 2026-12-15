@@ -1,3 +1,4 @@
+import { packWorkerScenes, slimWorkerScene } from './worker-scene-transfer';
 import { prepareWorldKernel } from './world-kernel';
 import './worker-dom';
 import { packWorldPOIs } from './worker-results';
@@ -134,23 +135,16 @@ async function generateParallelWorld(e: MessageEvent) {
     const projected = modules.poiScannerMod.projectWorkerSpawns?.(
       tileSpawns, biomeData, pw, ngPlus > 0 || gameMode === "nightmare", elevatorColumns, seed, ngPlus,
     );
+    if (projected && e.data.compactEnemies) projected.compactEnemies = true;
     const { pois: combinedPois, pixelScenes, surfaceSceneCount } = await scanWorldSpawns(
       { biomeData, tileSpawns: projected ?? unpackWorkerSpawns(tileSpawns), seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns },
       { scanSpawnFunctions, getSpecialPoIs, addStaticPixelScenes },
     );
 
-    // Strip imgElement before postMessage. The bytes live in PIXEL_SCENE_DATA
-    // on the main thread already; serialising them per-scene was making FF's
-    // structured clone take ~30+ seconds on cache-miss generation. Main thread
-    // rehydrates imgElement from its own PIXEL_SCENE_DATA[scene.key].
-    const slimPixelScenes = pixelScenes.map((s: any) => {
-      if (!s) return s;
-      // Avoid mutating the underlying telescope object (it's shared with
-      // PIXEL_SCENE_DATA records). Return a shallow copy without imgElement.
-      const { imgElement: _drop, ...rest } = s;
-      return rest;
-    });
-
+    // The viewer restores image handles from its own scene catalogue.
+    // Keep explicit opt-in for callers that consume the original message.
+    const placements = e.data.compactScenes ? packWorkerScenes(pixelScenes) : undefined;
+    const slimPixelScenes = placements?.raw ?? pixelScenes.map(slimWorkerScene);
     // Return the payload back to main thread to apply Wand patching and boss patching
     phase = "posting worker results";
     const compact = e.data.compactEnemies ? packWorldPOIs(combinedPois) : undefined;
@@ -161,8 +155,10 @@ async function generateParallelWorld(e: MessageEvent) {
       pois: compact?.raw ?? combinedPois,
       ...(compact && { packedEnemies: compact.packed }),
       surfaceSceneCount,
+      ...(placements && { packedScenes: placements.packed }),
       pixelScenes: slimPixelScenes
-    }, compact ? [compact.packed.numbers.buffer] : []);
+    }, [...(compact ? [compact.packed.numbers.buffer] : []),
+      ...(placements ? [placements.packed.sites.buffer] : [])]);
   } catch (error) {
     self.postMessage({
       success: false,

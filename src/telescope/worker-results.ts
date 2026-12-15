@@ -1,3 +1,5 @@
+import { ProjectedMembers } from './projected-members';
+
 /** Enemy groups account for most of a generated world's object graph. Move
  * these pre-ID rows in a single transferable buffer. A record starts with a
  * signed 1-based biome index, x and y. Negative tags also carry the original
@@ -25,8 +27,9 @@ function canPack(row: any, original: boolean): boolean {
   if (row?.type !== 'enemies' || typeof row.biome !== 'string' ||
       typeof row.x !== 'number' || typeof row.y !== 'number' ||
       (original && (typeof row.originalX !== 'number' || typeof row.originalY !== 'number')) ||
-      !shape(row, original ? remapped : group) || !Array.isArray(row.items) ||
-      Object.keys(row.items).length !== row.items.length) return false;
+      !shape(row, original ? remapped : group)) return false;
+  if (row.items instanceof ProjectedMembers) return true;
+  if (!Array.isArray(row.items) || Object.keys(row.items).length !== row.items.length) return false;
   for (const item of row.items) {
     if (item?.type !== 'entity' || typeof item.entity !== 'string' ||
         typeof item.x !== 'number' || typeof item.y !== 'number' || !shape(item, child)) return false;
@@ -54,7 +57,19 @@ function overlaps(raw: unknown[], packed: Set<object>) {
   return false;
 }
 
+function expandMembers(poi: any) {
+  if (poi?.items instanceof ProjectedMembers) poi.items = poi.items.expand(poi.x, poi.y);
+}
+
+/** Preserve the ordinary POI representation on every fallback, including
+ * when a shared reference forces the whole packet back to structured clone. */
 export function packWorldPOIs(pois: any[]) {
+  const result = tryPack(pois);
+  if (!result) pois.forEach(expandMembers);
+  return result;
+}
+
+function tryPack(pois: any[]) {
   if (pois.length < 64) return;
   const names: string[] = [];
   const ids = new Map<string, number>();
@@ -72,6 +87,7 @@ export function packWorldPOIs(pois: any[]) {
     const p = pois[i], original = typeof p?.originalBiome === 'string';
     if (!canPack(p, original) ||
         at + (original ? 7 : 4) + p.items.length * 3 + (pois.length - i - 1) > numbers.length) {
+      expandMembers(p);
       raw.push(p);
       numbers[at++] = 0;
       continue;
@@ -89,6 +105,16 @@ export function packWorldPOIs(pois: any[]) {
       numbers[at++] = p.originalY;
     }
     numbers[at++] = p.items.length;
+    if (p.items instanceof ProjectedMembers) {
+      const members = p.items, id = intern(members.entity);
+      for (let j = 0; j < members.length; j++) {
+        const delta = members.offsets[members.start + j];
+        numbers[at++] = id;
+        numbers[at++] = p.x + 5 + delta;
+        numbers[at++] = p.y + 5 + delta;
+      }
+      continue;
+    }
     for (const item of p.items) {
       if (packed.has(item)) return;
       packed.add(item);

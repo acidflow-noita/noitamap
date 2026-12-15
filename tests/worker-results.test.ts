@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { packWorldPOIs, unpackWorldPOIs } from '../src/telescope/worker-results';
 import { ParallelWorldWorkerPool } from '../src/telescope/pw-worker-pool';
+import { ProjectedMembers } from '../src/telescope/projected-members';
 
 function fixture(): any[] {
   return Array.from({ length: 170 }, (_, i) => {
@@ -14,6 +15,43 @@ function fixture(): any[] {
       : { type: 'enemies', items, x, y, biome, originalBiome: 'coalmine_alt', originalX: x - 13, originalY: y + 26 };
   });
 }
+
+it('sends the native offsets directly and keeps remapped metadata and member order', () => {
+  const input = fixture();
+  const previous = structuredClone(input);
+  const offsets = Float32Array.of(99, -3.753, 1.25, -0, 77);
+  for (const i of [1, 2]) {
+    const row = input[i];
+    row.items = new ProjectedMembers('bat', 3, offsets, 1);
+    previous[i].items = Array.from(offsets.slice(1, 4), delta =>
+      ({ type: 'entity', entity: 'bat', x: row.x + 5 + delta, y: row.y + 5 + delta }));
+  }
+  const packet = packWorldPOIs(input)!;
+  expect(input[1].items).toBeInstanceOf(ProjectedMembers);
+  const { raw, packed } = structuredClone(packet, { transfer: [packet.packed.numbers.buffer] });
+  expect(JSON.stringify(unpackWorldPOIs(raw, packed))).toBe(JSON.stringify(previous));
+  expect(offsets.byteLength).toBe(20);
+});
+
+it('materializes native groups for small, aliased and overflowing worker replies', () => {
+  const row = () => ({ type: 'enemies', items: new ProjectedMembers('rat', 1, Float32Array.of(0.75), 0),
+    x: 10, y: 15, biome: 'vault' });
+  const small = [row()];
+  expect(packWorldPOIs(small)).toBeUndefined();
+  expect(small[0].items).toStrictEqual([{ type: 'entity', entity: 'rat', x: 15.75, y: 20.75 }]);
+  const aliased = fixture();
+  aliased[1] = row();
+  aliased.push({ type: 'quest', target: aliased[1] });
+  expect(packWorldPOIs(aliased)).toBeUndefined();
+  expect(aliased.at(-1).target.items).toStrictEqual(small[0].items);
+  const large = Array.from({ length: 100 }, row);
+  for (let i = 80; i < large.length; ++i)
+    large[i].items = new ProjectedMembers('bat', 16, new Float32Array(16), 0);
+  const { raw, packed } = packWorldPOIs(large)!;
+  expect(raw.length).toBeGreaterThan(0);
+  expect(raw.every(group => Array.isArray(group.items))).toBe(true);
+  expect(unpackWorldPOIs(raw, packed)?.at(-1)?.items).toHaveLength(16);
+});
 
 it('transfers grouped enemy rows in order with full precision, keeping special records intact', () => {
   const input = fixture();

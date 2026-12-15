@@ -1,10 +1,13 @@
 import { worldKernel, type WorldKernel } from './world-kernel';
 import { enemyTables, type EnemyPlan } from './enemy-tables';
+import { ProjectedMembers } from './projected-members';
 
 type Table = Record<string, readonly { funcName: string; active?: boolean }[]>;
 type Packet = { biomes: string[]; rows: Int32Array };
 type Biomes = { pixels: Uint32Array; heavenPixels: Uint32Array; hellPixels: Uint32Array };
-export type ProjectedSpawns = Packet & { indices: Uint32Array; slots: string[]; species?: string[] };
+export type ProjectedSpawns = Packet & {
+  indices: Uint32Array; slots: string[]; species?: string[]; compactEnemies?: boolean;
+};
 const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 const used = new WeakSet<WorldKernel>();
 
@@ -93,7 +96,8 @@ export function projectSpawns(packet: Packet, data: Biomes, pw: number, short: b
 type Site = {
   sourceBiome: string; x: number; y: number; spawnFunctionIndex: number;
   openPath?: true; fromPixelScene: false; callback: string; direct: boolean;
-  enemies?: { type: 'enemies'; items: { type: 'entity'; entity: string; x: number; y: number }[]; x: number; y: number; biome: string };
+  enemies?: { type: 'enemies'; x: number; y: number; biome: string;
+    items: ProjectedMembers | { type: 'entity'; entity: string; x: number; y: number }[] };
 };
 
 /** The visitor consumes a site synchronously and never retains its row. */
@@ -117,11 +121,9 @@ export function visitProjection(projection: ProjectedSpawns, plane: number, shif
     if (tag & 0x80000000) {
       const word = indices[++p], count = word >>> 16;
       const entity = projection.species![word & 65535];
-      const items = new Array(count);
-      for (let j = 0; j < count; j++) {
-        const delta = jitter[++p];
-        items[j] = { type: 'entity', entity, x: site.x + 5 + delta, y: site.y + 5 + delta };
-      }
+      const members = new ProjectedMembers(entity, count, jitter, p + 1);
+      p += count;
+      const items = projection.compactEnemies ? members : members.expand(site.x, site.y);
       site.enemies = { type: 'enemies', items, x: site.x, y: site.y, biome: site.callback };
     }
     visit(site);
