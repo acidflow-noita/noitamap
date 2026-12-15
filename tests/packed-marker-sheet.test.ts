@@ -68,3 +68,14 @@ it('keeps a smaller source sheet and rejects invalid frame bounds', () => {
     expect(() => packMarkerSheet(bytes, { invalid: { ...rect, ...change } })).toThrow(/invalid marker rectangle/i);
   }
 });
+
+it('checks the marker PNG chunk CRCs and repeats the same bytes for the same layout', () => {
+  const atlas: MarkerAtlas = JSON.parse(readFileSync('src/data/atlas.json', 'utf8'));
+  const png = readFileSync('public/assets/spritesheet.png');
+  const first = packMarkerSheet(png, atlas)!;
+  const second = packMarkerSheet(png, atlas)!;
+  expect(first.sheet.equals(second.sheet)).toBe(true);
+  const raw = decode(first.sheet, { checkCrc: true });
+  expect(raw.depth).toBe(8);
+  expect(raw.channels).toBe(4);
+});

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { packTextureAtlas } from '../build_scripts/vite-terrain-textures';
-import { gzipSync } from 'node:zlib';
+import { packedTerrainTexturesPlugin, packTextureAtlas } from '../build_scripts/vite-terrain-textures';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { downloadTerrainTexture } from '../src/telescope/texture-download';
 import { fullPixelDataName } from '../src/telescope/full-pixel-data';
@@ -60,7 +60,54 @@ it.each([1, 2])('uses the small texture again first after %i interrupted transfe
   expect(seen).toEqual(interruptions === 1 ? [compressed, compressed] : [compressed, compressed, raw]);
 });
 
-it('restores every material atlas byte, including RGB under transparent texels', async () => {
+it('restores every emitted material and edge byte, including RGB under transparent texels', async () => {
+  const plugin = packedTerrainTexturesPlugin(process.cwd());
+  plugin.configResolved({ command: 'build' });
+  const assets: Uint8Array[] = [];
+  const code = await plugin.load.call({
+    addWatchFile() {},
+    emitFile({ source }) { return String(assets.push(source) - 1); },
+  }, '\0virtual:noitamap-packed-textures');
+  // Replace Rollup file references with indices into the emitted test assets.
+  const manifest = new Function(code!.replace('export default', 'return')
+    .replaceAll('import.meta.ROLLUP_FILE_URL_', ''))() as Record<string, { url: number; palette: number; bytes: number }>;
+  for (const name of ['material_atlas.bin', 'edge_atlas.bin']) {
+    const bytes = readFileSync('lib/noita-telescope-vm/data/' + name);
+    const pack = manifest[name];
+    indexed.palette = pack.palette;
+    indexed.bytes = pack.bytes;
+    const compressed = assets[pack.url];
+    expect(compressed.length).toBeLessThan(gzipSync(bytes, { level: 9 }).length);
+    for (const source of [compressed, gunzipSync(compressed)]) {
+      const fetch = vi.fn(async () => new Response(Uint8Array.from(source)));
+      const response = await downloadTerrainTexture('indexed.bin', '/raw', fetch, 'https://map.test/');
+      expect(bytes.equals(new Uint8Array(await response.arrayBuffer())), name).toBe(true);
+      expect(fetch.mock.calls).toEqual([['https://map.test/build/indexed.gz']]);
+    }
+  }
+});
+
+it('retains arbitrary padding bytes and distinct alpha variants in aligned palettes', async () => {
+  const bytes = Buffer.from([8, 3, 4, 0, 8, 3, 4, 255, 9, 7, 4, 0, 9, 7, 4, 2, 1, 2, 3, 4]);
+  const packed = packTextureAtlas(bytes, {
+    width: 5, height: 1, textures: { first: [0, 0, 2, 1], second: [2, 0, 2, 1] },
+  })!;
+  indexed.palette = packed.count;
+  indexed.bytes = bytes.length;
+  const response = await downloadTerrainTexture('indexed.bin', '/raw',
+    async () => new Response(Uint8Array.from(packed.indexed)));
+  expect(bytes.equals(new Uint8Array(await response.arrayBuffer()))).toBe(true);
+});
+
+it('falls back when the declared layout or aligned palettes do not fit', () => {
+  const bytes = Buffer.alloc(1024);
+  expect(packTextureAtlas(bytes, { width: 256, height: 1, textures: { invalid: [1, 0, 256, 1] } })).toBeUndefined();
+  expect(packTextureAtlas(bytes, { width: 257, height: 1, textures: {} })).toBeUndefined();
+  const textures = Object.fromEntries(Array.from({ length: 256 }, (_, i) => [String(i), [i, 0, 1, 1]]));
+  expect(packTextureAtlas(bytes, { width: 256, height: 1, textures })).toBeUndefined();
+});
+
+it('handles a material atlas without an external layout', async () => {
   const bytes = readFileSync('lib/noita-telescope-vm/data/material_atlas.bin');
   const packed = packTextureAtlas(bytes)!;
   indexed.palette = packed.count;

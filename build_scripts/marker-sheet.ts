@@ -1,8 +1,49 @@
 import { createHash } from 'node:crypto';
-import { decode, encode } from 'fast-png';
+import { decode } from 'fast-png';
+import { crc32, deflateRawSync, deflateSync } from 'node:zlib';
 
 export type MarkerAtlas = Record<string, { x: number; y: number; w: number; h: number }>;
 type Frame = { x: number; y: number; w: number; h: number; data: Buffer };
+
+/** Transparent gaps and repeated sprites favor unfiltered bytes, while
+ * vertically repeated rows benefit from PNG's Up filter. Compare short
+ * bands so a switch cannot destroy compression in every adjacent row. */
+function markerPng(width: number, height: number, pixels: Uint8Array): Buffer {
+  const stride = 1 + width * 4, rows = Buffer.allocUnsafe(height * stride);
+  const scratch = Buffer.allocUnsafe(16 * stride);
+  for (let y = 0; y < height; y += 16) {
+    const end = Math.min(y + 16, height);
+    const plain = rows.subarray(y * stride, end * stride);
+    const up = scratch.subarray(0, plain.length);
+    for (let row = y; row < end; row++) {
+      const at = (row - y) * stride, src = row * (stride - 1);
+      plain[at] = 0;
+      up[at] = 2;
+      for (let x = 0; x < stride - 1; x++) {
+        const value = pixels[src + x];
+        plain[at + x + 1] = value;
+        up[at + x + 1] = value - (row ? pixels[src + x - stride + 1] : 0);
+      }
+    }
+    if (deflateRawSync(up, { level: 5 }).length < deflateRawSync(plain, { level: 5 }).length)
+      plain.set(up);
+  }
+  // Non-interlaced 8-bit RGBA, identical to the original fast-png output.
+  function chunk(type: string, data: Buffer) {
+    const part = Buffer.allocUnsafe(data.length + 12);
+    part.writeUInt32BE(data.length);
+    part.write(type, 4, 4, 'ascii');
+    part.set(data, 8);
+    part.writeUInt32BE(crc32(part.subarray(4, 8 + data.length)), 8 + data.length);
+    return part;
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 6], 8);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows, { level: 9, memLevel: 7 })), chunk('IEND', Buffer.alloc(0))]);
+}
 
 /** The source sheet also contains obsolete rectangles shadowed by later
  * aliases. Repack only the final atlas and keep the canonical PNG and JSON
@@ -54,7 +95,7 @@ export function packMarkerSheet(png: Buffer, atlas: MarkerAtlas) {
     for (let row = 0; row < h; row++)
       pixels.set(data.subarray(row * w * 4, (row + 1) * w * 4), ((row + y) * width + x) * 4);
   }
-  const sheet = Buffer.from(encode({ width, height, data: pixels, channels: 4, depth: 8 }, { zlib: { level: 9 } }));
+  const sheet = markerPng(width, height, pixels);
   if (sheet.length >= png.length) return;
   const placed = Object.fromEntries(entries.map(([key, { x, y }]) => [key, { ...atlas[key], x, y }]));
   return { sheet, atlas: placed };

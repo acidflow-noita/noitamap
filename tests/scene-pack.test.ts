@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { encodeScenePack, decodeScenePack } from "../src/telescope/scene-pack";
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { compressScenePack, groupSceneBlocks } from '../build_scripts/scene-block-order.mjs';
 import type { WorkerScenes } from "../src/telescope/worker-scenes";
 import { loadSceneInputsOffThread } from "../src/telescope/scene-input-loader";
 
@@ -39,6 +41,34 @@ function fixture(): WorkerScenes {
 }
 
 describe("prepared seed-independent scene format", () => {
+  it('groups the physical bytes while preserving cache length, aliases and scene order', () => {
+    const scenes = fixture();
+    scenes.data.c.art = { flat: { width: 2, height: 2, bytes: new Uint8Array([137, 80, 13, 10]) } };
+    scenes.data.a.empty = new Uint8Array(0);
+    // Moving the long block first here would require more offset digits
+    // than the header can fit. Keep the entire original in that case.
+    const tight = encodeScenePack(scenes, 'test');
+    expect(groupSceneBlocks(tight).equals(Buffer.from(tight))).toBe(true);
+    // Both other arrays now fit before the long block. The duplicate
+    // reference to the first image must follow its new offset.
+    scenes.data.a.width = scenes.data.b.width = 8;
+    scenes.data.a.height = scenes.data.b.height = 128;
+    const original = encodeScenePack(scenes, 'test');
+    const saved = original.slice(), grouped = groupSceneBlocks(original);
+    expect(grouped.byteLength).toBe(original.byteLength);
+    expect(Buffer.from(original).equals(grouped)).toBe(false);
+    const zipped = compressScenePack(original);
+    expect(zipped.length).toBeLessThanOrEqual(gzipSync(original, { level: 9 }).length);
+    expect(compressScenePack(original).equals(zipped)).toBe(true);
+    for (const pack of [grouped, gunzipSync(zipped)]) {
+      const decoded = decodeScenePack(Uint8Array.from(pack).buffer, 'test');
+      expect(Object.keys(decoded.data)).toEqual(Object.keys(scenes.data));
+      expect(decoded).toStrictEqual(scenes);
+      expect(decoded.data.a.imgElement).toBe(decoded.data.b.imgElement);
+    }
+    expect(original).toEqual(saved);
+  });
+
   it("preserves every RGBA byte/type, metadata and spawn while reducing flat masks and sharing duplicates", () => {
     const original = fixture(),
       packed = encodeScenePack(original, "revision");

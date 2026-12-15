@@ -4,18 +4,19 @@ import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
-import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { sceneInputFingerprint } from "./telescope-scene-provenance.mjs";
+import { compressScenePack } from "./scene-block-order.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), ".."),
   target = resolve(root, "build_data/telescope-scenes");
 const provenance = await sceneInputFingerprint(root);
+const layout = "by-shape-v1";
 try {
   const old = JSON.parse(
     await readFile(resolve(target, "manifest.json"), "utf8"),
   );
-  if (old.provenance === provenance && old.version === 1 && old.packs.pixels) {
+  if (old.provenance === provenance && old.version === 1 && old.layout === layout && old.packs.pixels) {
     for (const pack of Object.values(old.packs)) {
       const bytes = await readFile(resolve(target, pack.file));
       if (createHash("sha256").update(bytes).digest("hex") !== pack.sha256)
@@ -44,7 +45,7 @@ try {
       },
     },
   });
-  const manifest = { version: 1, provenance, packs: {} };
+  const manifest = { version: 1, layout, provenance, packs: {} };
   await mkdir(target, { recursive: true });
   // Independent forks use two actual native threads, with no shared mutable
   // Telescope module state. The payload is transferred instead of cloned.
@@ -89,7 +90,7 @@ try {
       });
       const key = fullPixels ? "full" : "approx",
         file = `${key}.bin.gz`;
-      const compressed = gzipSync(result.bytes, { level: 9 });
+      const compressed = compressScenePack(result.bytes);
       await writeFile(resolve(target, file), compressed);
       manifest.packs[key] = {
         file,
@@ -101,7 +102,7 @@ try {
         sha256: createHash("sha256").update(compressed).digest("hex"),
       };
       if (result.pixelPack) {
-        const compressedPixels = gzipSync(result.pixelPack, { level: 9 });
+        const compressedPixels = compressScenePack(result.pixelPack);
         await writeFile(resolve(target, 'pixels.bin.gz'), compressedPixels);
         manifest.packs.pixels = {
           file: 'pixels.bin.gz', scenes: result.pixelScenes,

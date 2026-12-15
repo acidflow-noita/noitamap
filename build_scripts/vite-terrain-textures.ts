@@ -1,36 +1,66 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { constants, gzipSync } from 'node:zlib';
 import type { Plugin } from 'vite';
 
-/** The RGB under a transparent material texel is meaningful to the engine.
- * Index the complete pixel. Preserve the low byte across alpha variants so
- * the two byte planes compress independently. */
-export function packTextureAtlas(bytes: Buffer) {
+interface AtlasLayout {
+  width: number;
+  height: number;
+  textures: Record<string, number[]>;
+}
+
+/** Use the existing two-plane format. With a separate, 256-aligned palette
+ * per texture, recolored copies share low-byte patterns, and most high bytes
+ * are constant across a sprite. Keep every RGBA word, including transparent
+ * colors and every pixel outside the rectangles. */
+export function packTextureAtlas(bytes: Buffer, layout?: AtlasLayout) {
   if (!bytes.length || bytes.length % 4) return;
-  const pixels = bytes.length / 4, indices = Buffer.alloc(pixels * 2);
-  const palette = Buffer.alloc(65536 * 4), used = new Uint8Array(65536);
-  const colors = new Map<number, number>(), rgb = new Map<number, number>();
-  let count = 0;
+  const pixels = bytes.length / 4;
+  const regions = layout ? Object.values(layout.textures).sort((a, b) => a[1] - b[1] || a[0] - b[0]) : [];
+  if (regions.length > 255) return;
+  // The final region covers padding, or the entire unpartitioned edge atlas.
+  const region = new Uint8Array(pixels).fill(regions.length);
+  if (layout) {
+    const { width, height } = layout;
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height !== pixels) return;
+    for (const [id, [x, y, w, h]] of regions.entries()) {
+      if (![x, y, w, h].every(Number.isInteger) || x < 0 || y < 0 || w < 1 || h < 1 || x + w > width || y + h > height) return;
+      for (let row = y; row < y + h; row++) region.fill(id, row * width + x, row * width + x + w);
+    }
+  }
+
+  const tables = Array.from({ length: regions.length + 1 }, () => new Map<number, number>());
   for (let i = 0; i < pixels; i++) {
-    const color = bytes.readUInt32LE(i * 4);
-    let index = colors.get(color);
-    if (index === undefined) {
-      const value = color & 0xffffff;
-      index = rgb.get(value);
-      if (index === undefined) rgb.set(value, index = rgb.size);
+    const color = bytes.readUInt32LE(i * 4), table = tables[region[i]];
+    table.set(color, (table.get(color) ?? 0) + 1);
+  }
+  const palette = Buffer.alloc(65536 * 4), used = new Uint8Array(65536);
+  let count = 0;
+  for (const table of tables) {
+    const start = Math.ceil(count / 256) * 256;
+    const colors = new Map<number, number>();
+    // Assign small low bytes to common texels in each texture. The material
+    // atlas has many identical RGB values behind different alpha values.
+    // Leave them in the same low byte, using high bytes for their variants.
+    for (const [color] of [...table].sort((a, b) => b[1] - a[1])) {
+      const key = layout ? color & 0xffffff : color;
+      let index = colors.get(key);
+      if (index === undefined) colors.set(key, index = start + colors.size);
       while (used[index]) index += 256;
       if (index >= used.length) return;
       used[index] = 1;
-      colors.set(color, index);
+      table.set(color, index);
       palette.writeUInt32LE(color, index * 4);
       count = Math.max(count, index + 1);
     }
+  }
+  const indices = Buffer.alloc(pixels * 2);
+  for (let i = 0; i < pixels; i++) {
+    const index = tables[region[i]].get(bytes.readUInt32LE(i * 4))!;
     indices[i] = index;
     indices[i + pixels] = index >>> 8;
   }
-  const indexed = Buffer.concat([palette.subarray(0, count * 4), indices]);
-  return { count, indexed };
+  return { count, indexed: Buffer.concat([palette.subarray(0, count * 4), indices]) };
 }
 
 /** Keep original textures for browsers without native gzip and interrupted deployments. */
@@ -61,9 +91,18 @@ export function packedTerrainTexturesPlugin(root: string) {
         this.addWatchFile(path);
         const bytes = await readFile(path);
         let source = gzipSync(bytes, { level: 9 }), metadata = '';
-        const atlas = name === 'material_atlas.bin' ? packTextureAtlas(bytes) : undefined;
+        let layout: AtlasLayout | undefined;
+        if (name === 'material_atlas.bin') {
+          const path = resolve(root, 'lib/noita-telescope-vm/data/material_atlas.json');
+          this.addWatchFile(path);
+          layout = JSON.parse(await readFile(path, 'utf8'));
+        }
+        const atlas = id === '\0' + terrain ? packTextureAtlas(bytes, layout) : undefined;
         if (atlas) {
-          const indexed = gzipSync(atlas.indexed, { level: 7 });
+          // Smaller deflate blocks adapt to different local palettes.
+          const indexed = gzipSync(atlas.indexed, layout
+            ? { level: 9, memLevel: 6, strategy: constants.Z_FILTERED }
+            : { level: 9, memLevel: 4 });
           if (indexed.length < source.length) {
             source = indexed;
             metadata = `,palette:${atlas.count}`;
