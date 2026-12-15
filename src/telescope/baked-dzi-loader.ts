@@ -1,7 +1,7 @@
 import { loadRasterTile } from '../osd-pixel-rendering';
 import { validGenerationPack, type GenerationPack } from './baked-generation-pack';
 import { incompatiblePlacements } from './baked-placements';
-import { bakedTileReader, fetchBakedTile, type BakedTileIndex } from './baked-tile-cache';
+import { bakedTileReader, fetchBakedTile, isConstrainedConnection, type BakedTileIndex } from './baked-tile-cache';
 import type { BakedIndexExtras } from './baked-tile-index';
 import { confirmBakedPublication } from './baked-retention-client';
 import { legacyFinalCrystalGhosts, TEMPLE_CRYSTAL_VERSION, type CrystalPoint } from "./temple-crystals";
@@ -174,23 +174,74 @@ function publishedSky(prefix: BakedMapPrefix, middle: PerWorldManifest): BakedSk
   }) };
 }
 
+type OpeningBatch = NonNullable<Window['__noitamapInitialDaily']>;
+
+/** The document preloads today's three Regular manifests before the app
+ * starts. A fast pair can expose one unresponsive connection. Stop watching
+ * each fetch at headers, so even a very slow response body finishes intact. */
+function watchManifestHeaders(batch: OpeningBatch, requests: Promise<PerWorldManifest | null>[], seed: number) {
+  const { manifests, owner, started } = batch;
+  // Do not start a new lookup across the UTC rollover or while data saving.
+  if (!owner || !manifests || isConstrainedConnection() ||
+      Math.floor(started / 86400000) !== Math.floor((started + 15000) / 86400000)) return;
+  let closed = false, verified = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  requests.forEach((request, i) => {
+    void request.then(m => {
+      if (closed || owner.aborted || !m || m.world !== WORLDS[i] || m.seed !== seed ||
+          m.gameMode !== 'normal' || m.ngPlus !== 0 || !m.complete || !m.baked || !m.renderId ||
+          incompatiblePlacements(m)) return;
+      if (++verified !== 2 || manifests.size !== 1) return;
+      const age = Date.now() - started;
+      if (age < 0 || age > 1200) return;
+      const due = started + Math.max(2500, age * 5);
+      timer = setTimeout(() => {
+        const now = Date.now();
+        if (closed || owner.aborted || manifests.size !== 1 || globalThis.document?.hidden ||
+            globalThis.navigator?.onLine === false || isConstrainedConnection() || now < due - 5 || now - due > 1000) return;
+        const last = manifests.values().next().value!;
+        if (!last.deadline.aborted) last.controller.abort();
+      }, due - Date.now());
+    });
+  });
+  return () => { closed = true; clearTimeout(timer); };
+}
+
 async function fetchWorldManifest(
   prefix: BakedMapPrefix,
   world: World,
   stop: AbortSignal,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  opening?: OpeningBatch,
 ): Promise<PerWorldManifest | null> {
   try {
     const origin = originFor(prefix, world);
     const url = `${origin}/manifest.json`;
     const initial = signal || prefix === 'nightmare' ? undefined : takeInitialDailyResponse(url);
-    const deadline = signal ?? AbortSignal.timeout(prefix === 'nightmare' || prefix.startsWith('ng-plus-') ? 2500 : 15000);
-    const resp = await (initial ?? fetch(url, {
-      cache: signal ? 'no-cache' : 'default',
-      signal: typeof AbortSignal.any === 'function' ? AbortSignal.any([stop, deadline]) : deadline,
-    }));
+    const held = initial && opening?.manifests?.get(url);
+    let resp: Response;
+    if (initial && held && opening?.owner) {
+      try { resp = await initial; }
+      catch {
+        if (!held.controller.signal.aborted || held.deadline.aborted || stop.aborted || opening.owner.aborted)
+          return null;
+        // Revalidate the same URL, within the original parser deadline.
+        // Never derive the missing publication or sky clock from its peers.
+        resp = await fetch(url, { cache: 'no-cache',
+          signal: AbortSignal.any([stop, opening.owner, held.deadline]) });
+      } finally { opening.manifests?.delete(url); }
+    } else if (initial) resp = await initial;
+    else {
+      const deadline = signal ?? AbortSignal.timeout(prefix === 'nightmare' || prefix.startsWith('ng-plus-') ? 2500 : 15000);
+      resp = await fetch(url, {
+        cache: signal ? 'no-cache' : 'default',
+        signal: typeof AbortSignal.any === 'function' ? AbortSignal.any([stop, deadline]) : deadline,
+      });
+    }
     if (!resp.ok) return null;
     const m = (await resp.json()) as PerWorldManifest;
+    if (held?.controller.signal.aborted && (m?.world !== world || !m.baked || !m.complete ||
+        !m.renderId || opening?.owner?.aborted || held.deadline.aborted)) return null;
     if (!m || typeof m.seed !== 'number' || !Array.isArray(m.regions) || m.regions.length === 0) {
       return null;
     }
@@ -217,11 +268,15 @@ export async function probeBakedDZIs(
 ): Promise<BakedDziProbeResult> {
   const checked = Date.now();
   const stop = new AbortController();
-  const requests = WORLDS.map(w => fetchWorldManifest(prefix, w, stop.signal, signal));
+  const opening = prefix === 'daily' && !signal && manageRetention && !isLocalBakeView() &&
+    typeof window !== 'undefined' ? window.__noitamapInitialDaily : undefined;
+  const requests = WORLDS.map(w => fetchWorldManifest(prefix, w, stop.signal, signal, opening));
   const middleIndex = WORLDS.indexOf('middle');
   const seed = typeof requestedSeed === 'number' ? requestedSeed : await requestedSeed;
+  const unwatch = opening && watchManifestHeaders(opening, requests, seed);
   const report = prefix === 'nightmare' || isLocalBakeView() ? undefined : beginDailyBakeCheck(prefix, seed);
   const finish = (result: BakedDziProbeResult): BakedDziProbeResult => {
+    unwatch?.();
     report?.(signal?.aborted ? 'unknown' : result.baked ? 'ready' : 'unavailable');
     return result;
   };

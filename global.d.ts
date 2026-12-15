@@ -198,7 +198,12 @@ declare global {
 
   interface Window {
     __noitamap?: NoitamapProHooks;
-    __noitamapInitialDaily?: { started: number; responses: Map<string, Promise<Response>> };
+    __noitamapInitialDaily?: {
+      started: number;
+      responses: Map<string, Promise<Response>>;
+      manifests?: Map<string, { controller: AbortController; deadline: AbortSignal }>;
+      owner?: AbortSignal;
+    };
   }
 
   const __LOCAL_PRO_AVAILABLE__: boolean;

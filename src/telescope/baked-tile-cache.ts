@@ -61,7 +61,7 @@ type TileStart = {
   canRetry: () => boolean; timer?: ReturnType<typeof setTimeout>;
 };
 
-function metered() {
+export function isConstrainedConnection() {
   const connection = (globalThis.navigator as (Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }) | undefined)?.connection;
   return connection?.saveData || connection?.effectiveType?.includes('2g');
 }
@@ -71,7 +71,7 @@ function metered() {
  * checksum for the stalled tile. As soon as headers arrive, leave the
  * response alone, however long the body takes on a shared connection. */
 function watchHeaders(active: Set<TileStart>, tile: RegExpExecArray, outer: AbortSignal, canRetry: () => boolean) {
-  if (typeof AbortSignal.any !== 'function' || metered()) return;
+  if (typeof AbortSignal.any !== 'function' || isConstrainedConnection()) return;
   const controller = new AbortController(), signal = AbortSignal.any([outer, controller.signal]);
   const entry: TileStart = { x: +tile[2], y: +tile[3], level: +tile[1],
     started: performance.now(), signal, controller, canRetry, waiting: true };
@@ -92,7 +92,7 @@ function watchHeaders(active: Set<TileStart>, tile: RegExpExecArray, outer: Abor
       const deadline = last.started + Math.max(3500, 6 * ms);
       last.timer = setTimeout(() => {
         if (last.signal.aborted || !last.waiting || !active.has(last) || active.size !== 1 ||
-            globalThis.navigator?.onLine === false || globalThis.document?.hidden || metered() ||
+            globalThis.navigator?.onLine === false || globalThis.document?.hidden || isConstrainedConnection() ||
             performance.now() - deadline > 1000 || !last.canRetry()) return;
         // readVersionedTile already permits one reload on a failed cached read.
         // Abort this fetch, never the OSD job or any other tile.

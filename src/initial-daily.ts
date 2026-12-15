@@ -39,6 +39,8 @@ export function startInitialDaily(route: URLState, opening: Promise<{ osd: AppOS
     || !shouldUseBakedTerrain(window.location.search)) return;
 
   const token = beginDynamicRequest();
+  const initial = window.__noitamapInitialDaily;
+  if (mapName === 'dynamic-main-branch' && initial?.manifests) initial.owner = requestLifetime.signal;
   const today = fetchDailySeed();
   const prefix = dailyMapPrefix('daily', mapName === NG_PLUS_MAP ? 1 : 0);
   const startSky = (seed: number, sky: BakedSky, generatedAt?: string) => {

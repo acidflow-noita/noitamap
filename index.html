@@ -106,7 +106,7 @@
         const pinned = params.get("se") ?? params.get("seed");
         const regularSeed = ["dy", "dynamic-main-branch"].includes(map) && !params.has("nb") && /^\d+$/.test(pinned ?? "");
         if (!daily && !regularSeed) return;
-        const responses = new Map();
+        const responses = new Map(), manifestsPending = new Map();
         const started = Date.now(), day = new Date(started).toISOString().slice(0, 10);
         const cachedSeed = slot => {
           try {
@@ -116,8 +116,15 @@
           } catch { /* Storage can be disabled. */ }
         };
         const read = (url, cache) => {
-          window.__noitamapInitialDaily = { started, responses };
-          const pending = fetch(url, { cache, signal: AbortSignal.timeout(15000) });
+          window.__noitamapInitialDaily = { started, responses, manifests: manifestsPending };
+          const deadline = AbortSignal.timeout(15000);
+          let signal = deadline;
+          if (cache === "default" && typeof AbortController === "function" && typeof AbortSignal.any === "function") {
+            const controller = new AbortController();
+            manifestsPending.set(url, { controller, deadline });
+            signal = AbortSignal.any([controller.signal, deadline]);
+          }
+          const pending = fetch(url, { cache, signal });
           pending.catch(() => {}); // The consumer handles failure, including a missing bake.
           responses.set(url, pending);
           return pending;
