@@ -34,7 +34,7 @@ async function buildClipping(inputs: TerrainViewportInputs,
   // One bit per 64 × 128 world pixels rules out scene lookups for most
   // terrain samples, including empty areas of chunks that contain a scene.
   const sceneCells = new Uint32Array(columns * rows);
-  const bitPlanes: Uint32Array[] = [], offsets: number[] = [];
+  const bitPlanes: TerrainViewportInputs['masks'] = [], offsets: number[] = [];
   const known = new Map<Uint8Array, Map<Uint8Array | undefined, number>>();
   let bitWords = 0;
   for (let id = 0; id < inputs.masks.length; id++) {
@@ -45,12 +45,9 @@ async function buildClipping(inputs: TerrainViewportInputs,
     let offset = pairs.get(mask.airBits);
     if (offset === undefined) {
       offset = bitWords;
-      const words = new Uint32Array(Math.ceil(Math.max(mask.bits.length, mask.airBits?.length ?? 0) / 4));
-      for (let j = 0; j < words.length; j++) {
-        if (j % 16384 === 0) { const pause = checkpoint(); if (pause) await pause; }
-        for (let b = 0; b < 4; b++) words[j] |= ((mask.bits[j * 4 + b] ?? 0) | (mask.airBits?.[j * 4 + b] ?? 0)) << (b * 8);
-      }
-      bitPlanes.push(words); pairs.set(mask.airBits, offset); bitWords += words.length;
+      bitPlanes.push(mask);
+      pairs.set(mask.airBits, offset);
+      bitWords += Math.ceil(Math.max(mask.bits.length, mask.airBits?.length ?? 0) / 4);
     }
     offsets.push(offset);
     for (let y = Math.max(0, Math.floor((mask.y - top) / 512)); y < Math.min(rows, Math.ceil((mask.y + mask.height - top) / 512)); y++)
@@ -92,7 +89,23 @@ async function buildClipping(inputs: TerrainViewportInputs,
     data[offset + 5] = Math.ceil(Math.max(mask.bits.length, mask.airBits?.length ?? 0) / 4);
   });
   cursor = bits;
-  for (const plane of bitPlanes) { data.set(plane, cursor); cursor += plane.length; }
+  // Read little-endian words even for unaligned views into an archive.
+  // Merge both planes directly into the final GPU buffer. Never read a
+  // trailing byte from the following scene or retain a second packed copy.
+  for (const mask of bitPlanes) {
+    for (const plane of [mask.bits, mask.airBits]) {
+      if (!plane?.length) continue;
+      const view = new DataView(plane.buffer, plane.byteOffset, plane.byteLength);
+      const words = plane.length >>> 2;
+      for (let j = 0; j < words; j++) {
+        if (j % 16384 === 0) { const pause = checkpoint(); if (pause) await pause; }
+        data[cursor + j] |= view.getUint32(j * 4, true);
+      }
+      for (let b = words * 4; b < plane.length; b++)
+        data[cursor + words] |= plane[b] << ((b & 3) * 8);
+    }
+    cursor += Math.ceil(Math.max(mask.bits.length, mask.airBits?.length ?? 0) / 4);
+  }
   return { data, left, top, columns, rows };
 }
 

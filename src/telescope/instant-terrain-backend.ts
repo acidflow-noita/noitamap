@@ -1,4 +1,5 @@
 import { loadOnce } from './load-once';
+import { packClipInputs } from './clipping-transfer';
 import { probeDirectTerrainContext } from "./direct-terrain-capability";
 import type {
   GLTerrainDeps,
@@ -115,6 +116,12 @@ export class InstantTerrainWorkerClient {
       }
     });
   }
+  clipData(token: number, inputs: TerrainViewportInputs, bounds: ReturnType<typeof viewportBounds>, signal?: AbortSignal) {
+    if (this.failed || signal?.aborted) return Promise.reject(this.failed ?? signal?.reason);
+    const packet = packClipInputs(inputs);
+    return this.request('clip-data', { token, inputs: packet.inputs, bounds }, signal, packet.transfer);
+  }
+
   dispose(error: unknown = new Error("Terrain worker stopped")) {
     if (this.failed) return;
     this.failed = error;
@@ -201,7 +208,7 @@ export function primeViewportClipping(gen: GLTerrainGeneration, deps: GLTerrainD
     return;
   }
   if (!slot.worker || slot.token !== slot.clippingToken) return;
-  const job = slot.worker.request('clip-data', { token, inputs, bounds: viewportBounds(gen, deps) }, signal)
+  const job = slot.worker.clipData(token, inputs, viewportBounds(gen, deps), signal)
     .catch(() => undefined); // The owning renderer can still prepare the masks normally.
   clippingJobs.set(inputs, { token, job });
 }
@@ -714,7 +721,7 @@ export async function prepareInstantTerrain(
             current();
             const ready = primed?.token === token ? await primed.job : undefined;
             current();
-            const { packed } = ready ?? await base.cpuWorker.request('clip-data', { token, inputs, bounds });
+            const { packed } = ready ?? await base.cpuWorker.clipData(token, inputs, bounds);
             current();
             const next = await createGPUViewportCompositor(base.renderer, inputs, bounds, fallbackSignal, packed,
               slot.viewportProgram ??= {});

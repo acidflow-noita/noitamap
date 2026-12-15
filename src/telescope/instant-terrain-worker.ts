@@ -1,5 +1,6 @@
 import { prepareWorldKernel } from './world-kernel';
 import { loadOnce } from './load-once';
+import { unpackClipInputs } from './clipping-transfer';
 import { readTerrainUpload } from "./terrain-upload-cache";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
@@ -167,7 +168,7 @@ self.onmessage = ({ data }) => {
       } else if (type === 'clip-data') {
         if (token !== activeToken || token !== latestToken) throw new DOMException('Obsolete clipping data', 'AbortError');
         const { packViewportClipping } = await viewportModule();
-        const packed = await packViewportClipping(data.inputs, data.bounds, new AbortController().signal);
+        const packed = await packViewportClipping(unpackClipInputs(data.inputs), data.bounds, new AbortController().signal);
         if (token !== latestToken) throw new DOMException('Obsolete clipping data', 'AbortError');
         self.postMessage({ id, packed }, [packed.data.buffer]);
       } else if (type === "init") {
