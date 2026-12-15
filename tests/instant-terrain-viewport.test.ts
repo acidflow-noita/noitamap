@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TerrainFrameCache } from '../src/telescope/terrain-frame-cache';
+import { mapSurfaceSnapshot, restingSurfaces } from '../src/telescope/terrain-display';
 import { createCanvas } from '@napi-rs/canvas';
 import {
   createInstantTerrainViewport, fitLiveTerrainBuffer, installViewportLayerDrawing, planInstantTerrainViewport,
@@ -153,6 +154,32 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
 }
 
 describe('direct viewport terrain with installed OSD and native canvas', () => {
+  it('repaints a restored live background at rest and releases the listener on seed change', async () => {
+    const terrain = document.createElement('canvas');
+    const f = fixture(undefined, undefined, {
+      display: true, liveReady: () => true, liveFrame: () => terrain, openLive: async submit => submit(),
+    });
+    await drain(); f.draw(); await drain();
+    const background = terrain.previousElementSibling!;
+    expect(background).toBeInstanceOf(HTMLCanvasElement);
+    expect(restingSurfaces(f.drawer)?.background).toBe(background);
+    background.dispatchEvent(new Event('contextlost'));
+    f.draw();
+    expect(restingSurfaces(f.drawer)).toBeUndefined();
+    expect(mapSurfaceSnapshot(f.drawer)).toBeUndefined();
+    f.viewer.forceRedraw.mockClear();
+    background.dispatchEvent(new Event('contextrestored'));
+    expect(f.viewer.forceRedraw).toHaveBeenCalledOnce();
+    expect(restingSurfaces(f.drawer)).toBeUndefined();
+    f.draw();
+    expect(restingSurfaces(f.drawer)?.background).toBe(background);
+    expect(mapSurfaceSnapshot(f.drawer)).toBeTypeOf('function');
+    f.layer.source.destroy();
+    f.viewer.forceRedraw.mockClear();
+    background.dispatchEvent(new Event('contextrestored'));
+    expect(f.viewer.forceRedraw).not.toHaveBeenCalled();
+  });
+
   it('presents the first complete camera directly on its live grid after artwork is ready', async () => {
     const canvas = document.createElement('canvas');
     let ready!: () => void;

@@ -39,6 +39,19 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   let terrain: HTMLCanvasElement | undefined;
   let spriteDrawer: any;
   const restoreSprites = () => drawer.viewer?.forceRedraw();
+  // Switching from a baked Daily creates a second 2D canvas below live
+  // terrain. OSD still owns all the tiles if the browser clears that canvas.
+  let backgroundLost = false;
+  const loseBackground = () => {
+    backgroundLost = true;
+    display.surfaces = undefined;
+    display.snapshot = undefined;
+  };
+  const restoreBackground = () => {
+    backgroundLost = false;
+    context.imageSmoothingEnabled = drawer._imageSmoothingEnabled ?? false;
+    drawer.viewer?.forceRedraw();
+  };
   const hide = (dispose = false) => {
     if (dispose) backdrop?.destroy();
     else backdrop?.clear();
@@ -54,6 +67,8 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     display.surfaces = undefined;
   };
   const display: Display = { sources: new Map(), dispose() {
+    background.removeEventListener('contextlost', loseBackground);
+    background.removeEventListener('contextrestored', restoreBackground);
     if (drawer.terrainDraw === draw) drawer.terrainDraw = undefined;
     if (drawer.draw === draw) drawer.draw = original;
     hide(true); background.width = background.height = 1;
@@ -89,7 +104,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     // the far side of a wide view. Keep the original for the next opening.
     const transform = `matrix(${matrix.join(',')})`;
     terrain.style.transform = transform;
-    display.surfaces = { background, terrain, top, transform };
+    display.surfaces = backgroundLost ? undefined : { background, terrain, top, transform };
     terrain.style.imageRendering = smoothing ? 'auto' : 'pixelated';
     terrain.style.opacity = String(opacity);
     const left = Math.max(0, (bounds.x - plan.x) / plan.scale), upper = Math.max(0, (bounds.y - plan.y) / plan.scale);
@@ -125,6 +140,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     };
     if (sprites) sprites.draw(this.context, above, paint, paintReduced, spriteDrawer?.context, backdrop?.combined);
     else paint();
+    if (backgroundLost) return;
     display.snapshot = output => {
       backdrop?.snapshot(output);
       if (!backdrop?.combined) output.drawImage(background, 0, 0);
@@ -139,6 +155,8 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
       sprites?.snapshot(output);
     };
   }
+  background.addEventListener('contextlost', loseBackground);
+  background.addEventListener('contextrestored', restoreBackground);
   if (drawer.drawRaster) drawer.terrainDraw = draw;
   else drawer.draw = draw;
   displays.set(drawer, display);
