@@ -45,6 +45,10 @@ function renderGroup(archive, path) {
   if (path === 'data/weather_gfx/background_coalmine.png') return 'coalmine-background';
   if (path.startsWith('data/weather_gfx/background_cave'))
     return /background_cave_(?:02|04_alt)\.png$/.test(path) ? 'room-backgrounds' : 'cave-backgrounds';
+  // NG+ and Nightmare paint these on demand. Regular already has its
+  // background in the static DZI and must not prefetch the extra pages.
+  if (path.startsWith('data/weather_gfx/background') && path.endsWith('.png')) return 'biome-backgrounds';
+  if (path === 'data/biome_impl/spliced/lavalake_pit_bottom.png') return 'nightmare-pit';
   if (!path.startsWith('data/biome_impl/') || !path.endsWith('.png')) return;
   if (path.startsWith('data/biome_impl/mountain/')) {
     const name = path.slice('data/biome_impl/mountain/'.length, -4);

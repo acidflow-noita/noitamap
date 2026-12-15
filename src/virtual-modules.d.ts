@@ -1,3 +1,8 @@
+declare module 'virtual:noitamap-ng-landmarks' {
+  const masks: { x: number; y: number; width: number; height: number; bits: string; densityBits?: string }[] | null;
+  export default masks;
+}
+
 declare module "virtual:noitamap-pro" {
   export function init(hooks: NoitamapProHooks): Promise<void>;
 }

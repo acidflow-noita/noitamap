@@ -4,6 +4,8 @@ import JSZip from 'jszip';
 import { expect, it, vi } from 'vitest';
 import { loadNGPlusSurfaceLandmarkMasks } from '../src/telescope/ng-plus-surface-landmarks';
 import { createStaticTerrainMask } from '../src/telescope/static-terrain-mask';
+import { createRuntimeAssetInputs } from '../build_scripts/vite-data-archives';
+import { packLandmarks } from '../build_scripts/vite-ng-plus-landmarks';
 
 const getArchive = vi.hoisted(() => vi.fn());
 vi.mock('../src/data-archive', () => ({ getDataZip: getArchive }));
@@ -15,6 +17,22 @@ it('preserves the capture only on actual ground-level NG+ landmark pixels', asyn
   const masks = await loadNGPlusSurfaceLandmarkMasks();
   expect(await loadNGPlusSurfaceLandmarkMasks()).toBe(masks);
   expect(getArchive).toHaveBeenCalledTimes(2);
+
+  // Compare the production module with the independent archive path. The
+  // latter is also checked pixel-by-pixel against the game PNGs below.
+  const packed = await packLandmarks(createRuntimeAssetInputs(process.cwd()));
+  vi.resetModules();
+  vi.doMock('virtual:noitamap-ng-landmarks', () => ({ default: packed }));
+  try {
+    const built = await import('../src/telescope/ng-plus-surface-landmarks');
+    const cached = await built.loadNGPlusSurfaceLandmarkMasks();
+    expect(cached).toStrictEqual(masks);
+    expect(await built.loadNGPlusSurfaceLandmarkMasks()).toBe(cached);
+    expect(getArchive).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.doUnmock('virtual:noitamap-ng-landmarks');
+    vi.resetModules();
+  }
 
   const reference = [
     { x: -6948, y: -270, width: 128, height: 240, material: 'overworld/essence_altar', visual: 'overworld/essence_altar_visual' },

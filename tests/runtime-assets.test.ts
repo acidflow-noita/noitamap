@@ -115,8 +115,10 @@ it('loads the Mines border without fetching the vegetation and unrelated weather
   const mine = 'data/weather_gfx/background_coalmine.png';
   const other = 'data/weather_gfx/background_snowcave.png';
   const foliage = 'data/vegetation/tree.png';
+  const pit = 'data/biome_impl/spliced/lavalake_pit_bottom.png';
+  const island = 'data/biome_impl/spliced/mountain_lake.png';
   const source = Buffer.from('Mines pixels');
-  await archive(root, 'main', { [mine]: source, [other]: 'snow', [foliage]: 'tree' });
+  await archive(root, 'main', { [mine]: source, [other]: 'snow', [foliage]: 'tree', [pit]: 'pit', [island]: 'lake' });
   const built = await buildRuntimeAssets(root);
   const index: RuntimeAssetIndex = JSON.parse(built.assets.get(built.manifests.main.file)!.toString());
   const [page, offset, size] = index.entries[mine];
@@ -124,10 +126,15 @@ it('loads the Mines border without fetching the vegetation and unrelated weather
   expect(size).toBe(source.length);
   expect(index.pages[page].revision).toBe(digest(source));
   expect(built.assets.get(index.pages[page].file)).toEqual(source);
-  expect(index.entries[foliage][0]).toBe(index.entries[other][0]);
+  expect(index.entries[foliage][0]).not.toBe(index.entries[other][0]);
+  expect(index.entries[pit][0]).not.toBe(index.entries[island][0]);
+  expect(index.pages[index.entries[pit][0]].bytes).toBe(3);
+  expect(index.pages[index.entries[other][0]].bytes).toBe(4);
   expect(index.entries[foliage][0]).not.toBe(page);
   expect(built.warmPages).toContainEqual(index.pages[page]);
   expect(built.warmPages).not.toContainEqual(index.pages[index.entries[foliage][0]]);
+  expect(built.warmPages).not.toContainEqual(index.pages[index.entries[pit][0]]);
+  expect(built.warmPages).not.toContainEqual(index.pages[index.entries[other][0]]);
 });
 
 it('keeps on-demand files in the catalog and warms shared scene inputs only once', async () => {
