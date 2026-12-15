@@ -110,6 +110,24 @@ it('shares identical Wang pages across archives and isolates scene art from unre
   expect(page(tiles, 'static/watchtower_fg.png')).not.toBe(page(tiles, 'crypt.png'));
 });
 
+it('loads the Mines border without fetching the vegetation and unrelated weather textures', async () => {
+  const root = await fixture();
+  const mine = 'data/weather_gfx/background_coalmine.png';
+  const other = 'data/weather_gfx/background_snowcave.png';
+  const foliage = 'data/vegetation/tree.png';
+  const source = Buffer.from('Mines pixels');
+  await archive(root, 'main', { [mine]: source, [other]: 'snow', [foliage]: 'tree' });
+  const built = await buildRuntimeAssets(root);
+  const index: RuntimeAssetIndex = JSON.parse(built.assets.get(built.manifests.main.file)!.toString());
+  const [page, offset, size] = index.entries[mine];
+  expect(offset).toBe(0);
+  expect(size).toBe(source.length);
+  expect(index.pages[page].revision).toBe(digest(source));
+  expect(built.assets.get(index.pages[page].file)).toEqual(source);
+  expect(index.entries[foliage][0]).toBe(index.entries[other][0]);
+  expect(index.entries[foliage][0]).not.toBe(page);
+});
+
 it('shares concurrent builds, ignores ZIP metadata for page identity and detects changed source bytes', async () => {
   const root = await fixture();
   const entries = { 'b.txt': 'second', 'a.txt': 'first' };

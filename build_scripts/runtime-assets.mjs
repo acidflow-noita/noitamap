@@ -30,6 +30,9 @@ function renderGroup(archive, path) {
     return wangGroup(path.slice('data/wang_tiles/'.length));
   if (path === 'data/materials.xml') return 'materials';
   if (path === 'data/materials_gfx/rock_hard_border.png') return 'gold-repair';
+  // The live mountain border needs just this texture from the weather and
+  // vegetation page, even when the rest of the biome is already painted.
+  if (path === 'data/weather_gfx/background_coalmine.png') return 'coalmine-background';
   if (path.startsWith('data/weather_gfx/background_cave'))
     return /background_cave_(?:02|04_alt)\.png$/.test(path) ? 'room-backgrounds' : 'cave-backgrounds';
   if (!path.startsWith('data/biome_impl/') || !path.endsWith('.png')) return;
