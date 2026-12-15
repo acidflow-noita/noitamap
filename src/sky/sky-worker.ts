@@ -1,6 +1,8 @@
 import { loadSkyPainter } from './art';
 import { readMapAsset } from '../asset-transfer';
 import { SkyMatte, type MatteRect } from './matte';
+import { skyStripReader } from './matte-strips';
+import skyStrips from 'virtual:noitamap-sky-strips';
 import { skyOverviewRect } from './overview';
 import { skyArt, skyCaptures, type SkyFiles } from './opening-art';
 import { startingSky } from './start-state';
@@ -55,8 +57,10 @@ let opening: Promise<SkyFiles> | undefined;
 let receive: ((files: SkyFiles) => void) | undefined;
 const loadPainter = reuseAsset(async () => loadSkyPainter((await opening)?.art ?? await asset(skyArt), mode));
 const loadMatte = reuseAsset(async () => {
-  const files = assets[mode];
-  return new SkyMatte(await unpack(files.matte), () => unpack(files.fine));
+  const files = assets[mode], strips = skyStrips[mode];
+  const buffer = await unpack(files.matte);
+  return new SkyMatte(buffer, () => unpack(files.fine),
+    skyStripReader(buffer, strips, url => unpack(new URL(url, import.meta.url))));
 });
 const loadCapture = reuseAsset(async () => {
   const bytes = await unpack(skyCaptures[mode], (await opening)?.capture);

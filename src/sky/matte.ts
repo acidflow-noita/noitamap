@@ -38,6 +38,21 @@ export interface MatteRect {
   step: number;
 }
 
+/** SKM2 uses 0 and 1 for constant chunks. Higher IDs point to one
+ * independently deflated silhouette and its prefiltered overview. */
+export function skyDirectory(buffer: ArrayBuffer) {
+  const header = new DataView(buffer);
+  if (header.getUint32(0) !== 0x534b4d32) throw Error("Unknown sky matte");
+  const cols = header.getUint32(12, true);
+  const rows = header.getUint32(16, true);
+  const count = header.getUint32(20, true);
+  const dir = new Uint16Array(buffer, 24, cols * rows);
+  const offsets = new DataView(buffer, 24 + dir.byteLength, (count + 1) * 4);
+  const coarse = new Uint8Array(buffer, offsets.byteOffset + offsets.byteLength, count * coarseLevels);
+  if (coarse.byteOffset + coarse.byteLength !== buffer.byteLength) throw Error("Incomplete sky matte");
+  return { header, cols, rows, count, dir, offsets, coarse };
+}
+
 export class SkyMatte {
   readonly left: number;
   readonly top: number;
@@ -53,54 +68,54 @@ export class SkyMatte {
   constructor(
     buffer: ArrayBuffer,
     private readFine: () => Promise<ArrayBuffer>,
+    private readStripRecord?: (record: number) => Promise<Uint8Array<ArrayBuffer>>,
   ) {
-    const header = new DataView(buffer);
-    if (header.getUint32(0) !== 0x534b4d32) throw Error("Unknown sky matte");
+    const { header, cols, rows, dir, offsets, coarse } = skyDirectory(buffer);
     this.left = header.getInt32(4, true);
     this.top = header.getInt32(8, true);
-    this.cols = header.getUint32(12, true);
-    this.rows = header.getUint32(16, true);
-    const count = header.getUint32(20, true);
-    this.dir = new Uint16Array(buffer, 24, this.cols * this.rows);
-    const offset = 24 + this.dir.byteLength;
-    this.offsets = new DataView(buffer, offset, (count + 1) * 4);
-    this.coarse = new Uint8Array(
-      buffer,
-      offset + this.offsets.byteLength,
-      count * coarseLevels,
-    );
-    if (this.coarse.byteOffset + this.coarse.byteLength !== buffer.byteLength)
-      throw Error("Incomplete sky matte");
+    this.cols = cols;
+    this.rows = rows;
+    this.dir = dir;
+    this.offsets = offsets;
+    this.coarse = coarse;
+  }
+
+  private async silhouette(record: number) {
+    if (this.readStripRecord) {
+      try {
+        return await this.readStripRecord(record);
+      } catch {
+        // A missing or invalid strip switches this worker to the original
+        // archive. Concurrent callers still share a single fallback request.
+        this.readStripRecord = undefined;
+      }
+    }
+    if (this.retryFineAfter && Date.now() >= this.retryFineAfter) {
+      this.compressed = undefined;
+      this.retryFineAfter = 0;
+    }
+    this.compressed ??= this.readFine()
+      .then((bytes) => {
+        if (bytes.byteLength !== this.offsets.getUint32(this.offsets.byteLength - 4, true))
+          throw Error("Incomplete sky silhouettes");
+        return new Uint8Array(bytes);
+      })
+      .catch((error) => {
+        // Share failures across the batch until the viewer retries the tiles.
+        this.retryFineAfter = Date.now() + 1000;
+        throw error;
+      });
+    const start = this.offsets.getUint32(record * 4, true);
+    const end = this.offsets.getUint32((record + 1) * 4, true);
+    return (await this.compressed).subarray(start, end);
   }
 
   private levels(record: number) {
     let result = this.fine.get(record);
     if (result) this.fine.delete(record);
     else {
-      const start = this.offsets.getUint32(record * 4, true),
-        end = this.offsets.getUint32((record + 1) * 4, true);
-      if (this.retryFineAfter && Date.now() >= this.retryFineAfter) {
-        this.compressed = undefined;
-        this.retryFineAfter = 0;
-      }
-      this.compressed ??= this.readFine()
-        .then((bytes) => {
-          if (
-            bytes.byteLength !==
-            this.offsets.getUint32(this.offsets.byteLength - 4, true)
-          )
-            throw Error("Incomplete sky silhouettes");
-          return new Uint8Array(bytes);
-        })
-        .catch((error) => {
-          // Every mixed tile reads this same archive. Share a failed download
-          // across the batch until the viewer retries the affected tiles.
-          this.retryFineAfter = Date.now() + 1000;
-          throw error;
-        });
-      result = this.compressed
-        .then((compressed) => {
-          const zipped = compressed.subarray(start, end);
+      result = this.silhouette(record)
+        .then((zipped) => {
           const stream = new Blob([zipped])
             .stream()
             .pipeThrough(new DecompressionStream("deflate"));

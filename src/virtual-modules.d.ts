@@ -15,6 +15,11 @@ declare module 'virtual:noitamap-regular-background' {
   export const levels: string[][];
 }
 
+declare module "virtual:noitamap-sky-strips" {
+  const indices: Partial<Record<import('./sky/modes').SkyMode, import('./sky/matte-strips').SkyStripIndex>>;
+  export default indices;
+}
+
 declare module "virtual:noitamap-scene-assets" {
   export const provenance: string;
   export const packs: Record<"full" | "approx" | "pixels", { url: string; scenes: number; bytes: number }>;
