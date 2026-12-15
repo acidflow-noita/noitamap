@@ -296,8 +296,9 @@ describe("browser build boundaries", () => {
       if (!/\brel=["']stylesheet["']/.test(link)) continue;
       const href = link.match(/\bhref=["']([^"']+)["']/)?.[1];
       if (!href?.startsWith('/') || href.startsWith('//')) continue;
-      const bundled = output.find(file => `/${file.fileName}` === href);
-      styles.push(bundled ? String(bundled.source) : await readFile(resolve(root, `public${href}`), 'utf8'));
+      const path = new URL(href, 'https://noitamap.com').pathname;
+      const bundled = output.find(file => `/${file.fileName}` === path);
+      styles.push(bundled ? String(bundled.source) : await readFile(resolve(root, `public${path}`), 'utf8'));
     }
     const css = styles.join('\n');
     // Icon boxes on the opening toolbar must not fetch the italic text face.

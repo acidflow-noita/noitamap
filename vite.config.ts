@@ -1,4 +1,4 @@
-import { deliveryPlugin } from "./build_scripts/vite-delivery.ts";
+import { codeCacheKey, deliveryPlugin } from "./build_scripts/vite-delivery.ts";
 import { guessrAssetsPlugin } from "./build_scripts/vite-guessr-assets.ts";
 import { localeAssetsPlugin } from "./build_scripts/vite-locales.ts";
 import { packedTerrainTexturesPlugin } from "./build_scripts/vite-terrain-textures.ts";
@@ -83,7 +83,7 @@ export default defineConfig({
   worker: {
     format: "es",
     plugins: () => [
-      workerChunks(import.meta.dirname), shimTelescopePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs),
+      workerChunks(import.meta.dirname), codeCacheKey(), shimTelescopePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs),
       telescopeScenesPlugin(import.meta.dirname, sceneInputs), generatorInputsPlugin(), browserTelescopePlugin(),
       terrainBitsPlugin(), packedTerrainTexturesPlugin(import.meta.dirname), atlasChunksPlugin(import.meta.dirname),
       skyStripsPlugin(import.meta.dirname),
@@ -122,7 +122,7 @@ export default defineConfig({
         }
       },
     },
-    generatorInputsPlugin(), browserTelescopePlugin(), terrainBitsPlugin(),
+    codeCacheKey(), generatorInputsPlugin(), browserTelescopePlugin(), terrainBitsPlugin(),
     packedTerrainTexturesPlugin(import.meta.dirname),
     skyStripsPlugin(import.meta.dirname),
     atlasChunksPlugin(import.meta.dirname),
@@ -236,6 +236,10 @@ export default defineConfig({
         guessr: resolve(import.meta.dirname, "guess/index.html"),
       },
       output: {
+        // Stylesheets are emitted assets, outside the JavaScript hash hook.
+        // Move only those files off the old uncompressed cache keys.
+        assetFileNames: asset => asset.names.some(name => name.endsWith('.css'))
+          ? 'build/[name]-[hash:10][extname]' : 'build/[name]-[hash][extname]',
         // Explicit priorities prevent a recursive "main" or telescope group
         // from swallowing vendor code, engine tables and the lazy sprite atlas.
         codeSplitting: {

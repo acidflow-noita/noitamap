@@ -3,6 +3,19 @@ import { posix, resolve } from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
 import { contentSecurityPolicy } from './security-headers.ts';
 
+// Code on the old immutable URLs can still carry the original no-transform
+// response for a year. Change its key once, keeping it stable across builds.
+const pinnedCode = /((?:src|href)=")(\/(?:vendor|fonts)\/[\w-]+-\d+(?:\.\d+)+\/[\w.-]+\.(?:js|css))(?:\?delivery=2)?"/g;
+const codePolicy = 'public, max-age=31536000, immutable';
+
+export function codeCacheKey(): Plugin {
+  return {
+    name: 'code-cache-key',
+    apply: 'build',
+    augmentChunkHash() { return codePolicy; },
+  };
+}
+
 // Build inputs / duplicate metadata. Runtime translations use locales and
 // telescope's data/translations.csv; sprite metadata uses generated JS chunks.
 const BUILD_ONLY_PUBLIC_FILES = [
@@ -30,7 +43,9 @@ export function deliveryPlugin(): Plugin {
         inputs.some(input => resolve(config.root, input) === resolve(config.root, "index.html"));
     },
     async transformIndexHtml(html) {
-      if (!enabled || !html.includes('src="/auth-bootstrap.js"')) return html;
+      if (!enabled) return html;
+      html = html.replace(pinnedCode, '$1$2?delivery=2"');
+      if (!html.includes('src="/auth-bootstrap.js"')) return html;
       const script = await readFile(resolve(config.root, 'public/auth-bootstrap.js'), 'utf8');
       // Cleanup must not depend on another request succeeding. The generated
       // CSP hashes these exact bytes; Rocket Loader must leave their order alone.
@@ -71,10 +86,8 @@ export function deliveryPlugin(): Plugin {
         headers += '/game-assets/assets-*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n';
         // Firefox revalidates ordinary assets on F5. The viewer, stylesheets
         // and their font files live under versioned package directories.
-        const pinnedFiles = new Set(documents.flatMap(html => Array.from(
-          html.matchAll(/(?:src|href)="(\/(?:vendor|fonts)\/[\w-]+-\d+(?:\.\d+)+\/[\w.-]+\.(?:js|css))"/g),
-          match => match[1],
-        )));
+        const pinnedFiles = new Set(documents.flatMap(html =>
+          Array.from(html.matchAll(pinnedCode), match => match[2])));
         for (const directory of new Set([...pinnedFiles].map(posix.dirname)))
           headers += `${directory}/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n`;
         // Pages interprets no-transform as an instruction to send the full
@@ -82,7 +95,7 @@ export function deliveryPlugin(): Plugin {
         // Detach it only for code and metadata, preserving immutable reloads.
         for (const path of ['/build/*.js', '/build/*.css', '/build/*.json', '/build/*.wasm',
           '/game-assets/assets-*.json', ...pinnedFiles])
-          headers += `${path}\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n`;
+          headers += `${path}\n  ! Cache-Control\n  Cache-Control: ${codePolicy}\n`;
       }
       await writeFile(headersPath, headers.trimStart());
     },

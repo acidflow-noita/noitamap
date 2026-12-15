@@ -136,7 +136,9 @@ describe("production delivery output", () => {
       <body><script type="module" src="/main.js"></script></body>`);
     await compile(root);
     const headers = await readFile(join(root, 'dist/_headers'), 'utf8');
+    const html = await readFile(join(root, 'dist/index.html'), 'utf8');
     for (const asset of [script, style, icons]) {
+      expect(html).toContain(`"${asset}?delivery=2"`);
       expect(headers).toContain(dirname(asset) + '/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable');
       expect(headers).toContain(asset + '\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n');
     }
