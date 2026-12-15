@@ -1,4 +1,5 @@
 import { clippingPart } from './viewport-clipping-key';
+import { TerrainFrameCache } from './terrain-frame-cache';
 import { preparedWorldPart, readWorldPart } from "./prepared-world-cache";
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 import { renderWorkerViewport, terrainViewportBands, terrainViewportStrips } from './terrain-viewport-compositor';
@@ -245,12 +246,10 @@ export async function createGPUViewportCompositor(
   const program = shared?.program ?? gl.createProgram()!;
   const data = gl.createTexture()!, color = gl.createTexture()!;
   const terrainTarget = gl.createFramebuffer()!, transparent = new Float32Array(4);
-  const views = new Map<TerrainViewportPlan, { texture: WebGLTexture; pixels: number; checked: boolean }>();
-  let retainedPixels = 0;
+  const views = new TerrainFrameCache(maximum, texture => gl.deleteTexture(texture));
   let disposed = false, frameWidth = 0, frameHeight = 0, capacityWidth = 0, capacityHeight = 0, camera = '';
   const dispose = () => {
     if (disposed) return; disposed = true;
-    for (const view of views.values()) gl.deleteTexture(view.texture);
     views.clear();
     if (!borrowed) gl.deleteProgram(program);
     gl.deleteTexture(data); gl.deleteTexture(color);
@@ -289,6 +288,8 @@ export async function createGPUViewportCompositor(
       // the output before the expensive terrain draw to keep that wait off
       // the input thread, especially on software WebGL implementations.
       sizeOutput(plan);
+      if (plan.temporaryView && (gl.drawingBufferWidth < plan.pixelWidth || gl.drawingBufferHeight < plan.pixelHeight))
+        throw new Error('Insufficient drawing buffer for zoom margin');
       frameWidth = plan.pixelWidth; frameHeight = plan.pixelHeight;
       const key = [plan.x, plan.y, plan.scale, frameWidth, frameHeight, JSON.stringify(plan.samplingPlan)].join('/');
       if (camera === key) return key;
@@ -303,6 +304,14 @@ export async function createGPUViewportCompositor(
         const previousTarget = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, terrainTarget);
         gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+        // A rejected resize can leave the previous (smaller) texture
+        // attached to an otherwise complete framebuffer.
+        if (plan.temporaryView && (gl.getError() !== gl.NO_ERROR ||
+            gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)) {
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousTarget);
+          capacityWidth = capacityHeight = 0;
+          throw new Error('Insufficient texture memory for zoom margin');
+        }
         gl.clearBufferfv(gl.COLOR, 0, transparent);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousTarget);
       }
@@ -386,51 +395,39 @@ export async function createGPUViewportCompositor(
       }
     }
     return {
-      bytes: payload.byteLength, render, dispose,
-      covering(area: { x: number; y: number; width: number; height: number }, maxScale: number) {
-        let match: TerrainViewportPlan | undefined;
-        for (const plan of views.keys()) {
-          if (plan.scale <= maxScale && (!match || plan.scale >= match.scale) && plan.x <= area.x && plan.y <= area.y &&
-            plan.x + plan.width >= area.x + area.width && plan.y + plan.height >= area.y + area.height) match = plan;
-        }
-        return match;
-      },
+      bytes: payload.byteLength, render, dispose, views,
+      covering: views.covering.bind(views),
       present(resources: Resources, plan: TerrainViewportPlan) {
         if (disposed) throw new DOMException('Terrain view disposed', 'AbortError');
         const cached = views.get(plan);
-        if (cached) {
-          views.delete(plan);
+        if (cached?.texture) {
           // An optional texture allocation can fail on low-memory adapters.
           // Only synchronize on a real return visit, once per retained view.
           if (!cached.checked && !usable(cached.texture)) {
-            retainedPixels -= cached.pixels;
-            gl.deleteTexture(cached.texture);
+            views.remove(plan);
             return render(resources, plan);
           }
           cached.checked = true;
-          views.set(plan, cached);
+          views.reserve(plan);
           sizeOutput(plan);
           return composite(plan, cached.texture);
         }
-        const pixels = plan.pixelWidth * plan.pixelHeight, budget = 16 * 1024 * 1024;
         const frame = render(resources, plan);
-        if (pixels > budget || gl.drawingBufferWidth < frameWidth || gl.drawingBufferHeight < frameHeight ||
+        if (plan.temporaryView || gl.drawingBufferWidth < frameWidth || gl.drawingBufferHeight < frameHeight ||
             (gl.READ_FRAMEBUFFER_BINDING !== undefined && gl.getParameter(gl.READ_FRAMEBUFFER_BINDING))) return frame;
-        while (retainedPixels + pixels > budget) {
-          const [old, entry] = views.entries().next().value!;
-          views.delete(old); retainedPixels -= entry.pixels; gl.deleteTexture(entry.texture);
-        }
+        const view = views.reserve(plan);
+        if (!view) return frame;
         // Store the completed frame by a GPU-to-GPU copy. The dedicated
         // display context reads the default framebuffer here. Its terrain
         // shader writes to DRAW_FRAMEBUFFER only and restores it first.
         const texture = gl.createTexture();
-        if (!texture) return frame;
+        if (!texture) { views.remove(plan); return frame; }
         try {
           gl.activeTexture(gl.TEXTURE0); configure(texture);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, frameWidth, frameHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
           gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, frameWidth, frameHeight);
-        } catch { gl.deleteTexture(texture); return frame; }
-        views.set(plan, { texture, pixels, checked: false }); retainedPixels += pixels;
+        } catch { gl.deleteTexture(texture); views.remove(plan); return frame; }
+        view.texture = texture;
         return frame;
       },
       async renderBitmap(resources: Resources, plan: TerrainViewportPlan, checkpoint: () => Promise<void>) {

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { TerrainFrameCache } from '../src/telescope/terrain-frame-cache';
 import { createCanvas } from '@napi-rs/canvas';
 import {
   createInstantTerrainViewport, fitLiveTerrainBuffer, installViewportLayerDrawing, planInstantTerrainViewport,
@@ -65,7 +66,7 @@ describe('live GPU buffer sizing', () => {
 });
 
 function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number,
-  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady' | 'openLive' | 'cachedLiveFrame'> & { realCamera?: boolean; display?: boolean } = {}) {
+  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady' | 'openLive' | 'cachedLiveFrame' | 'liveCache'> & { realCamera?: boolean; display?: boolean } = {}) {
   OSD.pixelDensityRatio = 1;
   const viewer: any = new OSD.EventSource(), world: any = new OSD.EventSource();
   const items: any[] = [], canvas = createCanvas(32, 24), lifetime = new AbortController();
@@ -243,6 +244,58 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     f.draw();
     expect(liveFrame).toHaveBeenCalledTimes(submitted + 1);
   });
+
+  it.each(['normal', 'reversal', 'replacement', 'limited', 'allocation failure'] as const)(
+    'keeps the resting grid and cache order through a wide outward zoom with %s', async scenario => {
+      const world = { x: -53760, y: -31744, width: 107520, height: 73728 };
+      async function replay(padding: boolean) {
+        const makeCache = () => new TerrainFrameCache(scenario === 'limited' ? 4096 : 8192, () => {});
+        let cache = makeCache();
+        const gpu = document.createElement('canvas');
+        const frames: InstantTerrainViewportPlan[] = [];
+        let temporary = 0;
+        const f = fixture(world, undefined, {
+          display: true, liveReady: () => true,
+          liveCache: () => padding ? cache : undefined,
+          cachedLiveFrame: (area, scale) => cache.covering(area, scale),
+          liveFrame(plan: InstantTerrainViewportPlan & { temporaryView?: boolean }) {
+            if (plan.temporaryView) {
+              temporary++;
+              if (scenario === 'allocation failure') throw Error('Insufficient optional capacity');
+            } else {
+              const slot = cache.reserve(plan);
+              if (slot) slot.texture = {} as WebGLTexture;
+            }
+            gpu.width = plan.pixelWidth; gpu.height = plan.pixelHeight;
+            return gpu;
+          },
+        });
+        await drain(); f.image(); await drain(); f.draw(); await drain();
+        f.viewer.zoomPerScroll = 1.2;
+        f.viewport.getContainerSize = () => new OSD.Point(3840, 2160);
+        function view(width: number, target = width) {
+          const box = (w: number) => new OSD.Rect(-w / 2, -w * 9 / 32, w, w * 9 / 16);
+          f.viewport.getBounds = f.viewport.getBoundsNoRotate = (current: boolean) => box(current ? width : target);
+          f.draw();
+          frames.push(f.layer.getLivePlan()!);
+        }
+        view(70500);
+        view(94400, 98400);
+        view(96000, 98400);
+        if (scenario === 'replacement') { cache.clear(); cache = makeCache(); }
+        if (scenario === 'reversal') view(93500, 82500);
+        view(scenario === 'reversal' ? 82500 : 98400);
+        view(70500);
+        view(98400);
+        expect(f.failure).not.toHaveBeenCalled();
+        f.lifetime.abort();
+        return { frames, temporary };
+      }
+      const control = await replay(false), padded = await replay(true);
+      expect(padded.temporary).toBe(scenario === 'limited' ? 0 : 1);
+      for (const [i, frame] of padded.frames.entries()) expect(frame.scale).toBeLessThanOrEqual(control.frames[i].scale);
+      expect(padded.frames.slice(-3)).toEqual(control.frames.slice(-3));
+    });
 
   function frameClock() {
     let now = 2000;

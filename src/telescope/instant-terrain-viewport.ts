@@ -1,3 +1,4 @@
+import type { TerrainFrameCache } from './terrain-frame-cache';
 import { installTerrainDisplay } from './terrain-display';
 import { releaseTerrainImage } from "./terrain-frame";
 import type { WorldEdgeDetail } from "./world-edge-detail";
@@ -244,6 +245,7 @@ export function createInstantTerrainViewport(options: {
   /** Submit the first live camera while artwork loads. Return true only once
    * that backend owns the complete view. False selects the normal frame path. */
   openLive?: (submit: () => boolean) => Promise<boolean>;
+  liveCache?: () => TerrainFrameCache | undefined;
   cachedLiveFrame?: (area: InstantTerrainViewportPlan, maxScale: number) => InstantTerrainViewportPlan | undefined;
   waitForLiveFrame?: (signal: AbortSignal) => Promise<void>;
   liveFrame?: (plan: InstantTerrainViewportPlan) => HTMLCanvasElement | undefined;
@@ -798,8 +800,43 @@ export function createInstantTerrainViewport(options: {
       savedCamera = key;
     }).catch(() => {}).finally(() => { if (savingLive === plan) savingLive = undefined; });
   }
+  // The padded image follows the spring. Always advance the ordinary
+  // camera as well so stopping or reversing selects the same pixel grid.
+  let nominal: InstantTerrainViewportPlan | undefined;
+  let liveCache: TerrainFrameCache | undefined;
+  let paddingUnavailable = false;
+  const pixelsOf = (p: InstantTerrainViewportPlan) => p.pixelWidth * p.pixelHeight;
+  function covers(p: ViewportTerrainBounds, c: ViewportTerrainBounds) {
+    return p.x <= c.x && p.y <= c.y && p.x + p.width >= c.x + c.width && p.y + p.height >= c.y + c.height;
+  }
+  function outwardView(cache: TerrainFrameCache, plan: InstantTerrainViewportPlan, visible: ViewportTerrainBounds, destination: ViewportTerrainBounds,
+    scale: number, pitch: number, target: number) {
+    if (!(pixelsOf(plan) >= cache.budget / 2 && pitch < target && scale > 1 &&
+      plan.width >= bounds.width * .86 && plan.width < bounds.width &&
+      destination.width > visible.width && destination.height > visible.height)) return;
+    const ratio = Math.min(1.2, Number(osd.zoomPerScroll));
+    if (!(ratio > 1)) return;
+    // Use the spring's current anchor only to estimate how far to extend
+    // vertically. Presentation independently checks actual visible bounds.
+    const focus = Math.max(0, Math.min(1, (visible.y - destination.y) / (destination.height - visible.height)));
+    const growth = destination.height * (ratio - 1);
+    const margin = scale * 64;
+    const y = Math.min(plan.y, destination.y - growth * focus - margin);
+    const end = Math.max(plan.y + plan.height, destination.y + destination.height + growth * (1 - focus) + margin);
+    const full = planArea({ x: bounds.x, y, width: bounds.width, height: end - y }, bounds, scale);
+    if (!full || pixelsOf(full) > Math.min(13 * 1024 * 1024, pixelsOf(plan) * 1.44) ||
+        Math.max(full.pixelWidth, full.pixelHeight) > Math.min(8192, cache.maximum)) return;
+    return { ...full, temporaryView: true };
+  }
   function prepareDisplay(view: any) {
-    if (signal.aborted || destroyed || !options.liveReady?.()) { livePlan = undefined; return; }
+    if (signal.aborted || destroyed || !options.liveReady?.()) { livePlan = nominal = undefined; return; }
+    const cache = options.liveCache?.();
+    if (cache !== liveCache) {
+      liveCache = cache;
+      livePlan = nominal = undefined;
+      liveCanvas = undefined;
+      paddingUnavailable = false;
+    }
     const box = (current: boolean) => { const r = view.getBounds(current); return r.getBoundingBox?.() ?? r; };
     const visible = box(true), destination = box(false);
     const screen = view.getContainerSize(), pixels = Math.max(1, screen.x * density());
@@ -809,15 +846,16 @@ export function createInstantTerrainViewport(options: {
     const destinationPitch = view.getBoundsNoRotate(false).width / pixels;
     const scale = Math.max(1, Math.floor(Math.min(pitch, Math.max(pitch / 1.25, destinationPitch))));
     const coverage = planArea(visible, bounds, scale);
-    if (!coverage) { livePlan = undefined; return; }
+    if (!coverage) { livePlan = nominal = undefined; return; }
     const maxScale = Math.max(1, pitch);
     // A denser grid is useful in transition, but it samples different
     // world positions. At the destination the same camera must select the
     // same world-aligned grid regardless of the preceding zoom direction.
     const usable = (plan: InstantTerrainViewportPlan) =>
       pitch === destinationPitch ? plan.scale === scale : plan.scale <= maxScale;
-    if (livePlan && usable(livePlan) && livePlan.x <= coverage.x && livePlan.y <= coverage.y
-      && livePlan.x + livePlan.width >= coverage.x + coverage.width && livePlan.y + livePlan.height >= coverage.y + coverage.height && liveCanvas) {
+    const prior = nominal ?? livePlan;
+    const hold = prior && usable(prior) && covers(prior, coverage) && liveCanvas;
+    if (!nominal && hold && livePlan && liveCanvas) {
       saveLiveView(livePlan, liveCanvas);
       return { canvas: liveCanvas, plan: livePlan, bounds };
     }
@@ -828,16 +866,47 @@ export function createInstantTerrainViewport(options: {
     const right = Math.min(visible.width * .18, Math.max(0, destination.x + destination.width - visible.x - visible.width));
     const bottom = Math.min(visible.height * .18, Math.max(0, destination.y + destination.height - visible.y - visible.height));
     const margin = 32 * scale;
-    const cached = options.cachedLiveFrame?.(coverage, maxScale);
+    const cached = hold ? prior : options.cachedLiveFrame?.(coverage, maxScale);
     const region = cached && usable(cached) ? cached : fitLiveTerrainBuffer(
       planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
         width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!,
-      livePlan, bounds);
+      prior, bounds);
+    if (nominal && livePlan && liveCanvas && pitch < destinationPitch && livePlan.scale <= region.scale &&
+        livePlan.x <= Math.max(bounds.x, coverage.x) && livePlan.y <= Math.max(bounds.y, coverage.y) &&
+        livePlan.x + livePlan.width >= Math.min(bounds.x + bounds.width, coverage.x + coverage.width) &&
+        livePlan.y + livePlan.height >= Math.min(bounds.y + bounds.height, coverage.y + coverage.height)) {
+      if (!hold) cache?.reserve(region);
+      nominal = region;
+      return { canvas: liveCanvas, plan: livePlan, bounds };
+    }
+    if (!nominal && cache && !paddingUnavailable && region !== cached && livePlan &&
+        pixelsOf(livePlan) > cache.budget / 2 && cache.get(livePlan)?.texture) {
+      const extra = outwardView(cache, region, visible, destination, scale, pitch, destinationPitch);
+      if (extra) {
+        // These two ordinary frames exceed the budget together. Evict the
+        // older textures before allocating the larger drawing buffer.
+        cache.reserve(region);
+        try {
+          const canvas = options.liveFrame!(extra);
+          if (canvas) {
+            nominal = region;
+            livePlan = extra;
+            liveCanvas = canvas;
+            return { canvas, plan: extra, bounds };
+          }
+        } catch {
+          // Retry the normal camera once without optional padding. Its own
+          // failure still reaches the existing renderer recovery path.
+          paddingUnavailable = true;
+        }
+      }
+    }
+    nominal = undefined;
     try {
       const canvas = options.liveFrame!(region);
       if (canvas) { livePlan = region; liveCanvas = canvas; scheduleSave(); return { canvas, plan: region, bounds }; }
     } catch (error) { queueMicrotask(() => { if (!destroyed && !signal.aborted) fail(error); }); }
-    livePlan = undefined;
+    livePlan = nominal = undefined;
   }
   const disposeDisplay = options.liveFrame && installTerrainDisplay(osd, source, view => {
     if (!painted && !directOpening) return;

@@ -866,6 +866,7 @@ export async function addInstantTerrain(
           return true;
         } : undefined,
         cachedLiveFrame: (area, maxScale) => mainRenderer?.cachedDisplayView?.(area, maxScale),
+        liveCache: () => mainRenderer?.displayCache,
         waitForLiveFrame: signal => mainRenderer.waitForViewport(signal),
         liveFrame(plan) {
           if (!mainRenderer?.renderViewportSync || lifetime.signal.aborted) return;

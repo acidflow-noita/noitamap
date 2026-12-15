@@ -733,6 +733,9 @@ export async function prepareInstantTerrain(
             current(); return base.gpuPresentation.render(base.resources, plan);
           } : undefined;
         },
+        get displayCache() {
+          return base.direct && !base.renderer.contextLost ? base.gpuPresentation?.views : undefined;
+        },
         cachedDisplayView(area: TerrainViewportPlan, maxScale: number) {
           current(); return base.gpuPresentation?.covering(area, maxScale);
         },

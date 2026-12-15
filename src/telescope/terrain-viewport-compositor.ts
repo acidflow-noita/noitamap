@@ -10,6 +10,8 @@ export interface TerrainViewportPlan {
   scale: number;
   pixelWidth: number;
   pixelHeight: number;
+  /** A padded frame during outward movement. Never used as a resting view. */
+  temporaryView?: boolean;
   /** A crop uses its parent's pixel coordinates so floating-point shader
    * sampling remains identical to rendering the complete parent viewport. */
   samplingPlan?: { x: number; y: number; pixelWidth: number; pixelHeight: number };
