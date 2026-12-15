@@ -41,6 +41,7 @@ class TestWorker {
     if (data.type === "init" && TestWorker.holdInit) return;
     if (data.type === "prewarm" && TestWorker.holdPrewarm) return;
     if (
+      data.type === "modules" ||
       data.type === "prewarm" ||
       data.type === "init" ||
       data.type === "presentation" ||
@@ -149,6 +150,23 @@ it('replaces a lost cold-start context before compiling the shader once for conc
   expect(TestWorker.instances).toHaveLength(0);
   releaseInstantTerrainBackend();
   expect(d.loseContext).toHaveBeenCalledOnce();
+});
+
+it('shares the early worker with the fallback without probing graphics or preparing a world during preload', async () => {
+  const { preloadTerrainModules, prewarmInstantTerrain, releaseInstantTerrainBackend } =
+    await import('../src/telescope/instant-terrain-backend');
+  try {
+    preloadTerrainModules();
+    preloadTerrainModules();
+    expect(liquidSetup.probe).not.toHaveBeenCalled();
+    expect(TestWorker.instances).toHaveLength(1);
+    const worker = TestWorker.instances[0];
+    expect(worker.sent.map(job => job.type)).toEqual(['modules']);
+    expect(await prewarmInstantTerrain()).toBe(true);
+    expect(TestWorker.instances).toHaveLength(1);
+    expect(worker.sent.map(job => job.type)).toEqual(['modules', 'prewarm']);
+  } finally { releaseInstantTerrainBackend(); }
+  expect(TestWorker.instances[0].terminate).toHaveBeenCalledOnce();
 });
 
 it.each(['missing', 'lost'])('falls back to the worker after one %s replacement context', async failure => {

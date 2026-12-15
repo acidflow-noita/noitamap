@@ -46,7 +46,7 @@ async function compile(root: string, input = "index.html") {
   });
 }
 
-it("reserves startup preloads for the viewer, large toolbar modules and stylesheets", () => {
+it("keeps live seed preloads while prioritizing large toolbar modules and stylesheets", () => {
   const host = { hostType: "js", hostId: "build/map-entry-abcdef12.js" };
   const roots = ["main", "vendor", "i18n", "bootstrap-ui", "attribution", "map-data-biome_boundries_py.tailwind", "dynamic-map"]
     .map(name => `build/${name}-Ab-c_561.js`);
@@ -54,7 +54,7 @@ it("reserves startup preloads for the viewer, large toolbar modules and styleshe
   const deps = [...roots, css, "build/vendor-png-a1234567.js", "build/vendor-osd-a1234567.js",
     "build/map-data-biome_boundries_py-12345678.js", "build/generator-layout-12345678.js"];
   expect(mapPreloads(roots[0], deps, host)).toEqual([...roots, css]);
-  expect(mapPreloads("build/initial-generation-abc12345.js", deps, host)).toEqual([css]);
+  expect(mapPreloads("build/initial-generation-abc12345.js", deps, host)).toEqual(deps);
   expect(mapPreloads("build/terrain-scenes-abc12345.js", deps, host)).toEqual(deps);
   expect(mapPreloads("build/other-abc12345.js", deps, host)).toEqual([]);
   expect(mapPreloads(host.hostId, deps, { hostType: "html", hostId: "index.html" })).toEqual(deps);

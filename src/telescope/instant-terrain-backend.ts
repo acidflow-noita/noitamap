@@ -14,6 +14,7 @@ import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewp
 const viewportCompositor = loadOnce(() => import('./gpu-viewport-compositor'));
 const sharedTerrain = loadOnce(() => import('./shared-instant-terrain'));
 const liquidSurfaces = loadOnce(() => import('./liquid-surfaces'));
+const gpuReady = loadOnce(() => import('./terrain-gpu-ready'));
 
 type Pending = {
   resolve: (value: any) => void;
@@ -260,11 +261,27 @@ function getSlot(): Slot {
   return (sharedSlot ??= { token: 0, handles: new Map() });
 }
 
+/** A confirmed miss needs these modules after layout. Load them alongside
+ * the generator without starting a GL context, world or render job. The
+ * presentation initializer has already installed the archive interceptors. */
+export function preloadTerrainModules(): void {
+  const slot = getSlot();
+  if (slot.released || slot.direct === false) return;
+  void Promise.allSettled([sharedTerrain(), viewportCompositor(), gpuReady(),
+    liquidSurfaces(), import('./world-material-sampler')]);
+  if (slot.worker || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return;
+  try {
+    slot.worker = new InstantTerrainWorkerClient();
+    void slot.worker.request('modules').catch(() => {});
+  } catch { /* Normal preparation handles unavailable workers. */ }
+}
+
 /** This path never imports renderer assets or falls back to a UI-thread GL context. */
 function warmWorker(slot: Slot): Promise<boolean> {
   if (slot.main || typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined")
     return Promise.resolve(false);
   return slot.workerWarm ??= (async () => {
+    if (slot.worker?.failed) slot.worker = undefined;
     slot.worker ??= new InstantTerrainWorkerClient();
     await slot.worker.request("prewarm");
     if (slot.released) throw new DOMException("Terrain backend released", "AbortError");
@@ -708,7 +725,7 @@ export async function prepareInstantTerrain(
         },
         async waitForViewport(signal: AbortSignal) {
           if (!base.direct) return;
-          const { waitForTerrainGPU } = await import('./terrain-gpu-ready');
+          const { waitForTerrainGPU } = await gpuReady();
           current(); await waitForTerrainGPU(base.renderer.gl, signal); current();
         },
         get renderViewportSync() {

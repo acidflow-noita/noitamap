@@ -8,7 +8,7 @@ vi.mock('../src/data_sources/daily_seed', () => ({ fetchDailySeed: vi.fn(), fetc
 vi.mock('../src/data_sources/overlays', () => ({ isValidOverlayKey: () => false }));
 vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn(), cacheGeneration: vi.fn() }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ ensureTelescopeCacheVersion: vi.fn(async () => {}) }));
-vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(), primeTerrainRestore: vi.fn(), releaseInstantTerrainBackend: vi.fn(), usesDirectTerrainGPU: () => true }));
+vi.mock('../src/telescope/instant-terrain-backend', () => ({ preloadTerrainModules: vi.fn(), prewarmInstantTerrain: vi.fn(), primeTerrainRestore: vi.fn(), releaseInstantTerrainBackend: vi.fn(), usesDirectTerrainGPU: () => true }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ generateDynamicMap: vi.fn(), initTelescope: vi.fn(), prewarmParallelWorlds: vi.fn(), releaseParallelWorlds: vi.fn() }));
 vi.mock('../src/unlocks', () => ({ getUnlocksFromURL: vi.fn<() => string[] | null>(() => null), unlocksChanged: vi.fn(), UNLOCK_KEYS: [], getUrlUnlockKind: vi.fn() }));
 vi.mock('../src/pillars-unlocks', () => ({ getPillarFlagsFromURL: vi.fn() }));

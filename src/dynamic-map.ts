@@ -30,7 +30,7 @@ import { parseURL, updateURLWithSeed, clearSeedParams } from "./data_sources/url
 import { getCachedGeneration, cacheGeneration, readAheadGeneration, type PreviousGeneration } from "./telescope/tile-cache";
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, type GenerationResult } from "./telescope/telescope-adapter";
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
-import { prewarmInstantTerrain, primeTerrainRestore, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
+import { preloadTerrainModules, prewarmInstantTerrain, primeTerrainRestore, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
 import { UNLOCK_KEYS } from "./unlocks";
 import { generationCacheKey, generationSettings, takeInitialGeneration } from "./initial-generation";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
@@ -619,7 +619,10 @@ async function runDynamicMapRequest(
         clearOpeningCamera(viewer);
         // The independent painters load their catalogues during generation.
         // Never start them speculatively for a baked Daily or a cache hit.
-        if (instant && !lightMode) { sceneArtists(); warmMarkerWorker(); }
+        if (instant) {
+          preloadTerrainModules();
+          if (!lightMode) { sceneArtists(); warmMarkerWorker(); }
+        }
         prewarmParallelWorlds(lightMode ? [0] : undefined);
       }
       const legacyNG = usable && ngPlus > 0 && !usable.biomeData.ngPlusWallCells;

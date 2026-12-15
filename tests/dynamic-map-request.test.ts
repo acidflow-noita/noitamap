@@ -5,7 +5,7 @@ vi.mock('../src/data_sources/daily_seed', () => ({ fetchDailySeed: vi.fn(), fetc
 vi.mock('../src/data_sources/url', () => ({ parseURL: vi.fn(), updateURLWithSeed: vi.fn(), clearSeedParams: vi.fn() }));
 vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn(), cacheGeneration: vi.fn(), readAheadGeneration: vi.fn() }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ ensureTelescopeCacheVersion: vi.fn(async () => {}) }));
-vi.mock('../src/telescope/instant-terrain-backend', () => ({ prewarmInstantTerrain: vi.fn(), primeTerrainRestore: vi.fn(), releaseInstantTerrainBackend: vi.fn() }));
+vi.mock('../src/telescope/instant-terrain-backend', () => ({ preloadTerrainModules: vi.fn(), prewarmInstantTerrain: vi.fn(), primeTerrainRestore: vi.fn(), releaseInstantTerrainBackend: vi.fn() }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ generateDynamicMap: vi.fn(), initTelescope: vi.fn(), prewarmParallelWorlds: vi.fn(), releaseParallelWorlds: vi.fn() }));
 vi.mock('../src/unlocks', () => ({ getUnlocksFromURL: vi.fn(), unlocksChanged: vi.fn(), UNLOCK_KEYS: [], getUrlUnlockKind: vi.fn() }));
 vi.mock('../src/pillars-unlocks', () => ({ getPillarFlagsFromURL: vi.fn() }));
@@ -27,7 +27,7 @@ import { updateURLWithSeed } from '../src/data_sources/url';
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds } from '../src/telescope/telescope-adapter';
 import { isInstantTerrainEnabled } from '../src/renderer_settings';
 import { ensureTelescopeCacheVersion } from '../src/telescope/telescope-cache-version';
-import { prewarmInstantTerrain, primeTerrainRestore } from '../src/telescope/instant-terrain-backend';
+import { preloadTerrainModules, prewarmInstantTerrain, primeTerrainRestore } from '../src/telescope/instant-terrain-backend';
 import { cacheGeneration, getCachedGeneration, readAheadGeneration } from '../src/telescope/tile-cache';
 import { primeCachedPresentation, cancelPendingDynamicTerrain, clearDynamicOverlays, hasDynamicOverlays, ensurePersistentBiomeBackgrounds, prefetchAllSceneBitmaps, prepareInstantTerrainResources, renderGenerationResult } from '../src/telescope/telescope-osd-bridge';
 
@@ -169,10 +169,28 @@ describe('independent live-map startup work', () => {
     vi.mocked(getCachedGeneration).mockResolvedValue(null);
     const pending = runDynamicMap(42, true, { viewer: {} });
     await vi.waitFor(() => expect(prewarmParallelWorlds).toHaveBeenCalledOnce());
+    expect(preloadTerrainModules).not.toHaveBeenCalled();
     expect(generateDynamicMap).not.toHaveBeenCalled();
     artwork.resolve();
     await pending;
     expect(generateDynamicMap).toHaveBeenCalledOnce();
+  });
+
+  it('starts the HD modules once a current cache miss is confirmed, without waiting for artwork or probing GL', async () => {
+    const artwork = barrier(), pages = barrier();
+    vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+    vi.mocked(initTelescope).mockImplementation(options => options?.presentationOnly ? artwork.promise : Promise.resolve());
+    vi.mocked(getCachedGeneration).mockImplementation(() => pages.promise.then(() => null));
+    const pending = runDynamicMap(42, true, { viewer: {} });
+    try {
+      await vi.waitFor(() => expect(getCachedGeneration).toHaveBeenCalledOnce());
+      expect(preloadTerrainModules).not.toHaveBeenCalled();
+      pages.resolve();
+      await vi.waitFor(() => expect(preloadTerrainModules).toHaveBeenCalledOnce());
+      expect(prewarmInstantTerrain).not.toHaveBeenCalled();
+    } finally { pages.resolve(); artwork.resolve(); await pending; }
+    expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
+    expect(preloadTerrainModules).toHaveBeenCalledOnce();
   });
 
   it('reopens a stored HD map without generating or preparing parallel worlds', async () => {
@@ -182,6 +200,7 @@ describe('independent live-map startup work', () => {
     expect(initTelescope).toHaveBeenCalledOnce();
     expect(initTelescope).toHaveBeenCalledWith({ presentationOnly: true });
     expect(prewarmParallelWorlds).not.toHaveBeenCalled();
+    expect(preloadTerrainModules).not.toHaveBeenCalled();
     expect(generateDynamicMap).not.toHaveBeenCalled();
   });
 

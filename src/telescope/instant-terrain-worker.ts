@@ -1,4 +1,5 @@
 import { prepareWorldKernel } from './world-kernel';
+import { loadOnce } from './load-once';
 import { readTerrainUpload } from "./terrain-upload-cache";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
@@ -106,8 +107,20 @@ function sendUpload(id: number, upload: unknown) {
   self.postMessage({ id, upload }, [...buffers]);
 }
 
+const uploadModules = loadOnce(() => Promise.all([
+  import('./shared-instant-terrain'), import('noita-telescope-full-pixels/generator_config.js'),
+  import('noita-telescope-full-pixels/gl/engine_resources.js'),
+]));
+const viewportModule = loadOnce(() => import('./gpu-viewport-compositor'));
+
 self.onmessage = ({ data }) => {
   const { id, type, token } = data;
+  if (type === 'modules') {
+    // Never make another seed, a restore or cancellation wait in the queue.
+    void Promise.allSettled([uploadModules(), viewportModule()]);
+    self.postMessage({ id });
+    return;
+  }
   if (type === "cancel") {
     if (outstanding.has(id)) cancelled.add(id);
     return;
@@ -138,10 +151,7 @@ self.onmessage = ({ data }) => {
         else self.postMessage({ id });
       } else if (type === 'prepare') {
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
-        const [{ buildSharedTerrainUpload }, { GENERATOR_CONFIG }, { buildSinHashAndGrids }] = await Promise.all([
-          import('./shared-instant-terrain'), import('noita-telescope-full-pixels/generator_config.js'),
-          import('noita-telescope-full-pixels/gl/engine_resources.js'),
-        ]);
+        const [{ buildSharedTerrainUpload }, { GENERATOR_CONFIG }, { buildSinHashAndGrids }] = await uploadModules();
         const gen = data.generation;
         const seed = gen.seed ?? 0, sinHash = buildSinHashAndGrids(seed);
         const upload = await buildSharedTerrainUpload(gen.tileLayers.map(restoreTileLayer), gen.biomeData, {
@@ -156,7 +166,7 @@ self.onmessage = ({ data }) => {
         sendUpload(id, { ...upload, sinHash });
       } else if (type === 'clip-data') {
         if (token !== activeToken || token !== latestToken) throw new DOMException('Obsolete clipping data', 'AbortError');
-        const { packViewportClipping } = await import('./gpu-viewport-compositor');
+        const { packViewportClipping } = await viewportModule();
         const packed = await packViewportClipping(data.inputs, data.bounds, new AbortController().signal);
         if (token !== latestToken) throw new DOMException('Obsolete clipping data', 'AbortError');
         self.postMessage({ id, packed }, [packed.data.buffer]);
@@ -214,7 +224,7 @@ self.onmessage = ({ data }) => {
         // Moving each WebGL strip through two resizable 2D surfaces can block
         // a healthy software adapter for longer than the frame watchdog.
         try {
-          const { createGPUViewportCompositor } = await import('./gpu-viewport-compositor');
+          const { createGPUViewportCompositor } = await viewportModule();
           presentation = await createGPUViewportCompositor(renderer, data.inputs, data.bounds, new AbortController().signal);
         } catch {
           presentation = createTerrainViewportCompositor(data.inputs);
