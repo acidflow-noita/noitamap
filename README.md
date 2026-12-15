@@ -102,6 +102,34 @@ with `setFullPixelTerrainForBake`; they do not depend on browser storage. The
 pinned `render-perf` model, native backgrounds, full-resolution rendering and
 complete pyramids remain available for baking and offline performance work.
 
+### Regular map backgrounds
+
+The Regular dynamic map uses the game's fixed 70 × 48 biome map. Vite bakes a
+lossless square per distinct texture and offset at each DZI scale. A worker
+fills opaque black placeholders in the matching capture cells before OSD shows
+the tile. It keeps colored details such as temple roofs, the two-pixel gutters
+and the shared column between worlds. The last row continues through Hell.
+The same cached tiles stay in the viewer when the seed changes.
+
+The sky, terrain, entrances, rooms and markers still depend on the selected
+world. NG+ and Nightmare use their own generated background layouts. The
+original live layer also handles unsupported browsers and missing artwork.
+
+To bake the same pixels into a standalone capture, run the following from the
+repository root once for each Regular capture host. Give each run the original
+public directory with its `maps/` tree and a new output path.
+
+```bash
+node --import tsx build_scripts/prepaint-regular-capture.mjs path/to/source/public path/to/new/public
+```
+
+The tool checks the descriptor and tiles at levels 8–17, rebuilds the smaller
+thumbnails, and verifies every changed WebP. It writes a separate directory
+with `regular-background.json` and `currentVersion.txt`. Keep both files with
+the tiles. The viewer recognizes the `regular-bg-v1-` version prefix and skips
+the worker pass for that host. The command leaves the source unchanged and
+does not upload anything.
+
 ### Native daily bake (no GPU/browser)
 
 ```bash

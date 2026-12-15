@@ -9,6 +9,14 @@ Get-ChildItem -Directory | ForEach-Object {
     $timestamp = [int](Get-Date -UFormat %s)
 
     $filePath = "$($_.FullName)/public/currentVersion.txt"
+    $proof = "$($_.FullName)/public/regular-background.json"
+    if (Test-Path -LiteralPath $proof -PathType Leaf) {
+        $bake = Get-Content -LiteralPath $proof -Raw | ConvertFrom-Json
+        if ($bake.format -ne "regular-bg-v1" -or $bake.version -notmatch '^regular-bg-v1-[0-9]+$') {
+            throw "Invalid Regular background publication"
+        }
+        $timestamp = $bake.version
+    }
 
     # Write the timestamp with UTF-8 encoding without BOM
     $Utf8NoBomEncoding = New-Object System.Text.UTF8Encoding($False)
