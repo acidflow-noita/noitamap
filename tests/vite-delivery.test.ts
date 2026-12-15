@@ -95,6 +95,12 @@ describe("production delivery output", () => {
     expect(headers).toContain("/game-assets/assets-*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable");
     expect(await readFile(join(root, "dist/game-assets/404.html"), "utf8")).toContain("<title>404</title>");
     expect(headers).toContain("/build/404\n  ! Cache-Control\n  Cache-Control: no-store");
+    expect(headers).toContain("/*\n  Cache-Control: no-transform\n");
+    expect(headers).toContain("/build/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n");
+    for (const path of ['/build/*.css', '/build/*.js', '/build/*.json', '/build/*.wasm', '/game-assets/assets-*.json']) {
+      const rule = path + '\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n';
+      expect(headers.indexOf(rule)).toBeGreaterThan(headers.indexOf('/game-assets/assets-*\n'));
+    }
     expect(await readFile(join(root, "dist/build/404.html"), "utf8")).toContain("<title>404</title>");
     expect(headers).not.toContain("/assets/*");
     for (const file of ["game-translations/common.csv", "translations.csv", "assets/atlas.json"]) {
@@ -130,8 +136,10 @@ describe("production delivery output", () => {
       <body><script type="module" src="/main.js"></script></body>`);
     await compile(root);
     const headers = await readFile(join(root, 'dist/_headers'), 'utf8');
-    for (const asset of [script, style, icons])
+    for (const asset of [script, style, icons]) {
       expect(headers).toContain(dirname(asset) + '/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable');
+      expect(headers).toContain(asset + '\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n');
+    }
     expect(headers).not.toContain('/vendor/*');
   });
 

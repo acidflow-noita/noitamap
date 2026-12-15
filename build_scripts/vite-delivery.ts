@@ -1,5 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
 import { contentSecurityPolicy } from './security-headers.ts';
 
@@ -71,12 +71,18 @@ export function deliveryPlugin(): Plugin {
         headers += '/game-assets/assets-*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n';
         // Firefox revalidates ordinary assets on F5. The viewer, stylesheets
         // and their font files live under versioned package directories.
-        const pinnedDirectories = new Set(documents.flatMap(html => Array.from(
-          html.matchAll(/(?:src|href)="(\/(?:vendor|fonts)\/[\w-]+-\d+(?:\.\d+)+)\/[\w.-]+\.(?:js|css)"/g),
+        const pinnedFiles = new Set(documents.flatMap(html => Array.from(
+          html.matchAll(/(?:src|href)="(\/(?:vendor|fonts)\/[\w-]+-\d+(?:\.\d+)+\/[\w.-]+\.(?:js|css))"/g),
           match => match[1],
         )));
-        for (const directory of pinnedDirectories)
+        for (const directory of new Set([...pinnedFiles].map(posix.dirname)))
           headers += `${directory}/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n`;
+        // Pages interprets no-transform as an instruction to send the full
+        // uncompressed body. Keep it on HTML, images and binary archives.
+        // Detach it only for code and metadata, preserving immutable reloads.
+        for (const path of ['/build/*.js', '/build/*.css', '/build/*.json', '/build/*.wasm',
+          '/game-assets/assets-*.json', ...pinnedFiles])
+          headers += `${path}\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n`;
       }
       await writeFile(headersPath, headers.trimStart());
     },
