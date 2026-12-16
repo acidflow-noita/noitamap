@@ -124,3 +124,12 @@ describe('desktop generation budget', () => {
     expect([small.edges, small.helpers]).toEqual([1, 0]);
   });
 });
+
+it('stops a unique label run when the source is invalid or replaced', () => {
+  const table = new POITextTable();
+  table.add({ id: 'first', searchText: 'item' });
+  table.add({ id: 'first', searchText: 'wand' });
+  expect(table.repeatRun([-1, -1, 0], 2, 3)).toBe(2);
+  expect(table.repeatRun([-1, -1, 1, 1, -1, 1], 2, 6)).toBe(4);
+  expect(table.finish().groups).toEqual(Int32Array.of(-1, 1, 1, 1));
+});

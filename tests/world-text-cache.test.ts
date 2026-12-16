@@ -185,3 +185,24 @@ it('captures the requested IDs before a fresh dictionary finishes building', asy
   expect(await deferred).toEqual(previous);
   expect(await key(pois)).not.toEqual(previous);
 });
+
+it('keeps localized search labels, English fallbacks and nested values across a language switch', async () => {
+  const [{ gameTranslator }, { default: i18next }] = await Promise.all([
+    import('../src/game-translations/translator'), import('../src/i18n'),
+  ]);
+  const en = { gameContent: { items: { bottle: 'Flask', egg: 'Egg' } } };
+  const de = { gameContent: { items: { bottle: 'Flasche', nested: '$t(gameContent.items.bottle)' },
+    materials: { water: 'Wasser' }, ui: { KEY: 'Taste' } } };
+  await i18next.init({ lng: 'de', fallbackLng: 'en', defaultNS: 'translation',
+    resources: { en: { translation: en }, de: { translation: de } } });
+  const labels = gameTranslator.forSearch();
+  expect(labels).not.toBe(gameTranslator);
+  expect(labels.translateItem('bottle')).toBe('Flasche');
+  expect(labels.translateItem('egg')).toBe('Egg');
+  expect(labels.translateItem('KEY')).toBe('Taste');
+  expect(labels.translateMaterial('mat_water')).toBe('Wasser');
+  expect(labels.translateItem('nested')).toBe('Flasche');
+  expect(labels.translateItem('unknown')).toBe('unknown');
+  await i18next.changeLanguage('en');
+  expect(labels.translateItem('bottle')).toBe('Flask');
+});

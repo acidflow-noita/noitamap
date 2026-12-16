@@ -1,4 +1,5 @@
 import { loadOnce } from './load-once';
+import { openingWorker, previousTerrain } from '../opening-workers';
 import { pipelineBudget, useParallelPipeline } from './parallel-pipeline';
 import type { IndexedMaterialGrid } from './terrain-upload-cache';
 import { packClipInputs } from './clipping-transfer';
@@ -39,10 +40,7 @@ export class InstantTerrainWorkerClient {
   private id = 0;
   failed: unknown = null;
   constructor(
-    worker = new Worker(
-      new URL("./instant-terrain-worker.ts", import.meta.url),
-      { type: "module" },
-    ),
+    worker = openingWorker('terrain'),
     private timeoutMs = 30_000,
     private renderTimeoutMs = Math.min(timeoutMs, INSTANT_RENDER_TIMEOUT_MS),
   ) {
@@ -427,8 +425,6 @@ export function prewarmInstantTerrain(options: { workerOnly?: boolean } = {}): P
   });
 }
 
-const previousTerrain = 'noitamap-previous-terrain';
-
 /** On F5 the last upload can be decompressed in parallel with the first
  * generation read, before creating a display context. The session hint
  * cannot publish anything. The actual header and GPU limit still have to
@@ -727,7 +723,7 @@ export async function prepareInstantTerrain(
               gen.gameMode === 'normal' && gen.parallelWorlds?.length === 3 && useParallelPipeline()) {
             try {
               const gl = slot.main.gl;
-              sessionStorage.setItem(previousTerrain, JSON.stringify([gen.worldCacheKey, gl.getParameter(gl.MAX_TEXTURE_SIZE)]));
+              sessionStorage.setItem(previousTerrain, JSON.stringify([gen.worldCacheKey, gl.getParameter(gl.MAX_TEXTURE_SIZE), gen.seed]));
             } catch { /* Restore hints are optional. */ }
           }
           return {

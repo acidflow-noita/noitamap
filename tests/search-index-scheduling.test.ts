@@ -354,3 +354,29 @@ it('shares a worker between fresh seeds and defers saving until the active dicti
   search.setDynamicPOIs([]);
   expect(workers[0].terminate).toHaveBeenCalledOnce();
 });
+
+it('copies compiled label runs in order, including the boundary before synthetic orbs', async () => {
+  vi.useFakeTimers();
+  const packets: any[] = [];
+  vi.stubGlobal('Worker', class {
+    postMessage(packet: any) { if (packet.type === 'build') packets.push(packet.table); }
+    terminate() {}
+  });
+  const { search } = fixture();
+  const rows = Array.from({ length: 1300 }, (_, i) => ({
+    id: 'member-' + i, type: 'entity', entity: i % 2 ? 'sheep' : 'miner', x: i, y: 0,
+    worldX: i, worldY: 0, pw: 0,
+  }));
+  const labels = { sources: rows.map((_, i) => i < 2 ? -1 : i % 2), uniqueRepeats: true };
+  search.prepareDynamicPOIs(rows, 'old', labels);
+  vi.advanceTimersToNextTimer();
+  search.discardPreparedPOIs();
+  search.prepareDynamicPOIs(rows, 'new', labels);
+  await vi.runAllTimersAsync();
+  search.prepareDynamicPOIs(rows, 'reference');
+  await vi.runAllTimersAsync();
+  expect(packets).toHaveLength(2);
+  expect(packets[0].groups).toHaveLength(rows.length + 11);
+  expect(packets[0]).toEqual(packets[1]);
+  search.discardPreparedPOIs();
+});

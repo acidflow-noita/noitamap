@@ -1,4 +1,5 @@
-import { createGenerationCheckpoint } from './generation-task';
+import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
+import { useParallelPipeline } from './parallel-pipeline';
 import { PAGE_ITEMS, packGenerationPage, unpackGenerationPage, type GenerationPage, type SharedPOIPages } from './generation-page';
 import { startLayerPacking, startLayerRestore, type GenerationLayer, type LayerRuns } from './generation-layer-runs';
 import type { OptionalCacheDatabase } from './cache-storage';
@@ -211,6 +212,8 @@ export async function readGenerationCache<T extends GenerationEntry>(
   if (saved && (!compact || saved.records.length !== pages || ahead)) return;
   const retained: Page[] | undefined = ahead?.retain ? [] : undefined;
   const checkpoint = saved && createGenerationCheckpoint();
+  const decode = !saved && compact && !ahead && onHeader && useParallelPipeline()
+    ? createGenerationCheckpoint(undefined, yieldMapTask) : undefined;
   const restoreLayer = compact ? startLayerRestore(value.tileLayers, header.layerRuns, pages,
     ahead && (buffer => ahead.fits(buffer))) : undefined;
   if (compact ? !restoreLayer || header.timestamp !== value.timestamp : header.layerRuns !== undefined) return;
@@ -268,6 +271,13 @@ export async function readGenerationCache<T extends GenerationEntry>(
         retained.push(record);
         offset += count;
         continue;
+      }
+      // Once the final range is queued no more reads require an active
+      // IDB transaction. The remaining batches may already be resolved.
+      // Let the opening camera and input run between CPU decode slices.
+      if (decode && issued === pages) {
+        const pause = decode();
+        if (pause) await pause;
       }
       if (restoreLayer && !restoreLayer()) return;
       const values = unpackGenerationPage(record.values, world, offset, count);

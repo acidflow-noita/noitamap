@@ -1149,6 +1149,8 @@ export class UnifiedSearch extends EventEmitter2 {
       document: { id: "id", index: ["searchText"] }, tokenize: "forward",
     });
 
+    const translator = labels && worldSearch ? gameTranslator.forSearch() : gameTranslator;
+
     // Pre-build O(1) spell lookup to avoid O(N) spells.find() per spell reference
     const spellById = new Map<string, (typeof spells)[0]>();
     for (const s of spells) spellById.set(s.id, s);
@@ -1171,8 +1173,8 @@ export class UnifiedSearch extends EventEmitter2 {
         label = id;
         if (spell) {
           const key = `action_${spell.id.toLowerCase()}`;
-          const aliases = new Set([id, spell.id, spell.name, gameTranslator.translateSpell(spell.name),
-            key, gameTranslator.translateItem(key)]);
+          const aliases = new Set([id, spell.id, spell.name, translator.translateSpell(spell.name),
+            key, translator.translateItem(key)]);
           label = Array.from(aliases).filter(Boolean).join(" ");
         }
         spellLabels.set(id, label);
@@ -1183,10 +1185,10 @@ export class UnifiedSearch extends EventEmitter2 {
       poi.type === "spell" ? poi.spell ?? poi.item : poi.item === "spell" ? poi.spell : undefined;
     const appendPerk = (parts: string[], id: string) => {
       const key = perkNameKey(id);
-      parts.push(id, key, gameTranslator.translateItem(key));
+      parts.push(id, key, translator.translateItem(key));
     };
     const appendMaterial = (parts: string[], id: string) => {
-      parts.push(id, id.startsWith("mat_") ? id : `mat_${id}`, gameTranslator.translateMaterial(id));
+      parts.push(id, id.startsWith("mat_") ? id : `mat_${id}`, translator.translateMaterial(id));
     };
 
     // Ordinary creature placements dominate the inventory. Build their
@@ -1210,13 +1212,13 @@ export class UnifiedSearch extends EventEmitter2 {
       const parts: string[] = [p.name ?? "", p.type ?? "", p.item ?? "", p.enemy ?? "", p.material ?? ""];
       // Index the same localized item/type label that the result row displays.
       // Raw generator records often have only `great_chest`, not a nameKey.
-      const itemLabel = gameTranslator.translateItem(p.item ?? p.type);
+      const itemLabel = translator.translateItem(p.item ?? p.type);
       if (itemLabel) parts.push(itemLabel);
 
       // POIs carrying an explicit in-game translation key (e.g. item_chest_dark,
       // item_chest_light, item_musicstone) are searchable by their localized name.
       if ((p as any).nameKey) {
-        const t = gameTranslator.translateItem(String((p as any).nameKey));
+        const t = translator.translateItem(String((p as any).nameKey));
         if (t && t !== (p as any).nameKey) parts.push(t);
       }
 
@@ -1226,7 +1228,7 @@ export class UnifiedSearch extends EventEmitter2 {
       {
         const nameKey = ITEM_SEARCH_NAME_KEYS[p.type] ?? ITEM_SEARCH_NAME_KEYS[p.item ?? ""];
         if (nameKey) {
-          const t = gameTranslator.translateItem(nameKey);
+          const t = translator.translateItem(nameKey);
           if (t && t !== nameKey) parts.push(t);
         }
         // Props with no in-game name (statue_hand, sunstones): index the
@@ -1252,7 +1254,7 @@ export class UnifiedSearch extends EventEmitter2 {
         // curated title is already in the blob via p.name.
         const title = pillarSegmentTitle(
           p as any,
-          (k) => gameTranslator.translateItem(k),
+          (k) => translator.translateItem(k),
           (k, dv) => i18next.t(k, dv),
         );
         if (title) parts.push(title);
@@ -1308,7 +1310,7 @@ export class UnifiedSearch extends EventEmitter2 {
 
       if (entityNameForSearch) {
         parts.push(entityNameForSearch);
-        const translated = gameTranslator.translateItem(`animal_${entityNameForSearch}`);
+        const translated = translator.translateItem(`animal_${entityNameForSearch}`);
         if (translated !== `animal_${entityNameForSearch}`) {
           parts.push(translated);
         }
@@ -1331,7 +1333,7 @@ export class UnifiedSearch extends EventEmitter2 {
       // index. Add the Taikasauva label (+ translated name) so text search hits.
       if ((p as any).isTaikasauva) {
         parts.push("Taikasauva", "alive wand");
-        const tk = gameTranslator.translateItem("animal_wand_ghost");
+        const tk = translator.translateItem("animal_wand_ghost");
         if (tk && tk !== "animal_wand_ghost") parts.push(tk);
       }
 
@@ -1346,7 +1348,7 @@ export class UnifiedSearch extends EventEmitter2 {
       const mimic = getMimicEntityId(p);
       if (mimic) {
         const key = `animal_${mimic}`;
-        const translated = gameTranslator.translateItem(key);
+        const translated = translator.translateItem(key);
         if (translated && translated !== key) parts.push(translated);
         const creature = CREATURE_DATA[mimic];
         if (creature?.name) parts.push(creature.name);
@@ -1360,7 +1362,7 @@ export class UnifiedSearch extends EventEmitter2 {
       if (p.type === "item" && p.item === "emerald_tablet") {
         parts.push("tablet", "emerald tablet");
         if ((p as any).titleKey) {
-          const t = gameTranslator.translateItem(String((p as any).titleKey));
+          const t = translator.translateItem(String((p as any).titleKey));
           if (t && t !== (p as any).titleKey) parts.push(t);
         }
       }
@@ -1382,7 +1384,7 @@ export class UnifiedSearch extends EventEmitter2 {
       // are searchable in every language, not just by the English name.
       if (p.item === "essence" && p.material) {
         const key = `item_essence_${p.material}`;
-        const t = gameTranslator.translateItem(key);
+        const t = translator.translateItem(key);
         if (t && t !== key) parts.push(t);
       }
 
@@ -1402,7 +1404,7 @@ export class UnifiedSearch extends EventEmitter2 {
           if (ci.item) parts.push(ci.item);
           if (ci.name) parts.push(ci.name);
           if (ci.nameKey) {
-            const t = gameTranslator.translateItem(String(ci.nameKey));
+            const t = translator.translateItem(String(ci.nameKey));
             if (t && t !== ci.nameKey) parts.push(t);
           }
           if (ci.material) appendMaterial(parts, ci.material);
@@ -1412,7 +1414,7 @@ export class UnifiedSearch extends EventEmitter2 {
           // Essence / perk drops: index their translated names.
           if (ci.item === "essence" && ci.material) {
             const k = `item_essence_${ci.material}`;
-            const t = gameTranslator.translateItem(k);
+            const t = translator.translateItem(k);
             if (t && t !== k) parts.push(t);
           }
           if (ci.item === "perk" && ci.perk) appendPerk(parts, ci.perk);
@@ -1470,8 +1472,14 @@ export class UnifiedSearch extends EventEmitter2 {
       const end = worldSearch && next ? pois.length : Math.min(next + 128, pois.length);
       try {
         do {
-          const repeat = labels?.sources[next], poi = pois[next++];
-          if (repeat === undefined || repeat < 0 || !worldSearch?.repeat(poi.id, repeat, !!labels?.uniqueRepeats)) indexPOI(poi);
+          const repeat = labels?.sources[next];
+          if (repeat !== undefined && repeat >= 0 && worldSearch && labels) {
+            if (labels.uniqueRepeats) {
+              const endOfRun = worldSearch.repeatRun(labels.sources, next, end);
+              if (endOfRun > next) { next = endOfRun; continue; }
+            } else if (worldSearch.repeat(pois[next].id, repeat, false)) { ++next; continue; }
+          }
+          indexPOI(pois[next++]);
         } while (next < end && performance.now() < until);
       } catch (error) {
         cancel();

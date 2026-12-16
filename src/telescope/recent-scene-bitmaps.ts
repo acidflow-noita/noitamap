@@ -1,4 +1,5 @@
 import { prepareAssetJobs } from './background-idle';
+import { openingWorker } from '../opening-workers';
 import { SceneBitmapCache } from './scene-bitmap-cache';
 import { getCachedSceneBitmapsBulk } from './tile-cache';
 import { decodeSceneBitmap } from './scene-bitmap-storage';
@@ -6,7 +7,7 @@ import { decodeSceneBitmap } from './scene-bitmap-storage';
 function readInWorker(keys: string[], budget: number, signal?: AbortSignal): Promise<[string, ImageBitmap][]> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { resolve([]); return; }
-    const worker = new Worker(new URL('./recent-scene-worker.ts', import.meta.url), { type: 'module' });
+    const worker = openingWorker('images');
     const close = () => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', stop);

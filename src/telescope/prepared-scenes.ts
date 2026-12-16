@@ -1,8 +1,8 @@
 import { packs, provenance } from "virtual:noitamap-scene-assets";
 import { installWorkerScenes, type WorkerScenes } from "./worker-scenes";
-import SceneWorker from "./prepared-scenes-worker?worker";
+import { openingWorker } from '../opening-workers';
 import { unpackSceneInputs } from "./unpack-scene-inputs";
-import { loadSceneInputsOffThread } from "./scene-input-loader";
+import { loadSceneAssetOffThread, loadSceneInputsOffThread } from "./scene-input-loader";
 import {
   immutableTelescopeAssets,
   revisionedAssetUrl,
@@ -20,11 +20,18 @@ export function prepareSceneInputs(
   if (prior) return prior;
   const promise = (async () => {
     const pack = packs[fullPixels ? "full" : "approx"];
+    const key = `prepared-scenes/${fullPixels ? "full" : "approx"}`;
+    const url = () => revisionedAssetUrl(pack.url, provenance);
+    if (!inline && fullPixels) {
+      const scenes = await loadSceneAssetOffThread({ key, url: url(), fullPixels, scenes: pack.scenes },
+        pack.bytes, provenance, () => openingWorker('scenes'));
+      if (scenes) return scenes;
+    }
     const compressed = await immutableTelescopeAssets.fetchBytes(
-      `prepared-scenes/${fullPixels ? "full" : "approx"}`,
+      key,
       provenance,
       signal =>
-        fetch(revisionedAssetUrl(pack.url, provenance), {
+        fetch(url(), {
           signal,
           cache: "force-cache",
         }),
@@ -37,7 +44,7 @@ export function prepareSceneInputs(
           compressed,
           pack.bytes,
           provenance,
-          () => new SceneWorker(),
+          () => openingWorker('scenes'),
         );
     if (
       scenes.fullPixels !== fullPixels ||

@@ -245,7 +245,7 @@ export default defineConfig({
           includeDependenciesRecursively: true,
           groups: [
             // The viewer, route and manifest validation can run while menu code is in flight.
-            { name: "map-viewer", test: /\/src\/(?:app_osd|initial-daily|renderer_settings|tab-coordinator|util|data_sources\/url)\.ts$/, priority: 155 },
+            { name: "map-viewer", test: /\/src\/(?:app_osd|opening-workers|initial-daily|renderer_settings|tab-coordinator|util|data_sources\/url)\.ts$/, priority: 155 },
             // Both pages use the timeout and pixel draw settings without starting a map viewer.
             { name: "startup", test: /\/src\/startup\.ts$/, priority: 170 },
             { name: "i18n", test: /\/src\/(?:i18n\.ts|locales\/en\/translation\.json)$/, priority: 45 },

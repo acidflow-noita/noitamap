@@ -1,8 +1,8 @@
 import type { SceneArt, FlatSceneArt } from './scene-art-pack';
 import { packs, provenance } from 'virtual:noitamap-scene-assets';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
-import { loadSceneInputsOffThread } from './scene-input-loader';
-import SceneWorker from './prepared-scenes-worker?worker';
+import { loadSceneAssetOffThread, loadSceneInputsOffThread } from './scene-input-loader';
+import { openingWorker } from '../opening-workers';
 import { decodeScenePixelRuns, type ScenePixelRuns } from './scene-pixel-runs';
 
 let pending: Promise<Record<string, ScenePixelRuns> | null> | undefined;
@@ -29,16 +29,22 @@ let progress = -Infinity;
 export function prepareScenePixelInputs(inline = false): Promise<Record<string, ScenePixelRuns> | null> {
   return pending ??= (async () => {
     const pack = packs.pixels;
-    const data = await immutableTelescopeAssets.fetchBytes('prepared-scenes/pixels', provenance,
+    const key = 'prepared-scenes/pixels', url = revisionedAssetUrl(pack.url, provenance);
+    if (!inline) {
+      const scenes = await loadSceneAssetOffThread({ key, url, fullPixels: true, scenes: pack.scenes },
+        pack.bytes, provenance, () => openingWorker('pixels'), () => { progress = performance.now(); });
+      if (scenes) return ready = scenes.data as Record<string, ScenePixelRuns>;
+    }
+    const data = await immutableTelescopeAssets.fetchBytes(key, provenance,
       async (signal, monitor) => {
-        const response = await fetch(revisionedAssetUrl(pack.url, provenance),
+        const response = await fetch(url,
           { cache: 'force-cache', priority: 'high', signal });
         return monitor(response, inline ? undefined : time => { progress = time; });
       });
     progress = performance.now();
     const result = inline
       ? await (await import('./unpack-scene-inputs')).unpackSceneInputs(data, pack.bytes, provenance)
-      : await loadSceneInputsOffThread(data, pack.bytes, provenance, () => new SceneWorker());
+      : await loadSceneInputsOffThread(data, pack.bytes, provenance, () => openingWorker('pixels'));
     if (!result.fullPixels || Object.keys(result.data).length !== pack.scenes)
       throw new Error('Prepared scene pixel count differs');
     ready = result.data as Record<string, ScenePixelRuns>;

@@ -27,6 +27,21 @@ export class POITextTable {
     return true;
   }
 
+  /** Only generated links proven unique can skip ID lookups. Copy
+   * successive references in one bounded run. A replaced source or a
+   * synthetic tail returns control to the ordinary label builder. */
+  repeatRun(sources: readonly number[], start: number, end: number) {
+    const groups = this.groups;
+    const limit = Math.min(end, start + 256);
+    let i = start;
+    for (; i < limit; ++i) {
+      const source = sources[i];
+      if (!(source >= 0) || !(groups[source] >= 0)) break;
+      groups.push(groups[source]);
+    }
+    return i;
+  }
+
   private append(id: string, group: number) {
     // FlexSearch updates repeated document IDs. The last occurrence wins.
     const prior = this.slots.get(id);

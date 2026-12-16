@@ -2,7 +2,8 @@ import { AppOSD, type ZoomPos } from './app_osd';
 import { isDynamicMap, startMapVersionCheck } from './data_sources/tile_data';
 import { openingURL } from './data_sources/url';
 import { generationToken, startInitialDaily } from './initial-daily';
-import { getStoredRenderer } from './renderer_settings';
+import { getStoredRenderer, isInstantTerrainEnabled } from './renderer_settings';
+import { warmOpeningWorkers } from './opening-workers';
 import { measureMapReload, showStartupFailure, startWhenReady } from './startup';
 import { negotiateTabHandoff } from './tab-coordinator';
 import { assertElementById } from './util';
@@ -29,6 +30,8 @@ startWhenReady(async () => {
   // Ownership is settled. Overlap the existing version probes with the module
   // requests and viewer setup so more static tiles get their final URLs.
   const versions = startMapVersionCheck(route.map ?? 'dynamic-main-branch');
+  if (versions.mapName === 'dynamic-main-branch' && route.seed !== undefined &&
+      !route.dailySeed && !route.ngPlus && isInstantTerrainEnabled()) warmOpeningWorkers(route.seed);
   const live = route.seed !== undefined && !route.dailySeed && isDynamicMap(versions.mapName)
     ? import('./initial-generation') : undefined;
   const opening = openViewer(mount, versions, route.pos).catch(error => {

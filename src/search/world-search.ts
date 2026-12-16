@@ -1,5 +1,5 @@
 import { sameSearchText, type TextReceipt } from './world-text-cache';
-import WorldSearchWorker from './world-search-worker?worker';
+import { openingWorker } from '../opening-workers';
 import { POITextTable } from './poi-text-index';
 
 type SearchSlot = {
@@ -15,7 +15,7 @@ let active: SearchSlot | undefined;
 // next index opens. Give the new request its own slot on the same thread.
 // Closing either owner cannot terminate the other or deliver a late reply.
 function startSearchThread(): SearchSlot {
-  const worker = new WorldSearchWorker();
+  const worker = openingWorker('search');
   const slots = new Map<number, SearchSlot>();
   let next = 0;
   function open() {
@@ -124,6 +124,7 @@ export class WorldSearch {
   }
   add(row: { id: string; searchText: string }): void { this.table.add(row); }
   repeat(id: string, source: number, unique: boolean) { return this.table.repeat(id, source, unique); }
+  repeatRun(sources: readonly number[], start: number, end: number) { return this.table.repeatRun(sources, start, end); }
   restore(saved: Prepared | undefined, receipt: TextReceipt | undefined, count: number) {
     if (!receipt || !saved || saved.count !== count || !sameSearchText(saved, receipt)) return false;
     performance.mark?.('noitamap.search.restored');
