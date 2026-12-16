@@ -83,6 +83,7 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   }
   return {
     contains(area: Bounds) { return patches.some(p => overlaps(p, area)); },
+    ready(area: Bounds) { return patches.every(p => p.bitmap || !overlaps(p, area)); },
     viewport(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, upload?: Upload) {
       for (const patch of patches) {
         if (!overlaps(patch, area)) continue;

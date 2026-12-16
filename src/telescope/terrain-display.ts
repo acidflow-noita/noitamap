@@ -55,7 +55,8 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   const hide = (dispose = false) => {
     if (dispose) backdrop?.destroy();
     else backdrop?.clear();
-    sprites?.destroy();
+    if (dispose) sprites?.destroy();
+    else sprites?.reset();
     if (spriteDrawer) {
       const target = spriteDrawer.canvas;
       target.removeEventListener('contextrestored', restoreSprites);

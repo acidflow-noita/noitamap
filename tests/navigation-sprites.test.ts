@@ -72,6 +72,38 @@ it('uses the sprite pass on both OSD boundary frames and repaints a settled came
   expect(f.handlers.size).toBe(0);
 });
 
+it('keeps both layers projected until their new camera is ready, even across a temporary terrain gap', () => {
+  const f = fixture();
+  const markers = vi.fn(() => true), scenes = vi.fn(() => false);
+  Object.assign(f.items[1].source, { prepareMarkerFrame: markers });
+  Object.assign(f.items[0].source, { prepareSceneFrame: scenes });
+  const scratch = { canvas: f.canvas } as unknown as OffscreenCanvasRenderingContext2D;
+  const native = vi.fn();
+  const draw = () => f.overlay.draw(f.ctx, f.items, () => {
+    for (const item of f.items) drawNavigationSprites(f.ctx, item.source);
+  }, native, scratch);
+  f.viewer.isAnimating = () => false;
+  f.overlay.reset();
+  f.handlers.get('animation-start')!();
+  draw();
+  expect(markers).not.toHaveBeenCalled();
+  f.handlers.get('animation-finish')!();
+  expect(markers).toHaveBeenCalledOnce();
+  expect(scenes).toHaveBeenCalledWith(scratch, f.items[0], f.viewer.viewport, true);
+  expect(f.viewer.forceRedraw).not.toHaveBeenCalled();
+  draw();
+  expect(gl.surface.style.visibility).toBe('visible');
+  markers.mockReturnValue(false);
+  scenes.mockReturnValue(true);
+  draw();
+  expect(native).not.toHaveBeenCalled();
+  scenes.mockReturnValue(false);
+  draw();
+  expect(native).toHaveBeenCalledOnce();
+  expect(gl.surface.style.visibility).toBe('hidden');
+  f.overlay.destroy();
+});
+
 it('combines scenes and markers in order, includes them in snapshots and restores exact stationary sprites', () => {
   const f = fixture();
   f.draw();

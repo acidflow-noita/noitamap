@@ -231,11 +231,22 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     return markerArt()?.prime(context, new DOMMatrix([(px.x - p.x) * r, (px.y - p.y) * r, (py.x - p.x) * r,
       (py.y - p.y) * r, p.x * r, p.y * r]));
   };
+  let projected = false;
+  source.__sceneFrameReady = () => !projected;
+  source.prepareMarkerFrame = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
+    if (!projected || !art || destroyed || spoiler !== isSpoilerFree() || canDraw?.() === false) return false;
+    let pending = false;
+    drawViewportArt(context, item, viewport, bboxWidth, bboxHeight, () => {
+      pending = art!.preparing(context);
+    });
+    return pending;
+  };
   source.destroy = () => { destroyed = true; releaseBatch(); detach?.(); art?.dispose(); viewportSprites = undefined; };
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
+    projected = false;
     if (destroyed || canDraw?.() === false) return true;
     return drawViewportArt(context, item, viewport, bboxWidth, bboxHeight, bounds => {
-      if (drawNavigationSprites(context, source)) return;
+      if (drawNavigationSprites(context, source)) { projected = true; return; }
       if (renderer && batch && useSpriteBatch(bounds, bboxWidth, bboxHeight)) {
         if (spoiler !== isSpoilerFree()) { releaseBatch(); batch = compileBatch(); }
         if (renderer.draw(context, batch)) return;

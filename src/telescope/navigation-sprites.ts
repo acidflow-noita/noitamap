@@ -11,6 +11,7 @@ type Pass = {
 };
 
 const active = new WeakMap<CanvasRenderingContext2D, Pass>();
+export function drawingNavigation(ctx: CanvasRenderingContext2D) { return active.has(ctx); }
 // At a 1280×720 viewport this is about 0.096 device pixels per world
 // pixel. Smaller views are faster with the indexed native sprite painter.
 const BATCH_AREA = 96 * 1024 * 1024;
@@ -92,6 +93,7 @@ export class NavigationSprites {
   private hidden?: { canvas: HTMLCanvasElement; visibility: string };
   private idle?: number;
   private navigating = false;
+  private settle?: () => boolean;
 
   // OSD 6.1.1 sets isAnimating() after drawing the first frame and clears
   // it before the last one. Hold the same sprite pass across both edges.
@@ -101,7 +103,7 @@ export class NavigationSprites {
     this.navigating = false;
     // A genuinely settled view still gets its native Canvas pass. OSD
     // clears its redraw flag before dispatching animation-finish.
-    if (this.visible) this.viewer.forceRedraw();
+    if (this.visible && !this.settle?.()) this.viewer.forceRedraw();
   };
 
   constructor(private viewer: any) {
@@ -110,6 +112,7 @@ export class NavigationSprites {
   }
 
   private show(visible: boolean, empty?: HTMLCanvasElement) {
+    if (!visible) this.settle = undefined;
     if (this.hidden && this.hidden.canvas !== empty) {
       this.hidden.canvas.style.visibility = this.hidden.visibility;
       this.hidden = undefined;
@@ -201,9 +204,20 @@ export class NavigationSprites {
       this.warmup(a, b);
     }
     const current = vp.getCenter(true), target = vp.getCenter(false);
-    if (canvas.width * canvas.height < BATCH_AREA * scale * scale
-      || (!this.navigating && !this.viewer.isAnimating?.() && vp.getZoom(true) === vp.getZoom(false)
-        && current.x === target.x && current.y === target.y)) {
+    const wide = canvas.width * canvas.height >= BATCH_AREA * scale * scale;
+    const settled = !this.navigating && !this.viewer.isAnimating?.() && vp.getZoom(true) === vp.getZoom(false)
+      && current.x === target.x && current.y === target.y;
+    // A new resting camera may require tens of thousands of Canvas calls.
+    // Ask for its worker image using the same transform as the final draw.
+    // Reproject the current scene while waiting, including on intervening
+    // tile redraws. Initial publication always uses the normal ready check.
+    const prepare = wide && scratch && !scratch.isContextLost?.()
+      && scratch.canvas.width === canvas.width && scratch.canvas.height === canvas.height
+      ? () => {
+        const painting = !!markers.source.prepareMarkerFrame?.(scratch, markers, vp);
+        return !!scene.source.prepareSceneFrame?.(scratch, scene, vp, painting) || painting;
+      } : undefined;
+    if (!wide || (settled && !(this.visible && prepare?.()))) {
       this.show(false);
       return native();
     }
@@ -227,14 +241,19 @@ export class NavigationSprites {
     // Hide the original surface only if both batches were projected.
     // A fallback draw or copied scene still needs its Canvas pixels.
     this.show(true, pass.direct && pass.projected === items.length ? canvas : undefined);
+    this.settle = prepare;
+  }
+
+  reset() {
+    this.clear();
+    this.renderer?.surface.remove();
+    this.renderer?.destroy();
+    this.renderer = undefined;
   }
 
   destroy() {
     this.viewer.removeHandler?.('animation-start', this.start);
     this.viewer.removeHandler?.('animation-finish', this.finish);
-    this.clear();
-    this.renderer?.surface.remove();
-    this.renderer?.destroy();
-    this.renderer = undefined;
+    this.reset();
   }
 }

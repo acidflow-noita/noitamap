@@ -1,5 +1,6 @@
 import { packScenes, useSpriteBatch, type SpriteRenderer } from './sprite-batch';
-import { drawNavigationSprites, keepNavigationCanvas, navigationEdgePainter, navigationBorderPainter } from './navigation-sprites';
+import { drawNavigationSprites, drawingNavigation, keepNavigationCanvas, navigationEdgePainter, navigationBorderPainter } from './navigation-sprites';
+import { settledScenes } from './settled-scenes';
 import { createPaintOrder } from './paint-order';
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
@@ -110,6 +111,34 @@ export function createPixelSceneTileSource(options: {
       bitmap: bitmapByKey.get(s.sceneKey)! })), 8192, 64 * 1024 * 1024);
   };
   if (options.renderer) source.navigationBatch?.();
+  const steady = options.redraw && items.length >= 2048 ? settledScenes(options.redraw) : undefined;
+  if (steady) source.prepareSceneFrame = (ctx: CanvasRenderingContext2D, item: any, viewport: any, start: boolean) => {
+    if (destroyed || !batch || options.canDraw?.() === false) return false;
+    let pending = false;
+    drawViewportArt(ctx, item, viewport, width, height, bounds => {
+      const area = { left: originX + bounds.left, top: originY + bounds.top,
+        right: originX + bounds.right, bottom: originY + bounds.bottom };
+      if (edges && !edges.borders.ready?.(area)) return;
+      pending = steady.prepare(ctx, start, target => {
+        const hits = paintOrder!(bounds.left, bounds.top, bounds.right, bounds.bottom);
+        edges?.borders.viewport(target, area, originX, originY);
+        let at = 0;
+        return () => {
+          const until = performance.now() + 3;
+          while (at < hits.length) {
+            const id = hits[at++], s = items[id];
+            const x = s.osdX - originX, y = s.osdY - originY;
+            if (s.drawRoom) s.drawRoom(target, x, y);
+            else if (nativeArt[id]) target.drawImage(nativeArt[id]!, x, y);
+            else target.drawImage(bitmapByKey.get(s.sceneKey)!, x, y, s.w, s.h);
+            if (!(at & 31) && performance.now() >= until) break;
+          }
+          return at === hits.length;
+        };
+      });
+    });
+    return pending;
+  };
   // Check edge coverage only when saving a settled camera. A completed
   // bitmap download still needs a draw to replace its preview on screen.
   let pendingArt = false, frameArea: EdgeBounds | undefined;
@@ -123,6 +152,10 @@ export function createPixelSceneTileSource(options: {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
       frameArea = area;
+      if (steady && !drawingNavigation(context) && steady.draw(context)) {
+        edges?.viewport(context, area, bounds.scale, originX, originY);
+        return;
+      }
       const paint = edges && navigationEdgePainter(context, source);
       // Cap sparse uploads at eight patches (about 2 MiB even at the
       // largest projection). Denser sets use the original Canvas pass.
@@ -351,6 +384,7 @@ export function createPixelSceneTileSource(options: {
     for (const work of inflight.values()) work.aborted = true;
     inflight.clear();
     if (batch) options.renderer?.release(batch);
+    steady?.clear();
     batch = undefined;
     nativeArt.length = 0;
     cache.clear();

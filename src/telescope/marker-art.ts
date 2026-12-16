@@ -128,6 +128,16 @@ export function createMarkerArt(width: number, height: number, sheet: HTMLImageE
     return ready;
   }
   return {
+    // Only for a visible navigation layer. Keep projecting the live sprites
+    // until the worker has the exact device pixels for this new camera.
+    // A failed or disabled worker must always allow the local draw.
+    preparing(ctx: CanvasRenderingContext2D) {
+      if (!share || disabled || !worker || ctx.globalAlpha !== 1) return false;
+      const plan = planFor(ctx.getTransform(), width, height, ctx.canvas, share);
+      if (!plan) return false;
+      request(plan);
+      return !disabled && !same(frame?.plan, plan.view);
+    },
     prime(ctx: CanvasRenderingContext2D, matrix: DOMMatrix) {
       // Use the drawer's own transform precision and existing flip. Firefox
       // rounds its Canvas2D matrix before drawing the first marker frame.

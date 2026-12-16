@@ -135,6 +135,7 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
       setNavigation() {}, ready: () => true,
       bounds: { left: 0, top: 0, right: 3000, bottom: 1000 },
       borders: {
+        ready: () => true,
         contains: b => edge.x >= b.left && edge.x < b.right && edge.y >= b.top && edge.y < b.bottom,
         viewport() {}, dispose() {},
         async tile(ctx, bounds, ox, oy) {
