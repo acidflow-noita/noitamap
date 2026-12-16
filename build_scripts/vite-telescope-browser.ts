@@ -341,10 +341,31 @@ export function projectWorkerSpawns(packet, data, pw, short, elevators, seed, ng
 `;
     source = exposeWangScan(`import { interiorSpawnBiome } from ${JSON.stringify(helper)};\n` + source);
   }
+  if (id.endsWith('/noita-telescope-vm/js/gl/engine_resources.js')) {
+    if (createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex') !==
+        '5d2f48e48c5870d7ac4ecd20dfbc1be82d2b36858ec3b5ee34015f0d86069cb1')
+      throw Error('Review changed Telescope modifier texture layout');
+    replaceExpected(/function buildSinHashAndGrids\(worldSeed\)/,
+      'function buildSinHashAndGrids(worldSeed, walk, sines)', 'modifier texture');
+    replaceExpected(/const sh = buildSinHashTable\(\);/,
+      'const sh = sines ? {data: sines} : buildSinHashTable();', 'modifier table');
+    replaceExpected(/getModifierGrid\(worldSeed, key\)/,
+      'getModifierGrid(worldSeed, key, walk)', 'modifier grid');
+    return { code: source, map: null };
+  }
   if (id.endsWith("/engine_resolve/bitmap_caves.js")) {
     const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
     if (hash !== '712888529fd4892039d1a0cde02a9df4e258b0dc4b1e78dad1bc5b756accc412')
       throw new Error(`Review changed Telescope cave caches: ${id}`);
+    // The Regular terrain worker may supply the exact first pass. Keep
+    // the fork's later draws, structure lists and grid cache unchanged.
+    replaceExpected(/function getModifierGrid\(worldSeed, key\)/,
+      'function getModifierGrid(worldSeed, key, walk)', 'cave grid');
+    replaceExpected(/generate\(cfg, g, st\);/, 'generate(cfg, g, st, walk);', 'cave generator');
+    replaceExpected(/function generate\(cfg, g, st\)/, 'function generate(cfg, g, st, walk)', 'cave settings');
+    replaceExpected(/const nCaves = intRange/, 'if (!walk?.(cfg, g, st)) {\n\t$&', 'cave walker');
+    replaceExpected(/if \(globalThis\.PHASE_HOOK\) globalThis\.PHASE_HOOK\('A', g\);/,
+      '}\n\t$&', 'cave walker end');
     // Pages and persistent workers can visit arbitrarily many seeds. Keep two
     // complete sets of grids (currently 4 MiB per realm) and noise offsets.
     // Evict only on insertion so pixel sampling remains a plain Map lookup.
@@ -530,7 +551,7 @@ Object.assign(PIXEL_SCENE_BIOME_MAP.pyramid, pyramidRooms);\n`;
 const browserModules = [
   'image_processing', 'translations', 'png_sanitizer', 'utils', 'pixel_scene_generation',
   'icon_sheets', 'biome_hacks', 'stbhw', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer', 'gl/terrain_resources', 'gl/material_atlas',
-  'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng', 'spawn_functions', 'gun_generation', 'spell_generator',
+  'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'gl/engine_resources', 'nolla_prng', 'spawn_functions', 'gun_generation', 'spell_generator',
 ];
 export const telescopeBrowserFilter = new RegExp(`/(?:${browserModules.join('|')})\\.js$`);
 

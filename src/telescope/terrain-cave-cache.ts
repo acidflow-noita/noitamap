@@ -6,7 +6,7 @@ export type SeedTexture = { width: number; height: number; data: Float32Array };
 export type StoredCaves = { version: 1; seed: number; words: Uint32Array };
 
 let sines: Float32Array | undefined;
-function sineTable() {
+export function sineTable() {
   if (sines) return sines;
   // gl/engine_resources.js:buildSinHashTable. The shader amplifies errors
   // from native GPU sin(), so keep both explicit JS float32 roundings.

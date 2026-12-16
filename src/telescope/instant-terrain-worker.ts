@@ -1,4 +1,6 @@
 import { prepareWorldKernel } from './world-kernel';
+import { caveWalker } from './cave-walker';
+import { sineTable } from './terrain-cave-cache';
 import { primePyramidWorkers } from './pyramid-workers';
 import { loadOnce } from './load-once';
 import { unpackClipInputs } from './clipping-transfer';
@@ -120,7 +122,7 @@ self.onmessage = ({ data }) => {
   const { id, type, token } = data;
   if (type === 'modules') {
     // Never make another seed, a restore or cancellation wait in the queue.
-    void Promise.allSettled([uploadModules(), viewportModule()]);
+    void Promise.allSettled([uploadModules(), viewportModule(), prepareWorldKernel()]);
     self.postMessage({ id });
     return;
   }
@@ -142,7 +144,7 @@ self.onmessage = ({ data }) => {
         // reaches the head of the queue. Reuse those workers first.
         if (data.helpers) primePyramidWorkers(data.helpers);
         const [, , { buildSinHashAndGrids }] = await uploadModules();
-        grids = { seed: data.seed, texture: buildSinHashAndGrids(data.seed) };
+        grids = { seed: data.seed, texture: buildSinHashAndGrids(data.seed, caveWalker(), sineTable()) };
         self.postMessage({ id });
       } else if (type === "prewarm") {
         await prewarm();
