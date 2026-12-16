@@ -153,6 +153,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   // modules arrive, reserve the second overview without competing for the
   // same bandwidth. Camera requests always bypass this background queue.
   let releaseOverview: (() => void) | undefined;
+  let restoring = false;
   const navbar = document.querySelector('.mapNavbar[data-navbar-loading]');
   if (navbar && typeof MutationObserver !== 'undefined') {
     const events = ['pointerdown', 'wheel', 'keydown', 'touchstart'];
@@ -169,7 +170,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     // A failed toolbar load must never strand the reserved images.
     const timer = setTimeout(resume, 2600);
     const observer = new MutationObserver(() => {
-      if (!navbar.hasAttribute('data-navbar-loading')) resume();
+      if (!restoring && !navbar.hasAttribute('data-navbar-loading')) resume();
     });
     observer.observe(navbar, { attributes: true, attributeFilter: ['data-navbar-loading'] });
     for (const name of events) window.addEventListener(name, resume, { capture: true, passive: true });
@@ -314,6 +315,10 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   }
   const stats = {
     prepareCamera, cameraReady,
+    // The saved view already covers the opening camera. Keep the extra
+    // overview queue behind live terrain until input or the first draw.
+    // Visible tiles always go through the independent camera queue above.
+    prioritizeRestore() { restoring = true; },
     // A failed tile no longer blocks navigation, but a coarser fallback
     // underneath it cannot count as complete detail in a measurement.
     cameraComplete: () => visitCamera(true, (item, level, x, y) =>

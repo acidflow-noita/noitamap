@@ -308,6 +308,44 @@ it('restores the live cave texture for the requested seed without a new terrain 
   } finally { releaseInstantTerrainBackend(); }
 });
 
+it('uses a tab reload hint for reading only and requires the exact verified generation', async () => {
+  const d = deps(); directContext(d);
+  vi.doMock('../src/telescope/telescope-data-bridge', () => ({ prefetchMaterialAtlas: vi.fn() }));
+  vi.doMock('../src/telescope/load-telescope', () => ({ loadTelescopeModules: async () => ({ materialAtlasMod: d }) }));
+  const { preloadPreviousTerrain, prewarmInstantTerrain, primeTerrainRestore, prepareInstantTerrain,
+    releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
+  const stored = JSON.stringify(['settings', 'revision', 123]);
+  const world = JSON.stringify(['settings', 'revision', 124]);
+  const read = vi.fn(() => JSON.stringify([stored, 4096]));
+  vi.stubGlobal('sessionStorage', { getItem: read, setItem: vi.fn() });
+  const { signal } = new AbortController();
+  try {
+    read.mockReturnValueOnce('invalid');
+    expect(preloadPreviousTerrain(42, 'settings', 'revision')).toBeUndefined();
+    expect(preloadPreviousTerrain(42, 'settings', 'new revision')).toBeUndefined();
+    expect(preloadPreviousTerrain(42, 'other settings', 'revision')).toBeUndefined();
+    expect(TestWorker.instances).toHaveLength(0);
+    expect(preloadPreviousTerrain(42, 'settings', 'revision')).toEqual(stored);
+    const worker = TestWorker.instances[0], request = worker.sent[0];
+    expect(request).toMatchObject({ type: 'restore-upload', seed: 42, world: stored, limit: 4096 });
+    expect(liquidSetup.probe).not.toHaveBeenCalled();
+    worker.reply({ id: request.id, upload: { obsolete: true } });
+    await prewarmInstantTerrain();
+    primeTerrainRestore(world, 42, signal);
+    const active = worker.sent.find(job => job.world === world);
+    expect(active).toBeDefined();
+    worker.reply({ id: active.id, upload: { fresh: true } });
+    await prepareInstantTerrain({ ...generation(42), worldCacheKey: world }, d);
+    expect(d.build).toHaveBeenCalledOnce();
+    expect(d.build).toHaveBeenCalledWith(expect.anything(), expect.anything(),
+      expect.objectContaining({ upload: { fresh: true } }));
+  } finally {
+    releaseInstantTerrainBackend();
+    vi.doUnmock('../src/telescope/load-telescope');
+    vi.doUnmock('../src/telescope/telescope-data-bridge');
+  }
+});
+
 it('overlaps a matching stored upload with startup and reuses its worker token for clipping', async () => {
   const d = deps(); directContext(d);
   const { prewarmInstantTerrain, primeTerrainRestore, prepareInstantTerrain, primeViewportClipping,

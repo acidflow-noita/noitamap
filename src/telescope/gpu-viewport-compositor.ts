@@ -241,7 +241,24 @@ function ownedTerrainRects(grid: Awaited<ReturnType<typeof packViewportClipping>
  * the GPU. Navigation performs no PNG encoding, bitmap transfer or readPixels. */
 export interface ViewportProgram {
   program?: WebGLProgram;
+  warming?: Promise<void>;
   released?: boolean;
+}
+
+/** A direct display already has a WebGL context. Link the clipping pass
+ * during the cache read, before any seed-specific textures are uploaded. */
+export function prewarmViewportProgram(gl: WebGL2RenderingContext, shared: ViewportProgram) {
+  if (shared.released || shared.program || shared.warming) return;
+  const program = gl.createProgram();
+  if (!program) return;
+  shared.warming = linkTerrainProgram(gl, program, vertex, fragment).then(() => {
+    if (!shared.released && !gl.isContextLost()) shared.program = program;
+  }).catch(() => {
+    // A missing or restored context gets the normal retry on first draw.
+  }).finally(() => {
+    if (shared.program !== program) gl.deleteProgram(program);
+    shared.warming = undefined;
+  });
 }
 
 export async function createGPUViewportCompositor(
@@ -251,6 +268,7 @@ export async function createGPUViewportCompositor(
   shared?: ViewportProgram,
 ) {
   const packed = prepared ?? await packViewportClipping(inputs, bounds, signal);
+  if (shared?.warming) await shared.warming;
   signal.throwIfAborted();
   const gl: WebGL2RenderingContext = renderer.gl;
   const maximum = gl.getParameter(gl.MAX_TEXTURE_SIZE);

@@ -67,8 +67,15 @@ export const addEventListenerForId = <K extends keyof HTMLElementEventMap>(
 
 const INTL_LOCALE_MAP: Record<string, string> = { br: 'pt-BR', zh: 'zh-CN' };
 
-export const formatDate = (d: string, locale?: string) =>
-  new Intl.DateTimeFormat(locale ? (INTL_LOCALE_MAP[locale] || locale) : undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(d));
+let dateFormat: { locale?: string; formatter: Intl.DateTimeFormat } | undefined;
+export const formatDate = (d: string, locale?: string) => {
+  if (!dateFormat || dateFormat.locale !== locale) {
+    const formatter = new Intl.DateTimeFormat(locale ? (INTL_LOCALE_MAP[locale] || locale) : undefined,
+      { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+    dateFormat = { locale, formatter };
+  }
+  return dateFormat.formatter.format(new Date(d));
+};
 
 export const getSpellAvailability = (spell: Spell, i18next: i18n): string => {
   if (!spell.isWandSpell && !spell.isPremadeWandSpell) {

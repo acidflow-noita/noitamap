@@ -5,7 +5,7 @@ import { transpileModule, ScriptTarget } from 'typescript';
 
 const translations = vi.hoisted(() => ({ language: 'en', t: (key: string) => `${translations.language}:${key}` }));
 vi.mock('../src/i18n', () => ({ default: translations }));
-import { createMapLinks, createMapSelectorRenderer, refreshBadgePopovers, refreshMapSelectorDate, updateMapLinkTranslations } from '../src/nav';
+import { createMapLinks, prepareMapMenu, createMapSelectorRenderer, refreshBadgePopovers, refreshMapSelectorDate, updateMapLinkTranslations } from '../src/nav';
 import { isDynamicMap } from "../src/data_sources/tile_data";
 import { getAllMapDefinitions } from '../src/data_sources/map_definitions';
 
@@ -26,6 +26,23 @@ beforeEach(() => {
 afterEach(() => { document.body.replaceChildren(); Popover.instances.clear(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('map navigation UI during camera movement', () => {
+  it('builds the hidden menu once, with the current map and language at first open', () => {
+    const button = document.querySelector<HTMLButtonElement>('#selector')!;
+    let current = 'dynamic-main-branch';
+    const menu = prepareMapMenu(button, () => current);
+    translations.language = 'ru';
+    current = 'nightmare-main-branch';
+    updateMapLinkTranslations();
+    expect(menu.childElementCount).toBe(0);
+    expect(Popover.instances.size).toBe(0);
+    button.dispatchEvent(new Event('show.bs.menu'));
+    const active = menu.querySelector('.active[aria-current="page"]');
+    expect(active?.getAttribute('data-map-key')).toBe(current);
+    expect(menu.querySelector('h2')?.textContent).toBe('ru:maps.groups.dynamic');
+    expect(Popover.instances.size).toBeGreaterThan(0);
+    button.dispatchEvent(new Event('show.bs.menu'));
+    expect(menu.querySelector('.active')).toBe(active);
+  });
   it('retains selector badges and registrations across repeated renders of the same map', () => {
     const root = document.getElementById('selector')!, render = createMapSelectorRenderer(root);
     render('dynamic-main-branch');

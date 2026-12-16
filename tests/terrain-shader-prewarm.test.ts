@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { prewarmViewportProgram, type ViewportProgram } from '../src/telescope/gpu-viewport-compositor';
 
 vi.mock("virtual:instant-terrain-shaders", () => ({
   TERRAIN_VS: "void main() {}",
@@ -63,6 +64,22 @@ function renderer() {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('links the viewport once per live context and drops a program completed after release', async () => {
+  const { gl } = context();
+  const shared: ViewportProgram = {};
+  prewarmViewportProgram(gl as any, shared);
+  prewarmViewportProgram(gl as any, shared);
+  await shared.warming;
+  expect(gl.linkProgram).toHaveBeenCalledOnce();
+  expect(shared.program).toBe(gl.createProgram.mock.results[0].value);
+  const obsolete: ViewportProgram = {};
+  prewarmViewportProgram(gl as any, obsolete);
+  obsolete.released = true;
+  await obsolete.warming;
+  expect(obsolete.program).toBeUndefined();
+  expect(gl.deleteProgram).toHaveBeenCalledWith(gl.createProgram.mock.results[1].value);
 });
 
 it("uses a default adapter when the preferred worker adapter is unavailable", () => {

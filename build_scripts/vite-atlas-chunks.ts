@@ -44,12 +44,13 @@ const filters: Record<string, string> = {
   e: 'spell:exploding_deer', pi: 'pillar:pillar_part_secretall',
 };
 
-/** The filter controls use nine tiny frames, even when every marker is
- * already painted in a Daily. Extract their exact source pixels at build time. */
-function filterIcons(sheet: Buffer, atlas: MarkerAtlas) {
+/** Extract the exact first frames used by the filters and the collected
+ * orb overlay. Reading the whole GPU sprite sheet back just for this icon
+ * can stall the first map frame. */
+function toolbarIcons(sheet: Buffer, atlas: MarkerAtlas) {
   const image = decode(sheet);
   if (image.channels !== 4 || image.depth !== 8) throw Error('Expected an RGBA sprite sheet');
-  return Object.fromEntries(Object.entries(filters).map(([type, key]) => {
+  return Object.fromEntries(Object.entries({ ...filters, collected: 'item:orbs/orb' }).map(([type, key]) => {
     const { x, y, w, h } = atlas[key];
     const pixels = new Uint8Array(w * h * 4);
     for (let row = 0; row < h; row++) {
@@ -70,7 +71,7 @@ function readAtlas(path: string, sheetPath: string, production: boolean) {
   const json = packed ? Buffer.from(JSON.stringify(atlas)) : original;
   return {
     json, sheet, packed: !!packed, parts: partitionAtlas(atlas),
-    icons: filterIcons(sheet, atlas),
+    icons: toolbarIcons(sheet, atlas),
     revision: createHash('sha256').update(json).digest('hex'),
     sheetRevision: createHash('sha256').update(sheet).digest('hex'),
   };
@@ -109,6 +110,7 @@ export function atlasChunksPlugin(root: string) {
       if (cached?.stamp !== stamp) cached = { stamp, value: readAtlas(path, sheetPath, production) };
       const { parts: chunks, sheet, json, packed, revision, sheetRevision, icons } = cached.value;
       if (id === '\0' + markerAtlas) {
+        const { collected, ...filters } = icons;
         const asset = (name: string, source: Uint8Array) =>
           'import.meta.ROLLUP_FILE_URL_' + this.emitFile({ type: 'asset', name, source });
         const files = packed
@@ -118,7 +120,8 @@ export function atlasChunksPlugin(root: string) {
         return `${files}
           export const revision = ${JSON.stringify(revision)};
           export const sheetRevision = ${JSON.stringify(sheetRevision)};
-          export const filterIcons = ${JSON.stringify(icons)};`;
+          export const collectedOrbIcon = ${JSON.stringify(collected)};
+          export const filterIcons = ${JSON.stringify(filters)};`;
       }
       if (id === ATLAS) {
         return `const parts = await Promise.all([${chunks.map((_, i) => `import(${JSON.stringify(PUBLIC_PART + i)})`).join(",")}]);\nexport default Object.assign({}, ...parts.map(part => part.default));`;

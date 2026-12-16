@@ -12,6 +12,7 @@ import { worldBounds } from './viewport-clipping-key';
 import { prepareTerrainPlane } from "./terrain-planes";
 import { serializeTileLayer } from "./tile-layer-cache";
 import { scheduleTerrainWork } from "./terrain-work-queue";
+import { createGenerationCheckpoint } from './generation-task';
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 
 const viewportCompositor = loadOnce(() => import('./gpu-viewport-compositor'));
@@ -165,6 +166,7 @@ interface Slot {
     world: string; seed: number; limit: number; token: number;
     worker: InstantTerrainWorkerClient;
     result: Promise<any>;
+    claim?(signal: AbortSignal): void;
     detach(): void;
     cancel(): void;
   };
@@ -346,6 +348,9 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
         await prewarmTerrainShader(probe);
         if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
         slot.main = probe; slot.bareMain = true;
+        if (slot.restore) void viewportCompositor().then(api => {
+          if (!slot.released && !probe.gl.isContextLost()) api.prewarmViewportProgram(probe.gl, slot.viewportProgram ??= {});
+        }).catch(() => {});
         probe.canvas.addEventListener('webglcontextlost', () => {
           if (slot.released) return;
           if (slot.viewportProgram) slot.viewportProgram.released = true;
@@ -422,6 +427,33 @@ export function prewarmInstantTerrain(options: { workerOnly?: boolean } = {}): P
   });
 }
 
+const previousTerrain = 'noitamap-previous-terrain';
+
+/** On F5 the last upload can be decompressed in parallel with the first
+ * generation read, before creating a display context. The session hint
+ * cannot publish anything. The actual header and GPU limit still have to
+ * match before the renderer adopts the result. */
+export function preloadPreviousTerrain(seed: number, key: string, revision: string) {
+  if (sharedSlot?.worker || sharedSlot?.main || sharedSlot?.released) return;
+  try {
+    const raw = sessionStorage.getItem(previousTerrain);
+    if (!raw || raw.length > 8192) return;
+    const [world, limit] = JSON.parse(raw);
+    if (typeof world !== 'string' || !Number.isSafeInteger(limit) || limit < 1 || limit > 65536) return;
+    const [owner, version, started] = JSON.parse(world);
+    if (owner !== key || version !== revision || !Number.isSafeInteger(started) ||
+        world !== JSON.stringify([key, revision, started])) return;
+    requestRestore(getSlot(), world, seed, limit);
+    // The caller already installed the asset interceptors. Start the actual
+    // atlas decode as well as the read, independently of the shader link.
+    void Promise.allSettled([sharedTerrain(), viewportCompositor(), gpuReady(),
+      import('./telescope-data-bridge').then(api => api.prefetchMaterialAtlas()),
+      import('./load-telescope').then(api => api.loadTelescopeModules(true))
+        .then(telescope => telescope.materialAtlasMod.initMaterialAtlas())]);
+    return world as string;
+  } catch { /* A private tab or blocked worker can use normal restoration. */ }
+}
+
 /** Read one candidate upload while the rest of a generation is still in IDB.
  * This never starts a renderer. Only a complete matching generation can use
  * the upload, with its original worker token for later clipping requests. */
@@ -430,24 +462,44 @@ export function primeTerrainRestore(world: string, seed: number, signal: AbortSi
   if (!slot?.direct || slot.released || slot.preparing?.size || signal.aborted) return;
   const gl = (slot.probe ?? slot.main)?.gl;
   if (!gl || gl.isContextLost?.()) return;
-  slot.restore?.cancel();
   const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   if (!limit) return;
+  const pending = slot.restore;
+  if (pending?.claim && pending.worker === slot.worker && pending.world === world &&
+      pending.limit === limit && pending.seed === seed) {
+    pending.claim(signal);
+    performance.mark?.('noitamap.terrain.early-read');
+    return pending.cancel;
+  }
+  pending?.cancel();
+  return requestRestore(slot, world, seed, limit, signal);
+}
+
+function requestRestore(slot: Slot, world: string, seed: number, limit: number, signal?: AbortSignal) {
   const token = ++nextToken, controller = new AbortController();
   const worker = slot.worker ??= new InstantTerrainWorkerClient();
   const result = worker.request('restore-upload', { token, limit, world, seed }, controller.signal)
     .catch(() => undefined); // Failed speculation retries the regular restore path.
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   const detach = () => {
+    clearTimeout(timeout);
     if (slot.restore?.token === token) slot.restore = undefined;
-    signal.removeEventListener('abort', cancel);
+    signal?.removeEventListener('abort', cancel);
   };
   const cancel = () => {
     if (slot.restore?.token !== token) return;
     detach();
     controller.abort();
   };
-  slot.restore = { world, seed, limit, token, worker, result, detach, cancel };
-  signal.addEventListener('abort', cancel, { once: true });
+  const claim = (owner: AbortSignal) => {
+    clearTimeout(timeout);
+    signal = owner;
+    signal.addEventListener('abort', cancel, { once: true });
+    if (slot.restore?.token === token) slot.restore.claim = undefined;
+  };
+  slot.restore = { world, seed, limit, token, worker, result, detach, cancel, claim };
+  if (signal) claim(signal);
+  else timeout = setTimeout(cancel, 5000);
   return cancel;
 }
 
@@ -663,6 +715,7 @@ export async function prepareInstantTerrain(
               worldCacheKey: gen.worldCacheKey,
               upload,
               checkCurrent: current,
+              uploadCheckpoint: restore && useParallelPipeline() ? createGenerationCheckpoint() : undefined,
             },
           );
           current();
@@ -670,6 +723,13 @@ export async function prepareInstantTerrain(
             throw new Error(
               slot.main.failed || "WebGL2 terrain resources unavailable",
             );
+          if (slot.direct && plane === 0 && gen.worldCacheKey && !daily && !gen.isNGP &&
+              gen.gameMode === 'normal' && gen.parallelWorlds?.length === 3 && useParallelPipeline()) {
+            try {
+              const gl = slot.main.gl;
+              sessionStorage.setItem(previousTerrain, JSON.stringify([gen.worldCacheKey, gl.getParameter(gl.MAX_TEXTURE_SIZE)]));
+            } catch { /* Restore hints are optional. */ }
+          }
           return {
             backend: slot.direct ? "main-gpu" : "main",
             direct: slot.direct,

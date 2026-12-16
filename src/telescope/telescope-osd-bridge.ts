@@ -1,4 +1,5 @@
 import { wrapsCaveTexture } from "virtual:noitamap-telescope-asset-identity";
+import { collectedOrbIcon } from "virtual:noitamap-marker-atlas";
 import { primeSearchText } from '../search/world-search';
 import { entranceBackdrops } from './entrance-backdrops';
 import { loadOnce } from './load-once';
@@ -1863,8 +1864,9 @@ function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false):
     return `${scene.key}|${version}|${scope}|${vk || (waterCave ? 'biome=watercave' : '')}|${scene.x ?? 0},${scene.y ?? 0}|${+background},${+mid}`;
   }
   if (pitPart(scene.key) >= 0) return `${scene.key}|${seed}|${vk}`;
-  const mat = vk.split('&').filter(p => p && !p.startsWith('biome='));
-  const key = mat.length ? `${scene.key}|${mat.join('&')}` : scene.key;
+  const material = !vk || (vk.startsWith('biome=') && !vk.includes('&')) ? ''
+    : vk.split('&').filter(p => p && !p.startsWith('biome=')).join('&');
+  const key = material ? `${scene.key}|${material}` : scene.key;
   if (scene.key === 'general/orbroom' || scene.key.startsWith('general/orbroom#')) {
     const layers = pixelSceneConfig.layerOverrides.orbroom ?? pixelSceneConfig.layerOverrides['general/orbroom'];
     const { background, mid, visual } = { ...pixelSceneConfig.layers, ...layers };
@@ -2148,7 +2150,13 @@ async function buildSceneBitmaps(
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
   const separateEdges = detailOnTop && generationId !== null && useRenderPerfGeneration();
   const renderKey = (scene: PixelScene) => {
-    if (separateEdges) return selection?.keys?.get(scene) ?? separateArtKey(scene, result.seed);
+    if (separateEdges) {
+      const hit = selection?.keys?.get(scene);
+      if (hit !== undefined) return hit;
+      const key = separateArtKey(scene, result.seed);
+      selection?.keys?.set(scene, key);
+      return key;
+    }
     const key = sceneRenderKey(scene, result.seed, separateEdges);
     if (!scene.entranceParts && !isWaterCaveLayout(scene.key) && !exitCapsuleBackgrounds.has(scene.key) && !biomeShopVisualPath(scene.key) && scene.key !== 'general/orbroom#floor') return key;
     return key + (detailOnTop ? '|undressed' : '|world=' + contextKey);
@@ -5161,11 +5169,14 @@ export async function renderGenerationResult(
     // reuse a filter predicate that cannot be represented by the cache key.
     const config = sceneFilterConfig(result);
     filter = config && JSON.stringify(config);
-    if (inventory && config) {
+    const restoredRegular = restoreTerrain && !result.isNGP && !result.dailySeed && result.gameMode === 'normal' &&
+      result.parallelWorlds.length === 3 && useParallelPipeline();
+    if ((inventory || restoredRegular) && config) {
       // Select each immutable placement once for the mask, edge and art
       // consumers. Unkeyed user predicates still run per consumer.
       const captured: PixelScene[] = [];
-      selection = compiledScenes(result) ?? { visible: renderableScenes(result, captured), captured };
+      selection = compiledScenes(result) ?? { visible: renderableScenes(result, captured), captured,
+        keys: restoredRegular ? new Map() : undefined };
     }
     if (restoreTerrain && filter && glTerrainDeps) primeSavedClip(result, glTerrainDeps, filter);
     if (selection?.keys && glTerrainDeps && hasEarlyMaterialGrid(result)) {
@@ -5654,6 +5665,7 @@ export async function getPOISpriteFirstFrame(poi: ParticleIconPOI & {
   const keyRawOut = applySpoilerFree(rootRawKey, atlas);
   const finalKeys = keyRawOut !== rootRawKey ? [keyRawOut] : Array.isArray(rawKey) ? rawKey : [rawKey];
   const key = finalKeys[0];
+  if (key === 'item:orbs/orb' && finalKeys.length === 1) return collectedOrbIcon;
 
   // Cache key includes spoiler-free state to avoid stale entries
   const cacheKey = `${key}:${isSpoilerFree() ? 'sf' : 'ns'}`;

@@ -274,7 +274,12 @@ export class SharedInstantTerrainResources {
       }
       const pairs = opts.upload?.pairs;
       const { GW, GH } = engine.lattice;
-      this.common = {
+      // Several large texture uploads can otherwise consume the same task as
+      // the cache reply and input events. Each group binds its own textures.
+      // Check the generation again before issuing any more GL commands.
+      const afterMaterials = opts.uploadCheckpoint?.();
+      if (afterMaterials) { await afterMaterials; current(); }
+      const region = {
         atlas: own(createRegionAtlasTexture(gl, resources.atlas)),
         regionMeta: own(createRegionMetaTexture(gl, resources.regions)),
         palette: own(createPaletteTexture(gl, resources.paletteLUT)),
@@ -286,6 +291,11 @@ export class SharedInstantTerrainResources {
           ),
         ),
         cov: own(pairs ? createR32FTexture(gl, pairs) : createCoverageLatticeTexture(gl, engine.lattice)),
+      };
+      const afterAtlas = opts.uploadCheckpoint?.();
+      if (afterAtlas) { await afterAtlas; current(); }
+      this.common = {
+        ...region,
         latMat: own(pairs?.indices instanceof Uint8Array
           ? createRegionAtlasTexture(gl, { width: GW, height: GH, data: pairs.indices })
           : createMaterialLatticeTexture(gl, pairs ? { GW, GH, mat: pairs.indices } : engine.lattice)),

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { clearOpeningCamera, saveOpeningCamera, showOpeningCamera } from '../src/telescope/opening-camera';
+import { clearOpeningCamera, primeOpeningCamera, saveOpeningCamera, showOpeningCamera } from '../src/telescope/opening-camera';
 
 const { entries } = vi.hoisted(() => ({ entries: new Map<string, any>() }));
 vi.mock('../src/telescope/map-image-cache', () => ({ MapImageCache: class {
@@ -77,6 +77,38 @@ it('keeps the camera in three original grids and restores them in the same order
   expect(f.imgs()[1].style.transform).toBe(f.layers.terrain.style.transform);
   expect(f.imgs().every(img => img.style.pointerEvents === 'none')).toBe(true);
   clearOpeningCamera(f.osd);
+  expect(f.imgs()).toHaveLength(0);
+  expect(f.revoke).toHaveBeenCalledTimes(3);
+  f.lifetime.abort();
+});
+
+it('decodes a reload before the header arrives but never displays it without a matching owner', async () => {
+  const f = fixture();
+  await f.save();
+  primeOpeningCamera(f.osd, 'run');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.decode).toHaveBeenCalledTimes(3);
+  expect(f.imgs()).toHaveLength(0);
+  await f.show();
+  expect(f.decode).toHaveBeenCalledTimes(3);
+  expect(f.imgs()).toHaveLength(3);
+  clearOpeningCamera(f.osd);
+  primeOpeningCamera(f.osd, 'run');
+  await vi.advanceTimersByTimeAsync(1);
+  await f.show('other');
+  expect(f.imgs()).toHaveLength(0);
+  expect(f.revoke).toHaveBeenCalledTimes(6);
+  f.lifetime.abort();
+});
+
+it.each(['viewport', 'expiry', 'destroy'])('discards an unused warm camera after %s', async change => {
+  const f = fixture();
+  await f.save();
+  primeOpeningCamera(f.osd, 'run');
+  await vi.advanceTimersByTimeAsync(1);
+  if (change === 'viewport') { f.geometry.x++; await f.show(); }
+  else if (change === 'destroy') f.raise('before-destroy');
+  else await vi.advanceTimersByTimeAsync(5000);
   expect(f.imgs()).toHaveLength(0);
   expect(f.revoke).toHaveBeenCalledTimes(3);
   f.lifetime.abort();

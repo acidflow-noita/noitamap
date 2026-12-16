@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { decode } from 'fast-png';
 import { expect, it } from 'vitest';
-import { filterIcons } from 'virtual:noitamap-marker-atlas';
+import { collectedOrbIcon, filterIcons } from 'virtual:noitamap-marker-atlas';
 import { FIRST_FRAME_SIZE } from '../src/telescope/marker-projection';
 
-it('preserves the nine filter icons byte-for-byte, including first-frame crops and transparent RGB', () => {
+it('preserves filter icons and the collected orb, including first-frame crops and transparent RGB', () => {
   const sheet = decode(readFileSync('public/assets/spritesheet.png'));
   const atlas = JSON.parse(readFileSync('src/data/atlas.json', 'utf8'));
   const names = {
@@ -13,9 +13,10 @@ it('preserves the nine filter icons byte-for-byte, including first-frame crops a
     e: 'spell:exploding_deer', pi: 'pillar:pillar_part_secretall',
   };
   expect(Object.keys(filterIcons).sort()).toEqual(Object.keys(names).sort());
-  for (const [type, key] of Object.entries(names)) {
-    expect(filterIcons[type]).toMatch(/^data:image\/png;base64,/);
-    const icon = decode(Buffer.from(filterIcons[type].split(',')[1], 'base64'));
+  const icons: Record<string, string> = { ...filterIcons, collected: collectedOrbIcon };
+  for (const [type, key] of Object.entries({ ...names, collected: 'item:orbs/orb' })) {
+    expect(icons[type]).toMatch(/^data:image\/png;base64,/);
+    const icon = decode(Buffer.from(icons[type].split(',')[1], 'base64'));
     const entry = atlas[key], { w, h } = FIRST_FRAME_SIZE[key] ?? entry;
     expect([icon.width, icon.height, icon.channels], type).toEqual([w, h, 4]);
     for (let y = 0; y < h; y++) {

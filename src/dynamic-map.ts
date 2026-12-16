@@ -2,10 +2,8 @@ import { provenance as sceneRevision } from "virtual:noitamap-telescope-asset-id
 import { telescopeCacheKey } from "./telescope/cache-identity";
 import { warmMarkerWorker, discardMarkerWorker } from './telescope/marker-worker-client';
 import { sceneArtists, releaseSceneArtists } from './telescope/scene-art-client';
-import { clearOpeningCamera, saveOpeningCamera, showOpeningCamera } from './telescope/opening-camera';
+import { clearOpeningCamera, saveOpeningCamera, showOpeningCamera, openingKey } from './telescope/opening-camera';
 import { restingSurfaces } from './telescope/terrain-display';
-import { isSkipCreatures } from './skip-creatures';
-import { isSpoilerFree } from './spoiler-free';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
 import { releaseCpuTerrainWorkers } from './telescope/cpu-terrain-client';
 import { dailyMapPrefix } from "./telescope/daily-bake-status";
@@ -64,12 +62,6 @@ import {
 import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult, type BakedSky, type WorldRenderIds } from "./telescope/baked-dzi-loader";
 import { perkNameKey } from "./telescope/perk-i18n";
 import { gameTranslator } from "./game-translations/translator";
-
-function openingKey(world: string) {
-  const query = new URLSearchParams(window.location.search);
-  return JSON.stringify([world, isSimplisticBackground(), isSkipCreatures(), isSpoilerFree(),
-    query.get('sun'), query.get('weatherAt')]);
-}
 
 // ─── Types & state ───────────────────────────────────────────────────────────
 

@@ -1,5 +1,14 @@
+import { isSkipCreatures } from '../skip-creatures';
+import { isSpoilerFree } from '../spoiler-free';
+import { isSimplisticBackground } from '../simplistic-background';
 import { MapImageCache } from './map-image-cache';
 import type { MapSurfaces } from './terrain-display';
+
+export function openingKey(world: string) {
+  const query = new URLSearchParams(window.location.search);
+  return JSON.stringify([world, isSimplisticBackground(), isSkipCreatures(), isSpoilerFree(),
+    query.get('sun'), query.get('weatherAt')]);
+}
 
 type Plane = { width: number; height: number; bytes: number };
 interface Snapshot {
@@ -92,31 +101,17 @@ function displayTerrain(image: HTMLImageElement) {
   }
 }
 
-/** An opening picture is disposable. It never satisfies terrain, marker,
- * search or navigation readiness, nor does it hold up the live renderer. */
-export async function showOpeningCamera(viewer: any, world: string, signal: AbortSignal) {
-  const osd = viewer.viewer ?? viewer;
-  if (signal.aborted || !osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
-  clearOpeningCamera(viewer);
-  const key = cameraKey(osd, world);
-  if (!key) return;
+function decodeCamera(key: string, target: HTMLCanvasElement) {
   const urls: string[] = [];
-  let closed = false, container: HTMLDivElement | undefined;
-  const close = () => {
+  let closed = false;
+  const cancel = () => {
     if (closed) return;
     closed = true;
-    opening.delete(osd);
-    container?.remove();
     for (const url of urls) URL.revokeObjectURL(url);
-    for (const name of [...cameraEvents, ...retireEvents]) osd.removeHandler(name, close);
-    signal.removeEventListener('abort', close);
   };
-  opening.set(osd, close);
-  signal.addEventListener('abort', close, { once: true });
-  for (const name of [...cameraEvents, ...retireEvents]) osd.addHandler(name, close);
-  try {
+  const images = (async () => {
     const entry = await cache.get(key);
-    if (closed || !entry || !valid(entry.meta, entry.blob.size, osd.drawer.canvas)) return close();
+    if (closed || !entry || !valid(entry.meta, entry.blob.size, target)) return;
     const { planes, transform, clip, smoothing } = entry.meta;
     let offset = 0;
     const images = await Promise.all(planes.map(async ({ bytes, width, height }, index) => {
@@ -138,6 +133,62 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
       if (image.naturalWidth !== width || image.naturalHeight !== height) throw Error('Invalid opening image dimensions');
       return image;
     }));
+    return images;
+  })().catch(() => { cancel(); return undefined; });
+  return { key, images, cancel };
+}
+
+const waiting = new WeakMap<object, ReturnType<typeof decodeCamera> & { detach(): void }>();
+
+/** Begin decoding in the previous tab's exact projection. The verified
+ * cache header remains the only path to showing those pixels. */
+export function primeOpeningCamera(viewer: any, world: string) {
+  const osd = viewer.viewer ?? viewer;
+  if (!osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
+  const key = cameraKey(osd, world);
+  if (!key) return;
+  const old = waiting.get(osd);
+  if (old) { old.detach(); old.cancel(); }
+  const prepared = decodeCamera(key, osd.drawer.canvas);
+  const detach = () => {
+    clearTimeout(timeout);
+    osd.removeHandler('before-destroy', discard);
+    waiting.delete(osd);
+  };
+  const discard = () => { detach(); prepared.cancel(); };
+  const timeout = setTimeout(discard, 5000);
+  osd.addHandler('before-destroy', discard);
+  waiting.set(osd, { ...prepared, detach });
+}
+
+/** An opening picture is disposable. It never satisfies terrain, marker,
+ * search or navigation readiness, nor does it hold up the live renderer. */
+export async function showOpeningCamera(viewer: any, world: string, signal: AbortSignal) {
+  const osd = viewer.viewer ?? viewer;
+  if (signal.aborted || !osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
+  clearOpeningCamera(viewer);
+  const key = cameraKey(osd, world);
+  if (!key) return;
+  const primed = waiting.get(osd);
+  primed?.detach();
+  if (primed && primed.key !== key) primed.cancel();
+  const prepared = primed?.key === key ? primed : decodeCamera(key, osd.drawer.canvas);
+  let closed = false, container: HTMLDivElement | undefined;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    opening.delete(osd);
+    container?.remove();
+    prepared.cancel();
+    for (const name of [...cameraEvents, ...retireEvents]) osd.removeHandler(name, close);
+    signal.removeEventListener('abort', close);
+  };
+  opening.set(osd, close);
+  signal.addEventListener('abort', close, { once: true });
+  for (const name of [...cameraEvents, ...retireEvents]) osd.addHandler(name, close);
+  try {
+    const images = await prepared.images;
+    if (!images) return close();
     if (closed || key !== cameraKey(osd, world)) return close();
     container = document.createElement('div');
     container.setAttribute('aria-hidden', 'true');

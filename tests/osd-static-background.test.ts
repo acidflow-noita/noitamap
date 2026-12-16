@@ -265,7 +265,7 @@ it('loads native destination tiles while displaying a wide view and releases nav
   } finally { f.close(); }
 });
 
-for (const trigger of ['controls', 'wheel', 'terrain']) {
+for (const trigger of ['controls', 'wheel', 'terrain', 'restore-wheel', 'restore-terrain']) {
   it('admits detail before the second static overview until ' + trigger, async () => {
     const nav = document.createElement('nav');
     nav.className = 'mapNavbar';
@@ -282,9 +282,15 @@ for (const trigger of ['controls', 'wheel', 'terrain']) {
       });
       expect(levels()).toEqual([9, 17]);
       expect(stats.tiles).toBe(21);
+      if (trigger.startsWith('restore-')) {
+        stats.prioritizeRestore();
+        nav.removeAttribute('data-navbar-loading');
+        await new Promise(done => setTimeout(done, 20));
+        expect(levels()).toEqual([9, 17]);
+      }
       if (trigger === 'controls') nav.removeAttribute('data-navbar-loading');
-      if (trigger === 'wheel') window.dispatchEvent(new WheelEvent('wheel'));
-      if (trigger === 'terrain') f.viewer.raiseEvent('terrain-ready', {});
+      if (trigger.endsWith('wheel')) window.dispatchEvent(new WheelEvent('wheel'));
+      if (trigger.endsWith('terrain')) f.viewer.raiseEvent('terrain-ready', {});
       await vi.waitFor(() => {
         expect(stats.pending).toBe(0);
         expect(stats.readyTiles).toBe(21);

@@ -214,9 +214,20 @@ export const createMapLinks = (selectedMap?: string): HTMLDivElement => {
   return navLinks;
 };
 
+/** Bootstrap emits show before calculating the menu geometry or moving
+ * keyboard focus. The closed toolbar only needs the current map's badges. */
+export function prepareMapMenu(toggle: HTMLButtonElement, selected: () => string) {
+  const links = assertElementById('navLinksList', HTMLDivElement);
+  const populate = () => refreshBadgePopovers(createMapLinks(selected()));
+  if (toggle.getAttribute('aria-expanded') === 'true') populate();
+  else toggle.addEventListener('show.bs.menu', populate, { once: true });
+  return links;
+}
+
 // Function to update map link translations
 export const updateMapLinkTranslations = (): void => {
   const navLinks = assertElementById('navLinksList', HTMLDivElement);
+  if (!navLinks.querySelector('[data-map-key]')) return;
   for (const [mapName, def] of getAllMapDefinitions()) {
     const link = navLinks.querySelector(`[data-map-key="${mapName}"]`) as HTMLAnchorElement | null;
     if (!link) continue;

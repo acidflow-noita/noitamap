@@ -1,4 +1,5 @@
 import { prepareScenePixelInputs } from './telescope/prepared-scene-pixels';
+import { openingKey, primeOpeningCamera } from './telescope/opening-camera';
 import type { AppOSD } from './app_osd';
 import { fetchDailySeed, fetchPreviousDailySeed } from './data_sources/daily_seed';
 import { dynamicGameMode, isDynamicMap, NIGHTMARE_DEFAULT_SEED, type DynamicGameMode, type MapName } from './data_sources/tile_data';
@@ -11,6 +12,10 @@ import { isLocalBakeView } from './telescope/baked-dzi-loader';
 import { initTelescope, prewarmParallelWorlds } from './telescope/telescope-adapter';
 import { TELESCOPE_VERSION } from './telescope/telescope-cache-version';
 import { getCachedGeneration } from './telescope/tile-cache';
+import { useParallelPipeline } from './telescope/parallel-pipeline';
+import { telescopeCacheKey } from './telescope/cache-identity';
+import { preloadPreviousTerrain } from './telescope/instant-terrain-backend';
+import { provenance as sceneRevision } from 'virtual:noitamap-telescope-asset-identity';
 import { decodeUnlocks, getUnlocksFromURL, getUrlUnlockKind } from './unlocks';
 
 export function generationCacheKey(seed: number, unlockKey: string, isDaily: boolean, mode: DynamicGameMode, ngPlus = 0): string {
@@ -72,6 +77,13 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
     return;
   }
   const key = generationCacheKey(seed, generationSettings(false, true).unlockKey, false, mode, level);
+  if (mode === 'normal' && !level && !isLightMode() && useParallelPipeline()) {
+    const prior = preloadPreviousTerrain(seed, telescopeCacheKey(key, true), sceneRevision);
+    if (prior) {
+      opened.osd.viewer?.staticBackgroundResidency?.prioritizeRestore?.();
+      primeOpeningCamera(opened.osd, openingKey(prior));
+    }
+  }
   let header: Parameters<ObserveTerrain>[0] | undefined, observer: ObserveTerrain | undefined;
   const pending = getCachedGeneration(key, identity => {
     header = identity;

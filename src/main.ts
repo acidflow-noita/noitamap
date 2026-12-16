@@ -189,7 +189,7 @@ import { overlayToShort } from "./data_sources/param-mappings";
 import { UnifiedSearch } from "./search/unifiedsearch";
 import { asMapName, dynamicGameMode, isDynamicMap, NG_PLUS_MAP, ngPlusForMap, NIGHTMARE_DEFAULT_SEED, type MapName } from "./data_sources/tile_data";
 import { addEventListenerForId, assertElementById, debounce } from "./util";
-import { createMapLinks, createMapSelectorRenderer, refreshMapSelectorDate, updateMapLinkTranslations, NAV_LINK_IDENTIFIER } from "./nav";
+import { prepareMapMenu, createMapSelectorRenderer, refreshMapSelectorDate, updateMapLinkTranslations, NAV_LINK_IDENTIFIER } from "./nav";
 import { initMouseTracker } from "./mouse_tracker";
 import { isSpoilerFree, setSpoilerFree, onSpoilerFreeChange, isBakedSeedView } from "./spoiler-free";
 import { isLightMode, setLightMode } from "./light-mode";
@@ -1174,6 +1174,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     if (renderedMap === state.map) return;
     renderedMap = state.map;
     updateDynamicUIVisibility(state.map);
+    updateMapSelectorText(state.map);
 
     const currentMapLink = document.querySelector(`#navLinksList [data-map-key='${state.map}']`);
 
@@ -1189,8 +1190,6 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     currentMapLink.classList.add("active");
     currentMapLink.setAttribute("aria-current", "page");
 
-    // Update button text to show current map name
-    updateMapSelectorText(state.map);
   });
 
   const modNavigation = createModNavigation({
@@ -1234,7 +1233,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   });
 
   // respond to changes of map
-  const mapLinksUL = createMapLinks(app.getMap());
+  const mapLinksUL = prepareMapMenu(mapSelectorButton, () => app.getMap());
   mapLinksUL.addEventListener("click", (ev) => {
     if (!(ev.target instanceof HTMLElement)) return;
 

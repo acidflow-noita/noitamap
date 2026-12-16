@@ -4,6 +4,8 @@ import { updateMapLinkTranslations } from './nav';
 import { refreshOverlayTranslations } from './data_sources/overlays';
 import { refreshSearchTranslations } from './main';
 
+let pendingRefresh: ReturnType<typeof setTimeout> | undefined;
+
 export function updateTranslations() {
   // Programmatic popovers retain their configuration and translate themselves.
   // Keep their live panels too: removing only the DOM leaves Bootstrap holding
@@ -89,7 +91,11 @@ export function updateTranslations() {
     new bootstrap.Tooltip(tooltipTriggerEl);
   });
 
-  setTimeout(() => {
+  // The initial fallback and the selected language can resolve in the
+  // same turn. Rebuild dependent controls once for the latest language.
+  clearTimeout(pendingRefresh);
+  pendingRefresh = setTimeout(() => {
+    pendingRefresh = undefined;
     // Update map link translations
     updateMapLinkTranslations();
 

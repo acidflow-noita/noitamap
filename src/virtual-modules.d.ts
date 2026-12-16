@@ -52,6 +52,7 @@ declare module "virtual:noitamap-asset-pages" {
 }
 declare module "virtual:noitamap-marker-atlas" {
   export const filterIcons: Record<string, string>;
+  export const collectedOrbIcon: string;
   export const sheetUrl: string;
   export const sheetRevision: string;
   export const revision: string;
