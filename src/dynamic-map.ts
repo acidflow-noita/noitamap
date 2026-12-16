@@ -42,7 +42,8 @@ import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import { createGenerationCheckpoint, yieldGenerationTask, yieldMapTask } from './telescope/generation-task';
 import { projectCompiledSearch, type CompiledLabels } from './telescope/compiled-search';
 import { assignPoiIds } from './telescope/poi-ids';
-import { startMarkerFeed } from './telescope/poi-spatial-index';
+import { loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
+import { warmMarkerPainter } from './telescope/marker-art';
 import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
 import { applyOrbCollection } from './telescope/orb-collection';
 import { sendInventoryPages, type WorldInventory } from './telescope/world-inventory';
@@ -179,6 +180,9 @@ export function prepareSeedEntry(viewer: any) {
     // Start the stamp lookup import in the page realm too. It only needs
     // the installed archive hooks and never reads an unsubmitted seed.
     void primeEntranceLookup().catch(() => {});
+    const osd = viewer.viewer ?? viewer;
+    if (osd.viewport?.getZoom?.(true) * osd.drawer?.canvas?.width < .04)
+      void loadSpritesheetAndAtlas().then(({ spritesheet }) => warmMarkerPainter(spritesheet, signal)).catch(() => {});
     warmMarkerWorker();
     sceneArtists()?.primeEntrance();
   };
@@ -717,7 +721,7 @@ async function runDynamicMapRequest(
 
     // Terrain and artwork can already consume the final scene coordinates.
     // Only marker projection, persistence and search need stable link IDs.
-    const feed = parallel && freshPages ? startMarkerFeed(result, signal, freshPages) : undefined;
+    const feed = parallel && freshPages ? startMarkerFeed(result, signal, freshPages, viewer) : undefined;
     const inventory = compiled ? sendInventoryPages(compiled, signal, feed) : assignPoiIds(result.poisByPW, signal, feed);
     if (parallel) {
       void inventory.catch(() => {}); // Joined by the owning render below.

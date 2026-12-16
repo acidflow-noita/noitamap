@@ -13,6 +13,7 @@ import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import { createMarkerArt } from './marker-art';
 import { markerSheetSource } from './marker-sheet';
+import { drawMarkerLayers, type DrawSprite } from './marker-layers';
 import { paintMarkerSprite } from './marker-paint';
 import { createPaintOrder } from './paint-order';
 import { drawViewportArt } from "./viewport-art";
@@ -84,15 +85,12 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     return results.length > 0;
   };
 
-  type DrawSprite = (sx: number, sy: number, w: number, h: number, x: number, y: number, dw: number, dh: number, rotated: boolean) => void;
   function markerSprites(id: number, bx: number, by: number, drawScale: number, minPixels: number, emit: DrawSprite) {
     const item = items?.[id], offset = id * 6;
     if (!table && !item) return;
     const sprite = table ? table.sprites[table.references[offset + 4]] : item!.spriteKey;
-    const rawKeysRaw = Array.isArray(sprite) ? sprite : [sprite];
-    const rootKey = rawKeysRaw[0];
+    const rootKey = Array.isArray(sprite) ? sprite[0] : sprite;
     const atlasKeyScrubbed = applySpoilerFree(rootKey, atlas);
-    const drawKeys = (atlasKeyScrubbed !== rootKey) ? [atlasKeyScrubbed] : rawKeysRaw;
 
     // "Alive" wands (Taikasauva): wand atlas sprites are baked tip-up, so an
     // extra 90deg CCW rotation makes the in-world sprite point left, marking
@@ -102,45 +100,9 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     const h = table ? table.coordinates[offset + 3] : item!.h;
     const osdX = table ? table.coordinates[offset] : item!.osdX;
     const osdY = table ? table.coordinates[offset + 1] : item!.osdY;
-
-    let isMain = true;
-    let rootW = 0;
-    let rootH = 0;
-    let rootOX = 0;
-    let rootOY = 0;
-
-    for (const k of drawKeys) {
-      const atlasEntry = atlas[k];
-      if (!atlasEntry) continue;
-
-      const srcW = atlasEntry.w;
-      const srcH = atlasEntry.h;
-
-      if (isMain) {
-        isMain = false;
-        // When spoiler-free swaps the sprite, use the replacement sprite's
-        // own pixel dimensions (item.w/h are pixel dims from the original atlas entry).
-        rootW = atlasKeyScrubbed !== rootKey ? srcW : w;
-        rootH = atlasKeyScrubbed !== rootKey ? srcH : h;
-        rootOX = atlasEntry.ox ?? rootW / 2;
-        rootOY = atlasEntry.oy ?? rootH / 2;
-      }
-
-      const l_ox = atlasEntry.ox ?? srcW / 2;
-      const l_oy = atlasEntry.oy ?? srcH / 2;
-      const itemLocalX = osdX - originX + (l_ox - rootOX);
-      const itemLocalY = osdY - originY + (l_oy - rootOY);
-
-      const drawX = (itemLocalX - bx - l_ox) * drawScale;
-      const drawY = (itemLocalY - by - l_oy) * drawScale;
-      const drawW = srcW * drawScale;
-      const drawH = srcH * drawScale;
-
-      // Tiled overviews retain their historical cutoff; viewport art uses exact dimensions.
-      if (drawW < minPixels || drawH < minPixels) continue;
-
-      emit(atlasEntry.x, atlasEntry.y, srcW, srcH, drawX, drawY, drawW, drawH, isTaikasauva);
-    }
+    const replaced = atlasKeyScrubbed !== rootKey;
+    drawMarkerLayers(atlas, replaced ? atlasKeyScrubbed : sprite, replaced, isTaikasauva, w, h, osdX, osdY,
+      originX, originY, bx, by, drawScale, minPixels, emit);
   }
 
   function drawMarkers(ctx: CanvasRenderingContext2D, results: readonly number[], bx: number, by: number, scale: number, minimum: number) {
@@ -164,7 +126,15 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
       values[used++] = x; values[used++] = y; values[used++] = dw; values[used++] = dh;
       values[used++] = sx; values[used++] = sy; values[used++] = rotated ? -w : w; values[used++] = h;
     };
-    for (let id = 0; id < markerCount; id++) markerSprites(id, 0, 0, 1, 0, emit);
+    if (viewportSprites && spoiler === isSpoilerFree()) {
+      const { commands } = viewportSprites;
+      for (let i = 0; i < commands.length; i += 7) {
+        const w = commands[i + 2], h = commands[i + 3];
+        emit(commands[i], commands[i + 1], w, h, commands[i + 4], commands[i + 5], w, h, !!commands[i + 6]);
+      }
+    } else {
+      for (let id = 0; id < markerCount; id++) markerSprites(id, 0, 0, 1, 0, emit);
+    }
     if (renderer) spoiler = isSpoilerFree();
     return { vertices: values.subarray(0, used), width: spritesheet.naturalWidth, height: spritesheet.naturalHeight,
       atlas: [{ get image() { return markerSheetSource(spritesheet); }, x: 0, y: 0 }] };
@@ -210,7 +180,9 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
       // The worker takes ownership of its buffer. Retain the original for
       // painting native sprites in spatial-index order during a gesture.
       return compiled.slice();
-    }, () => redraw?.());
+    }, () => redraw?.(), undefined, table && !current ? { table,
+      use: ({ commands, offsets }) => { viewportSprites = { commands, offsets }; },
+    } : undefined);
   }
   source.prepareOverview = (viewer: any, signal: AbortSignal) => {
     const osd = viewer.viewer ?? viewer, vp = osd.viewport;

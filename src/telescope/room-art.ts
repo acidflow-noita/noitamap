@@ -142,7 +142,16 @@ export async function createRoomArt(seed: number, current: () => boolean) {
         data[p + 2] = rgba & 255;
         data[p + 3] = rgba >>> 24;
       }
-      scratch.putImageData(image, 0, 0);
+      // At overview scale most source rows have no sampled texels. Use
+      // the same full-size surface and device transform, copying only
+      // the continuous strips we updated. Keep dense views to one copy.
+      if (ys.length <= height / 5) {
+        for (let i = 0; i < ys.length;) {
+          const first = ys[i++];
+          while (i < ys.length && ys[i] === ys[i - 1] + 1) ++i;
+          scratch.putImageData(image, 0, 0, 0, first, width, ys[i - 1] - first + 1);
+        }
+      } else scratch.putImageData(image, 0, 0);
       ctx.drawImage(scratch.canvas, x, y);
     };
   };

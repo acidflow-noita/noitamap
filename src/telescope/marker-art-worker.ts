@@ -25,17 +25,24 @@ function render({ width, height, matrix }: MarkerPlan) {
   return canvas.transferToImageBitmap();
 }
 
-self.onmessage = ({ data }) => {
+function paint({ data }: MessageEvent) {
   try {
-    if (data.commands) {
+    if (data.commands || data.port || data.prepare) {
       if (data.sheet) {
         sheet = prepareMarkerSurface(data.sheet);
         lost = false;
         if ('getContext' in sheet) sheet.addEventListener('contextlost', () => { lost = true; }, { once: true });
       }
       if (!sheet) throw Error('Missing marker sheet');
+      if (data.prepare) return;
+      if (data.port) {
+        const port = data.port as MessagePort;
+        port.onmessage = event => { port.close(); paint(event); };
+        port.onmessageerror = () => { port.close(); self.postMessage({ error: 'Marker command transfer failed' }); };
+        return;
+      }
       commands = data.commands;
-      return;
+      if (!data.view) return;
     }
     if (lost || ('getContext' in sheet && sheet.getContext('2d')?.isContextLost?.()))
       throw Error('Marker surface lost');
@@ -43,4 +50,5 @@ self.onmessage = ({ data }) => {
     const world = data.world && render(data.world);
     self.postMessage({ image, world }, { transfer: world ? [image, world] : [image] });
   } catch (error) { self.postMessage({ error: String(error) }); }
-};
+}
+self.onmessage = paint;

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Flatbush from 'flatbush';
 import { indexMarkerBounds } from '../src/telescope/marker-bounds';
 import { MarkerRecords, restoreMarkers } from '../src/telescope/marker-records';
+import { compileOverview } from '../src/telescope/marker-overview';
 import { markerBuffers, markerTransfer, readMarkerTransfer } from '../src/telescope/marker-transfer';
 import type { MarkerData, MarkerItem } from '../src/telescope/poi-spatial-index';
 import type { POI } from '../src/telescope/telescope-adapter';
@@ -61,9 +62,21 @@ it('produces identical draw commands and liquid masks without materializing the 
   const reference: MarkerData = { ...common, items };
   const view: MarkerData = { ...common, table: projection.table, get items(): MarkerItem[] { throw Error('unexpected full marker read'); } };
   const a = createMarkerTileSource(reference), b = createMarkerTileSource(view);
+  const turns = items.flatMap(({ poi }, i) => poi.isTaikasauva ? [i] : []);
+  const { commands, offsets, rotated } = compileOverview(packed, common.atlas, turns);
+  expect(rotated).toEqual(projection.table.rotated);
+  expect(offsets).toHaveLength(items.length + 1);
+  expect(offsets.at(-1)).toBe(commands.length);
+  const vertices = new Float32Array(commands.length / 7 * 8);
+  for (let i = 0; i < commands.length; i += 7) {
+    const [sx, sy, w, h, x, y, turn] = commands.subarray(i, i + 7);
+    vertices.set([x, y, w, h, sx, sy, turn ? -w : w, h], i / 7 * 8);
+  }
   for (const hide of [false, true, false]) {
     setSpoilerFree(hide);
     const before = a.navigationBatch(), after = b.navigationBatch();
+    if (!hide) expect(Buffer.compare(Buffer.from(vertices.buffer),
+      Buffer.from(before.vertices.buffer, 0, before.vertices.byteLength))).toBe(0);
     expect(before.vertices.length).toBeGreaterThan(0);
     expect(Buffer.compare(Buffer.from(before.vertices.buffer, 0, before.vertices.byteLength),
       Buffer.from(after.vertices.buffer, 0, after.vertices.byteLength))).toBe(0);

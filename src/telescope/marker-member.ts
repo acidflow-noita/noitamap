@@ -14,6 +14,7 @@ type Species = { sprite?: MarkerItem; dust: boolean; crystal: boolean };
 export class MarkerStream {
   readonly records = new MarkerRecords(this);
   readonly known: Pick<MarkerItem, 'osdX' | 'osdY'>[] = [];
+  readonly rotated: number[] = [];
   private species = new Map<string, Species>();
   private count = 0;
   private coords: Float64Array;
@@ -75,6 +76,7 @@ export class MarkerStream {
   }
 
   ordinary(item: MarkerItem, group: number, root: number, child: number, sprite: number, patch: number) {
+    if (item.poi.isTaikasauva) this.rotated.push(this.count);
     const key = Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey;
     const card = key?.startsWith('spell:card/') ? this.atlas[key] : undefined;
     this.write(item.pw, group, root, child, sprite, patch, item.osdX, item.osdY, item.w, item.h,

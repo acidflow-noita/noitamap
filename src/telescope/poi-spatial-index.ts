@@ -7,12 +7,14 @@
 
 import Flatbush from "flatbush";
 import { rememberMarkerSheet } from './marker-sheet';
+import { startOverview } from './marker-art';
+import type { Overview } from './marker-overview';
 import { markerBuffers, markerTransfer } from './marker-transfer';
 import { PAGE_ITEMS, type SharedPOIPages } from './generation-page';
 import { takeMarkerWorker, releaseMarkerWorker, mayRetainMarkerWorker } from './marker-worker-client';
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import type { GenerationResult } from "./telescope-adapter";
-import { applySpoilerFree } from "../spoiler-free";
+import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
 import { isSkipCreatures } from "../skip-creatures";
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
 import { url as markerAtlasUrl, revision as markerAtlasRevision, sheetUrl, sheetRevision } from 'virtual:noitamap-marker-atlas';
@@ -124,7 +126,7 @@ const markerFeeds = new WeakMap<GenerationResult, Feed>();
 /** A fresh desktop switch already visits every marker to stamp its stable ID.
  * Ship each complete page at that point, while the remaining IDs and search
  * rows are still being prepared. The ordinary draw owns the only adoption. */
-export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, pages: SharedPOIPages) {
+export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, pages: SharedPOIPages, viewer?: unknown) {
   if (!cachedAtlas || signal.aborted || !canPrepareMarkersInWorker(result)) return;
   const atlas = cachedAtlas;
   const groups = Object.entries(result.poisByPW);
@@ -146,15 +148,20 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
 
   async function project() {
     let leased: Worker | undefined;
+    let painting: ReturnType<typeof startOverview>;
     try {
       const slot = takeMarkerWorker();
       const worker = leased = slot.worker;
+      if (viewer && cachedSpritesheet && !isSpoilerFree()) {
+        try { painting = startOverview(viewer, cachedSpritesheet, signal); } catch { /* Optional overview. */ }
+      }
       worker.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed,
         worldCenter: result.worldCenter, worldSize: result.worldSize, worldCacheKey: result.worldCacheKey,
-        part, persistent: mayRetainMarkerWorker(), skipCreatures, groups: sizes, streaming: true });
-      const finished = new Promise<PackedMarkers>((resolve, reject) => {
+        part, persistent: mayRetainMarkerWorker(), skipCreatures, groups: sizes, streaming: true,
+        overview: painting?.hint }, painting ? [painting.hint.port] : []);
+      const finished = new Promise<{ packed: PackedMarkers; overview?: Overview }>((resolve, reject) => {
         controller.signal.onabort = () => reject(controller.signal.reason);
-        worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.packed);
+        worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);
         worker.onerror = worker.onmessageerror = () => reject(new Error('Marker worker unavailable'));
       });
       let group = 0, next = 0;
@@ -183,14 +190,18 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
           }
         } catch { abort(); }
       };
-      const packed = await finished;
+      const { packed, overview } = await finished;
       controller.signal.throwIfAborted();
       if (!feed.ready) throw new Error('Incomplete marker feed');
       slot.atlas = atlas;
       releaseMarkerWorker(slot);
       leased = undefined;
-      return await restoreMarkers(packed, groups, createGenerationCheckpoint(controller.signal, yieldMapTask));
+      const projection = await restoreMarkers(packed, groups, createGenerationCheckpoint(controller.signal, yieldMapTask));
+      painting?.attach(projection.table, overview);
+      painting = undefined;
+      return projection;
     } finally {
+      painting?.cancel();
       feed.send = undefined;
       signal.removeEventListener('abort', abort);
       controller.signal.onabort = null;

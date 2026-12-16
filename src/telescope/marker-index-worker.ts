@@ -1,12 +1,13 @@
 import { readMarkerTransfer, type MarkerTransfer } from './marker-transfer';
 import { MarkerRecords, type PackedMarkers } from './marker-records';
 import { MarkerStream } from './marker-member';
+import { sendOverview, type OverviewHint } from './marker-overview';
 import { saveWorldParts } from './prepared-world-cache';
 import type { POI } from './telescope-adapter';
 import { fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 import type { PortalPlacement } from '../portals/placements';
 
-type Settings = { type: 'start'; streaming?: boolean; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
+type Settings = { type: 'start'; streaming?: boolean; overview?: OverviewHint; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
   worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean };
 type Request = (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[] };
 let settings: Settings;
@@ -44,6 +45,8 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       records.append(fixed, -1, 0, []);
       const bounds = stream?.index() ?? await prepareMarkerBounds(items, settings.atlas, settings.part ? undefined : settings.worldCacheKey);
       const packed = records.finish(settings.groups, bounds);
+      const overview = settings.overview && stream && sendOverview(settings.overview, packed, settings.atlas, stream.rotated);
+      settings.overview = undefined;
       stream = undefined;
       items.length = 0;
       records = new MarkerRecords();
@@ -56,7 +59,9 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
         await saveWorldParts(settings.worldCacheKey, settings.part, new Map([['', packed]]),
           settings.persistent ? 'clone' : 'commit');
       }
-      self.postMessage({ packed }, { transfer: [packed.bounds.data, packed.coordinates.buffer, packed.references.buffer] });
+      const transfer = [packed.bounds.data, packed.coordinates.buffer, packed.references.buffer];
+      if (overview) transfer.push(overview.commands.buffer, overview.offsets.buffer, overview.rotated.buffer);
+      self.postMessage({ packed, overview }, { transfer });
     }
   } catch (error) {
     if (settings?.streaming) failed = true;

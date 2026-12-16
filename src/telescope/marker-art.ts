@@ -1,35 +1,10 @@
 import { copyMarkerSheet } from './marker-sheet';
 import { useParallelPipeline } from './parallel-pipeline';
+import { planFor, type Plan, type Request } from './marker-plan';
+import type { MarkerTable } from './marker-records';
+import type { Overview, OverviewHint } from './marker-overview';
 
-type Matrix = [number, number, number, number, number, number];
-type Plan = { width: number; height: number; matrix: Matrix };
-type Request = { view: Plan; world?: Plan };
-
-function planFor(m: DOMMatrix, width: number, height: number, screen: { width: number; height: number }, share: boolean): Request | undefined {
-  const { a, b, c, d, e, f } = m;
-  const ax = a * width, by = b * width, cx = c * height, dy = d * height;
-  const left = Math.floor(e + Math.min(0, ax) + Math.min(0, cx)) - 1;
-  const top = Math.floor(f + Math.min(0, by) + Math.min(0, dy)) - 1;
-  const w = Math.ceil(e + Math.max(0, ax) + Math.max(0, cx)) + 1 - left;
-  const h = Math.ceil(f + Math.max(0, by) + Math.max(0, dy)) + 1 - top;
-  const wholeWorld = w <= 4096 && h <= 4096 && w * h <= 6 * 1024 * 1024;
-  if (!wholeWorld && Math.hypot(a, b) >= 0.5) return;
-  // Firefox rounds tiny antialiased sprites differently after even an integer
-  // translation. The settled image must use the original device coordinates.
-  const vw = Math.min(screen.width, w + left), vh = Math.min(screen.height, h + top);
-  if (vw <= Math.max(0, left) || vh <= Math.max(0, top) || vw * vh > 16 * 1024 * 1024) return;
-  // A fully zoomed-out camera can hold every sprite in its original device
-  // coordinates, including the extra rows just below the screen. One exact
-  // bitmap then also covers a pan. Never translate a settled Firefox draw.
-  const expanded = (w + left) * (h + top);
-  if (share && wholeWorld && left >= 0 && top >= 0 && w + left <= 4096 && h + top <= 4096 &&
-      expanded <= Math.min(6 * 1024 * 1024, vw * vh + w * h)) {
-    const view: Plan = { width: w + left, height: h + top, matrix: [a, b, c, d, e, f] };
-    return { view, world: view };
-  }
-  return { view: { width: vw, height: vh, matrix: [a, b, c, d, e, f] },
-    world: wholeWorld ? { width: w, height: h, matrix: [a, b, c, d, e - left, f - top] } : undefined };
-}
+declare const OpenSeadragon: any;
 
 function same(a: Plan | undefined, b: Plan) {
   return a && a.width === b.width && a.height === b.height && a.matrix.every((value, i) => Math.abs(value - b.matrix[i]) < 1e-9);
@@ -60,11 +35,100 @@ function retainPainter(worker: Worker, sheet: HTMLImageElement) {
   idle = { worker, sheet, expiry: setTimeout(retire, 15000) };
 }
 
+/** A real seed edit can pay for the worker's first software copy while
+ * the user types. Its next message uses the same ordered worker inbox. */
+export async function warmMarkerPainter(sheet: HTMLImageElement, signal: AbortSignal) {
+  if (idle || signal.aborted || typeof createImageBitmap !== 'function') return;
+  const bitmap = await copyMarkerSheet(sheet);
+  if (idle || signal.aborted) { bitmap.close(); return; }
+  let worker: Worker | undefined;
+  try {
+    worker = new Worker(new URL('./marker-art-worker.ts', import.meta.url), { type: 'module' });
+    worker.postMessage({ prepare: true, sheet: bitmap }, [bitmap]);
+    retainPainter(worker, sheet);
+  } catch { bitmap.close(); worker?.terminate(); }
+}
+
+type FirstPaint = {
+  worker: Worker; reply?: MessageEvent; overview: Overview;
+};
+type Take = (sheet: HTMLImageElement, plan: Request) => FirstPaint | undefined;
+const prepared = new WeakMap<MarkerTable, Take>();
+
+function exact(a: Plan | undefined, b: Plan | undefined) {
+  return a === b || (!!a && !!b && a.width === b.width && a.height === b.height &&
+    a.matrix.every((value, i) => value === b.matrix[i]));
+}
+
+/** Give a fresh desktop marker projection one direct route to the usual
+ * painter. Nothing becomes visible until the owning table and the actual
+ * OSD camera have both been checked. A discarded hint owns no cache data. */
+export function startOverview(viewer: any, sheet: HTMLImageElement, signal: AbortSignal) {
+  const osd = viewer?.viewer ?? viewer, vp = osd?.viewport, drawer = osd?.drawer;
+  if (!vp || signal.aborted || drawer?.getType?.() !== 'canvas' || drawer.getSpriteRenderer ||
+      vp.getRotation(true) || vp.getFlip() || !drawer.context?.getTransform().isIdentity ||
+      typeof MessageChannel !== 'function' || typeof createImageBitmap !== 'function') return;
+  const bounds = vp.getBoundsNoRotate(true), center = vp.getCenter(true);
+  const { left, top, right } = vp.getMargins(), { width, height } = drawer.context.canvas;
+  const scale = Math.max(1, vp.getContainerSize().x - (left + right)) / bounds.width;
+  const density = OpenSeadragon.pixelDensityRatio || 1;
+  if (!(scale > 0 && scale * density < .04) || width * height > 8 * 1024 * 1024) return;
+
+  const { port1, port2 } = new MessageChannel();
+  const hint: OverviewHint = { port: port1, camera: { width, height, x: bounds.x, y: bounds.y, scale, density,
+    cx: center.x, cy: center.y, left, top } };
+  const resident = takePainter(sheet);
+  const worker = resident ?? new Worker(new URL('./marker-art-worker.ts', import.meta.url), { type: 'module' });
+  let reply: MessageEvent | undefined, closed = false;
+  let owner: MarkerTable | undefined;
+  const timeout = setTimeout(cancel, 5000);
+  function detach() {
+    clearTimeout(timeout);
+    closed = true;
+    if (owner) prepared.delete(owner);
+    owner = undefined;
+    signal.removeEventListener('abort', cancel);
+  }
+  function cancel() {
+    if (closed) return;
+    detach();
+    worker.terminate();
+    port2.close();
+    reply?.data.image?.close();
+    reply?.data.world?.close();
+    reply = undefined;
+  }
+  signal.addEventListener('abort', cancel, { once: true });
+  worker.onmessage = event => { reply = event; if (event.data.error) cancel(); };
+  worker.onerror = worker.onmessageerror = cancel;
+  void (async () => {
+    const bitmap = resident ? undefined : await copyMarkerSheet(sheet);
+    if (closed) { bitmap?.close(); return; }
+    try { worker.postMessage({ port: port2, sheet: bitmap }, bitmap ? [port2, bitmap] : [port2]); }
+    catch { bitmap?.close(); cancel(); }
+  })().catch(cancel);
+  return { hint, cancel, attach(table: MarkerTable, overview?: Overview) {
+    if (closed) return;
+    if (!overview || table.rotated.length !== overview.rotated.length ||
+        table.rotated.some((value, i) => value !== overview.rotated[i])) return cancel();
+    owner = table;
+    prepared.set(table, (source, plan) => {
+      if (closed || source !== sheet || !exact(overview.plan.view, plan.view) || !exact(overview.plan.world, plan.world)) {
+        cancel();
+        return;
+      }
+      detach();
+      return { worker, reply, overview };
+    });
+  } };
+}
+
 /** At overview zoom the entire marker layer fits in one bounded image. The
  * worker paints every sprite in world order. Close views keep native sprites.
  * Each bitmap carries its actual world transform, including rotation/flip. */
 export function createMarkerArt(width: number, height: number, sheet: HTMLImageElement,
-  buildCommands: (signal: AbortSignal) => Promise<Float64Array>, redraw: () => void, share = useParallelPipeline()) {
+  buildCommands: (signal: AbortSignal) => Promise<Float64Array>, redraw: () => void, share = useParallelPipeline(),
+  initial?: { table: MarkerTable; use(overview: Overview): void }) {
   const lifetime = new AbortController();
   let worker: Worker | undefined, pending: Request | undefined, active: Request | undefined;
   let frame: { plan: Plan; image: ImageBitmap } | undefined;
@@ -96,9 +160,10 @@ export function createMarkerArt(width: number, height: number, sheet: HTMLImageE
       ready = new Promise<void>(resolve => { finish = resolve; });
       timer = setTimeout(() => { dispose(); redraw(); }, 5000);
       void (async () => {
-        const commands = await buildCommands(lifetime.signal);
+        const early = initial && prepared.get(initial.table)?.(sheet, plan);
+        const commands = early ? undefined : await buildCommands(lifetime.signal);
         lifetime.signal.throwIfAborted();
-        const resident = share ? takePainter(sheet) : undefined;
+        const resident = early?.worker ?? (share ? takePainter(sheet) : undefined);
         const source = resident ? undefined : await copyMarkerSheet(sheet);
         try {
           lifetime.signal.throwIfAborted();
@@ -120,6 +185,13 @@ export function createMarkerArt(width: number, height: number, sheet: HTMLImageE
             active = undefined; finish?.();
             redraw(); pump();
           };
+          if (early) {
+            initial!.use(early.overview);
+            active = plan;
+            if (early.reply) worker.onmessage(early.reply);
+            return;
+          }
+          if (!commands) throw new Error('Missing marker commands');
           worker.postMessage({ commands, sheet: source }, source ? [commands.buffer, source] : [commands.buffer]);
           pump();
         } catch (error) { source?.close(); throw error; }
