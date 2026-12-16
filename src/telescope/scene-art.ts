@@ -91,7 +91,7 @@ export async function compositeSceneBitmap(
   },
   seed: number,
   world?: () => Promise<SceneEdgeWorld>,
-  config: Pick<typeof pixelSceneConfig, 'layers' | 'layerOverrides'> = pixelSceneConfig,
+  config: Pick<typeof pixelSceneConfig, 'layers' | 'layerOverrides'> & { imageOnly?: boolean } = pixelSceneConfig,
   publish?: import('./scene-bitmap-storage').PublishBitmap,
 ): Promise<{
   bitmap: ImageBitmap;
@@ -182,7 +182,7 @@ export async function compositeSceneBitmap(
       const { paintSceneEdges } = await import('./scene-material-edges');
       await paintSceneEdges(image.data, placed, source, await world());
     }
-    if (publish && !bgData) midPixels = image;
+    if ((publish || config.imageOnly) && !bgData) midPixels = image;
     else midBitmap = await createImageBitmap(image);
   } else if (wantMid && waterCave) {
     // Always use the raw source, not a legacy scene instance's flat recolor.
@@ -294,7 +294,7 @@ export async function compositeSceneBitmap(
   publish?.(bitmap, cw, ch, kind);
   let blob: Blob | null = null;
   try {
-    blob = await encodeSceneBitmap(ctx);
+    if (!config.imageOnly) blob = await encodeSceneBitmap(ctx);
   } catch (e) {
     console.warn("[OSD Bridge] Scene encoding failed:", key, e);
   }

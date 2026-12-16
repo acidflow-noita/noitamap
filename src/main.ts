@@ -1,3 +1,4 @@
+import type { CompiledLabels } from './telescope/compiled-search';
 import * as bootstrap from "./bootstrap";
 import { scheduleMapAssetWarmup } from './telescope/daily-asset-prewarm';
 import { refreshVisitedBakes } from './telescope/baked-retention-client';
@@ -622,9 +623,9 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       updateMapSelectorText(app.getMap());
       sessionSeeds.set(app.getMap(), { seed, daily: isDaily, ngPlus: dynamicOpts.ngPlus });
     },
-    onPreparePOIs: (pois: DynamicPOI[], world?: string, repeats?: readonly number[]) => {
+    onPreparePOIs: (pois: DynamicPOI[], world?: string, labels?: CompiledLabels) => {
       const skip = isSkipCreatures(), filtered = searchPOIs(pois, skip);
-      unifiedSearch.prepareDynamicPOIs(filtered, world, skip ? undefined : repeats);
+      unifiedSearch.prepareDynamicPOIs(filtered, world, skip ? undefined : labels);
       stagedSearch = { source: pois, skip, filtered };
     },
     onPOIsReady: (pois: DynamicPOI[]) => {

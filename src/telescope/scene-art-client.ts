@@ -10,6 +10,7 @@ export type ArtRequest = Settings & {
   id: number;
   seed: number;
   stream?: boolean;
+  imageOnly?: boolean;
   entrance?: { id: number; parts: PixelScene[]; input?: EntranceInput };
   scene: Pick<PixelScene, 'key' | 'name' | 'width' | 'height' | 'x' | 'y' | 'variantKey' | 'roomGrid'>;
 };
@@ -84,12 +85,13 @@ export class SceneArtPool {
     }
   }
 
-  paint(scene: PixelScene, seed: number, settings: Settings, current: () => boolean, input?: EntranceInput,
-    persist?: SaveBitmap): Promise<Artwork | undefined> {
+  paint(scene: Pick<PixelScene, keyof ArtRequest['scene'] | 'entranceParts'>, seed: number, settings: Settings,
+    current: () => boolean, input?: EntranceInput, persist?: SaveBitmap, imageOnly = false): Promise<Artwork | undefined> {
     if (this.closed || !current() || (!!scene.entranceParts !== !!input)) return Promise.resolve(undefined);
     const { key, name, x, y, width, height, variantKey, roomGrid } = scene;
     return new Promise(done => {
       this.jobs.push({ current, done, persist, request: { id: ++this.id, seed, stream: !!persist,
+        ...(imageOnly && { imageOnly }),
         scene: { key, name, x, y, width, height, variantKey, ...(roomGrid && { roomGrid }) },
         ...(input && { entrance: { id: input.id, parts: scene.entranceParts!, input } }),
         layers: settings.layers, layerOverrides: settings.layerOverrides } });
@@ -151,7 +153,8 @@ export class SceneArtPool {
 }
 
 let pool: SceneArtPool | undefined;
-export function sceneArtists() {
+export function sceneArtists(create = true) {
+  if (!create) return pool;
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function'
     || typeof document === 'undefined' || !document.defaultView) return;
   const { hardwareConcurrency: cores, deviceMemory: memory } = navigator as Navigator & { deviceMemory?: number };

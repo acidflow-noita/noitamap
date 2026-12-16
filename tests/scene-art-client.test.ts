@@ -25,6 +25,19 @@ function setup(count = 2, queueSmallScenes = false) {
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it('keeps a visible room in memory only and discards its late bitmap after replacement', async () => {
+  const { pool, slots: [slot] } = setup(1, true);
+  let active = true;
+  const roomGrid = { left: -2, top: 4, center: 17920, cols: 1, mat: Uint16Array.of(5) };
+  const result = pool.paint({ ...room, roomGrid }, 3332, settings, () => active, undefined, undefined, true);
+  expect(slot.sent[0]).toMatchObject({ seed: 3332, stream: false, imageOnly: true, scene: { roomGrid } });
+  active = false;
+  const late = slot.reply(0);
+  expect(await result).toBeUndefined();
+  expect(late.close).toHaveBeenCalledOnce();
+  pool.dispose();
+});
+
 it('warms the three independent painters without claiming a placement job', async () => {
   const { pool, slots } = setup(3, true);
   pool.primeEntrance();

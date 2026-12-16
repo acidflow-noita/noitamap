@@ -2244,10 +2244,12 @@ async function buildSceneBitmaps(
     // Only the four shared stencils and small grid windows are needed for
     // the live viewer. Exports still receive independently owned full images.
     const roomWork = rooms.size ? (async () => {
-      const create = await (await import('./room-art')).createRoomArt();
+      const renderer = await (await import('./room-art')).createRoomArt(result.seed, current);
+      if (!current()) { renderer.close(); return; }
+      releases.push(renderer.close);
       for (const [key, room] of rooms) {
         if (!current()) return;
-        roomArt.set(key, await create(await withGrid(room)));
+        roomArt.set(key, await renderer.bind(await withGrid(room)));
       }
     })() : undefined;
     void roomWork?.catch(() => {}); // Observed below even when the layer retires early.

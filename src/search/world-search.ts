@@ -123,7 +123,7 @@ export class WorldSearch {
     this.worker.onerror = failed;
   }
   add(row: { id: string; searchText: string }): void { this.table.add(row); }
-  repeat(id: string, source: number) { return this.table.repeat(id, source); }
+  repeat(id: string, source: number, unique: boolean) { return this.table.repeat(id, source, unique); }
   restore(saved: Prepared | undefined, receipt: TextReceipt | undefined, count: number) {
     if (!receipt || !saved || saved.count !== count || !sameSearchText(saved, receipt)) return false;
     performance.mark?.('noitamap.search.restored');

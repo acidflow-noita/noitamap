@@ -3,6 +3,9 @@ import { sceneMaterialAt } from './scene-material-grid';
 import { ensurePixelSceneData } from './scene-inputs';
 import { loadSceneMaterialPainter, type TerrainScene, type TerrainSceneSource } from './terrain-scenes';
 import { terrainMaterialColors } from './terrain-material-colors';
+import { sceneArtists } from './scene-art-client';
+import { pixelSceneConfig } from './scene-options';
+import { useParallelPipeline } from './parallel-pipeline';
 
 export type DrawRoom = (ctx: CanvasRenderingContext2D, x: number, y: number) => void;
 
@@ -31,13 +34,55 @@ function surface(width: number, height: number) {
 /** At full zoom-out, a 440×220 room occupies about eight display pixels.
  * Resolve those pixels at their actual world coordinates. Close views keep
  * a bounded set of native, unscaled images, including while panning. */
-export async function createRoomArt() {
+export async function createRoomArt(seed: number, current: () => boolean) {
   const paint = await loadSceneMaterialPainter();
   const color = terrainMaterialColors(getMaterialAtlas()!);
   const native = new Map<TerrainScene, OffscreenCanvasRenderingContext2D>();
   const templates = new Map<string, Promise<TerrainSceneSource>>();
   const xs: number[] = [], ys: number[] = [];
   let scratch: OffscreenCanvasRenderingContext2D | undefined, image: ImageData;
+
+  // After the visible frame, let existing painters finish only rooms that
+  // reached the camera. They never own the next frame. Limit speculative
+  // work to two simultaneous jobs and keep it out of persistent storage.
+  const painters = useParallelPipeline() && typeof requestIdleCallback === 'function' &&
+    typeof cancelIdleCallback === 'function' ? sceneArtists(false) : undefined;
+  const ready = new Map<TerrainScene, ImageBitmap>();
+  const waiting = new Set<TerrainScene>();
+  const inFlight = new Set<TerrainScene>();
+  let started = false, closed = false, bytes = 0;
+  const active = () => !closed && current();
+  const budget = 56 * 1024 * 1024;
+  let idle: number | undefined;
+  const pump = async () => {
+    while (painters && active() && !document.hidden && waiting.size) {
+      const scene = waiting.values().next().value!;
+      waiting.delete(scene);
+      if (native.has(scene)) { bytes -= scene.width * scene.height * 4; continue; }
+      inFlight.add(scene);
+      const result = await painters.paint(scene, seed, pixelSceneConfig, active, undefined, undefined, true)
+        .finally(() => inFlight.delete(scene));
+      if (!result) break;
+      if (active() && !native.has(scene)) ready.set(scene, result.bitmap);
+      else { result.bitmap.close(); bytes -= scene.width * scene.height * 4; }
+    }
+  };
+  const warm = (scene: TerrainScene) => {
+    if (!painters || closed || inFlight.has(scene) || document.hidden) return;
+    if (!waiting.has(scene)) {
+      const size = scene.width * scene.height * 4;
+      if (bytes + size > budget) return;
+      waiting.add(scene);
+      bytes += size;
+    }
+    if (started || idle !== undefined) return;
+    idle = requestIdleCallback(() => {
+      idle = undefined;
+      if (!active() || document.hidden) return;
+      started = true;
+      void Promise.all([pump(), pump()]).catch(() => {}).finally(() => { started = false; });
+    });
+  };
 
   function full(scene: TerrainScene, source: TerrainSceneSource) {
     let ctx = native.get(scene);
@@ -64,13 +109,16 @@ export async function createRoomArt() {
     return { width: raw.width, height: raw.height, data: raw.imgElement };
   }
 
-  return async (scene: TerrainScene): Promise<DrawRoom> => {
+  const bind = async (scene: TerrainScene): Promise<DrawRoom> => {
     const key = scene.key;
     if (!templates.has(key)) templates.set(key, template(key));
     const source = await templates.get(key)!;
     const material = sceneMaterialAt(scene, source);
     const { width, height } = source;
     return (ctx, x, y) => {
+      const fast = native.get(scene);
+      const cached = ready.get(scene) ?? (fast && !fast.isContextLost?.() ? fast.canvas : undefined);
+      if (cached) { ctx.drawImage(cached, x, y); return; }
       const m = ctx.getTransform();
       if (m.b || m.c || m.a <= 0 || m.d <= 0 || m.a >= 0.16 || m.d >= 0.16 || ctx.imageSmoothingEnabled) {
         ctx.drawImage(full(scene, source), x, y);
@@ -79,6 +127,7 @@ export async function createRoomArt() {
       texels(m.e + m.a * x, m.a, width, ctx.canvas.width, xs);
       texels(m.f + m.d * y, m.d, height, ctx.canvas.height, ys);
       if (!xs.length || !ys.length) return;
+      warm(scene);
       if (!scratch || scratch.canvas.width !== width || scratch.canvas.height !== height || scratch.isContextLost?.()) {
         scratch = surface(width, height);
         image = scratch.createImageData(width, height);
@@ -97,4 +146,10 @@ export async function createRoomArt() {
       ctx.drawImage(scratch.canvas, x, y);
     };
   };
+  return { bind, close() {
+    closed = true;
+    if (idle !== undefined) cancelIdleCallback(idle);
+    for (const bitmap of ready.values()) bitmap.close();
+    ready.clear(); native.clear(); waiting.clear(); templates.clear();
+  } };
 }

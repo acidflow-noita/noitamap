@@ -51,7 +51,7 @@ export class ParallelWorldWorkerPool {
   get stats() { return { workers: this.slots.length, busy: this.slots.filter(slot => slot.job).length,
     queued: this.queue.length, sceneSnapshots: this.sceneSnapshots, completed: this.completed }; }
 
-  runLayout(input: ParallelWorldRequest, signal?: AbortSignal): Promise<{ layers: import("./telescope-adapter").TileLayer[]; spawns: WorkerSpawns }> {
+  runLayout(input: ParallelWorldRequest, signal?: AbortSignal): Promise<{ layers: import("./telescope-adapter").TileLayer[]; spawns: WorkerSpawns; snapshot?: MessagePort }> {
     return this.enqueue({ ...input, kind: "layout" }, undefined, signal);
   }
 
@@ -70,7 +70,8 @@ export class ParallelWorldWorkerPool {
   trySave(...args: Parameters<typeof packedSnapshot>): Promise<void> | undefined {
     if (this.disposed || this.queue.length || !this.spare()) return;
     const snapshot = packedSnapshot(...args);
-    const transfer = snapshot.entry.tileLayers.map(l => l.buffer).filter((v): v is ArrayBuffer => !!v);
+    const transfer: Transferable[] = snapshot.inputs ? [snapshot.inputs.layout, ...snapshot.inputs.worlds]
+      : snapshot.entry.tileLayers.map(l => l.buffer).filter((v): v is ArrayBuffer => !!v);
     if (snapshot.scenes) for (const group of snapshot.scenes.values())
       for (const page of group) transfer.push(page.data.buffer as ArrayBuffer);
     return this.enqueue({ pw: 0, fullPixels: true, kind: 'snapshot', snapshot }, undefined, undefined, transfer);

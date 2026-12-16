@@ -270,3 +270,30 @@ it.each(['delivered', 'lost'] as const)('commits the same snapshot when the work
   expect(await api.getCachedGeneration(key)).toStrictEqual(before);
   expect(world.tileLayers[0].buffer.byteLength).toBe(2);
 });
+
+it.each(['delivered', 'wrong seed', 'busy', 'lost'] as const)('preserves the original when snapshot ports are %s', async state => {
+  const { layoutSnapshot, worldSnapshot } = await import('../src/telescope/snapshot-inputs');
+  const { sharePOIPages } = await import('../src/telescope/generation-page');
+  const { packedSnapshot, writePackedSnapshot } = await import('../src/telescope/snapshot-storage');
+  const world = generated();
+  await api.cacheGeneration(key, 42, world);
+  const before = await api.getCachedGeneration(key);
+  const read = vi.fn(sharePOIPages(world.poisByPW));
+  const layout = layoutSnapshot(42, world.tileLayers as any)!;
+  const rooms = worldSnapshot(state === 'wrong seed' ? 43 : 42, 0, 1,
+    [read('0,0', 0)], world.pixelScenesByPW['0,0'] as any)!;
+  const inputs = structuredClone({ layout, worlds: [rooms], layers: 1 }, { transfer: [layout, rooms] });
+  const writer = vi.fn((...args: Parameters<typeof packedSnapshot>) => {
+    if (state === 'busy') return;
+    const packet = structuredClone(packedSnapshot(...args), { transfer: [inputs.layout, ...inputs.worlds] });
+    if (state === 'lost') return Promise.reject(Error('Worker lost'));
+    return writePackedSnapshot(packet).then(() => {});
+  });
+  performance.clearMarks('noitamap.generation.snapshot-relayed');
+  await api.cacheGeneration(key, 42, world, undefined, read, writer, inputs);
+  expect(writer).toHaveBeenCalledOnce();
+  expect(marked('noitamap.generation.snapshot-relayed')).toBe(state === 'delivered' ? 1 : 0);
+  expect(await api.getCachedGeneration(key)).toStrictEqual(before);
+  if (state === 'delivered') expect(read).toHaveBeenCalledOnce();
+  expect([...world.tileLayers[0].buffer]).toEqual([9, 1]);
+});

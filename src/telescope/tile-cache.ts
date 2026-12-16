@@ -184,13 +184,15 @@ export function readAheadGeneration(identity: PreviousGeneration, signal: AbortS
  * Only stores raw data (buffers, biome pixels, POIs) — no canvas blobs.
  */
 export async function cacheGeneration(cacheKey: string, seed: number, result: any, bakedPublication?: string,
-  shared?: SharedPOIPages, trySave?: import("./pw-worker-pool").ParallelWorldWorkerPool["trySave"]): Promise<void> {
+  shared?: SharedPOIPages, trySave?: import("./pw-worker-pool").ParallelWorldWorkerPool["trySave"],
+  inputs?: import('./snapshot-inputs').SnapshotInputs): Promise<void> {
   cacheKey = telescopeCacheKey(cacheKey);
   try {
     const db = await openDB();
 
     // Serialize tile layer raw buffers (no canvas blobs)
-    const tileLayers: CachedTileLayer[] = result.tileLayers.map(serializeTileLayer);
+    const relay = trySave && shared && !bakedPublication ? inputs : undefined;
+    const tileLayers: CachedTileLayer[] = relay ? [] : result.tileLayers.map(serializeTileLayer);
 
     // Store pixel scene metadata only. We deliberately do NOT serialise
     // imgElement/imgData anymore — those bytes are duplicated:
@@ -198,7 +200,7 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
     //   - pixel_scene_bitmaps store holds the composited PNG-encoded blob
     // Persisting them here used to inflate each generation entry to many MB,
     // which made `getCachedGeneration` take ~2-3s on FF (per IDB read).
-    const scenes = trySave && shared && !bakedPublication ? packScenePages(result.pixelScenesByPW) : undefined;
+    const scenes = !relay && trySave && shared && !bakedPublication ? packScenePages(result.pixelScenesByPW) : undefined;
     const sceneGroups = (compact: boolean) => Object.fromEntries(
       Object.entries(result.pixelScenesByPW as Record<string, any[]>).map(([pw, rows]) => [
         pw, compact ? new Array(rows.length) : rows.map(({ x, y, width, height, name, key, variantKey }) =>
@@ -234,26 +236,27 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       ...(result.ngPlus > 0 && { ngPlusCells: { walls: result.biomeData?.ngPlusWallCells,
         surface: result.biomeData?.ngPlusSurfaceCells } }),
       poisByPW: result.poisByPW,
-      pixelScenesByPW: sceneGroups(!!scenes),
+      pixelScenesByPW: sceneGroups(!!relay || !!scenes),
     };
 
     const nonce = !bakedPublication && entry.dailySeed === false && result.worldCacheKey &&
-      entry.tileLayers.length && entry.parallelWorlds.length > 1 && readAheadMode() ? crypto.randomUUID() : undefined;
+      result.tileLayers.length && entry.parallelWorlds.length > 1 && readAheadMode() ? crypto.randomUUID() : undefined;
     if (trySave && shared && !bakedPublication) {
-      const job = trySave(entry, shared, nonce, scenes);
+      const job = trySave(entry, shared, nonce, scenes, relay);
       if (job) {
         try {
           await job;
+          if (relay) performance.mark?.('noitamap.generation.snapshot-relayed');
           performance.mark?.('noitamap.generation.snapshot-worker');
           return;
         } catch {
-          // The serialized layers belong to the worker after dispatch.
-          // Recreate them only for the exceptional foreground retry.
-          entry.tileLayers = result.tileLayers.map(serializeTileLayer);
           shared = undefined;
         }
       }
-      if (scenes) entry.pixelScenesByPW = sceneGroups(false);
+      // A failed transfer or a busy pool leaves the original generation
+      // intact. Recreate the worker-owned parts for the foreground retry.
+      if (job || relay) entry.tileLayers = result.tileLayers.map(serializeTileLayer);
+      if (scenes || relay) entry.pixelScenesByPW = sceneGroups(false);
     }
     if (await writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce, shared)) {
       console.log(`[TileCache] Cached generation for key ${cacheKey}`);

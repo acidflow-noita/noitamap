@@ -17,12 +17,13 @@ export class POITextTable {
     this.append(id, group);
   }
 
-  repeat(id: string, source: number) {
+  repeat(id: string, source: number, unique = false) {
     const group = this.groups[source];
     // An intervening custom POI may have replaced this document. In that
     // case the caller must resolve the label again.
     if (!(group >= 0)) return false;
-    this.append(id, group);
+    if (unique) this.groups.push(group);
+    else this.append(id, group);
     return true;
   }
 

@@ -588,7 +588,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   if (opts.workerLayout) {
     try {
       layout = await workerPool.runLayout({ pw: 0, fullPixels: useRenderPerfGeneration(),
-        pixels: biomeData.pixels, w, h, seed, ngPlus, gameMode }, opts.signal);
+        pixels: biomeData.pixels, w, h, seed, ngPlus, gameMode, prepareSnapshot: !!opts.onInventory }, opts.signal);
     } catch (error) {
       opts.signal?.throwIfAborted();
       if (opts.workerLayout === 'required') throw error;
@@ -650,12 +650,16 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
       // Wire order is stable even if a side scan completes first. The same
       // pages go straight to the marker index, cache and interaction model.
       const packets = await waitForGenerationWork(Promise.all([0, ...backgroundWorlds].map(async pw => {
-        const packet = await workerPool.compile({ ...request(pw), worldCenter, worldSize, pillarFlags: opts.pillarFlags }, opts.signal);
+        const packet = await workerPool.compile({ ...request(pw), worldCenter, worldSize, pillarFlags: opts.pillarFlags,
+          prepareSnapshot: !!layout.snapshot }, opts.signal);
         opts.signal?.throwIfAborted();
         opts.onSceneBatch?.(tileLayers, packet.pixelScenes);
         return packet;
       })), opts.signal);
       const inventory = await assembleInventory(packets, restoreSceneImages, opts.signal);
+      if (layout.snapshot && packets.every(p => p.snapshot)) inventory.snapshot = {
+        layout: layout.snapshot, layers: tileLayers.length, worlds: packets.map(p => p.snapshot!),
+      };
       opts.signal?.throwIfAborted();
       const eyes = findEyeMessages(biomeData.pixels, seed, ngPlus);
       opts.onInventory(inventory);

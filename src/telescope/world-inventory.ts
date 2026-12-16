@@ -4,8 +4,13 @@ import { assignId } from './poi-ids';
 import { ProjectedMembers } from './projected-members';
 import { createGenerationCheckpoint } from './generation-task';
 
-export type WorldPacket = { pw: number; count: number; pages: GenerationPage[]; pixelScenes: PixelScene[] };
-export type WorldInventory = Pick<GenerationResult, 'poisByPW' | 'pixelScenesByPW'> & { read: SharedPOIPages };
+export type WorldPacket = {
+  pw: number; count: number; pages: GenerationPage[]; pixelScenes: PixelScene[];
+  snapshot?: MessagePort; ids?: (Uint8Array | undefined)[];
+};
+export type WorldInventory = Pick<GenerationResult, 'poisByPW' | 'pixelScenesByPW'> & {
+  read: SharedPOIPages; snapshot?: import('./snapshot-inputs').SnapshotInputs;
+};
 
 /** Encode only after room/boss repairs have established the final link order.
  * Unusual records carry their original fields. Canonical mobs need no child
@@ -50,7 +55,8 @@ export async function assembleInventory(packets: WorldPacket[], restore: (scenes
       const pause = checkpoint();
       if (pause) await pause;
       const page = packet.pages[start / PAGE_ITEMS];
-      const decoded = unpackGenerationPage(page, key, start, Math.min(PAGE_ITEMS, count - start));
+      const decoded = unpackGenerationPage(page, key, start, Math.min(PAGE_ITEMS, count - start),
+        undefined, packet.ids?.[start / PAGE_ITEMS]);
       if (!decoded) throw new Error('Invalid worker inventory page');
       pois.push(...decoded as POI[]);
     }

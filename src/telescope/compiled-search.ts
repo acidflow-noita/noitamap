@@ -3,6 +3,13 @@ import { createGenerationCheckpoint } from './generation-task';
 import { appendWorldPOI, type WorldPOI } from './poi-inventory';
 import type { WorldInventory } from './world-inventory';
 
+export type CompiledLabels = { sources: readonly number[]; uniqueRepeats: boolean };
+
+// Generated enemy children include world, parent row and child index in
+// their link. Only an exceptional record using another row's namespace
+// could shadow one. Preserve ordinary ID replacement in that case.
+const childLink = /^d-d-pw_(-?\d+)_0_enemies_[^_]+_[^_]+_(\d+)_item_entity_/;
+
 /** One pass over the validated scan packets. A positive tag guarantees
  * a plain enemy group and plain entity children. Keep all their individual
  * links and positions, but translate and index the label only at its first
@@ -12,8 +19,10 @@ export async function projectCompiledSearch(inventory: WorldInventory,
   const output: WorldPOI[] = [];
   const first = new Map<string, number>();
   const repeats: number[] = [];
+  let uniqueRepeats = true;
   const checkpoint = createGenerationCheckpoint(signal);
   for (const [world, group] of Object.entries(inventory.poisByPW)) {
+    if (!/^-?\d+,0$/.test(world)) uniqueRepeats = false;
     const pw = parseInt(world, 10);
     for (let start = 0; start < group.length; start += PAGE_ITEMS) {
       const pause = checkpoint();
@@ -39,6 +48,8 @@ export async function projectCompiledSearch(inventory: WorldInventory,
           appendWorldPOI(output, pw, poi);
           while (repeats.length < output.length) {
             const entry = output[repeats.length];
+            const link = uniqueRepeats && entry.id && childLink.exec(entry.id);
+            if (link && (link[1] + ',0' !== world || Number(link[2]) !== row)) uniqueRepeats = false;
             entry.name = name(entry);
             repeats.push(-1);
           }
@@ -46,5 +57,5 @@ export async function projectCompiledSearch(inventory: WorldInventory,
       }
     }
   }
-  return { pois: output as (WorldPOI & { id: string })[], repeats };
+  return { pois: output as (WorldPOI & { id: string })[], labels: { sources: repeats, uniqueRepeats } };
 }

@@ -263,7 +263,7 @@ function writePosition(bytes: Uint8Array, at: number, x: number, y: number, i: n
 
 // Fall back to the original formatters for scenes, unusual world names,
 // large groups or coordinates. All records still pass the normal validation.
-function pageIDs(data: Float64Array, children: Float64Array | undefined, prefix: string, offset: number) {
+function pageIDBytes(data: Float64Array, children: Float64Array | undefined, prefix: string, offset: number) {
   const length = data.length / STRIDE;
   // 30 prefix bytes + three signed seven-digit fields + separators fit in
   // 64 bytes. Adding the child labels, coordinates and index fits in 96.
@@ -295,7 +295,16 @@ function pageIDs(data: Float64Array, children: Float64Array | undefined, prefix:
       at = writePosition(bytes, at, cx, cy, j);
     }
   }
-  return decoder.decode(bytes.subarray(0, at)).split('\n');
+  return bytes.subarray(0, at);
+}
+
+/** Format the link strings on the same thread that produced the numeric
+ * rows. Transfer just the used part of the scratch space. Neither cache nor
+ * marker readers need this copy. */
+export function preparePageIDs(page: GenerationPage) {
+  if (Array.isArray(page)) return;
+  const prefix = 'd-pw_' + page.world.replaceAll(',', '_') + '_enemies_';
+  return pageIDBytes(page.data, page.children, prefix, page.offset)?.slice();
 }
 
 /** Only called on validated compact rows left in place by unpackGenerationPage.
@@ -316,7 +325,7 @@ export function visitSpawnMembers(page: Placements, index: number,
 /** A streaming projector may retain canonical rows in the packet. Holes
  * preserve the exact root indices of the remaining ordinary records. */
 export function unpackGenerationPage(page: GenerationPage, world: string, offset: number, length: number,
-  keepPacked?: (entity: string) => boolean,
+  keepPacked?: (entity: string) => boolean, preparedIDs?: Uint8Array,
 ): unknown[] | undefined {
   if (Array.isArray(page)) return page.length === length ? page : undefined;
   if (!page || (page.format !== FORMAT && page.format !== GROUP_FORMAT) || page.world !== world || page.offset !== offset) return;
@@ -328,7 +337,8 @@ export function unpackGenerationPage(page: GenerationPage, world: string, offset
   const valid = (i: number) => Number.isInteger(i) && i >= 0 && i < strings.length && typeof strings[i] === 'string';
   const prefix = 'd-pw_' + world.replaceAll(',', '_') + '_enemies_';
   const output = new Array<unknown>(length);
-  const ids = keepPacked ? undefined : pageIDs(data, children, prefix, offset);
+  const bytes = keepPacked ? undefined : preparedIDs ?? pageIDBytes(data, children, prefix, offset);
+  const ids = bytes && decoder.decode(bytes).split('\n');
   let next = 0, cursor = 0, position = 0;
   for (let i = 0; i < length; i++) {
     const start = i * STRIDE, tag = data[start], x = data[start + 1], y = data[start + 2];
@@ -374,5 +384,6 @@ export function unpackGenerationPage(page: GenerationPage, world: string, offset
         : { type: 'enemies', items, x, y, biome, originalBiome: strings[key - 1], originalX: extra, originalY: data[start + 7], id };
     }
   }
+  if (preparedIDs && ids && (ids.length !== position + 1 || ids[position] !== '')) return;
   if (other.length === next && cursor === (children?.length ?? 0)) return output;
 }

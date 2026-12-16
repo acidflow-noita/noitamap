@@ -7,7 +7,7 @@ import type { POI } from '../src/telescope/telescope-adapter';
 import { projectCompiledSearch } from '../src/telescope/compiled-search';
 import { getAllPOIsFlat } from '../src/telescope/poi-inventory';
 import { POITextTable } from '../src/search/poi-text-index';
-import { packScenePages, unpackGenerationPage, PAGE_ITEMS } from '../src/telescope/generation-page';
+import { packScenePages, preparePageIDs, unpackGenerationPage, PAGE_ITEMS } from '../src/telescope/generation-page';
 
 function group(x: number, native: boolean) {
   const members = new ProjectedMembers('sheep', 1 + x % 3, new Float32Array([0, 1.25, -1.75]), 0);
@@ -30,7 +30,9 @@ it('shares one ordered inventory across projection, publication and persistence'
     const rows = build(true);
     const { pages, transfer } = encodeInventory(world, rows);
     expect(Array.isArray(pages[0])).toBe(false);
-    packets.push(structuredClone({ pw, count: rows.length, pages, pixelScenes: [] }, { transfer }));
+    const ids = pages.map(preparePageIDs);
+    for (const bytes of ids) if (bytes) transfer.push(bytes.buffer);
+    packets.push(structuredClone({ pw, count: rows.length, pages, pixelScenes: [], ids }, { transfer }));
   }
   const { signal } = new AbortController();
   await assignPoiIds(reference, signal);
@@ -38,14 +40,16 @@ it('shares one ordered inventory across projection, publication and persistence'
   expect(result.poisByPW).toStrictEqual(reference);
   const name = (p: POI) => p.entity || p.item || p.type;
   const flat = getAllPOIsFlat({ poisByPW: reference }).map(poi => ({ ...poi, name: name(poi) }));
-  const { pois, repeats } = await projectCompiledSearch(result, name, signal);
+  const { pois, labels } = await projectCompiledSearch(result, name, signal);
+  const repeats = labels.sources;
+  expect(labels.uniqueRepeats).toBe(true);
   expect(pois).toStrictEqual(flat);
   expect(repeats.filter(i => i >= 0).length).toBeGreaterThan(5000);
   const projected = new POITextTable(), control = new POITextTable();
   pois.forEach((p, i) => {
     const text = { id: p.id, searchText: p.name! + ' ' + p.type };
     control.add(text);
-    if (repeats[i] < 0 || !projected.repeat(p.id, repeats[i])) projected.add(text);
+    if (repeats[i] < 0 || !projected.repeat(p.id, repeats[i], labels.uniqueRepeats)) projected.add(text);
   });
   expect(projected.finish()).toEqual(control.finish());
   const visited: string[] = [];
@@ -54,6 +58,25 @@ it('shares one ordered inventory across projection, publication and persistence'
     expect(result.read(world, offset)).toBe(result.read(world, offset));
   });
   expect(visited).toEqual(['0,0/0', '0,0/1024', '-1,0/0', '-1,0/1024', '1,0/0', '1,0/1024']);
+});
+
+it('checks custom links for collisions before skipping repeated creature lookups', async () => {
+  const rows = Array.from({ length: 20 }, (_, i) => group(i, false));
+  const conflict = 'd-d-pw_0_0_enemies_3_-2_3_item_entity_8_3_0';
+  rows[6] = { type: 'chest', x: 1, y: 8, id: conflict };
+  const { pages } = encodeInventory('0,0', rows);
+  const world = await assembleInventory([{ pw: 0, count: rows.length, pages, pixelScenes: [] }], () => {});
+  const { pois, labels } = await projectCompiledSearch(world, p => p.type, new AbortController().signal);
+  expect(pois.filter(row => row.id === conflict)).toHaveLength(2);
+  expect(labels.uniqueRepeats).toBe(false);
+});
+
+it('rejects incomplete worker link bytes without publishing partial POIs', async () => {
+  const rows = Array.from({ length: 150 }, (_, i) => group(i, true));
+  const { pages } = encodeInventory('0,0', rows);
+  const ids = [preparePageIDs(pages[0])!.slice(0, -1)];
+  await expect(assembleInventory([{ pw: 0, count: rows.length, pages, pixelScenes: [], ids }], () => {}))
+    .rejects.toThrow('Invalid worker inventory page');
 });
 
 it('keeps custom link replacement semantics even when an earlier creature label is reused', () => {

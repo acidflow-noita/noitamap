@@ -39,7 +39,7 @@ import { skyMode } from './sky/modes';
 import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "./sky/layer";
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import { createGenerationCheckpoint, yieldGenerationTask, yieldMapTask } from './telescope/generation-task';
-import { projectCompiledSearch } from './telescope/compiled-search';
+import { projectCompiledSearch, type CompiledLabels } from './telescope/compiled-search';
 import { assignPoiIds } from './telescope/poi-ids';
 import { startMarkerFeed } from './telescope/poi-spatial-index';
 import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
@@ -73,7 +73,7 @@ export interface DynamicMapOptions {
   viewer: any;
   onSeedEdit?: () => void;
   /** Stage indexing concurrently with rendering. Visibility waits for onPOIsReady. */
-  onPreparePOIs?: (pois: DynamicPOI[], world?: string, repeats?: readonly number[]) => void;
+  onPreparePOIs?: (pois: DynamicPOI[], world?: string, labels?: CompiledLabels) => void;
   /** Commit the search and interaction data for a successfully rendered world. */
   onPOIsReady?: (pois: DynamicPOI[]) => void;
   /** Invalidate outgoing interactions immediately, before seed resolution awaits network work. */
@@ -714,12 +714,16 @@ async function runDynamicMapRequest(
     // Only marker projection, persistence and search need stable link IDs.
     const feed = parallel && freshPages ? startMarkerFeed(result, signal, freshPages) : undefined;
     const inventory = compiled ? sendInventoryPages(compiled, signal, feed) : assignPoiIds(result.poisByPW, signal, feed);
-    if (parallel) void inventory.catch(() => {}); // Joined by the owning render below.
-    else await inventory;
+    if (parallel) {
+      void inventory.catch(() => {}); // Joined by the owning render below.
+      // Give the browser an input turn after unpacking the world and
+      // dispatching its marker pages. The workers keep running meanwhile.
+      if (compiled) await yieldMapTask();
+    } else await inventory;
     if (myToken !== generationToken) return null;
     const save = () => {
       const saveStarted = performance.now();
-      return cacheGeneration(cacheKey, seed, result, undefined, freshPages, feed ? tryWorldSave : undefined).then(() => {
+      return cacheGeneration(cacheKey, seed, result, undefined, freshPages, feed ? tryWorldSave : undefined, compiled?.snapshot).then(() => {
         performance.measure?.("noitamap.generation.persistence", { start: saveStarted });
       }).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
     };
@@ -749,9 +753,9 @@ async function runDynamicMapRequest(
         // Dispatch artwork, bounds and clipping before indexing a fresh
         // inventory. They can all run while the search worker is busy.
         await yieldGenerationTask(signal);
-        const { pois, repeats } = await projectCompiledSearch(compiled, buildPOIName, signal);
+        const { pois, labels } = await projectCompiledSearch(compiled, buildPOIName, signal);
         if (myToken !== generationToken) return;
-        opts.onPreparePOIs!(pois, world, repeats);
+        opts.onPreparePOIs!(pois, world, labels);
         prepared = pois;
       } else await publishSearchPOIs(result, pois => {
         opts.onPreparePOIs!(pois, world);

@@ -1,4 +1,6 @@
 import { packWorkerScenes, slimWorkerScene } from './worker-scene-transfer';
+import { layoutSnapshot, worldSnapshot } from './snapshot-inputs';
+import { preparePageIDs } from './generation-page';
 import { prepareWorldKernel } from './world-kernel';
 import './worker-dom';
 import { packWorldPOIs } from './worker-results';
@@ -109,7 +111,9 @@ async function generateParallelWorld(e: MessageEvent) {
         if (layer.buffer?.buffer) transfer.add(layer.buffer.buffer);
         if (layer.tileIndices?.buffer) transfer.add(layer.tileIndices.buffer);
       }
-      self.postMessage({ success: true, requestId: e.data.requestId, pw, layers, spawns }, [...transfer]);
+      const snapshot = e.data.prepareSnapshot ? layoutSnapshot(seed, layers) : undefined;
+      self.postMessage({ success: true, requestId: e.data.requestId, pw, layers, spawns, snapshot },
+        snapshot ? [...transfer, snapshot] : [...transfer]);
       return;
     }
 
@@ -162,13 +166,16 @@ async function generateParallelWorld(e: MessageEvent) {
       phase = 'compiling the final world';
       const { compileRegularWorld } = await import('./compile-regular-world');
       const { scenes, count, pages, transfer } = compileRegularWorld(e.data, modules, combinedPois, pixelScenes);
+      const snapshot = e.data.prepareSnapshot ? worldSnapshot(seed, pw, count, pages, scenes) : undefined;
+      const ids = pages.map(preparePageIDs);
+      for (const bytes of ids) if (bytes) transfer.push(bytes.buffer);
       const placements = packWorkerScenes(scenes);
       if (placements) transfer.push(placements.packed.sites.buffer as ArrayBuffer);
       self.postMessage({
-        success: true, requestId: e.data.requestId, pw, count, pages, surfaceSceneCount,
+        success: true, requestId: e.data.requestId, pw, count, pages, surfaceSceneCount, snapshot, ids,
         ...(placements && { packedScenes: placements.packed }),
         pixelScenes: placements?.raw ?? scenes.map(slimWorkerScene),
-      }, transfer);
+      }, snapshot ? [...transfer, snapshot] : transfer);
       return;
     }
 

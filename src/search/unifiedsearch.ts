@@ -1,3 +1,4 @@
+import type { CompiledLabels } from '../telescope/compiled-search';
 import { identifySearchText } from './world-text-cache';
 import { WorldSearch } from "./world-search";
 import * as bootstrap from "../bootstrap";
@@ -1045,10 +1046,10 @@ export class UnifiedSearch extends EventEmitter2 {
 
   /** A prepared index may finish before its terrain and click targets.
    * Keep both nearest and text queries behind the existing indexing state. */
-  prepareDynamicPOIs(pois: DynamicPOI[], world?: string, repeats?: readonly number[]): void {
+  prepareDynamicPOIs(pois: DynamicPOI[], world?: string, labels?: CompiledLabels): void {
     this.stagedPOIs = pois;
     this.setIndexingState("indexing");
-    this.installDynamicPOIs(pois, world, repeats);
+    this.installDynamicPOIs(pois, world, labels);
   }
 
   discardPreparedPOIs(): void {
@@ -1072,7 +1073,7 @@ export class UnifiedSearch extends EventEmitter2 {
     else this.installDynamicPOIs(pois, world);
   }
 
-  private installDynamicPOIs(pois: DynamicPOI[], world?: string, repeats?: readonly number[]): void {
+  private installDynamicPOIs(pois: DynamicPOI[], world?: string, labels?: CompiledLabels): void {
     this.searchWorld = world;
     // Append the true-orb synthetic POIs (see getTrueOrbPOIs) unless the
     // generation already carries real orb POIs (NG+ maps, where
@@ -1082,7 +1083,7 @@ export class UnifiedSearch extends EventEmitter2 {
       pois = pois.concat(getTrueOrbPOIs());
     }
     this.dynamicPOIs = pois;
-    this.rebuildDynamicIndex(pois, true, repeats);
+    this.rebuildDynamicIndex(pois, true, labels);
     // Refresh open results and invalidate the nearest list for the next focus.
     this.lastSearchText = "__force__";
     this.lastViewportKey = "";
@@ -1120,7 +1121,7 @@ export class UnifiedSearch extends EventEmitter2 {
   }
 
   /** Build a FlexSearch Document index over the dynamic POI array for fast text queries. */
-  private rebuildDynamicIndex(pois: DynamicPOI[], useWorker = true, repeats?: readonly number[]): void {
+  private rebuildDynamicIndex(pois: DynamicPOI[], useWorker = true, labels?: CompiledLabels): void {
     const previous = this.worldSearch;
     this.worldSearch = undefined;
     this.cancelDynamicIndex?.();
@@ -1469,8 +1470,8 @@ export class UnifiedSearch extends EventEmitter2 {
       const end = worldSearch && next ? pois.length : Math.min(next + 128, pois.length);
       try {
         do {
-          const repeat = repeats?.[next], poi = pois[next++];
-          if (repeat === undefined || repeat < 0 || !worldSearch?.repeat(poi.id, repeat)) indexPOI(poi);
+          const repeat = labels?.sources[next], poi = pois[next++];
+          if (repeat === undefined || repeat < 0 || !worldSearch?.repeat(poi.id, repeat, !!labels?.uniqueRepeats)) indexPOI(poi);
         } while (next < end && performance.now() < until);
       } catch (error) {
         cancel();
