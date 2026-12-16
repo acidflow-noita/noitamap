@@ -33,6 +33,7 @@ import { UNLOCK_KEYS } from "./unlocks";
 import { generationCacheKey, generationSettings, takeInitialGeneration } from "./initial-generation";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
 import { isLightMode } from "./light-mode";
+import { isConstrainedConnection } from './map-connection';
 import { isSimplisticBackground } from "./simplistic-background";
 import { skyMode } from './sky/modes';
 import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "./sky/layer";
@@ -70,6 +71,7 @@ export interface DynamicMapOptions {
   ngPlus?: number;
   /** OSD viewer instance */
   viewer: any;
+  onSeedEdit?: () => void;
   /** Stage indexing concurrently with rendering. Visibility waits for onPOIsReady. */
   onPreparePOIs?: (pois: DynamicPOI[], world?: string, repeats?: readonly number[]) => void;
   /** Commit the search and interaction data for a successfully rendered world. */
@@ -146,6 +148,37 @@ export function getCurrentIsDaily(): boolean {
 
 export function getLastGenerationResult(): GenerationResult | null {
   return lastResult;
+}
+
+let entryOwner: AbortSignal | undefined;
+
+/** Prepare shared inputs on a real edit of a baked Daily. This does not
+ * choose a seed, change the URL, start a scan or replace any viewer layer. */
+export function prepareSeedEntry(viewer: any) {
+  if (!dynamicRendered || currentGameMode !== 'normal' || currentNGPlus || isLightMode() ||
+      !isInstantTerrainEnabled() || !useParallelPipeline() || isConstrainedConnection() ||
+      document.hidden || navigator.onLine === false) return;
+  const signal = dynamicRequestSignal();
+  if (signal === entryOwner || signal.aborted) return;
+  entryOwner = signal;
+  // Let the input and its caret paint before starting extra workers.
+  const start = () => {
+    if (signal.aborted || signal !== entryOwner) return;
+    if (document.hidden || isConstrainedConnection() || navigator.onLine === false) {
+      entryOwner = undefined;
+      return;
+    }
+    void initTelescope({ background: true, workerLayout: true }).catch(() => {
+      if (entryOwner === signal) entryOwner = undefined;
+    });
+    prewarmParallelWorlds();
+    void prewarmMapPresentation('normal', !!(viewer.viewer ?? viewer).__regularBackground);
+    preloadTerrainModules();
+    warmMarkerWorker();
+    sceneArtists()?.primeEntrance();
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(start, { timeout: 100 });
+  else setTimeout(start, 0);
 }
 
 // ─── Background comparison-seed prewarm (seed report) ────────────────────────

@@ -414,15 +414,54 @@ pub extern "C" fn edge_samples(
         };
         with_output(|out| {
             out.resize(BLOCK * BLOCK * 4, 0);
-            for (row, bytes) in out.chunks_exact_mut(BLOCK * 4).enumerate() {
-                for (col, value) in bytes.chunks_exact_mut(4).enumerate() {
-                    let Some(material) =
-                        grid.sample::<true>(x + col as i32, y + row as i32, center)
-                    else {
-                        return 0;
+            // Each unwarped lattice cell supplies up to 10x10 pixels.
+            // Reuse the pyramid footprint proof once per such rectangle.
+            // At a window edge, retain sample's post-warp range check.
+            let mut row = 0;
+            while row < BLOCK {
+                let sy = y + 7168 + 5 + row as i32;
+                let cy = sy.div_euclid(10) - top;
+                let bottom = BLOCK.min(row + 10 - sy.rem_euclid(10) as usize);
+                let mut col = 0;
+                while col < BLOCK {
+                    let sx = x + center + 5 + col as i32;
+                    let cx = sx.div_euclid(10) - left;
+                    let right = BLOCK.min(col + 10 - sx.rem_euclid(10) as usize);
+                    let uniform = if (3..61).contains(&cx) && (3..61).contains(&cy) {
+                        grid.uniform(cx, cy)
+                    } else {
+                        None
                     };
-                    value.copy_from_slice(&material.to_le_bytes());
+                    for j in row..bottom {
+                        let start = (j * BLOCK + col) * 4;
+                        let end = (j * BLOCK + right) * 4;
+                        let bytes = &mut out[start..end];
+                        match uniform {
+                            Some(value) if value <= 0. => {
+                                let word = value.to_le_bytes();
+                                for dst in bytes.chunks_exact_mut(4) {
+                                    dst.copy_from_slice(&word);
+                                }
+                            }
+                            _ => {
+                                for (k, dst) in bytes.chunks_exact_mut(4).enumerate() {
+                                    let wx = x + (col + k) as i32;
+                                    let wy = y + j as i32;
+                                    let material = match uniform {
+                                        Some(cov) => density(data, wx, wy, cov),
+                                        None => match grid.sample::<true>(wx, wy, center) {
+                                            Some(v) => v,
+                                            None => return 0,
+                                        },
+                                    };
+                                    dst.copy_from_slice(&material.to_le_bytes());
+                                }
+                            }
+                        }
+                    }
+                    col = right;
                 }
+                row = bottom;
             }
             1
         })

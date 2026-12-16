@@ -1,12 +1,13 @@
 import './worker-dom';
-import { renderEntranceTile, MINE_ENTRANCE_SUFFIX } from './mines-entrance';
+import { renderEntranceTile, MINE_ENTRANCE_SUFFIX, primeEntrancePainter } from './mines-entrance';
 import { restoreTileLayer } from './tile-layer-cache';
 import type { TileLayer } from './telescope-adapter';
 import { installTelescopeShim } from './telescope-dom-shim';
 import { installFetchInterceptor } from './telescope-data-bridge';
 import { prepareScenePixelInputs } from './prepared-scene-pixels';
 import { installPreparedScenes } from './prepared-scenes';
-import { bindSceneInputs } from './scene-inputs';
+import { bindSceneInputs, ensurePixelSceneData, getAllPixelSceneKeys } from './scene-inputs';
+import { biomeShopVisualPath } from './terrain-metadata';
 import { compositeSceneBitmap, getScenePngIndex } from './scene-art';
 import type { ArtRequest } from './scene-art-client';
 import { prepareWorldKernel } from './world-kernel';
@@ -35,7 +36,15 @@ void inputs.catch(() => {}); // A worker may be created before its first job.
 type StampPlans = import('./mountain-stamp-materials').MountainStampPlans;
 let plans: StampPlans | undefined;
 let entranceWorld: { id: number; worldSize: number; biomeData: { pixels: Uint32Array }; tileLayers: TileLayer[]; plans?: StampPlans } | undefined;
-self.onmessage = async ({ data }: MessageEvent<ArtRequest>) => {
+self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true }>) => {
+  if ('prepare' in data) {
+    void prepareWorldKernel();
+    void inputs.then(() => Promise.allSettled([
+      primeEntrancePainter(),
+      ...getAllPixelSceneKeys().filter(biomeShopVisualPath).map(key => ensurePixelSceneData(key)),
+    ])).catch(() => {});
+    return;
+  }
   let published = false;
   try {
     const { scene, seed, id, entrance } = data;

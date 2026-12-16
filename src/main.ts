@@ -25,6 +25,7 @@ import { createModNavigation } from './mod-navigation';
 import { createDynamicUI, updateDynamicUIVisibility, setDynamicUISeed, setDynamicUIBusy, createLoadingStripProgress, hideLoadingStrip } from "./dynamic_ui";
 import {
   runDynamicMapFromURL,
+  prepareSeedEntry,
   runDynamicMap,
   clearDynamicMap,
   getCurrentDynamicSeed,
@@ -566,6 +567,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     get gameMode() { return dynamicGameMode(app.getMap()); },
     get ngPlus() { return ngPlusForMap(app.getMap(), new URLSearchParams(location.search).get("ng")); },
     viewer: app.osd,
+    onSeedEdit: () => {
+      if (bakedViewActive && !dynamicRequestPending && app.getMap() === 'dynamic-main-branch')
+        prepareSeedEntry(app.osd);
+    },
     onRequestStateChange: (pending: boolean) => {
       dynamicRequestPending = pending;
       setDynamicUIBusy(pending, true);

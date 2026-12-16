@@ -25,6 +25,16 @@ function setup(count = 2, queueSmallScenes = false) {
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it('warms the three independent painters without claiming a placement job', async () => {
+  const { pool, slots } = setup(3, true);
+  pool.primeEntrance();
+  for (const slot of slots) expect(slot.sent).toEqual([{ prepare: true }]);
+  const jobs = slots.map(() => pool.paint(room, 7, settings, () => true));
+  for (const slot of slots) slot.reply(1);
+  expect((await Promise.all(jobs)).every(art => art?.bitmap)).toBe(true);
+  pool.dispose();
+});
+
 it('queues small streamed paintings without admitting an unbounded burst of decoded images', async () => {
   const { pool, slots: [slot] } = setup(1, true);
   const paint = (size: number) => pool.paint({ ...room, width: size, height: size }, 7, settings,

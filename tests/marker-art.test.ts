@@ -121,6 +121,56 @@ it('keeps regional sprites at the live camera throughout a zoom and caches only 
 });
 
 
+it('shares a full opening with navigation, then reuses only the sheet for the next seed', async () => {
+  vi.stubGlobal('DOMMatrix', DOMMatrix);
+  const copy = vi.fn(async () => ({ close() {} }));
+  vi.stubGlobal('createImageBitmap', copy);
+  const posted = vi.fn(), terminate = vi.fn();
+  let reply!: (event: unknown) => void;
+  vi.stubGlobal('Worker', class {
+    postMessage = posted;
+    terminate = terminate;
+    set onmessage(fn: (event: unknown) => void) { reply = fn; }
+  });
+  const matrix = new DOMMatrix([0.01, 0, 0, 0.01, 123.25, 18.25]);
+  const context = { canvas: { width: 1280, height: 722 }, getTransform: () => matrix,
+    resetTransform: vi.fn(), transform: vi.fn(), globalAlpha: 1, save: vi.fn(), restore: vi.fn(),
+    drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
+  const source = {} as HTMLImageElement;
+  const make = () => createMarkerArt(104800, 70500, source, async () => new Float64Array(7), vi.fn(), true);
+  const initial = { close: vi.fn() }, revised = { close: vi.fn() };
+  const first = make();
+  const pending = first.prime(context, matrix as unknown as globalThis.DOMMatrix);
+  await vi.waitFor(() => expect(posted).toHaveBeenCalledTimes(2));
+  const plan = posted.mock.calls[1][0];
+  expect(plan.world).toBeUndefined();
+  expect(plan.view.height).toBeGreaterThan(context.canvas.height);
+  expect(plan.view.matrix[4]).toBe(123.25);
+  reply({ data: { image: initial } });
+  await pending;
+  matrix.e = -40;
+  expect(first.draw(context, () => true)).toBe(true);
+  expect(first.draw(context, () => false)).toBe(false);
+  reply({ data: { image: revised } });
+  expect(initial.close).not.toHaveBeenCalled();
+  matrix.e = -41;
+  expect(first.draw(context, () => true)).toBe(true);
+  expect(context.drawImage).toHaveBeenLastCalledWith(initial, 0, 0);
+  first.dispose();
+  expect(initial.close).toHaveBeenCalledOnce();
+  expect(revised.close).toHaveBeenCalledOnce();
+  expect(terminate).not.toHaveBeenCalled();
+  const second = make();
+  const next = second.prime(context, matrix as unknown as globalThis.DOMMatrix);
+  await vi.waitFor(() => expect(posted).toHaveBeenCalledTimes(5));
+  expect(copy).toHaveBeenCalledOnce();
+  expect(posted.mock.calls[3][0].sheet).toBeUndefined();
+  expect(posted.mock.calls[4][0].world).toBeDefined();
+  second.dispose();
+  await next;
+  expect(terminate).toHaveBeenCalledOnce();
+});
+
 it('discards a queued settled view if a new overview gesture starts before the previous reply', async () => {
   vi.stubGlobal('DOMMatrix', DOMMatrix);
   vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));

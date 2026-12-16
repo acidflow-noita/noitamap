@@ -1,6 +1,7 @@
 import { paintMarkerSprite, prepareMarkerSurface } from './marker-paint';
 
 let sheet: ImageBitmap | OffscreenCanvas;
+let lost = false;
 let commands: Float64Array;
 type MarkerPlan = { width: number; height: number; matrix: [number, number, number, number, number, number] };
 
@@ -26,12 +27,17 @@ function render({ width, height, matrix }: MarkerPlan) {
 
 self.onmessage = ({ data }) => {
   try {
-    if (data.sheet) {
-      sheet = prepareMarkerSurface(data.sheet);
+    if (data.commands) {
+      if (data.sheet) {
+        sheet = prepareMarkerSurface(data.sheet);
+        lost = false;
+        if ('getContext' in sheet) sheet.addEventListener('contextlost', () => { lost = true; }, { once: true });
+      }
+      if (!sheet) throw Error('Missing marker sheet');
       commands = data.commands;
       return;
     }
-    if ('getContext' in sheet && sheet.getContext('2d')?.isContextLost?.())
+    if (lost || ('getContext' in sheet && sheet.getContext('2d')?.isContextLost?.()))
       throw Error('Marker surface lost');
     const image = render(data.view);
     const world = data.world && render(data.world);

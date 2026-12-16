@@ -31,10 +31,10 @@ function pendingResponse() {
   return { promise, resolve: (seed: number) => resolve(new Response(String(seed))) };
 }
 
-async function createToolbar(viewer: any = {}) {
+async function createToolbar(viewer: any = {}, onSeedEdit?: () => void) {
   const daily = await import('../src/data_sources/daily_seed');
   const ui = await import('../src/dynamic_ui');
-  ui.createDynamicUI({ viewer, onSeedResolved: (seed, daily) => ui.setDynamicUISeed(seed, daily, true) });
+  ui.createDynamicUI({ viewer, onSeedEdit, onSeedResolved: (seed, daily) => ui.setDynamicUISeed(seed, daily, true) });
   const input = document.getElementById('dynamicSeedInput') as HTMLInputElement;
   return { ...daily, ...ui, input };
 }
@@ -357,6 +357,18 @@ describe('seed entry and map focus', () => {
     input.dispatchEvent(event); return event;
   };
   const edit = (input: HTMLInputElement, value: string) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+
+  it('only prepares shared assets for a different valid edit and never submits it', async () => {
+    const hint = vi.fn(), before = location.href;
+    const { input } = await createToolbar({}, hint);
+    input.focus();
+    for (const text of ['', 'abc', '0', '41']) edit(input, text);
+    expect(hint).not.toHaveBeenCalled();
+    edit(input, '42');
+    expect(hint).toHaveBeenCalledOnce();
+    expect(dynamicMap.run).not.toHaveBeenCalled();
+    expect(location.href).toBe(before);
+  });
 
   it('returns focus before a valid Enter submission without scrolling the page', async () => {
     const canvas = document.getElementById('map-canvas')!, focus = vi.spyOn(canvas, 'focus');

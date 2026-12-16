@@ -8,11 +8,11 @@
     "src/lib.rs": "a53da6c0e06663891038ede7370f1ebe835bd3795b3cdb6b6edae1b3b1b69941",
     "src/material_grid.rs": "b59d91b5742bfefda1cc449c81f5891d72e0b0732bdb085da33110ff455b3400",
     "src/nolla.rs": "081749f69bf6ccc600b3be7a00717ad74746183c9cbf7f648b4ae76fcd99e475",
-    "src/pyramid.rs": "4205047ebd451ac0ebcb2414adb66874e6790452d42e802725bc09381ac290ed",
+    "src/pyramid.rs": "27937b3e1df6a368d7cedd9eea3f9d500b551cdac2d4569113c3c262409e9c32",
     "src/spawn_projection.rs": "ad07dd67257d8fb885dbd315482b6440a1ca7ee817808323a9c4a508a9c7417a",
     "src/wang.rs": "c8255bd7142745dc2252a46566f18261c62bd27f776117bdd61f660b974d19c0",
     "src/wang_finish.rs": "ecc0da52bd09227077ce87e8dcb8c09ff931349f023668d069b3b323c3709fe3",
     "src/wang_scan.rs": "969705c2360d3b2afaf66b6b5a972ecfe5bfbc7f85ec48299b547e473597fc45"
   },
-  "wasm": "7a2f616af2f329419912dfb9cbdb6ee90ad3dbf5d0793dd142a4c5ef53bdd777"
+  "wasm": "f4b331ef01892a6d432cfef9743bc27eb2873ae58668f73bc893d6a6301ca24d"
 }

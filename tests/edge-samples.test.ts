@@ -93,3 +93,34 @@ it('retains the scalar fallback for unsupported, missing, failed and obsolete ed
   expect(next(new Int16Array(1), 0, 0)).toBe(false);
   expect(edgeSamples({ ...grid, mat: grid.mat.subarray(1) }, field, lattice.chunkCovered, scalar, engine)).toBeUndefined();
 });
+
+it.each([64, 70])('resolves deep procedural borders and uniform cell interiors on a %i-chunk pitch', async width => {
+  const engine = await loaded;
+  const { field, lattice } = fixture(width);
+  // Liquid Cave against solid wall, including the wobbled corner.
+  const pixels = field.biomeData.pixels;
+  pixels.fill(0x89a04b);
+  const center = width / 2;
+  pixels.fill(0x3d3d3d, 16 * width, 17 * width);
+  pixels[15 * width + center + 1] = 0x3d3d3d;
+  const largeWarp = WANG_PARAMS_BY_ID.findIndex((p: number[]) => p[0] > 1) + 1;
+  for (let i = 0; i < lattice.mat.length; i++) {
+    const chunk = Math.floor((i % lattice.GW) / 6) + Math.floor(i / lattice.GW / 6);
+    lattice.mat[i] = [0, 6, largeWarp, 0][chunk % 4];
+    lattice.cov[i] = chunk % 5 === 0 ? -1 : chunk % 3 === 0 ? 0 : 1;
+  }
+  const scalar = createWorldMaterialSampler({ ...field, tileLayers: [] }, lattice, true);
+  const actual = new Int16Array(1024), wanted = new Int16Array(1024);
+  for (const shift of [-width * 512, 0, width * 512]) {
+    const x0 = shift + 256;
+    const grid = edgeLatticeWindow(lattice, width, x0, 768, 256, 256);
+    const reject = edgeSamples(grid, field, lattice.chunkCovered, scalar, { ...engine, edge_samples: () => 0 })!;
+    expect(reject(actual, x0, 1024)).toBe(false);
+    const batch = edgeSamples(grid, field, lattice.chunkCovered, scalar, engine)!;
+    for (let y = 736; y <= 1024; y += 32) for (let x = x0 - 32; x <= x0 + 256; x += 32) {
+      expect(batch(actual, x, y)).toBe(true);
+      for (let i = 0; i < wanted.length; i++) wanted[i] = scalar(x + (i & 31), y + (i >> 5));
+      expect(Buffer.from(actual.buffer).equals(Buffer.from(wanted.buffer)), `${x},${y}`).toBe(true);
+    }
+  }
+});

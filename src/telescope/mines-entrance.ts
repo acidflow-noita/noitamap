@@ -148,6 +148,13 @@ export function primeEntranceBackdrops() {
   return Promise.allSettled([...names].map(entrancePNG));
 }
 
+/** Decode the seed-independent stamp sources on the painting thread.
+ * The actual layout still selects the pieces and resolves each material. */
+export function primeEntrancePainter() {
+  const names = new Set([...materials.values()].flat().map(([name]) => name));
+  return Promise.allSettled([entrancePainter(), ...[...names].map(entranceMaterialSource)]);
+}
+
 function gameArt(name: string): Promise<ScenePixels> {
   let ready = art.get(name);
   if (!ready) {
@@ -236,7 +243,7 @@ export async function entranceInput(world: EntranceWorld, tiles: PixelScene[]): 
     }))),
   ]);
   const layers = entranceLayersFor(world, parts);
-  // Two painters may each hold this layout. Fall back locally on an
+  // Each painter may hold this layout. Fall back locally on an
   // unexpectedly large relevant region instead of cloning the whole world.
   if (layers.reduce((sum, layer) => sum + (layer.buffer?.byteLength ?? 0), 0) > 3 * 1024 * 1024) return;
   return { id: ++nextEntrance, size: world.worldSize, pixels: world.biomeData.pixels,

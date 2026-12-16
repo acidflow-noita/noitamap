@@ -37,7 +37,7 @@ export class SceneArtPool {
   private closed = false;
 
   constructor(size: number, create: () => Worker, private readonly queueSmallScenes = false) {
-    if (!Number.isInteger(size) || size < 1 || size > 2) throw new Error('Expected one or two scene painters');
+    if (!Number.isInteger(size) || size < 1 || size > 3) throw new Error('Expected one to three scene painters');
     try {
       for (let i = 0; i < size; ++i) {
         const slot: Slot = { worker: create(), pending: new Map() };
@@ -75,6 +75,13 @@ export class SceneArtPool {
         this.slots.push(slot);
       }
     } catch (error) { this.fail(error); }
+  }
+
+  primeEntrance() {
+    for (const slot of this.slots) {
+      try { slot.worker.postMessage({ prepare: true }); }
+      catch { /* Real paint requests retain the ordinary fallback. */ }
+    }
   }
 
   paint(scene: PixelScene, seed: number, settings: Settings, current: () => boolean, input?: EntranceInput,
@@ -148,8 +155,9 @@ export function sceneArtists() {
     || typeof document === 'undefined' || !document.defaultView) return;
   const { hardwareConcurrency: cores, deviceMemory: memory } = navigator as Navigator & { deviceMemory?: number };
   if (!cores || cores < 6 || (memory !== undefined && memory < 8) || navigator.maxTouchPoints > 0) return;
-  return pool ??= new SceneArtPool(2, () => new Worker(new URL('./scene-art-worker.ts', import.meta.url), { type: 'module' }),
-    useParallelPipeline());
+  const parallel = useParallelPipeline();
+  return pool ??= new SceneArtPool(parallel && cores >= 16 ? 3 : 2,
+    () => new Worker(new URL('./scene-art-worker.ts', import.meta.url), { type: 'module' }), parallel);
 }
 
 export function releaseSceneArtists() {

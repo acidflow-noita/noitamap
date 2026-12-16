@@ -147,6 +147,8 @@ export function createDynamicUI(opts: DynamicMapOptions): void {
       seedInput.classList.remove("seed-prev-daily");
       seedInput.classList.remove("seed-bake-unavailable", "seed-bake-pending");
       updateSeedTooltip("custom");
+      if (!isBusy && Number(digits) >= MIN_SEED && Number(digits) !== getCompletedDynamicSeed())
+        dynamicOpts?.onSeedEdit?.();
     }
     updateGenerateButtonState();
   });

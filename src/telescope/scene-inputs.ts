@@ -39,10 +39,11 @@ export async function ensurePixelSceneData(
       backgroundArt: pitBackground(part) };
   }
   const source = getPixelSceneData(key);
-  // The UI owns the live material data. A painter needs source pixels only
-  // until its bitmap is produced. Give each request a private shallow record
-  // so the worker catalogue cannot accumulate every expanded RGBA buffer.
-  const data = source && temporaryPixels ? { ...source } : source;
+  // Shops repeatedly paint the same eight templates at different coordinates.
+  // Reuse the immutable masks and shelf art in each painter. The texture,
+  // liquid tint and surrounding terrain are resolved anew for every placement.
+  // Keep one-off room images temporary so the entire archive cannot expand.
+  const data = source && temporaryPixels && !biomeShopVisualPath(key) ? { ...source } : source;
   if (data && ensureScenePixels && useRenderPerfGeneration() && !ArrayBuffer.isView(data.imgElement)) {
     const pending = joinScenePixelInputs(); if (pending) await pending;
     restorePreparedScenePixels(key, data);

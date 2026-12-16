@@ -1,7 +1,7 @@
 import { PERM_CLASSIC, PERM_CUSTOM, WANG_PARAMS_BY_ID } from 'noita-telescope-full-pixels/engine_resolve/engine_data.js';
 import { engineBiomeForColor, selectComponentForCell } from 'noita-telescope-full-pixels/engine_resolve/band_select.js';
 import { resolveCellFull } from 'noita-telescope-full-pixels/engine_resolve/chunk_wobble.js';
-import { topo0Config, surfaceNoisePhase, resolveTopo0Pixel } from 'noita-telescope-full-pixels/engine_resolve/topo0_resolve.js';
+import { K0, topo0Config, surfaceNoisePhase, resolveTopo0Pixel } from 'noita-telescope-full-pixels/engine_resolve/topo0_resolve.js';
 import type { edgeLatticeWindow } from './native-edge-patch';
 import { worldKernel, type WorldKernel } from './world-kernel';
 
@@ -94,7 +94,9 @@ export function edgeSamples(window: Window, field: Field, covered: Uint8Array,
       dest.fill(-1);
       return true;
     }
-    if (biome.topo !== 2) {
+    // A mixed block below the surface blend can contain both procedural
+    // and Wang material, regardless of which side owns its top-left pixel.
+    if (biome.topo !== 2 && (!mixed || y + 0.5 <= K0.SURFACE_BLEND_Y)) {
       // The surface's physical lookup truncates the shifted pixel center.
       // Across a negative X boundary the last pixel can use a different chunk.
       if (mixed || (x + center < 0 && (x & 511) + block >= 512)) return false;
@@ -132,6 +134,9 @@ export function edgeSamples(window: Window, field: Field, covered: Uint8Array,
     // The two vertical worlds broadcast the terminal rows. Only X wraps on
     // the map pitch, while wobble and material noise keep absolute world Y.
     const bmap = raw < 0 ? upper : raw > 47 ? lower : map;
+    // Beneath the surface blend the wobbled chunk alone supplies the
+    // depth ratio. Reuse it instead of resolving the same seam again.
+    const opts = { worldSeed: seed };
     for (let i = 0; i < materials.length; i++) {
       const wx = x + (i & 31), wy = y + (i >> 5);
       const tx = wx & 511, ty = wy & 511;
@@ -140,8 +145,12 @@ export function edgeSamples(window: Window, field: Field, covered: Uint8Array,
         resolveCellFull(bmap, wx, wy, noise, cell);
         target = engineBiomeForColor(cell.color);
         if (!target?.supported || (vertical && target.topo !== 2)) { dest[i] = -1; continue; }
-        if (target.topo !== 2) { dest[i] = fallback(wx, wy); continue; }
-        if (!vertical && !covered[cell.cy * width + cell.cx]) { dest[i] = -1; continue; }
+        if (target.topo === 2 && !vertical && !covered[cell.cy * width + cell.cx]) { dest[i] = -1; continue; }
+      }
+      if (target.topo !== 2) {
+        dest[i] = wy + 0.5 <= K0.SURFACE_BLEND_Y ? fallback(wx, wy) :
+          Math.max(0, resolveTopo0Pixel(target, topo0Config(target), phase, wx, wy, opts));
+        continue;
       }
       const value = materials[i];
       dest[i] = value <= 0 ? -value : Math.max(0, selectComponentForCell(target, wx, wy, value));
