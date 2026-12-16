@@ -12,17 +12,22 @@ export function readViewportClipping(world: string, bounds: Pick<TerrainViewport
   return readWorldPart<Awaited<ReturnType<typeof buildClipping>>>(world, clippingPart(bounds, variant));
 }
 
+/** A transferred texture must be cloned before returning it to the UI. */
+export function saveViewportClipping(world: string, bounds: Pick<TerrainViewportPlan, 'x' | 'y' | 'width' | 'height'>,
+  variant: string | undefined, packed: Awaited<ReturnType<typeof buildClipping>>) {
+  return saveWorldParts(world, clippingPart(bounds, variant), new Map([['', packed]]), 'clone');
+}
+
 /** One immutable integer texture holds ownership, spatial lists, scene rectangles
  * and packed material/air bits. No RGBA scene expansion occurs during navigation. */
 export async function packViewportClipping(inputs: TerrainViewportInputs,
   bounds: { x: number; y: number; width: number; height: number }, signal: AbortSignal, fresh = false) {
-  const key = clippingPart(bounds, inputs.clippingVariant);
   if (fresh && inputs.worldCacheKey) {
     const packed = await buildClipping(inputs, bounds, signal);
-    // A transferred texture must be cloned before returning it to the UI.
-    await saveWorldParts(inputs.worldCacheKey, key, new Map([['', packed]]), 'clone');
+    await saveViewportClipping(inputs.worldCacheKey, bounds, inputs.clippingVariant, packed);
     return packed;
   }
+  const key = clippingPart(bounds, inputs.clippingVariant);
   return preparedWorldPart(inputs.worldCacheKey, key, () =>
     buildClipping(inputs, bounds, signal), 'clone');
 }

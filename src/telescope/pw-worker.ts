@@ -40,10 +40,13 @@ async function generateParallelWorld(e: MessageEvent) {
     }
     if (e.data.kind === 'clip-data') {
       phase = 'packing scene masks';
-      const [{ unpackClipInputs }, { packViewportClipping }] = await Promise.all([
-        import('./clipping-transfer'), import('./gpu-viewport-compositor'),
+      const [{ unpackClipInputs, resolveClipInputs }, { packViewportClipping, saveViewportClipping }, { compileViewportClipping }] = await Promise.all([
+        import('./clipping-transfer'), import('./gpu-viewport-compositor'), import('./compiled-clipping'),
       ]);
-      const packed = await packViewportClipping(unpackClipInputs(e.data.inputs, clipPlanes), e.data.bounds, new AbortController().signal, true);
+      const inputs = resolveClipInputs(e.data.inputs, clipPlanes);
+      const native = compileViewportClipping(inputs, e.data.bounds);
+      const packed = native ?? await packViewportClipping(unpackClipInputs(inputs), e.data.bounds, new AbortController().signal, true);
+      if (native && inputs.worldCacheKey) await saveViewportClipping(inputs.worldCacheKey, e.data.bounds, inputs.clippingVariant, native);
       self.postMessage({ success: true, requestId: e.data.requestId, pw: e.data.pw, packed }, [packed.data.buffer]);
       return;
     }

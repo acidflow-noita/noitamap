@@ -8,6 +8,7 @@ export type WorldKernel = WebAssembly.Exports & {
   output_ptr(): number;
   output_len(): number;
   kernel_version(): number;
+  clip_grid?(masks: number, planes: number, left: number, top: number, right: number, bottom: number, worldTop: number): number;
   atlas_begin(width: number, height: number): number;
   atlas_layer(x: number, y: number, width: number, height: number): number;
   atlas_finish(): number;

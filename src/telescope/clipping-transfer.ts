@@ -13,7 +13,7 @@ export class ClipPlanes {
     this.count = this.bytes = 0;
   }
 }
-type ClipInputs = Omit<TerrainViewportInputs, 'masks'> & { masks: StaticTerrainMask[] | Planes };
+export type ClipInputs = Omit<TerrainViewportInputs, 'masks'> & { masks: StaticTerrainMask[] | Planes };
 
 /** Many scene instances share a pair of small views into a much larger
  * archive. Transfer only their actual bytes. The page keeps the original
@@ -67,17 +67,22 @@ export function packClipInputs(inputs: TerrainViewportInputs, cache?: ClipPlanes
     transfer: size ? [rectangles.buffer, buffer] : [rectangles.buffer] };
 }
 
+/** Resolve a packet exactly once. A native packing failure can then use
+ * the same complete planes without appending to the dictionary twice. */
+export function resolveClipInputs(inputs: ClipInputs, resident?: Uint8Array[]): ClipInputs {
+  if (Array.isArray(inputs.masks) || inputs.masks.base === undefined) return inputs;
+  const { rectangles, base, planes } = inputs.masks;
+  if (!resident) throw new Error('Missing clipping mask cache');
+  if (!base) resident.length = 0;
+  if (base !== resident.length) throw new Error('Stale clipping mask cache');
+  for (const plane of planes) resident.push(plane);
+  return { ...inputs, masks: { rectangles, planes: resident } };
+}
+
 export function unpackClipInputs(inputs: ClipInputs, resident?: Uint8Array[]): TerrainViewportInputs {
-  if (Array.isArray(inputs.masks)) return inputs as TerrainViewportInputs;
-  const { rectangles, base } = inputs.masks;
-  let planes = inputs.masks.planes;
-  if (base !== undefined) {
-    if (!resident) throw new Error('Missing clipping mask cache');
-    if (!base) resident.length = 0;
-    if (base !== resident.length) throw new Error('Stale clipping mask cache');
-    for (const plane of planes) resident.push(plane);
-    planes = resident;
-  }
+  const packet = resolveClipInputs(inputs, resident);
+  if (Array.isArray(packet.masks)) return packet as TerrainViewportInputs;
+  const { rectangles, planes } = packet.masks;
   const masks: StaticTerrainMask[] = [];
   for (let i = 0; i < rectangles.length; i += 6) masks.push({
     x: rectangles[i], y: rectangles[i + 1], width: rectangles[i + 2], height: rectangles[i + 3],
