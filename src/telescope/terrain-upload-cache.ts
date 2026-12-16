@@ -2,6 +2,7 @@ import { packCaves, unpackCaves, type SeedTexture } from './terrain-cave-cache';
 import { decodeMaterialRuns, decodeTextureWords, encodeMaterialRuns, encodeTextureWords, materialPairTexture } from './terrain-upload-codec';
 import { readWorldPart, saveWorldParts } from './prepared-world-cache';
 import { buildIndexedMaterialGrid, gridLayout as layout } from './material-grid';
+import type { TerrainSamples } from './compiled-material-grid';
 import type { TerrainUpload } from './shared-instant-terrain';
 import type { WorldMaterialLattice } from './world-material-sampler';
 
@@ -83,7 +84,8 @@ function compactUpload(upload: TerrainUpload, limit: number, cave?: { seed: numb
       atlas.data.length !== atlas.width * atlas.height || liquids.data.length !== liquids.width * liquids.height * 4)
     return;
   const { GW, GH, chunkCovered, mat, cov } = engine.lattice;
-  if (!layout(engine.lattice, engine.width, engine.height) || cov?.length !== GW * GH) return;
+  if (!layout(engine.lattice, engine.width, engine.height) ||
+      (engine.lattice.sparse ? !encoded : cov?.length !== GW * GH)) return;
   const runs = encoded ?? encodeMaterialRuns(cov, mat);
   if (!runs) return;
   const pixels = encodeTextureWords(atlas.data), table = encodeTextureWords(liquids.data);
@@ -156,8 +158,27 @@ export async function readTerrainUpload(world: string, limit: number, seed?: num
       lattice.cov.length === lattice.GW * lattice.GH && lattice.mat.length === lattice.cov.length) return dense;
 }
 
+export type TerrainGridReady = (lattice: TerrainSamples, compiled?: ReturnType<typeof buildIndexedMaterialGrid>) => void;
+
+/** The indexed upload normally travels separately. A storage or transfer
+ * fallback may need the original dense representation instead. */
+function denseUpload(upload: TerrainUpload): TerrainUpload {
+  const lattice: TerrainSamples = upload.engine.lattice;
+  if (!lattice.sparse) return upload;
+  const { GW, GH, chunkCovered, sparse: { ranges } } = lattice;
+  const cov = new Float32Array(GW * GH), mat = new Uint16Array(GW * GH);
+  let from = 0;
+  for (let i = 0; i < ranges.length; i += 2) {
+    const end = from + ranges[i+1];
+    cov.set(lattice.cov.subarray(from, end), ranges[i]);
+    mat.set(lattice.mat.subarray(from, end), ranges[i]);
+    from = end;
+  }
+  return { ...upload, engine: { ...upload.engine, lattice: { GW, GH, chunkCovered, cov, mat } } };
+}
+
 export async function cachedTerrainUpload(world: string | undefined, limit: number,
-  build: (onLattice?: (lattice: WorldMaterialLattice) => void) => Promise<TerrainUpload>,
+  build: (onLattice?: TerrainGridReady) => Promise<TerrainUpload>,
   lookup: 'read' | 'miss' = 'read', cave?: { seed: number; texture: SeedTexture }, indexed = false,
   publishGrid?: (grid: IndexedMaterialGrid) => void): Promise<RestoredUpload> {
   if (!world || typeof indexedDB === 'undefined') return build();
@@ -166,13 +187,13 @@ export async function cachedTerrainUpload(world: string | undefined, limit: numb
     if (hit) return hit;
   }
   // Edge workers can consume the indexed grid as soon as the Wang scan is
-  // complete. Keep the dense source for plants and liquids and its lossless
+  // complete. Keep the CPU samples for plants and liquids and the lossless
   // runs for disk. The receiver owns the only copy of the indexed texture.
   let encoded: ReturnType<typeof encodeMaterialRuns>;
   let published = false;
-  const upload = await build(indexed && publishGrid ? lattice => {
+  let upload = await build(indexed && publishGrid ? (lattice, compiled) => {
     const { GW, GH, chunkCovered, cov, mat } = lattice;
-    const native = buildIndexedMaterialGrid(lattice);
+    const native = compiled ?? buildIndexedMaterialGrid(lattice);
     encoded = native?.encoded ?? encodeMaterialRuns(cov, mat);
     if (!encoded) return;
     const grid = native ? { GW, GH, chunkCovered, pairs: native.pairs } : indexedGrid({ GW, GH, chunkCovered, ...encoded });
@@ -185,11 +206,11 @@ export async function cachedTerrainUpload(world: string | undefined, limit: numb
   const compact = compactUpload(upload, limit, cave, encoded);
   if (compact) {
     await saveWorldParts(world, runsVersion, new Map([[String(limit), compact]]), 'clone');
-    // The builder still owns its original planes. Only send the palette
-    // view over the worker boundary when the direct renderer accepts it.
-    const lattice = indexed && !published ? indexedGrid(compact.engine.lattice) : undefined;
-    return lattice ? { ...upload, engine: { ...upload.engine, lattice }, pairs: lattice.pairs } : upload;
+    if (published) return upload;
+    const lattice = indexed ? indexedGrid(compact.engine.lattice) : undefined;
+    return lattice ? { ...upload, engine: { ...upload.engine, lattice }, pairs: lattice.pairs } : denseUpload(upload);
   }
+  upload = denseUpload(upload);
   const { engine } = upload;
   const lattice = packTerrainLattice(engine.lattice, engine.width, engine.height);
   const stored = lattice ? { ...upload, engine: { ...engine, lattice } } : upload;

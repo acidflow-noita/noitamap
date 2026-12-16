@@ -389,6 +389,10 @@ export function projectWorkerSpawns(packet, data, pw, short, elevators, seed, ng
       'const rp = materialRegion(layer, COLOR_TO_ID, spawn) ?? regionPlanes(layer, spawn);', 'material region');
     replaceExpected(/let wrote = false;[\s\S]*?if \(wrote\)/,
       'if (copyMaterialChunk(rp, cov, mat, GW, GH, rox, roy, dx0, dy0, dx1, dy1))', 'claimed chunk copy');
+    // The streaming compiler consumes the exact same claims and palettes.
+    // Keep these definitions in the pinned fork, including ALL_SPAWN fallbacks.
+    replaceExpected(/export \{ ENGINE_BY_COLOR \};/,
+      'export { ENGINE_BY_COLOR, claimedChunks, COLOR_TO_ID, SPAWN_BY_BIOME, ALL_SPAWN };', 'material tables');
     const native = resolve(import.meta.dirname, '../src/telescope/material-region.ts');
     source = `import { materialRegion, copyMaterialChunk } from ${JSON.stringify(native)};\n` + source;
     replaceExpected(pattern, 'function neighbourMajority(cov, mat, w, h) { applyTerrainLatticeMajority(cov, mat, w, h); }',

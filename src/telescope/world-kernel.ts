@@ -17,6 +17,9 @@ export type WorldKernel = WebAssembly.Exports & {
   material_table(): number;
   material_region(width: number, height: number, spawnCount: number): number;
   material_grid(columns: number, rows: number, spans: number): number;
+  material_grid_begin(rows: number, count: number): number;
+  material_grid_copy(width: number, height: number, source: number, dest: number, stride: number, cols: number, rows: number): number;
+  material_grid_finish(columns: number, rows: number): number;
 };
 
 let active: { kernel: WorldKernel; module: WebAssembly.Module } | undefined;
@@ -29,6 +32,7 @@ async function loadKernel(bytes: ArrayBuffer) {
   const exports = instance.exports as WorldKernel;
   if (!(exports.memory instanceof WebAssembly.Memory) || exports.kernel_version() !== 1 ||
       !['input_ptr', 'output_ptr', 'output_len', 'material_table', 'material_region', 'material_grid',
+        'material_grid_begin', 'material_grid_copy', 'material_grid_finish',
         'wang_template', 'wang_mines_overlay', 'wang_room_colors', 'wang_region', 'wang_scan',
         'atlas_begin', 'atlas_layer', 'atlas_finish', 'pyramid_samples', 'spawn_projection', 'edge_samples']
         .every(name => typeof exports[name] === 'function'))

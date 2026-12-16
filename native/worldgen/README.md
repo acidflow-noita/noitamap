@@ -19,13 +19,15 @@ host imports. The tests compare computed results with the pinned reference.
 
 The layout worker registers decoded templates once and transfers each accepted
 region to JS. The terrain worker consumes one borrowed material plane at a time.
-For new Regular seeds on eligible desktops, the terrain worker passes occupied rows to
-`material_grid`. It builds the cache runs, stripe colors and stripe indices in
-the same scan. JS checks that unclaimed cells contain only positive zero and
-expands the returned indices into the final GPU texture. The original planes
-remain available for plants and liquids. Unexpected padding, dictionary overflow
-and unsupported grids use the original encoder. Compare both formats with
-`npm test -- tests/native-material-grid.test.ts tests/terrain-upload-cache.test.ts`.
+For new Regular seeds on eligible desktops, the terrain worker first plans
+the rows covered by the fork's chunk claims. Rust copies each clipped claim
+from the current RGB region into the same compact planes. Later claims retain
+priority. The compiler produces the cache runs, stripe colors and stripe
+indices in one scan. JS expands the indices into the original GPU texture.
+Liquids and Pyramid plants sample the compact rows, including the original
+wrap and fractional chunk boundaries. The fallback uses the existing dense
+builder and checks unclaimed cells before compressing them. Compare both paths
+with `npm test -- tests/compiled-material-grid.test.ts tests/native-material-grid.test.ts tests/terrain-upload-cache.test.ts`.
 
 The spawn worker uses the active Telescope fork's weighted tables for ordinary
 small and big enemies. It preserves the order of the tables and the rounding

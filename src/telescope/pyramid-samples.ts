@@ -4,7 +4,7 @@ import { resolveCellFull } from 'noita-telescope-full-pixels/engine_resolve/chun
 import { PYRAMID_COLOR } from './pyramid-plants';
 import { pyramidCeilingColumns } from './vegetation-anchors';
 import { worldKernel, type WorldKernel } from './world-kernel';
-import type { WorldMaterialLattice } from './world-material-sampler';
+import type { TerrainSamples } from './compiled-material-grid';
 import { pyramidRows as rows, readPyramidSamples, type PyramidJob } from './pyramid-job';
 
 type Sampler = (x: number, y: number) => number;
@@ -18,10 +18,10 @@ const wrap = (n: number, limit: number) => (n % limit + limit) % limit;
  * window and halo, retaining the native 10-pixel phase in parallel worlds.
  * The shader's lattice wraps on its true dimensions (including NG+ drift).
  * The columns and lookup coordinates remain absolute. */
-function sampleInput(grid: WorldMaterialLattice, columns: number[], x0: number, y0: number,
+function sampleInput(grid: TerrainSamples, columns: number[], x0: number, y0: number,
   center: number, engine?: WorldKernel) {
   const { GW, GH, mat, cov } = grid;
-  if (GW < size || GH < size || mat.length !== GW * GH || cov.length !== mat.length ||
+  if (GW < size || GH < size || (!grid.sparse && mat.length !== GW * GH) || cov.length !== mat.length ||
       !columns.length || columns.length > 64) return;
   const length = 512 + area * 6 + params.byteLength + columns.length * 4;
   const ptr = engine ? engine.input_ptr(length) : 0;
@@ -36,6 +36,18 @@ function sampleInput(grid: WorldMaterialLattice, columns: number[], x0: number, 
   new Int32Array(memory, ptr + 512 + area * 6 + params.byteLength, columns.length).set(columns);
   const left = wrap(Math.floor((x0 + center) / 10) - 6, GW);
   const top = Math.floor((y0 + 7168) / 10) - 6;
+  if (grid.sparse) {
+    const { index } = grid.sparse;
+    for (let y = 0; y < size; y++) {
+      const row = wrap(top + y, GH);
+      for (let x = 0; x < size; x++) {
+        const at = index(left + x < GW ? left + x : left + x - GW, row);
+        coverage[y * size + x] = at < 0 ? 0 : cov[at];
+        material[y * size + x] = at < 0 ? 0 : mat[at];
+      }
+    }
+    return memory;
+  }
   const first = Math.min(size, GW - left);
   for (let y = 0; y < size; y++) {
     const row = wrap(top + y, GH) * GW;
@@ -50,7 +62,7 @@ function sampleInput(grid: WorldMaterialLattice, columns: number[], x0: number, 
   return memory;
 }
 
-export function pyramidJob(seed: number, grid: WorldMaterialLattice, x: number, y: number, worldSize: number): PyramidJob | undefined {
+export function pyramidJob(seed: number, grid: TerrainSamples, x: number, y: number, worldSize: number): PyramidJob | undefined {
   if (!littleEndian) return;
   const columns = pyramidCeilingColumns(seed, x), center = worldSize * 256;
   const input = sampleInput(grid, columns, x, y, center);
@@ -61,7 +73,7 @@ export function pyramidJob(seed: number, grid: WorldMaterialLattice, x: number, 
  * with the JS path. Only the repeated topology-2 grid queries are batched.
  * The caller has checked that this chunk is a covered pyramid cell. */
 export function pyramidSampler(seed: number, x0: number, y0: number, worldSize: number, pixels: Uint32Array,
-  lattice: WorldMaterialLattice, fallback: Sampler, kernel = worldKernel(), prepared?: Float32Array): Sampler {
+  lattice: TerrainSamples, fallback: Sampler, kernel = worldKernel(), prepared?: Float32Array): Sampler {
   if (!littleEndian || !kernel || typeof kernel.pyramid_samples !== 'function') return fallback;
   const biome = engineBiomeForColor(PYRAMID_COLOR);
   if (!biome?.supported || biome.topo !== 2) return fallback;

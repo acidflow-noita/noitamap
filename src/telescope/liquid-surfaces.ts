@@ -1,5 +1,6 @@
 import Flatbush from "flatbush";
 import liquidPalette from './scene-liquid-palette.json';
+import type { TerrainSamples } from './compiled-material-grid';
 import { writeRGBA } from "./terrain-scenes";
 
 export { liquidMaterialIds } from "../liquids/materials";
@@ -25,32 +26,45 @@ export const LIQUID_SURFACE_REACH = 6;
  * Edge-warp noise must not turn their free surface into a powder/rock edge.
  * Keep the cave wall/bottom samples; this is not a full fluid/reaction simulator. */
 export function findLiquidSurfaces(
-  lattice: { GW: number; GH: number; mat: Uint16Array; cov: Float32Array },
+  lattice: Omit<TerrainSamples, 'chunkCovered'>,
   ids: Set<number>,
   width: number,
   offsetY = 0,
 ): LiquidSurface[] {
   const surfaces: LiquidSurface[] = [], rows: number[] = [],
-    { GW, GH, mat, cov } = lattice;
+    { GW, GH, mat, cov, sparse } = lattice;
   // World lattices store material IDs plus one. Most samples can be
   // rejected without touching the coverage plane or the row above.
   const liquid = new Uint8Array(65536);
   for (const id of ids) if (Number.isInteger(id) && id >= -1 && id < 65535) liquid[id + 1] = 1;
-  for (let y = 1; y < GH; y++) {
-    const start = y * GW, end = start + GW;
+  // The native compiler has already joined all horizontally touching
+  // claims. Skip unclaimed gaps and still read the true cell above each run.
+  const ranges = sparse?.ranges;
+  let cursor = 0;
+  for (let row = 0; row < (ranges ? ranges.length / 2 : GH); row++) {
+    const origin = ranges ? ranges[row * 2] : row * GW;
+    const y = ranges ? Math.floor(origin / GW) : row;
+    const start = cursor, end = start + (ranges ? ranges[row * 2 + 1] : GW);
+    cursor = end;
+    if (!y) continue;
+    const shift = origin - y * GW - start;
     for (let i = start; i < end;) {
       while (i < end && !liquid[mat[i]]) i++;
       if (i === end) break;
       const code = mat[i];
-      const above = cov[i - GW];
-      if (cov[i] < 0.5 || above >= 0.5 || (mat[i - GW] > 1 && mat[i - GW] !== code)) {
+      const prev = sparse ? sparse.index(i + shift, y - 1) : i - GW;
+      const above = prev < 0 ? 0 : cov[prev];
+      if (cov[i] < 0.5 || above >= 0.5 || (mat[prev] > 1 && mat[prev] !== code)) {
         i++;
         continue;
       }
-      const from = i++ - start;
-      while (i < end && mat[i] === code && cov[i] >= 0.5 && cov[i - GW] === above &&
-        (mat[i - GW] <= 1 || mat[i - GW] === code)) i++;
-      const x = i - start, material = code - 1;
+      const from = i++ + shift;
+      while (i < end && mat[i] === code && cov[i] >= 0.5) {
+        const up = sparse ? sparse.index(i + shift, y - 1) : i - GW;
+        if ((up < 0 ? 0 : cov[up]) !== above || (mat[up] > 1 && mat[up] !== code)) break;
+        i++;
+      }
+      const x = i + shift, material = code - 1;
       if (x - from < 2) continue; // droplets/single-cell deposits are not authored pools
       // Invert the lattice's smoothstep interpolation at coverage 0.5.
       // An explicit AIR node has coverage -1, unlike an untouched zero node.
@@ -84,9 +98,12 @@ export function findLiquidSurfaces(
       const right = surfaces[j];
       if (left.material !== right.material || Math.abs(rows[i] - rows[j]) > 1) continue;
       const x = (left.right + width * 256 + 5) / 10;
-      const cell = Math.max(rows[i], rows[j]) * GW + x;
-      if (x <= 0 || x >= GW || cov[cell - 1] < 0.5 || cov[cell] < 0.5 ||
-          mat[cell - 1] !== left.material + 1 || mat[cell] !== left.material + 1) continue;
+      if (x <= 0 || x >= GW) continue;
+      const y = Math.max(rows[i], rows[j]);
+      const cell = sparse ? sparse.index(x, y) : y * GW + x;
+      const before = sparse ? sparse.index(x - 1, y) : cell - 1;
+      if (cov[before] < 0.5 || cov[cell] < 0.5 ||
+          mat[before] !== left.material + 1 || mat[cell] !== left.material + 1) continue;
       parents[root(j)] = root(i);
     }
   });

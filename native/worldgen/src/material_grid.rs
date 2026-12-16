@@ -1,7 +1,8 @@
 //! Encode the persistent material runs and the two GPU textures during the
 //! same ordered scan of the claimed Wang rows. Float samples are opaque words.
 //! Empty gaps contribute to run lengths without entering the input buffer.
-use crate::{with_input, with_output};
+use crate::{with_input, with_output, OUTPUT};
+use std::cell::RefCell;
 
 const SLOTS: usize = 1024;
 const HEADER: usize = SLOTS * 6;
@@ -209,9 +210,144 @@ pub extern "C" fn material_grid(columns: u32, rows: u32, spans: u32) -> u32 {
     })
 }
 
+// The live builder knows every chunk claim before the first RGB region.
+// Keep the sparse planes separate from the temporary region in OUTPUT.
+// A new request clears all samples, including partially overwritten chunks.
+#[derive(Default)]
+struct Grid {
+    rows: usize,
+    count: usize,
+    bytes: Vec<u8>,
+}
+
+thread_local! {
+    static GRID: RefCell<Grid> = RefCell::new(Grid::default());
+}
+
+#[no_mangle]
+pub extern "C" fn material_grid_begin(rows: u32, count: u32) -> u32 {
+    GRID.with(|grid| {
+        let mut grid = grid.borrow_mut();
+        let (rows, count) = (rows as usize, count as usize);
+        grid.rows = 0;
+        grid.bytes.clear();
+        if rows == 0 || rows > 35 * 2457 || count < rows || count > 3584 * 2457 {
+            return 0;
+        }
+        let size = rows * 8 + count * 6;
+        if grid.bytes.try_reserve_exact(size).is_err() {
+            return 0;
+        }
+        grid.bytes.resize(size, 0);
+        grid.rows = rows;
+        grid.count = count;
+        grid.bytes.as_mut_ptr() as u32
+    })
+}
+
+// Copy the exact clipped rectangle from the borrowed region before it is
+// replaced by the next one. Later claims replace just the intersecting area.
+#[no_mangle]
+pub extern "C" fn material_grid_copy(
+    source_width: u32,
+    source_height: u32,
+    source: u32,
+    dest: u32,
+    stride: u32,
+    width: u32,
+    height: u32,
+) -> u32 {
+    let (w, h, src) = (
+        source_width as usize,
+        source_height as usize,
+        source as usize,
+    );
+    let (dst, pitch) = (dest as usize, stride as usize);
+    let (cols, rows) = (width as usize, height as usize);
+    if w == 0
+        || w > 4096
+        || h == 0
+        || h > 4096
+        || src >= w * h
+        || cols == 0
+        || cols > w - src % w
+        || rows == 0
+        || rows > h - src / w
+        || pitch < cols
+        || pitch > 3584
+    {
+        return 0;
+    }
+    GRID.with(|grid| {
+        let mut grid = grid.borrow_mut();
+        if grid.rows == 0 || dst >= grid.count || (rows - 1) * pitch + cols > grid.count - dst {
+            return 0;
+        }
+        let start = grid.rows * 8;
+        let count = grid.count;
+        let (cov, mat) = grid.bytes[start..].split_at_mut(count * 4);
+        OUTPUT.with(|region| {
+            let region = region.borrow();
+            if region.len() != (w * h * 6).next_multiple_of(4) {
+                return 0;
+            }
+            let (bits, ids) = region.split_at(w * h * 4);
+            for y in 0..rows {
+                let i = src + y * w;
+                let j = dst + y * pitch;
+                cov[4 * j..4 * (j + cols)].copy_from_slice(&bits[4 * i..4 * (i + cols)]);
+                mat[2 * j..2 * (j + cols)].copy_from_slice(&ids[2 * i..2 * (i + cols)]);
+            }
+            1
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn material_grid_finish(columns: u32, rows: u32) -> u32 {
+    GRID.with(|grid| {
+        let mut grid = grid.borrow_mut();
+        let ranges = std::mem::take(&mut grid.rows);
+        with_output(|out| {
+            encode(&grid.bytes, columns as usize, rows as usize, ranges, out).unwrap_or(0)
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clips_claims_in_order_and_rejects_out_of_bounds_regions() {
+        material_grid_begin(2, 6);
+        GRID.with(|grid| {
+            let mut grid = grid.borrow_mut();
+            grid.bytes[..16].copy_from_slice(&packet(&[(0, 3), (32, 3)], &[]));
+        });
+        with_output(|buf| {
+            buf.extend_from_slice(&packet(&[], &[(1, 10), (2, 20), (3, 30), (4, 40)]));
+            1
+        });
+        assert_eq!(material_grid_copy(2, 2, 0, 0, 3, 2, 2), 1);
+        assert_eq!(material_grid_copy(2, 2, 0, 1, 3, 2, 2), 1);
+        assert_eq!(material_grid_copy(2, 2, 1, 1, 3, 2, 2), 0);
+        assert_eq!(material_grid_copy(2, 2, 0, 2, 3, 2, 2), 0);
+        assert_eq!(material_grid_copy(2, 2, 0, u32::MAX, 3, 2, 2), 0);
+        assert_eq!(material_grid_copy(2, 2, 0, 1, 3, 1, u32::MAX), 0);
+        GRID.with(|grid| {
+            let expected = packet(
+                &[(0, 3), (32, 3)],
+                &[(1, 10), (1, 10), (2, 20), (3, 30), (3, 30), (4, 40)],
+            );
+            assert_eq!(grid.borrow().bytes, expected);
+        });
+        assert_ne!(material_grid_finish(32, 1024), 0);
+        assert_eq!(material_grid_copy(2, 2, 0, 0, 3, 2, 2), 0);
+        assert_eq!(material_grid_finish(32, 1024), 0);
+        material_grid_begin(2, 6);
+        GRID.with(|grid| assert!(grid.borrow().bytes.iter().all(|&b| b == 0)));
+    }
 
     fn packet(ranges: &[(u32, u32)], pairs: &[(u32, u16)]) -> Vec<u8> {
         let mut bytes = Vec::new();

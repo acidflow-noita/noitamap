@@ -9,6 +9,7 @@ import { installPreparedScenes } from './prepared-scenes';
 import { bindSceneInputs } from './scene-inputs';
 import { compositeSceneBitmap, getScenePngIndex } from './scene-art';
 import type { ArtRequest } from './scene-art-client';
+import { prepareWorldKernel } from './world-kernel';
 
 async function initialize() {
   installTelescopeShim({ clearSpawnPixels: true, recolorMaterials: true, enableEdgeNoise: true, fixHolyMountainEdgeNoise: true });
@@ -31,11 +32,16 @@ async function initialize() {
 // data survives a seed change. The owner retains the position-aware cache key.
 const inputs = initialize();
 void inputs.catch(() => {}); // A worker may be created before its first job.
-let entranceWorld: { id: number; worldSize: number; biomeData: { pixels: Uint32Array }; tileLayers: TileLayer[] } | undefined;
+type StampPlans = import('./mountain-stamp-materials').MountainStampPlans;
+let plans: StampPlans | undefined;
+let entranceWorld: { id: number; worldSize: number; biomeData: { pixels: Uint32Array }; tileLayers: TileLayer[]; plans?: StampPlans } | undefined;
 self.onmessage = async ({ data }: MessageEvent<ArtRequest>) => {
   let published = false;
   try {
     const { scene, seed, id, entrance } = data;
+    // The windowed Wang sampler can use the same native region kernel as
+    // terrain generation. An unavailable module leaves the JS path intact.
+    if (data.stream && entrance) void prepareWorldKernel();
     if (entrance?.input) {
       const { id, size, pixels, layers } = entrance.input;
       entranceWorld = { id, worldSize: size, biomeData: { pixels },
@@ -45,6 +51,10 @@ self.onmessage = async ({ data }: MessageEvent<ArtRequest>) => {
     const world = entranceWorld;
     const index = await inputs;
     if (entrance && world?.id !== entrance.id) throw new Error('Missing entrance layout');
+    if (entrance && world && data.stream && !world.plans) {
+      const { MountainStampPlans } = await import('./mountain-stamp-materials');
+      world.plans = plans ??= new MountainStampPlans();
+    }
     const publish: import('./scene-bitmap-storage').PublishBitmap | undefined = data.stream ? (bitmap, width, height, kind) => {
       self.postMessage({ id, result: { bitmap, width, height, kind, blob: null }, encoding: true }, { transfer: [bitmap] });
       published = true;

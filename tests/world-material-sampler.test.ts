@@ -8,7 +8,7 @@ import { createPlaneMaterialField, verticalMaterialSampler } from '../src/telesc
 import { WORLD_HEIGHT } from '../src/telescope/terrain-policy';
 import type { TileLayer } from '../src/telescope/telescope-adapter';
 import { createWorldGridSampler, createWorldMaterialSampler, type WorldMaterialLattice } from '../src/telescope/world-material-sampler';
-import { resolveMountainStamp, mountainStampWrites } from '../src/telescope/mountain-stamp-materials';
+import { MountainStampPlans, resolveMountainStamp, mountainStampWrites } from '../src/telescope/mountain-stamp-materials';
 import { loadInstantSceneMasks } from '../src/telescope/instant-scene-masks';
 
 vi.mock('noita-telescope-full-pixels/edge_decals.js', () => import('../lib/noita-telescope-vm/js/edge_decals.js'));
@@ -98,6 +98,38 @@ it('leaves dark template cells open when reserving the captured part of the moun
     async () => ({ width: 2, height: 2, imgElement }));
   expect([...mask.bits]).toEqual([2]);
   expect([...mask.airBits!]).toEqual([4]);
+});
+
+it('reuses stamp geometry across seeds while sampling the current materials in every world', () => {
+  const source = { width: 96, height: 72, data: new Uint8Array(96 * 72 * 4) };
+  const colors = [0x000042, 0x999999, 0xd2d1d2, 0x333333, 0xfedbec, 0x524f2d, 0, 0xeeeeee];
+  for (let p = 0; p < source.data.length / 4; ++p) {
+    const rgb = colors[p % colors.length];
+    source.data.set([rgb >> 16, rgb >> 8, rgb, p % 13 === 0 ? 0 : 255], p * 4);
+  }
+  const plans = new MountainStampPlans();
+  const variants = new Set<string>();
+  for (const colors of [[0xebcd01], [0x000042], [0x524f2d], [0, 0x36311e], [0xebcd01]]) {
+    const world = { worldSize: 8, tileLayers: [region(3, colors, false)] as unknown as TileLayer[],
+      biomeData: { pixels: new Uint32Array(8 * 48).fill(0xffd57917) } };
+    for (const pw of [-1, 0, 1]) {
+      const origin = { x: pw * 4096 - 24, y: 39 };
+      const crop = { x: origin.x + 4, y: 40, width: 85, height: 60 };
+      const expected = resolveMountainStamp(world, source, origin, crop);
+      const got = plans.resolve(world, source, 'segment', origin, crop);
+      const matches = (pixels: Uint8ClampedArray) => Buffer.from(expected).equals(Buffer.from(pixels));
+      expect(matches(got)).toBe(true);
+      if (!pw) variants.add(Buffer.from(got).toString('base64'));
+      got.fill(9);
+      expect(matches(plans.resolve(world, source, 'segment', origin, crop))).toBe(true);
+      const tiny = new MountainStampPlans(24);
+      expect(matches(tiny.resolve(world, source, 'segment', origin, crop))).toBe(true);
+      expect(tiny.bytes).toBe(0);
+    }
+  }
+  expect(variants.size).toBeGreaterThan(1);
+  expect(plans.bytes).toBeGreaterThan(0);
+  expect(plans.bytes).toBeLessThan(128 * 1024);
 });
 
 it('copies exact coverage bits and material IDs when one edge patch wraps across several short rows', () => {

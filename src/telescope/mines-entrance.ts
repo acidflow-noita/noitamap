@@ -222,7 +222,9 @@ export function entranceMaterialSource(name: string): Promise<TerrainSceneSource
 }
 
 // Keep original dimensions and the Lua origin when resolving a partial stamp.
-type PaintWorld = Pick<EntranceWorld, 'tileLayers' | 'worldSize' | 'biomeData'>;
+type PaintWorld = Pick<EntranceWorld, 'tileLayers' | 'worldSize' | 'biomeData'> & {
+  plans?: import('./mountain-stamp-materials').MountainStampPlans;
+};
 export type EntranceInput = { id: number; size: number; pixels: Uint32Array; layers: CachedTileLayer[] };
 let nextEntrance = 0;
 
@@ -245,7 +247,9 @@ export async function entranceTileSource(scene: Pick<PixelScene, 'name' | 'x' | 
   const [raw, { resolveMountainStamp }] = await Promise.all([
     entranceMaterialSource(scene.name), stampModule(),
   ]);
-  const data = resolveMountainStamp(result, raw, scene.entranceOrigin!, scene);
+  const data = result.plans
+    ? result.plans.resolve(result, raw, scene.name, scene.entranceOrigin!, scene)
+    : resolveMountainStamp(result, raw, scene.entranceOrigin!, scene);
   return { ...raw, data, visualArt: visual ? raw.visualArt : null };
 }
 

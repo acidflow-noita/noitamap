@@ -1,4 +1,5 @@
-import { createWorldMaterialSampler, type WorldMaterialLattice } from './world-material-sampler';
+import { createWorldGridSampler, createWorldMaterialSampler } from './world-material-sampler';
+import type { TerrainSamples } from './compiled-material-grid';
 import { pyramidJob, pyramidSampler } from './pyramid-samples';
 import { samplePyramids } from './pyramid-workers';
 import { worldKernelModule } from './world-kernel';
@@ -12,7 +13,7 @@ type Region = { x: number; y: number; world: PlantChunk['worlds'][number] };
 /** The shader reads these positions before scenes erase terrain. Compute
  * material samples independently, then resolve plants in the original order. */
 export function terrainPlants(seed: number, worldSize: number, gameMode: string, isNGP: boolean,
-  biomeData: GenerationResult['biomeData'], lattice: WorldMaterialLattice, parallel: boolean | number = false): PlantChunk[] | Promise<PlantChunk[]> {
+  biomeData: GenerationResult['biomeData'], lattice: TerrainSamples, parallel: boolean | number = false): PlantChunk[] | Promise<PlantChunk[]> {
   const chunks: PlantChunk[] = [], regions: Region[] = [];
   const width = worldSize * 512;
   const pws = captureWorlds(gameMode, isNGP);
@@ -29,7 +30,13 @@ export function terrainPlants(seed: number, worldSize: number, gameMode: string,
     chunks.push({ cell, worlds });
   }
   if (!regions.length) return [];
-  const fallback = createWorldMaterialSampler({ seed, worldSize, tileLayers: [], biomeData }, lattice, true);
+  const { sparse, GW, GH } = lattice;
+  const index = (x: number, y: number) => sparse!.index(((x % GW) + GW) % GW, ((y % GH) + GH) % GH);
+  const fallback = sparse ? createWorldGridSampler({ seed, worldSize, biomeData }, {
+    cval: (x, y) => lattice.cov[index(x, y)] ?? 0,
+    mval: (x, y) => lattice.mat[index(x, y)] ?? 0,
+  }, (cx, cy) => lattice.chunkCovered[cy * worldSize + cx], true)
+    : createWorldMaterialSampler({ seed, worldSize, tileLayers: [], biomeData }, lattice, true);
   const sampler = ({ x, y }: Region, data?: Float32Array) =>
     pyramidSampler(seed, x, y, worldSize, biomeData.pixels, lattice, fallback, undefined, data);
   const pilot: ReturnType<typeof pyramidSampler>[] = [];

@@ -1,4 +1,4 @@
-import { worldKernel } from './world-kernel';
+import { worldKernel, type WorldKernel } from './world-kernel';
 import type { WorldMaterialLattice } from './world-material-sampler';
 
 // lattice_builder.js assigns both planes inside the same claimed chunks.
@@ -82,30 +82,35 @@ export function buildIndexedMaterialGrid(lattice: WorldMaterialLattice, kernel =
     }
     if (cursor !== count || at !== rows * 2) return;
     const tokens = kernel.material_grid(GW, GH, rows);
-    if (!tokens || tokens > Math.ceil(cov.length / 8)) return;
-    // Both allocations still hold this call's data, but Wasm may have grown
-    // its memory. Reacquire all views before expanding the sparse indices.
-    const memory = kernel.memory.buffer, base = kernel.output_ptr();
-    const height = 2 * Math.ceil(GW / 8), pixels = colors * height;
-    const indicesAt = slots * 6 + pixels * 4;
-    const runsAt = indicesAt + Math.ceil(count / 4) * 4;
-    if (!base || base % 4 || kernel.output_len() !== runsAt + Math.ceil(tokens / 2) * 4) return;
-    const indices = new Uint8Array(cov.length);
-    const sparse = new Uint8Array(memory, base + indicesAt, count);
-    const order = new Uint32Array(memory, input, rows * 2);
-    cursor = 0;
-    for (let i = 0; i < order.length; i += 2) {
-      const end = cursor + order[i+1];
-      indices.set(sparse.subarray(cursor, end), order[i]);
-      cursor = end;
-    }
-    const encoded = {
-      coverage: new Uint32Array(memory, base, slots).slice(),
-      materials: new Uint16Array(memory, base + slots * 4, slots).slice(),
-      runs: new Uint16Array(memory, base + runsAt, tokens).slice(),
-    };
-    const data = new Float32Array(new Uint32Array(memory, base + slots * 6, pixels).slice().buffer);
-    performance.mark?.('noitamap.worldgen.material-grid');
-    return { encoded, pairs: { width: colors, height, data, indices } };
+    return readMaterialGrid(kernel, input, rows, count, GW, cov.length, tokens);
   } catch { /* Use the reference encoder if the browser refuses an allocation. */ }
+}
+
+export function readMaterialGrid(kernel: WorldKernel, input: number, rows: number, count: number,
+  GW: number, cells: number, tokens: number) {
+  if (!tokens || tokens > Math.ceil(cells / 8)) return;
+  // Both allocations still hold this call's data, but Wasm may have grown
+  // its memory. Reacquire all views before expanding the sparse indices.
+  const memory = kernel.memory.buffer, base = kernel.output_ptr();
+  const height = 2 * Math.ceil(GW / 8), pixels = colors * height;
+  const indicesAt = slots * 6 + pixels * 4;
+  const runsAt = indicesAt + Math.ceil(count / 4) * 4;
+  if (!base || base % 4 || kernel.output_len() !== runsAt + Math.ceil(tokens / 2) * 4) return;
+  const indices = new Uint8Array(cells);
+  const sparse = new Uint8Array(memory, base + indicesAt, count);
+  const order = new Uint32Array(memory, input, rows * 2);
+  let cursor = 0;
+  for (let i = 0; i < order.length; i += 2) {
+    const end = cursor + order[i+1];
+    indices.set(sparse.subarray(cursor, end), order[i]);
+    cursor = end;
+  }
+  const encoded = {
+    coverage: new Uint32Array(memory, base, slots).slice(),
+    materials: new Uint16Array(memory, base + slots * 4, slots).slice(),
+    runs: new Uint16Array(memory, base + runsAt, tokens).slice(),
+  };
+  const data = new Float32Array(new Uint32Array(memory, base + slots * 6, pixels).slice().buffer);
+  performance.mark?.('noitamap.worldgen.material-grid');
+  return { encoded, pairs: { width: colors, height, data, indices } };
 }

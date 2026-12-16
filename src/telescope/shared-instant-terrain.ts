@@ -1,5 +1,6 @@
-import { cachedTerrainUpload } from "./terrain-upload-cache";
-import type { WorldMaterialLattice } from './world-material-sampler';
+import { cachedTerrainUpload, type TerrainGridReady } from "./terrain-upload-cache";
+import { compileMaterialGrid, type MaterialTables } from './compiled-material-grid';
+import * as latticeTables from 'noita-telescope-full-pixels/engine_resolve/lattice_builder.js';
 import { buildTerrainResources } from "noita-telescope-full-pixels/gl/terrain_resources.js";
 import {
   buildChunkIndirection,
@@ -109,13 +110,19 @@ export async function buildSharedTerrainUpload(layers: any[], biomeData: any, op
 export type TerrainUpload = Awaited<ReturnType<typeof prepareTerrainUpload>>;
 
 async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number,
-  onLattice?: (lattice: WorldMaterialLattice) => void) {
+  onLattice?: TerrainGridReady) {
   const liquidIds: Set<number> = opts.liquidMaterialIds
     ? new Set(opts.liquidMaterialIds) : await loadLiquidMaterialIds();
   const isNGP = opts.isNGP ?? false, gameMode = opts.gameMode ?? 'normal';
   const width = getWorldSize(isNGP, gameMode);
-  const engine = buildEngineResources(layers, biomeData, opts.generatorConfig ?? {}, width);
-  onLattice?.(engine.lattice);
+  const native = onLattice && !isNGP && gameMode === 'normal' && biomeData.pixels.length === width * BIOME_MAP_HEIGHT
+    ? compileMaterialGrid(layers, opts.generatorConfig ?? {}, width, BIOME_MAP_HEIGHT, latticeTables as MaterialTables)
+    : undefined;
+  const engine = native
+    ? { lattice: native.lattice, chunk: buildPlaneEngineChunks(biomeData.pixels, native.lattice.chunkCovered),
+        width, height: BIOME_MAP_HEIGHT }
+    : buildEngineResources(layers, biomeData, opts.generatorConfig ?? {}, width);
+  onLattice?.(engine.lattice, native?.upload);
   // Pyramid sampling only needs the completed lattice. Let the helpers
   // work while this worker builds the palette, atlas and liquids.
   const plants = terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice, opts.parallelPlants);
