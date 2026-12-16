@@ -39,7 +39,8 @@ import { isSimplisticBackground } from "./simplistic-background";
 import { skyMode } from './sky/modes';
 import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "./sky/layer";
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
-import { createGenerationCheckpoint, yieldMapTask } from './telescope/generation-task';
+import { createGenerationCheckpoint, yieldGenerationTask, yieldMapTask } from './telescope/generation-task';
+import { projectCompiledSearch } from './telescope/compiled-search';
 import { assignPoiIds } from './telescope/poi-ids';
 import { startMarkerFeed } from './telescope/poi-spatial-index';
 import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
@@ -78,7 +79,7 @@ export interface DynamicMapOptions {
   /** OSD viewer instance */
   viewer: any;
   /** Stage indexing concurrently with rendering. Visibility waits for onPOIsReady. */
-  onPreparePOIs?: (pois: DynamicPOI[], world?: string) => void;
+  onPreparePOIs?: (pois: DynamicPOI[], world?: string, repeats?: readonly number[]) => void;
   /** Commit the search and interaction data for a successfully rendered world. */
   onPOIsReady?: (pois: DynamicPOI[]) => void;
   /** Invalidate outgoing interactions immediately, before seed resolution awaits network work. */
@@ -698,7 +699,8 @@ async function runDynamicMapRequest(
       }).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
     };
     if (freshPages) {
-      saving = parallel ? inventory.then(() => {
+      saving = parallel ? inventory.then(async () => {
+        if (compiled) await yieldGenerationTask();
         if (myToken === generationToken) return save();
       }, () => {}) : save();
     }
@@ -717,10 +719,20 @@ async function runDynamicMapRequest(
     // generation may stage results, and only a completed render publishes.
     const world = result.worldCacheKey;
     let prepared: DynamicPOI[] | undefined;
-    const stageSearch = () => publishSearchPOIs(result, pois => {
-      opts.onPreparePOIs!(pois, world);
-      prepared = pois;
-    }, myToken);
+    const stageSearch = async () => {
+      if (compiled) {
+        // Dispatch artwork, bounds and clipping before indexing a fresh
+        // inventory. They can all run while the search worker is busy.
+        await yieldGenerationTask(signal);
+        const { pois, repeats } = await projectCompiledSearch(compiled, buildPOIName, signal);
+        if (myToken !== generationToken) return;
+        opts.onPreparePOIs!(pois, world, repeats);
+        prepared = pois;
+      } else await publishSearchPOIs(result, pois => {
+        opts.onPreparePOIs!(pois, world);
+        prepared = pois;
+      }, myToken);
+    };
     const search = onPOIsReady && opts.onPreparePOIs ? (parallel ? inventory.then(stageSearch) : stageSearch()).catch(error => {
       if (myToken === generationToken) console.warn("[DynamicMap] Retrying search preparation after render:", error);
     }) : undefined;

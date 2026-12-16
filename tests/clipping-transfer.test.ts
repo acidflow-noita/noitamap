@@ -63,3 +63,31 @@ it('packs the same unsigned material and force-air words from unaligned differen
     }
   }
 });
+
+it('keeps clip planes on one worker while packing the same complete GPU texture across seeds', async () => {
+  const { ClipPlanes } = await import('../src/telescope/clipping-transfer');
+  const cache = new ClipPlanes(), resident: Uint8Array[] = [];
+  const bits = Uint8Array.of(0, 123, 250, 4, 234), airBits = Uint8Array.of(32, 91, 12, 44, 0);
+  const signal = new AbortController().signal;
+  for (let seed = 0; seed < 4; seed++) {
+    // A different view always gets its own identity, even with equal bytes.
+    const current = seed === 2 ? bits.slice() : bits;
+    const masks = [
+      { x: seed + 0.5, y: 0, width: 8, height: 5, bits: current, airBits },
+      { x: 500 - seed, y: 50, width: 8, height: 5, bits, airBits },
+    ];
+    const source = { ...inputs, masks };
+    const packet = packClipInputs(source, cache);
+    expect(packet.transfer).toHaveLength(seed === 0 || seed === 2 ? 2 : 1);
+    const received = unpackClipInputs(structuredClone(packet.inputs, { transfer: packet.transfer }), resident);
+    expect(received).toEqual(source);
+    expect(await packViewportClipping(received, bounds, signal)).toEqual(await packViewportClipping(source, bounds, signal));
+  }
+  const masks = [{ x: 0, y: 0, width: 8, height: 5, bits, airBits }];
+  const reused = packClipInputs({ ...inputs, masks }, cache);
+  expect(() => unpackClipInputs(reused.inputs, [])).toThrow(/stale/i);
+  cache.reset();
+  const reset = packClipInputs({ ...inputs, masks }, cache);
+  expect(unpackClipInputs(reset.inputs, resident).masks).toEqual(masks);
+  expect(resident).toHaveLength(2);
+});

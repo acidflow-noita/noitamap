@@ -4,6 +4,10 @@ import { assignPoiIds } from '../src/telescope/poi-ids';
 import { ProjectedMembers } from '../src/telescope/projected-members';
 import { GenerationBudget } from '../src/telescope/parallel-pipeline';
 import type { POI } from '../src/telescope/telescope-adapter';
+import { projectCompiledSearch } from '../src/telescope/compiled-search';
+import { getAllPOIsFlat } from '../src/telescope/poi-inventory';
+import { POITextTable } from '../src/search/poi-text-index';
+import { packScenePages, unpackGenerationPage, PAGE_ITEMS } from '../src/telescope/generation-page';
 
 function group(x: number, native: boolean) {
   const members = new ProjectedMembers('sheep', 1 + x % 3, new Float32Array([0, 1.25, -1.75]), 0);
@@ -32,12 +36,48 @@ it('shares one ordered inventory across projection, publication and persistence'
   await assignPoiIds(reference, signal);
   const result = await assembleInventory(packets, () => {}, signal);
   expect(result.poisByPW).toStrictEqual(reference);
+  const name = (p: POI) => p.entity || p.item || p.type;
+  const flat = getAllPOIsFlat({ poisByPW: reference }).map(poi => ({ ...poi, name: name(poi) }));
+  const { pois, repeats } = await projectCompiledSearch(result, name, signal);
+  expect(pois).toStrictEqual(flat);
+  expect(repeats.filter(i => i >= 0).length).toBeGreaterThan(5000);
+  const projected = new POITextTable(), control = new POITextTable();
+  pois.forEach((p, i) => {
+    const text = { id: p.id, searchText: p.name! + ' ' + p.type };
+    control.add(text);
+    if (repeats[i] < 0 || !projected.repeat(p.id, repeats[i])) projected.add(text);
+  });
+  expect(projected.finish()).toEqual(control.finish());
   const visited: string[] = [];
   await sendInventoryPages(result, signal, (world, offset) => {
     visited.push([world, offset].join('/'));
     expect(result.read(world, offset)).toBe(result.read(world, offset));
   });
   expect(visited).toEqual(['0,0/0', '0,0/1024', '-1,0/0', '-1,0/1024', '1,0/0', '1,0/1024']);
+});
+
+it('keeps custom link replacement semantics even when an earlier creature label is reused', () => {
+  const index = new POITextTable();
+  index.add({ id: 'pawn', searchText: 'sheep' });
+  index.add({ id: 'pawn', searchText: 'book' });
+  expect(index.repeat('second', 0)).toBe(false);
+  index.add({ id: 'second', searchText: 'sheep' });
+  expect(index.repeat('pawn', 2)).toBe(true);
+  expect(index.finish()).toEqual({ texts: ['sheep', 'book'], groups: Int32Array.of(-1, -1, 0, 0) });
+});
+
+it('writes scene metadata in the existing page format without sending the image handles', () => {
+  const world = '-1,0';
+  const rows = Array.from({ length: PAGE_ITEMS + 1 }, (_, i) => ({
+    key: 'mine/detail', name: 'detail', width: 12, height: 25, x: i - 17.5, y: -i,
+    variantKey: i % 2 ? 'biome=mine' : undefined, imgElement: () => {},
+  }));
+  const packed = packScenePages({ [world]: rows })!.get(world)!;
+  const copy = structuredClone(packed, { transfer: packed.map(p => p.data.buffer) });
+  const restored = copy.flatMap(p => unpackGenerationPage(p, world, p.offset, Math.min(PAGE_ITEMS, rows.length - p.offset))!);
+  expect(restored).toStrictEqual(rows.map(({ x, y, width, height, name, key, variantKey }) =>
+    ({ x, y, width, height, name, key, variantKey: variantKey ?? '', imgData: null })));
+  expect(packScenePages({ [world]: [{ x: 1, name: 'unexpected' }] })).toBeUndefined();
 });
 
 it('rejects an incomplete, duplicated or cancelled world before binding its POIs', async () => {

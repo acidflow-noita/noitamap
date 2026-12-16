@@ -92,6 +92,38 @@ function sharesReference(other: unknown[], packed: Set<object>): boolean {
   return false;
 }
 
+/** Fresh scenes carry image handles in the viewer. Project only the same
+ * metadata as tile-cache directly into the existing on-disk scene format. */
+export function packScenePages(scenes: Record<string, any[]>) {
+  const pages = new Map<string, Placements[]>();
+  for (const [world, rows] of Object.entries(scenes)) {
+    const group: Placements[] = [];
+    for (let offset = 0; offset < rows.length; offset += PAGE_ITEMS) {
+      const length = Math.min(PAGE_ITEMS, rows.length - offset);
+      const data = new Float64Array(length * STRIDE);
+      const ids = new Map<string, number>();
+      const intern = (value: string) => {
+        let id = ids.get(value);
+        if (id === undefined) { id = ids.size; ids.set(value, id); }
+        return id;
+      };
+      for (let i = 0; i < length; ++i) {
+        const scene = rows[offset + i], at = i * STRIDE;
+        if (!scene || typeof scene.name !== 'string' || typeof scene.key !== 'string' ||
+            typeof (scene.variantKey || '') !== 'string' || typeof scene.x !== 'number' ||
+            typeof scene.y !== 'number' || typeof scene.width !== 'number' || typeof scene.height !== 'number') return;
+        data[at] = -1 - intern(scene.name);
+        data[at+1] = scene.x; data[at+2] = scene.y;
+        data[at+3] = scene.width; data[at+4] = scene.height;
+        data[at+5] = intern(scene.key); data[at+6] = intern(scene.variantKey || '');
+      }
+      group.push({ format: FORMAT, world, offset, data, strings: [...ids.keys()], other: [] });
+    }
+    pages.set(world, group);
+  }
+  return pages;
+}
+
 export function packGenerationPage(values: unknown[], world: string, offset: number, generated = false): GenerationPage {
   if (values.length < 64) return values;
   const data = new Float64Array(values.length * STRIDE);

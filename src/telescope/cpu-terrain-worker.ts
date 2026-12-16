@@ -24,6 +24,13 @@ let terrain: Awaited<
 > | null = null;
 let surface: Awaited<ReturnType<typeof import('./ng-plus-surface-raster').createNGPlusSurfaceRaster>> | null = null;
 let edges: Awaited<ReturnType<typeof import('./worker-edge-raster').createWorkerEdgeRaster>> | null = null;
+async function openEdges(generation: any) {
+  const { seed, worldSize, pixels, covered, layers } = generation;
+  if (covered) void prepareWorldKernel();
+  const { createWorkerEdgeRaster } = await import('./worker-edge-raster');
+  return createWorkerEdgeRaster(seed, worldSize, pixels,
+    covered ? { covered } : { layers: layers.map(restoreTileLayer) });
+}
 const cancelled = new Set<number>();
 const active = new Set<number>();
 self.onmessage = async ({ data }) => {
@@ -49,11 +56,7 @@ self.onmessage = async ({ data }) => {
       surface = null;
       edges = null;
       if (data.generation.kind === 'world-edges') {
-        const { seed, worldSize, pixels, covered, layers } = data.generation;
-        if (covered) void prepareWorldKernel();
-        const { createWorkerEdgeRaster } = await import('./worker-edge-raster');
-        edges = await createWorkerEdgeRaster(seed, worldSize, pixels,
-          covered ? { covered } : { layers: layers.map(restoreTileLayer) });
+        edges = await openEdges(data.generation);
         self.postMessage({ id, type: 'ready' });
         return;
       }
@@ -90,6 +93,12 @@ self.onmessage = async ({ data }) => {
         stats: terrain.stats,
       });
     } else if (type === "render" || type === "present") {
+      if (type === 'render' && data.generation?.inlineEdges) {
+        terrain = null; surface = null; edges = null;
+        active.add(id);
+        edges = await openEdges(data.generation);
+        if (cancelled.has(id)) { self.postMessage({ id, type: 'cancelled' }); return; }
+      }
       if (!edges && !terrain && !surface) throw new Error("CPU terrain resources are not ready");
       const { x, y, width, height, step = 1 } = data;
       if (

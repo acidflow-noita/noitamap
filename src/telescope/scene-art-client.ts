@@ -1,6 +1,7 @@
 import type { EntranceInput } from './mines-entrance';
 import type { PixelScene } from './telescope-adapter';
 import type { compositeSceneBitmap, pixelSceneConfig } from './scene-art';
+import { useParallelPipeline } from './parallel-pipeline';
 
 type Artwork = NonNullable<Awaited<ReturnType<typeof compositeSceneBitmap>>>;
 type Settings = Pick<typeof pixelSceneConfig, 'layers' | 'layerOverrides'>;
@@ -35,7 +36,7 @@ export class SceneArtPool {
   private id = 0;
   private closed = false;
 
-  constructor(size: number, create: () => Worker) {
+  constructor(size: number, create: () => Worker, private readonly queueSmallScenes = false) {
     if (!Number.isInteger(size) || size < 1 || size > 2) throw new Error('Expected one or two scene painters');
     try {
       for (let i = 0; i < size; ++i) {
@@ -93,7 +94,16 @@ export class SceneArtPool {
     // Bound outstanding artwork independently of the number of scene keys.
     while (this.jobs.length && !this.closed) {
       const slot = this.slots.reduce((a, b) => a.pending.size <= b.pending.size ? a : b);
-      if (slot.pending.size >= 4) break;
+      if (slot.pending.size >= 4) {
+        // Small, independently positioned shops can be ready to paint long
+        // before the viewer handles the first four replies. Bound the extra
+        // queue by both job count and actual output pixels per worker.
+        if (!this.queueSmallScenes || slot.pending.size >= 12 || !this.jobs[0].request.stream) break;
+        const pixels = ({ request: { scene } }: Job) => scene.width * scene.height;
+        let size = pixels(this.jobs[0]);
+        for (const job of slot.pending.values()) size += pixels(job);
+        if (!(size > 0 && size <= 1024 * 1024)) break;
+      }
       const job = this.jobs.shift()!;
       if (!job.current()) { job.done(); continue; }
       slot.pending.set(job.request.id, job);
@@ -138,7 +148,8 @@ export function sceneArtists() {
     || typeof document === 'undefined' || !document.defaultView) return;
   const { hardwareConcurrency: cores, deviceMemory: memory } = navigator as Navigator & { deviceMemory?: number };
   if (!cores || cores < 6 || (memory !== undefined && memory < 8) || navigator.maxTouchPoints > 0) return;
-  return pool ??= new SceneArtPool(2, () => new Worker(new URL('./scene-art-worker.ts', import.meta.url), { type: 'module' }));
+  return pool ??= new SceneArtPool(2, () => new Worker(new URL('./scene-art-worker.ts', import.meta.url), { type: 'module' }),
+    useParallelPipeline());
 }
 
 export function releaseSceneArtists() {

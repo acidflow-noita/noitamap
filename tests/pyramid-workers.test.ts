@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { samplePyramids } from '../src/telescope/pyramid-workers';
+import { primePyramidWorkers, samplePyramids } from '../src/telescope/pyramid-workers';
 import { pyramidRows, type PyramidJob } from '../src/telescope/pyramid-job';
 
 const module = new WebAssembly.Module(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
@@ -11,7 +11,9 @@ class Helper {
   terminate = vi.fn();
   constructor() { workers.push(this); }
   jobs: PyramidJob[] = [];
-  postMessage(data: { jobs: PyramidJob[] }, transfer: ArrayBuffer[]) {
+  warmed = 0;
+  postMessage(data: { jobs: PyramidJob[]; warm?: boolean }, transfer: ArrayBuffer[]) {
+    if (data.warm) { this.warmed++; return; }
     this.jobs = structuredClone(data, { transfer }).jobs;
   }
   reply() {
@@ -71,4 +73,25 @@ it('allows synchronous sampling when a browser refuses nested workers', async ()
   const results = await samplePyramids(module, jobs(5));
   expect(results.length).toBe(5);
   expect(Array.from(results).every(row => row === undefined)).toBe(true);
+});
+
+it('reuses warmed workers and falls back on missing or invalid absolute positions', async () => {
+  primePyramidWorkers(2);
+  primePyramidWorkers(2);
+  expect(workers.map(w => w.warmed)).toEqual([1, 1]);
+  const input = jobs(4);
+  const pending = samplePyramids(module, input, 2, {
+    seed: 14, pixels: new Uint32Array(3360), covered: new Uint8Array(3360), GW: 3584, GH: 2457,
+  });
+  expect(workers).toHaveLength(2);
+  for (const worker of workers) {
+    const [first, next] = worker.jobs;
+    const points = [{ x: first.x + 1, y: first.y + 1 }];
+    worker.onmessage!({ data: [points, next.x === 1024 ? undefined : [{ x: next.x + 512, y: 12 }]] });
+  }
+  const points = await pending;
+  expect(points[0]).toEqual([{ x: 1, y: 1 }]);
+  expect(points[1]).toBeUndefined();
+  expect(points[2]).toBeUndefined();
+  expect(points[3]).toBeUndefined();
 });

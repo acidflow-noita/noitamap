@@ -202,6 +202,77 @@ impl Grid<'_> {
         }
     }
 
+    #[inline]
+    fn params(&self, id: i32) -> (f32, f32, f32) {
+        let i = TABLE
+            + (if id > 0 && (id as usize) < self.count {
+                id as usize
+            } else {
+                0
+            }) * 12;
+        (
+            float(self.data, i),
+            float(self.data, i + 4),
+            float(self.data, i + 8),
+        )
+    }
+
+    // Rows with the same unwarped nearest cell use
+    // the same parameters. Bound the entire warped footprint before doing
+    // any noise work. A simplex corner contributes at most
+    // 40*sqrt(5)*r*(.5-r²)^4 < .824. The three corners are .816 apart,
+    // so at least two have r >= .408 and each contributes < .452.
+    // Thus |simplex| < 1.8 and |amp| < .911. Gradient noise is <= 1
+    // since each interpolated axis has weighted absolute distance
+    // t+(1-2t)*smooth(t) <= .5. Including rounding, |du| < .92 and
+    // |dv| < .69. At +/- .45 initial phase, nearest stays within 1.
+    fn uniform(&self, cx: i32, cy: i32) -> Option<f32> {
+        let id = self.mat(cx, cy);
+        let (scale, threshold, mode) = self.params(id);
+        if !(0.0..=1.).contains(&scale) || !(mode == 0. || mode == 1. || mode == 2.) {
+            return None;
+        }
+        let cov = self.cov(cx, cy);
+        if cov != 0. && cov != 1. {
+            return None;
+        }
+        let air = cov < threshold;
+        // At threshold .5, three by three uniform zeroes still resolve
+        // as air even if every exterior cell is full. Outside weights
+        // are <= smooth(.38)+smooth(.15) < .4. For full coverage this
+        // proves solidity too, but not density, so require an explicit ID.
+        let narrow = mode == 0. && scale > 0.55 && threshold == 0.5 && (air || id > 0);
+        // At scale <= .55 even floor/ceil stay within one cell.
+        // Modes 1/2 immediately accept a full nearest cell.
+        let radius = if (mode == 0. && scale <= 0.55) || (mode != 0. && cov == 1.) {
+            1
+        } else {
+            2
+        };
+        for y in cy - radius..=cy + radius {
+            for x in cx - radius..=cx + radius {
+                let edge = (x - cx).abs() > 1 || (y - cy).abs() > 1;
+                let value = self.cov(x, y);
+                if narrow && edge {
+                    if !(0.0..=1.).contains(&value) {
+                        return None;
+                    }
+                } else if value != cov || (!air && !edge && self.mat(x, y) != id) {
+                    return None;
+                }
+            }
+        }
+        if air {
+            Some(0.)
+        } else if id > 0 {
+            Some(-(id as f32))
+        } else if cov > 0. {
+            Some(cov)
+        } else {
+            None
+        }
+    }
+
     // Negative means an explicit material, zero is air, and positive values
     // are the exact density to resolve through the original biome bands.
     fn sample<const EDGE: bool>(&self, x: i32, y: i32, center: i32) -> Option<f32> {
@@ -214,15 +285,7 @@ impl Grid<'_> {
             (sx + 5).div_euclid(10) - self.left,
             (sy + 5).div_euclid(10) - self.top,
         );
-        let i = TABLE
-            + (if id > 0 && (id as usize) < self.count {
-                id as usize
-            } else {
-                0
-            }) * 12;
-        let scale = float(self.data, i);
-        let threshold = float(self.data, i + 4);
-        let mode = float(self.data, i + 8);
+        let (scale, threshold, mode) = self.params(id);
         if !(0.0..=if EDGE { 3.5 } else { 1.0 }).contains(&scale)
             || !(mode == 0. || mode == 1. || mode == 2.)
         {
@@ -281,12 +344,27 @@ pub extern "C" fn pyramid_samples(x0: i32, y0: i32, center: i32, count: u32, col
                 if !(x0..x0 + 512).contains(&x) {
                     return 0;
                 }
-                for row in 0..ROWS {
-                    let Some(value) = grid.sample::<false>(x, y0 + row as i32, center) else {
-                        return 0;
-                    };
-                    let i = 4 * (col + row * cols);
-                    out[i..i + 4].copy_from_slice(&value.to_le_bytes());
+                let cx = (x + center + 5).div_euclid(10) - grid.left;
+                let mut first = 0;
+                while first < ROWS {
+                    let sy = y0 + 7168 + first as i32 + 5;
+                    let cy = sy / 10 - grid.top;
+                    let end = (first + 10 - (sy % 10) as usize).min(ROWS);
+                    let uniform = grid.uniform(cx, cy);
+                    for row in first..end {
+                        let y = y0 + row as i32;
+                        let value = match uniform {
+                            Some(v) if v > 0. => density(data, x, y, v),
+                            Some(v) => v,
+                            None => match grid.sample::<false>(x, y, center) {
+                                Some(v) => v,
+                                None => return 0,
+                            },
+                        };
+                        let i = 4 * (col + row * cols);
+                        out[i..i + 4].copy_from_slice(&value.to_le_bytes());
+                    }
+                    first = end;
                 }
             }
             1

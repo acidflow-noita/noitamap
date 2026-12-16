@@ -9,6 +9,7 @@ import { CEILING_PLANT_ID, PYRAMID_COLOR, pyramidPlants } from '../src/telescope
 import { pyramidCeilingAnchors, pyramidCeilingColumns } from '../src/telescope/vegetation-anchors';
 import { pyramidJob, pyramidSampler } from '../src/telescope/pyramid-samples';
 import { samplePyramidJob } from '../src/telescope/pyramid-job';
+import { resolvePyramidChunk } from '../src/telescope/pyramid-chunk';
 import { createWorldMaterialSampler } from '../src/telescope/world-material-sampler';
 import { instantiateWorldKernel } from '../src/telescope/world-kernel';
 import capture from './fixtures/terrain/pyramid-ceilings.json';
@@ -52,11 +53,18 @@ it('resolves every candidate material and the same row-ordered anchors across al
     expect(job.input.byteLength).toBe(0);
     const rows = samplePyramidJob(engine, moved);
     expect(rows).toBeInstanceOf(Float32Array);
+    const points = resolvePyramidChunk(engine, moved, {
+      seed, pixels: biomeData.pixels, covered: lattice.chunkCovered, GW: lattice.GW, GH: lattice.GH,
+    });
+    expect(points).toStrictEqual(pyramidPlants(seed, biomeData.pixels, worldSize, material, x, y));
     const remote = pyramidSampler(seed, x, y, worldSize, biomeData.pixels, lattice, material, engine, rows);
+    const occupancy = pyramidSampler(seed, x, y, worldSize, biomeData.pixels, lattice, material, engine, rows, true);
     expect(pyramidPlants(seed, biomeData.pixels, worldSize, remote, x, y))
       .toStrictEqual(pyramidPlants(seed, biomeData.pixels, worldSize, fast, x, y));
     for (const col of pyramidCeilingColumns(seed, x)) for (let row = y; row < y + 510; row++) {
       const actual = fast(col, row), expected = material(col, row);
+      const occupied = occupancy(col, row);
+      if (Math.sign(occupied) !== Math.sign(expected)) throw Error(`Occupancy mismatch at ${col},${row}`);
       if (actual !== expected) throw Error(`Pyramid mismatch at ${col},${row}: ${actual} != ${expected}`);
     }
     expect(pyramidPlants(seed, biomeData.pixels, worldSize, fast, x, y))
@@ -83,6 +91,27 @@ it('retains the wrapped 64-chunk phase with mixed material edges and independent
       if (actual !== expected) throw Error(`Wrapped mismatch at ${col},${y}: ${actual} != ${expected}`);
     }
     expect(fast(x, 511)).toBe(material(x, 511));
+  }
+});
+
+it('keeps exact coverage, density and material at the limit of uniform lattice interiors', async () => {
+  const engine = await kernel, seed = 0xffffffff, worldSize = 64;
+  const biomeData = { pixels: new Uint32Array(worldSize * 48).fill(PYRAMID_COLOR) };
+  const GW = 3276, GH = 64, n = GW * GH;
+  const lattice = { GW, GH, chunkCovered: new Uint8Array(worldSize * 48).fill(1),
+    mat: new Uint16Array(n), cov: new Float32Array(n) };
+  for (let i = 0; i < n; i++) {
+    const block = Math.floor((i % GW) / 5) + Math.floor(i / GW / 5);
+    lattice.mat[i] = block % 3 ? 0 : 6;
+    lattice.cov[i] = block % 2;
+  }
+  const material = createWorldMaterialSampler({ seed, worldSize, tileLayers: [], biomeData }, lattice, true);
+  for (const x of [-49152, -16384, 16384, 48640]) {
+    const fast = pyramidSampler(seed, x, 0, worldSize, biomeData.pixels, lattice, material, engine);
+    expect(fast).not.toBe(material);
+    for (const col of pyramidCeilingColumns(seed, x)) for (let y = 0; y < 510; y++) {
+      if (fast(col, y) !== material(col, y)) throw Error(`Uniform interior mismatch at ${col},${y}`);
+    }
   }
 });
 

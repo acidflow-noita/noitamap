@@ -304,7 +304,7 @@ export function preloadTerrainModules(seed?: number): void {
     }
     // Modifier grids depend on the seed alone. Compute them on the idle
     // terrain thread while the generation worker chooses the Wang tiles.
-    if (seed !== undefined) void slot.worker.request('seed-grids', { seed }).catch(() => {});
+    if (seed !== undefined) void slot.worker.request('seed-grids', { seed, helpers: pipelineBudget().helpers }).catch(() => {});
   } catch { /* Normal preparation handles unavailable workers. */ }
 }
 

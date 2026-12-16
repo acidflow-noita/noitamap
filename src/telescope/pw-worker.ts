@@ -16,6 +16,7 @@ installFetchInterceptor();
 installImageSrcInterceptor();
 
 const scenesReady = new Set<boolean>();
+const clipPlanes: Uint8Array[] = [];
 let loadingTemplates: Promise<void> | undefined;
 
 let pendingGeneration = Promise.resolve();
@@ -40,7 +41,7 @@ async function generateParallelWorld(e: MessageEvent) {
       const [{ unpackClipInputs }, { packViewportClipping }] = await Promise.all([
         import('./clipping-transfer'), import('./gpu-viewport-compositor'),
       ]);
-      const packed = await packViewportClipping(unpackClipInputs(e.data.inputs), e.data.bounds, new AbortController().signal, true);
+      const packed = await packViewportClipping(unpackClipInputs(e.data.inputs, clipPlanes), e.data.bounds, new AbortController().signal, true);
       self.postMessage({ success: true, requestId: e.data.requestId, pw: e.data.pw, packed }, [packed.data.buffer]);
       return;
     }

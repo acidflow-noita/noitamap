@@ -565,6 +565,23 @@ function priorityAtCamera(view: NonNullable<ReturnType<typeof instantTileView>>,
   return (visible ? 0 : 2e9) + levelDistance * 1e6 + distance;
 }
 
+/** Build the three ownership tables and send the cutouts as soon as the
+ * placements are known. Attaching OSD layers does not affect these inputs. */
+export function prepareViewportInputs(gen: GLTerrainGeneration, deps: GLTerrainDeps, masks: StaticTerrainMask[],
+  clippingVariant: string | undefined, signal?: AbortSignal) {
+  const width = deps.getWorldSize(gen.isNGP, gen.gameMode);
+  const owners = ([-1, 0, 1] as const).map(plane => {
+    const pixels = plane < 0 ? gen.biomeData.heavenPixels : plane > 0 ? gen.biomeData.hellPixels : gen.biomeData.pixels;
+    const { owners } = createPlaneOwnership(gen.tileLayers, gen.biomeData.pixels, pixels ?? gen.biomeData.pixels,
+      deps.GENERATOR_CONFIG, width, gen.biomeData.ngPlusWallCells, plane);
+    return { width, owners };
+  });
+  const inputs = { owners, masks, worldCacheKey: clippingVariant ? gen.worldCacheKey : undefined, clippingVariant,
+    center: deps.getWorldCenter(gen.isNGP, gen.gameMode) };
+  if (signal && gen.worldCacheKey) primeViewportClipping(gen, deps, inputs, signal);
+  return inputs;
+}
+
 /** OSD retains camera transforms, layer ordering, tile caching and screenshots.
  * The viewport renderer reuses completed world pixels as the camera moves. */
 export async function addInstantTerrain(
@@ -582,6 +599,7 @@ export async function addInstantTerrain(
   restoreTerrain = false,
   generationKey?: string,
   clippingVariant?: string,
+  earlyInputs?: Promise<ReturnType<typeof prepareViewportInputs> | undefined>,
 ): Promise<boolean> {
   clearInstantTerrain();
   const lifetime = new AbortController();
@@ -707,21 +725,12 @@ export async function addInstantTerrain(
       lifetime.signal.throwIfAborted();
     }
     async function loadInputs() {
-      const masks = typeof sceneMasks === 'function' ? await sceneMasks() : sceneMasks;
+      const prepared = earlyInputs && await earlyInputs;
+      const masks = prepared?.masks ?? (typeof sceneMasks === 'function' ? await sceneMasks() : sceneMasks);
       lifetime.signal.throwIfAborted();
       if (!isCurrent()) throw new DOMException("Obsolete terrain generation", "AbortError");
-      // Three tiny owner tables are faster to derive from the resident
-      // chunk buffers than to serialize in a separate IndexedDB transaction.
-      const owners = ([-1, 0, 1] as const).map(plane => {
-        const pixels = plane < 0 ? gen.biomeData.heavenPixels : plane > 0 ? gen.biomeData.hellPixels : gen.biomeData.pixels;
-        const { owners } = createPlaneOwnership(gen.tileLayers, gen.biomeData.pixels, pixels ?? gen.biomeData.pixels,
-          deps.GENERATOR_CONFIG, width, gen.biomeData.ngPlusWallCells, plane);
-        return { width, owners };
-      });
-      lifetime.signal.throwIfAborted();
-      clip = createInstantClip(owners, masks);
-      const inputs = { owners, masks, worldCacheKey: clippingVariant ? gen.worldCacheKey : undefined, clippingVariant, center: deps.getWorldCenter(gen.isNGP, gen.gameMode) };
-      if (workerViewport && gen.worldCacheKey) primeViewportClipping(gen, deps, inputs, lifetime.signal);
+      const inputs = prepared ?? prepareViewportInputs(gen, deps, masks, clippingVariant, workerViewport ? lifetime.signal : undefined);
+      clip = createInstantClip(inputs.owners, masks);
       return inputs;
     }
     let inputsReady: ReturnType<typeof loadInputs> | undefined;

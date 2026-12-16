@@ -1,6 +1,8 @@
 import type { WorldKernel } from './world-kernel';
 
 export const pyramidRows = 510;
+export type PyramidWorld = { seed: number; pixels: Uint32Array; covered: Uint8Array; GW: number; GH: number };
+export type PyramidPoints = { x: number; y: number }[];
 export interface PyramidJob {
   x: number;
   y: number;

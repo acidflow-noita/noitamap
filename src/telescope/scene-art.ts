@@ -146,7 +146,7 @@ export async function compositeSceneBitmap(
   const bgPath = skipBg || !wantBg ? undefined : part >= 0 ? pitBackground(part)
     : resolveScenePath(idx, key, 'background');
 
-  const zip = await getDataZip('render');
+  const zip = bgPath || visualPath ? await getDataZip('render') : undefined;
   let bgData: ImageData | null = null;
   let visualData: ImageData | null = null;
 
@@ -166,6 +166,7 @@ export async function compositeSceneBitmap(
   }
 
   let midBitmap: ImageBitmap | null = null;
+  let midPixels: ImageData | undefined;
   if (wantMid && (exitCapsule || biomeShop)) {
     const raw = await ensurePixelSceneData(key, { art: biomeShop && wantVis });
     if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement) || scene.x === undefined || scene.y === undefined)
@@ -180,7 +181,8 @@ export async function compositeSceneBitmap(
       const { paintSceneEdges } = await import('./scene-material-edges');
       await paintSceneEdges(image.data, placed, source, await world());
     }
-    midBitmap = await createImageBitmap(image);
+    if (publish && !bgData) midPixels = image;
+    else midBitmap = await createImageBitmap(image);
   } else if (wantMid && waterCave) {
     // Always use the raw source, not a legacy scene instance's flat recolor.
     const raw = await ensurePixelSceneData(scene.key, { art: false });
@@ -234,7 +236,7 @@ export async function compositeSceneBitmap(
   }
 
   const hasBg = !!bgData;
-  const hasMid = !!midBitmap;
+  const hasMid = !!midBitmap || !!midPixels;
   const hasVis = !!visualData;
   if (!hasBg && !hasMid && !hasVis) return null;
 
@@ -246,8 +248,8 @@ export async function compositeSceneBitmap(
   let ch: number;
   let kind: 'composite' | 'fallback';
   if (hasMid && !hasBg && !hasVis) {
-    cw = midBitmap!.width;
-    ch = midBitmap!.height;
+    cw = (midPixels ?? midBitmap)!.width;
+    ch = (midPixels ?? midBitmap)!.height;
     kind = waterCave || exitCapsule || biomeShop ? 'composite' : 'fallback';
   } else if (hasVis && !hasBg && !hasMid) {
     cw = visualData!.width;
@@ -278,7 +280,10 @@ export async function compositeSceneBitmap(
     bgBmp = await createImageBitmap(bgData);
     ctx.drawImage(bgBmp, 0, 0);
   }
-  if (midBitmap) ctx.drawImage(midBitmap, 0, 0);
+  // On a new transparent canvas these are already the first layer's
+  // exact RGBA bytes. No intermediate bitmap or decode task is needed.
+  if (midPixels) ctx.putImageData(midPixels, 0, 0);
+  else if (midBitmap) ctx.drawImage(midBitmap, 0, 0);
   if (visualData) {
     visBmp = await createImageBitmap(visualData);
     ctx.drawImage(visBmp, 0, 0);

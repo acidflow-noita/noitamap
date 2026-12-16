@@ -85,61 +85,65 @@ export function getAllPOIsFlat(
   const flat: WorldPOI[] = [];
   for (const [pwKey, pois] of Object.entries(result.poisByPW)) {
     const pw = Number.parseInt(pwKey.split(",")[0], 10);
-    for (const poi of pois) {
-      if (poi.item === "pillar_segment" && !isAchievementPillarSegment(poi))
-        continue;
-      if (poi.type === "enemies" && standardEntities(poi.items)) {
-        for (const child of poi.items) flat.push({
-          type: "entity", entity: child.entity, x: child.x, y: child.y, id: child.id, pw,
-          parentType: poi.type, parentId: poi.id, biome: poi.biome, worldX: child.x, worldY: child.y,
-        });
-        continue;
-      }
-      const children = Array.isArray(poi.items)
-        ? poi.items.filter((item: POI) => !item.ignore)
-        : [];
-      const isSpawnGroup = poi.type === "enemies" || poi.type === "props";
-      const isRewardOwner = BOSS_REWARD_TYPES.has(poi.type);
-      const expands =
-        CONTAINER_TYPES.has(poi.type) && !CHEST_ONLY_TYPES.has(poi.type);
-      const position = { pw, worldX: poi.x, worldY: poi.y, biome: poiBiome(poi) };
-
-      if (!isSpawnGroup) {
-        let entry: WorldPOI;
-        if (isRewardOwner || expands) {
-          const { items: _items, ...identity } = poi;
-          entry = identity as WorldPOI;
-        } else {
-          entry = { ...poi } as WorldPOI;
-        }
-        // Copy metadata once, then write the projected fields in the same
-        // order as before. Do not cache these copies: IDs/unlocks may change.
-        entry.pw = pw;
-        entry.worldX = position.worldX;
-        entry.worldY = position.worldY;
-        entry.biome = position.biome;
-        if (isRewardOwner) entry.rewards = children;
-        else if (expands) entry.previewItems = children;
-        flat.push(entry);
-      }
-      if (expands || isRewardOwner) {
-        for (const child of children) {
-          const entry = { ...child } as WorldPOI;
-          entry.pw = pw;
-          entry.parentType = poi.type;
-          entry.parentId = poi.id;
-          if (isRewardOwner) entry.isBossReward = true;
-          entry.biome = poiBiome(child) || position.biome;
-          // Daily loadout children can carry (0,0) potion RNG coordinates;
-          // their searchable world position is always Mina's spawn.
-          const isLoadout = poi.type === "starting_loadout";
-          entry.worldX = isLoadout ? poi.x : child.x ?? poi.x;
-          entry.worldY = isLoadout ? poi.y : child.y ?? poi.y;
-          if (isLoadout) { entry.x = poi.x; entry.y = poi.y; }
-          flat.push(entry);
-        }
-      }
-    }
+    for (const poi of pois) appendWorldPOI(flat, pw, poi);
   }
   return flat;
+}
+
+/** Also used between packed creature runs, where the order of the
+ * original world, its container and its children must stay intact. */
+export function appendWorldPOI(flat: WorldPOI[], pw: number, poi: POI) {
+  if (poi.item === "pillar_segment" && !isAchievementPillarSegment(poi))
+    return;
+  if (poi.type === "enemies" && standardEntities(poi.items)) {
+    for (const child of poi.items) flat.push({
+      type: "entity", entity: child.entity, x: child.x, y: child.y, id: child.id, pw,
+      parentType: poi.type, parentId: poi.id, biome: poi.biome, worldX: child.x, worldY: child.y,
+    });
+    return;
+  }
+  const children = Array.isArray(poi.items)
+    ? poi.items.filter((item: POI) => !item.ignore)
+    : [];
+  const isSpawnGroup = poi.type === "enemies" || poi.type === "props";
+  const isRewardOwner = BOSS_REWARD_TYPES.has(poi.type);
+  const expands =
+    CONTAINER_TYPES.has(poi.type) && !CHEST_ONLY_TYPES.has(poi.type);
+  const position = { pw, worldX: poi.x, worldY: poi.y, biome: poiBiome(poi) };
+
+  if (!isSpawnGroup) {
+    let entry: WorldPOI;
+    if (isRewardOwner || expands) {
+      const { items: _items, ...identity } = poi;
+      entry = identity as WorldPOI;
+    } else {
+      entry = { ...poi } as WorldPOI;
+    }
+    // Copy metadata once, then write the projected fields in the same
+    // order as before. Do not cache these copies: IDs/unlocks may change.
+    entry.pw = pw;
+    entry.worldX = position.worldX;
+    entry.worldY = position.worldY;
+    entry.biome = position.biome;
+    if (isRewardOwner) entry.rewards = children;
+    else if (expands) entry.previewItems = children;
+    flat.push(entry);
+  }
+  if (expands || isRewardOwner) {
+    for (const child of children) {
+      const entry = { ...child } as WorldPOI;
+      entry.pw = pw;
+      entry.parentType = poi.type;
+      entry.parentId = poi.id;
+      if (isRewardOwner) entry.isBossReward = true;
+      entry.biome = poiBiome(child) || position.biome;
+      // Daily loadout children can carry (0,0) potion RNG coordinates;
+      // their searchable world position is always Mina's spawn.
+      const isLoadout = poi.type === "starting_loadout";
+      entry.worldX = isLoadout ? poi.x : child.x ?? poi.x;
+      entry.worldY = isLoadout ? poi.y : child.y ?? poi.y;
+      if (isLoadout) { entry.x = poi.x; entry.y = poi.y; }
+      flat.push(entry);
+    }
+  }
 }

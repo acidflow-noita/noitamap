@@ -45,20 +45,22 @@ const range = (cacheKey: string, first = -1, last = Number.MAX_SAFE_INTEGER) =>
 
 /** Generated inputs stay owned by the completed generation. Slice only the
  * page being saved; never stringify or clone the entire POI graph first. */
-export function* generationCacheRecords<T extends GenerationEntry>(entry: T, shared?: SharedPOIPages): Generator<Page | Header<T>> {
+export function* generationCacheRecords<T extends GenerationEntry>(entry: T, shared?: SharedPOIPages,
+  sharedScenes?: SharedPOIPages): Generator<Page | Header<T>> {
   const arrays: ArrayPlan[] = [];
   const value = { ...entry };
   const pack = entry.bakedPublication ? undefined : startLayerPacking(entry.tileLayers);
   let layerRuns: LayerRuns | undefined;
   let page = 0;
   for (const section of sections) {
+    const read = section === 'poisByPW' ? shared : sharedScenes;
     value[section] = Object.fromEntries(Object.keys(entry[section]).map(world => [world, []]));
     for (const [world, values] of Object.entries(entry[section])) {
       arrays.push({ section, world, length: values.length });
       for (let offset = 0; offset < values.length; offset += PAGE_ITEMS) {
         layerRuns ??= pack?.();
         yield { cacheKey: key(entry.cacheKey, page++), timestamp: entry.timestamp,
-          values: shared && section === 'poisByPW' ? shared(world, offset)
+          values: read ? read(world, offset)
             : packGenerationPage(values.slice(offset, offset + PAGE_ITEMS), world, offset) };
       }
     }
@@ -79,7 +81,7 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T, sha
  * A failed page rolls back both replacement and deletion. */
 export async function writeGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, entry: T, validSince = 0,
-  nonce?: string, shared?: SharedPOIPages, writeDepth = WRITE_DEPTH,
+  nonce?: string, shared?: SharedPOIPages, writeDepth = WRITE_DEPTH, sharedScenes?: SharedPOIPages,
 ): Promise<boolean> {
   const transaction = db.transaction(storeName, 'readwrite');
   const complete = storage.complete(transaction);
@@ -97,7 +99,7 @@ export async function writeGenerationCache<T extends GenerationEntry>(
     }
     await storage.read(store.delete(range(entry.cacheKey)));
     const pending: Promise<unknown>[] = [];
-    for (const record of generationCacheRecords(entry, shared)) {
+    for (const record of generationCacheRecords(entry, shared, sharedScenes)) {
       if (nonce && 'format' in record) {
         // Sort the witness between the header and page 0. All writers, even
         // older ones, remove it when replacing or expiring this generation.

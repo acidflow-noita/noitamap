@@ -73,7 +73,7 @@ export function pyramidJob(seed: number, grid: TerrainSamples, x: number, y: num
  * with the JS path. Only the repeated topology-2 grid queries are batched.
  * The caller has checked that this chunk is a covered pyramid cell. */
 export function pyramidSampler(seed: number, x0: number, y0: number, worldSize: number, pixels: Uint32Array,
-  lattice: TerrainSamples, fallback: Sampler, kernel = worldKernel(), prepared?: Float32Array): Sampler {
+  lattice: TerrainSamples, fallback: Sampler, kernel = worldKernel(), prepared?: Float32Array, occupancyOnly = false): Sampler {
   if (!littleEndian || !kernel || typeof kernel.pyramid_samples !== 'function') return fallback;
   const biome = engineBiomeForColor(PYRAMID_COLOR);
   if (!biome?.supported || biome.topo !== 2) return fallback;
@@ -92,16 +92,34 @@ export function pyramidSampler(seed: number, x0: number, y0: number, worldSize: 
   for (let i = 0; i < columns.length; i++) positions[columns[i] - x0] = i;
   const map = { w: worldSize, colorAt: (x: number, y: number) => pixels[y * worldSize + x] & 0xffffff };
   const cell = { cx: 0, cy: 0, color: 0 };
+  // A matching neighbour cannot trigger wobble. Probe a side or its
+  // two corners only when one of the queried colours can actually differ.
+  const cx = x0 / 512 + worldSize / 2, cy = y0 / 512 + 14;
+  const different = (dx: number, dy: number) =>
+    map.colorAt(wrap(cx + dx, worldSize), Math.max(0, Math.min(47, cy + dy))) !== PYRAMID_COLOR;
+  const aligned = Number.isInteger(cx) && Number.isInteger(cy) &&
+    !different(0, 0) && lattice.chunkCovered[cy * worldSize + wrap(cx, worldSize)];
+  const left = !aligned || different(-1, 0), right = !aligned || different(1, 0);
+  const top = !aligned || different(0, -1), bottom = !aligned || different(0, 1);
+  // The plant scan tests solidity only. A guaranteed band with no
+  // restrictions proves solidity if every earlier choice is also solid.
+  const solid = occupancyOnly && biome.bands.every((b: { mat: number }) => b.mat > 0)
+    && biome.bands.find((b: { limY: unknown; rare: unknown; addP: unknown }) => !b.limY && !b.rare && !b.addP);
+  const lower = solid ? Math.max(solid.min, biome.setMin) : Infinity;
+  const upper = solid ? Math.min(solid.max, biome.setMax) : -Infinity;
   return (x, y) => {
     const dx = x - x0, dy = y - y0, column = positions[dx];
     if (!(column >= 0 && dy >= 0 && dy < rows)) return fallback(x, y);
     // resolveCellFull only probes the neighbouring biomes in this border.
-    if (dx < 42 || dx > 470 || dy < 42 || dy > 470) {
+    if ((dx < 42 && left) || (dx > 470 && right) ||
+        (dy < 42 && top) || (dy > 470 && bottom) ||
+        ((dx < 42 || dx > 470) && (dy < 42 || dy > 470))) {
       resolveCellFull(map, x, y, hasEdgeNoise, cell);
       if (cell.color !== PYRAMID_COLOR || !lattice.chunkCovered[cell.cy * worldSize + cell.cx]) return fallback(x, y);
     }
     const value = values[dy * columns.length + column];
     if (value <= 0) return value === 0 ? 0 : -value;
+    if (value >= lower && value < upper) return 1;
     return Math.max(0, selectComponentForCell(biome, x, y, value));
   };
 }

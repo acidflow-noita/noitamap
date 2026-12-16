@@ -1045,10 +1045,10 @@ export class UnifiedSearch extends EventEmitter2 {
 
   /** A prepared index may finish before its terrain and click targets.
    * Keep both nearest and text queries behind the existing indexing state. */
-  prepareDynamicPOIs(pois: DynamicPOI[], world?: string): void {
+  prepareDynamicPOIs(pois: DynamicPOI[], world?: string, repeats?: readonly number[]): void {
     this.stagedPOIs = pois;
     this.setIndexingState("indexing");
-    this.installDynamicPOIs(pois, world);
+    this.installDynamicPOIs(pois, world, repeats);
   }
 
   discardPreparedPOIs(): void {
@@ -1072,7 +1072,7 @@ export class UnifiedSearch extends EventEmitter2 {
     else this.installDynamicPOIs(pois, world);
   }
 
-  private installDynamicPOIs(pois: DynamicPOI[], world?: string): void {
+  private installDynamicPOIs(pois: DynamicPOI[], world?: string, repeats?: readonly number[]): void {
     this.searchWorld = world;
     // Append the true-orb synthetic POIs (see getTrueOrbPOIs) unless the
     // generation already carries real orb POIs (NG+ maps, where
@@ -1082,7 +1082,7 @@ export class UnifiedSearch extends EventEmitter2 {
       pois = pois.concat(getTrueOrbPOIs());
     }
     this.dynamicPOIs = pois;
-    this.rebuildDynamicIndex(pois);
+    this.rebuildDynamicIndex(pois, true, repeats);
     // Refresh open results and invalidate the nearest list for the next focus.
     this.lastSearchText = "__force__";
     this.lastViewportKey = "";
@@ -1120,7 +1120,7 @@ export class UnifiedSearch extends EventEmitter2 {
   }
 
   /** Build a FlexSearch Document index over the dynamic POI array for fast text queries. */
-  private rebuildDynamicIndex(pois: DynamicPOI[], useWorker = true): void {
+  private rebuildDynamicIndex(pois: DynamicPOI[], useWorker = true, repeats?: readonly number[]): void {
     const previous = this.worldSearch;
     this.worldSearch = undefined;
     this.cancelDynamicIndex?.();
@@ -1468,7 +1468,10 @@ export class UnifiedSearch extends EventEmitter2 {
       // repeated labels, so use the remaining time within the same 4 ms budget.
       const end = worldSearch && next ? pois.length : Math.min(next + 128, pois.length);
       try {
-        do { indexPOI(pois[next++]); } while (next < end && performance.now() < until);
+        do {
+          const repeat = repeats?.[next], poi = pois[next++];
+          if (repeat === undefined || repeat < 0 || !worldSearch?.repeat(poi.id, repeat)) indexPOI(poi);
+        } while (next < end && performance.now() < until);
       } catch (error) {
         cancel();
         this.cancelDynamicIndex = undefined;

@@ -617,9 +617,9 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       updateMapSelectorText(app.getMap());
       sessionSeeds.set(app.getMap(), { seed, daily: isDaily, ngPlus: dynamicOpts.ngPlus });
     },
-    onPreparePOIs: (pois: DynamicPOI[], world?: string) => {
+    onPreparePOIs: (pois: DynamicPOI[], world?: string, repeats?: readonly number[]) => {
       const skip = isSkipCreatures(), filtered = searchPOIs(pois, skip);
-      unifiedSearch.prepareDynamicPOIs(filtered, world);
+      unifiedSearch.prepareDynamicPOIs(filtered, world, skip ? undefined : repeats);
       stagedSearch = { source: pois, skip, filtered };
     },
     onPOIsReady: (pois: DynamicPOI[]) => {

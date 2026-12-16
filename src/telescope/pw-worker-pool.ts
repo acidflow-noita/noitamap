@@ -2,7 +2,7 @@ import { unpackWorkerScenes } from './worker-scene-transfer';
 import { unpackWorldPOIs } from './worker-results';
 import type { WorkerScenes } from './worker-scenes';
 import { isWorkerSpawns, type WorkerSpawns } from './worker-spawns';
-import { packClipInputs } from './clipping-transfer';
+import { ClipPlanes, packClipInputs } from './clipping-transfer';
 import { packedSnapshot } from './snapshot-storage';
 import type { TerrainViewportInputs } from './terrain-viewport-compositor';
 type Bounds = Parameters<typeof import('./gpu-viewport-compositor').packViewportClipping>[1];
@@ -20,7 +20,7 @@ export interface ParallelWorldResult { surfaceSceneCount: number; pw: number; po
 type Job = { id: number; input: ParallelWorldRequest; scenes?: () => WorkerScenes; signal?: AbortSignal;
   transfer?: Transferable[];
   cleanup?: () => void; resolve: (result: any) => void; reject: (error: Error) => void };
-type Slot = { worker: ParallelWorldWorker; fork: boolean; initialized: boolean; layout?: boolean; job?: Job; timer?: ReturnType<typeof setTimeout> };
+type Slot = { worker: ParallelWorldWorker; clipPlanes?: ClipPlanes; fork: boolean; initialized: boolean; layout?: boolean; job?: Job; timer?: ReturnType<typeof setTimeout> };
 
 /** Size the full-pixel pool to scan west, centre and east simultaneously on
  * capable desktops. Keep the historical ceiling on small or unknown devices,
@@ -71,6 +71,8 @@ export class ParallelWorldWorkerPool {
     if (this.disposed || this.queue.length || !this.spare()) return;
     const snapshot = packedSnapshot(...args);
     const transfer = snapshot.entry.tileLayers.map(l => l.buffer).filter((v): v is ArrayBuffer => !!v);
+    if (snapshot.scenes) for (const group of snapshot.scenes.values())
+      for (const page of group) transfer.push(page.data.buffer as ArrayBuffer);
     return this.enqueue({ pw: 0, fullPixels: true, kind: 'snapshot', snapshot }, undefined, undefined, transfer);
   }
 
@@ -78,9 +80,7 @@ export class ParallelWorldWorkerPool {
    * behind a scan, start a new worker or occupy the next layout's owner. */
   tryClip(inputs: TerrainViewportInputs, bounds: Bounds, signal: AbortSignal): Promise<{ packed: PackedClip }> | undefined {
     if (signal.aborted || this.disposed || this.queue.length || !this.spare()) return;
-    const packet = packClipInputs(inputs);
-    return this.enqueue({ pw: 0, fullPixels: true, kind: 'clip-data', inputs: packet.inputs, bounds },
-      undefined, signal, packet.transfer);
+    return this.enqueue({ pw: 0, fullPixels: true, kind: 'clip-data', inputs, bounds }, undefined, signal);
   }
 
   private enqueue<T>(input: ParallelWorldRequest, scenes?: () => WorkerScenes, signal?: AbortSignal, transfer?: Transferable[]): Promise<T> {
@@ -158,6 +158,13 @@ export class ParallelWorldWorkerPool {
       try {
         const workerScenes = slot.initialized ? undefined : slot.job.scenes?.();
         const { input } = slot.job;
+        // The selected worker and its ordered inbox own the mask history.
+        // Failed sends, cancellations and errors retire both together.
+        if (input.kind === 'clip-data') {
+          const packet = packClipInputs(input.inputs as TerrainViewportInputs, slot.clipPlanes ??= new ClipPlanes());
+          input.inputs = packet.inputs;
+          slot.job.transfer = packet.transfer;
+        }
         const eagerLayout = input.fullPixels && input.prepareOnly === true && !input.warmLayout && !owner;
         if (eagerLayout || input.warmLayout || input.kind === 'layout') slot.layout = true;
         slot.worker.postMessage({ ...input, compactEnemies: true, compactScenes: true,

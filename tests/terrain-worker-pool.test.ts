@@ -252,3 +252,31 @@ it('primes edge modules only for known work and keeps the terrain pool bounded',
   pool.dispose();
   expect(workers.every(w => w.terminated)).toBe(true);
 });
+
+it('installs fresh edge inputs with the first patch and transfers only its private halo', async () => {
+  const { workers, pool } = fixture(1);
+  const generation = { kind: 'world-edges', seed: 12, inlineEdges: true, pixels: Uint32Array.of(8), covered: Uint8Array.of(1) };
+  const context = pool.context(generation);
+  const signal = new AbortController().signal;
+  const request = () => ({
+    x: 100, y: 200, width: 2, height: 2,
+    window: { cov: Float32Array.of(0.5), mat: Uint16Array.of(11) },
+  });
+  const patch = request();
+  const first = pool.render(context, patch, signal, () => 0);
+  const msg = workers[0].messages[0];
+  expect(msg.data).toMatchObject({ type: 'render', generation });
+  expect(msg.transfer).toEqual([patch.window.cov.buffer, patch.window.mat.buffer]);
+  const copy = structuredClone(msg.data, { transfer: msg.transfer });
+  expect(copy.window.mat[0]).toBe(11);
+  expect(generation.pixels[0]).toBe(8);
+  workers[0].tile();
+  await first;
+  const next = pool.render(context, request(), signal, () => 0);
+  expect(workers[0].messages[1].data.generation).toBeUndefined();
+  workers[0].tile();
+  await next;
+  pool.release(context, undefined, true);
+  expect(workers[0].messages[2].data.type).toBe('reset');
+  pool.dispose();
+});

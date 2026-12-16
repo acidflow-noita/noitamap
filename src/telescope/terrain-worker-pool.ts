@@ -41,6 +41,7 @@ export interface TerrainWorkerRequest {
   height: number;
   step?: number;
   pixels?: Uint8ClampedArray;
+  window?: { cov: Float32Array; mat: Uint16Array };
 }
 type Job = {
   id: number;
@@ -235,6 +236,13 @@ export class TerrainWorkerPool {
               ),
             60000,
           );
+          // Each edge patch already has its own halo. The first patch can
+          // install the seed and render in one worker turn, avoiding a second
+          // trip through the page's task queue during a generation switch.
+          if (job.context.generation?.inlineEdges && job.request?.window) {
+            this.startRender(slot, true);
+            continue;
+          }
           try {
             // Clone per worker. Never transfer/detach the context's source
             // buffers: another worker may need the SAME generation later.
@@ -252,7 +260,7 @@ export class TerrainWorkerPool {
       this.pumping = false;
     }
   }
-  private startRender(slot: Slot): void {
+  private startRender(slot: Slot, initialize = false): void {
     const job = slot.job!;
     if (job.signal.aborted || job.context.released) {
       this.finish(slot, job.signal.reason ?? cancelled());
@@ -269,14 +277,20 @@ export class TerrainWorkerPool {
       this.slots.filter((s) => s.phase === "render").length,
     );
     try {
+      // Only the private halo is disposable. Scene grids and generation
+      // planes remain usable by neighbours, cancellation and CPU fallback.
+      const transfer: Transferable[] = pixels ? [pixels.buffer as ArrayBuffer] : [];
+      if (job.context.generation?.inlineEdges && request.window)
+        transfer.push(request.window.cov.buffer as ArrayBuffer, request.window.mat.buffer as ArrayBuffer);
       slot.worker.postMessage(
         {
           id: job.id,
           type: pixels ? "present" : "render",
           ...request,
+          ...(initialize && { generation: job.context.generation }),
           pixels: pixels?.buffer,
         },
-        pixels ? [pixels.buffer as ArrayBuffer] : [],
+        transfer,
       );
     } catch (error) {
       this.breakWorker(slot, error);
@@ -304,6 +318,10 @@ export class TerrainWorkerPool {
       slot.contextId = job.context.id;
       this.startRender(slot);
     } else if (data.type === "tile") {
+      if (slot.contextId === undefined && job.context.generation?.inlineEdges) {
+        slot.contextId = job.context.id;
+        job.context.ready = { id: job.id, type: 'ready' };
+      }
       this.completed++;
       this.finish(
         slot,

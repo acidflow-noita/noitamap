@@ -10,6 +10,25 @@ const RGB: u32 = 0xffffff;
 const fn bucket(c: u32) -> usize {
     (c.wrapping_mul(0x9e37_79b1) >> 20) as usize
 }
+// Eight RGB samples occupy exactly three words. Only the two fixed
+// endpoints can bypass the palette without inspecting individual colours.
+#[inline(always)]
+fn solid_rgb(block: &[u8]) -> Option<u8> {
+    if block.len() != 24 {
+        return None;
+    }
+    let a = u64::from_le_bytes(block[0..8].try_into().unwrap());
+    let b = u64::from_le_bytes(block[8..16].try_into().unwrap());
+    let c = u64::from_le_bytes(block[16..24].try_into().unwrap());
+    if a | b | c == 0 {
+        Some(0)
+    } else if a & b & c == u64::MAX {
+        Some(255)
+    } else {
+        None
+    }
+}
+
 struct Atlas {
     width: usize,
     height: usize,
@@ -81,34 +100,40 @@ pub extern "C" fn atlas_layer(x: u32, y: u32, width: u32, height: u32) -> u32 {
             }
             for (row, src) in bytes.chunks_exact(3 * w).enumerate() {
                 let at = HEADER + (y + row) * *pitch + x;
-                for (dst, px) in data[at..at + w].iter_mut().zip(src.chunks_exact(3)) {
-                    let c = u32::from_be_bytes([0, px[0], px[1], px[2]]);
-                    let mut i = bucket(c);
-                    let mut entry = lookup[i];
-                    // The high byte holds the provisional palette index.
-                    // Reserve slot zero for black even after a hash collision.
-                    while entry & RGB != c {
-                        if entry == 0 && i != 0 {
-                            let id = if px[0] == px[1] && px[1] == px[2] {
-                                1
-                            } else if *next == 255 {
-                                // A full 256-entry palette triggers the reference
-                                // lookup's byte wrap. Leave that case to it.
-                                return 0;
-                            } else {
-                                let id = *next;
-                                *next += 1;
-                                id
-                            };
-                            entry = ((id as u32) << 24) | c;
-                            lookup[i] = entry;
-                            colors.push(entry);
-                            break;
-                        }
-                        i = (i + 1) & (SLOTS - 1);
-                        entry = lookup[i];
+                for (target, block) in data[at..at + w].chunks_mut(8).zip(src.chunks(24)) {
+                    if let Some(rgb) = solid_rgb(block) {
+                        target.fill(if rgb == 0 { 0 } else { 2 });
+                        continue;
                     }
-                    *dst = (entry >> 24) as u8;
+                    for (dst, px) in target.iter_mut().zip(block.chunks_exact(3)) {
+                        let c = u32::from_be_bytes([0, px[0], px[1], px[2]]);
+                        let mut i = bucket(c);
+                        let mut entry = lookup[i];
+                        // The high byte holds the provisional palette index.
+                        // Reserve slot zero for black even after a hash collision.
+                        while entry & RGB != c {
+                            if entry == 0 && i != 0 {
+                                let id = if px[0] == px[1] && px[1] == px[2] {
+                                    1
+                                } else if *next == 255 {
+                                    // A full 256-entry palette triggers the reference
+                                    // lookup's byte wrap. Leave that case to it.
+                                    return 0;
+                                } else {
+                                    let id = *next;
+                                    *next += 1;
+                                    id
+                                };
+                                entry = ((id as u32) << 24) | c;
+                                lookup[i] = entry;
+                                colors.push(entry);
+                                break;
+                            }
+                            i = (i + 1) & (SLOTS - 1);
+                            entry = lookup[i];
+                        }
+                        *dst = (entry >> 24) as u8;
+                    }
                 }
             }
             1

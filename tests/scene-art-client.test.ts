@@ -5,7 +5,7 @@ import type { ArtRequest } from '../src/telescope/scene-art-client';
 const settings = { layers: { background: true, visual: true, mid: true }, layerOverrides: {} };
 const room = { name: 'shop', key: 'vault/shop', width: 8, height: 9, variantKey: 'biome=vault',
   x: -303, y: 171, imgElement: new Uint8Array(8 * 9 * 4) };
-function setup(count = 2) {
+function setup(count = 2, queueSmallScenes = false) {
   const slots = Array.from({ length: count }, () => {
     const sent: ArtRequest[] = [];
     const slot = {
@@ -20,10 +20,23 @@ function setup(count = 2) {
     return slot;
   });
   let i = 0;
-  const pool = new SceneArtPool(count, () => slots[i++] as unknown as Worker);
+  const pool = new SceneArtPool(count, () => slots[i++] as unknown as Worker, queueSmallScenes);
   return { pool, slots };
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+it('queues small streamed paintings without admitting an unbounded burst of decoded images', async () => {
+  const { pool, slots: [slot] } = setup(1, true);
+  const paint = (size: number) => pool.paint({ ...room, width: size, height: size }, 7, settings,
+    () => true, undefined, async () => {});
+  const jobs = Array.from({ length: 14 }, () => paint(16));
+  expect(slot.sent).toHaveLength(12);
+  jobs.push(paint(1024));
+  slot.reply(0); slot.reply(1); slot.reply(2);
+  expect(slot.sent).toHaveLength(14);
+  pool.dispose();
+  await Promise.all(jobs);
+});
 
 it('bounds outstanding art and routes out-of-order replies by job without cloning source pixels', async () => {
   const { pool, slots: [a, b] } = setup();

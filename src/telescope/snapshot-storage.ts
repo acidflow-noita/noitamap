@@ -27,9 +27,10 @@ export const storage = new OptionalCacheDatabase(DB_NAME, DB_VERSION, db => {
   }
 }, undefined, undefined, 14);
 
-// The header and scene metadata already own serialized buffers. Per-POI
-// records stay in the viewer. Send only the pages used for marker projection.
-export function packedSnapshot(entry: CachedGeneration, shared: SharedPOIPages, nonce?: string) {
+// The compact pages already own the scene metadata and POI records. Keep
+// just the array sizes in the manifest and transfer the scene buffers once.
+export function packedSnapshot(entry: CachedGeneration, shared: SharedPOIPages, nonce?: string,
+  scenes?: ReturnType<typeof import('./generation-page').packScenePages>) {
   const pages = new Map<string, GenerationPage[]>();
   const poisByPW: CachedGeneration['poisByPW'] = {};
   for (const [world, pois] of Object.entries(entry.poisByPW)) {
@@ -39,18 +40,20 @@ export function packedSnapshot(entry: CachedGeneration, shared: SharedPOIPages, 
     // Only lengths and group order are written to the snapshot manifest.
     poisByPW[world] = new Array(pois.length);
   }
-  return { entry: { ...entry, poisByPW }, pages, nonce };
+  return { entry: { ...entry, poisByPW }, pages, nonce, scenes };
 }
 
 export type SnapshotPacket = ReturnType<typeof packedSnapshot>;
 
-export async function writePackedSnapshot({ entry, pages, nonce }: SnapshotPacket) {
+export async function writePackedSnapshot({ entry, pages, nonce, scenes }: SnapshotPacket) {
   const db = await storage.open(GENERATION_READ_WAIT_MS);
-  return writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce, (world, offset) => {
-    const page = pages.get(world)?.[offset / PAGE_ITEMS];
-    const length = Math.min(PAGE_ITEMS, entry.poisByPW[world].length - offset);
+  const reader = (groups: Map<string, GenerationPage[]>, counts: Record<string, unknown[]>): SharedPOIPages => (world, offset) => {
+    const page = groups.get(world)?.[offset / PAGE_ITEMS];
+    const length = Math.min(PAGE_ITEMS, counts[world].length - offset);
     if (!page || (Array.isArray(page) ? page.length !== length : page.world !== world || page.offset !== offset ||
         page.data.length !== length * GENERATION_PAGE_STRIDE)) throw new Error('Incomplete snapshot page');
     return page;
-  }, 16);
+  };
+  return writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce,
+    reader(pages, entry.poisByPW), 16, scenes && reader(scenes, entry.pixelScenesByPW));
 }

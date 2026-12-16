@@ -1,4 +1,5 @@
 import { prepareWorldKernel } from './world-kernel';
+import { primePyramidWorkers } from './pyramid-workers';
 import { loadOnce } from './load-once';
 import { unpackClipInputs } from './clipping-transfer';
 import { readTerrainUpload, type IndexedMaterialGrid } from "./terrain-upload-cache";
@@ -129,7 +130,7 @@ self.onmessage = ({ data }) => {
   }
   if (type === "init" || type === "prepare" || type === "restore-upload") latestToken = token;
   // Restore-only jobs consume the saved lattice and need no generator.
-  if (type === 'prepare' || type === 'init') void prepareWorldKernel();
+  if (type === 'prepare' || type === 'init' || type === 'seed-grids') void prepareWorldKernel();
   outstanding.add(id);
   queue = queue
     .then(async () => {
@@ -137,6 +138,9 @@ self.onmessage = ({ data }) => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (cancelled.has(id)) throw new Error("Terrain request cancelled");
       if (type === 'seed-grids') {
+        // A previous seed may still own the helper pool until this job
+        // reaches the head of the queue. Reuse those workers first.
+        if (data.helpers) primePyramidWorkers(data.helpers);
         const [, , { buildSinHashAndGrids }] = await uploadModules();
         grids = { seed: data.seed, texture: buildSinHashAndGrids(data.seed) };
         self.postMessage({ id });

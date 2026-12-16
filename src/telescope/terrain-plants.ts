@@ -38,7 +38,7 @@ export function terrainPlants(seed: number, worldSize: number, gameMode: string,
   }, (cx, cy) => lattice.chunkCovered[cy * worldSize + cx], true)
     : createWorldMaterialSampler({ seed, worldSize, tileLayers: [], biomeData }, lattice, true);
   const sampler = ({ x, y }: Region, data?: Float32Array) =>
-    pyramidSampler(seed, x, y, worldSize, biomeData.pixels, lattice, fallback, undefined, data);
+    pyramidSampler(seed, x, y, worldSize, biomeData.pixels, lattice, fallback, undefined, data, true);
   const pilot: ReturnType<typeof pyramidSampler>[] = [];
   function finish(rows?: (Float32Array | undefined)[]) {
     for (const [i, region] of regions.entries()) {
@@ -50,6 +50,25 @@ export function terrainPlants(seed: number, worldSize: number, gameMode: string,
 
   const module = parallel && worldKernelModule();
   if (!module || typeof Worker !== 'function' || regions.length < 8 || regions.length > 64) return finish();
+  if (sparse && typeof parallel === 'number') {
+    // Launch all chunks before atlas construction. Each worker returns only
+    // final positions. Retain the source grid until all missing jobs retry.
+    const jobs = [];
+    for (const { x, y } of regions) {
+      const job = pyramidJob(seed, lattice, x, y, worldSize);
+      if (!job) return finish();
+      jobs.push(job);
+    }
+    return samplePyramids(module, jobs, parallel, {
+      seed, pixels: biomeData.pixels, covered: lattice.chunkCovered, GW, GH,
+    }).then(points => {
+      for (const [i, region] of regions.entries()) {
+        region.world.points = points[i] ?? pyramidPlants(seed, biomeData.pixels, worldSize,
+          sampler(region), region.x, region.y);
+      }
+      return chunks.filter(chunk => chunk.worlds.some(world => world.points.length));
+    });
+  }
   // A fast kernel costs less than dispatching extra workers. Time three real
   // chunks and reuse their results. The cutoff is ~60 ms for 24 chunks.
   const start = performance.now();

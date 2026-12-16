@@ -1,23 +1,35 @@
 import type { StaticTerrainMask } from './static-terrain-mask';
 import type { TerrainViewportInputs } from './terrain-viewport-compositor';
 
-type Planes = { rectangles: Float64Array; planes: Uint8Array[] };
+type Planes = { rectangles: Float64Array; planes: Uint8Array[]; base?: number };
+/** Only the persistent side worker owns this dictionary. Page keys are
+ * immutable plane identities. Worker restart always creates a new sender. */
+export class ClipPlanes {
+  ids = new WeakMap<Uint8Array, number>();
+  count = 0;
+  bytes = 0;
+  reset() {
+    this.ids = new WeakMap();
+    this.count = this.bytes = 0;
+  }
+}
 type ClipInputs = Omit<TerrainViewportInputs, 'masks'> & { masks: StaticTerrainMask[] | Planes };
 
 /** Many scene instances share a pair of small views into a much larger
  * archive. Transfer only their actual bytes. The page keeps the original
  * masks for liquid queries, drawing and later seeds. */
-export function packClipInputs(inputs: TerrainViewportInputs): { inputs: ClipInputs; transfer: Transferable[] } {
+export function packClipInputs(inputs: TerrainViewportInputs, cache?: ClipPlanes): { inputs: ClipInputs; transfer: Transferable[] } {
   const masks = inputs.masks;
   if (!masks?.length) return { inputs, transfer: [] };
+  const base = cache?.count ?? 0;
   const rectangles = new Float64Array(6 * masks.length);
   const ids = new Map<Uint8Array, number>();
   let size = 0;
   function index(view?: Uint8Array) {
     if (!view) return -1;
-    const found = ids.get(view);
+    const found = cache?.ids.get(view) ?? ids.get(view);
     if (found !== undefined) return found;
-    const id = ids.size;
+    const id = base + ids.size;
     ids.set(view, id);
     size += Math.ceil(view.byteLength / 4) * 4;
     return id;
@@ -31,6 +43,13 @@ export function packClipInputs(inputs: TerrainViewportInputs): { inputs: ClipInp
     rectangles[at++] = index(mask.bits);
     rectangles[at++] = index(mask.airBits);
   }
+  // Bound retained bytes, including views that share a larger transfer.
+  // A reset resends all used planes and discards the old worker history.
+  if (cache && (cache.bytes + size > 16 * 1024 * 1024 || base + ids.size > 2048)) {
+    cache.reset();
+    if (base) return packClipInputs(inputs, cache);
+    return packClipInputs(inputs);
+  }
   const buffer = new ArrayBuffer(size), planes: Uint8Array[] = [];
   let offset = 0;
   for (const source of ids.keys()) {
@@ -39,12 +58,26 @@ export function packClipInputs(inputs: TerrainViewportInputs): { inputs: ClipInp
     planes.push(view);
     offset += Math.ceil(source.byteLength / 4) * 4;
   }
-  return { inputs: { ...inputs, masks: { rectangles, planes } }, transfer: [rectangles.buffer, buffer] };
+  if (cache) {
+    for (const [view, id] of ids) cache.ids.set(view, id);
+    cache.count += ids.size;
+    cache.bytes += size;
+  }
+  return { inputs: { ...inputs, masks: { rectangles, planes, ...(cache && { base }) } },
+    transfer: size ? [rectangles.buffer, buffer] : [rectangles.buffer] };
 }
 
-export function unpackClipInputs(inputs: ClipInputs): TerrainViewportInputs {
+export function unpackClipInputs(inputs: ClipInputs, resident?: Uint8Array[]): TerrainViewportInputs {
   if (Array.isArray(inputs.masks)) return inputs as TerrainViewportInputs;
-  const { rectangles, planes } = inputs.masks;
+  const { rectangles, base } = inputs.masks;
+  let planes = inputs.masks.planes;
+  if (base !== undefined) {
+    if (!resident) throw new Error('Missing clipping mask cache');
+    if (!base) resident.length = 0;
+    if (base !== resident.length) throw new Error('Stale clipping mask cache');
+    for (const plane of planes) resident.push(plane);
+    planes = resident;
+  }
   const masks: StaticTerrainMask[] = [];
   for (let i = 0; i < rectangles.length; i += 6) masks.push({
     x: rectangles[i], y: rectangles[i + 1], width: rectangles[i + 2], height: rectangles[i + 3],

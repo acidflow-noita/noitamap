@@ -14,6 +14,19 @@ export class POITextTable {
       group = this.dictionary.size;
       this.dictionary.set(searchText, group);
     }
+    this.append(id, group);
+  }
+
+  repeat(id: string, source: number) {
+    const group = this.groups[source];
+    // An intervening custom POI may have replaced this document. In that
+    // case the caller must resolve the label again.
+    if (!(group >= 0)) return false;
+    this.append(id, group);
+    return true;
+  }
+
+  private append(id: string, group: number) {
     // FlexSearch updates repeated document IDs. The last occurrence wins.
     const prior = this.slots.get(id);
     if (prior !== undefined) this.groups[prior] = -1;

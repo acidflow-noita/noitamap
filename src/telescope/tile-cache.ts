@@ -1,5 +1,5 @@
 import { finalizeGeneration } from "./finalize-generation";
-import type { SharedPOIPages } from './generation-page';
+import { packScenePages, type SharedPOIPages } from './generation-page';
 import { storage, STORE_NAME, RENDER_STORE_NAME, SCENE_BITMAP_STORE_NAME, MAX_AGE_MS } from "./snapshot-storage";
 import { warnCacheFailure } from "./cache-storage";
 import { serializeTileLayer, restoreTileLayer, type CachedTileLayer } from "./tile-layer-cache";
@@ -198,21 +198,12 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
     //   - pixel_scene_bitmaps store holds the composited PNG-encoded blob
     // Persisting them here used to inflate each generation entry to many MB,
     // which made `getCachedGeneration` take ~2-3s on FF (per IDB read).
-    const pixelScenesByPW: Record<string, any[]> = {};
-    for (const [pw, scenes] of Object.entries(result.pixelScenesByPW) as [string, any[]][]) {
-      pixelScenesByPW[pw] = scenes.map((scene: any) => {
-        return {
-          x: scene.x,
-          y: scene.y,
-          width: scene.width,
-          height: scene.height,
-          name: scene.name,
-          key: scene.key,
-          variantKey: scene.variantKey || "",
-          imgData: null,
-        };
-      });
-    }
+    const scenes = trySave && shared && !bakedPublication ? packScenePages(result.pixelScenesByPW) : undefined;
+    const sceneGroups = (compact: boolean) => Object.fromEntries(
+      Object.entries(result.pixelScenesByPW as Record<string, any[]>).map(([pw, rows]) => [
+        pw, compact ? new Array(rows.length) : rows.map(({ x, y, width, height, name, key, variantKey }) =>
+          ({ x, y, width, height, name, key, variantKey: variantKey || "", imgData: null })),
+      ]));
 
     const entry: CachedGeneration = {
       cacheKey,
@@ -243,13 +234,13 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       ...(result.ngPlus > 0 && { ngPlusCells: { walls: result.biomeData?.ngPlusWallCells,
         surface: result.biomeData?.ngPlusSurfaceCells } }),
       poisByPW: result.poisByPW,
-      pixelScenesByPW,
+      pixelScenesByPW: sceneGroups(!!scenes),
     };
 
     const nonce = !bakedPublication && entry.dailySeed === false && result.worldCacheKey &&
       entry.tileLayers.length && entry.parallelWorlds.length > 1 && readAheadMode() ? crypto.randomUUID() : undefined;
     if (trySave && shared && !bakedPublication) {
-      const job = trySave(entry, shared, nonce);
+      const job = trySave(entry, shared, nonce, scenes);
       if (job) {
         try {
           await job;
@@ -262,6 +253,7 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
           shared = undefined;
         }
       }
+      if (scenes) entry.pixelScenesByPW = sceneGroups(false);
     }
     if (await writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce, shared)) {
       console.log(`[TileCache] Cached generation for key ${cacheKey}`);

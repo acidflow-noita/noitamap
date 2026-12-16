@@ -4,7 +4,7 @@ import { entranceBackdrops } from './entrance-backdrops';
 import { loadOnce } from './load-once';
 import { sceneArtists, releaseSceneArtists } from './scene-art-client';
 import { primeEdgePatches } from "./edge-patch-cache";
-import { preparedWorldPart, primeWorldPart, saveWorldParts } from "./prepared-world-cache";
+import { preparedWorldPart, primeWorldPart } from "./prepared-world-cache";
 import { pipelineBudget, useParallelPipeline } from './parallel-pipeline';
 import { clippingPart, worldBounds } from './viewport-clipping-key';
 import { pitPart } from './nightmare-lava-pit';
@@ -1669,26 +1669,78 @@ function entranceLayers(part: PixelScene) {
 // Start them while the world workers scan. Failed or evicted preparations
 // fall back to normal scene composition at attachment.
 const pendingEntrances = new WeakMap<object, Promise<void>>();
+type SceneBatch = {
+  config: string;
+  selection: SceneSelection;
+  keys: Map<PixelScene, string>;
+};
+const batches = new WeakMap<PixelScene[], SceneBatch>();
 const pendingArtwork = new WeakMap<TileLayer[], Map<string, Promise<void>>>();
 
-/** Shop material textures use absolute placement and variant, but no other
- * world. Start painting as soon as each scan arrives. The final ordered
- * display still acquires its own lease, with the usual local retry on a miss. */
+function batchConfig() {
+  return JSON.stringify([sceneFilterConfig({ worldCacheKey: 'regular' }), pixelSceneConfig.layers, pixelSceneConfig.layerOverrides]);
+}
+
+function separateArtKey(scene: PixelScene, seed: number) {
+  const key = sceneRenderKey(scene, seed, true);
+  return scene.entranceParts || isWaterCaveLayout(scene.key) || exitCapsuleBackgrounds.has(scene.key) ||
+    biomeShopVisualPath(scene.key) || scene.key === 'general/orbroom#floor' ? key + '|undressed' : key;
+}
+
+/** Restore packet order even if the side workers finished first. Reject an
+ * obsolete plan if any layer setting changed while the scans were running. */
+function compiledScenes(result: GenerationResult): SceneSelection | undefined {
+  const config = batchConfig();
+  const visible: PixelScene[] = [], captured: PixelScene[] = [];
+  const keys = new Map<PixelScene, string>();
+  for (const scenes of Object.values(result.pixelScenesByPW)) {
+    const batch = batches.get(scenes);
+    if (!batch || batch.config !== config) return;
+    for (const scene of batch.selection.visible) visible.push(scene);
+    for (const scene of batch.selection.captured) captured.push(scene);
+    for (const [scene, key] of batch.keys) keys.set(scene, key);
+    batches.delete(scenes);
+  }
+  return { visible, captured, keys };
+}
+
+/** A finished Regular scan owns its final room coordinates, independently
+ * of the other two worlds and their POIs. Start disk reads and expensive
+ * placement-specific painting immediately. The display still acquires its
+ * own leases and can repaint anything missing or evicted. */
 export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], seed: number, current: () => boolean) {
-  if (!current() || !pixelSceneConfig.enabled || !pixelSceneConfig.categories.spawned ||
+  if (!current() || !pixelSceneConfig.enabled ||
       (pixelSceneConfig.skipFn && pixelSceneConfig.skipFn !== defaultSceneFilter)) return;
   const artists = sceneArtists();
   if (!artists) return;
+  const captured: PixelScene[] = [];
+  const visible = renderableScenes({ worldSize: 70, isNGP: false, pixelScenesByPW: { batch: scenes } }, captured);
+  const keys = new Map<PixelScene, string>();
+  const unique = new Map<string, PixelScene>();
+  for (const scene of visible) {
+    if (isRepeatedTempleTemplate(scene)) continue;
+    const key = separateArtKey(scene, seed);
+    keys.set(scene, key);
+    if (!unique.has(key)) unique.set(key, scene);
+  }
+  batches.set(scenes, { config: batchConfig(), selection: { visible, captured }, keys });
+  if (!isSimplisticBackground()) for (const scene of capturedGoldRepairs(visible, 70)) {
+    unique.set(separateArtKey(scene, seed), scene);
+  }
   let work = pendingArtwork.get(layers);
   if (!work) pendingArtwork.set(layers, work = new Map());
-  for (const scene of scenes) {
-    if (!biomeShopVisualPath(scene.key) || pixelSceneConfig.skipNames.has(scene.name) ||
-        pixelSceneConfig.skipBiomes.has(scene.key.split('/')[0]) || preparedSceneArt(scene, pixelSceneConfig)) continue;
-    const key = sceneRenderKey(scene, seed, true) + '|undressed';
+  const reads: string[] = [];
+  for (const [key, scene] of unique) {
     if (work.has(key)) continue;
     const existing = liveSceneBitmaps.acquire(key);
     if (existing) { existing.release(); continue; }
-    const active = () => current() && key === sceneRenderKey(scene, seed, true) + '|undressed';
+    // The ordinary order still determines the painter for shared variants.
+    if (!biomeShopVisualPath(scene.key) && !isWaterCaveLayout(scene.key) && scene.key !== GOLD_ROOM_REPAIR_KEY) {
+      reads.push(key);
+      continue;
+    }
+    if (preparedSceneArt(scene, pixelSceneConfig)) continue;
+    const active = () => current() && key === separateArtKey(scene, seed);
     const job = artists.paint(scene, seed, pixelSceneConfig, active, undefined,
       (blob, w, h) => cacheSceneBitmap(key, blob, w, h)).then(result => {
       if (!result) return;
@@ -1696,6 +1748,18 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
       liveSceneBitmaps.adopt(key, result.bitmap).release();
     });
     work.set(key, job.catch(() => {}));
+  }
+  if (reads.length) {
+    const jobs = work;
+    const job = getCachedSceneBitmapsBulk(reads).then(entries => {
+      return prepareAssetJobs([...entries], async ([key, entry]) => {
+        if (!current()) return;
+        const bitmap = await decodeSceneBitmap(entry);
+        if (!current()) { bitmap.close(); return; }
+        liveSceneBitmaps.adopt(key, bitmap).release();
+      });
+    }).catch(() => {});
+    for (const key of reads) jobs.set(key, job);
   }
 }
 
@@ -1933,7 +1997,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
 /** The exact same skip/no-op policy applies to approximate scenes, full-pixel
  * scenes and the native bake. Static holy mountains and authored map art must
  * not be repainted by switching renderers. */
-function isCapturedPixelScene(scene: PixelScene, result: GenerationResult): boolean {
+function isCapturedPixelScene(scene: PixelScene, result: Pick<GenerationResult, 'isNGP' | 'worldSize'>): boolean {
   // Quest scenes have their own foreground even when a runtime skip list is
   // changed. Treating one as captured would punch its mask into neutral tiles.
   if (questMoonEffect(scene.key)) return false;
@@ -1943,9 +2007,9 @@ function isCapturedPixelScene(scene: PixelScene, result: GenerationResult): bool
     pixelSceneConfig.skipNames.has(scene.name) || pixelSceneConfig.skipBiomes.has(scene.key.split('/')[0]);
 }
 
-type SceneSelection = { visible: PixelScene[]; captured: PixelScene[] };
+type SceneSelection = { visible: PixelScene[]; captured: PixelScene[]; keys?: Map<PixelScene, string> };
 
-function renderableScenes(result: GenerationResult, captured?: PixelScene[]): PixelScene[] {
+function renderableScenes(result: Pick<GenerationResult, 'isNGP' | 'worldSize' | 'pixelScenesByPW'>, captured?: PixelScene[]): PixelScene[] {
   if (!pixelSceneConfig.enabled && !captured) return [];
   const allScenes = Object.values(result.pixelScenesByPW).flat();
   const visible = allScenes.filter(s => {
@@ -2044,21 +2108,20 @@ function capturedSceneMasks(result: GenerationResult,
     return loadInstantSceneMasks(placements, loadMaskPixels,
       scene => crops.get(keyAt(scene.key, scene)), packedMask);
   };
+  // Regular already has the material bits in its shared scene pack. Storing
+  // those views per seed clones the entire backing archive. Rebuild only
+  // placements and the few entrance cuts, also on a cached reload.
+  if (result.worldCacheKey && !result.isNGP && !result.dailySeed && result.gameMode === 'normal' &&
+      result.parallelWorlds.length === 3 && useParallelPipeline()) {
+    const pending = joinScenePixelInputs();
+    return pending ? pending.then(build) : build();
+  }
   // These masks only protect captured artwork. Entrance cutouts vary by
   // placement and by which middle layers are enabled.
   const config = sceneFilterConfig(result);
   if (!config) return build();
   const cutouts = generated.map(s => [s.key, s.entranceOrigin!.x, s.entranceOrigin!.y, s.x, s.y, s.width, s.height]);
   const key = 'captured-masks/v2/' + JSON.stringify([config, cutouts]);
-  if (result.worldCacheKey && hasEarlyMaterialGrid(result)) {
-    // A newly generated world has no stored masks. The edge sampler only
-    // needs the finished bits, so let the optional transaction finish later.
-    const world = result.worldCacheKey;
-    return build().then(masks => {
-      void saveWorldParts(world, key, new Map([['', masks]]));
-      return masks;
-    });
-  }
   return preparedWorldPart(result.worldCacheKey, key, build);
 }
 
@@ -2085,6 +2148,7 @@ async function buildSceneBitmaps(
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
   const separateEdges = detailOnTop && generationId !== null && useRenderPerfGeneration();
   const renderKey = (scene: PixelScene) => {
+    if (separateEdges) return selection?.keys?.get(scene) ?? separateArtKey(scene, result.seed);
     const key = sceneRenderKey(scene, result.seed, separateEdges);
     if (!scene.entranceParts && !isWaterCaveLayout(scene.key) && !exitCapsuleBackgrounds.has(scene.key) && !biomeShopVisualPath(scene.key) && scene.key !== 'general/orbroom#floor') return key;
     return key + (detailOnTop ? '|undressed' : '|world=' + contextKey);
@@ -2157,8 +2221,11 @@ async function buildSceneBitmaps(
     let fallbackCount = 0;
     let missingCount = 0;
     const underway = selection && separateEdges ? pendingArtwork.get(worldResult.tileLayers) : undefined;
+    const entrances = detailOnTop && memory ? pendingEntrances.get(worldResult.tileLayers) : undefined;
+    const demand = keyArr.filter(([key, scene]) =>
+      !(underway?.has(key) || (selection?.keys && scene.entranceParts && entrances)));
     const [idx, bulkSceneCache] = keyArr.length ? await Promise.all([
-      getScenePngIndex(), getCachedSceneBitmapsBulk(keyArr.map(([k]) => k).filter(k => !underway?.has(k))),
+      getScenePngIndex(), getCachedSceneBitmapsBulk(demand.map(([key]) => key)),
       detailOnTop && memory ? joinScenePixelInputs() : undefined,
     ]) : [undefined, new Map()];
 
@@ -2175,7 +2242,6 @@ async function buildSceneBitmaps(
     const artists = separateEdges && worldResult.parallelWorlds?.length > 1 &&
       keyArr.some(([key, scene]) => !scene.entranceParts && !bulkSceneCache.has(key) && !prepared.has(key))
       ? sceneArtists() : undefined;
-    const entrances = detailOnTop && memory ? pendingEntrances.get(worldResult.tileLayers) : undefined;
     const rememberPainted = (rk: string, composited: Awaited<ReturnType<typeof compositeSceneBitmap>>) => {
       if (!composited) {
         missingCount++;
@@ -2190,19 +2256,19 @@ async function buildSceneBitmaps(
         );
       }
     };
+    const acquire = (rk: string) => {
+      const lease = memory?.acquire(rk);
+      if (!lease) return false;
+      bitmapByKey.set(rk, lease.bitmap);
+      releases.push(lease.release);
+      memoryHitCount++;
+      return true;
+    };
     const loadBitmap = async (rk: string, scene: PixelScene, cached: Awaited<ReturnType<typeof getCachedSceneBitmap>> | undefined) => {
       if (!current()) return;
-      const pending = scene.entranceParts ? entrances : underway?.get(rk);
-      if (pending) {
-        await pending;
-        if (!current()) return;
-        const lease = memory?.acquire(rk);
-        if (lease) {
-          bitmapByKey.set(rk, lease.bitmap);
-          releases.push(lease.release);
-          memoryHitCount++;
-          return;
-        }
+      if (scene.entranceParts && entrances) {
+        await entrances;
+        if (!current() || acquire(rk)) return;
       }
       if (cached) {
         try {
@@ -2238,16 +2304,26 @@ async function buildSceneBitmaps(
       // decoding a cached bitmap. Local fallback retains its own bound.
       const local: typeof keyArr = [], cached: typeof keyArr = [], retry: typeof keyArr = [];
       const painted: Promise<void>[] = [];
+      const paint = async (entry: typeof keyArr[number]) => {
+        const [rk, scene] = entry;
+        const pending = underway?.get(rk);
+        if (pending) {
+          // Pending work has its own concurrency limits. Waiting here must
+          // not occupy a local paint slot or delay the next uncached room.
+          await pending;
+          if (!current() || acquire(rk)) return;
+        }
+        const art = await artists.paint(scene, result.seed, pixelSceneConfig, current, undefined,
+          hasEarlyMaterialGrid(worldResult) ? (blob, w, h) => cacheSceneBitmap(rk, blob, w, h) : undefined);
+        if (!current()) { art?.bitmap.close(); return; }
+        if (art) rememberPainted(rk, art);
+        else retry.push(entry);
+      };
       for (const entry of keyArr) {
         const [rk, scene] = entry;
-        if (scene.entranceParts || underway?.has(rk)) local.push(entry);
+        if (scene.entranceParts) local.push(entry);
         else if (bulkSceneCache.has(rk) || prepared.has(rk) || scene.key.startsWith('general/orbroom')) cached.push(entry);
-        else painted.push(artists.paint(scene, result.seed, pixelSceneConfig, current, undefined,
-          hasEarlyMaterialGrid(worldResult) ? (blob, w, h) => cacheSceneBitmap(rk, blob, w, h) : undefined).then(art => {
-          if (!current()) { art?.bitmap.close(); return; }
-          if (art) rememberPainted(rk, art);
-          else retry.push(entry);
-        }));
+        else painted.push(paint(entry));
       }
       await Promise.all([prepareAssetJobs(cached, load), prepareAssetJobs(local, load), ...painted]);
       if (retry.length && current()) await prepareAssetJobs(retry, load);
@@ -5060,6 +5136,7 @@ export async function renderGenerationResult(
 
   let filter: string | undefined;
   let masksReady: Promise<StaticTerrainMask[]> | undefined;
+  let earlyInputs: Promise<ReturnType<typeof import('./instant-terrain').prepareViewportInputs> | undefined> | undefined;
   let selection: SceneSelection | undefined;
   const loadMasks = () => {
     // The compressed scene catalogue already contains immutable bitsets.
@@ -5088,10 +5165,16 @@ export async function renderGenerationResult(
       // Select each immutable placement once for the mask, edge and art
       // consumers. Unkeyed user predicates still run per consumer.
       const captured: PixelScene[] = [];
-      selection = { visible: renderableScenes(result, captured), captured };
+      selection = compiledScenes(result) ?? { visible: renderableScenes(result, captured), captured };
     }
     if (restoreTerrain && filter && glTerrainDeps) primeSavedClip(result, glTerrainDeps, filter);
-    if (result.worldCacheKey) void loadMasks().catch(() => {}); // observed again on the owning draw
+    if (selection?.keys && glTerrainDeps && hasEarlyMaterialGrid(result)) {
+      const deps = glTerrainDeps;
+      earlyInputs = Promise.all([loadInstantTerrain(), loadMasks()]).then(([api, masks]) => {
+        if (currentGenerationId === generationId && !markerRequest.signal.aborted)
+          return api.prepareViewportInputs(result, deps, masks, filter, markerRequest.signal);
+      }).catch(() => undefined); // The owning draw can retry via the ordinary path.
+    } else if (result.worldCacheKey) void loadMasks().catch(() => {});
     if (!bakedDecorations && !isGLTerrainEnabled()) {
       const sceneResult = { ...result,
         pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW).map(([key, scenes]) =>
@@ -5266,7 +5349,7 @@ export async function renderGenerationResult(
           fallbackRender = renderGenerationResult(viewer, result, unlocks, isDaily, onFirstPaint, cacheKey,
             null, false, false, true, generationStartedAt, false, undefined, undefined, inventory);
           void fallbackRender.catch(error => console.error('[OSD Bridge] Terrain fallback failed:', error));
-        }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey, filter);
+        }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey, filter, earlyInputs);
     }
     // The viewport may pack geometry while the final marker pages are in
     // flight. Its first draw still waits for artworkReady and the marker join.

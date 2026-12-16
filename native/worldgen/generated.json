@@ -2,17 +2,17 @@
   "source": {
     "Cargo.lock": "7337aaae70ff9ebcd34260b4603f0e9b245b958128671c37f8ce280130a438c0",
     "Cargo.toml": "840347e609b48e1cebd7fd68598c0fcb16486cb20e3ae51a885a55e494f48e47",
-    "src/atlas.rs": "ead6965f42edd1cb8a0686bff2d9b3c31559dec164cab7115279460e4e7c0cac",
+    "src/atlas.rs": "0dfeaef2359eac2ab0af045276a38e66a0ee40a58d46bf6773c54411c92b67ee",
     "src/enemies.rs": "20732de81176260b40e0a4b4a828b62f3fe3e915a16a7cb9c67a1032f1a40f1e",
     "src/lattice.rs": "4bb15c9349fabac930f9ec2a3f339e8c6b8d9a1a1694df031554c818d060f521",
     "src/lib.rs": "a53da6c0e06663891038ede7370f1ebe835bd3795b3cdb6b6edae1b3b1b69941",
     "src/material_grid.rs": "b59d91b5742bfefda1cc449c81f5891d72e0b0732bdb085da33110ff455b3400",
     "src/nolla.rs": "081749f69bf6ccc600b3be7a00717ad74746183c9cbf7f648b4ae76fcd99e475",
-    "src/pyramid.rs": "012f4078db019d6d293363d387a5f540752741563cd210db65f6a17988b20f3d",
+    "src/pyramid.rs": "4205047ebd451ac0ebcb2414adb66874e6790452d42e802725bc09381ac290ed",
     "src/spawn_projection.rs": "ad07dd67257d8fb885dbd315482b6440a1ca7ee817808323a9c4a508a9c7417a",
     "src/wang.rs": "c8255bd7142745dc2252a46566f18261c62bd27f776117bdd61f660b974d19c0",
     "src/wang_finish.rs": "ecc0da52bd09227077ce87e8dcb8c09ff931349f023668d069b3b323c3709fe3",
     "src/wang_scan.rs": "969705c2360d3b2afaf66b6b5a972ecfe5bfbc7f85ec48299b547e473597fc45"
   },
-  "wasm": "c4d008c61419f9d2ea0d1b7769b3ddcca2a0ae62a5b0347d6c211ae9e5b81c6a"
+  "wasm": "7a2f616af2f329419912dfb9cbdb6ee90ad3dbf5d0793dd142a4c5ef53bdd777"
 }

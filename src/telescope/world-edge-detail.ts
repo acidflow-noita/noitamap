@@ -69,6 +69,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   const cached = new Map<string, EdgePixels | null>();
   const pool = typeof Worker === 'undefined' ? undefined : sharedCpuTerrainPool(edgeBudget);
   const lanes = edgeBudget ?? pool?.limit ?? 1;
+  const inlineEdges = newWorld && edgeBudget !== undefined;
   const lifetime = new AbortController();
   let workerContext: TerrainWorkerContext | undefined, workerFailed = false;
   let fallbackReader: ReturnType<typeof createEdgeMaterialReader> | undefined;
@@ -76,6 +77,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   function context(field: SceneEdgeWorld) {
     return workerContext ??= pool!.context({ kind: 'world-edges', seed: field.seed, worldSize: field.worldSize,
       pixels: field.biomeData.pixels, covered: field.lattice?.chunkCovered,
+      inlineEdges: inlineEdges && !!field.lattice,
       layers: field.lattice ? undefined : result.tileLayers.map(serializeTileLayer) });
   }
   let warmed = false;
