@@ -166,9 +166,10 @@ export function sceneArtists(create = true) {
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function'
     || typeof document === 'undefined' || !document.defaultView) return;
   const { hardwareConcurrency: cores, deviceMemory: memory } = navigator as Navigator & { deviceMemory?: number };
-  if (!cores || cores < 6 || (memory !== undefined && memory < 8) || navigator.maxTouchPoints > 0) return;
   const parallel = useParallelPipeline();
-  return pool ??= new SceneArtPool(parallel && cores >= 16 ? 3 : 2,
+  if (!cores || (cores < 6 && !parallel) || (memory !== undefined && memory < 8) || navigator.maxTouchPoints > 0) return;
+  const painters = cores < 6 ? 1 : parallel && cores >= 16 ? 3 : 2;
+  return pool ??= new SceneArtPool(painters,
     () => new Worker(new URL('./scene-art-worker.ts', import.meta.url), { type: 'module' }), parallel);
 }
 

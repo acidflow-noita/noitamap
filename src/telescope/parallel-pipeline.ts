@@ -1,10 +1,12 @@
-/** Keep the two-worker route on phones, touch desktops and devices with
- * limited memory. Only the three-worker pool can spare two finished scans. */
+/** The compiled inventory also works with two world scanners. On smaller
+ * desktops require positive memory information before adding a painter.
+ * Touch and low-memory devices keep their existing path. */
 export function useParallelPipeline(): boolean {
   if (typeof window === 'undefined' || typeof Worker === 'undefined' ||
       typeof OffscreenCanvas === 'undefined' || typeof navigator === 'undefined') return false;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  return navigator.hardwareConcurrency >= 8 && (memory == null || memory >= 8) &&
+  const cores = navigator.hardwareConcurrency;
+  return cores >= 4 && (memory == null ? cores >= 8 : memory >= 8) &&
     navigator.maxTouchPoints === 0 && !window.matchMedia?.('(any-pointer: coarse)').matches;
 }
 

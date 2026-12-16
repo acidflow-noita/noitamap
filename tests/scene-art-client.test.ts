@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { SceneArtPool } from '../src/telescope/scene-art-client';
+import { releaseSceneArtists, sceneArtists, SceneArtPool } from '../src/telescope/scene-art-client';
+import { useParallelPipeline } from '../src/telescope/parallel-pipeline';
 import type { ArtRequest } from '../src/telescope/scene-art-client';
 
 const settings = { layers: { background: true, visual: true, mid: true }, layerOverrides: {} };
@@ -24,6 +25,28 @@ function setup(count = 2, queueSmallScenes = false) {
   return { pool, slots };
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+it.each([
+  [4, 8, 0, false, true, 1], [5, 16, 0, false, true, 1],
+  [6, 8, 0, false, true, 2], [8, undefined, 0, false, true, 2],
+  [16, 8, 0, false, true, 3], [4, undefined, 0, false, false, 0],
+  [4, 4, 0, false, false, 0], [3, 16, 0, false, false, 0],
+  [4, 8, 2, false, false, 0], [4, 8, 0, true, false, 0],
+] as const)('sizes the desktop painters for %i cores, %s GB, %i touch points and coarse pointer %s',
+  (hardwareConcurrency, deviceMemory, maxTouchPoints, coarse, compiled, expected) => {
+    const created = vi.fn();
+    vi.stubGlobal('navigator', { hardwareConcurrency, deviceMemory, maxTouchPoints });
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: coarse }) });
+    vi.stubGlobal('document', { defaultView: window });
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('Worker', class { constructor() { created(); } terminate() {} });
+    try {
+      expect(useParallelPipeline()).toBe(compiled);
+      expect(Boolean(sceneArtists())).toBe(expected > 0);
+      expect(created).toHaveBeenCalledTimes(expected);
+    } finally { releaseSceneArtists(); vi.unstubAllGlobals(); }
+  });
 
 it('keeps a visible room in memory only and discards its late bitmap after replacement', async () => {
   const { pool, slots: [slot] } = setup(1, true);
