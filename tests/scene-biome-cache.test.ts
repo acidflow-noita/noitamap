@@ -41,6 +41,7 @@ it.each([true, false])('preserves shop variants, Holy Mountain exit layers and l
       });
     });
     expect(result.diagnostics).toEqual([]);
+    if (fullPixels) expect(result.vertical).toEqual({ samplesChecked: 692, pixelsChecked: 387200, clouds: 88 });
     const { samples: shops, passes } = result.biomeShops;
     expect(shops).toHaveLength(8);
     expect(shops[0]).toEqual({ key: 'coalmine/shop', different: 0, shelves: 1518, clear: 17913, wallColors: 9 });

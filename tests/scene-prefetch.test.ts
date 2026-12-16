@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createScenePrefetch } from "../src/telescope/scene-prefetch";
 import { questMoonEffect } from "../src/telescope/quest-moon";
 import { biomeShopVisualPath } from "../src/telescope/terrain-policy";
+import { isSkyOrHellRoom } from '../src/telescope/terrain-metadata';
 
 it('gates the actual bridge prefetch loop before every missing scene and resumes missing work later', async () => {
   // Exercise the production loop without importing the full map UI/generator.
@@ -18,9 +19,10 @@ it('gates the actual bridge prefetch loop before every missing scene and resumes
   const openPreparedArt = vi.fn(async ({ key }: { key: string }) =>
     key === 'two' ? { bitmap: { close }, blob: prepared } : undefined);
   const dependencies = {
-    createScenePrefetch, questMoonEffect, biomeShopVisualPath,
+    createScenePrefetch, questMoonEffect, biomeShopVisualPath, isSkyOrHellRoom,
     exitCapsuleBackgrounds: new Map([['snowcave/altar_snowcave_capsule', null]]),
     getAllPixelSceneKeys: () => ['one', 'general/the_end_shop', 'coalmine/shop', 'crypt/shop_b', 'general/moon',
+      'the_sky/mining', 'the_end/mining', 'the_sky/cathedral', 'the_end/cathedral',
       'two', 'snowcave/altar_snowcave_capsule', 'three', 'ignored/room', 'mine/fixed', 'mine/alias'],
     carvedRoomBiome: () => null, isWaterCaveLayout: () => false,
     getCachedSceneBitmapKeys: async () => cached, getScenePngIndex,

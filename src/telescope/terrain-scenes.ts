@@ -4,6 +4,7 @@ import Flatbush from "flatbush";
 import { compositeTerrain } from "./terrain-backgrounds";
 import liquidPalette from "./scene-liquid-palette.json";
 import { tintSceneCell } from "./scene-liquid-art";
+import { isSkyOrHellRoom } from './terrain-metadata';
 
 const liquidIds = new Set(liquidPalette.ids);
 
@@ -13,6 +14,7 @@ export interface ScenePixels {
   height: number;
 }
 export interface TerrainScene {
+  roomGrid?: import('./room-materials').RoomGrid;
   key: string;
   name: string;
   variantKey?: string;
@@ -244,14 +246,33 @@ export function applySceneForceAir(
 
 /** Shared material pass for baked terrain and position-dependent live scene art. */
 export const loadSceneMaterialPainter = loadOnce(async (): Promise<ScenePainter> => {
-  const [sceneModule, { sceneMaterialAt }] = await Promise.all([
+  const [sceneModule, { sceneMaterialAt, roomMaterials }, { terrainMaterialColors }, { getMaterialAtlas }] = await Promise.all([
     import("noita-telescope-full-pixels/pixel_scene_generation.js"), import("./scene-material-grid"),
+    import('./terrain-material-colors'), import('noita-telescope-full-pixels/gl/material_atlas.js'),
   ]);
   if (!(await sceneModule.initPixelSceneTextures()))
     throw new Error(
       "Full-resolution scene material textures could not be loaded",
     );
+  let color: ReturnType<typeof terrainMaterialColors> | undefined;
   return (scene, source) => {
+    if (isSkyOrHellRoom(scene.key)) {
+      const grid = roomMaterials(scene, source);
+      if (grid) {
+        color ??= terrainMaterialColors(getMaterialAtlas()!);
+        const pixels = new Uint8Array(grid.length * 4);
+        let airMask: Uint8Array | null = null;
+        for (let i = 0; i < grid.length; i++) {
+          if (grid[i] < 0) continue;
+          const wx = scene.x + i % source.width, wy = scene.y + Math.floor(i / source.width);
+          const rgba = grid[i] ? color(grid[i], wx, wy) : 0;
+          const p = i * 4;
+          pixels[p] = rgba >>> 16; pixels[p + 1] = rgba >>> 8; pixels[p + 2] = rgba; pixels[p + 3] = rgba >>> 24;
+          if (pixels[p + 3] < 255) (airMask ??= new Uint8Array(pixels.length))[p + 3] = 255;
+        }
+        return { pixels, airMask };
+      }
+    }
     let raw: Uint8Array | Uint8ClampedArray = source.data;
     let biome = scene.key.split("/")[0];
     for (const part of (scene.variantKey ?? "").split("&")) {

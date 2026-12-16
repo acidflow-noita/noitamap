@@ -71,6 +71,7 @@ mod lattice;
 mod material_grid;
 mod nolla;
 mod pyramid;
+mod scene_bands;
 mod spawn_projection;
 mod wang;
 mod wang_scan;

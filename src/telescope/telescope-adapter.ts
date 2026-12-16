@@ -97,6 +97,8 @@ export interface POI {
 }
 
 export interface PixelScene {
+  /** Local rendering input. Never part of the generated scene inventory. */
+  roomGrid?: import('./room-materials').RoomGrid;
   imgElement: HTMLCanvasElement | OffscreenCanvas | Uint8Array | Uint8ClampedArray;
   x: number;
   y: number;

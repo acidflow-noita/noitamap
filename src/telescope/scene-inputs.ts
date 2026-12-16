@@ -1,6 +1,7 @@
 import { getDataZip } from '../data-archive';
 import { pitPart, pitBackground, loadPitMaterials } from './nightmare-lava-pit';
-import { biomeShopVisualPath } from './terrain-metadata';
+import { biomeShopVisualPath, isSkyOrHellRoom } from './terrain-metadata';
+import { roomMaterialPixels } from './scene-colors';
 import { decodePngToRgba } from './png-decode';
 import { joinScenePixelInputs, restorePreparedScenePixels } from './prepared-scene-pixels';
 import { useRenderPerfGeneration } from '../renderer_settings';
@@ -8,6 +9,7 @@ import { useRenderPerfGeneration } from '../renderer_settings';
 let PIXEL_SCENE_DATA: any;
 let ensureScenePixels: any;
 let temporaryPixels = false;
+const checked = new WeakSet<object>();
 /**
  * Get the raw pixel scene image data from telescope's internal cache.
  * Telescope's refactored loadPixelScene/loadRandomPixelScene no longer set
@@ -43,12 +45,20 @@ export async function ensurePixelSceneData(
   // Reuse the immutable masks and shelf art in each painter. The texture,
   // liquid tint and surrounding terrain are resolved anew for every placement.
   // Keep one-off room images temporary so the entire archive cannot expand.
-  const data = source && temporaryPixels && !biomeShopVisualPath(key) ? { ...source } : source;
+  const room = isSkyOrHellRoom(key);
+  const data = source && temporaryPixels && !biomeShopVisualPath(key) && !room ? { ...source } : source;
   if (data && ensureScenePixels && useRenderPerfGeneration() && !ArrayBuffer.isView(data.imgElement)) {
     const pending = joinScenePixelInputs(); if (pending) await pending;
     restorePreparedScenePixels(key, data);
   }
   if (data && ensureScenePixels) await ensureScenePixels(data, options);
+  // A browser that falls back to the original PNG must build the same
+  // masks and material grids as the prepared scene archive.
+  if (room && data?.imgElement && !checked.has(data.imgElement) &&
+      (data.imgElement instanceof Uint8Array || data.imgElement instanceof Uint8ClampedArray)) {
+    data.imgElement = roomMaterialPixels(key, data.imgElement);
+    checked.add(data.imgElement);
+  }
   if (data && options.art !== false && !data.visualArt) {
     const path = biomeShopVisualPath(key);
     if (path) {

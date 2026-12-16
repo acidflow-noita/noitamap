@@ -1,6 +1,7 @@
 import { pixelSceneConfig } from '../../src/telescope/scene-options';
 import { checkOrbRoomFloors } from './orb-room-floor-fixture';
 import { checkBiomeShops } from './biome-shop-fixture';
+import { checkVerticalRooms } from './vertical-room-fixture';
 import { minesEntranceTiles } from '../../src/telescope/mines-entrance';
 import { generateDynamicMap, releaseParallelWorlds } from '../../src/telescope/telescope-adapter';
 // @ts-ignore -- the test build exposes the real compositor/cache orchestration.
@@ -220,6 +221,7 @@ export async function run() {
     return { references, differentPixels, cold, coldComposites, warm, warmComposites, shared, disk, diskComposites,
       roof, opening, edges, detail, capsules, hallWater: await checkMountainHallWater(),
       legacyEntryKept: (globalThis as any).__warmSceneStore.has(sceneKey), orbFloors: await checkOrbRoomFloors(),
-      materialReuse: await checkMaterialReuse(generation), biomeShops: await checkBiomeShops() };
+      materialReuse: await checkMaterialReuse(generation), biomeShops: await checkBiomeShops(),
+      vertical: (globalThis as any).__watercaveFullPixels ? await checkVerticalRooms() : undefined };
   } finally { for (const lease of leases) lease.release(); releaseParallelWorlds(); }
 }

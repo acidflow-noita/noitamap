@@ -45,8 +45,13 @@ fn simplex(perm: &[u8], x: f32, y: f32) -> f32 {
 }
 
 #[inline]
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     (b - a) * t + a
+}
+
+#[inline]
+pub(super) fn smooth(t: f32) -> f32 {
+    (((6. * t - 15.) * t + 10.) * t) * t * t
 }
 
 #[inline]
@@ -66,7 +71,6 @@ fn noise<const GRADIENT: bool>(perm: &[u8], x: f32, y: f32) -> f32 {
             h as f32 / 255.
         }
     };
-    let smooth = |t: f32| (((6. * t - 15.) * t + 10.) * t) * t * t;
     let a = lerp(
         value(ix, iy, dx, dy),
         value(ix, iy.wrapping_add(1), dx, dy - 1.),
@@ -87,7 +91,7 @@ fn noise<const GRADIENT: bool>(perm: &[u8], x: f32, y: f32) -> f32 {
 }
 
 #[inline]
-fn lookup(data: &[u8], x: i32, y: i32, scale: f32) -> (f32, f32) {
+pub(super) fn lookup(data: &[u8], x: i32, y: i32, scale: f32) -> (f32, f32) {
     let gx = ((x as f64 + 0.5) * 0.1) as f32;
     let gy = ((y as f64 + 0.5) * 0.1) as f32;
     if scale <= 0. {
@@ -116,6 +120,11 @@ fn density(data: &[u8], x: i32, y: i32, coverage: f32) -> f32 {
         (x as f64 * 0.035) as f32,
         (y as f64 * 0.07) as f32,
     ) * 15.5;
+    density_at_warp(data, x, y, coverage, warp)
+}
+
+#[inline]
+pub(super) fn density_at_warp(data: &[u8], x: i32, y: i32, coverage: f32, warp: f32) -> f32 {
     let t = (coverage - 0.5) * 0.5;
     let n = simplex(
         data,
@@ -126,7 +135,7 @@ fn density(data: &[u8], x: i32, y: i32, coverage: f32) -> f32 {
 }
 
 #[inline]
-fn nearest(value: f32) -> i32 {
+pub(super) fn nearest(value: f32) -> i32 {
     let t = value - value.floor();
     value.floor() as i32 + i32::from((3. - 2. * t) * (t * t) >= 0.5)
 }

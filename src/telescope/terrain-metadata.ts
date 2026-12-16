@@ -47,6 +47,15 @@ export function isWaterCaveLayout(key: string): boolean {
   return /^general\/watercave_layout_[1-5]$/.test(key);
 }
 
+// the_end.lua loads the same Crypt material stencils in both vertical
+// worlds, with no separate visual or background PNG.
+const skyAndHellRooms = new Set([
+  'the_sky/mining', 'the_sky/cathedral', 'the_end/mining', 'the_end/cathedral',
+]);
+export function isSkyOrHellRoom(key: string) {
+  return skyAndHellRooms.has(key);
+}
+
 const biomeShops = new Set([
   "coalmine/shop", "excavationsite/shop", "excavationsite/shop_alt",
   "snowcave/shop", "crypt/shop", "crypt/shop_b", "vault/shop",

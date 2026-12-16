@@ -1,5 +1,5 @@
 import { packScenes, useSpriteBatch, type SpriteRenderer } from './sprite-batch';
-import { drawNavigationSprites, navigationEdgePainter, navigationBorderPainter } from './navigation-sprites';
+import { drawNavigationSprites, keepNavigationCanvas, navigationEdgePainter, navigationBorderPainter } from './navigation-sprites';
 import { createPaintOrder } from './paint-order';
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
@@ -15,6 +15,7 @@ export interface SceneTileItem {
   w: number;
   h: number;
   sceneKey: string;
+  drawRoom?: import('./room-art').DrawRoom;
   loadBitmap?: () => Promise<ImageBitmap | undefined>;
   previewKey?: string;
 }
@@ -52,6 +53,20 @@ export function createPixelSceneTileSource(options: {
       item.osdX + item.w - originX, item.osdY + item.h - originY);
   index?.finish();
   const paintOrder = index && createPaintOrder(index);
+  // The material rooms have no fixed sprite texture. Only move a room
+  // below the atlas together with every earlier sprite it could cover,
+  // including transitive overlaps. Their relative order remains unchanged.
+  const below = new Set<number>();
+  if (index && !items.some(i => i.loadBitmap)) {
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      if (!item.drawRoom && !below.has(i)) continue;
+      below.add(i);
+      const x = item.osdX - originX, y = item.osdY - originY;
+      for (const id of index.search(x, y, x + item.w, y + item.h)) if (id < i) below.add(id);
+    }
+  }
+  const underlay = [...below].sort((a, b) => a - b);
 
   const tileSize = 512;
   const maxLevel = Math.max(0, Math.ceil(Math.log2(Math.max(width, height))));
@@ -89,8 +104,9 @@ export function createPixelSceneTileSource(options: {
   if (items.length >= 512) source.navigationBatch = () => {
     if (destroyed || attempted) return batch;
     attempted = true;
-    if (items.some(s => s.loadBitmap || !bitmapByKey.has(s.sceneKey))) return;
-    return batch = packScenes(items.map(s => ({ x: s.osdX - originX, y: s.osdY - originY, width: s.w, height: s.h,
+    const sprites = below.size ? items.filter((_, i) => !below.has(i)) : items;
+    if (sprites.some(s => s.loadBitmap || !bitmapByKey.has(s.sceneKey))) return;
+    return batch = packScenes(sprites.map(s => ({ x: s.osdX - originX, y: s.osdY - originY, width: s.w, height: s.h,
       bitmap: bitmapByKey.get(s.sceneKey)! })), 8192, 64 * 1024 * 1024);
   };
   if (options.renderer) source.navigationBatch?.();
@@ -111,7 +127,18 @@ export function createPixelSceneTileSource(options: {
       // Cap sparse uploads at eight patches (about 2 MiB even at the
       // largest projection). Denser sets use the original Canvas pass.
       const copy = edges?.hasVisibleDetail(area, bounds.scale, paint ? 8 : 0);
+      if (underlay.length) keepNavigationCanvas(context);
       edges?.borders.viewport(context, area, originX, originY, copy ? undefined : navigationBorderPainter(context, source));
+      for (const id of underlay) {
+        const s = items[id];
+        if (s.osdX + s.w < area.left || s.osdY + s.h < area.top || s.osdX > area.right || s.osdY > area.bottom) continue;
+        const x = s.osdX - originX, y = s.osdY - originY;
+        if (s.drawRoom) s.drawRoom(context, x, y);
+        else {
+          const bitmap = bitmapByKey.get(s.sceneKey);
+          if (bitmap) context.drawImage(bitmap, x, y, s.w, s.h);
+        }
+      }
       if (drawNavigationSprites(context, source, copy)
         || (batch && useSpriteBatch(bounds, width, height) && options.renderer?.draw(context, batch))) {
         edges?.viewport(context, area, bounds.scale, originX, originY, copy ? undefined : paint);
@@ -121,7 +148,12 @@ export function createPixelSceneTileSource(options: {
       // needed when original artwork is drawn at its exact world placement.
       const hits = paintOrder?.(bounds.left, bounds.top, bounds.right, bounds.bottom) ?? [];
       for (const id of hits) {
+        if (below.has(id)) continue;
         const scene = items[id];
+        if (scene.drawRoom) {
+          scene.drawRoom(context, scene.osdX - originX, scene.osdY - originY);
+          continue;
+        }
         const image = nativeArt[id];
         if (image) {
           context.drawImage(image, scene.osdX - originX, scene.osdY - originY);
@@ -203,6 +235,7 @@ export function createPixelSceneTileSource(options: {
         if (edges) await edges.borders.tile(context, area, originX, originY, () => !work.aborted && !destroyed);
         for (let n = 0; n < hits.length; n++) {
           const item = items[hits[n]];
+          item.drawRoom?.(context, item.osdX - originX, item.osdY - originY);
           let bitmap = bitmapByKey.get(item.sceneKey);
           if (!bitmap && item.loadBitmap) {
             bitmap = await item.loadBitmap();

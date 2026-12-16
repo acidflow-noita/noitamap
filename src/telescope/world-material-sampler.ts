@@ -84,7 +84,7 @@ export function createWorldWangGrid(tileLayers: TileLayer[], worldSize: number, 
   return { grid, chunk };
 }
 
-function latticeSamples(lattice: SampledLattice) {
+export function latticeSamples(lattice: SampledLattice) {
   const { GW, GH } = lattice;
   if ('pairs' in lattice) {
     const { pairs } = lattice;

@@ -1,4 +1,7 @@
 import type { TerrainScene, TerrainSceneSource } from "./terrain-scenes";
+import { roomMaterialAt } from './room-materials';
+import { isSkyOrHellRoom } from './terrain-metadata';
+import { sceneBands } from './scene-bands';
 import {
   BIOME_ENGINE,
   WANG_COLOR_TO_ID,
@@ -52,6 +55,7 @@ export function sceneMaterialAt(
     )
     .find((name) => name !== undefined);
   const fillId = materialIds.get(fill) ?? UNKNOWN_MATERIAL;
+  const room = scene.roomGrid && roomMaterialAt(scene.roomGrid);
   const { width, data } = source;
   return (p: number): number => {
     const i = p * 4;
@@ -64,17 +68,54 @@ export function sceneMaterialAt(
       return wangIds.get(rgb) ?? UNKNOWN_MATERIAL;
     if (!densityBiome) return fillId;
     const x = scene.x + p % width, y = scene.y + Math.floor(p / width);
+    const explicit = room?.(x, y);
+    if (explicit && explicit > 0) return explicit;
     return Math.max(0, selectComponentForCell(densityBiome, x, y, computeMaterialNoiseDensity(x, y, 1)));
   };
+}
+
+const templates = new WeakMap<TerrainSceneSource['data'], Uint8Array>();
+
+/** In these four authored stencils the only gray is full coverage. A
+ * different variant or unexpected input keeps the general material rules. */
+export function roomMaterials(scene: TerrainScene, source: TerrainSceneSource) {
+  const { width, height, data } = source;
+  const biome = scene.key.split('/')[0];
+  if (!isSkyOrHellRoom(scene.key) || (scene.variantKey && scene.variantKey !== 'biome=' + biome)) return;
+  let cells = templates.get(data);
+  if (!cells) {
+    cells = new Uint8Array(width * height);
+    for (let p = 0; p < cells.length; p++) {
+      const i = p * 4;
+      if (!data[i + 3]) continue;
+      const rgb = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
+      if (rgb === 0xffffff) cells[p] = 1;
+      else if (wangIds.has(rgb)) cells[p] = 2;
+      else return;
+    }
+    templates.set(data, cells);
+  }
+  const ids = sceneBands(biome, scene.x, scene.y, width, height, cells, undefined, scene.roomGrid);
+  const resolve = ids ? undefined : sceneMaterialAt(scene, source);
+  const grid = ids ? new Int16Array(ids.buffer, ids.byteOffset, ids.length) : new Int16Array(cells.length);
+  for (let p = 0; p < cells.length; p++) {
+    if (!cells[p]) grid[p] = SCENE_UNTOUCHED;
+    else if (cells[p] === 2) {
+      const i = p * 4;
+      grid[p] = wangIds.get(data[i] << 16 | data[i + 1] << 8 | data[i + 2])!;
+    } else if (resolve) grid[p] = resolve(p);
+  }
+  return grid;
 }
 
 export function sceneMaterialGrid(scene: TerrainScene, source: TerrainSceneSource) {
   const materialAt = sceneMaterialAt(scene, source);
   const { width, height, visualArt } = source;
-  const grid = new Int16Array(width * height);
+  const resolved = isSkyOrHellRoom(scene.key) && roomMaterials(scene, source);
+  const grid = resolved || new Int16Array(width * height);
   const artMask = visualArt ? new Uint8Array(Math.ceil(grid.length / 8)) : null;
-  for (let p = 0; p < grid.length; p++) {
-    grid[p] = materialAt(p);
+  for (let p = 0; (!resolved || artMask) && p < grid.length; p++) {
+    if (!resolved) grid[p] = materialAt(p);
     if (grid[p] === SCENE_UNTOUCHED) continue;
     const x = p % width,
       y = Math.floor(p / width);

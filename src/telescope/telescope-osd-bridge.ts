@@ -38,10 +38,10 @@ import { isSimplisticBackground } from '../simplistic-background';
 import { GOLD_ROOM_REPAIR_KEY, isCapturedGoldRoom, capturedGoldRepairs } from './captured-gold-room';
 import type { TerrainSceneData, TerrainSceneSource } from "./terrain-scenes";
 import { questMoonEffect } from './quest-moon';
-import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-metadata";
+import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-metadata";
 import { loadTelescopeModules } from "./load-telescope";
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
-import { hasEarlyMaterialGrid, prepareInstantTerrain, primeSavedClip } from './instant-terrain-backend';
+import { getWorldMaterialGrid, hasEarlyMaterialGrid, prepareInstantTerrain, primeSavedClip } from './instant-terrain-backend';
 import { loadTempleMaskPixels, templeExitMask, templeMaskPlacements } from './temple-mask-placements';
 import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
@@ -1682,10 +1682,14 @@ function batchConfig() {
   return JSON.stringify([sceneFilterConfig({ worldCacheKey: 'regular' }), pixelSceneConfig.layers, pixelSceneConfig.layerOverrides]);
 }
 
+function hasSceneEdges(scene: PixelScene) {
+  return scene.entranceParts || isWaterCaveLayout(scene.key) || exitCapsuleBackgrounds.has(scene.key) ||
+    isSkyOrHellRoom(scene.key) || biomeShopVisualPath(scene.key) || scene.key === 'general/orbroom#floor';
+}
+
 function separateArtKey(scene: PixelScene, seed: number) {
   const key = sceneRenderKey(scene, seed, true);
-  return scene.entranceParts || isWaterCaveLayout(scene.key) || exitCapsuleBackgrounds.has(scene.key) ||
-    biomeShopVisualPath(scene.key) || scene.key === 'general/orbroom#floor' ? key + '|undressed' : key;
+  return hasSceneEdges(scene) ? key + '|undressed' : key;
 }
 
 /** Restore packet order even if the side workers finished first. Reject an
@@ -1719,7 +1723,7 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
   const keys = new Map<PixelScene, string>();
   const unique = new Map<string, PixelScene>();
   for (const scene of visible) {
-    if (isRepeatedTempleTemplate(scene)) continue;
+    if (isRepeatedTempleTemplate(scene) || isSkyOrHellRoom(scene.key)) continue;
     const key = separateArtKey(scene, seed);
     keys.set(scene, key);
     if (!unique.has(key)) unique.set(key, scene);
@@ -1803,6 +1807,18 @@ function sceneFilterConfig(result: Pick<GenerationResult, 'worldCacheKey'>) {
     [...pixelSceneConfig.skipNames].sort(), [...pixelSceneConfig.skipBiomes].sort(), isSimplisticBackground()];
 }
 
+// A placement can be consumed concurrently by the bitmap, native edge and
+// bake paths. Attach the Wang window only to their local rendering copies.
+function positionedRooms(result: GenerationResult) {
+  let grid: Promise<ReturnType<typeof import('./room-materials').roomGrids>> | undefined;
+  return async <T extends import('./terrain-scenes').TerrainScene>(scene: T): Promise<T> => {
+    grid ??= Promise.all([import('./room-materials'),
+      result.worldCacheKey && result.tileLayers.length ? getWorldMaterialGrid(result).catch(() => undefined) : undefined,
+    ]).then(([api, lattice]) => api.roomGrids(result, lattice));
+    return { ...scene, roomGrid: (await grid)(scene) };
+  };
+}
+
 async function worldEdgesFor(result: GenerationResult, current: () => boolean, restoring = false, selection?: SceneSelection) {
   const [{ createSceneEdgeWorld }, { sceneMaterialGrid }] = await sceneGeometry();
   // On refresh, edge workers can sample the saved Wang layers immediately
@@ -1816,6 +1832,7 @@ async function worldEdgesFor(result: GenerationResult, current: () => boolean, r
     if (!current()) throw new DOMException('Obsolete edge generation', 'AbortError');
   }
   const placements = [...(selection?.visible ?? renderableScenes(result)).filter(s => !s.key.startsWith('static_tile/')), ...minesEntranceScenes(result)];
+  const withGrid = positionedRooms(result);
   return createSceneEdgeWorld(result, current, placements, async scene => {
     if (scene.entranceOrigin) {
       const layers = entranceLayers(scene as PixelScene);
@@ -1828,7 +1845,7 @@ async function worldEdgesFor(result: GenerationResult, current: () => boolean, r
     if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement)) return;
     const style = { ...pixelSceneConfig.layers, ...(pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key]) };
     if (!style.mid) return;
-    return sceneMaterialGrid(scene, { width: raw.width, height: raw.height, data: raw.imgElement,
+    return sceneMaterialGrid(isSkyOrHellRoom(scene.key) ? await withGrid(scene) : scene, { width: raw.width, height: raw.height, data: raw.imgElement,
       skipEdgeTextures: !!raw.skipEdgeTextures, visualArt: style.visual ? raw.visualArt : null });
   }, waitForUpload);
 }
@@ -1852,6 +1869,10 @@ function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false):
     const { mid, visual } = { ...pixelSceneConfig.layers, ...(pixelSceneConfig.layerOverrides[name] ?? pixelSceneConfig.layerOverrides[scene.key]) };
     const scope = separateEdges ? `${scene.width}x${scene.height}` : seed;
     return `${scene.key}|shop-materials-v1|${scope}|${vk}|${scene.x},${scene.y}|${+mid}${+visual}`;
+  }
+  if (isSkyOrHellRoom(scene.key)) {
+    const override = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
+    return `${scene.key}|materials-v2|${seed}|${vk}|${scene.x},${scene.y}|${scene.width}x${scene.height}|${+(override?.mid ?? pixelSceneConfig.layers.mid)}`;
   }
   if (isWaterCaveLayout(scene.key) || exitCapsuleBackgrounds.has(scene.key)) {
     const name = scene.key.substring(scene.key.lastIndexOf('/') + 1);
@@ -1906,7 +1927,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
     try {
       if (!pixelSceneConfig.enabled) return;
       // These scenes need actual placement coordinates, seed or biome context.
-      const allKeys = getAllPixelSceneKeys().filter(key => !questMoonEffect(key) && !carvedRoomBiome(key) && !isWaterCaveLayout(key)
+      const allKeys = getAllPixelSceneKeys().filter(key => !questMoonEffect(key) && !carvedRoomBiome(key) && !isWaterCaveLayout(key) && !isSkyOrHellRoom(key)
         && !exitCapsuleBackgrounds.has(key) && !biomeShopVisualPath(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom'
         && !pixelSceneConfig.skipBiomes.has(key.split('/')[0])
         && !pixelSceneConfig.skipNames.has(getPixelSceneData(key)?.name || key.slice(key.indexOf('/') + 1)));
@@ -2059,6 +2080,9 @@ export async function prepareTerrainSceneData(result: GenerationResult): Promise
   const entrance = pixelSceneConfig.enabled ? minesEntranceScenes(result).filter(p => entranceLayers(p).mid) : [];
   const staticMasks = await capturedSceneMasks(result, entrance);
   const placements = scenes.map(({ key, name, variantKey, x, y, width, height }) => ({ key, name, variantKey, x, y, width, height }));
+  const withGrid = positionedRooms(result);
+  for (let i = 0; i < placements.length; i++)
+    if (isSkyOrHellRoom(placements[i].key)) placements[i] = await withGrid(placements[i]);
   // The mountain's cross-chunk Lua placements are ordinary material scenes.
   // Composing them here lets FORCE AIR erase terrain and lets both sides of
   // each boundary see the final neighboring cells, including across tiles.
@@ -2149,7 +2173,10 @@ async function buildSceneBitmaps(
   const contextKey = [worldResult.worldSize, worldResult.gameMode || 'normal', worldResult.ngPlus,
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
   const separateEdges = detailOnTop && generationId !== null && useRenderPerfGeneration();
+  const withGrid = positionedRooms(worldResult);
   const renderKey = (scene: PixelScene) => {
+    if (isSkyOrHellRoom(scene.key))
+      return sceneRenderKey(scene, result.seed, separateEdges) + '|world=' + contextKey + (detailOnTop ? '|undressed' : '');
     if (separateEdges) {
       const hit = selection?.keys?.get(scene);
       if (hit !== undefined) return hit;
@@ -2158,7 +2185,7 @@ async function buildSceneBitmaps(
       return key;
     }
     const key = sceneRenderKey(scene, result.seed, separateEdges);
-    if (!scene.entranceParts && !isWaterCaveLayout(scene.key) && !exitCapsuleBackgrounds.has(scene.key) && !biomeShopVisualPath(scene.key) && scene.key !== 'general/orbroom#floor') return key;
+    if (!hasSceneEdges(scene)) return key;
     return key + (detailOnTop ? '|undressed' : '|world=' + contextKey);
   };
   let validScenes = selection ? selection.visible.filter(scene => !isRepeatedTempleTemplate(scene)) : renderableScenes(result);
@@ -2171,6 +2198,7 @@ async function buildSceneBitmaps(
   // daily display skips this entire path and keeps its finished pixels.
   if (!isSimplisticBackground()) validScenes.unshift(...capturedGoldRepairs(validScenes, result.worldSize));
   const bitmapByKey = new Map<string, ImageBitmap>();
+  const roomArt = new Map<string, import('./room-art').DrawRoom>();
   const releases: Array<() => void> = [];
   let released = false;
   const release = () => {
@@ -2179,8 +2207,9 @@ async function buildSceneBitmaps(
     for (const close of releases) close();
     releases.length = 0;
     bitmapByKey.clear();
+    roomArt.clear();
   };
-  if (validScenes.length === 0) return { validScenes, bitmapByKey, release, renderKey, loadFloor: undefined };
+  if (validScenes.length === 0) return { validScenes, bitmapByKey, roomArt, release, renderKey, loadFloor: undefined };
   // Offline decoration exports keep their existing, individually owned images.
   const memory = generationId === null ? undefined : liveSceneBitmaps;
   const current = () => !released && !background?.aborted && (generationId === null || currentGenerationId === generationId);
@@ -2196,8 +2225,12 @@ async function buildSceneBitmaps(
   try {
     const uniqueKeys = new Map<string, PixelScene>();
     const floors = new Map<string, PixelScene>();
+    const rooms = new Map<string, PixelScene>();
     for (const scene of validScenes) {
-      if (memory && !worldResult.worldCacheKey && scene.key === 'general/orbroom#floor') {
+      if (separateEdges && typeof OffscreenCanvas !== 'undefined' && isSkyOrHellRoom(scene.key)) {
+        const override = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
+        if (override?.mid ?? pixelSceneConfig.layers.mid) rooms.set(renderKey(scene), scene);
+      } else if (memory && !worldResult.worldCacheKey && scene.key === 'general/orbroom#floor') {
         floors.set(renderKey(scene), scene);
         // The shared authored stairs can draw immediately. The floor underneath
         // resolves at its actual position when the viewer requests it.
@@ -2208,6 +2241,16 @@ async function buildSceneBitmaps(
         if (!uniqueKeys.has(rk)) uniqueKeys.set(rk, scene);
       }
     }
+    // Only the four shared stencils and small grid windows are needed for
+    // the live viewer. Exports still receive independently owned full images.
+    const roomWork = rooms.size ? (async () => {
+      const create = await (await import('./room-art')).createRoomArt();
+      for (const [key, room] of rooms) {
+        if (!current()) return;
+        roomArt.set(key, await create(await withGrid(room)));
+      }
+    })() : undefined;
+    void roomWork?.catch(() => {}); // Observed below even when the layer retires early.
     // Bulk-fetch every cached bitmap in one IDB transaction
     // (~138 separate read transactions add 1-3s on Brave/FF).
     const keyArr: Array<[string, PixelScene]> = [];
@@ -2301,6 +2344,7 @@ async function buildSceneBitmaps(
         }
         if (!current()) return;
       }
+      if (isSkyOrHellRoom(scene.key)) scene = await withGrid(scene);
       const composited = scene.entranceParts ? await renderEntranceTile(scene, entranceLayers, worldResult, detailOnTop ? undefined : await edgeWorld())
         : await compositeSceneBitmap(scene.key, scene, idx!, result.seed, detailOnTop ? undefined : edgeWorld);
       rememberPainted(rk, composited);
@@ -2321,7 +2365,7 @@ async function buildSceneBitmaps(
           await pending;
           if (!current() || acquire(rk)) return;
         }
-        const art = await artists.paint(scene, result.seed, pixelSceneConfig, current, undefined,
+        const art = await artists.paint(isSkyOrHellRoom(scene.key) ? await withGrid(scene) : scene, result.seed, pixelSceneConfig, current, undefined,
           hasEarlyMaterialGrid(worldResult) ? (blob, w, h) => cacheSceneBitmap(rk, blob, w, h) : undefined);
         if (!current()) { art?.bitmap.close(); return; }
         if (art) rememberPainted(rk, art);
@@ -2336,6 +2380,7 @@ async function buildSceneBitmaps(
       await Promise.all([prepareAssetJobs(cached, load), prepareAssetJobs(local, load), ...painted]);
       if (retry.length && current()) await prepareAssetJobs(retry, load);
     } else await prepareAssetJobs(keyArr, load, background);
+    await roomWork;
     if (!current()) {
       release();
       return null;
@@ -2373,7 +2418,7 @@ async function buildSceneBitmaps(
       pendingFloors.set(rk, work);
       return work;
     };
-    return { validScenes, bitmapByKey, release, renderKey, loadFloor: floors.size ? loadFloor : undefined };
+    return { validScenes, bitmapByKey, roomArt, release, renderKey, loadFloor: floors.size ? loadFloor : undefined };
   } catch (error) {
     release();
     throw error;
@@ -2556,7 +2601,9 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
   for (const scene of validScenes) {
     const rk = built.renderKey(scene);
     const item: SceneTileItem = { osdX: scene.x, osdY: scene.y, w: scene.width, h: scene.height, sceneKey: rk };
-    if (built.loadFloor && scene.key === 'general/orbroom#floor') {
+    const room = built.roomArt.get(rk);
+    if (room) item.drawRoom = room;
+    else if (built.loadFloor && scene.key === 'general/orbroom#floor') {
       item.loadBitmap = () => built.loadFloor!(rk);
       item.previewKey = sceneRenderKey({ ...scene, key: 'general/orbroom#preview' }, result.seed);
     } else if (!bitmapByKey.has(rk)) continue;

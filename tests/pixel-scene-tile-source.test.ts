@@ -83,6 +83,30 @@ function referenceTile(f: ReturnType<typeof fixture>, level: number, x: number, 
 }
 
 describe("scene artwork tiles through native canvas and installed OSD loader", () => {
+  it('keeps earlier overlapping sprites behind a material room during viewport and tile draws', async () => {
+    const bitmapByKey = new Map<string, ImageBitmap>();
+    const items: SceneTileItem[] = [];
+    for (const [i, color] of ['#cf1724', '#3466f9aa', '#12886d88', '#fde51166'].entries()) {
+      const bitmap = createCanvas(20, 20) as any;
+      const paint = bitmap.getContext('2d');
+      paint.fillStyle = color;
+      paint.fillRect(0, 0, 20, 20);
+      const item: SceneTileItem = { sceneKey: String(i), osdX: i * 12, osdY: 0, w: 20, h: 20 };
+      if (i === 2) item.drawRoom = (ctx, x, y) => ctx.drawImage(bitmap, x, y);
+      else bitmapByKey.set(item.sceneKey, bitmap);
+      items.push(item);
+    }
+    const f = tileFixture(items, bitmapByKey);
+    try {
+      const view = createCanvas(f.width, f.height).getContext('2d');
+      f.source.__drawViewport(view, { imageToViewportCoordinates: (x: number, y: number) => ({ x, y }) },
+        { pixelFromPoint: (p: unknown) => p });
+      const tile = await f.read(f.source.maxLevel);
+      expect(hash(view)).toBe(hash(tile));
+      expect(view.getImageData(78, 53, 1, 1).data[3]).toBeGreaterThan(0);
+    } finally { f.source.destroy(); }
+  });
+
   it.each([0.125, 0.725, 1, 1.75])("preserves native and resized artwork in the same camera at %s scale", scale => {
     const f = fixture(undefined, true);
     const actual = createCanvas(580, 370).getContext('2d');

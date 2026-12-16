@@ -7,7 +7,7 @@ import { pitPart, pitBackground } from './nightmare-lava-pit';
 import { applyFlatLiquidArt } from './scene-liquid-art';
 import { encodeSceneBitmap } from './scene-bitmap-storage';
 import { GOLD_ROOM_KEY, GOLD_ROOM_REPAIR_KEY, capturedGoldRepairPixels } from './captured-gold-room';
-import { biomeShopVisualPath, carvedRoomBiome, isWaterCaveLayout } from './terrain-metadata';
+import { biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout } from './terrain-metadata';
 import { decodePngToRgba } from './png-decode';
 import { getPixelSceneImgElement, ensurePixelSceneData, recolorPixelSceneForBiome, recolorPixelScene,
   MATERIAL_COLOR_CONVERSION } from './scene-inputs';
@@ -132,6 +132,7 @@ export async function compositeSceneBitmap(
 
   const caveBiome = carvedRoomBiome(key);
   const waterCave = isWaterCaveLayout(key);
+  const room = isSkyOrHellRoom(key);
   const exitCapsule = exitCapsuleBackgrounds.has(key);
   const biomeShop = !!biomeShopVisualPath(key);
   const skipBg = biome === 'temple' || (biome === 'general' && !caveBiome);
@@ -142,8 +143,8 @@ export async function compositeSceneBitmap(
   const wantVis = override?.visual ?? config.layers.visual;
 
   const part = pitPart(key);
-  const visualPath = wantVis && !waterCave && !(biomeShop && wantMid) && part < 0 ? resolveScenePath(idx, key, 'visual') : undefined;
-  const bgPath = skipBg || !wantBg ? undefined : part >= 0 ? pitBackground(part)
+  const visualPath = wantVis && !room && !waterCave && !(biomeShop && wantMid) && part < 0 ? resolveScenePath(idx, key, 'visual') : undefined;
+  const bgPath = room || skipBg || !wantBg ? undefined : part >= 0 ? pitBackground(part)
     : resolveScenePath(idx, key, 'background');
 
   const zip = bgPath || visualPath ? await getDataZip('render') : undefined;
@@ -167,7 +168,7 @@ export async function compositeSceneBitmap(
 
   let midBitmap: ImageBitmap | null = null;
   let midPixels: ImageData | undefined;
-  if (wantMid && (exitCapsule || biomeShop)) {
+  if (wantMid && (exitCapsule || biomeShop || room)) {
     const raw = await ensurePixelSceneData(key, { art: biomeShop && wantVis });
     if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement) || scene.x === undefined || scene.y === undefined)
       throw new Error(`Missing scene materials or placement: ${key}`);
@@ -250,7 +251,7 @@ export async function compositeSceneBitmap(
   if (hasMid && !hasBg && !hasVis) {
     cw = (midPixels ?? midBitmap)!.width;
     ch = (midPixels ?? midBitmap)!.height;
-    kind = waterCave || exitCapsule || biomeShop ? 'composite' : 'fallback';
+    kind = waterCave || exitCapsule || biomeShop || room ? 'composite' : 'fallback';
   } else if (hasVis && !hasBg && !hasMid) {
     cw = visualData!.width;
     ch = visualData!.height;

@@ -1,3 +1,22 @@
+import { isSkyOrHellRoom } from './terrain-metadata';
+
+/** The sky and Hell reuse two Crypt stencils without its spawn callbacks.
+ * Keep the scanner's input intact. The unbound lamp, ghost crystal and
+ * scavenger codes leave the existing world alone. Noita treats the retired
+ * chest color as biome fill (cloud in the sky, rock in Hell). */
+export function roomMaterialPixels(key: string, pixels: Uint8Array | Uint8ClampedArray) {
+  if (!isSkyOrHellRoom(key)) return pixels;
+  let result = pixels;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (!pixels[i + 3]) continue;
+    const rgb = pixels[i] << 16 | pixels[i + 1] << 8 | pixels[i + 2];
+    if (rgb !== 0xc8c800 && rgb !== 0xc8001a && rgb !== 0xa07864 && rgb !== 0xffabab) continue;
+    if (result === pixels) result = pixels.slice();
+    result.fill(rgb === 0xffabab ? 255 : 0, i, i + 4);
+  }
+  return result;
+}
+
 /** Run before the optional liquid artwork pass. */
 export function cleanSceneColors(recolored: Uint8ClampedArray | Uint8Array) {
   for (let i = 0; i < recolored.length; i += 4) {

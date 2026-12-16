@@ -13,6 +13,8 @@ export type WorldKernel = WebAssembly.Exports & {
   atlas_finish(): number;
   pyramid_samples(x: number, y: number, center: number, parameters: number, columns: number): number;
   edge_samples(x: number, y: number, center: number, left: number, top: number, params: number): number;
+  scene_bands?(x: number, y: number, width: number, height: number, count: number,
+    center: number, left: number, top: number, cols: number): number;
   spawn_projection(width: number, count: number, shift: number, flags: number, slots: number, seed: number): number;
   material_table(): number;
   material_region(width: number, height: number, spawnCount: number): number;

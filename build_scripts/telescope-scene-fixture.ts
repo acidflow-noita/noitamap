@@ -1,4 +1,5 @@
 import { prepareSceneArt } from './prepare-scene-art';
+import { roomMaterialPixels } from '../src/telescope/scene-colors';
 import { installTelescopeShim } from "../src/telescope/telescope-dom-shim";
 import {
   installFetchInterceptor,
@@ -82,10 +83,11 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
     const data: Record<string, any> = {}, spawns: Record<string, any[]> = {};
     for (const [key, scene] of Object.entries(modules.pixelSceneMod.PIXEL_SCENE_DATA) as [string, any][]) {
       await modules.pixelSceneMod.ensureScenePixels(scene, { art: false });
-      const record = encodeScenePixelRuns(scene.imgElement, scene.width, scene.height);
+      const input = roomMaterialPixels(key, scene.imgElement);
+      const record = encodeScenePixelRuns(input, scene.width, scene.height);
       const restored = decodeScenePixelRuns(record);
-      if (restored.constructor !== scene.imgElement.constructor
-        || restored.some((value, i) => value !== scene.imgElement[i]))
+      if (restored.constructor !== input.constructor
+        || restored.some((value, i) => value !== input[i]))
         throw new Error(`Prepared scene material pixels differ: ${key}`);
       // Coverage is invariant across placements. Crop copies at runtime for
       // the seed-specific entrance instead of expanding every source to RGBA.

@@ -7,7 +7,7 @@ import { applyFlatLiquidArt } from '../src/telescope/scene-liquid-art';
 import { flattenOpaqueLayers, type SceneArt } from '../src/telescope/scene-art-pack';
 import { decodeScenePixelRuns, encodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
 import { decodeScenePng, getScenePngIndex, exitCapsuleBackgrounds, resolveScenePath } from '../src/telescope/scene-png';
-import { biomeShopVisualPath, carvedRoomBiome, isWaterCaveLayout } from '../src/telescope/terrain-metadata';
+import { biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout } from '../src/telescope/terrain-metadata';
 
 const maxBytes = 256 * 1024;
 
@@ -50,7 +50,7 @@ export async function prepareSceneArt(materials: Record<number, number>, paint: 
     const slash = key.indexOf('/'), biome = key.slice(0, slash), name = key.slice(slash + 1);
     if (slash < 1 || questMoonEffect(key) || pixelSceneConfig.skipNames.has(name) ||
         pixelSceneConfig.skipBiomes.has(biome) || key === 'general/orbroom' || biomeShopVisualPath(key) ||
-        isWaterCaveLayout(key) || raw.width * raw.height > 1024 * 1024) return;
+        isWaterCaveLayout(key) || isSkyOrHellRoom(key) || raw.width * raw.height > 1024 * 1024) return;
     const cave = carvedRoomBiome(key), exit = exitCapsuleBackgrounds.has(key);
     const art: SceneArt = {};
     async function layer(kind: 'visual' | 'background') {

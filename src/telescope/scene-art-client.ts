@@ -11,7 +11,7 @@ export type ArtRequest = Settings & {
   seed: number;
   stream?: boolean;
   entrance?: { id: number; parts: PixelScene[]; input?: EntranceInput };
-  scene: Pick<PixelScene, 'key' | 'name' | 'width' | 'height' | 'x' | 'y' | 'variantKey'>;
+  scene: Pick<PixelScene, 'key' | 'name' | 'width' | 'height' | 'x' | 'y' | 'variantKey' | 'roomGrid'>;
 };
 type Job = {
   current: () => boolean;
@@ -87,9 +87,10 @@ export class SceneArtPool {
   paint(scene: PixelScene, seed: number, settings: Settings, current: () => boolean, input?: EntranceInput,
     persist?: SaveBitmap): Promise<Artwork | undefined> {
     if (this.closed || !current() || (!!scene.entranceParts !== !!input)) return Promise.resolve(undefined);
-    const { key, name, x, y, width, height, variantKey } = scene;
+    const { key, name, x, y, width, height, variantKey, roomGrid } = scene;
     return new Promise(done => {
-      this.jobs.push({ current, done, persist, request: { id: ++this.id, seed, stream: !!persist, scene: { key, name, x, y, width, height, variantKey },
+      this.jobs.push({ current, done, persist, request: { id: ++this.id, seed, stream: !!persist,
+        scene: { key, name, x, y, width, height, variantKey, ...(roomGrid && { roomGrid }) },
         ...(input && { entrance: { id: input.id, parts: scene.entranceParts!, input } }),
         layers: settings.layers, layerOverrides: settings.layerOverrides } });
       this.pump();

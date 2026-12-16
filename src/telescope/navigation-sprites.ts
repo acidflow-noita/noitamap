@@ -15,6 +15,13 @@ const active = new WeakMap<CanvasRenderingContext2D, Pass>();
 // pixel. Smaller views are faster with the indexed native sprite painter.
 const BATCH_AREA = 96 * 1024 * 1024;
 
+/** The current pass has ordered Canvas artwork below its sprite atlas.
+ * Keep that surface visible and paint the border there as well. */
+export function keepNavigationCanvas(ctx: CanvasRenderingContext2D) {
+  const pass = active.get(ctx);
+  if (pass) pass.direct = false;
+}
+
 /** Called inside the usual world-to-device transform. A scene with native
  * edge artwork above it must be copied into the ordered Canvas pass first.
  * Only the final contiguous sprites may stay on the compositor surface. */

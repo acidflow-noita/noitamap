@@ -7,7 +7,7 @@ import { installFetchInterceptor } from './telescope-data-bridge';
 import { prepareScenePixelInputs } from './prepared-scene-pixels';
 import { installPreparedScenes } from './prepared-scenes';
 import { bindSceneInputs, ensurePixelSceneData, getAllPixelSceneKeys } from './scene-inputs';
-import { biomeShopVisualPath } from './terrain-metadata';
+import { biomeShopVisualPath, isSkyOrHellRoom } from './terrain-metadata';
 import { compositeSceneBitmap, getScenePngIndex } from './scene-art';
 import type { ArtRequest } from './scene-art-client';
 import { prepareWorldKernel } from './world-kernel';
@@ -50,7 +50,7 @@ self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true }>) 
     const { scene, seed, id, entrance } = data;
     // The windowed Wang sampler can use the same native region kernel as
     // terrain generation. An unavailable module leaves the JS path intact.
-    if (data.stream && entrance) void prepareWorldKernel();
+    if ((data.stream && entrance) || isSkyOrHellRoom(scene.key)) void prepareWorldKernel();
     if (entrance?.input) {
       const { id, size, pixels, layers } = entrance.input;
       entranceWorld = { id, worldSize: size, biomeData: { pixels },
