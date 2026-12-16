@@ -22,7 +22,12 @@ function fixture() {
   vi.stubGlobal('cancelIdleCallback', () => { idle = undefined; });
   const canvas = { parentElement: {}, style: { visibility: 'visible' }, width: 1280, height: 720, after: vi.fn() };
   const ctx = { canvas, globalAlpha: 1, drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
-  const viewer = { viewport: {
+  const handlers = new Map<string, () => void>();
+  const viewer = {
+    addHandler: (event: string, fn: () => void) => handlers.set(event, fn),
+    removeHandler: (event: string, fn: () => void) => { if (handlers.get(event) === fn) handlers.delete(event); },
+    forceRedraw: vi.fn(),
+    viewport: {
     getZoom: () => 0.00001, getCenter: () => ({ x: 0, y: 0 }),
   }, isAnimating: () => true };
   const scenes = { id: 1 }, sprites = { id: 2, atlas: [{ image: {} }] };
@@ -36,12 +41,36 @@ function fixture() {
     for (const { source } of items)
       if (!drawNavigationSprites(ctx, source, edges && !!source.__pixelScenes)) fallback(source);
   });
-  return { viewer, items, overlay, fallback, draw, ctx, canvas, scenes, sprites,
+  return { viewer, handlers, items, overlay, fallback, draw, ctx, canvas, scenes, sprites,
     idle(time = 12) {
       const callback = idle; idle = undefined;
       callback?.({ didTimeout: false, timeRemaining: () => time });
     } };
 }
+
+it('uses the sprite pass on both OSD boundary frames and repaints a settled camera exactly', () => {
+  const f = fixture();
+  f.viewer.isAnimating = () => false;
+  f.handlers.get('animation-start')!();
+  f.draw();
+  f.viewer.isAnimating = () => true;
+  f.draw();
+  f.viewer.isAnimating = () => false;
+  f.draw();
+  expect(f.fallback).not.toHaveBeenCalled();
+  expect(gl.draw).toHaveBeenCalledTimes(6);
+  f.handlers.get('animation-finish')!();
+  expect(f.viewer.forceRedraw).toHaveBeenCalledOnce();
+  f.handlers.get('animation-start')!();
+  f.draw();
+  expect(f.fallback).not.toHaveBeenCalled();
+  f.handlers.get('animation-finish')!();
+  f.draw();
+  expect(f.fallback).toHaveBeenCalledTimes(2);
+  expect(gl.surface.style.visibility).toBe('hidden');
+  f.overlay.destroy();
+  expect(f.handlers.size).toBe(0);
+});
 
 it('combines scenes and markers in order, includes them in snapshots and restores exact stationary sprites', () => {
   const f = fixture();

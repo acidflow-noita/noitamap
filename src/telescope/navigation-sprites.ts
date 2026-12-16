@@ -91,8 +91,23 @@ export class NavigationSprites {
   private visible = false;
   private hidden?: { canvas: HTMLCanvasElement; visibility: string };
   private idle?: number;
+  private navigating = false;
 
-  constructor(private viewer: any) {}
+  // OSD 6.1.1 sets isAnimating() after drawing the first frame and clears
+  // it before the last one. Hold the same sprite pass across both edges.
+  // A one-frame pause in a drag can end one animation and start another.
+  private start = () => { this.navigating = true; };
+  private finish = () => {
+    this.navigating = false;
+    // A genuinely settled view still gets its native Canvas pass. OSD
+    // clears its redraw flag before dispatching animation-finish.
+    if (this.visible) this.viewer.forceRedraw();
+  };
+
+  constructor(private viewer: any) {
+    viewer.addHandler?.('animation-start', this.start);
+    viewer.addHandler?.('animation-finish', this.finish);
+  }
 
   private show(visible: boolean, empty?: HTMLCanvasElement) {
     if (this.hidden && this.hidden.canvas !== empty) {
@@ -187,7 +202,7 @@ export class NavigationSprites {
     }
     const current = vp.getCenter(true), target = vp.getCenter(false);
     if (canvas.width * canvas.height < BATCH_AREA * scale * scale
-      || (!this.viewer.isAnimating?.() && vp.getZoom(true) === vp.getZoom(false)
+      || (!this.navigating && !this.viewer.isAnimating?.() && vp.getZoom(true) === vp.getZoom(false)
         && current.x === target.x && current.y === target.y)) {
       this.show(false);
       return native();
@@ -215,6 +230,8 @@ export class NavigationSprites {
   }
 
   destroy() {
+    this.viewer.removeHandler?.('animation-start', this.start);
+    this.viewer.removeHandler?.('animation-finish', this.finish);
     this.clear();
     this.renderer?.surface.remove();
     this.renderer?.destroy();
