@@ -18,6 +18,7 @@ import { parseURL } from './data_sources/url';
 import { shouldUseBakedTerrain, useMapDrawer } from './renderer_settings';
 import { mapDrawer } from './telescope/map-drawer';
 import { installRegularBackground } from './regular-background/capture';
+import { prepareRegularOverviews, seedRegularOverview } from './regular-background/overview';
 import { readPublishedTile, regularPublication, snapshotURL } from './regular-background/publication';
 
 declare const OpenSeadragon: any;
@@ -407,10 +408,14 @@ export class AppOSD {
             source.queryParams = `?v=${encodeURIComponent(version)}`;
             if (isDynamicMap(mapName)) source.__staticBackground = true;
             const publication = mapName === 'dynamic-main-branch' && regularPublication(source.tilesUrl);
-            if ((unconfirmed.has(origin) || publication) && event.item.loadTilesWithAjax &&
+            const provisionalVersion = unconfirmed.has(origin);
+            const hint = provisionalVersion ? openingTileHint(mapName, source.tilesUrl) : undefined;
+            const seeded = publication && seedRegularOverview(event.item, provisionalVersion ? hint : version);
+            if ((provisionalVersion || publication) && event.item.loadTilesWithAjax &&
               navigator.onLine !== false && typeof AbortSignal.any === 'function') {
-              const query = source.queryParams, hint = openingTileHint(mapName, source.tilesUrl);
-              const opening: OpeningQuery | undefined = unconfirmed.has(origin) ? { query } : undefined;
+              const query = source.queryParams;
+              const opening: OpeningQuery | undefined = provisionalVersion
+                ? { query, usedHint: seeded ? hint : undefined } : undefined;
               if (opening) openingQueries.set(source, opening);
               const download = source.downloadTileStart;
               source.downloadTileStart = function(job: ImageJob) {
@@ -525,6 +530,7 @@ export class AppOSD {
     }
     if (isDynamicMap(mapName) && !isSimplisticBackground()) {
       if (mapName === 'dynamic-main-branch') {
+        prepareRegularOverviews(sources);
         const revision = this.cacheBustRevision;
         const current = () => revision === this.cacheBustRevision && this.mapName === mapName &&
           this.viewer.world && !this.viewer.__regularBackground &&

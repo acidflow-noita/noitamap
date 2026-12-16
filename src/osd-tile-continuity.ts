@@ -3,6 +3,7 @@
  * replacements arrive. Loading and coverage selection still belong to OSD. */
 
 import { alignTerrainTileEdges } from './osd-pixel-rendering';
+import { regularBase, waitingForRegularOverview } from './regular-background/overview';
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type State = { remembered: Set<any>; extras: Set<any> };
@@ -108,6 +109,7 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     // Let normal OSD loading run without the retained tiles affecting coverage
     // or blocking the requests that will replace them.
     const drawn: any[] = original.call(this);
+    if (waitingForRegularOverview(this.viewer)) return [];
     for (const { tile } of drawn) alignTerrainTileEdges(this, tile);
     const drawArea = this.getDrawArea();
     if (!drawArea || this.opacity === 0) { budget.forget(state); return drawn; }
@@ -123,6 +125,8 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     // Rediscover only OSD-owned, already-loaded tiles for this exact image;
     // never traverse the source's unloaded tile matrix or start a request.
     const candidates = new Set(state.remembered);
+    const base = regularBase(this);
+    if (base) candidates.add(base);
     const cached = this._tileCache?.getLoadedTilesFor?.(this) ?? [];
     for (const tile of cached) candidates.add(tile);
     const retained: any[] = [];
@@ -130,7 +134,7 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     for (const tile of candidates) {
       if (normal.has(tile) || !tile.loaded || tile.processing
         || (tile.opacity !== 1 && this.blendTime !== 0)
-        || renderRatio(this, tile.level) >= this.minPixelRatio) continue;
+        || (tile !== base && renderRatio(this, tile.level) >= this.minPixelRatio)) continue;
       const visible = intersection(tile.bounds, area);
       if (!visible || covered(visible, replacements)) continue;
       center ??= this.viewport.pixelFromPoint(this.viewport.getCenter());
