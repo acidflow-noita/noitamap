@@ -33,6 +33,7 @@ const inputs = initialize();
 void inputs.catch(() => {}); // A worker may be created before its first job.
 let entranceWorld: { id: number; worldSize: number; biomeData: { pixels: Uint32Array }; tileLayers: TileLayer[] } | undefined;
 self.onmessage = async ({ data }: MessageEvent<ArtRequest>) => {
+  let published = false;
   try {
     const { scene, seed, id, entrance } = data;
     if (entrance?.input) {
@@ -44,13 +45,19 @@ self.onmessage = async ({ data }: MessageEvent<ArtRequest>) => {
     const world = entranceWorld;
     const index = await inputs;
     if (entrance && world?.id !== entrance.id) throw new Error('Missing entrance layout');
+    const publish: import('./scene-bitmap-storage').PublishBitmap | undefined = data.stream ? (bitmap, width, height, kind) => {
+      self.postMessage({ id, result: { bitmap, width, height, kind, blob: null }, encoding: true }, { transfer: [bitmap] });
+      published = true;
+    } : undefined;
     const result = entrance
       ? await renderEntranceTile({ ...scene, imgElement: new Uint8Array(), entranceParts: entrance.parts }, part => ({
         ...data.layers, ...data.layerOverrides[part.key.slice(0, -MINE_ENTRANCE_SUFFIX.length)],
-      }), world!)
-      : await compositeSceneBitmap(scene.key, { ...scene, imgElement: null }, index, seed, undefined, data);
-    self.postMessage({ id, result }, { transfer: result ? [result.bitmap] : [] });
+      }), world!, undefined, undefined, publish)
+      : await compositeSceneBitmap(scene.key, { ...scene, imgElement: null }, index, seed, undefined, data, publish);
+    if (published) self.postMessage({ id, encoded: true, blob: result?.blob, width: result?.width, height: result?.height });
+    else self.postMessage({ id, result }, { transfer: result ? [result.bitmap] : [] });
   } catch (error) {
-    self.postMessage({ id: data.id, error: String(error) });
+    if (published) self.postMessage({ id: data.id, encoded: true });
+    else self.postMessage({ id: data.id, error: String(error) });
   }
 };

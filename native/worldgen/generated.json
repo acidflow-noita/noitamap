@@ -5,7 +5,8 @@
     "src/atlas.rs": "ead6965f42edd1cb8a0686bff2d9b3c31559dec164cab7115279460e4e7c0cac",
     "src/enemies.rs": "20732de81176260b40e0a4b4a828b62f3fe3e915a16a7cb9c67a1032f1a40f1e",
     "src/lattice.rs": "4bb15c9349fabac930f9ec2a3f339e8c6b8d9a1a1694df031554c818d060f521",
-    "src/lib.rs": "84f0a980620b0ccb950c1ada8e2961a6e0247ca59db2e173508b1a3d5ee4bdb7",
+    "src/lib.rs": "a53da6c0e06663891038ede7370f1ebe835bd3795b3cdb6b6edae1b3b1b69941",
+    "src/material_grid.rs": "c499fd87eb0da79ac8eb35c258232dbe608f0162dede9588066237a5a46762a3",
     "src/nolla.rs": "081749f69bf6ccc600b3be7a00717ad74746183c9cbf7f648b4ae76fcd99e475",
     "src/pyramid.rs": "012f4078db019d6d293363d387a5f540752741563cd210db65f6a17988b20f3d",
     "src/spawn_projection.rs": "ad07dd67257d8fb885dbd315482b6440a1ca7ee817808323a9c4a508a9c7417a",
@@ -13,5 +14,5 @@
     "src/wang_finish.rs": "ecc0da52bd09227077ce87e8dcb8c09ff931349f023668d069b3b323c3709fe3",
     "src/wang_scan.rs": "969705c2360d3b2afaf66b6b5a972ecfe5bfbc7f85ec48299b547e473597fc45"
   },
-  "wasm": "1021021b497059a11e860ae405df6ceb01d5277a3025918cd1f57e78854d90e2"
+  "wasm": "dcf4eb83fe14240ec8f0153fde1fb06f33cee69c4e27122d489b8a595e738a45"
 }

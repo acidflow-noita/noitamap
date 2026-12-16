@@ -5,6 +5,9 @@ const rgba = 'application/x-noitamap-rgba';
 const deflated = 'application/x-noitamap-rgba-deflate';
 const maxBytes = 64 * 1024 * 1024; // Same limit as the decoded scene cache.
 
+/** Transfer display ownership once. Only the canvas is read after this call. */
+export type PublishBitmap = (bitmap: ImageBitmap, width: number, height: number, kind: 'composite' | 'fallback') => void;
+
 function sizeOf(width: number, height: number) {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
       width < 1 || height < 1 || width * height > maxBytes / 4)

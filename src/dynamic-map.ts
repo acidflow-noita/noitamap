@@ -28,7 +28,7 @@ import { addBakedWorlds, beginDynamicRequest, dynamicRequestSignal, generationTo
 import { fetchDailySeed, fetchPreviousDailySeed } from "./data_sources/daily_seed";
 import { parseURL, updateURLWithSeed, clearSeedParams } from "./data_sources/url";
 import { getCachedGeneration, cacheGeneration, readAheadGeneration, type PreviousGeneration } from "./telescope/tile-cache";
-import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, type GenerationResult } from "./telescope/telescope-adapter";
+import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, tryWorldSave, type GenerationResult } from "./telescope/telescope-adapter";
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
 import { preloadTerrainModules, prewarmInstantTerrain, primeTerrainRestore, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
 import { UNLOCK_KEYS } from "./unlocks";
@@ -41,6 +41,10 @@ import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import { createGenerationCheckpoint, yieldMapTask } from './telescope/generation-task';
 import { assignPoiIds } from './telescope/poi-ids';
+import { startMarkerFeed } from './telescope/poi-spatial-index';
+import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
+import { applyOrbCollection } from './telescope/orb-collection';
+import { sendInventoryPages, type WorldInventory } from './telescope/world-inventory';
 import { sharePOIPages, type SharedPOIPages } from './telescope/generation-page';
 import {
   renderGenerationResult,
@@ -52,6 +56,7 @@ import {
   resetPersistentBiomeBackgrounds,
   prefetchAllSceneBitmaps,
   prepareInstantTerrainResources,
+  prepareWorldArtwork,
   prewarmMapPresentation,
   primeCachedPresentation,
 } from "./telescope/telescope-osd-bridge";
@@ -506,6 +511,7 @@ async function runDynamicMapRequest(
 
   onSeedResolved?.(seed, isDaily);
 
+  let finishInputSample: (() => void) | undefined;
   try {
     // 0b. Await the probe. Non-daily seeds resolve ~instantly (seed lookups
     // are cached, prefix misses return null immediately). A generation.json
@@ -553,6 +559,8 @@ async function runDynamicMapRequest(
     let restoreTerrain = false;
     let saving: Promise<void> | undefined;
     let freshPages: SharedPOIPages | undefined;
+    let compiled: WorldInventory | undefined;
+    let parallel = false;
     let recentScenes: ReturnType<typeof restoreRecentSceneBitmaps> | undefined;
     // Daily equipment differs from a normal run of the same seed.
     // Keep old daily records out of this lookup without clearing terrain assets.
@@ -622,7 +630,10 @@ async function runDynamicMapRequest(
         // The independent painters load their catalogues during generation.
         // Never start them speculatively for a baked Daily or a cache hit.
         if (instant) {
-          preloadTerrainModules();
+          parallel = !lightMode && !isDaily && gameMode === 'normal' && !ngPlus &&
+            !bakedData?.probe.baked && useParallelPipeline();
+          if (parallel) finishInputSample = observeGenerationInput(signal);
+          preloadTerrainModules(parallel ? seed : undefined);
           if (!lightMode) { sceneArtists(); warmMarkerWorker(); }
         }
         prewarmParallelWorlds(lightMode ? [0] : undefined);
@@ -648,6 +659,9 @@ async function runDynamicMapRequest(
       window.dispatchEvent(new CustomEvent("biomeGenerationProgress", { detail: { percentage: 0 } }));
       console.log(`[DynamicMap] Generating seed ${seed} (unlocks: ${unlocks ? unlocks.length + "/" + UNLOCK_KEYS.length : "all"})...`);
       result = await generateDynamicMap({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
+        onInventory: parallel ? inventory => { compiled = inventory; } : undefined,
+        onSceneBatch: parallel ? (layers, scenes) =>
+          prepareWorldArtwork(layers, scenes, seed, () => myToken === generationToken) : undefined,
         onTerrainReady: isInstantTerrainEnabled() && !bakedData?.probe.baked ? terrain => {
           if (myToken !== generationToken) return;
           void prepareInstantTerrainResources({ ...terrain, worldCacheKey }, () => myToken === generationToken,
@@ -659,7 +673,7 @@ async function runDynamicMapRequest(
       console.log(`[DynamicMap] Generation: ${((performance.now() - t) / 1000).toFixed(2)}s`);
 
       result.worldCacheKey = worldCacheKey;
-      freshPages = sharePOIPages(result.poisByPW);
+      freshPages = compiled?.read ?? sharePOIPages(result.poisByPW);
     }
     } // end telescope path
 
@@ -668,40 +682,25 @@ async function runDynamicMapRequest(
         console.warn("[DynamicMap] Terrain preparation unavailable:", error));
     }
 
-    // 4. Stamp orb POIs with collected flag based on current unlock state.
-    //    Daily seed: NEVER mark as collected — always show orbs with spells inside,
-    //    since players want to see where all the spells are.
-    //    Non-daily: mark collected orbs as empty (spell already taken in a prior run).
-    const ORB_UNLOCK_KEYS = [
-      "sea_lava", "crumbling_earth", "tentacle", "nuke", "necromancy",
-      "bomb_holy", "spiral_shot", "cloud_thunder", "firework",
-      "exploding_deer", "material_cement",
-    ];
-    if (unlocks && !isDaily) {
-      const unlockSet = new Set(unlocks);
-      for (const pois of Object.values(result.poisByPW)) {
-        let orbCounter = 0;
-        for (const poi of pois) {
-          if (poi.type === "item" && poi.item === "orb") {
-            // Assign orbIndex if missing (e.g. from old cached data)
-            if ((poi as any).orbIndex == null) (poi as any).orbIndex = orbCounter;
-            const idx = (poi as any).orbIndex;
-            const key = typeof idx === "number" ? ORB_UNLOCK_KEYS[idx] : (poi as any).unlockKey;
-            (poi as any).collected = key ? unlockSet.has(key) : false;
-            orbCounter++;
-          }
-        }
-      }
-    }
+    if (!compiled) applyOrbCollection(result.poisByPW, unlocks, isDaily);
 
-    await assignPoiIds(result.poisByPW, signal);
+    // Terrain and artwork can already consume the final scene coordinates.
+    // Only marker projection, persistence and search need stable link IDs.
+    const feed = parallel && freshPages ? startMarkerFeed(result, signal, freshPages) : undefined;
+    const inventory = compiled ? sendInventoryPages(compiled, signal, feed) : assignPoiIds(result.poisByPW, signal, feed);
+    if (parallel) void inventory.catch(() => {}); // Joined by the owning render below.
+    else await inventory;
     if (myToken !== generationToken) return null;
-    // Wait for stable link IDs before either reader starts packing pages.
-    if (freshPages) {
+    const save = () => {
       const saveStarted = performance.now();
-      saving = cacheGeneration(cacheKey, seed, result, undefined, freshPages).then(() => {
+      return cacheGeneration(cacheKey, seed, result, undefined, freshPages, feed ? tryWorldSave : undefined).then(() => {
         performance.measure?.("noitamap.generation.persistence", { start: saveStarted });
       }).catch((e) => console.warn("[DynamicMap] Cache write failed:", e));
+    };
+    if (freshPages) {
+      saving = parallel ? inventory.then(() => {
+        if (myToken === generationToken) return save();
+      }, () => {}) : save();
     }
     if (bakedData?.generation && bakedData.probe.baked) {
       // Offline reports use these same deep-link IDs. Snapshot the completed
@@ -718,10 +717,11 @@ async function runDynamicMapRequest(
     // generation may stage results, and only a completed render publishes.
     const world = result.worldCacheKey;
     let prepared: DynamicPOI[] | undefined;
-    const search = onPOIsReady && opts.onPreparePOIs ? publishSearchPOIs(result, pois => {
+    const stageSearch = () => publishSearchPOIs(result, pois => {
       opts.onPreparePOIs!(pois, world);
       prepared = pois;
-    }, myToken).catch(error => {
+    }, myToken);
+    const search = onPOIsReady && opts.onPreparePOIs ? (parallel ? inventory.then(stageSearch) : stageSearch()).catch(error => {
       if (myToken === generationToken) console.warn("[DynamicMap] Retrying search preparation after render:", error);
     }) : undefined;
 
@@ -757,7 +757,8 @@ async function runDynamicMapRequest(
     }
     await backgroundReady;
     if (myToken !== generationToken) return null;
-    await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, cacheKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain, recentScenes, freshPages);
+    await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, cacheKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain, recentScenes, freshPages,
+      parallel ? inventory : undefined);
     if (myToken !== generationToken) return null;
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);
     lastResult = result;
@@ -830,6 +831,7 @@ async function runDynamicMapRequest(
       console.error("[DynamicMap] Pipeline failed:", err);
     return null;
   } finally {
+    finishInputSample?.();
     // A superseded request does not own the replacement map's loading state.
     if (myToken === generationToken) onLoadingChange?.(false);
   }

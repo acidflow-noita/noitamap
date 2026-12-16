@@ -50,7 +50,8 @@ function edgeCanvas() {
  * edge pass in fixed world coordinates. One completed patch can be drawn at
  * any magnification. Bare baked DZIs already contain these pixels. */
 export function createWorldEdgeDetail(result: GenerationResult, load: () => Promise<SceneEdgeWorld>,
-  masks: () => Promise<StaticTerrainMask[]>, redraw: () => void, partPrefix?: string, openingOwner?: object, newWorld = false) {
+  masks: () => Promise<StaticTerrainMask[]>, redraw: () => void, partPrefix?: string, openingOwner?: object,
+  newWorld = false, edgeBudget?: number) {
   const bounds = { left: (Math.min(...result.parallelWorlds) * result.worldSize - result.worldCenter) * 512,
     right: ((Math.max(...result.parallelWorlds) + 1) * result.worldSize - result.worldCenter) * 512,
     top: WORLD_TOP - WORLD_HEIGHT, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
@@ -66,7 +67,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   // Keep sparse world pixels for the seed's lifetime. Only the decoded canvas
   // cache is evicted; returning never calls the material generator a second time.
   const cached = new Map<string, EdgePixels | null>();
-  const pool = typeof Worker === 'undefined' ? undefined : sharedCpuTerrainPool();
+  const pool = typeof Worker === 'undefined' ? undefined : sharedCpuTerrainPool(edgeBudget);
+  const lanes = edgeBudget ?? pool?.limit ?? 1;
   const lifetime = new AbortController();
   let workerContext: TerrainWorkerContext | undefined, workerFailed = false;
   let fallbackReader: ReturnType<typeof createEdgeMaterialReader> | undefined;
@@ -85,7 +87,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       const field = await load();
       if (disposed || !field.current() || workerContext) return;
       const slot = context(field);
-      await Promise.all(Array.from({ length: pool.limit }, () => pool.ready(slot, lifetime.signal, 1000)));
+      await Promise.all(Array.from({ length: lanes }, () => pool.ready(slot, lifetime.signal, 1000)));
     };
     const idle = () => { void prepare().catch(() => {}); };
     if (typeof requestIdleCallback === 'function') requestIdleCallback(idle, { timeout: 500 });
@@ -242,7 +244,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       // This identity was just generated. Do not compete with its upload
       // write by reading patches which have never existed.
       newWorld = false;
-      pool?.prepareEdgeWorkers(missing.length);
+      pool?.prepareEdgeWorkers(Math.min(lanes, missing.length));
     } else if (world && partPrefix && missing.length) {
       // A slow or unavailable disk must never hold the camera. Late hits can
       // still satisfy patches the workers haven't reached.
@@ -264,7 +266,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         if (pause) await pause;
       }
     }
-    await Promise.all(Array.from({ length: Math.min(ready.length, pool?.limit ?? 1) }, lane));
+    await Promise.all(Array.from({ length: Math.min(ready.length, lanes) }, lane));
     if (world && partPrefix && fresh.size) void saveWorldParts(world, partPrefix, fresh);
   }
   // Complete a geographic area once. Zooms inside it share the same native

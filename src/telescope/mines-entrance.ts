@@ -261,7 +261,7 @@ export function entranceTileKey(parts: PixelScene[], tile: { variantKey?: string
 
 type PersistEntrance = (blob: Blob, width: number, height: number) => Promise<void>;
 export async function renderEntranceTile(tile: PixelScene, layers: Layers, result: PaintWorld,
-  world?: SceneEdgeWorld, persist?: PersistEntrance) {
+  world?: SceneEdgeWorld, persist?: PersistEntrance, publish?: import('./scene-bitmap-storage').PublishBitmap) {
   const { paint, readRGBA, writeRGBA, sceneMaterialGrid, paintWorldSceneEdges, pad } = await entrancePainter();
   const { width, height } = tile, pixels = new Uint8ClampedArray(width * height * 4);
   const footprints = world ? new Uint8Array(width * height) : undefined;
@@ -294,10 +294,11 @@ export async function renderEntranceTile(tile: PixelScene, layers: Layers, resul
     await paintWorldSceneEdges(pixels, width, top * width + left, tile.x + left, tile.y + top,
       right - left, bottom - top, world, grids, i => !!footprints[i]);
   }
-  return !world || world.current() ? entranceBitmap(width, height, pixels, persist) : null;
+  return !world || world.current() ? entranceBitmap(width, height, pixels, persist, publish) : null;
 }
 
-async function entranceBitmap(width: number, height: number, pixels: Uint8ClampedArray, persist?: PersistEntrance) {
+async function entranceBitmap(width: number, height: number, pixels: Uint8ClampedArray, persist?: PersistEntrance,
+  publish?: import('./scene-bitmap-storage').PublishBitmap) {
   const canvas = new OffscreenCanvas(width, height);
   let saving = false;
   const release = () => { canvas.width = canvas.height = 0; };
@@ -307,6 +308,7 @@ async function entranceBitmap(width: number, height: number, pixels: Uint8Clampe
     image.data.set(pixels);
     ctx.putImageData(image, 0, 0);
     const bitmap = await createImageBitmap(canvas);
+    publish?.(bitmap, width, height, 'composite');
     const encoding = encodeSceneBitmap(ctx).catch(() => null);
     if (persist) {
       // The complete bitmap is already drawable. Keep the source alive only

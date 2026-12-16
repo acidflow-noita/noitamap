@@ -1,4 +1,6 @@
 import { loadOnce } from './load-once';
+import { pipelineBudget, useParallelPipeline } from './parallel-pipeline';
+import type { IndexedMaterialGrid } from './terrain-upload-cache';
 import { packClipInputs } from './clipping-transfer';
 import { probeDirectTerrainContext } from "./direct-terrain-capability";
 import type {
@@ -20,7 +22,7 @@ const gpuReady = loadOnce(() => import('./terrain-gpu-ready'));
 type Pending = {
   resolve: (value: any) => void;
   reject: (error: unknown) => void;
-  progress: () => void;
+  progress: (data: { token?: number; lattice?: IndexedMaterialGrid }) => void;
   cleanup: () => void;
   cancelled: boolean;
 };
@@ -51,7 +53,7 @@ export class InstantTerrainWorkerClient {
         return;
       }
       if (data.progress === true) {
-        if (!entry.cancelled) entry.progress();
+        if (!entry.cancelled) entry.progress(data);
         return;
       }
       this.pending.delete(data.id);
@@ -75,6 +77,7 @@ export class InstantTerrainWorkerClient {
     payload: any = {},
     signal?: AbortSignal,
     transfer: Transferable[] = [],
+    onGrid?: (lattice: IndexedMaterialGrid) => void,
   ): Promise<any> {
     if (this.failed) return Promise.reject(this.failed);
     if (signal?.aborted) return Promise.reject(signal.reason);
@@ -100,7 +103,10 @@ export class InstantTerrainWorkerClient {
         type === "render" || type === "frame" ? this.renderTimeoutMs : this.timeoutMs,
       );
       let timeout = startTimeout();
-      const progress = () => { clearTimeout(timeout); timeout = startTimeout(); };
+      const progress: Pending['progress'] = data => {
+        clearTimeout(timeout); timeout = startTimeout();
+        if (data.lattice && data.token === payload.token) onGrid?.(data.lattice);
+      };
       const cleanup = () => {
         clearTimeout(timeout);
         signal?.removeEventListener("abort", abort);
@@ -137,6 +143,7 @@ export class InstantTerrainWorkerClient {
 interface Slot {
   viewportProgram?: import('./gpu-viewport-compositor').ViewportProgram;
   materialGrid?: Promise<import("./world-material-sampler").SampledLattice | undefined>;
+  earlyGrid?: Promise<IndexedMaterialGrid>;
   released?: boolean;
   direct?: boolean;
   probe?: ReturnType<typeof probeDirectTerrainContext>;
@@ -208,7 +215,9 @@ export function primeViewportClipping(gen: GLTerrainGeneration, deps: GLTerrainD
     return;
   }
   if (!slot.worker || slot.token !== slot.clippingToken) return;
-  const job = slot.worker.clipData(token, inputs, viewportBounds(gen, deps), signal)
+  const bounds = viewportBounds(gen, deps);
+  const spare = slot.earlyGrid && deps.tryWorldClip?.(inputs, bounds, signal);
+  const job = (spare ?? slot.worker.clipData(token, inputs, bounds, signal))
     .catch(() => undefined); // The owning renderer can still prepare the masks normally.
   clippingJobs.set(inputs, { token, job });
 }
@@ -221,17 +230,28 @@ function selectDirectContext(slot: Slot) {
   return slot.probe;
 }
 
+/** Only a live matching preparation may replace the bridge's upload barrier.
+ * If the worker cannot index this lattice, the same call joins the full upload. */
+export function hasEarlyMaterialGrid(gen: GLTerrainGeneration) {
+  const slot = sharedSlot;
+  return !!slot?.earlyGrid && !!slot.prepared && !slot.released && slot.seed === gen.seed &&
+    slot.layers === gen.tileLayers && slot.biomes === gen.biomeData;
+}
+
 export async function getWorldMaterialGrid(gen: GLTerrainGeneration, waitForUpload = true) {
   const slot = sharedSlot;
   if (!slot?.prepared || slot.layers !== gen.tileLayers || slot.biomes !== gen.biomeData) return;
+  if (slot.earlyGrid && slot.seed !== gen.seed) return;
   if (!waitForUpload && !slot.materialsReady) return;
+  if (slot.materialGrid) return slot.materialGrid;
   const token = slot.token;
-  return slot.materialGrid ??= slot.prepared.then(async base => {
+  const normal = slot.prepared.then(async base => {
     if (slot.token !== token || slot.released) return;
     if (!base.worker) return base.resources?.materialLattice;
     const { lattice } = await base.worker.request("material-grid", { token });
     return lattice;
   });
+  return slot.materialGrid = slot.earlyGrid ? Promise.race([slot.earlyGrid, normal]) : normal;
 }
 
 export async function getInstantLiquidClipping(seed: number): Promise<import('./terrain-viewport-compositor').TerrainViewportInputs | null> {
@@ -271,15 +291,20 @@ function getSlot(): Slot {
 /** A confirmed miss needs these modules after layout. Load them alongside
  * the generator without starting a GL context, world or render job. The
  * presentation initializer has already installed the archive interceptors. */
-export function preloadTerrainModules(): void {
+export function preloadTerrainModules(seed?: number): void {
   const slot = getSlot();
   if (slot.released || slot.direct === false) return;
   void Promise.allSettled([sharedTerrain(), viewportCompositor(), gpuReady(),
     liquidSurfaces(), import('./world-material-sampler')]);
-  if (slot.worker || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return;
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return;
   try {
-    slot.worker = new InstantTerrainWorkerClient();
-    void slot.worker.request('modules').catch(() => {});
+    if (!slot.worker) {
+      slot.worker = new InstantTerrainWorkerClient();
+      void slot.worker.request('modules').catch(() => {});
+    }
+    // Modifier grids depend on the seed alone. Compute them on the idle
+    // terrain thread while the generation worker chooses the Wang tiles.
+    if (seed !== undefined) void slot.worker.request('seed-grids', { seed }).catch(() => {});
   } catch { /* Normal preparation handles unavailable workers. */ }
 }
 
@@ -457,7 +482,7 @@ export async function prepareInstantTerrain(
   deps: GLTerrainDeps,
   plane: VerticalPlane = 0,
   signal?: AbortSignal,
-  { workerOnly = false, freshLayout = false } = {},
+  { workerOnly = false, freshLayout = false, daily = false } = {},
 ): Promise<any> {
   signal?.throwIfAborted();
   if (plane !== -1 && plane !== 0 && plane !== 1)
@@ -490,6 +515,10 @@ export async function prepareInstantTerrain(
     slot.clippingToken = restore ? token : undefined;
     slot.materialsReady = false;
     slot.materialGrid = undefined;
+    let deliverGrid: ((grid: IndexedMaterialGrid) => void) | undefined;
+    const streamGrid = freshLayout && !daily && !!gen.worldCacheKey && !gen.isNGP && (gen.gameMode ?? 'normal') === 'normal' &&
+      (gen.parallelWorlds?.length ?? 0) > 1 && useParallelPipeline();
+    slot.earlyGrid = streamGrid ? new Promise(resolve => { deliverGrid = resolve; }) : undefined;
     slot.token = token;
     slot.layers = gen.tileLayers;
     slot.biomes = gen.biomeData;
@@ -536,15 +565,28 @@ export async function prepareInstantTerrain(
           const layers = prepared.tileLayers.map(serializeTileLayer);
           const transfer = layers.map(layer => layer.buffer).filter((value): value is ArrayBuffer => value !== null);
           slot.clippingToken = token;
+          let received: IndexedMaterialGrid | undefined;
           const data = await slot.worker.request('prepare', { token, limit, generation: {
             seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode, tileLayers: layers,
-            biomeData: prepared.biomeData, liquidMaterialIds,
-            parallelPlants: (gen.parallelWorlds?.length ?? 0) > 1 &&
+            biomeData: prepared.biomeData, liquidMaterialIds, streamGrid,
+            parallelPlants: streamGrid ? pipelineBudget().helpers : (gen.parallelWorlds?.length ?? 0) > 1 &&
               typeof navigator !== 'undefined' && navigator.maxTouchPoints === 0 && navigator.hardwareConcurrency >= 8,
-          } }, undefined, transfer);
+          } }, undefined, transfer, streamGrid ? lattice => {
+            if (received || slot.token !== token || slot.released || !slot.prepared) return;
+            // A new caller may join this exact preparation even after its
+            // original caller aborts. Keep the transfer for the final upload.
+            received = lattice;
+            if (![...preparing].some(caller => !caller.signal?.aborted)) return;
+            deliverGrid?.(lattice);
+            performance.mark?.('noitamap.world.materials.ready');
+          } : undefined);
           current();
           if (!data.upload) throw new Error('GPU terrain preparation returned no resource data');
           upload = data.upload;
+          if (received) {
+            upload.engine.lattice = received;
+            upload.pairs = received.pairs;
+          }
         }
         slot.clippingToken = token;
         if (slot.bareMain) { slot.main = Object.assign(new deps.GLTerrainRenderer(), slot.main); slot.bareMain = false; }
@@ -644,6 +686,7 @@ export async function prepareInstantTerrain(
     })().catch((error) => {
       if (slot.token === token) {
         slot.prepared = undefined;
+        slot.earlyGrid = slot.materialGrid = undefined;
         slot.handles.clear();
       }
       throw error;
@@ -776,7 +819,7 @@ export async function prepareInstantTerrain(
           if (slot.token !== token) return;
           slot.token = ++nextToken;
           slot.prepared = undefined;
-          slot.layers = slot.biomes = slot.materialGrid = undefined;
+          slot.layers = slot.biomes = slot.materialGrid = slot.earlyGrid = undefined;
           slot.handles.clear();
           if (base.worker)
             void base.worker.request("invalidate", { token }).catch(() => {});

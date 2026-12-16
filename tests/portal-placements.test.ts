@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { decode } from 'fast-png';
-import { collectPortals, type PortalSeed } from '../src/portals/placements';
+import { collectPortals, preparePortalPlacements, type PortalSeed } from '../src/portals/placements';
 import catalog from '../src/portals/assets/effects.json';
 import rules from '../src/portals/placements.json';
 import cube from './fixtures/search/786433191-meditation-cube.json';
@@ -14,6 +14,19 @@ function normalPixels(){
   return pixels;
 }
 describe('verified portal placement',()=>{
+  it('hands off the mixed scene, inventory and biome list once to the same generated world',()=>{
+    const buried={item:'buried_eye_teleporter',x:-440,y:234};
+    const pois=[{item:'ordinary',x:0,y:0},buried];
+    const input=seed({poisByPW:{'0,0':pois},biomeData:{pixels:normalPixels()},
+      pixelScenesByPW:{'0,0':[scene('temple/altar_top_water',-1536,984)]}});
+    const expected=collectPortals(input);
+    const prepared=preparePortalPlacements(input,[buried]);
+    expect(prepared).toStrictEqual(expected);
+    expect(collectPortals({...input})).not.toBe(prepared);
+    expect(collectPortals(input)).toBe(prepared);
+    pois.pop();
+    expect(collectPortals(input)).toHaveLength(expected.length-1);
+  });
   it('uses each scene marker including the two-pixel basin variation, without changing loot',()=>{
     const input=seed({pixelScenesByPW:{'0,0':[scene('temple/altar_top',-1536,984),scene('temple/altar_top_water',0,984),scene('temple/altar_top_ending',0,12760)]}});
     const before=structuredClone(input),points=collectPortals(input);

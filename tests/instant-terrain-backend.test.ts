@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 
 const liquidSetup = vi.hoisted(() => ({ probe: vi.fn(), ids: vi.fn() }));
+vi.mock('../src/telescope/parallel-pipeline', () => ({ useParallelPipeline: () => true, pipelineBudget: () => ({ helpers: 3 }) }));
 vi.mock('../src/telescope/direct-terrain-capability', () => ({ probeDirectTerrainContext: liquidSetup.probe }));
 vi.mock('../src/telescope/liquid-surfaces', () => ({ loadLiquidMaterialIds: liquidSetup.ids }));
 
@@ -12,8 +13,12 @@ vi.mock("../src/telescope/terrain-shader-prewarm", () => ({
 vi.mock("../src/telescope/shared-instant-terrain", () => ({
   SharedInstantTerrainResources: class {
     constructor(readonly renderer: any) {}
+    materialLattice?: unknown;
     get stats() { return { planeCount: 3 }; }
-    async ensureResources(...args: any[]) { return this.renderer.ensureResources(...args); }
+    async ensureResources(...args: any[]) {
+      this.materialLattice = args[2]?.upload?.engine?.lattice;
+      return this.renderer.ensureResources(...args);
+    }
     setPlane(plane: number) { this.renderer.setPlane(plane); }
     render(view: any) { return this.renderer.render(view); }
     invalidate() { this.renderer.invalidate(); }
@@ -206,6 +211,80 @@ it('passes the already loaded liquid classification to the CPU preparation worke
   expect(renderer.backend).toBe('main-gpu');
   expect(liquidSetup.ids).toHaveBeenCalledOnce();
   releaseInstantTerrainBackend();
+});
+
+it('lets fresh multiworld edges use the same indexed grid before the complete texture upload', async () => {
+  const d = deps(); directContext(d);
+  const { prepareInstantTerrain, getWorldMaterialGrid, hasEarlyMaterialGrid, releaseInstantTerrainBackend } =
+    await import('../src/telescope/instant-terrain-backend');
+  const gen = { ...generation(), worldCacheKey: 'fresh', parallelWorlds: [0, -1, 1] };
+  try {
+    const preparing = prepareInstantTerrain(gen, d, 0, undefined, { freshLayout: true });
+    expect(hasEarlyMaterialGrid(gen)).toBe(true);
+    expect(hasEarlyMaterialGrid({ ...gen, tileLayers: gen.tileLayers.slice() })).toBe(false);
+    const edges = getWorldMaterialGrid(gen);
+    await vi.waitFor(() => expect(TestWorker.instances[0]?.sent[0]?.generation.streamGrid).toBe(true));
+    const worker = TestWorker.instances[0], { id, token } = worker.sent[0];
+    const lattice = { GW: 1, GH: 1, chunkCovered: Uint8Array.of(1),
+      pairs: { width: 1, height: 2, indices: Uint8Array.of(0), data: Float32Array.of(1, 8) } };
+    worker.reply({ id, token: token - 1, progress: true, lattice: { wrong: true } });
+    worker.reply({ id, token, progress: true, lattice });
+    expect(await edges).toBe(lattice);
+    expect(d.build).not.toHaveBeenCalled();
+    expect(await getWorldMaterialGrid(gen, false)).toBeUndefined();
+    worker.reply({ id, upload: { engine: {} } });
+    await preparing;
+    expect(d.build).toHaveBeenCalledWith(expect.anything(), expect.anything(),
+      expect.objectContaining({ upload: { engine: { lattice }, pairs: lattice.pairs } }));
+    expect(await getWorldMaterialGrid(gen)).toBe(lattice);
+  } finally { releaseInstantTerrainBackend(); }
+});
+
+it('ignores a late lattice after replacement and unblocks readers if streaming is unavailable', async () => {
+  const d = deps(); directContext(d);
+  const { prepareInstantTerrain, getWorldMaterialGrid, releaseInstantTerrainBackend } =
+    await import('../src/telescope/instant-terrain-backend');
+  const gen = { ...generation(), worldCacheKey: 'first', parallelWorlds: [0, -1, 1] };
+  try {
+    const preparing = prepareInstantTerrain(gen, d, 0, undefined, { freshLayout: true });
+    const edges = getWorldMaterialGrid(gen);
+    await vi.waitFor(() => expect(TestWorker.instances[0]?.sent[0]?.generation.streamGrid).toBe(true));
+    const worker = TestWorker.instances[0], { id, token } = worker.sent[0];
+    const replacement = { ...gen, ...generation(2), worldCacheKey: 'second' };
+    const next = prepareInstantTerrain(replacement, d, 0, undefined, { freshLayout: true });
+    const nextEdges = getWorldMaterialGrid(replacement);
+    worker.reply({ id, token, progress: true, lattice: { wrong: true } });
+    worker.reply({ id, upload: { engine: {} } });
+    await Promise.all([expect(preparing).rejects.toMatchObject({ name: 'AbortError' }),
+      expect(edges).rejects.toMatchObject({ name: 'AbortError' })]);
+    await vi.waitFor(() => expect(worker.sent[1]?.generation.streamGrid).toBe(true));
+    const dense = { cov: Float32Array.of(1), mat: Uint16Array.of(8) };
+    worker.reply({ id: worker.sent[1].id, upload: { engine: { lattice: dense } } });
+    await next;
+    expect(await nextEdges).toBe(dense);
+  } finally { releaseInstantTerrainBackend(); }
+});
+
+it('preserves the transferred grid for a caller joining the same cancelled preparation before upload', async () => {
+  const d = deps(); directContext(d);
+  const { prepareInstantTerrain, getWorldMaterialGrid, releaseInstantTerrainBackend } =
+    await import('../src/telescope/instant-terrain-backend');
+  const gen = { ...generation(), worldCacheKey: 'fresh', parallelWorlds: [0, -1, 1] };
+  const abort = new AbortController();
+  try {
+    const first = prepareInstantTerrain(gen, d, 0, abort.signal, { freshLayout: true });
+    await vi.waitFor(() => expect(TestWorker.instances[0]?.sent[0]?.generation.streamGrid).toBe(true));
+    const worker = TestWorker.instances[0], { id, token } = worker.sent[0];
+    abort.abort();
+    const lattice = { pairs: { indices: Uint8Array.of(1), data: Float32Array.of(0, 4) } };
+    worker.reply({ id, token, progress: true, lattice });
+    const next = prepareInstantTerrain(gen, d);
+    const edges = getWorldMaterialGrid(gen);
+    worker.reply({ id, upload: { engine: {} } });
+    await Promise.all([expect(first).rejects.toMatchObject({ name: 'AbortError' }), next]);
+    expect(await edges).toBe(lattice);
+    expect(worker.sent).toHaveLength(1);
+  } finally { releaseInstantTerrainBackend(); }
 });
 
 it('restores the live cave texture for the requested seed without a new terrain build', async () => {

@@ -1,7 +1,8 @@
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
+import { PAGE_ITEMS } from './generation-page';
 import type { GenerationResult, POI } from './telescope-adapter';
 
-function assignId(poi: POI, prefix: string, index: number) {
+export function assignId(poi: POI, prefix: string, index: number) {
   if (!poi.id) {
     const type = poi.type || 'unknown';
     const x = Math.round(poi.x || 0), y = Math.round(poi.y || 0);
@@ -21,7 +22,8 @@ function assignId(poi: POI, prefix: string, index: number) {
 
 /** Shared map links include the plane and every original array index. Use
  * the same path for generated, cached, published and alternate unlock views. */
-export async function assignPoiIds(worlds: GenerationResult['poisByPW'], signal: AbortSignal) {
+export async function assignPoiIds(worlds: GenerationResult['poisByPW'], signal: AbortSignal,
+  pageReady?: (world: string, offset: number) => void) {
   const checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
   for (const [world, pois] of Object.entries(worlds)) {
     const prefix = `pw_${world.replace(/,/g, '_')}`;
@@ -35,6 +37,9 @@ export async function assignPoiIds(worlds: GenerationResult['poisByPW'], signal:
         }
       }
       assignId(pois[i], prefix, i);
+      // A reader may only see a complete page, including IDs on nested loot.
+      if (pageReady && ((i + 1) % PAGE_ITEMS === 0 || i + 1 === pois.length))
+        pageReady(world, i - i % PAGE_ITEMS);
     }
   }
 }

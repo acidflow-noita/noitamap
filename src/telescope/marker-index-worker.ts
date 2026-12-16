@@ -1,35 +1,50 @@
 import { readMarkerTransfer, type MarkerTransfer } from './marker-transfer';
 import { MarkerRecords, type PackedMarkers } from './marker-records';
+import { MarkerStream } from './marker-member';
 import { saveWorldParts } from './prepared-world-cache';
 import type { POI } from './telescope-adapter';
 import { fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 import type { PortalPlacement } from '../portals/placements';
 
-type Settings = { type: 'start'; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
+type Settings = { type: 'start'; streaming?: boolean; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
   worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean };
 type Request = (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[] };
 let settings: Settings;
 const items: MarkerItem[] = [];
 let records = new MarkerRecords();
+let stream: MarkerStream | undefined;
+let failed = false;
 
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
+  // A failed lease is always terminated. Ignore any queued finish while
+  // its error travels back, so a partial table can never reach IndexedDB.
+  if (failed) return;
   try {
     if (data.type === 'start') {
       const atlas = data.atlas ?? settings?.atlas;
       if (!atlas) throw new Error('Missing marker atlas');
       settings = { ...data, atlas };
+      if (data.streaming) {
+        stream = new MarkerStream(atlas, data.groups, data.skipCreatures);
+        records = stream.records;
+      }
     } else if (data.type === 'group') {
+      if (stream) {
+        await stream.project(data.batch, settings.groups[data.group][0], data.pw, settings.worldCenter, data.group, data.offset);
+        return;
+      }
       const origins = new WeakMap<POI, POI>();
       const batch = readMarkerTransfer(data.batch, settings.groups[data.group][0], data.offset);
       const group = await projectMarkerGroup(batch, data.pw, settings.worldCenter, settings.atlas, settings.skipCreatures, undefined, origins);
       records.append(group, data.group, data.offset, batch, origins);
       for (const item of group) items.push(item);
     } else {
-      const fixed = fixedMarkers(settings, data.portals, items);
-      items.push(...fixed);
+      const fixed = fixedMarkers(settings, data.portals, items, stream?.known);
+      if (!stream) items.push(...fixed);
       records.append(fixed, -1, 0, []);
-      const bounds = await prepareMarkerBounds(items, settings.atlas, settings.part ? undefined : settings.worldCacheKey);
+      const bounds = stream?.index() ?? await prepareMarkerBounds(items, settings.atlas, settings.part ? undefined : settings.worldCacheKey);
       const packed = records.finish(settings.groups, bounds);
+      stream = undefined;
       items.length = 0;
       records = new MarkerRecords();
       // The owner already checked for a saved projection (or is building
@@ -44,6 +59,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       self.postMessage({ packed }, { transfer: [packed.bounds.data, packed.coordinates.buffer, packed.references.buffer] });
     }
   } catch (error) {
+    if (settings?.streaming) failed = true;
     self.postMessage({ error: String(error) });
   }
 };

@@ -1,6 +1,7 @@
 import { finalizeGeneration } from "./finalize-generation";
 import type { SharedPOIPages } from './generation-page';
-import { OptionalCacheDatabase, warnCacheFailure } from "./cache-storage";
+import { storage, STORE_NAME, RENDER_STORE_NAME, SCENE_BITMAP_STORE_NAME, MAX_AGE_MS } from "./snapshot-storage";
+import { warnCacheFailure } from "./cache-storage";
 import { serializeTileLayer, restoreTileLayer, type CachedTileLayer } from "./tile-layer-cache";
 import { telescopeCacheKey } from "./cache-identity";
 import { obsoleteBakedSnapshot } from "./baked-placements";
@@ -17,14 +18,7 @@ import { expireGenerationCache, GENERATION_READ_WAIT_MS, matchesGenerationProof,
  * Expires requested generations older than 30 days.
  */
 
-const DB_NAME = "noitamap-telescope";
-const DB_VERSION = 14; // invalidate scene pixels/geometry derived from raw asset fallbacks
-const STORE_NAME = "generations";
-const RENDER_STORE_NAME = "biome_renders";
-const SCENE_BITMAP_STORE_NAME = "pixel_scene_bitmaps";
 const SCENE_BITMAP_PREFIX = "scene-rgba-v2/";
-const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
-
 
 export interface CachedBiomeRender {
   /** "${cacheKey}|${pw},${pvt}" */
@@ -39,7 +33,7 @@ export interface CachedBiomeRender {
   osdWidth: number;
 }
 
-interface CachedGeneration {
+export interface CachedGeneration {
   bakedPublication?: string;
   sage?: unknown;
   reportInventory?: ReportInventorySnapshot;
@@ -80,23 +74,6 @@ interface CachedGeneration {
     }>
   >;
 }
-
-// Older schemas contain invalid geometry and, before v9, duplicate raw scene
-// pixels. Retire their database before opening stores; do not read or delete
-// those potentially huge values inside an upgrade transaction. Valid v14
-// caches are reused, so this change does not cold-start existing users.
-const storage = new OptionalCacheDatabase(DB_NAME, DB_VERSION, db => {
-  if (!db.objectStoreNames.contains(STORE_NAME)) {
-    db.createObjectStore(STORE_NAME, { keyPath: "cacheKey" });
-  }
-  if (!db.objectStoreNames.contains(RENDER_STORE_NAME)) {
-    const renderStore = db.createObjectStore(RENDER_STORE_NAME, { keyPath: "renderKey" });
-    renderStore.createIndex("cacheKey", "cacheKey", { unique: false });
-  }
-  if (!db.objectStoreNames.contains(SCENE_BITMAP_STORE_NAME)) {
-    db.createObjectStore(SCENE_BITMAP_STORE_NAME, { keyPath: "key" });
-  }
-}, undefined, undefined, 14);
 
 const expiring = new Map<string, Promise<void>>();
 
@@ -207,7 +184,7 @@ export function readAheadGeneration(identity: PreviousGeneration, signal: AbortS
  * Only stores raw data (buffers, biome pixels, POIs) — no canvas blobs.
  */
 export async function cacheGeneration(cacheKey: string, seed: number, result: any, bakedPublication?: string,
-  shared?: SharedPOIPages): Promise<void> {
+  shared?: SharedPOIPages, trySave?: import("./pw-worker-pool").ParallelWorldWorkerPool["trySave"]): Promise<void> {
   cacheKey = telescopeCacheKey(cacheKey);
   try {
     const db = await openDB();
@@ -271,6 +248,21 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
 
     const nonce = !bakedPublication && entry.dailySeed === false && result.worldCacheKey &&
       entry.tileLayers.length && entry.parallelWorlds.length > 1 && readAheadMode() ? crypto.randomUUID() : undefined;
+    if (trySave && shared && !bakedPublication) {
+      const job = trySave(entry, shared, nonce);
+      if (job) {
+        try {
+          await job;
+          performance.mark?.('noitamap.generation.snapshot-worker');
+          return;
+        } catch {
+          // The serialized layers belong to the worker after dispatch.
+          // Recreate them only for the exceptional foreground retry.
+          entry.tileLayers = result.tileLayers.map(serializeTileLayer);
+          shared = undefined;
+        }
+      }
+    }
     if (await writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce, shared)) {
       console.log(`[TileCache] Cached generation for key ${cacheKey}`);
     }

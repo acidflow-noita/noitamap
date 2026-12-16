@@ -250,3 +250,23 @@ it.each([{ hardwareConcurrency: 4 }, { maxTouchPoints: 1 }, { deviceMemory: 4 },
     expect(requestIdleCallback).not.toHaveBeenCalled();
     expect([...fixture.records.values()].some(r => r.nonce)).toBe(false);
   });
+
+it.each(['delivered', 'lost'] as const)('commits the same snapshot when the worker reply is %s', async state => {
+  const { sharePOIPages } = await import('../src/telescope/generation-page');
+  const { packedSnapshot, writePackedSnapshot } = await import('../src/telescope/snapshot-storage');
+  const world = generated();
+  await api.cacheGeneration(key, 42, world);
+  const before = await api.getCachedGeneration(key);
+  const read = sharePOIPages(world.poisByPW);
+  read('0,0', 0);
+  const writer = vi.fn(async (...args: Parameters<typeof packedSnapshot>) => {
+    const value = packedSnapshot(...args);
+    const packet = structuredClone(value, { transfer: [value.entry.tileLayers[0].buffer!] });
+    if (state === 'lost') throw Error('worker stopped');
+    await writePackedSnapshot(packet);
+  });
+  await api.cacheGeneration(key, 42, world, undefined, read, writer);
+  expect(writer).toHaveBeenCalledOnce();
+  expect(await api.getCachedGeneration(key)).toStrictEqual(before);
+  expect(world.tileLayers[0].buffer.byteLength).toBe(2);
+});

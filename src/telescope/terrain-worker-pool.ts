@@ -66,7 +66,11 @@ const cancelled = () =>
  * one initialized plane each; idle workers can be reassigned when the viewport
  * moves. All queues use absolute viewport priority, not FIFO per plane. */
 export class TerrainWorkerPool {
-  readonly limit: number;
+  private capacity: number;
+  get limit() { return this.capacity; }
+  allowEdgeWorkers(count: number) {
+    if (Number.isInteger(count) && count <= 6) this.capacity = Math.max(this.capacity, count);
+  }
   private createWorker: () => TerrainWorkerPort;
   private contexts = new Set<TerrainWorkerContext>();
   private slots: Slot[] = [];
@@ -80,7 +84,7 @@ export class TerrainWorkerPool {
   constructor(limit: number, createWorker: () => TerrainWorkerPort) {
     if (!Number.isSafeInteger(limit) || limit < 1)
       throw new Error("Invalid terrain worker limit");
-    this.limit = limit;
+    this.capacity = limit;
     this.createWorker = createWorker;
   }
   context(generation: any): TerrainWorkerContext {

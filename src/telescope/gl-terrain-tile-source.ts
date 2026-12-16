@@ -18,6 +18,7 @@ const TILE_SIZE = 512;
 const WORLD_CENTER_Y = 14 * 512;
 
 export interface GLTerrainDeps {
+  tryWorldClip?: import('./pw-worker-pool').ParallelWorldWorkerPool['tryClip'];
   GLTerrainRenderer: any;
   initMaterialAtlas: () => Promise<unknown>;
   getWorldCenter: (isNGP: boolean, gameMode?: string) => number;

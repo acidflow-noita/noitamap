@@ -79,7 +79,7 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T, sha
  * A failed page rolls back both replacement and deletion. */
 export async function writeGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, entry: T, validSince = 0,
-  nonce?: string, shared?: SharedPOIPages,
+  nonce?: string, shared?: SharedPOIPages, writeDepth = WRITE_DEPTH,
 ): Promise<boolean> {
   const transaction = db.transaction(storeName, 'readwrite');
   const complete = storage.complete(transaction);
@@ -108,7 +108,7 @@ export async function writeGenerationCache<T extends GenerationEntry>(
       // A later synchronous clone failure also aborts already queued pages.
       void request.catch(() => {});
       pending.push(request);
-      if (pending.length === WRITE_DEPTH) await pending.shift();
+      if (pending.length === writeDepth) await pending.shift();
     }
     await Promise.all(pending);
     // Older builds safely miss this generation instead of reading a manifest

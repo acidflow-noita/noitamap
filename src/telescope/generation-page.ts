@@ -1,3 +1,5 @@
+import { ProjectedMembers } from './projected-members';
+
 /** Most full-world pages are creature placements or scene rectangles. Each
  * common record uses nine 64-bit words. Positions retain their exact precision.
  * A signed dictionary index distinguishes entities (+), scenes (-) and native
@@ -13,11 +15,13 @@ const MAX_CHILDREN = 32;
 // Integer tags retain the original v1 layout. A fractional tag cannot
 // collide with a dictionary index. Its u/v cells hold a child offset/count.
 const GROUP = 0.5;
-const STRIDE = 9;
+export const GENERATION_PAGE_STRIDE = 9;
+const STRIDE = GENERATION_PAGE_STRIDE;
 const SCENE = ['x', 'y', 'width', 'height', 'name', 'key', 'variantKey', 'imgData'];
 const SPAWN = ['type', 'items', 'x', 'y', 'biome', 'id'];
 const ORIGINAL = ['type', 'items', 'x', 'y', 'biome', 'originalBiome', 'originalX', 'originalY', 'id'];
 const ENTITY = ['type', 'entity', 'x', 'y', 'id'];
+const RAW_SPAWN = SPAWN.slice(0, -1), RAW_ORIGINAL = ORIGINAL.slice(0, -1), RAW_ENTITY = ENTITY.slice(0, -1);
 
 interface Placements {
   format: typeof FORMAT | typeof GROUP_FORMAT;
@@ -88,7 +92,7 @@ function sharesReference(other: unknown[], packed: Set<object>): boolean {
   return false;
 }
 
-export function packGenerationPage(values: unknown[], world: string, offset: number): GenerationPage {
+export function packGenerationPage(values: unknown[], world: string, offset: number, generated = false): GenerationPage {
   if (values.length < 64) return values;
   const data = new Float64Array(values.length * STRIDE);
   const dict = new Map<string, number>();
@@ -107,7 +111,7 @@ export function packGenerationPage(values: unknown[], world: string, offset: num
       continue;
     }
     if (packed.has(row)) return values;
-    if (row.imgData === null && typeof row.width === 'number' && typeof row.height === 'number'
+    if (!generated && row.imgData === null && typeof row.width === 'number' && typeof row.height === 'number'
         && typeof row.name === 'string' && typeof row.key === 'string' && typeof row.variantKey === 'string'
         && shape(row, SCENE)) {
       data[start] = -1 - intern(row.name);
@@ -120,20 +124,42 @@ export function packGenerationPage(values: unknown[], world: string, offset: num
       packed.add(row);
       continue;
     }
-    if (row.type === 'enemies' && typeof row.biome === 'string' && Array.isArray(row.items)
-        && row.items.length && row.items.length <= MAX_CHILDREN && Object.keys(row.items).length === row.items.length) {
-      const items = row.items, original = typeof row.originalBiome === 'string', id = spawnID(prefix, row.x, row.y, offset + i);
+    // On a scan worker, canonical IDs are implicit in the immutable row's
+    // final position. Only unusual records need their own ID strings here.
+    const projected = generated && row.items instanceof ProjectedMembers ? row.items : undefined;
+    if (row.type === 'enemies' && typeof row.biome === 'string' &&
+        (projected || (Array.isArray(row.items) && Object.keys(row.items).length === row.items.length))) {
+      const items = row.items as any[], original = typeof row.originalBiome === 'string';
+      const id = generated ? '' : spawnID(prefix, row.x, row.y, offset + i);
       let valid = (!original || (typeof row.originalX === 'number' && typeof row.originalY === 'number'))
-        && shape(row, original ? ORIGINAL : SPAWN) && row.id === id;
-      for (let j = 0; valid && j < items.length; j++) {
+        && items.length > 0 && items.length <= MAX_CHILDREN
+        && (generated ? shape(row, original ? RAW_ORIGINAL : RAW_SPAWN)
+          : shape(row, original ? ORIGINAL : SPAWN) && row.id === id);
+      for (let j = 0; valid && !projected && j < items.length; j++) {
         const child = items[j];
         valid = Object.hasOwn(items, j) && child?.type === 'entity' && typeof child.entity === 'string'
-          && typeof child.x === 'number' && typeof child.y === 'number' && shape(child, ENTITY)
-          && child.id === childID(id, child.x, child.y, j);
+          && typeof child.x === 'number' && typeof child.y === 'number'
+          && (generated ? shape(child, RAW_ENTITY) : shape(child, ENTITY) && child.id === childID(id, child.x, child.y, j));
       }
       if (valid) {
         if (packed.has(items)) return values;
-        if (items.length === 1) {
+        if (projected) {
+          const entity = intern(projected.entity);
+          if (items.length === 1) {
+            const delta = projected.offsets[projected.start];
+            data[start] = 1 + entity;
+            data[start + 3] = row.x + 5 + delta;
+            data[start + 4] = row.y + 5 + delta;
+          } else {
+            data[start] = GROUP;
+            data[start + 3] = children.length;
+            data[start + 4] = items.length;
+            for (let j = 0; j < items.length; j++) {
+              const delta = projected.offsets[projected.start + j];
+              children.push(entity, row.x + 5 + delta, row.y + 5 + delta);
+            }
+          }
+        } else if (items.length === 1) {
           const child = items[0];
           if (packed.has(child)) return values;
           data[start] = 1 + intern(child.entity);
@@ -240,7 +266,26 @@ function pageIDs(data: Float64Array, children: Float64Array | undefined, prefix:
   return decoder.decode(bytes.subarray(0, at)).split('\n');
 }
 
-export function unpackGenerationPage(page: GenerationPage, world: string, offset: number, length: number): unknown[] | undefined {
+/** Only called on validated compact rows left in place by unpackGenerationPage.
+ * The viewer still owns the actual IDs, parent metadata and source coordinates. */
+export function visitSpawnMembers(page: Placements, index: number,
+  visit: (entity: string, biome: string, x: number, y: number, child: number, count: number) => void) {
+  const at = index * STRIDE, { data, strings, children } = page;
+  const tag = data[at], biome = strings[data[at + 8]];
+  if (tag !== GROUP) {
+    visit(strings[tag - 1], biome, data[at + 3], data[at + 4], 0, 1);
+    return;
+  }
+  const count = data[at + 4];
+  for (let j = 0, c = data[at + 3]; j < count; ++j, c += 3)
+    visit(strings[children![c]], biome, children![c + 1], children![c + 2], j, count);
+}
+
+/** A streaming projector may retain canonical rows in the packet. Holes
+ * preserve the exact root indices of the remaining ordinary records. */
+export function unpackGenerationPage(page: GenerationPage, world: string, offset: number, length: number,
+  keepPacked?: (entity: string) => boolean,
+): unknown[] | undefined {
   if (Array.isArray(page)) return page.length === length ? page : undefined;
   if (!page || (page.format !== FORMAT && page.format !== GROUP_FORMAT) || page.world !== world || page.offset !== offset) return;
   const { data, strings, other, children } = page;
@@ -251,7 +296,7 @@ export function unpackGenerationPage(page: GenerationPage, world: string, offset
   const valid = (i: number) => Number.isInteger(i) && i >= 0 && i < strings.length && typeof strings[i] === 'string';
   const prefix = 'd-pw_' + world.replaceAll(',', '_') + '_enemies_';
   const output = new Array<unknown>(length);
-  const ids = pageIDs(data, children, prefix, offset);
+  const ids = keepPacked ? undefined : pageIDs(data, children, prefix, offset);
   let next = 0, cursor = 0, position = 0;
   for (let i = 0; i < length; i++) {
     const start = i * STRIDE, tag = data[start], x = data[start + 1], y = data[start + 2];
@@ -264,10 +309,24 @@ export function unpackGenerationPage(page: GenerationPage, world: string, offset
       output[i] = { x, y, width: u, height: v, name: strings[-1 - tag], key: strings[key], variantKey: strings[extra], imgData: null };
     } else {
       if (!valid(data[start + 8]) || (key !== 0 && !valid(key - 1))) return;
-      const id = ids ? ids[position++] : spawnID(prefix, x, y, offset + i);
-      let items;
+      if (keepPacked && tag !== GROUP) {
+        if (!valid(tag - 1)) return;
+        if (keepPacked(strings[tag - 1])) continue;
+      }
       if (tag === GROUP) {
         if (!children || u !== cursor || !Number.isInteger(v) || v < 2 || v > MAX_CHILDREN || cursor + v * 3 > children.length) return;
+        if (keepPacked) {
+          let direct = true;
+          for (let j = cursor; j < cursor + v * 3; j += 3) {
+            if (!valid(children[j])) return;
+            if (!keepPacked(strings[children[j]])) direct = false;
+          }
+          if (direct) { cursor += v * 3; continue; }
+        }
+      }
+      const id = ids ? ids[position++] : spawnID(prefix, x, y, offset + i);
+      let items;
+      if (tag === GROUP && children) {
         items = new Array(v);
         for (let j = 0; j < v; j++) {
           const name = children[cursor++], cx = children[cursor++], cy = children[cursor++];

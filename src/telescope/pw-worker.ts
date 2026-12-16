@@ -28,6 +28,22 @@ self.onmessage = (e) => {
 async function generateParallelWorld(e: MessageEvent) {
   let phase = "initializing worker modules";
   try {
+    if (e.data.kind === 'snapshot') {
+      phase = 'saving the generated world';
+      const { writePackedSnapshot } = await import('./snapshot-storage');
+      const saved = await writePackedSnapshot(e.data.snapshot);
+      self.postMessage({ success: true, requestId: e.data.requestId, pw: e.data.pw, saved });
+      return;
+    }
+    if (e.data.kind === 'clip-data') {
+      phase = 'packing scene masks';
+      const [{ unpackClipInputs }, { packViewportClipping }] = await Promise.all([
+        import('./clipping-transfer'), import('./gpu-viewport-compositor'),
+      ]);
+      const packed = await packViewportClipping(unpackClipInputs(e.data.inputs), e.data.bounds, new AbortController().signal, true);
+      self.postMessage({ success: true, requestId: e.data.requestId, pw: e.data.pw, packed }, [packed.data.buffer]);
+      return;
+    }
     const { biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, unlocks, dailySeed, elevatorColumns = [] } = e.data;
 
     // Install matching runtime-data routes before evaluating either fork.
@@ -140,6 +156,20 @@ async function generateParallelWorld(e: MessageEvent) {
       { biomeData, tileSpawns: projected ?? unpackWorkerSpawns(tileSpawns), seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns },
       { scanSpawnFunctions, getSpecialPoIs, addStaticPixelScenes },
     );
+
+    if (e.data.kind === 'compile') {
+      phase = 'compiling the final world';
+      const { compileRegularWorld } = await import('./compile-regular-world');
+      const { scenes, count, pages, transfer } = compileRegularWorld(e.data, modules, combinedPois, pixelScenes);
+      const placements = packWorkerScenes(scenes);
+      if (placements) transfer.push(placements.packed.sites.buffer as ArrayBuffer);
+      self.postMessage({
+        success: true, requestId: e.data.requestId, pw, count, pages, surfaceSceneCount,
+        ...(placements && { packedScenes: placements.packed }),
+        pixelScenes: placements?.raw ?? scenes.map(slimWorkerScene),
+      }, transfer);
+      return;
+    }
 
     // The viewer restores image handles from its own scene catalogue.
     // Keep explicit opt-in for callers that consume the original message.

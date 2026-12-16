@@ -6,14 +6,16 @@ import {
 } from "./terrain-worker-pool";
 
 let pool: TerrainWorkerPool | undefined;
-export function sharedCpuTerrainPool() {
-  return (pool ??= new TerrainWorkerPool(
+export function sharedCpuTerrainPool(edgeBudget?: number) {
+  pool ??= new TerrainWorkerPool(
     terrainWorkerLimit(),
     () =>
       new Worker(new URL("./cpu-terrain-worker.ts", import.meta.url), {
         type: "module",
       }),
-  ));
+  );
+  if (edgeBudget) pool.allowEdgeWorkers(edgeBudget);
+  return pool;
 }
 /** Diagnostic counts for native tests and local profiling; no UI/browser state. */
 export function liveTerrainWorkerStats() {

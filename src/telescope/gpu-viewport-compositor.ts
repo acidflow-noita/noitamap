@@ -1,6 +1,6 @@
 import { clippingPart } from './viewport-clipping-key';
 import { TerrainFrameCache } from './terrain-frame-cache';
-import { preparedWorldPart, readWorldPart } from "./prepared-world-cache";
+import { preparedWorldPart, readWorldPart, saveWorldParts } from "./prepared-world-cache";
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 import { renderWorkerViewport, terrainViewportBands, terrainViewportStrips } from './terrain-viewport-compositor';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-metadata';
@@ -15,8 +15,15 @@ export function readViewportClipping(world: string, bounds: Pick<TerrainViewport
 /** One immutable integer texture holds ownership, spatial lists, scene rectangles
  * and packed material/air bits. No RGBA scene expansion occurs during navigation. */
 export async function packViewportClipping(inputs: TerrainViewportInputs,
-  bounds: { x: number; y: number; width: number; height: number }, signal: AbortSignal) {
-  return preparedWorldPart(inputs.worldCacheKey, clippingPart(bounds, inputs.clippingVariant), () =>
+  bounds: { x: number; y: number; width: number; height: number }, signal: AbortSignal, fresh = false) {
+  const key = clippingPart(bounds, inputs.clippingVariant);
+  if (fresh && inputs.worldCacheKey) {
+    const packed = await buildClipping(inputs, bounds, signal);
+    // A transferred texture must be cloned before returning it to the UI.
+    await saveWorldParts(inputs.worldCacheKey, key, new Map([['', packed]]), 'clone');
+    return packed;
+  }
+  return preparedWorldPart(inputs.worldCacheKey, key, () =>
     buildClipping(inputs, bounds, signal), 'clone');
 }
 

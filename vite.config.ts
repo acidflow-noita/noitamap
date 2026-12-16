@@ -256,7 +256,7 @@ export default defineConfig({
             { name: "terrain-assets", test: /\/lib\/noita-telescope-vm\/data\/.*\?url/, priority: 200 },
             { name: "telescope-inputs", test: /virtual:noitamap-telescope-(?:templates|table\/)|\/src\/telescope\/template-inputs\.ts$/, priority: 145 },
             { name: "telescope-data-tables", test: /\/lib\/noita-telescope-vm\/js\/.*(?:enemy_config|engine_data|bitmap_caves|simplex_noise)\.js$/, priority: 140 },
-            { name: "telescope-runtime", test: /\/src\/(?:data-archive|telescope\/(?:telescope-(?:data-bridge|dom-shim|app-shim|assets|asset-paths)|zip-extraction-shim|png-decode|full-pixel-data|worker-spawns|world-kernel))\.[jt]s$/, priority: 150 },
+            { name: "telescope-runtime", test: /\/src\/(?:data-archive|telescope\/(?:telescope-(?:data-bridge|dom-shim|app-shim|assets|asset-paths)|zip-extraction-shim|png-decode|full-pixel-data|worker-spawns|world-kernel|projected-members))\.[jt]s$/, priority: 150 },
             { name: "telescope-full-pixels", test: /\/lib\/noita-telescope-vm\/js\/|\/src\/telescope\/full-pixel-telescope-exports\.ts$/, priority: 80 },
             { name: "telescope-lib", test: (id) => id.startsWith(TELESCOPE_JS + "/") || id.endsWith("/src/telescope/telescope-exports.ts"), priority: 70 },
             { name: "vendor-png", test: /\/node_modules\/(?:fast-png|fflate|iobuffer|pngjs|upng-js|pako)\//, priority: 190 },

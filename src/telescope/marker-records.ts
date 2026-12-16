@@ -1,6 +1,7 @@
 import type { MarkerItem } from './marker-projection';
 import type { POI } from './telescope-adapter';
 import type { indexMarkerBounds } from './marker-bounds';
+import type { MarkerStream } from './marker-member';
 
 type Patch = Record<string, unknown>;
 type Groups = [string, POI[]][];
@@ -33,28 +34,55 @@ export class MarkerRecords {
   private references: number[] = [];
   private sprites = dictionary<MarkerItem['spriteKey']>();
   private patches = dictionary<Patch>();
+  private hordePatches = new Map<string, number>();
   private synthetic: POI[] = [];
+  constructor(private stream?: MarkerStream) {}
+
+  member(pw: number, group: number, root: number, child: number, biome: string,
+    sprite: MarkerItem, x: number, y: number, dust: boolean) {
+    let patch = this.hordePatches.get(biome);
+    if (patch === undefined) {
+      patch = this.patches.index({ isHorde: true, biome });
+      this.hordePatches.set(biome, patch);
+    }
+    this.stream!.write(pw, group, root, child, this.sprites.index(sprite.spriteKey), patch,
+      x, y + sprite.osdY, sprite.w, sprite.h, x, y, dust);
+  }
+
   append(items: MarkerItem[], group: number, offset: number, roots: POI[], origins?: WeakMap<POI, POI>) {
+    this.appender(group, offset, roots, origins)(items);
+  }
+  /** Packed creature runs can interrupt the ordinary records at any point.
+   * Build the references for the full page once to preserve their indices. */
+  appender(group: number, offset: number, roots: POI[], origins?: WeakMap<POI, POI>) {
     const refs = new Map<POI, [number, number]>();
     roots.forEach((poi, i) => {
       refs.set(poi, [offset + i, -1]);
       if (Array.isArray(poi.items)) poi.items.forEach((child: POI, j: number) => refs.set(child, [offset + i, j]));
     });
-    for (const { poi, pw, osdX, osdY, w, h, spriteKey } of items) {
-      const source = origins?.get(poi) ?? poi, ref = refs.get(source);
-      let patch = -1;
-      if (ref && source !== poi) {
-        const extra: Patch = {};
-        for (const key of Object.keys(poi)) if (key !== 'x' && key !== 'y' && poi[key] !== source[key]) extra[key] = poi[key];
-        patch = this.patches.index(extra);
+    return (items: MarkerItem[]) => {
+      for (const item of items) {
+        const { poi, pw, osdX, osdY, w, h, spriteKey } = item;
+        const source = origins?.get(poi) ?? poi, ref = refs.get(source);
+        let patch = -1;
+        if (ref && source !== poi) {
+          const extra: Patch = {};
+          for (const key of Object.keys(poi)) if (key !== 'x' && key !== 'y' && poi[key] !== source[key]) extra[key] = poi[key];
+          patch = this.patches.index(extra);
+        }
+        const root = ref ? ref[0] : this.synthetic.push(poi) - 1;
+        const sprite = this.sprites.index(spriteKey);
+        if (this.stream) this.stream.ordinary(item, ref ? group : -1, root, ref?.[1] ?? -1, sprite, patch);
+        else {
+          this.references.push(pw, ref ? group : -1, root, ref?.[1] ?? -1, sprite, patch);
+          this.coordinates.push(osdX, osdY, w, h, poi.x, poi.y);
+        }
       }
-      const root = ref ? ref[0] : this.synthetic.push(poi) - 1;
-      this.references.push(pw, ref ? group : -1, root, ref?.[1] ?? -1, this.sprites.index(spriteKey), patch);
-      this.coordinates.push(osdX, osdY, w, h, poi.x, poi.y);
-    }
+    };
   }
   finish(groups: PackedMarkers['groups'], bounds: PackedMarkers['bounds']): PackedMarkers {
-    return { groups, bounds, coordinates: new Float64Array(this.coordinates), references: new Int32Array(this.references),
+    return { groups, bounds, coordinates: this.stream?.coordinates() ?? new Float64Array(this.coordinates),
+      references: this.stream?.references() ?? new Int32Array(this.references),
       sprites: this.sprites.values, patches: this.patches.values, synthetic: this.synthetic };
   }
 }

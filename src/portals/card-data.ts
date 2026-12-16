@@ -32,6 +32,11 @@ export function usesDustAnimation(poi: {
  */
 export function createPortalCardMarkers(seed: PortalSeed, existing: readonly MarkerItem[], portals: PortalPlacement[] = collectPortals(seed)): MarkerItem[] {
   const known = existing.filter(marker => usesDustAnimation(marker.poi));
+  return portalTargets(seed, portals, known);
+}
+
+/** The streaming projector already identified Dust sprites in drawing order. */
+export function portalTargets(seed: PortalSeed, portals: PortalPlacement[], known: readonly Pick<MarkerItem, 'osdX' | 'osdY'>[]): MarkerItem[] {
   return portals.flatMap(portal => {
     if (known.some(marker => Math.hypot(marker.osdX - portal.x, marker.osdY - portal.y) <= 8)) return [];
     const pw = seed.worldSize > 0 ? Math.floor((portal.x / 512 + seed.worldCenter) / seed.worldSize) : 0;

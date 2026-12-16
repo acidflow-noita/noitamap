@@ -4,7 +4,8 @@ import { entranceBackdrops } from './entrance-backdrops';
 import { loadOnce } from './load-once';
 import { sceneArtists, releaseSceneArtists } from './scene-art-client';
 import { primeEdgePatches } from "./edge-patch-cache";
-import { preparedWorldPart, primeWorldPart } from "./prepared-world-cache";
+import { preparedWorldPart, primeWorldPart, saveWorldParts } from "./prepared-world-cache";
+import { pipelineBudget, useParallelPipeline } from './parallel-pipeline';
 import { clippingPart, worldBounds } from './viewport-clipping-key';
 import { pitPart } from './nightmare-lava-pit';
 import { getScenePngIndex, compositeSceneBitmap, pixelSceneConfig, exitCapsuleBackgrounds } from './scene-art';
@@ -39,7 +40,7 @@ import { questMoonEffect } from './quest-moon';
 import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-metadata";
 import { loadTelescopeModules } from "./load-telescope";
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
-import { prepareInstantTerrain, primeSavedClip } from './instant-terrain-backend';
+import { hasEarlyMaterialGrid, prepareInstantTerrain, primeSavedClip } from './instant-terrain-backend';
 import { loadTempleMaskPixels, templeExitMask, templeMaskPlacements } from './temple-mask-placements';
 import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
@@ -77,6 +78,7 @@ import {
   getPixelSceneData,
   ensurePixelSceneData,
   getAllPixelSceneKeys,
+  tryWorldClip,
   TILE_OVERLAY_COLORS,
 } from './telescope-adapter';
 import { getDataZip, getZip } from '../data-archive';
@@ -398,6 +400,7 @@ async function ensureTelescopeModules(): Promise<void> {
 
   if (useRenderPerfGeneration() && telescope.glTerrainMod?.GLTerrainRenderer) {
     glTerrainDeps = {
+      tryWorldClip,
       GLTerrainRenderer: telescope.glTerrainMod.GLTerrainRenderer,
       initMaterialAtlas: telescope.materialAtlasMod.initMaterialAtlas,
       getWorldCenter: utilsMod.getWorldCenter,
@@ -431,7 +434,7 @@ export async function prepareInstantTerrainResources(
   await ensureTelescopeModules();
   if (isCurrent() && glTerrainDeps) {
     // Only onTerrainReady supplies a newly generated entrance layout.
-    await prepareInstantTerrain(terrain, glTerrainDeps, 0, undefined, { freshLayout: !!layout });
+    await prepareInstantTerrain(terrain, glTerrainDeps, 0, undefined, { freshLayout: !!layout, daily: !!layout?.dailySeed });
   }
 }
 
@@ -1666,6 +1669,36 @@ function entranceLayers(part: PixelScene) {
 // Start them while the world workers scan. Failed or evicted preparations
 // fall back to normal scene composition at attachment.
 const pendingEntrances = new WeakMap<object, Promise<void>>();
+const pendingArtwork = new WeakMap<TileLayer[], Map<string, Promise<void>>>();
+
+/** Shop material textures use absolute placement and variant, but no other
+ * world. Start painting as soon as each scan arrives. The final ordered
+ * display still acquires its own lease, with the usual local retry on a miss. */
+export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], seed: number, current: () => boolean) {
+  if (!current() || !pixelSceneConfig.enabled || !pixelSceneConfig.categories.spawned ||
+      (pixelSceneConfig.skipFn && pixelSceneConfig.skipFn !== defaultSceneFilter)) return;
+  const artists = sceneArtists();
+  if (!artists) return;
+  let work = pendingArtwork.get(layers);
+  if (!work) pendingArtwork.set(layers, work = new Map());
+  for (const scene of scenes) {
+    if (!biomeShopVisualPath(scene.key) || pixelSceneConfig.skipNames.has(scene.name) ||
+        pixelSceneConfig.skipBiomes.has(scene.key.split('/')[0]) || preparedSceneArt(scene, pixelSceneConfig)) continue;
+    const key = sceneRenderKey(scene, seed, true) + '|undressed';
+    if (work.has(key)) continue;
+    const existing = liveSceneBitmaps.acquire(key);
+    if (existing) { existing.release(); continue; }
+    const active = () => current() && key === sceneRenderKey(scene, seed, true) + '|undressed';
+    const job = artists.paint(scene, seed, pixelSceneConfig, active, undefined,
+      (blob, w, h) => cacheSceneBitmap(key, blob, w, h)).then(result => {
+      if (!result) return;
+      if (!active()) { result.bitmap.close(); return; }
+      liveSceneBitmaps.adopt(key, result.bitmap).release();
+    });
+    work.set(key, job.catch(() => {}));
+  }
+}
+
 function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, current: () => boolean) {
   entranceBackdrops.prime(layout.worldSize, layout.worldCenter, layout.biomeData.pixels);
   const tiles = minesEntranceTiles(layout);
@@ -1682,7 +1715,8 @@ function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, curre
     };
     const grid = artists && await (input ??= entranceInput(layout, tiles).catch(() => undefined));
     if (!current()) return;
-    const remote = grid && await artists!.paint(scene, layout.seed, pixelSceneConfig, current, grid);
+    const stream = layout.gameMode === 'normal' && !layout.ngPlus && !layout.dailySeed && useParallelPipeline();
+    const remote = grid && await artists!.paint(scene, layout.seed, pixelSceneConfig, current, grid, stream ? persist : undefined);
     if (!current()) { remote?.bitmap.close(); return; }
     if (remote?.blob) void persist(remote.blob, remote.width, remote.height);
     const art = remote ?? await renderEntranceTile(scene, entranceLayers, layout, undefined, persist);
@@ -1704,18 +1738,19 @@ function sceneFilterConfig(result: Pick<GenerationResult, 'worldCacheKey'>) {
     [...pixelSceneConfig.skipNames].sort(), [...pixelSceneConfig.skipBiomes].sort(), isSimplisticBackground()];
 }
 
-async function worldEdgesFor(result: GenerationResult, current: () => boolean, restoring = false) {
+async function worldEdgesFor(result: GenerationResult, current: () => boolean, restoring = false, selection?: SceneSelection) {
   const [{ createSceneEdgeWorld }, { sceneMaterialGrid }] = await sceneGeometry();
   // On refresh, edge workers can sample the saved Wang layers immediately
   // while the graphics worker links its program on a different thread.
   const waitForUpload = !restoring || typeof Worker === 'undefined';
-  if (waitForUpload && result.worldCacheKey && typeof Worker !== 'undefined' && isInstantTerrainEnabled()) {
+  if (waitForUpload && result.worldCacheKey && typeof Worker !== 'undefined' && isInstantTerrainEnabled() &&
+      !hasEarlyMaterialGrid(result)) {
     await prepareInstantTerrainResources(result, current).catch(error => {
       if (current()) console.warn('[Terrain edges] Worker materials unavailable', error);
     });
     if (!current()) throw new DOMException('Obsolete edge generation', 'AbortError');
   }
-  const placements = [...renderableScenes(result).filter(s => !s.key.startsWith('static_tile/')), ...minesEntranceScenes(result)];
+  const placements = [...(selection?.visible ?? renderableScenes(result)).filter(s => !s.key.startsWith('static_tile/')), ...minesEntranceScenes(result)];
   return createSceneEdgeWorld(result, current, placements, async scene => {
     if (scene.entranceOrigin) {
       const layers = entranceLayers(scene as PixelScene);
@@ -1908,12 +1943,15 @@ function isCapturedPixelScene(scene: PixelScene, result: GenerationResult): bool
     pixelSceneConfig.skipNames.has(scene.name) || pixelSceneConfig.skipBiomes.has(scene.key.split('/')[0]);
 }
 
-function renderableScenes(result: GenerationResult): PixelScene[] {
-  if (!pixelSceneConfig.enabled) return [];
+type SceneSelection = { visible: PixelScene[]; captured: PixelScene[] };
+
+function renderableScenes(result: GenerationResult, captured?: PixelScene[]): PixelScene[] {
+  if (!pixelSceneConfig.enabled && !captured) return [];
   const allScenes = Object.values(result.pixelScenesByPW).flat();
   const visible = allScenes.filter(s => {
-    if (!s || s.width <= 0 || s.height <= 0) return false;
-    if (questMoonEffect(s.key) || isCapturedPixelScene(s, result)) return false;
+    if (!s) return false;
+    if (isCapturedPixelScene(s, result)) { captured?.push(s); return false; }
+    if (!pixelSceneConfig.enabled || s.width <= 0 || s.height <= 0 || questMoonEffect(s.key)) return false;
     const category = getSceneCategory(s);
     if (category && !pixelSceneConfig.categories[category]) return false;
     if (pixelSceneConfig.skipFn && pixelSceneConfig.skipFn(s)) return false;
@@ -1986,7 +2024,8 @@ function loadMaskPixels(key: string) {
 }
 
 function capturedSceneMasks(result: GenerationResult,
-  generated = pixelSceneConfig.enabled ? minesEntranceScenes(result).filter(p => entranceLayers(p).mid) : []) {
+  generated = pixelSceneConfig.enabled ? minesEntranceScenes(result).filter(p => entranceLayers(p).mid) : [],
+  selection?: SceneSelection) {
   const keyAt = (key: string, point: {x: number; y: number}) => key + '|' + point.x + ',' + point.y;
   const build = () => {
     const crops = new Map<string, PixelScene[]>();
@@ -1996,9 +2035,9 @@ function capturedSceneMasks(result: GenerationResult,
       if (list) list.push(scene); else crops.set(key, [scene]);
     }
     const captured = new Map<string, PixelScene>();
-    for (const scenes of Object.values(result.pixelScenesByPW)) {
+    for (const scenes of selection ? [selection.captured] : Object.values(result.pixelScenesByPW)) {
       for (const scene of scenes) {
-        if (isCapturedPixelScene(scene, result)) captured.set(keyAt(scene.key, scene), scene);
+        if (selection || isCapturedPixelScene(scene, result)) captured.set(keyAt(scene.key, scene), scene);
       }
     }
     const placements = templeMaskPlacements([...captured.values()], result.biomeData.pixels, result.worldSize);
@@ -2010,16 +2049,26 @@ function capturedSceneMasks(result: GenerationResult,
   const config = sceneFilterConfig(result);
   if (!config) return build();
   const cutouts = generated.map(s => [s.key, s.entranceOrigin!.x, s.entranceOrigin!.y, s.x, s.y, s.width, s.height]);
-  return preparedWorldPart(result.worldCacheKey, 'captured-masks/v2/' + JSON.stringify([config, cutouts]), build);
+  const key = 'captured-masks/v2/' + JSON.stringify([config, cutouts]);
+  if (result.worldCacheKey && hasEarlyMaterialGrid(result)) {
+    // A newly generated world has no stored masks. The edge sampler only
+    // needs the finished bits, so let the optional transaction finish later.
+    const world = result.worldCacheKey;
+    return build().then(masks => {
+      void saveWorldParts(world, key, new Map([['', masks]]));
+      return masks;
+    });
+  }
+  return preparedWorldPart(result.worldCacheKey, key, build);
 }
 
 /** Reuse raw scene pixels already loaded by the generator. Only the mask is
  * needed by the display-resolution GPU path; existing scene layers paint art. */
-async function instantSceneMasks(result: GenerationResult): Promise<StaticTerrainMask[]> {
+async function instantSceneMasks(result: GenerationResult, selection?: SceneSelection): Promise<StaticTerrainMask[]> {
   const pending = joinScenePixelInputs(); if (pending) await pending;
-  const captured = Object.values(result.pixelScenesByPW).flat().filter(scene => isCapturedPixelScene(scene, result));
+  const captured = selection?.captured ?? Object.values(result.pixelScenesByPW).flat().filter(scene => isCapturedPixelScene(scene, result));
   const placements = templeMaskPlacements(captured, result.biomeData.pixels, result.worldSize);
-  return loadInstantSceneMasks([...renderableScenes(result), ...placements], loadMaskPixels, undefined, packedMask);
+  return loadInstantSceneMasks([...(selection?.visible ?? renderableScenes(result)), ...placements], loadMaskPixels, undefined, packedMask);
 }
 
 async function buildSceneBitmaps(
@@ -2030,6 +2079,7 @@ async function buildSceneBitmaps(
   worldResult = result,
   recent?: ReturnType<typeof restoreRecentSceneBitmaps>,
   background?: AbortSignal,
+  selection?: SceneSelection,
 ) {
   const contextKey = [worldResult.worldSize, worldResult.gameMode || 'normal', worldResult.ngPlus,
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
@@ -2039,7 +2089,7 @@ async function buildSceneBitmaps(
     if (!scene.entranceParts && !isWaterCaveLayout(scene.key) && !exitCapsuleBackgrounds.has(scene.key) && !biomeShopVisualPath(scene.key) && scene.key !== 'general/orbroom#floor') return key;
     return key + (detailOnTop ? '|undressed' : '|world=' + contextKey);
   };
-  let validScenes = renderableScenes(result);
+  let validScenes = selection ? selection.visible.filter(scene => !isRepeatedTempleTemplate(scene)) : renderableScenes(result);
   if (pixelSceneConfig.enabled) validScenes.push(...entrance);
   if (validScenes.some(scene => scene.key === 'general/orbroom')) {
     const { splitOrbRoomArt } = await import('./orb-room-art');
@@ -2106,8 +2156,9 @@ async function buildSceneBitmaps(
     let cacheHitCount = 0;
     let fallbackCount = 0;
     let missingCount = 0;
+    const underway = selection && separateEdges ? pendingArtwork.get(worldResult.tileLayers) : undefined;
     const [idx, bulkSceneCache] = keyArr.length ? await Promise.all([
-      getScenePngIndex(), getCachedSceneBitmapsBulk(keyArr.map(([k]) => k)),
+      getScenePngIndex(), getCachedSceneBitmapsBulk(keyArr.map(([k]) => k).filter(k => !underway?.has(k))),
       detailOnTop && memory ? joinScenePixelInputs() : undefined,
     ]) : [undefined, new Map()];
 
@@ -2141,8 +2192,9 @@ async function buildSceneBitmaps(
     };
     const loadBitmap = async (rk: string, scene: PixelScene, cached: Awaited<ReturnType<typeof getCachedSceneBitmap>> | undefined) => {
       if (!current()) return;
-      if (entrances && scene.entranceParts) {
-        await entrances;
+      const pending = scene.entranceParts ? entrances : underway?.get(rk);
+      if (pending) {
+        await pending;
         if (!current()) return;
         const lease = memory?.acquire(rk);
         if (lease) {
@@ -2188,9 +2240,10 @@ async function buildSceneBitmaps(
       const painted: Promise<void>[] = [];
       for (const entry of keyArr) {
         const [rk, scene] = entry;
-        if (scene.entranceParts) local.push(entry);
+        if (scene.entranceParts || underway?.has(rk)) local.push(entry);
         else if (bulkSceneCache.has(rk) || prepared.has(rk) || scene.key.startsWith('general/orbroom')) cached.push(entry);
-        else painted.push(artists.paint(scene, result.seed, pixelSceneConfig, current).then(art => {
+        else painted.push(artists.paint(scene, result.seed, pixelSceneConfig, current, undefined,
+          hasEarlyMaterialGrid(worldResult) ? (blob, w, h) => cacheSceneBitmap(rk, blob, w, h) : undefined).then(art => {
           if (!current()) { art?.bitmap.close(); return; }
           if (art) rememberPainted(rk, art);
           else retry.push(entry);
@@ -2335,14 +2388,16 @@ function prepareSceneCamera(osd: any, current: () => boolean, edges: import('./w
   return edges.prepare(...sceneEdgeCamera(osd), current);
 }
 
-async function prepareSceneEdges(viewer: OSDViewer, result: GenerationResult, generationId: number, restoring: boolean) {
+async function prepareSceneEdges(viewer: OSDViewer, result: GenerationResult, generationId: number, restoring: boolean,
+  selection?: SceneSelection) {
   const api = await sceneEdges();
   const current = () => currentGenerationId === generationId;
   if (!current()) return;
   const osd = viewer.viewer ?? viewer;
   let world: Promise<SceneEdgeWorld> | undefined;
-  const edges = api.createWorldEdgeDetail(result, () => world ??= worldEdgesFor(result, current, restoring),
-    () => capturedSceneMasks(result), () => osd.forceRedraw?.(), sceneEdgePrefix(result), restoring ? osd : undefined, !restoring);
+  const edges = api.createWorldEdgeDetail(result, () => world ??= worldEdgesFor(result, current, restoring, selection),
+    () => capturedSceneMasks(result, undefined, selection), () => osd.forceRedraw?.(), sceneEdgePrefix(result),
+    restoring ? osd : undefined, !restoring, selection ? pipelineBudget().edges : undefined);
   try { await prepareSceneCamera(osd, current, edges); return edges; }
   catch (error) { edges.dispose(); throw error; }
 }
@@ -4912,6 +4967,7 @@ export async function renderGenerationResult(
   restoreTerrain = false,
   recentScenes?: ReturnType<typeof restoreRecentSceneBitmaps>,
   freshPages?: import('./generation-page').SharedPOIPages,
+  inventory?: Promise<void>,
 ): Promise<void> {
   const generationId = ++currentGenerationId;
   const markerRequest = beginMarkerRequest(generationId);
@@ -4963,6 +5019,10 @@ export async function renderGenerationResult(
   // Local fallback stays behind the first terrain frame.
   const prepareMarkers = async () => {
     try {
+      if (inventory) {
+        await inventory;
+        markerRequest.signal.throwIfAborted();
+      }
       const fresh = useInstantTerrain && !restoreTerrain && !bakedDZIs?.length && !!result.tileLayers.length;
       let value: MarkerIndex, visible: MarkerData;
       if (bakedDecorations) {
@@ -5000,11 +5060,12 @@ export async function renderGenerationResult(
 
   let filter: string | undefined;
   let masksReady: Promise<StaticTerrainMask[]> | undefined;
+  let selection: SceneSelection | undefined;
   const loadMasks = () => {
     // The compressed scene catalogue already contains immutable bitsets.
     // Reconstruct the placement list in memory and cache the packed GPU
     // clipping texture, avoiding an extra full-world IndexedDB transaction.
-    return masksReady ??= instantSceneMasks(result);
+    return masksReady ??= instantSceneMasks(result, selection);
   };
   let preparedScenes: (ScenePreparation & { result: GenerationResult }) | undefined;
   let scenesAttached = false;
@@ -5023,6 +5084,12 @@ export async function renderGenerationResult(
     // reuse a filter predicate that cannot be represented by the cache key.
     const config = sceneFilterConfig(result);
     filter = config && JSON.stringify(config);
+    if (inventory && config) {
+      // Select each immutable placement once for the mask, edge and art
+      // consumers. Unkeyed user predicates still run per consumer.
+      const captured: PixelScene[] = [];
+      selection = { visible: renderableScenes(result, captured), captured };
+    }
     if (restoreTerrain && filter && glTerrainDeps) primeSavedClip(result, glTerrainDeps, filter);
     if (result.worldCacheKey) void loadMasks().catch(() => {}); // observed again on the owning draw
     if (!bakedDecorations && !isGLTerrainEnabled()) {
@@ -5032,11 +5099,11 @@ export async function renderGenerationResult(
       };
       // Decoding authored artwork is independent of building terrain cutouts.
       // Keep attachment in OSD paint order below.
-      const work = buildSceneBitmaps(sceneResult, generationId, minesEntranceTiles(result), !!result.tileLayers.length, result, recentScenes);
+      const work = buildSceneBitmaps(sceneResult, generationId, minesEntranceTiles(result), !!result.tileLayers.length, result, recentScenes, undefined, selection);
       void work.catch(() => {}); // Terrain may fail or retire before joining.
       // An exact native edge patch depends on the generated world, not on
       // OSD attaching the backdrops. Recheck the current camera on attachment.
-      const edges = result.tileLayers.length ? prepareSceneEdges(viewer, result, generationId, restoreTerrain) : undefined;
+      const edges = result.tileLayers.length ? prepareSceneEdges(viewer, result, generationId, restoreTerrain, selection) : undefined;
       void edges?.catch(() => {}); // Observed when attached or discarded.
       preparedScenes = { result: sceneResult, work, edges };
     }
@@ -5197,10 +5264,13 @@ export async function renderGenerationResult(
           if (currentGenerationId !== generationId) return;
           console.warn('[OSD Bridge] GPU terrain failed; rebuilding approximate layers:', error);
           fallbackRender = renderGenerationResult(viewer, result, unlocks, isDaily, onFirstPaint, cacheKey,
-            null, false, false, true, generationStartedAt);
+            null, false, false, true, generationStartedAt, false, undefined, undefined, inventory);
           void fallbackRender.catch(error => console.error('[OSD Bridge] Terrain fallback failed:', error));
         }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey, filter);
     }
+    // The viewport may pack geometry while the final marker pages are in
+    // flight. Its first draw still waits for artworkReady and the marker join.
+    if (inventory) await inventory;
     if (currentGenerationId !== generationId) return fallbackRender;
     awaitingTerrainDraw = instant;
     if (!instant) await addBiomeLayersProgressively(viewer, result, generationId, wrappedOnFirstPaint, cacheKey);

@@ -1,7 +1,7 @@
 import { prepareWorldKernel } from './world-kernel';
 import { loadOnce } from './load-once';
 import { unpackClipInputs } from './clipping-transfer';
-import { readTerrainUpload } from "./terrain-upload-cache";
+import { readTerrainUpload, type IndexedMaterialGrid } from "./terrain-upload-cache";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
@@ -113,6 +113,7 @@ const uploadModules = loadOnce(() => Promise.all([
   import('noita-telescope-full-pixels/gl/engine_resources.js'),
 ]));
 const viewportModule = loadOnce(() => import('./gpu-viewport-compositor'));
+let grids: { seed: number; texture: import('./terrain-cave-cache').SeedTexture } | undefined;
 
 self.onmessage = ({ data }) => {
   const { id, type, token } = data;
@@ -135,7 +136,11 @@ self.onmessage = ({ data }) => {
       // Yield between tiles so cancel/reseed messages can reach this queue.
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (cancelled.has(id)) throw new Error("Terrain request cancelled");
-      if (type === "prewarm") {
+      if (type === 'seed-grids') {
+        const [, , { buildSinHashAndGrids }] = await uploadModules();
+        grids = { seed: data.seed, texture: buildSinHashAndGrids(data.seed) };
+        self.postMessage({ id });
+      } else if (type === "prewarm") {
         await prewarm();
         self.postMessage({ id, shaderWarmupMs: renderer.shaderWarmupMs });
       } else if (type === "restore-upload") {
@@ -154,18 +159,30 @@ self.onmessage = ({ data }) => {
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
         const [{ buildSharedTerrainUpload }, { GENERATOR_CONFIG }, { buildSinHashAndGrids }] = await uploadModules();
         const gen = data.generation;
-        const seed = gen.seed ?? 0, sinHash = buildSinHashAndGrids(seed);
+        const seed = gen.seed ?? 0;
+        const sinHash = grids && grids.seed === seed ? grids.texture : buildSinHashAndGrids(seed);
+        grids = undefined;
+        let gridSent = false;
+        const publishGrid = gen.streamGrid ? (lattice: IndexedMaterialGrid) => {
+          if (token !== latestToken || cancelled.has(id)) return;
+          // chunkCovered remains live in this worker for the compact cache.
+          const { data, indices } = lattice.pairs;
+          self.postMessage({ id, token, progress: true, lattice }, [data.buffer, indices.buffer]);
+          gridSent = true;
+        } : undefined;
         const upload = await buildSharedTerrainUpload(gen.tileLayers.map(restoreTileLayer), gen.biomeData, {
           seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode,
           // A direct upload request arrives only after the lookup missed,
           // or when a new generation has a new, unique sky start time.
           terrainLookup: 'miss', indexed: true, cave: { seed, texture: sinHash }, liquidMaterialIds: gen.liquidMaterialIds,
-          parallelPlants: gen.parallelPlants,
+          parallelPlants: gen.parallelPlants, publishGrid,
           lut: { recolorMaterials: true, clearSpawnPixels: true }, generatorConfig: GENERATOR_CONFIG,
         }, data.limit);
         if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
         activeToken = token;
-        sendUpload(id, { ...upload, sinHash });
+        // The matching request rejoins the early texture to the final upload.
+        const engine = gridSent ? { ...upload.engine, lattice: undefined } : upload.engine;
+        sendUpload(id, { ...upload, engine, sinHash });
       } else if (type === 'clip-data') {
         if (token !== activeToken || token !== latestToken) throw new DOMException('Obsolete clipping data', 'AbortError');
         const { packViewportClipping } = await viewportModule();

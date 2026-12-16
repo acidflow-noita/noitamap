@@ -52,12 +52,13 @@ function sample(module: WebAssembly.Module, jobs: PyramidJob[]): Promise<Samples
 
 /** Restore input order even if the last batch completes first. Missing rows
  * use the local sampler, which still owns the entire original lattice. */
-export async function samplePyramids(module: WebAssembly.Module, jobs: PyramidJob[]): Promise<Samples> {
+export async function samplePyramids(module: WebAssembly.Module, jobs: PyramidJob[], helpers = limit): Promise<Samples> {
   const results: Samples = new Array(jobs.length);
-  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, async (_, i) => {
-    const part = jobs.filter((_, j) => j % limit === i);
+  const count = Math.min(helpers, limit, jobs.length);
+  await Promise.all(Array.from({ length: count }, async (_, i) => {
+    const part = jobs.filter((_, j) => j % count === i);
     const rows = await sample(module, part);
-    rows?.forEach((row, j) => { results[i + j * limit] = row; });
+    rows?.forEach((row, j) => { results[i + j * count] = row; });
   }));
   return results;
 }

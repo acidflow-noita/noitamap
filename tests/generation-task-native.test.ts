@@ -37,7 +37,7 @@ it('preserves real generation output while letting tasks run and serializing con
             // Same generation algorithms and settings, with the original
             // uninterrupted execution. The reference runs seeds sequentially.
             if (id === resolve(root, 'src/telescope/generation-task.ts'))
-              return 'export const yieldGenerationTask = () => Promise.resolve(); export const createGenerationCheckpoint = () => () => undefined; export const runGenerationTask = work => work(); export const waitForGenerationWork = work => work;';
+              return 'export const yieldGenerationTask = () => Promise.resolve(); export const yieldMapTask = yieldGenerationTask; export const createGenerationCheckpoint = () => () => undefined; export const runGenerationTask = work => work(); export const waitForGenerationWork = work => work;';
           } }],
         build: { outDir: bundle, rollupOptions: {
           input: resolve(root, 'tests/helpers/generation-task-fixture.ts'), preserveEntrySignatures: 'strict',

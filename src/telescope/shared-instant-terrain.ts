@@ -1,4 +1,5 @@
 import { cachedTerrainUpload } from "./terrain-upload-cache";
+import type { WorldMaterialLattice } from './world-material-sampler';
 import { buildTerrainResources } from "noita-telescope-full-pixels/gl/terrain_resources.js";
 import {
   buildChunkIndirection,
@@ -101,18 +102,20 @@ export function buildPlaneEngineChunks(
 /** CPU preparation is transferable; interactive GPU presentation can upload it
  * on the UI context without running the lattice/atlas builders on that thread. */
 export async function buildSharedTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number) {
-  return cachedTerrainUpload(opts.worldCacheKey, limit, () =>
-    prepareTerrainUpload(layers, biomeData, opts, limit), opts.terrainLookup, opts.cave, opts.indexed);
+  return cachedTerrainUpload(opts.worldCacheKey, limit, onLattice =>
+    prepareTerrainUpload(layers, biomeData, opts, limit, onLattice), opts.terrainLookup, opts.cave, opts.indexed, opts.publishGrid);
 }
 
 export type TerrainUpload = Awaited<ReturnType<typeof prepareTerrainUpload>>;
 
-async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number) {
+async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, limit: number,
+  onLattice?: (lattice: WorldMaterialLattice) => void) {
   const liquidIds: Set<number> = opts.liquidMaterialIds
     ? new Set(opts.liquidMaterialIds) : await loadLiquidMaterialIds();
   const isNGP = opts.isNGP ?? false, gameMode = opts.gameMode ?? 'normal';
   const width = getWorldSize(isNGP, gameMode);
   const engine = buildEngineResources(layers, biomeData, opts.generatorConfig ?? {}, width);
+  onLattice?.(engine.lattice);
   // Pyramid sampling only needs the completed lattice. Let the helpers
   // work while this worker builds the palette, atlas and liquids.
   const plants = terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice, opts.parallelPlants);

@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import * as world from '../src/telescope/world-kernel';
+import * as materialGrid from '../src/telescope/material-grid';
 import { buildEngineLattice } from '../lib/noita-telescope-vm/js/engine_resolve/lattice_builder.js';
 import type { TerrainUpload } from '../src/telescope/shared-instant-terrain';
 import { cachedTerrainUpload, packTerrainLattice, readTerrainUpload, unpackTerrainLattice } from '../src/telescope/terrain-upload-cache';
@@ -113,6 +116,68 @@ it('builds a direct upload once when the worker has already reported a miss', as
     expect(build).toHaveBeenCalledOnce();
     expect(entries.has('seed/terrain/claimed-v1/4096')).toBe(true);
   } finally { stub.mockRestore(); }
+});
+
+it.each([true, false])('keeps the full upload and disk cache accurate after early material transfer (success %s)', async success => {
+  const fresh = upload(70);
+  Object.assign(fresh.resources.atlas, { width: 512, height: 8, data: new Uint8Array(4096) });
+  Object.assign(fresh.liquids, { width: 512, height: 2, data: new Float32Array(4096) });
+  const lattice = fresh.engine.lattice;
+  lattice.chunkCovered[1] = 1;
+  lattice.cov[51] = -1;
+  lattice.mat[51] = 4321;
+  let received: import('../src/telescope/terrain-upload-cache').IndexedMaterialGrid | undefined;
+  const result = await cachedTerrainUpload('world', 4096, async send => {
+    send!(lattice);
+    expect(!!received).toBe(success);
+    expect(lattice.chunkCovered[1]).toBe(1);
+    expect(lattice.cov[51]).toBe(-1);
+    expect(lattice.mat[51]).toBe(4321);
+    return fresh;
+  }, 'miss', undefined, true, grid => {
+    if (!success) throw new Error('Transfer failed');
+    received = structuredClone(grid, { transfer: [grid.pairs.data.buffer, grid.pairs.indices.buffer] });
+  });
+  expect(!!result.pairs).toBe(!success);
+  const direct = received ?? result.engine.lattice;
+  const restored = (await readTerrainUpload('world', 4096, undefined, true))!.engine.lattice;
+  expect(direct.chunkCovered).toEqual(restored.chunkCovered);
+  for (const name of ['indices', 'data'] as const)
+    expect(Buffer.from(direct.pairs[name].buffer).equals(Buffer.from(restored.pairs[name].buffer))).toBe(true);
+});
+
+it('uses the native encoder only for a fresh direct grid and keeps cached runs after transferring its textures', async () => {
+  const kernel = await world.instantiateWorldKernel(Uint8Array.from(readFileSync('src/telescope/worldgen.wasm')).buffer);
+  const active = vi.spyOn(world, 'worldKernel').mockReturnValue(kernel);
+  const native = vi.spyOn(materialGrid, 'buildIndexedMaterialGrid');
+  try {
+    const fresh = upload(70);
+    Object.assign(fresh.resources.atlas, { width: 512, height: 8, data: new Uint8Array(4096) });
+    Object.assign(fresh.liquids, { width: 512, height: 2, data: new Float32Array(4096) });
+    const lattice = fresh.engine.lattice;
+    lattice.chunkCovered[1] = 1;
+    lattice.cov[51] = -1;
+    lattice.mat[51] = 234;
+    const control = await cachedTerrainUpload('control', 4096, async () => fresh, 'miss', undefined, true);
+    expect(native).not.toHaveBeenCalled();
+    let delivered: import('../src/telescope/terrain-upload-cache').IndexedMaterialGrid | undefined;
+    const build = vi.fn(async (emit?: (grid: typeof lattice) => void) => { emit?.(lattice); return fresh; });
+    const publish = (grid: import('../src/telescope/terrain-upload-cache').IndexedMaterialGrid) => {
+      delivered = structuredClone(grid, { transfer: [grid.pairs.data.buffer, grid.pairs.indices.buffer] });
+    };
+    await cachedTerrainUpload('world', 4096, build, 'miss', undefined, true, publish);
+    expect(native.mock.results[0].value).toBeDefined();
+    const saved = entries.get('world/terrain/runs-v1/4096');
+    expect(saved.engine.lattice).toEqual(entries.get('control/terrain/runs-v1/4096').engine.lattice);
+    const restored = await cachedTerrainUpload('world', 4096, build, 'read', undefined, true, publish);
+    expect(build).toHaveBeenCalledOnce();
+    expect(native).toHaveBeenCalledOnce();
+    for (const key of ['data', 'indices'] as const) {
+      const expected = Buffer.from(control.pairs![key].buffer);
+      expect(expected.equals(Buffer.from(delivered!.pairs[key].buffer))).toBe(true);
+      expect(expected.equals(Buffer.from(restored.pairs![key].buffer))).toBe(true);
+    }
+  } finally { native.mockRestore(); active.mockRestore(); }
 });
 
 it('stores complete uploads losslessly, rejects damaged payloads and can still read older entries', async () => {

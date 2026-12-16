@@ -12,7 +12,7 @@ type Region = { x: number; y: number; world: PlantChunk['worlds'][number] };
 /** The shader reads these positions before scenes erase terrain. Compute
  * material samples independently, then resolve plants in the original order. */
 export function terrainPlants(seed: number, worldSize: number, gameMode: string, isNGP: boolean,
-  biomeData: GenerationResult['biomeData'], lattice: WorldMaterialLattice, parallel = false): PlantChunk[] | Promise<PlantChunk[]> {
+  biomeData: GenerationResult['biomeData'], lattice: WorldMaterialLattice, parallel: boolean | number = false): PlantChunk[] | Promise<PlantChunk[]> {
   const chunks: PlantChunk[] = [], regions: Region[] = [];
   const width = worldSize * 512;
   const pws = captureWorlds(gameMode, isNGP);
@@ -54,5 +54,5 @@ export function terrainPlants(seed: number, worldSize: number, gameMode: string,
     if (!job) return finish();
     jobs.push(job);
   }
-  return samplePyramids(module, jobs).then(finish);
+  return samplePyramids(module, jobs, typeof parallel === 'number' ? parallel : undefined).then(finish);
 }

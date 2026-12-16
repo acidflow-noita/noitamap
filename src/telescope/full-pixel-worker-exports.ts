@@ -17,3 +17,12 @@ export * as genConfigMod from "noita-telescope-full-pixels/generator_config.js";
 export * as pngSanitizerMod from "noita-telescope-full-pixels/png_sanitizer.js";
 // @ts-ignore — Vite resolves the selected JavaScript fork.
 export * as appMod from "noita-telescope-full-pixels/app.js";
+// Shared by the scanner and the desktop world compiler.
+// @ts-ignore — Vite resolves the full-pixel fork.
+export * as nollaPrngMod from "noita-telescope-full-pixels/nolla_prng.js";
+// @ts-ignore
+export * as wandConfigMod from "noita-telescope-full-pixels/wand_config.js";
+// @ts-ignore
+export * as miscGenMod from "noita-telescope-full-pixels/misc_generation.js";
+// @ts-ignore
+export * as perksMod from "noita-telescope-full-pixels/perks.js";

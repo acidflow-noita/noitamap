@@ -4,9 +4,11 @@ import type { compositeSceneBitmap, pixelSceneConfig } from './scene-art';
 
 type Artwork = NonNullable<Awaited<ReturnType<typeof compositeSceneBitmap>>>;
 type Settings = Pick<typeof pixelSceneConfig, 'layers' | 'layerOverrides'>;
+type SaveBitmap = (blob: Blob, width: number, height: number) => Promise<void>;
 export type ArtRequest = Settings & {
   id: number;
   seed: number;
+  stream?: boolean;
   entrance?: { id: number; parts: PixelScene[]; input?: EntranceInput };
   scene: Pick<PixelScene, 'key' | 'name' | 'width' | 'height' | 'x' | 'y' | 'variantKey'>;
 };
@@ -14,6 +16,7 @@ type Job = {
   current: () => boolean;
   request: ArtRequest;
   done: (art?: Artwork) => void;
+  persist?: SaveBitmap;
   timer?: ReturnType<typeof setTimeout>;
 };
 interface Slot {
@@ -26,6 +29,7 @@ interface Slot {
  * Missing/failed jobs use the identical local painter. Obsolete jobs only
  * close their returned bitmap, even if their replacement has the same key. */
 export class SceneArtPool {
+  private saving = new Map<number, Job>();
   private jobs: Job[] = [];
   private slots: Slot[] = [];
   private id = 0;
@@ -37,6 +41,16 @@ export class SceneArtPool {
       for (let i = 0; i < size; ++i) {
         const slot: Slot = { worker: create(), pending: new Map() };
         slot.worker.onmessage = ({ data }) => {
+          // The worker can return the rendered pixels before PNG encoding.
+          // Encoding never owns a painting slot or a published ImageBitmap.
+          if (data.encoded) {
+            const job = this.saving.get(data.id);
+            if (!job) return;
+            this.saving.delete(data.id);
+            clearTimeout(job.timer);
+            if (job.current() && data.blob) void job.persist?.(data.blob, data.width, data.height).catch(() => {});
+            return;
+          }
           const job = slot.pending.get(data.id);
           if (this.closed || !job || data.error) {
             data.result?.bitmap?.close();
@@ -45,7 +59,13 @@ export class SceneArtPool {
           }
           clearTimeout(job.timer);
           slot.pending.delete(data.id);
-          if (job.current()) job.done(data.result ?? undefined);
+          if (job.current()) {
+            if (data.encoding && job.persist) {
+              this.saving.set(data.id, job);
+              job.timer = setTimeout(() => this.saving.delete(data.id), 10000);
+            }
+            job.done(data.result ?? undefined);
+          }
           else { data.result?.bitmap?.close(); job.done(); }
           this.pump();
         };
@@ -56,11 +76,12 @@ export class SceneArtPool {
     } catch (error) { this.fail(error); }
   }
 
-  paint(scene: PixelScene, seed: number, settings: Settings, current: () => boolean, input?: EntranceInput): Promise<Artwork | undefined> {
+  paint(scene: PixelScene, seed: number, settings: Settings, current: () => boolean, input?: EntranceInput,
+    persist?: SaveBitmap): Promise<Artwork | undefined> {
     if (this.closed || !current() || (!!scene.entranceParts !== !!input)) return Promise.resolve(undefined);
     const { key, name, x, y, width, height, variantKey } = scene;
     return new Promise(done => {
-      this.jobs.push({ current, done, request: { id: ++this.id, seed, scene: { key, name, x, y, width, height, variantKey },
+      this.jobs.push({ current, done, persist, request: { id: ++this.id, seed, stream: !!persist, scene: { key, name, x, y, width, height, variantKey },
         ...(input && { entrance: { id: input.id, parts: scene.entranceParts!, input } }),
         layers: settings.layers, layerOverrides: settings.layerOverrides } });
       this.pump();
@@ -97,6 +118,8 @@ export class SceneArtPool {
 
   dispose() {
     this.closed = true;
+    for (const job of this.saving.values()) clearTimeout(job.timer);
+    this.saving.clear();
     for (const job of this.jobs.splice(0)) job.done();
     for (const slot of this.slots.splice(0)) {
       for (const job of slot.pending.values()) {

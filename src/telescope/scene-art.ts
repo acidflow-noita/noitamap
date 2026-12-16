@@ -92,6 +92,7 @@ export async function compositeSceneBitmap(
   seed: number,
   world?: () => Promise<SceneEdgeWorld>,
   config: Pick<typeof pixelSceneConfig, 'layers' | 'layerOverrides'> = pixelSceneConfig,
+  publish?: import('./scene-bitmap-storage').PublishBitmap,
 ): Promise<{
   bitmap: ImageBitmap;
   blob: Blob | null;
@@ -284,6 +285,7 @@ export async function compositeSceneBitmap(
   }
 
   const bitmap = await createImageBitmap(canvas);
+  publish?.(bitmap, cw, ch, kind);
   let blob: Blob | null = null;
   try {
     blob = await encodeSceneBitmap(ctx);

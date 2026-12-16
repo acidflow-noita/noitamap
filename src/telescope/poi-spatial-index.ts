@@ -19,7 +19,7 @@ import { url as markerAtlasUrl, revision as markerAtlasRevision, sheetUrl, sheet
 
 import { primeWorldPart, readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type MarkerTable, type PackedMarkers } from './marker-records';
-import { collectPortals } from '../portals/placements';
+import { collectPortals, preparePortalPlacements } from '../portals/placements';
 import { FIRST_FRAME_SIZE, fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 
 export { FIRST_FRAME_SIZE, getSpriteKey, perkAtlasKey, resolveSpellKey, type AtlasEntry, type MarkerItem } from './marker-projection';
@@ -111,6 +111,94 @@ export function primeMarkerRecords(world: string, sizes: PackedMarkers['groups']
 
 type MarkerCache = boolean | 'new' | SharedPOIPages;
 
+type Feed = {
+  pages: SharedPOIPages;
+  part: string;
+  ready: boolean;
+  send?: (world: string, offset: number) => void;
+  abort: () => void;
+  projection?: Promise<Awaited<ReturnType<typeof restoreMarkers>>>;
+};
+const markerFeeds = new WeakMap<GenerationResult, Feed>();
+
+/** A fresh desktop switch already visits every marker to stamp its stable ID.
+ * Ship each complete page at that point, while the remaining IDs and search
+ * rows are still being prepared. The ordinary draw owns the only adoption. */
+export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, pages: SharedPOIPages) {
+  if (!cachedAtlas || signal.aborted || !canPrepareMarkersInWorker(result)) return;
+  const atlas = cachedAtlas;
+  const groups = Object.entries(result.poisByPW);
+  const sizes = groups.map(([world, pois]): [string, number] => [world, pois.length]);
+  const skipCreatures = isSkipCreatures(), part = markerPart(sizes, skipCreatures);
+  const controller = new AbortController();
+  const abort = () => {
+    controller.abort();
+    feed.send = undefined;
+    if (markerFeeds.get(result) === feed) markerFeeds.delete(result);
+  };
+  markerFeeds.get(result)?.abort();
+  const feed: Feed = { pages, part, ready: false, abort };
+  markerFeeds.set(result, feed);
+  signal.addEventListener('abort', abort, { once: true });
+  feed.projection = project();
+  void feed.projection.catch(abort); // Cancellation can precede the draw.
+  return (world: string, offset: number) => feed.send?.(world, offset);
+
+  async function project() {
+    let leased: Worker | undefined;
+    try {
+      const slot = takeMarkerWorker();
+      const worker = leased = slot.worker;
+      worker.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed,
+        worldCenter: result.worldCenter, worldSize: result.worldSize, worldCacheKey: result.worldCacheKey,
+        part, persistent: mayRetainMarkerWorker(), skipCreatures, groups: sizes, streaming: true });
+      const finished = new Promise<PackedMarkers>((resolve, reject) => {
+        controller.signal.onabort = () => reject(controller.signal.reason);
+        worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.packed);
+        worker.onerror = worker.onmessageerror = () => reject(new Error('Marker worker unavailable'));
+      });
+      let group = 0, next = 0;
+      const entrances: { item: string; x: number; y: number }[] = [];
+      feed.send = (world, offset) => {
+        try {
+          while (sizes[group]?.[1] === 0) ++group;
+          if (world !== sizes[group]?.[0] || offset !== next) return abort();
+          const length = Math.min(PAGE_ITEMS, sizes[group][1] - offset);
+          const page = pages(world, offset);
+          // Packed rows are only canonical creature groups and scenery.
+          // Every possible Buried Eye entrance is in the remaining records.
+          for (const row of (Array.isArray(page) ? page : page.other) as typeof entrances) {
+            if (row.item === 'buried_eye_teleporter') entrances.push(row);
+          }
+          const batch = Array.isArray(page) ? page : { page, length };
+          // Keep these buffers live for the snapshot writer.
+          worker.postMessage({ type: 'group', pw: parseInt(world), group, offset, batch });
+          next += length;
+          if (next === sizes[group][1]) { group++; next = 0; }
+          while (sizes[group]?.[1] === 0) ++group;
+          if (group === sizes.length) {
+            feed.send = undefined;
+            worker.postMessage({ type: 'finish', portals: preparePortalPlacements(result, entrances) });
+            feed.ready = true;
+          }
+        } catch { abort(); }
+      };
+      const packed = await finished;
+      controller.signal.throwIfAborted();
+      if (!feed.ready) throw new Error('Incomplete marker feed');
+      slot.atlas = atlas;
+      releaseMarkerWorker(slot);
+      leased = undefined;
+      return await restoreMarkers(packed, groups, createGenerationCheckpoint(controller.signal, yieldMapTask));
+    } finally {
+      feed.send = undefined;
+      signal.removeEventListener('abort', abort);
+      controller.signal.onabort = null;
+      leased?.terminate();
+    }
+  }
+}
+
 /** Keep worker messages bounded: Firefox serializes a postMessage argument on its caller. */
 async function prepareMarkerItems(result: GenerationResult, atlas: Record<string, AtlasEntry>, signal?: AbortSignal, cacheWorld: MarkerCache = false) {
   const groups = Object.entries(result.poisByPW);
@@ -119,6 +207,16 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
   const groupSizes = groups.map(([key, pois]): [string, number] => [key, pois.length]);
   const part = markerPart(groupSizes, skipCreatures);
   const checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
+  const feed = markerFeeds.get(result);
+  if (feed && typeof cacheWorld === 'function') {
+    markerFeeds.delete(result);
+    if (feed.ready && feed.part === part && feed.pages === cacheWorld && feed.projection) {
+      signal?.addEventListener('abort', feed.abort, { once: true });
+      try { return await feed.projection; }
+      catch { signal?.throwIfAborted(); } // Retry a failed feed through the ordinary path.
+      finally { signal?.removeEventListener('abort', feed.abort); }
+    } else feed.abort();
+  }
   if (cacheWorld === true && worldCacheKey) {
     const cached = await readWorldPart<PackedMarkers>(worldCacheKey, part);
     signal?.throwIfAborted();

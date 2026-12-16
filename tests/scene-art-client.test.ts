@@ -88,3 +88,29 @@ it('sends the exact entrance grid once per painting slot and changes it on same-
   pool.dispose();
   expect(await Promise.all(jobs)).toEqual(Array(5).fill(undefined));
 });
+
+it('releases painting capacity before encoding and discards obsolete cache writes', async () => {
+  const { pool, slots: [slot] } = setup(1);
+  const save = vi.fn(async () => {});
+  let current = true;
+  const jobs = Array.from({ length: 5 }, () => pool.paint(room, 7, settings, () => current, undefined, save));
+  expect(slot.sent).toHaveLength(4);
+  const publish = async (i: number) => {
+    const bitmap = { close: vi.fn() };
+    expect(slot.sent[i].stream).toBe(true);
+    slot.onmessage({ data: { id: slot.sent[i].id, result: { bitmap }, encoding: true } });
+    expect((await jobs[i])?.bitmap).toBe(bitmap);
+  };
+  await publish(0);
+  expect(slot.sent).toHaveLength(5);
+  await publish(1);
+  const blob = new Blob(['encoded']);
+  const finish = (i: number) => slot.onmessage({ data: { id: slot.sent[i].id, encoded: true, width: 8, height: 9, blob } });
+  finish(1);
+  finish(1);
+  current = false;
+  finish(0);
+  expect(save).toHaveBeenCalledExactlyOnceWith(blob, 8, 9);
+  pool.dispose();
+  await Promise.all(jobs);
+});

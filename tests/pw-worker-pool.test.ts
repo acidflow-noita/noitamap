@@ -171,3 +171,28 @@ describe('Wang template ownership', () => {
     pool.dispose();
   });
 });
+
+it('uses only a free initialized side worker for masks, leaving the layout worker available', async () => {
+  const { pool, workers } = harness();
+  const inputs = { masks: [], center: 35, owners: [] };
+  const signal = new AbortController().signal;
+  const bounds = { x: 0, y: 0, width: 512, height: 512 };
+  expect(pool.tryClip(inputs, bounds, signal)).toBeUndefined();
+  expect(workers).toHaveLength(0);
+  const ready = pool.prewarm(true);
+  workers[0].done(); workers[1].done();
+  await ready;
+  const clip = pool.tryClip(inputs, bounds, signal);
+  const req = workers[1].messages[1];
+  expect(req.kind).toBe('clip-data');
+  expect(pool.tryClip(inputs, bounds, signal)).toBeUndefined();
+  const layout = pool.runLayout({ pw: 0, fullPixels: true });
+  expect(workers[0].messages[1].kind).toBe('layout');
+  workers[0].done();
+  const packed = { data: new Uint32Array([1, 0, 0, 0]), rows: 1, columns: 1, left: 0, top: 0 };
+  workers[1].onmessage({ data: { success: true, pw: 0, requestId: req.requestId, packed } });
+  expect((await clip)?.packed).toEqual(packed);
+  await layout;
+  expect(pool.stats.busy).toBe(0);
+  pool.dispose();
+});

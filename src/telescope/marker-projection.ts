@@ -4,7 +4,7 @@ import { getMimicSpriteKey } from './poi-mimics';
 import { canonicalEntityId } from './entity-canonical';
 import spells from '../data/spells.json';
 import { PILLAR_PLACES } from '../data/pillars';
-import { createPortalCardMarkers } from '../portals/card-data';
+import { createPortalCardMarkers, portalTargets } from '../portals/card-data';
 import type { PortalPlacement, PortalSeed } from '../portals/placements';
 import { indexMarkerBounds } from './marker-bounds';
 import { preparedWorldPart } from './prepared-world-cache';
@@ -533,8 +533,17 @@ export function unpackMarkerBatch(batch: MarkerBatch): POI[] {
   return raw;
 }
 
+/** One zero-position template per packed species. This shares all the usual
+ * sprite resolution, native frame sizes and vertical offset rules. */
+export function memberTemplate(entity: string, atlas: Record<string, AtlasEntry>) {
+  const output: MarkerItem[] = [];
+  addMarkerItem(output, { type: 'entity', entity, x: 0, y: 0 }, 0, 0, atlas);
+  return output[0];
+}
+
 export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: number, atlas: Record<string, AtlasEntry>,
-  skipCreatures: boolean, checkpoint?: () => Promise<void> | undefined, origins?: WeakMap<POI, POI>): Promise<MarkerItem[]> {
+  skipCreatures: boolean, checkpoint?: () => Promise<void> | undefined, origins?: WeakMap<POI, POI>,
+  packed?: (index: number, pending: MarkerItem[]) => void): Promise<MarkerItem[]> {
   const items: MarkerItem[] = [];
   // Many spawn containers refer to the same species. Its canonical id and
   // sprite depend only on the raw entity name and this projection's atlas.
@@ -548,9 +557,14 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
     }
     return record;
   };
-  for (const poi of pois) {
+  for (let index = 0; index < pois.length; index++) {
+    const poi = pois[index];
     const pause = checkpoint?.();
     if (pause) await pause;
+    if (packed && !Object.hasOwn(pois, index)) {
+      if (!skipCreatures) packed(index, items);
+      continue;
+    }
     // "Don't add creatures" toggle: skip enemy/prop spawn containers and
     // their unwrapped contents entirely.
     if (skipCreatures && (poi.type === "enemies" || poi.type === "props")) continue;
@@ -633,8 +647,9 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
   return items;
 }
 
-export function fixedMarkers(seed: PortalSeed, portals: PortalPlacement[], existing: MarkerItem[]) {
-  const items = createPortalCardMarkers(seed, existing, portals);
+export function fixedMarkers(seed: PortalSeed, portals: PortalPlacement[], existing: MarkerItem[],
+  known?: readonly Pick<MarkerItem, 'osdX' | 'osdY'>[]) {
+  const items = known ? portalTargets(seed, portals, known) : createPortalCardMarkers(seed, existing, portals);
   // Fixed pillar places (Mountain Altar, The Tower, Moon, ...) have no
   // generated POI and no sprite — the structure is painted into the baked
   // background. Add invisible click targets so their card can be (re)opened

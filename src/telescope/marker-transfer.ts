@@ -25,9 +25,9 @@ export function markerBuffers(value: MarkerTransfer): ArrayBuffer[] {
   return [value.rows.buffer as ArrayBuffer];
 }
 
-export function readMarkerTransfer(value: MarkerTransfer, world: string, offset: number) {
+export function readMarkerTransfer(value: MarkerTransfer, world: string, offset: number, keepPacked?: (entity: string) => boolean) {
   if (Array.isArray(value) || !('page' in value)) return unpackMarkerBatch(value);
-  const pois = unpackGenerationPage(value.page, world, offset, value.length);
+  const pois = unpackGenerationPage(value.page, world, offset, value.length, keepPacked);
   if (!pois) throw new Error('Invalid marker transfer');
   return pois as POI[];
 }

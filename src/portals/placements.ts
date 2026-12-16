@@ -32,10 +32,26 @@ function phaseFor(text: string): number {
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
   return (hash >>> 0) % 72;
 }
+// The marker and animation layers receive the same completed GenerationResult.
+// Consume the prepared list once so a later edit will scan the current seed.
+const prepared = new WeakMap<PortalSeed, PortalPlacement[]>();
+type PortalInput = { item?: string; x: number; y: number };
+export function preparePortalPlacements(seed: PortalSeed, entrances: PortalInput[]) {
+  const portals = scanPortals(seed, [entrances]);
+  prepared.set(seed, portals);
+  return portals;
+}
+
+export function collectPortals(seed: PortalSeed): PortalPlacement[] {
+  const ready = prepared.get(seed);
+  if (ready) { prepared.delete(seed); return ready; }
+  return scanPortals(seed, Object.values(seed.poisByPW ?? {}));
+}
+
 /** The existing scene positions are authoritative, including NG+/Nightmare and
  * parallel-world offsets. This does not mutate or add fake loot to seed reports.
  * Conditional portals show potential sites, not a claim about a player's save. */
-export function collectPortals(seed: PortalSeed): PortalPlacement[] {
+function scanPortals(seed: PortalSeed, groups: PortalInput[][]): PortalPlacement[] {
   const portals = new Map<string, PortalPlacement>();
   const seenHmCells = new Set<string>();
   const add = (entity: string, x: number, y: number, condition: string) => {
@@ -52,7 +68,7 @@ export function collectPortals(seed: PortalSeed): PortalPlacement[] {
   }
   // Scanner-emitted entrance coordinates also cover the Buried Eye when its
   // spawn is in a Wang tile rather than a separately indexed pixel scene.
-  for (const pois of Object.values(seed.poisByPW ?? {})) for (const p of pois) {
+  for (const pois of groups) for (const p of pois) {
     if (p.item === 'buried_eye_teleporter') add('teleport_snowcave_buried_eye', p.x, p.y, 'liquid');
   }
   // Old baked metadata can omit cosmetic scenes. Reconstruct only reviewed
