@@ -42,7 +42,7 @@ import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import { createGenerationCheckpoint, yieldGenerationTask, yieldMapTask } from './telescope/generation-task';
 import { projectCompiledSearch, type CompiledLabels } from './telescope/compiled-search';
 import { assignPoiIds } from './telescope/poi-ids';
-import { loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
+import { connectMarkerScans, loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
 import { warmMarkerPainter } from './telescope/marker-art';
 import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
 import { applyOrbCollection } from './telescope/orb-collection';
@@ -595,6 +595,7 @@ async function runDynamicMapRequest(
     let saving: Promise<void> | undefined;
     let freshPages: SharedPOIPages | undefined;
     let compiled: WorldInventory | undefined;
+    let markerScans: ReturnType<typeof connectMarkerScans>;
     let parallel = false;
     let recentScenes: ReturnType<typeof restoreRecentSceneBitmaps> | undefined;
     // Daily equipment differs from a normal run of the same seed.
@@ -695,6 +696,7 @@ async function runDynamicMapRequest(
       console.log(`[DynamicMap] Generating seed ${seed} (unlocks: ${unlocks ? unlocks.length + "/" + UNLOCK_KEYS.length : "all"})...`);
       result = await generateDynamicMap({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
         onInventory: parallel ? inventory => { compiled = inventory; } : undefined,
+        markerPorts: parallel ? (order, center) => (markerScans = connectMarkerScans(seed, center, order, signal))?.ports : undefined,
         onSceneBatch: parallel ? (layers, scenes) =>
           prepareWorldArtwork(layers, scenes, seed, () => myToken === generationToken) : undefined,
         onTerrainReady: isInstantTerrainEnabled() && !bakedData?.probe.baked ? terrain => {
@@ -721,7 +723,8 @@ async function runDynamicMapRequest(
 
     // Terrain and artwork can already consume the final scene coordinates.
     // Only marker projection, persistence and search need stable link IDs.
-    const feed = parallel && freshPages ? startMarkerFeed(result, signal, freshPages, viewer) : undefined;
+    const feed = parallel && freshPages ? startMarkerFeed(result, signal, freshPages, viewer, compiled && markerScans) : undefined;
+    markerScans?.cancel(); // Release any unclaimed lease after a fallback.
     const inventory = compiled ? sendInventoryPages(compiled, signal, feed) : assignPoiIds(result.poisByPW, signal, feed);
     if (parallel) {
       void inventory.catch(() => {}); // Joined by the owning render below.

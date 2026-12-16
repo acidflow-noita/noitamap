@@ -196,3 +196,63 @@ it('uses only a free initialized side worker for masks, leaving the layout worke
   expect(pool.stats.busy).toBe(0);
   pool.dispose();
 });
+
+describe('compiled layout scans', () => {
+  const base = { pw: 0, seed: 42, fullPixels: true };
+  const worlds = [0, -1, 1].map(pw => ({ ...base, pw }));
+  function finish(worker: any, pw: number) {
+    const { requestId } = worker.messages.at(-1);
+    worker.onmessage({ data: { requestId, pw, success: true, count: 0, pages: [], pixelScenes: [] } });
+  }
+
+  it('leaves small pools, old browsers and cancelled generations on the original route', () => {
+    expect(harness(2).pool.startCompiledLayout(base, worlds)).toBeUndefined();
+    const { pool, workers } = harness(3);
+    expect(pool.startCompiledLayout(base, worlds, AbortSignal.abort())).toBeUndefined();
+    vi.stubGlobal('MessageChannel', undefined);
+    try { expect(pool.startCompiledLayout(base, worlds)).toBeUndefined(); }
+    finally { vi.unstubAllGlobals(); }
+    expect(workers).toHaveLength(0);
+    pool.dispose();
+  });
+
+  it('transfers independent row channels, holds the layout slot and publishes original world order', async () => {
+    const { pool, workers } = harness(3);
+    const { layout, packets } = pool.startCompiledLayout(base, worlds)!;
+    expect(workers).toHaveLength(3);
+    const [owner, middle, west] = workers;
+    const request = owner.messages[0];
+    expect(request.follow.pw).toBe(1);
+    const channels = [middle, west].map(w => w.messages[0].spawnInput as MessagePort);
+    const reads = channels.map(port => new Promise(resolve => {
+      port.onmessage = event => { port.close(); resolve(event.data); };
+    }));
+    for (let i = 0; i < 2; i++) request.outputs[i].postMessage(i);
+    expect(await Promise.all(reads)).toEqual([0, 1]);
+    for (const port of request.outputs) port.close();
+    finish(west, -1);
+    owner.done();
+    expect(await layout).toMatchObject({ layers: [], spawns: [] });
+    expect(pool.stats.busy).toBe(2);
+    finish(owner, 1);
+    finish(middle, 0);
+    expect((await Promise.all(packets)).map(p => p.pw)).toEqual([0, -1, 1]);
+    expect(pool.stats).toMatchObject({ busy: 0, queued: 0, completed: 4 });
+    pool.dispose();
+  });
+
+  it.each(['failure', 'before layout', 'after layout'])('retires the whole scan on %s', async phase => {
+    const { pool, workers } = harness(3);
+    const controller = new AbortController();
+    const { layout, packets } = pool.startCompiledLayout(base, worlds, controller.signal)!;
+    if (phase === 'after layout') { workers[0].done(); await layout; }
+    if (phase === 'failure') workers[0].done(false);
+    else controller.abort();
+    const settled = await Promise.allSettled([layout, ...packets]);
+    expect(settled[0].status).toBe(phase === 'after layout' ? 'fulfilled' : 'rejected');
+    expect(settled.slice(1).every(p => p.status === 'rejected')).toBe(true);
+    expect(pool.stats).toMatchObject({ workers: 0, busy: 0, queued: 0 });
+    for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
+    pool.dispose();
+  });
+});

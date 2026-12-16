@@ -1,6 +1,8 @@
 import { readMarkerTransfer, type MarkerTransfer } from './marker-transfer';
 import { MarkerRecords, type PackedMarkers } from './marker-records';
 import { MarkerStream } from './marker-member';
+import { PAGE_ITEMS } from './generation-page';
+import type { WorldPacket } from './world-inventory';
 import { sendOverview, type OverviewHint } from './marker-overview';
 import { saveWorldParts } from './prepared-world-cache';
 import type { POI } from './telescope-adapter';
@@ -9,23 +11,73 @@ import type { PortalPlacement } from '../portals/placements';
 
 type Settings = { type: 'start'; streaming?: boolean; overview?: OverviewHint; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
   worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean };
-type Request = (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[] };
+type Inputs = { type: 'inputs'; inputs: MessagePort[]; worlds: number[]; seed: number; center: number; skip: boolean; atlas?: Settings['atlas'] };
+type Request = Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[] };
 let settings: Settings;
 const items: MarkerItem[] = [];
 let records = new MarkerRecords();
 let stream: MarkerStream | undefined;
 let failed = false;
+let incoming: { request: Inputs; atlas: Settings['atlas']; work: ReturnType<typeof readScans> } | undefined;
+
+async function readScans(source: Inputs, atlas: Settings['atlas']) {
+  const worlds = await Promise.all(source.inputs.map((port, i) =>
+    new Promise<Pick<WorldPacket, 'pw' | 'count' | 'pages'>>((resolve, reject) => {
+      port.onmessageerror = () => reject(new Error('Unreadable marker input'));
+      port.onmessage = ({ data }) => {
+        try { port.postMessage(true); } catch { /* Sender may already have retired. */ }
+        if (data?.seed !== source.seed || data.pw !== source.worlds[i] || !Number.isSafeInteger(data.count) ||
+            data.count < 0 || !Array.isArray(data.pages) || data.pages.length !== Math.ceil(data.count / PAGE_ITEMS))
+          return reject(new Error('Mismatched marker input'));
+        resolve(data);
+      };
+    }).finally(() => port.close())));
+  const groups = worlds.map(({ pw, count }): [string, number] => [pw + ',0', count]);
+  const projection = new MarkerStream(atlas, groups, source.skip);
+  for (const [group, { pw, count, pages }] of worlds.entries()) {
+    for (const [i, page] of pages.entries()) {
+      const offset = i * PAGE_ITEMS, length = Math.min(PAGE_ITEMS, count - offset);
+      if (Array.isArray(page) && page.length !== length) throw Error('Incomplete marker page');
+      const batch: MarkerTransfer = Array.isArray(page) ? page as POI[] : { page, length };
+      await projection.project(batch, groups[group][0], pw, source.center, group, offset);
+    }
+  }
+  return { groups, projection };
+}
+
+async function joinScans(input: NonNullable<typeof incoming>, settings: Settings) {
+  const { request, work } = input;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    // Do not time out the generation. The page has now received and
+    // validated all its own packets, so a missing duplicate can fall back.
+    const { groups, projection } = await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Missing marker scan')), 500);
+    })]);
+    if (request.seed !== settings.seed || request.center !== settings.worldCenter ||
+        request.skip !== settings.skipCreatures || groups.length !== settings.groups.length ||
+        groups.some(([k, n], i) => k !== settings.groups[i][0] || n !== settings.groups[i][1]))
+      throw Error('Marker scans do not match the published inventory');
+    return projection;
+  } finally { clearTimeout(timer); }
+}
 
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   // A failed lease is always terminated. Ignore any queued finish while
   // its error travels back, so a partial table can never reach IndexedDB.
   if (failed) return;
   try {
-    if (data.type === 'start') {
+    if (data.type === 'inputs') {
       const atlas = data.atlas ?? settings?.atlas;
       if (!atlas) throw new Error('Missing marker atlas');
+      const work = readScans(data, atlas);
+      void work.catch(() => {}); // Joined after the page validates its inventory.
+      incoming = { request: data, work, atlas };
+    } else if (data.type === 'start') {
+      const atlas = data.atlas ?? incoming?.atlas ?? settings?.atlas;
+      if (!atlas) throw new Error('Missing marker atlas');
       settings = { ...data, atlas };
-      if (data.streaming) {
+      if (data.streaming && !incoming) {
         stream = new MarkerStream(atlas, data.groups, data.skipCreatures);
         records = stream.records;
       }
@@ -40,6 +92,11 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       records.append(group, data.group, data.offset, batch, origins);
       for (const item of group) items.push(item);
     } else {
+      if (incoming) {
+        stream = await joinScans(incoming, settings);
+        incoming = undefined;
+        records = stream.records;
+      }
       const fixed = fixedMarkers(settings, data.portals, items, stream?.known);
       if (!stream) items.push(...fixed);
       records.append(fixed, -1, 0, []);

@@ -33,8 +33,8 @@ beforeEach(async () => {
   const worker = {
     onmessage: (_event: { data: unknown }) => {},
     terminate,
-    postMessage(value: unknown) {
-      const data = structuredClone(value);
+    postMessage(value: unknown, transfer?: Transferable[]) {
+      const data = structuredClone(value, { transfer });
       messages.push(data);
       queue = queue.then(() => self.onmessage!({ data } as MessageEvent) as any);
     },
@@ -99,6 +99,51 @@ it('retires a cancelled feed without returning partial work to the pool', async 
   expect(messages.map(m => m.type)).toEqual(['start']);
   expect(terminate).toHaveBeenCalledOnce();
   expect(workers.release).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('joins out-of-order direct scans with the same marker order (skip %s)', async skip => {
+  const { setSkipCreatures } = await import('../src/skip-creatures');
+  setSkipCreatures(skip);
+  const result = world(), groups = Object.entries(result.poisByPW);
+  const pages = sharePOIPages(result.poisByPW);
+  const controller = new AbortController();
+  const scans = api.connectMarkerScans(result.seed, result.worldCenter, [0, -1, 1], controller.signal)!;
+  await assignPoiIds(result.poisByPW, controller.signal);
+  const send = (i: number) => {
+    const [key, rows] = groups[i], packet = [];
+    for (let offset = 0; offset < rows.length; offset += PAGE_ITEMS) packet.push(pages(key, offset));
+    const port = scans.ports[i];
+    port.onmessage = () => port.close();
+    port.postMessage({ seed: result.seed, pw: parseInt(key), pages: packet, count: rows.length });
+  };
+  send(2);
+  send(1);
+  const feed = api.startMarkerFeed(result, controller.signal, pages, undefined, scans);
+  scans.cancel(); // No longer owns the claimed worker.
+  await assignPoiIds(result.poisByPW, controller.signal, feed);
+  const ready = api.buildMarkerIndex(result, controller.signal, pages);
+  send(0);
+  const direct = await ready;
+  expect(messages.map(m => m.type)).toEqual(['inputs', 'start', 'finish']);
+  expect(workers.release).toHaveBeenCalledOnce();
+  const reference = await api.buildMarkerIndex(result, controller.signal, sharePOIPages(result.poisByPW));
+  expect(direct.items).toStrictEqual(reference.items);
+  expect(direct.table!.references).toStrictEqual(reference.table!.references);
+  expect(direct.table!.coordinates).toStrictEqual(reference.table!.coordinates);
+  expect(new Uint8Array(direct.index.data)).toStrictEqual(new Uint8Array(reference.index.data));
+  expect(terminate).not.toHaveBeenCalled();
+  controller.abort();
+});
+
+it('retires an unclaimed scan worker when a same-seed request is superseded', () => {
+  const controller = new AbortController();
+  const scans = api.connectMarkerScans(1, 35, [0, 1, -1], controller.signal)!;
+  controller.abort();
+  expect(scans.claim()).toBeUndefined();
+  scans.cancel();
+  expect(terminate).toHaveBeenCalledOnce();
+  expect(workers.release).not.toHaveBeenCalled();
+  for (const port of scans.ports) port.close();
 });
 
 it('grows the typed table for dense groups and suppresses only portals overlapping real Dust targets', async () => {

@@ -123,10 +123,44 @@ type Feed = {
 };
 const markerFeeds = new WeakMap<GenerationResult, Feed>();
 
+/** Run one ordered marker stream while the same scan packets are being
+ * assembled into the public inventory. A failed or abandoned scan never
+ * lends its worker to another generation, even with an identical seed. */
+export function connectMarkerScans(seed: number, center: number, worlds: number[], signal: AbortSignal) {
+  const atlas = cachedAtlas;
+  if (!atlas || signal.aborted || typeof MessageChannel !== 'function') return;
+  const skip = isSkipCreatures();
+  let slot: ReturnType<typeof takeMarkerWorker> | undefined;
+  const expiry = setTimeout(cancel, 15000);
+  function release() {
+    clearTimeout(expiry);
+    signal.removeEventListener('abort', cancel);
+    const current = slot;
+    slot = undefined;
+    return current;
+  }
+  function cancel() { release()?.worker.terminate(); }
+  try {
+    slot = takeMarkerWorker();
+    const links = worlds.map(() => new MessageChannel());
+    const inputs = links.map(pair => pair.port1);
+    signal.addEventListener('abort', cancel, { once: true });
+    slot.worker.onmessage = slot.worker.onmessageerror = slot.worker.onerror = cancel;
+    slot.worker.postMessage({ type: 'inputs', inputs, worlds, seed, center, skip,
+      atlas: slot.atlas === atlas ? undefined : atlas }, inputs);
+    slot.atlas = atlas;
+    return { ports: links.map(pair => pair.port2), cancel, claim() {
+      if (skip !== isSkipCreatures() || atlas !== cachedAtlas) return;
+      return release();
+    }};
+  } catch { cancel(); return; }
+}
+
 /** A fresh desktop switch already visits every marker to stamp its stable ID.
  * Ship each complete page at that point, while the remaining IDs and search
  * rows are still being prepared. The ordinary draw owns the only adoption. */
-export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, pages: SharedPOIPages, viewer?: unknown) {
+export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, pages: SharedPOIPages,
+  viewer?: unknown, scans?: ReturnType<typeof connectMarkerScans>) {
   if (!cachedAtlas || signal.aborted || !canPrepareMarkersInWorker(result)) return;
   const atlas = cachedAtlas;
   const groups = Object.entries(result.poisByPW);
@@ -150,7 +184,8 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
     let leased: Worker | undefined;
     let painting: ReturnType<typeof startOverview>;
     try {
-      const slot = takeMarkerWorker();
+      const direct = scans?.claim();
+      const slot = direct ?? takeMarkerWorker();
       const worker = leased = slot.worker;
       if (viewer && cachedSpritesheet && !isSpoilerFree()) {
         try { painting = startOverview(viewer, cachedSpritesheet, signal); } catch { /* Optional overview. */ }
@@ -177,9 +212,11 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
           for (const row of (Array.isArray(page) ? page : page.other) as typeof entrances) {
             if (row.item === 'buried_eye_teleporter') entrances.push(row);
           }
-          const batch = Array.isArray(page) ? page : { page, length };
-          // Keep these buffers live for the snapshot writer.
-          worker.postMessage({ type: 'group', pw: parseInt(world), group, offset, batch });
+          if (!direct) {
+            const batch = Array.isArray(page) ? page : { page, length };
+            // Keep these buffers live for the snapshot writer.
+            worker.postMessage({ type: 'group', pw: parseInt(world), group, offset, batch });
+          }
           next += length;
           if (next === sizes[group][1]) { group++; next = 0; }
           while (sizes[group]?.[1] === 0) ++group;

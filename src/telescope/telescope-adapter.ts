@@ -149,6 +149,7 @@ export interface GenerateOptions {
   workerLayout?: boolean | 'required';
   /** Opt in to complete, ID-bearing worker pages on a fresh Regular world. */
   onInventory?: (inventory: WorldInventory) => void;
+  markerPorts?: (worlds: number[], center: number) => MessagePort[] | undefined;
   /** The layout already owns all materials at these final coordinates. */
   onSceneBatch?: (layers: TileLayer[], scenes: PixelScene[]) => void;
   seed: number;
@@ -583,12 +584,40 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
     }
   }
 
+  const perks: Record<string, any> = {}; // No perks active by default
+  // Split parallel worlds into main (0) and background (-1, 1, etc)
+  const mainWorlds = parallelWorlds.filter((w) => w === 0);
+  const backgroundWorlds = parallelWorlds.filter((w) => w !== 0);
+
+  // Reuse isolated workers across seeds. They prepare immutable scenes directly
+  // from the compact asset pack while the main thread initializes, avoiding
+  // hundreds of MB of main-thread structured cloning per seed.
+  const basicInput = (pw: number) => ({
+    biomeData, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes: false, dailySeed,
+  });
+  const baseRequest = (pw: number) => ({
+    ...basicInput(pw), unlocks: dailySeed || opts.unlocks == null ? null : opts.unlocks, fullPixels: useRenderPerfGeneration(),
+    ...(pw === 0 && { recolor: { w, h, recolorOffscreenBuffer: telescopeApp.recolorOffscreenBuffer,
+      recolorOffscreenHeavenBuffer: telescopeApp.recolorOffscreenHeavenBuffer,
+      recolorOffscreenHellBuffer: telescopeApp.recolorOffscreenHellBuffer } }),
+  });
+
+  const compile = opts.onInventory && !isNGP && !dailySeed && gameMode === 'normal' && useRenderPerfGeneration() &&
+    mainWorlds.length === 1 && backgroundWorlds.length === 2 && backgroundWorlds.every(pw => Math.abs(pw) === 1);
+  const compileInput = (pw: number) => ({ ...baseRequest(pw), worldCenter, worldSize, pillarFlags: opts.pillarFlags });
+  let early: ReturnType<ParallelWorldWorkerPool['startCompiledLayout']>;
   // Step 2: Generate tiles
   let layout: Awaited<ReturnType<ParallelWorldWorkerPool["runLayout"]>> | undefined;
   if (opts.workerLayout) {
     try {
-      layout = await workerPool.runLayout({ pw: 0, fullPixels: useRenderPerfGeneration(),
-        pixels: biomeData.pixels, w, h, seed, ngPlus, gameMode, prepareSnapshot: !!opts.onInventory }, opts.signal);
+      const input = { pw: 0, fullPixels: useRenderPerfGeneration(),
+        pixels: biomeData.pixels, w, h, seed, ngPlus, gameMode, prepareSnapshot: !!opts.onInventory };
+      if (compile) {
+        const order = [0, ...backgroundWorlds];
+        early = workerPool.startCompiledLayout(input, order.map(compileInput), opts.signal,
+          () => opts.markerPorts?.(order, worldCenter));
+      }
+      layout = await (early?.layout ?? workerPool.runLayout(input, opts.signal));
     } catch (error) {
       opts.signal?.throwIfAborted();
       if (opts.workerLayout === 'required') throw error;
@@ -599,7 +628,9 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   const tileLayers: TileLayer[] = layout?.layers ?? await generateBiomeTiles(
     biomeData.pixels, w, h, GENERATOR_CONFIG, seed, ngPlus, 0, gameMode, createGenerationCheckpoint(opts.signal),
   );
-  await yieldGenerationTask(opts.signal);
+  // A linked layout has already yielded to three workers. Dispatch
+  // terrain on receipt, then give input its turn at the next checkpoint.
+  if (!early || !layout) await yieldGenerationTask(opts.signal);
 
   // Initialize pixel scene caches on each layer
   for (const layer of tileLayers) {
@@ -618,7 +649,6 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   // Step 4: Scan each PW
   const poisByPW: Record<string, POI[]> = {};
   const pixelScenesByPW: Record<string, PixelScene[]> = {};
-  const perks: Record<string, any> = {}; // No perks active by default
 
   // Pre-load telescope modules needed for wand naming (avoid repeated dynamic imports in loop)
   const telescopeMods = await loadTelescopeModules();
@@ -627,31 +657,15 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   const world = { seed, gameMode, ngPlus, isNGP, dailySeed, worldSize, worldCenter, biomeData,
     parallelWorlds, poisByPW, pixelScenesByPW };
 
-  // Split parallel worlds into main (0) and background (-1, 1, etc)
-  const mainWorlds = parallelWorlds.filter((w) => w === 0);
-  const backgroundWorlds = parallelWorlds.filter((w) => w !== 0);
-
-  // Reuse isolated workers across seeds. They prepare immutable scenes directly
-  // from the compact asset pack while the main thread initializes, avoiding
-  // hundreds of MB of main-thread structured cloning per seed.
-  const worldInput = (pw: number) => ({
-    biomeData, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes: false, dailySeed, elevatorColumns,
-  });
-  const request = (pw: number) => ({
-    ...worldInput(pw), tileSpawns, unlocks: dailySeed || opts.unlocks == null ? null : opts.unlocks, fullPixels: useRenderPerfGeneration(),
-    ...(pw === 0 && { recolor: { w, h, recolorOffscreenBuffer: telescopeApp.recolorOffscreenBuffer,
-      recolorOffscreenHeavenBuffer: telescopeApp.recolorOffscreenHeavenBuffer,
-      recolorOffscreenHellBuffer: telescopeApp.recolorOffscreenHellBuffer } }),
-  });
-
-  if (opts.onInventory && layout && !isNGP && !dailySeed && gameMode === 'normal' && useRenderPerfGeneration() &&
-      mainWorlds.length === 1 && backgroundWorlds.length === 2 && backgroundWorlds.every(pw => Math.abs(pw) === 1)) {
+  const worldInput = (pw: number) => ({ ...basicInput(pw), elevatorColumns });
+  const request = (pw: number) => ({ ...baseRequest(pw), tileSpawns, elevatorColumns });
+  if (opts.onInventory && layout && compile) {
     try {
       // Wire order is stable even if a side scan completes first. The same
       // pages go straight to the marker index, cache and interaction model.
-      const packets = await waitForGenerationWork(Promise.all([0, ...backgroundWorlds].map(async pw => {
-        const packet = await workerPool.compile({ ...request(pw), worldCenter, worldSize, pillarFlags: opts.pillarFlags,
-          prepareSnapshot: !!layout.snapshot }, opts.signal);
+      const packets = await waitForGenerationWork(Promise.all([0, ...backgroundWorlds].map(async (pw, i) => {
+        const packet = await (early?.packets[i] ?? workerPool.compile({ ...compileInput(pw), tileSpawns, elevatorColumns,
+          prepareSnapshot: !!layout.snapshot }, opts.signal));
         opts.signal?.throwIfAborted();
         opts.onSceneBatch?.(tileLayers, packet.pixelScenes);
         return packet;

@@ -3,6 +3,7 @@ import { unpackWorldPOIs } from './worker-results';
 import type { WorkerScenes } from './worker-scenes';
 import { isWorkerSpawns, type WorkerSpawns } from './worker-spawns';
 import { ClipPlanes, packClipInputs } from './clipping-transfer';
+import type { WorldPacket } from './world-inventory';
 import { packedSnapshot } from './snapshot-storage';
 import type { TerrainViewportInputs } from './terrain-viewport-compositor';
 type Bounds = Parameters<typeof import('./gpu-viewport-compositor').packViewportClipping>[1];
@@ -17,7 +18,8 @@ export interface ParallelWorldRequest {
   [key: string]: unknown;
 }
 export interface ParallelWorldResult { surfaceSceneCount: number; pw: number; pois: any[]; pixelScenes: any[] }
-type Job = { id: number; input: ParallelWorldRequest; scenes?: () => WorkerScenes; signal?: AbortSignal;
+type Layout = { layers: import("./telescope-adapter").TileLayer[]; spawns: WorkerSpawns; snapshot?: MessagePort };
+type Job = { onLayout?: (data: Layout) => void; id: number; input: ParallelWorldRequest; scenes?: () => WorkerScenes; signal?: AbortSignal;
   transfer?: Transferable[];
   cleanup?: () => void; resolve: (result: any) => void; reject: (error: Error) => void };
 type Slot = { worker: ParallelWorldWorker; clipPlanes?: ClipPlanes; fork: boolean; initialized: boolean; layout?: boolean; job?: Job; timer?: ReturnType<typeof setTimeout> };
@@ -51,15 +53,46 @@ export class ParallelWorldWorkerPool {
   get stats() { return { workers: this.slots.length, busy: this.slots.filter(slot => slot.job).length,
     queued: this.queue.length, sceneSnapshots: this.sceneSnapshots, completed: this.completed }; }
 
-  runLayout(input: ParallelWorldRequest, signal?: AbortSignal): Promise<{ layers: import("./telescope-adapter").TileLayer[]; spawns: WorkerSpawns; snapshot?: MessagePort }> {
+  runLayout(input: ParallelWorldRequest, signal?: AbortSignal): Promise<Layout> {
     return this.enqueue({ ...input, kind: "layout" }, undefined, signal);
+  }
+
+  /** The first two scans can start from the producer's exact signed
+   * spawn rows while it serializes the layout snapshot. Every channel
+   * is single-use and belongs to this request, including same-seed retries. */
+  startCompiledLayout(input: ParallelWorldRequest, worlds: ParallelWorldRequest[], signal?: AbortSignal,
+    connect?: () => MessagePort[] | undefined) {
+    if (this.limit < 3 || !input.fullPixels || worlds.length !== 3 || typeof MessageChannel !== 'function' ||
+      typeof AbortSignal === 'undefined' || typeof AbortSignal.any !== 'function' || this.disposed || signal?.aborted) return;
+    let links: MessageChannel[];
+    try { links = [new MessageChannel(), new MessageChannel()]; } catch { return; }
+    const outputs = links.map(link => link.port1);
+    const markers = connect?.();
+    // A failed layout must release both consumers, including when a
+    // previous job prevented a port from being delivered. A failed
+    // consumer can still use the independent layout for ordinary retries.
+    const failure = new AbortController();
+    const active = signal ? AbortSignal.any([signal, failure.signal]) : failure.signal;
+    let onLayout!: (data: Layout) => void, failLayout!: (error: unknown) => void;
+    const layout = new Promise<Layout>((resolve, reject) => { onLayout = resolve; failLayout = reject; });
+    const follow = { ...worlds[2], kind: 'compile', prepareSnapshot: true, markerPort: markers?.[2] };
+    const tail = this.enqueue<WorldPacket>(
+      { ...input, kind: 'layout', outputs, follow }, undefined, signal, markers ? [...outputs, markers[2]] : outputs, onLayout);
+    void tail.catch(failLayout);
+    const packets = links.map(({ port2: spawnInput }, i) =>
+      this.enqueue<WorldPacket>({ ...worlds[i], kind: 'compile', prepareSnapshot: true, spawnInput, markerPort: markers?.[i] },
+        undefined, active, markers ? [spawnInput, markers[i]] : [spawnInput]));
+    packets.push(tail);
+    // Observe any early failure before the page joins the packets.
+    void Promise.all([layout, ...packets]).catch(error => failure.abort(error));
+    return { layout, packets };
   }
 
   run(input: ParallelWorldRequest, scenes?: () => WorkerScenes, signal?: AbortSignal): Promise<ParallelWorldResult> {
     return this.enqueue(input, scenes, signal);
   }
 
-  compile(input: ParallelWorldRequest, signal?: AbortSignal): Promise<import('./world-inventory').WorldPacket> {
+  compile(input: ParallelWorldRequest, signal?: AbortSignal): Promise<WorldPacket> {
     return this.enqueue({ ...input, kind: 'compile' }, undefined, signal);
   }
 
@@ -84,11 +117,11 @@ export class ParallelWorldWorkerPool {
     return this.enqueue({ pw: 0, fullPixels: true, kind: 'clip-data', inputs, bounds }, undefined, signal);
   }
 
-  private enqueue<T>(input: ParallelWorldRequest, scenes?: () => WorkerScenes, signal?: AbortSignal, transfer?: Transferable[]): Promise<T> {
+  private enqueue<T>(input: ParallelWorldRequest, scenes?: () => WorkerScenes, signal?: AbortSignal, transfer?: Transferable[], onLayout?: (data: Layout) => void): Promise<T> {
     if (this.disposed) return Promise.reject(new Error('PW worker pool disposed'));
     return new Promise((resolve, reject) => {
       if (signal?.aborted) { reject(signal.reason); return; }
-      const job: Job = { id: ++this.serial, input, scenes, signal, resolve, reject, transfer };
+      const job: Job = { id: ++this.serial, input, scenes, signal, resolve, reject, transfer, onLayout };
       if (signal) {
         const abort = () => {
           const slot = this.slots.find(slot => slot.job === job);
@@ -195,6 +228,18 @@ export class ParallelWorldWorkerPool {
       : Array.isArray(data.pois) && Array.isArray(data.pixelScenes);
     if (!valid) {
       this.fail(slot, new Error('Invalid PW worker result')); return;
+    }
+    if (job.onLayout) {
+      // Deliver the layout to terrain without freeing the slot. Its
+      // second reply is the ordinary compile result for the last world.
+      const send = job.onLayout;
+      job.onLayout = undefined;
+      job.input = job.input.follow as ParallelWorldRequest;
+      this.completed++;
+      clearTimeout(slot.timer);
+      slot.timer = setTimeout(() => this.fail(slot, new Error(`PW ${job.input.pw} timed out`)), 60000);
+      send(data);
+      return;
     }
     if (data.packedScenes !== undefined) {
       const { packedScenes, ...rest } = data;

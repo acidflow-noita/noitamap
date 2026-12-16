@@ -7,7 +7,8 @@ import { packWorldPOIs } from './worker-results';
 import { loadWangTemplates } from "./wang-templates";
 import { installWorkerScenes } from "./worker-scenes";
 import { scanWorldSpawns } from "./scan-world-spawns";
-import { packWorkerSpawns, unpackWorkerSpawns } from "./worker-spawns";
+import { bottomElevatorColumns } from './terrain-elevator';
+import { isWorkerSpawns, packWorkerSpawns, unpackWorkerSpawns } from "./worker-spawns";
 import { loadWorkerTelescopeModules } from "./load-worker-telescope";
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor, installImageSrcInterceptor } from "./telescope-data-bridge";
@@ -28,7 +29,21 @@ self.onmessage = (e) => {
   return pending;
 };
 
-async function generateParallelWorld(e: MessageEvent) {
+/** A single inbox belongs to a single scan. The pool cancels the
+ * recipient if its producer fails and owns the request timeout. */
+function readLayoutRows(port: MessagePort, seed: number) {
+  return new Promise<{ spawns: import('./worker-spawns').WorkerSpawns; elevators: number[] }>((resolve, reject) => {
+    port.onmessageerror = () => reject(new Error('Could not read layout packet'));
+    port.onmessage = ({ data }) => {
+      if (data?.seed !== seed || !isWorkerSpawns(data.spawns) || !Array.isArray(data.elevators))
+        return reject(new Error('Invalid layout packet'));
+      try { port.postMessage(true); } catch { /* The sender can also retire on timeout. */ }
+      resolve(data);
+    };
+  }).finally(() => port.close());
+}
+
+async function generateParallelWorld(e: MessageEvent): Promise<void> {
   let phase = "initializing worker modules";
   try {
     if (e.data.kind === 'snapshot') {
@@ -49,6 +64,12 @@ async function generateParallelWorld(e: MessageEvent) {
       if (native && inputs.worldCacheKey) await saveViewportClipping(inputs.worldCacheKey, e.data.bounds, inputs.clippingVariant, native);
       self.postMessage({ success: true, requestId: e.data.requestId, pw: e.data.pw, packed }, [packed.data.buffer]);
       return;
+    }
+    if (e.data.spawnInput) {
+      phase = 'receiving layout';
+      const packet = await readLayoutRows(e.data.spawnInput, e.data.seed);
+      e.data.tileSpawns = packet.spawns;
+      e.data.elevatorColumns = packet.elevators;
     }
     const { biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, unlocks, dailySeed, elevatorColumns = [] } = e.data;
 
@@ -108,8 +129,20 @@ async function generateParallelWorld(e: MessageEvent) {
       const layers = await modules.tileGenMod.generateBiomeTiles(pixels, w, h, config, seed, ngPlus, 0, gameMode);
       const spawns = modules.poiScannerMod.prescanWorkerRows?.(layers, ngPlus > 0, gameMode) ??
         packWorkerSpawns(modules.poiScannerMod.prescanSpawnFunctions(layers, ngPlus > 0, gameMode));
+      const elevators = e.data.outputs && bottomElevatorColumns(layers, pixels, w);
+      if (e.data.outputs) {
+        // Closing the sending end immediately can drop unread messages
+        // in Firefox. Wait for the receiver or the pool's timeout.
+        for (const port of e.data.outputs as MessagePort[]) {
+          const timer = setTimeout(() => port.close(), 60000);
+          port.onmessage = () => { clearTimeout(timer); port.close(); };
+          port.postMessage({ seed, spawns, elevators });
+        }
+      }
       const transfer = new Set<ArrayBuffer>();
-      if (!Array.isArray(spawns)) transfer.add(spawns.rows.buffer as ArrayBuffer);
+      // The chained scan still consumes these rows. Keep its buffer
+      // here while sending the ordinary copy for page-side retries.
+      if (!e.data.follow && !Array.isArray(spawns)) transfer.add(spawns.rows.buffer as ArrayBuffer);
       for (const layer of layers) {
         if (layer.buffer?.buffer) transfer.add(layer.buffer.buffer);
         if (layer.tileIndices?.buffer) transfer.add(layer.tileIndices.buffer);
@@ -117,6 +150,13 @@ async function generateParallelWorld(e: MessageEvent) {
       const snapshot = e.data.prepareSnapshot ? layoutSnapshot(seed, layers) : undefined;
       self.postMessage({ success: true, requestId: e.data.requestId, pw, layers, spawns, snapshot },
         snapshot ? [...transfer, snapshot] : [...transfer]);
+      if (e.data.follow) {
+        // Re-enter normal setup to install this world's unlock and seed
+        // settings. Do not wait for the page to process the layout reply.
+        const { requestId, compactEnemies, compactScenes } = e.data;
+        return generateParallelWorld({ data: { ...e.data.follow, requestId, compactEnemies, compactScenes,
+          tileSpawns: spawns, elevatorColumns: elevators } } as MessageEvent);
+      }
       return;
     }
 
@@ -169,6 +209,16 @@ async function generateParallelWorld(e: MessageEvent) {
       phase = 'compiling the final world';
       const { compileRegularWorld } = await import('./compile-regular-world');
       const { scenes, count, pages, transfer } = compileRegularWorld(e.data, modules, combinedPois, pixelScenes);
+      const port = e.data.markerPort as MessagePort | undefined;
+      if (port) {
+        // This is the marker worker's original structured clone. Send
+        // before scene encoding and link formatting, keeping our buffers
+        // for the public POIs. The recipient acknowledges its own packet.
+        const timer = setTimeout(() => port.close(), 5000);
+        port.onmessage = () => { clearTimeout(timer); port.close(); };
+        try { port.postMessage({ seed, pw, count, pages }); }
+        catch { clearTimeout(timer); port.close(); }
+      }
       const snapshot = e.data.prepareSnapshot ? worldSnapshot(seed, pw, count, pages, scenes) : undefined;
       const ids = pages.map(preparePageIDs);
       for (const bytes of ids) if (bytes) transfer.push(bytes.buffer);
