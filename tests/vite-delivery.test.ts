@@ -139,7 +139,7 @@ describe("production delivery output", () => {
 
   it("keeps versioned viewer scripts and styles usable on a normal reload without revalidation", async () => {
     const root = await fixture();
-    const script = '/vendor/openseadragon-6.1.0/openseadragon.min.js';
+    const script = '/vendor/openseadragon-6.1.1/openseadragon.min.js';
     const style = '/fonts/inter-4.1/inter.css';
     const icons = '/vendor/bootstrap-icons-1.13.1/bootstrap-icons.min.css';
     for (const asset of [script, style, icons]) {
