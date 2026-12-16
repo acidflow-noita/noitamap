@@ -94,6 +94,7 @@ export class NavigationSprites {
   private idle?: number;
   private navigating = false;
   private settle?: () => boolean;
+  private initial = false;
 
   // OSD 6.1.1 sets isAnimating() after drawing the first frame and clears
   // it before the last one. Hold the same sprite pass across both edges.
@@ -200,13 +201,18 @@ export class NavigationSprites {
       this.clear();
       this.layers.set(scene.source, a);
       this.layers.set(markers.source, b);
+      this.initial = true;
       this.renderer ??= new SpriteRenderer(() => this.viewer.forceRedraw(), true);
       this.warmup(a, b);
     }
     const current = vp.getCenter(true), target = vp.getCenter(false);
     const wide = canvas.width * canvas.height >= BATCH_AREA * scale * scale;
-    const settled = !this.navigating && !this.viewer.isAnimating?.() && vp.getZoom(true) === vp.getZoom(false)
-      && current.x === target.x && current.y === target.y;
+    const atTarget = vp.getZoom(true) === vp.getZoom(false) && current.x === target.x && current.y === target.y;
+    // OSD also announces an animation when a layer opens. If the worker
+    // already painted this exact camera, leave atlas uploads for idle time.
+    if (this.initial && atTarget && wide && markers.source.hasMarkerFrame?.(ctx, markers, vp)) return native();
+    this.initial = false;
+    const settled = !this.navigating && !this.viewer.isAnimating?.() && atTarget;
     // A new resting camera may require tens of thousands of Canvas calls.
     // Ask for its worker image using the same transform as the final draw.
     // Reproject the current scene while waiting, including on intervening

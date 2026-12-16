@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { packedTerrainTexturesPlugin, packTextureAtlas } from '../build_scripts/vite-terrain-textures';
+import { packedTerrainTexturesPlugin, packTextureAtlas, textureMeans } from '../build_scripts/vite-terrain-textures';
+import { atlasEntryMeanAlpha, atlasEntryMeanRGB } from '../lib/noita-telescope-vm/js/gl/material_atlas.js';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { downloadTerrainTexture } from '../src/telescope/texture-download';
@@ -15,6 +16,28 @@ vi.mock('../lib/noita-telescope-vm/data/edge_atlas.bin?url', () => ({ default: '
 const plain = new Uint8Array(1024).fill(47);
 const gzip = Uint8Array.from(gzipSync(plain));
 
+it('uses exactly the VM material averages for every sorted texture, including translucent texels', () => {
+  const base = 'lib/noita-telescope-vm/data/material_atlas';
+  const data = readFileSync(base + '.bin');
+  const layout = JSON.parse(readFileSync(base + '.json', 'utf8'));
+  const files = Object.keys(layout.textures).sort();
+  const atlas = { width: layout.width, height: layout.height, data,
+    meta: Uint16Array.from(files.flatMap(name => layout.textures[name])) };
+  const means = textureMeans(data, layout);
+  expect(means.length).toBe(files.length);
+  for (let i = 0; i < files.length; i++) {
+    expect(means[i] & 0xffffff, files[i]).toBe(atlasEntryMeanRGB(atlas, i + 1));
+    expect(means[i] >>> 24, files[i]).toBe(atlasEntryMeanAlpha(atlas, i + 1));
+  }
+});
+
+it('keeps invisible RGB out of the average and rejects an out-of-range atlas entry', () => {
+  const data = Uint8Array.of(70, 8, 1, 0, 3, 11, 2, 127, 255, 97, 7, 0);
+  const textures = { second: [1, 0, 2, 1], first: [0, 0, 1, 1] };
+  expect(textureMeans(data, { width: 3, height: 1, textures })).toEqual([0, 0x40030b02]);
+  textures.first[2] = 4;
+  expect(() => textureMeans(data, { width: 3, height: 1, textures })).toThrow(/rectangle/);
+});
 it('assigns the same cache key to authored and emitted texture URLs', () => {
   const absolute = new URL('/build/edge-atlas-pinned.bin', import.meta.url);
   expect(fullPixelDataName('../data/edge_atlas.bin')).toBe('edge_atlas.bin');

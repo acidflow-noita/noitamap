@@ -141,6 +141,7 @@ it('shares a full opening with navigation, then reuses only the sheet for the ne
   const initial = { close: vi.fn() }, revised = { close: vi.fn() };
   const first = make();
   const pending = first.prime(context, matrix as unknown as globalThis.DOMMatrix);
+  expect(first.matches(context)).toBe(false);
   await vi.waitFor(() => expect(posted).toHaveBeenCalledTimes(2));
   const plan = posted.mock.calls[1][0];
   expect(plan.world).toBeUndefined();
@@ -148,8 +149,10 @@ it('shares a full opening with navigation, then reuses only the sheet for the ne
   expect(plan.view.matrix[4]).toBe(123.25);
   reply({ data: { image: initial } });
   await pending;
+  expect(first.matches(context)).toBe(true);
   expect(first.preparing(context)).toBe(false);
   matrix.e = -40;
+  expect(first.matches(context)).toBe(false);
   expect(first.draw(context, () => true)).toBe(true);
   expect(first.preparing(context)).toBe(true);
   expect(first.preparing(context)).toBe(true);

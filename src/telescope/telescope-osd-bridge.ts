@@ -4,6 +4,7 @@ import { primeSearchText } from '../search/world-search';
 import { entranceBackdrops } from './entrance-backdrops';
 import { loadOnce } from './load-once';
 import { sceneArtists, releaseSceneArtists } from './scene-art-client';
+import { decodeMarkerSheet } from './marker-sheet';
 import { primeEdgePatches } from "./edge-patch-cache";
 import { preparedWorldPart, primeWorldPart } from "./prepared-world-cache";
 import { pipelineBudget, useParallelPipeline } from './parallel-pipeline';
@@ -442,7 +443,10 @@ export async function prepareInstantTerrainResources(
 /** Start independent presentation downloads alongside generation. */
 export function prewarmMapPresentation(gameMode = "normal", capturedBackground = false): Promise<PromiseSettledResult<unknown>[]> {
   const instant = isInstantTerrainEnabled();
-  return Promise.allSettled([loadSpritesheetAndAtlas(),
+  const markers = loadSpritesheetAndAtlas();
+  if (instant && gameMode === 'normal' && useParallelPipeline())
+    void markers.then(({ spritesheet }) => decodeMarkerSheet(spritesheet)).catch(() => {});
+  return Promise.allSettled([markers,
     ...(instant ? [] : [getScenePngIndex()]),
     ...(gameMode === "normal" && !capturedBackground ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
     ...(useRenderPerfGeneration() ? [prepareScenePixelInputs()] : []),
@@ -1739,8 +1743,11 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
     if (work.has(key)) continue;
     const existing = liveSceneBitmaps.acquire(key);
     if (existing) { existing.release(); continue; }
-    // The ordinary order still determines the painter for shared variants.
-    if (!biomeShopVisualPath(scene.key) && !isWaterCaveLayout(scene.key) && scene.key !== GOLD_ROOM_REPAIR_KEY) {
+    // The v2 cave key includes the exact texture phase, size, variant and
+    // settings. It is safe to start either of those rooms from the first
+    // completed world. Other shared variants keep the ordinary painter order.
+    const cave = carvedRoomBiome(scene.key) === 'friend_1' && key.includes('|friend-bg-v2|');
+    if (!cave && !biomeShopVisualPath(scene.key) && !isWaterCaveLayout(scene.key) && scene.key !== GOLD_ROOM_REPAIR_KEY) {
       reads.push(key);
       continue;
     }
@@ -1782,9 +1789,10 @@ function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, curre
       if (current() && key === sceneRenderKey(scene, layout.seed) + '|undressed')
         await cacheSceneBitmap(key, blob, w, h);
     };
-    const grid = artists && await (input ??= entranceInput(layout, tiles).catch(() => undefined));
-    if (!current()) return;
     const stream = layout.gameMode === 'normal' && !layout.ngPlus && !layout.dailySeed && useParallelPipeline();
+    const grid = artists && await (input ??= entranceInput(layout, tiles, stream ? getPixelSceneData : undefined)
+      .catch(() => undefined));
+    if (!current()) return;
     const remote = grid && await artists!.paint(scene, layout.seed, pixelSceneConfig, current, grid, stream ? persist : undefined);
     if (!current()) { remote?.bitmap.close(); return; }
     if (remote?.blob) void persist(remote.blob, remote.width, remote.height);

@@ -128,6 +128,11 @@ export function createMarkerArt(width: number, height: number, sheet: HTMLImageE
     return ready;
   }
   return {
+    matches(ctx: CanvasRenderingContext2D) {
+      if (!share || disabled || !frame || ctx.globalAlpha !== 1) return false;
+      const plan = planFor(ctx.getTransform(), width, height, ctx.canvas, share);
+      return !!plan && !!same(frame.plan, plan.view);
+    },
     // Only for a visible navigation layer. Keep projecting the live sprites
     // until the worker has the exact device pixels for this new camera.
     // A failed or disabled worker must always allow the local draw.

@@ -9,6 +9,29 @@ interface AtlasLayout {
   textures: Record<string, number[]>;
 }
 
+/** One immutable word per material texture. Match the VM's sorted entry
+ * order, alpha-weighted RGB and independently rounded mean alpha. */
+export function textureMeans(bytes: Uint8Array, { width, height, textures }: AtlasLayout) {
+  if (![width, height].every(n => Number.isSafeInteger(n) && n > 0) || bytes.length !== width * height * 4)
+    throw Error('Invalid material atlas dimensions');
+  return Object.keys(textures).sort().map(file => {
+    const [x, y, w, h] = textures[file];
+    if (![x, y, w, h].every(Number.isInteger) || x < 0 || y < 0 || w < 1 || h < 1 || x + w > width || y + h > height)
+      throw Error('Invalid material atlas rectangle: ' + file);
+    let r = 0, g = 0, b = 0, sum = 0;
+    for (let row = y; row < y + h; row++) {
+      let i = (row * width + x) * 4;
+      for (let col = 0; col < w; col++, i += 4) {
+        const a = bytes[i + 3];
+        r += bytes[i] * a; g += bytes[i + 1] * a; b += bytes[i + 2] * a; sum += a;
+      }
+    }
+    if (!sum) return 0;
+    return (Math.round(sum / (w * h)) << 24 | Math.round(r / sum) << 16 |
+      Math.round(g / sum) << 8 | Math.round(b / sum)) >>> 0;
+  });
+}
+
 /** Use the existing two-plane format. With a separate, 256-aligned palette
  * per texture, recolored copies share low-byte patterns, and most high bytes
  * are constant across a sprite. Keep every RGBA word, including transparent

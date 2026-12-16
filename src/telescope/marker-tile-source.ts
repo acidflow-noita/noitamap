@@ -233,6 +233,12 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
   };
   let projected = false;
   source.__sceneFrameReady = () => !projected;
+  source.hasMarkerFrame = (ctx: CanvasRenderingContext2D, item: any, viewport: any) => {
+    if (!art || destroyed || spoiler !== isSpoilerFree() || canDraw?.() === false) return false;
+    let ready = false;
+    drawViewportArt(ctx, item, viewport, bboxWidth, bboxHeight, () => { ready = art!.matches(ctx); });
+    return ready;
+  };
   source.prepareMarkerFrame = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     if (!projected || !art || destroyed || spoiler !== isSpoilerFree() || canDraw?.() === false) return false;
     let pending = false;

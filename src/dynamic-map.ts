@@ -2,6 +2,7 @@ import { provenance as sceneRevision } from "virtual:noitamap-telescope-asset-id
 import { telescopeCacheKey } from "./telescope/cache-identity";
 import { warmMarkerWorker, discardMarkerWorker } from './telescope/marker-worker-client';
 import { sceneArtists, releaseSceneArtists } from './telescope/scene-art-client';
+import { primeEntranceLookup } from './telescope/mines-entrance';
 import { clearOpeningCamera, saveOpeningCamera, showOpeningCamera, openingKey } from './telescope/opening-camera';
 import { restingSurfaces } from './telescope/terrain-display';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
@@ -174,6 +175,10 @@ export function prepareSeedEntry(viewer: any) {
     prewarmParallelWorlds();
     void prewarmMapPresentation('normal', !!(viewer.viewer ?? viewer).__regularBackground);
     preloadTerrainModules();
+    void prewarmInstantTerrain({ workerOnly: true });
+    // Start the stamp lookup import in the page realm too. It only needs
+    // the installed archive hooks and never reads an unsubmitted seed.
+    void primeEntranceLookup().catch(() => {});
     warmMarkerWorker();
     sceneArtists()?.primeEntrance();
   };

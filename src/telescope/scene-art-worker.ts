@@ -41,6 +41,10 @@ self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true }>) 
     void prepareWorldKernel();
     void inputs.then(() => Promise.allSettled([
       primeEntrancePainter(),
+      // These two fixed textures back every Regular layout. Keep the
+      // original masked painter and resolve placements only after Generate.
+      import('./watercave-scene').then(api => api.loadWaterCaveBackground()),
+      import('./terrain-backgrounds').then(api => api.loadTerrainBackgrounds(['friend_1'])),
       ...getAllPixelSceneKeys().filter(biomeShopVisualPath).map(key => ensurePixelSceneData(key)),
     ])).catch(() => {});
     return;

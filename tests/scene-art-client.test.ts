@@ -150,3 +150,20 @@ it('releases painting capacity before encoding and discards obsolete cache write
   pool.dispose();
   await Promise.all(jobs);
 });
+
+it('lets exact streamed caves overtake queued shops without bypassing the painter limit', async () => {
+  const { pool, slots: [slot] } = setup(1, true);
+  const paint = (key: string, size = 8) => pool.paint({ ...room, key, width: size, height: size }, 7,
+    settings, () => true, undefined, async () => {});
+  const jobs = Array.from({ length: 14 }, () => paint('coalmine/shop'));
+  jobs.push(paint('general/watercave_layout_5', 512), paint('general/cavern', 512));
+  expect(slot.sent).toHaveLength(12);
+  slot.reply(0);
+  expect(slot.sent[12].scene.key).toBe('general/watercave_layout_5');
+  slot.reply(1);
+  expect(slot.sent[13].scene.key).toBe('general/cavern');
+  slot.reply(2);
+  expect(slot.sent[14].scene.key).toBe('coalmine/shop');
+  pool.dispose();
+  await Promise.all(jobs);
+});

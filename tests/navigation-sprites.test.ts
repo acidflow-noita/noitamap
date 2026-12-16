@@ -72,6 +72,22 @@ it('uses the sprite pass on both OSD boundary frames and repaints a settled came
   expect(f.handlers.size).toBe(0);
 });
 
+it('uses the opening bitmap only at its exact camera, even during an OSD layer animation', () => {
+  const f = fixture();
+  const exact = vi.fn(() => true);
+  Object.assign(f.items[1].source, { hasMarkerFrame: exact });
+  f.handlers.get('animation-start')!();
+  f.draw();
+  expect(exact).toHaveBeenCalledWith(f.ctx, f.items[1], f.viewer.viewport);
+  expect(f.fallback).toHaveBeenCalledTimes(2);
+  expect(gl.draw).not.toHaveBeenCalled();
+  exact.mockReturnValue(false);
+  f.draw();
+  expect(gl.draw).toHaveBeenCalledTimes(2);
+  expect(gl.surface.style.visibility).toBe('visible');
+  f.overlay.destroy();
+});
+
 it('keeps both layers projected until their new camera is ready, even across a temporary terrain gap', () => {
   const f = fixture();
   const markers = vi.fn(() => true), scenes = vi.fn(() => false);

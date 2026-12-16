@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Plugin } from "vite";
 import { telescopeEnemySpawns } from "./telescope-enemy-spawns.ts";
+import { textureMeans } from "./vite-terrain-textures.ts";
 
 /** Preserve the exact fields used by the pinned runtime parser in a generated
  * browser payload. The original CSV and all game/submodule files stay untouched. */
@@ -528,7 +529,7 @@ Object.assign(PIXEL_SCENE_BIOME_MAP.pyramid, pyramidRooms);\n`;
 // only inside the plugin would otherwise be silently skipped in production.
 const browserModules = [
   'image_processing', 'translations', 'png_sanitizer', 'utils', 'pixel_scene_generation',
-  'icon_sheets', 'biome_hacks', 'stbhw', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer', 'gl/terrain_resources',
+  'icon_sheets', 'biome_hacks', 'stbhw', 'tile_generator', 'pathfinding', 'poi_scanner', 'gl/terrain_renderer', 'gl/terrain_resources', 'gl/material_atlas',
   'engine_resolve/lattice_builder', 'engine_resolve/bitmap_caves', 'nolla_prng', 'spawn_functions', 'gun_generation', 'spell_generator',
 ];
 export const telescopeBrowserFilter = new RegExp(`/(?:${browserModules.join('|')})\\.js$`);
@@ -548,6 +549,21 @@ export function telescopeBrowserPlugin(directories: string[]): Plugin {
     configResolved(config) { production = config.command === 'build'; },
     async transform(code, id) {
       if (!files.has(id)) return null;
+      if (production && id.endsWith('/noita-telescope-vm/js/gl/material_atlas.js')) {
+        // Both page and worker imports refer to this exact, revisioned atlas.
+        // Keep the original functions for other callers and custom atlases.
+        const base = resolve(dirname(id), '../../data/material_atlas');
+        this.addWatchFile(base + '.bin');
+        this.addWatchFile(base + '.json');
+        const [bytes, layout] = await Promise.all([readFile(base + '.bin'), readFile(base + '.json', 'utf8')]);
+        const means = textureMeans(bytes, JSON.parse(layout));
+        code = 'const nmMeans = ' + JSON.stringify(means) + ';\n' + code;
+        for (const [kind, op] of [['RGB', '& 0xffffff'], ['Alpha', '>>> 24']]) {
+          const hook = 'export function atlasEntryMean' + kind + '(atlas, entry) {';
+          if (!code.includes(hook)) throw Error('Review changed material texture averages');
+          code = code.replace(hook, hook + '\n    if (atlas && atlas === _atlas && nmMeans[entry - 1] !== undefined) return nmMeans[entry - 1] ' + op + ';');
+        }
+      }
       if (production && id.endsWith('/translations.js')) {
         const path = resolve(dirname(id), '../data/translations.csv');
         const original = /new URL\(['"]\.\.\/data\/translations\.csv['"],\s*import\.meta\.url\)/g;

@@ -54,31 +54,41 @@ function planRows(covered: Uint8Array, width: number, height: number) {
   return { count, pitch, index, ranges: Uint32Array.from(ranges) };
 }
 
+/** A synchronous borrower can copy just its required complete chunks
+ * before the remaining regions are decoded. Never retain these Wasm views. */
+type EarlyGridRead = { priority: Uint8Array; read(grid: TerrainSamples): void };
+
 /** Use only for freshly generated Regular layers. The compiler owns every
  * write, so unclaimed cells are zero by construction. Older or externally
  * supplied grids continue through the validating encoder. */
 export function compileMaterialGrid(layers: Layer[], config: Record<string, { color?: number }>,
-  width: number, height: number, tables: MaterialTables, kernel = worldKernel()) {
+  width: number, height: number, tables: MaterialTables, kernel = worldKernel(), early?: EarlyGridRead) {
   if (!kernel || !('claimedChunks' in tables) || width !== 70 || height !== 48) return;
   const GW = sample(width), GH = sample(height);
   const chunkCovered = new Uint8Array(width * height);
   try {
     const jobs = [];
+    let overlap = false, pending = 0;
     for (const layer of layers) {
       if (!layer.buffer) continue;
       const ox = sample(layer.minX), oy = sample(layer.minY);
       if (!Number.isSafeInteger(ox) || !Number.isSafeInteger(oy)) return;
       const claims = [];
+      let first = false;
       for (const [x, y] of tables.claimedChunks(layer, width, height)) {
         if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= width || y < 0 || y >= height) return;
         const left = Math.max(sample(x), ox), right = Math.min(sample(x+1), ox + layer.width);
         const top = Math.max(sample(y), oy), bottom = Math.min(sample(y+1), oy + layer.mapH);
         if (left >= right || top >= bottom) continue;
-        chunkCovered[y * width + x] = 1;
+        const cell = y * width + x;
+        if (chunkCovered[cell]) overlap = true;
+        if (early?.priority[cell]) first = true;
+        chunkCovered[cell] = 1;
         claims.push({ left, top, source: (top - oy) * layer.width + left - ox,
           cols: right - left, rows: bottom - top, y });
       }
-      if (claims.length) jobs.push({ layer, claims });
+      if (claims.length) jobs.push({ layer, claims, first });
+      if (first) pending++;
     }
     const { count, pitch, index, ranges } = planRows(chunkCovered, width, height);
     if (!count) return;
@@ -86,12 +96,22 @@ export function compileMaterialGrid(layers: Layer[], config: Record<string, { co
     const input = kernel.material_grid_begin(rows, count);
     if (!input || input % 4) return;
     new Uint32Array(kernel.memory.buffer, input, ranges.length).set(ranges);
-    for (const { layer, claims } of jobs) {
+    // A region's neighbour vote is local to its original RGB buffer.
+    // Only reorder when destination chunks are disjoint. Overlapping
+    // claims keep their original order and wait for the complete grid.
+    if (pending && !overlap) jobs.sort((a, b) => Number(b.first) - Number(a.first));
+    for (const { layer, claims, first } of jobs) {
       const color = (config[layer.biomeName]?.color ?? 0) & 0xffffff;
       const spawn = tables.SPAWN_BY_BIOME.get(color) ?? tables.ALL_SPAWN;
       if (!materialRegion(layer, tables.COLOR_TO_ID, spawn, kernel)) return;
       for (const { left, top, source, cols, rows, y } of claims) {
         if (!kernel.material_grid_copy(layer.width, layer.mapH, source, index(left, top), pitch[y], cols, rows)) return;
+      }
+      if (first && early && !overlap && --pending === 0) {
+        const memory = kernel.memory.buffer, offset = input + ranges.byteLength;
+        early.read({ GW, GH, chunkCovered, sparse: { ranges, index },
+          cov: new Float32Array(memory, offset, count),
+          mat: new Uint16Array(memory, offset + count * 4, count) });
       }
     }
     const tokens = kernel.material_grid_finish(GW, GH);

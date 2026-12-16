@@ -62,13 +62,14 @@ it('keeps same-origin image loading available if fetch is restricted', async () 
 
 it('decodes the stored PNG once and never transfers the live marker bitmap to a worker', async () => {
   const { loadSpritesheetAndAtlas } = await import('../src/telescope/poi-spatial-index');
-  const { copyMarkerSheet, markerSheetSource } = await import('../src/telescope/marker-sheet');
+  const { copyMarkerSheet, markerSheetSource, decodeMarkerSheet } = await import('../src/telescope/marker-sheet');
   const { spritesheet } = await loadSpritesheetAndAtlas();
   const live = { close: vi.fn() };
   const bitmap = vi.fn(async (input: unknown) => input instanceof FetchBlob ? live : { close: vi.fn() });
   vi.stubGlobal('createImageBitmap', bitmap);
   expect(markerSheetSource(spritesheet)).toBe(spritesheet);
-  const [first, second] = await Promise.all([copyMarkerSheet(spritesheet), copyMarkerSheet(spritesheet)]);
+  const [hint, first, second] = await Promise.all([decodeMarkerSheet(spritesheet), copyMarkerSheet(spritesheet), copyMarkerSheet(spritesheet)]);
+  expect(hint).toBe(live);
   expect(bitmap.mock.calls).toEqual([[expect.any(FetchBlob)], [live], [live]]);
   expect(bitmap.mock.calls[0][0]).toBe(vi.mocked(URL.createObjectURL).mock.calls[0][0]);
   expect(first).not.toBe(second);

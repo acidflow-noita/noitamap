@@ -715,7 +715,7 @@ export async function prepareInstantTerrain(
               worldCacheKey: gen.worldCacheKey,
               upload,
               checkCurrent: current,
-              uploadCheckpoint: restore && useParallelPipeline() ? createGenerationCheckpoint() : undefined,
+              uploadCheckpoint: (restore || freshLayout) && useParallelPipeline() ? createGenerationCheckpoint() : undefined,
             },
           );
           current();

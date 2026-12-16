@@ -9,6 +9,7 @@ import type { SceneEdgeWorld } from './scene-material-edges';
 
 const entranceFiles = loadOnce(() => import('./telescope-assets'));
 const stampModule = loadOnce(() => import('./mountain-stamp-materials'));
+export { stampModule as primeEntranceLookup };
 const entrancePainter = loadOnce(async () => {
   const [{ loadSceneMaterialPainter, readRGBA, writeRGBA }, { sceneMaterialGrid }, { paintWorldSceneEdges }, { EDGE_DECAL_HALO: pad }] = await Promise.all([
     import('./terrain-scenes'), import('./scene-material-grid'), import('./scene-material-edges'),
@@ -152,7 +153,7 @@ export function primeEntranceBackdrops() {
  * The actual layout still selects the pieces and resolves each material. */
 export function primeEntrancePainter() {
   const names = new Set([...materials.values()].flat().map(([name]) => name));
-  return Promise.allSettled([entrancePainter(), ...[...names].map(entranceMaterialSource)]);
+  return Promise.allSettled([stampModule(), entrancePainter(), ...[...names].map(entranceMaterialSource)]);
 }
 
 function gameArt(name: string): Promise<ScenePixels> {
@@ -235,12 +236,25 @@ type PaintWorld = Pick<EntranceWorld, 'tileLayers' | 'worldSize' | 'biomeData'> 
 export type EntranceInput = { id: number; size: number; pixels: Uint32Array; layers: CachedTileLayer[] };
 let nextEntrance = 0;
 
-export async function entranceInput(world: EntranceWorld, tiles: PixelScene[]): Promise<EntranceInput | undefined> {
+type StampMetadata = { dir: string; name: string; width: number; height: number };
+type LookupStamp = (key: string) => StampMetadata | null | undefined;
+const dimensions = new Map([...materials.values()].flat().map((stamp) => [stamp[0], stamp]));
+
+/** Selecting Wang layers only reads each template's original center.
+ * On a fresh desktop generation the HD catalogue already has those sizes.
+ * The painters still load the actual PNGs. A missing, aliased or changed
+ * record falls back to the original source, never the clipped tile size. */
+export async function entranceInput(world: EntranceWorld, tiles: PixelScene[], catalogue?: LookupStamp): Promise<EntranceInput | undefined> {
   const [{ entranceLayersFor }, parts] = await Promise.all([
     stampModule(),
-    Promise.all(tiles.flatMap(t => t.entranceParts ?? []).map(async part => ({
-      source: await entranceMaterialSource(part.name), origin: part.entranceOrigin!,
-    }))),
+    Promise.all(tiles.flatMap(t => t.entranceParts ?? []).map(async part => {
+      const record = catalogue?.('mountain/' + part.name);
+      const stamp = dimensions.get(part.name);
+      const source = stamp && record?.dir === 'mountain' && record.name === part.name &&
+        record.width === stamp[3] && record.height === stamp[4]
+        ? record : await entranceMaterialSource(part.name);
+      return { source, origin: part.entranceOrigin! };
+    })),
   ]);
   const layers = entranceLayersFor(world, parts);
   // Each painter may hold this layout. Fall back locally on an

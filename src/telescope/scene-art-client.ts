@@ -2,6 +2,7 @@ import type { EntranceInput } from './mines-entrance';
 import type { PixelScene } from './telescope-adapter';
 import type { compositeSceneBitmap, pixelSceneConfig } from './scene-art';
 import { useParallelPipeline } from './parallel-pipeline';
+import { carvedRoomBiome, isWaterCaveLayout } from './terrain-metadata';
 
 type Artwork = NonNullable<Awaited<ReturnType<typeof compositeSceneBitmap>>>;
 type Settings = Pick<typeof pixelSceneConfig, 'layers' | 'layerOverrides'>;
@@ -15,6 +16,7 @@ export type ArtRequest = Settings & {
   scene: Pick<PixelScene, 'key' | 'name' | 'width' | 'height' | 'x' | 'y' | 'variantKey' | 'roomGrid'>;
 };
 type Job = {
+  priority?: boolean;
   current: () => boolean;
   request: ArtRequest;
   done: (art?: Artwork) => void;
@@ -90,7 +92,13 @@ export class SceneArtPool {
     if (this.closed || !current() || (!!scene.entranceParts !== !!input)) return Promise.resolve(undefined);
     const { key, name, x, y, width, height, variantKey, roomGrid } = scene;
     return new Promise(done => {
-      this.jobs.push({ current, done, persist, request: { id: ++this.id, seed, stream: !!persist,
+      // A large cave can finish alongside several small shop scenes. Skip
+      // only queued work. In-flight jobs keep their original worker, and
+      // the normal queue and pixel limits still apply.
+      const priority = this.queueSmallScenes && !!persist &&
+        (isWaterCaveLayout(key) || carvedRoomBiome(key) === 'friend_1');
+      const before = priority ? this.jobs.findIndex(job => !job.priority) : -1;
+      this.jobs.splice(before < 0 ? this.jobs.length : before, 0, { current, done, persist, priority, request: { id: ++this.id, seed, stream: !!persist,
         ...(imageOnly && { imageOnly }),
         scene: { key, name, x, y, width, height, variantKey, ...(roomGrid && { roomGrid }) },
         ...(input && { entrance: { id: input.id, parts: scene.entranceParts!, input } }),

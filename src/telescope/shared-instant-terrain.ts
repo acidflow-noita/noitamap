@@ -61,7 +61,7 @@ import { findLiquidSurfaces, loadLiquidMaterialIds } from './liquid-surfaces';
 import { packLiquidSurfaces } from './gpu-liquid-surfaces';
 import { insertPlantRows } from './plant-table';
 import { CEILING_PLANT_ID } from './pyramid-plants';
-import { terrainPlants } from './terrain-plants';
+import { earlyPlantScan, terrainPlants } from './terrain-plants';
 
 const slotsByColor = new Map<number, number>(
   BIOME_ENGINE.map((biome: any, i: number) => [biome.color, i]),
@@ -115,17 +115,20 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
     ? new Set(opts.liquidMaterialIds) : await loadLiquidMaterialIds();
   const isNGP = opts.isNGP ?? false, gameMode = opts.gameMode ?? 'normal';
   const width = getWorldSize(isNGP, gameMode);
-  const native = onLattice && !isNGP && gameMode === 'normal' && biomeData.pixels.length === width * BIOME_MAP_HEIGHT
-    ? compileMaterialGrid(layers, opts.generatorConfig ?? {}, width, BIOME_MAP_HEIGHT, latticeTables as MaterialTables)
+  const compile = onLattice && !isNGP && gameMode === 'normal' && biomeData.pixels.length === width * BIOME_MAP_HEIGHT;
+  const early = compile ? earlyPlantScan(opts.seed ?? 0, biomeData.pixels, opts.parallelPlants) : undefined;
+  const native = compile
+    ? compileMaterialGrid(layers, opts.generatorConfig ?? {}, width, BIOME_MAP_HEIGHT,
+        latticeTables as MaterialTables, undefined, early)
     : undefined;
   const engine = native
     ? { lattice: native.lattice, chunk: buildPlaneEngineChunks(biomeData.pixels, native.lattice.chunkCovered),
         width, height: BIOME_MAP_HEIGHT }
     : buildEngineResources(layers, biomeData, opts.generatorConfig ?? {}, width);
   onLattice?.(engine.lattice, native?.upload);
-  // Pyramid sampling only needs the completed lattice. Let the helpers
-  // work while this worker builds the palette, atlas and liquids.
-  const plants = terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice, opts.parallelPlants);
+  // Only a successful sparse compile can reuse its early samples.
+  const plants = terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice,
+    opts.parallelPlants, native ? early?.started : undefined);
   if (!Array.isArray(plants)) void plants.catch(() => {}); // The atlas can fail before the join.
   const resources = buildTerrainResources(layers, biomeData, { isNGP, gameMode, maxTextureSize: limit, lut: opts.lut });
   const elevatorColumns = bottomElevatorColumns(layers, biomeData.pixels, width);

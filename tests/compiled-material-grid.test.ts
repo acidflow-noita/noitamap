@@ -8,7 +8,8 @@ import { BIOME_ENGINE, SPAWN_COLORS_BY_BIOME, WANG_COLOR_TO_ID } from '../lib/no
 import { compileMaterialGrid, type MaterialTables } from '../src/telescope/compiled-material-grid';
 import { findLiquidSurfaces, loadLiquidMaterialIds } from '../src/telescope/liquid-surfaces';
 import { buildIndexedMaterialGrid } from '../src/telescope/material-grid';
-import { terrainPlants } from '../src/telescope/terrain-plants';
+import type { PyramidJob } from '../src/telescope/pyramid-job';
+import { earlyPlantScan, terrainPlants } from '../src/telescope/terrain-plants';
 import { pyramidJob } from '../src/telescope/pyramid-samples';
 import { PYRAMID_COLOR } from '../src/telescope/pyramid-plants';
 import * as world from '../src/telescope/world-kernel';
@@ -23,7 +24,8 @@ vi.mock('../src/telescope/prepared-world-cache', () => ({
   readWorldPart: async (world: string, key: string) => store.get(world + key),
 }));
 
-const kernel = world.instantiateWorldKernel(Uint8Array.from(readFileSync('src/telescope/worldgen.wasm')).buffer);
+const bytesOfKernel = () => Uint8Array.from(readFileSync('src/telescope/worldgen.wasm')).buffer;
+const kernel = world.instantiateWorldKernel(bytesOfKernel());
 const path = resolve('lib/noita-telescope-vm/js/engine_resolve/lattice_builder.js');
 const fork = browserTelescopeSource(readFileSync(path, 'utf8'), path).then(({ code }) => {
   const body = code.slice(code.indexOf('const F ='), code.lastIndexOf('export {'))
@@ -141,4 +143,75 @@ it.each([false, true])('restores exact planes after a rejected early transfer, i
       compare(upload.pairs!.data, compiled.upload.pairs.data);
     }
   } finally { vi.unstubAllGlobals(); store.clear(); }
+});
+
+it('only sends complete Pyramid windows and retries rejected helpers on the finished lattice', async () => {
+  const seed = 3332;
+  const { layers, biomeData, GENERATOR_CONFIG } = await generate({ seed });
+  const engine = await kernel;
+  const module = await WebAssembly.compile(bytesOfKernel());
+  const sent: PyramidJob[] = [];
+  let copies = 0, dispatched = 0, batches = 0;
+  class Unavailable {
+    postMessage({ jobs }: {jobs: PyramidJob[]}) {
+      batches++;
+      dispatched = copies;
+      sent.push(...jobs);
+      throw Error('No nested worker');
+    }
+    terminate() {}
+  }
+  const active = vi.spyOn(world, 'worldKernel').mockReturnValue(engine);
+  const available = vi.spyOn(world, 'worldKernelModule').mockReturnValue(module);
+  vi.stubGlobal('Worker', Unavailable);
+  try {
+    expect(earlyPlantScan(seed, biomeData.pixels, false)).toBeUndefined();
+    expect(earlyPlantScan(seed, biomeData.pixels, 0)).toBeUndefined();
+    const early = earlyPlantScan(seed, biomeData.pixels, 3)!;
+    const compiled = compileMaterialGrid(layers, GENERATOR_CONFIG, 70, 48, await fork, {
+      ...engine, material_grid_copy(...args) { copies++; return engine.material_grid_copy(...args); },
+    }, early)!;
+    expect(batches).toBe(2);
+    expect(dispatched).toBeGreaterThan(0);
+    expect(dispatched).toBeLessThan(copies);
+    expect(sent.length).toBe(24);
+    expect(early.started).toBeDefined();
+    for (const job of sent) {
+      const reference = pyramidJob(seed, compiled.lattice, job.x, job.y, 70)!;
+      compare(new Uint8Array(job.input), new Uint8Array(reference.input));
+    }
+    // The early Wasm views cannot be used after the next memory growth.
+    engine.memory.grow(1);
+    const expected = await terrainPlants(seed, 70, 'normal', false, biomeData, compiled.lattice);
+    expect(await terrainPlants(seed, 70, 'normal', false, biomeData, compiled.lattice, 3, early.started))
+      .toEqual(expected);
+    expect(sent.length).toBe(24);
+  } finally {
+    active.mockRestore();
+    available.mockRestore();
+    vi.unstubAllGlobals();
+  }
+}, 20000);
+
+it('includes wrapped neighbours and leaves overlapping claims on the ordered path', async () => {
+  const pixels = new Uint32Array(70 * 48);
+  pixels[0] = PYRAMID_COLOR;
+  const available = vi.spyOn(world, 'worldKernelModule').mockReturnValue(await WebAssembly.compile(bytesOfKernel()));
+  vi.stubGlobal('Worker', class {});
+  try {
+    const early = earlyPlantScan(1, pixels, 2)!;
+    expect(early.priority.reduce((a,b) => a+b, 0)).toBe(9);
+    for (const y of [47, 0, 1]) for (const x of [69, 0, 1]) expect(early.priority[y * 70 + x]).toBe(1);
+    const layer = { width: 54, mapH: 54, minX: 0, minY: 0, w: 512, h: 512, biomeName: 'test',
+      buffer: new Uint8Array(54 * 58 * 3).fill(255) };
+    const read = vi.spyOn(early, 'read');
+    const result = compileMaterialGrid([layer, { ...layer, buffer: new Uint8Array(layer.buffer.length) }],
+      {}, 70, 48, await fork, await kernel, early)!;
+    expect(read).not.toHaveBeenCalled();
+    expect(result.lattice.cov.every(v => v === 0)).toBe(true);
+    expect(early.started).toBeUndefined();
+  } finally {
+    available.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

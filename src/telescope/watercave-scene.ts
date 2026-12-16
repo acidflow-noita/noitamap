@@ -6,7 +6,7 @@ import { paintSceneEdges, type SceneEdgeWorld } from './scene-material-edges';
 const BACKGROUND_PATH = 'data/weather_gfx/background_cave_04_alt.png';
 let backgroundReady: Promise<RawImageData> | undefined;
 
-function background() {
+export function loadWaterCaveBackground() {
   return backgroundReady ??= (async () => {
     const { getZip } = await import('../data-archive');
     const file = (await getZip('render'))?.file(BACKGROUND_PATH);
@@ -21,7 +21,7 @@ export async function paintWaterCaveScene(scene: TerrainScene, source: TerrainSc
   const placed = { ...scene, width: source.width, height: source.height,
     variantKey: (scene.variantKey ?? '').split('&').some(part => part.startsWith('biome='))
       ? scene.variantKey : [scene.variantKey, 'biome=watercave'].filter(Boolean).join('&') };
-  const texture = withBackground ? await background() : null;
+  const texture = withBackground ? await loadWaterCaveBackground() : null;
   const painter = await createTerrainScenes({ scenes: [placed], sources: { [scene.key]: source } },
     texture ? (_scene, x, y) => textureColor(texture, x + 17920, y + 7168) : null);
   const pixels = new Uint8ClampedArray(source.width * source.height * 4);

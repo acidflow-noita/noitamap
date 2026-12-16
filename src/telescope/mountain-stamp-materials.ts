@@ -36,7 +36,8 @@ export function mountainStampWrites(rgb: number) {
   return materialIds.has(rgb) || stampCoverage(rgb) > 0.5;
 }
 
-function stampBiome(world: World, source: ScenePixels, origin: { x: number; y: number }) {
+type StampSize = Pick<ScenePixels, 'width' | 'height'>;
+function stampBiome(world: World, source: StampSize, origin: { x: number; y: number }) {
   const { worldSize, biomeData } = world;
   const map = { w: worldSize, colorAt: (x: number, y: number) => biomeData.pixels[y * worldSize + x] & 0xffffff };
   // The game selects the biome for the whole stamp at its original center,
@@ -47,7 +48,7 @@ function stampBiome(world: World, source: ScenePixels, origin: { x: number; y: n
 
 /** A worker needs every layer for the biomes at these exact centers,
  * including the uncut Wang neighborhoods, but no data from other biomes. */
-export function entranceLayersFor(world: World, parts: { source: ScenePixels; origin: { x: number; y: number } }[]) {
+export function entranceLayersFor(world: World, parts: { source: StampSize; origin: { x: number; y: number } }[]) {
   const colors = new Set(parts.map(part => stampBiome(world, part.source, part.origin)));
   return world.tileLayers.filter(layer => colors.has(GENERATOR_CONFIG[layer.biomeName]?.color & 0xffffff));
 }
