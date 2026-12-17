@@ -216,8 +216,8 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
 
     if (e.data.kind === 'compile') {
       phase = 'compiling the final world';
-      const { compileRegularWorld } = await import('./compile-regular-world');
-      const { scenes, count, pages, transfer } = compileRegularWorld(e.data, modules, combinedPois, pixelScenes);
+      const compile: typeof import('./compile-regular-world').compileRegularWorld = modules.compileRegularWorld;
+      const { scenes, count, pages, transfer } = compile(e.data, modules, combinedPois, pixelScenes);
       const port = e.data.markerPort as MessagePort | undefined;
       if (port) {
         // This is the marker worker's original structured clone. Send

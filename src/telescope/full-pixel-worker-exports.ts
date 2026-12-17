@@ -1,4 +1,7 @@
 /** Worker-safe entry: do not export UI, eye-message images, or terrain drawers. */
+// Load the wrapper with the scanner. A dynamic import at the end of each
+// world's scan can otherwise stall all three inventories on a cold visit.
+export { compileRegularWorld } from './compile-regular-world';
 // @ts-ignore — Vite resolves the selected JavaScript fork.
 export * as poiScannerMod from "noita-telescope-full-pixels/poi_scanner.js";
 // @ts-ignore
