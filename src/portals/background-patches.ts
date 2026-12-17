@@ -1,21 +1,29 @@
 import type { PortalPlacement } from './placements';
 import { getTileData } from '../data_sources/tile_data';
 
-const rooms: Record<string, { url: string; markerX: number; markerY: number }> = {
+const rooms: Record<string, { url: string; markerX: number; markerY: number; width: number }> = {
   teleport_hourglass_return: {
     url: new URL('./assets/backgrounds/eye-room-interior.png', import.meta.url).href,
-    markerX: 256, markerY: 255,
+    markerX: 256, markerY: 255, width: 512,
   },
   teleport_meditation_cube_return: {
     url: new URL('./assets/backgrounds/meditation-chamber-interior.png', import.meta.url).href,
-    markerX: 261, markerY: 254,
+    markerX: 261, markerY: 254, width: 512,
   },
 };
+// Each crop includes its own world-aligned Lake texture through the porthole.
+// Only the two known capture sites need a cover, even if a mod adds portals.
+const bunkers = new Map([
+  ['-12364:387', new URL('./assets/backgrounds/bunker-interior.png', import.meta.url).href],
+  ['-12714:601', new URL('./assets/backgrounds/bunker2-interior.png', import.meta.url).href],
+]);
 // Match only the actual captured base sources, not arbitrary DZI layers:
 // daily/previous-daily/local bakes contain loot as well as terrain.
 const capturedTileRoots = getTileData('dynamic-main-branch').map(({ url }) => url.replace(/\.dzi$/, '_files/'));
 interface PatchItem {
   setOpacity(opacity: number): void;
+  getFullyLoaded?(): boolean;
+  getDrawArea?(): unknown;
   source?: { tilesUrl?: string; __simplisticBase?: boolean };
 }
 function isCapturedBase(item: PatchItem) {
@@ -36,7 +44,7 @@ interface PatchViewer {
   };
 }
 interface Patch {
-  id: string; x: number; y: number; url: string;
+  id: string; x: number; y: number; url: string; width: number;
   requested: boolean; item?: PatchItem; opacity: number;
 }
 
@@ -51,15 +59,20 @@ export class PortalBackgroundPatches {
   constructor(private viewer: PatchViewer, portals: PortalPlacement[], private failure: (error: Error) => void) {
     this.viewer.world.addHandler('add-item', this.orderLayers);
     for (const portal of portals) {
-      const room = rooms[portal.entity];
+      const bunker = portal.entity === 'teleport_bunker_back' && bunkers.get(portal.x + ':' + portal.y);
+      // Flat performance backgrounds have no captured glow to replace.
+      if (bunker && !Array.from({ length: viewer.world.getItemCount() }, (_, i) => viewer.world.getItemAt(i))
+        .some(item => item.source?.tilesUrl && isCapturedBase(item))) continue;
+      const room = bunker ? { url: bunker, markerX: 24, markerY: 24, width: 48 } : rooms[portal.entity];
       if (room) this.patches.set(portal.id, { id: portal.id,
-        x: portal.x - room.markerX, y: portal.y - room.markerY, url: room.url,
+        x: portal.x - room.markerX, y: portal.y - room.markerY, url: room.url, width: room.width,
         requested: false, opacity: 0 });
     }
   }
   showForPortals(ids: readonly string[]) {
     if (this.destroyed) return;
     this.displayed = new Set(ids);
+    let ready = true;
     for (const patch of this.patches.values()) {
       const show = this.displayed.has(patch.id);
       if (show && !patch.requested) {
@@ -68,7 +81,7 @@ export class PortalBackgroundPatches {
           tileSource: { type: 'image', url: patch.url, buildPyramid: false },
           // OSD's default is source-over. Setting compositeOperation explicitly
           // would unnecessarily force its WebGL drawer through a 2D copy pass.
-          x: patch.x, y: patch.y, width: 512, opacity: 0,
+          x: patch.x, y: patch.y, width: patch.width, opacity: 0,
           success: ({ item }) => {
             // A queued OSD source may finish after toggle-off/reseed. It must
             // never resurrect a patch or remove someone else's map layer.
@@ -84,7 +97,13 @@ export class PortalBackgroundPatches {
         if (this.destroyed) return;
       }
       this.setOpacity(patch, show ? 1 : 0);
+      // The captured glow must be covered before screen-blending a live frame.
+      // Worker overscan can keep offscreen items active. OSD never requests
+      // those tiles, so they must not delay visible animations.
+      if (show && (!patch.item || (patch.item.getDrawArea?.() !== null &&
+          patch.item.getFullyLoaded?.() === false))) ready = false;
     }
+    return ready;
   }
   private orderLayers = () => {
     if (this.destroyed) return;

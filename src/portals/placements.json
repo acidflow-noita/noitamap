@@ -115,6 +115,38 @@
     },
     {
       "keys": [
+        "general/bunker"
+      ],
+      "biomes": [],
+      "image": "biome_impl/bunker.png",
+      "script": "scripts/biomes/lake.lua",
+      "points": [
+        {
+          "entity": "teleport_bunker_back",
+          "x": 239,
+          "y": 61,
+          "condition": "return"
+        }
+      ]
+    },
+    {
+      "keys": [
+        "general/bunker2"
+      ],
+      "biomes": [],
+      "image": "biome_impl/bunker2.png",
+      "script": "scripts/biomes/lake.lua",
+      "points": [
+        {
+          "entity": "teleport_bunker_back",
+          "x": 239,
+          "y": 61,
+          "condition": "return"
+        }
+      ]
+    },
+    {
+      "keys": [
         "general/teleportroom"
       ],
       "biomes": [
@@ -665,7 +697,6 @@
     "teleport_boss_arena": "runtime/player event or unverified spawn anchor; XML destination is not a spawn position",
     "teleport_bunker": "runtime/player event or unverified spawn anchor; XML destination is not a spawn position",
     "teleport_bunker2": "runtime/player event or unverified spawn anchor; XML destination is not a spawn position",
-    "teleport_bunker_back": "runtime/player event or unverified spawn anchor; XML destination is not a spawn position",
     "teleport_desert": "runtime/player event or unverified spawn anchor; XML destination is not a spawn position",
     "teleport_end_wall": "runtime/player event or unverified spawn anchor; XML destination is not a spawn position",
     "teleport_ending_victory": "runtime/player event or unverified spawn anchor; XML destination is not a spawn position",
@@ -685,6 +716,9 @@
     "biome_impl/temple/altar_top_lava.png": "d2cb7d83ac3b793aca21f1b33e207d109d535f1ac9edd85e7ea1ae5574f43bd6",
     "scripts/biomes/temple_wall_ending.lua": "40ddf06749bdad3cecc9beb3a57cc25ccc204b01bfaf18d4083a14f838fc4a83",
     "biome_impl/temple/altar_top_ending.png": "8a86e7404d3a4f2105a3634ad36b4b7534f900e852302d56237f44648e5b48a4",
+    "scripts/biomes/lake.lua": "744c1fd12dd66810ef19b2b4b91259c83bda1c8f07fc6c5bf32256b70ff64e31",
+    "biome_impl/bunker.png": "da134e3c19879969609958ef1d33f1f2f9550ad073527c6a76ab8a548c8bd38f",
+    "biome_impl/bunker2.png": "64c6ba8de20316ea048b1db065be411a528f81e59847208f433ab918f4e12009",
     "scripts/biomes/teleroom.lua": "6f8bd2825d745b1b3898f21a2362597e58ccaef574640f2c7969b5c823fc70a2",
     "biome_impl/teleroom.png": "ff22b386af81632ff62675857c6af8745daf196124d0b74444c18fecbe1a7c8b",
     "scripts/biomes/excavationsite_cube_chamber.lua": "805fef671c1a338a2c376f20c9bb536e5727887262d54fba04abab5c8d5e227c",

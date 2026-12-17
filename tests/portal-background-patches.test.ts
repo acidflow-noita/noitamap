@@ -138,3 +138,32 @@ it('does not stamp a background-coloured skull-spawn dot into the meditation blo
   for (const [x, y] of [[209, 348], [230, 346]])
     expect(image.data[(y * 512 + x) * 4 + 3]).toBe(255);
 });
+
+it('replaces only the captured Lake glows with world-aligned art for their displayed frame', () => {
+  const first = portal('teleport_bunker_back', -12364, 387);
+  const second = portal('teleport_bunker_back', -12714, 601);
+  const f = fixture([first, second]);
+  expect(f.patches.showForPortals([first.id, second.id])).toBe(false);
+  const a = f.loaded(0);
+  expect(f.patches.showForPortals([first.id, second.id])).toBe(false);
+  const b = f.loaded(1);
+  Object.assign(b, { getFullyLoaded: () => false, getDrawArea: () => ({}) });
+  expect(f.patches.showForPortals([first.id, second.id])).toBe(false);
+  Object.assign(b, { getDrawArea: () => null });
+  expect(f.patches.showForPortals([first.id, second.id])).toBe(true);
+  const patches = f.viewer.addTiledImage.mock.calls.map(([options]) => options);
+  expect(patches).toMatchObject([
+    { x: -12388, y: 363, width: 48, tileSource: { url: expect.stringContaining('bunker-interior.png') } },
+    { x: -12738, y: 577, width: 48, tileSource: { url: expect.stringContaining('bunker2-interior.png') } },
+  ]);
+  for (const name of ['bunker', 'bunker2']) {
+    const img = decode(readFileSync('src/portals/assets/backgrounds/' + name + '-interior.png'));
+    expect([img.width, img.height]).toEqual([48, 48]);
+    expect(img.data.every((value, i) => i % 4 === 3 ? value === 255 : value < 100)).toBe(true);
+  }
+  f.patches.showForPortals([first.id]);
+  expect(a.setOpacity).toHaveBeenLastCalledWith(1);
+  expect(b.setOpacity).toHaveBeenLastCalledWith(0);
+  f.patches.destroy();
+  expect(f.items).toEqual([f.base]);
+});

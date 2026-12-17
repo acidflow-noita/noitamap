@@ -304,3 +304,14 @@ describe('worker GPU map overlay', () => {
     expect(reprojectCamera(current, { ...rendered, a: 0, b: 0, c: 0, d: 0 })).toBeNull();
   });
 });
+
+it('keeps the captured glow until its clean background is ready for Dust', () => {
+  const { w, showBackgrounds } = start();
+  showBackgrounds.mockReturnValue(false);
+  w.reply();
+  expect(overlay!.canvas.hidden).toBe(true);
+  showBackgrounds.mockReturnValue(true);
+  tick(25);
+  w.reply();
+  expect(overlay!.canvas.hidden).toBe(false);
+});

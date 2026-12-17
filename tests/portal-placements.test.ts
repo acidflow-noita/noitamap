@@ -95,3 +95,21 @@ describe('verified portal placement',()=>{
     expect(collectPortals(seed())).toEqual([]);
   });
 });
+
+it('anchors the two green Dust returns to Lake spawn marks, independent of the hut or camera', () => {
+  const bunker = scene('general/bunker', -12603, 326);
+  const bunker2 = scene('general/bunker2', -12953, 540);
+  const hut = scene('general/fishing_hut', -12600, 140);
+  const input = seed({ seed: 13809348, pixelScenesByPW: { '0,0': [hut, bunker, bunker2, bunker] } });
+  const points = collectPortals(input);
+  expect(points).toMatchObject([
+    { entity: 'teleport_bunker_back', effect: 'teleport_bunker_back', x: -12364, y: 387 },
+    { entity: 'teleport_bunker_back', effect: 'teleport_bunker_back', x: -12714, y: 601 },
+  ]);
+  const effect = catalog.effects.teleport_bunker_back;
+  expect(effect.emitters.map(e => e.material)).toEqual(['spark_green', 'spark_green']);
+  expect(effect.spriteEmitters[0].sprites.map(s => s.asset)).toEqual(
+    Array.from({ length: 8 }, (_, n) => 'data/particles/greenwhirl_0' + (n + 1) + '.png'));
+  expect(preparePortalPlacements(input, [])).toEqual(points);
+  expect(collectPortals(seed({ pixelScenesByPW: { '0,0': [hut] } }))).toEqual([]);
+});

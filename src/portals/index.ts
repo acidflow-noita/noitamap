@@ -39,7 +39,7 @@ async function start(){
       createGPURuntime,
       stats=>{if(ticket===revision)publish({status:stats.suspended?'waiting':stats.frames?'running':'loading',stats});},
       error=>{if(ticket===revision)fail(error);},
-      ids=>{if(ticket===revision)backgrounds?.showForPortals(ids);},!isSpoilerFree());
+      ids=>{if(ticket===revision)return backgrounds?.showForPortals(ids);},!isSpoilerFree());
     publish({status:overlay.stats().suspended?'waiting':'loading',stats:overlay.stats()});
   } catch(error){if(ticket===revision)fail(error);}
 }

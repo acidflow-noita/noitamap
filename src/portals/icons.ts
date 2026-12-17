@@ -4,6 +4,7 @@ const icons = {
   holy_mountain: new URL('./assets/icons/holy_mountain.png', import.meta.url).href,
   meditation: new URL('./assets/icons/meditation.png', import.meta.url).href,
   eye_room: new URL('./assets/icons/eye_room.png', import.meta.url).href,
+  green_portal: new URL('./assets/icons/green_portal.png', import.meta.url).href,
   red_portal: new URL('./assets/icons/red_portal.png', import.meta.url).href,
   sun: new URL('./assets/icons/sun.png', import.meta.url).href,
   dark_sun: new URL('./assets/icons/dark_sun.png', import.meta.url).href,
@@ -41,6 +42,7 @@ export function particleIcon(poi: ParticleIconPOI, suns: readonly string[] = [])
     if (id === 'moon' || id === 'dark_moon') return icons.moon;
     if (id === 'meditation' || /^teleport_meditation_cube(?:_|$)/.test(id)) return icons.meditation;
     if (id === 'eye_room' || /^teleport_hourglass(?:_|$)/.test(id)) return icons.eye_room;
+    if (id === 'teleport_bunker_back') return icons.green_portal;
     if (id === 'red_portal') return icons.red_portal;
     if (/^(?:mystery_teleport|teleport_ending|teleport_teleroom)(?:_|$)/.test(id)) return icons.red_portal;
     if (id === 'holy_mountain' || /^teleport(?:_|$)/.test(id)) return icons.holy_mountain;

@@ -104,8 +104,10 @@ export function canPrepareMarkersInWorker(result: GenerationResult): boolean {
 }
 
 // Bump the format when world-to-marker projection or record layout changes.
+// Fixed portal hit targets are stored with the projection. Adding the two
+// Lake returns changes those records without changing any POI group size.
 const markerPart = (sizes: PackedMarkers['groups'], skipCreatures: boolean) =>
-  ['marker-records-v1', markerAtlasRevision, Number(skipCreatures), JSON.stringify(sizes)].join('/');
+  ['marker-records-v2', markerAtlasRevision, Number(skipCreatures), JSON.stringify(sizes)].join('/');
 
 export function primeMarkerRecords(world: string, sizes: PackedMarkers['groups'], signal: AbortSignal) {
   return primeWorldPart(world, markerPart(sizes, isSkipCreatures()), signal);

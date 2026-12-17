@@ -58,6 +58,7 @@ describe('portal cards from rendered placements', () => {
     const portal = (entity: string) => particleIcon({ type: 'item', item: 'portal', portalEntity: entity });
     expect(portal('teleport_meditation_cube_return')).toContain('/meditation.png');
     expect(portal('teleport_hourglass_return')).toContain('/eye_room.png');
+    expect(portal('teleport_bunker_back')).toContain('/green_portal.png');
     expect(portal('teleport_ending')).toContain('/red_portal.png');
     expect(portal('mystery_teleport')).toContain('/red_portal.png');
     expect(particleIcon({ type: 'pillar_place', name: 'Meditation Chamber' })).toContain('/meditation.png');

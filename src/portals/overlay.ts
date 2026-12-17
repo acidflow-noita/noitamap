@@ -61,7 +61,7 @@ export class PortalGPUOverlay {
   constructor(private viewer: Viewer, private portals: PortalPlacement[], private seed: number, private resources: ArrayBuffer | typeof loadPortalResources | null,
     private factory: () => PortalWorker, private publish: (stats: PortalGPUStats) => void,
     private failure: (error: unknown) => void,
-    private showBackgrounds: (ids: readonly string[]) => void = () => {}, enabled = true) {
+    private showBackgrounds: (ids: readonly string[]) => boolean | void = () => {}, enabled = true) {
     this.enabled = enabled;
     this.canvas.className = 'noitamap-portal-gpu';
     this.canvas.dataset.renderer = 'experimental-gpu-particles';
@@ -154,7 +154,7 @@ export class PortalGPUOverlay {
     if (!this.camera || !this.renderedCamera) return;
     const m = reprojectCamera(this.camera.matrix, this.renderedCamera.matrix);
     this.canvas.hidden = !m || !this.enabled || document.hidden || !this.visible;
-    this.showBackgrounds(this.canvas.hidden ? [] : this.displayedPortalIDs);
+    if (this.showBackgrounds(this.canvas.hidden ? [] : this.displayedPortalIDs) === false) this.canvas.hidden = true;
     if (m) this.canvas.style.transform = `matrix(${m.a},${m.b},${m.c},${m.d},${m.e},${m.f})`;
   }
   private wake() {

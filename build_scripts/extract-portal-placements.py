@@ -36,6 +36,11 @@ for variant in ['', '_water', '_blood', '_oil', '_radioactive', '_lava']:
            {0xbf26a6:normal}, 'scripts/biome_scripts.lua')
 recipe(['temple/altar_top_ending'], 'biome_impl/temple/altar_top_ending.png',
        {0xbfcaa6:('teleport_ending',0,-4,'liquid')}, 'scripts/biomes/temple_wall_ending.lua')
+# Lake return markers are always present in the two bunker scenes. The hut
+# entrances require a player to bring a tablet and have no permanent marker.
+for bunker in ['bunker', 'bunker2']:
+    recipe(['general/'+bunker], 'biome_impl/'+bunker+'.png',
+           {0x667600:('teleport_bunker_back',0,0,'return')}, 'scripts/biomes/lake.lua')
 recipe(['general/teleportroom'], 'biome_impl/teleroom.png',
        {0xa9d024+i*0x100000:(f'teleport_teleroom_{i+1}',0,0,'leviathan-unlock') for i in range(6)},
        'scripts/biomes/teleroom.lua', [0x5f8fab])
