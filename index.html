@@ -8,9 +8,28 @@
         const entrySelector = 'script[type="module"][src^="/build/map-entry-"]';
         const storageKey = 'noitamap:module-recovery';
         let checking = false;
+        // A lazy import can fail after the visitor has already started
+        // using the map. Stop automatic reloads on the first interaction.
+        const actions = ['pointerdown', 'keydown', 'wheel', 'input', 'pagehide', 'popstate'];
+        let cancelled = false;
+        const cancel = () => {
+          cancelled = true;
+          for (const name of actions) window.removeEventListener(name, cancel, true);
+        };
+        for (const name of actions) window.addEventListener(name, cancel, { capture: true, passive: true });
         // A missing dependency can also fail the entry script. Browsers
         // report these together, in either order, during the document check.
         const failures = new Set();
+        const localAsset = url => url.origin === location.origin && /^\/build\/[\w./-]+\.(js|css)$/.test(url.pathname);
+        function missingImports() {
+          // A rejected import can name a successful parent (main.js) when
+          // the 404 was actually one of its dependencies.
+          for (const resource of window.performance?.getEntriesByType?.('resource') ?? []) {
+            if (resource.responseStatus !== 404) continue;
+            const url = new URL(resource.name, location.href);
+            if (localAsset(url)) failures.add(url.href);
+          }
+        }
         // During a rollout a new HTML document can reach this edge before
         // one of its hashed files. Only a 404 on that same local asset
         // merits another probe. Never refresh over a user's new input.
@@ -22,31 +41,28 @@
               if (!current()) return false;
               if (verified.has(failedURL)) continue;
               const url = new URL(failedURL, location.href);
-              if (url.origin !== location.origin || !/^\/build\/[\w./-]+\.(js|css)$/.test(url.pathname)) return false;
+              if (!localAsset(url)) return false;
               const asset = await fetch(url, { cache: 'reload' });
-              if (asset.status === 404) break;
+              if (asset.status === 404) continue;
               const mime = asset.headers.get('content-type')?.split(';')[0].trim();
               const valid = url.pathname.endsWith('.css') ? mime === 'text/css' : /^(text|application)\/javascript$/.test(mime);
               if (!asset.ok || !valid) return false;
               await asset.arrayBuffer();
               verified.add(failedURL);
             }
+            missingImports();
             if (verified.size === failures.size) return true;
           }
           return false;
         }
         async function recover(failedURL) {
           const entry = document.querySelector(entrySelector);
-          if (!entry || !navigator.onLine) return;
+          if (cancelled || !entry || !navigator.onLine) return;
           if (failedURL) failures.add(failedURL);
           if (checking) return;
           checking = true;
           const original = location.href;
-          const actions = ['pointerdown', 'keydown', 'wheel', 'input', 'pagehide', 'popstate'];
-          let cancelled = false;
-          const cancel = () => { cancelled = true; };
           const current = () => !cancelled && navigator.onLine && location.href === original;
-          for (const name of actions) window.addEventListener(name, cancel, { capture: true, passive: true });
           try {
             const page = await fetch('/', { cache: 'no-store' });
             if (!page.ok) return;
@@ -54,19 +70,31 @@
             const next = fresh.querySelector(entrySelector)?.getAttribute('src');
             if (!next) return;
             const attempt = entry.getAttribute('src') + '>' + next;
-            if (sessionStorage.getItem(storageKey) === attempt) return;
+            const previous = sessionStorage.getItem(storageKey);
+            if (previous === attempt) return;
+            let receipt = attempt;
             if (next === entry.getAttribute('src')) {
+              missingImports();
+              // Loading the entry can reveal a second set of lazy imports.
+              // Retry only a new failure, then close the recovery window
+              // for this build even if more dependencies fail.
+              const prefix = attempt + '|';
+              const retried = previous?.startsWith(prefix);
+              if (retried) {
+                const known = new Set(previous.slice(prefix.length).split('|'));
+                if (![...failures].some(file => !known.has(new URL(file, location.href).pathname))) return;
+              }
               // The release is current. Replace a cached HTML response only if
               // the server can now supply the missing module or stylesheet.
               if (!failures.size || !await available(current)) return;
+              if (!retried) receipt = prefix + [...failures].map(file => new URL(file, location.href).pathname).join('|');
             }
             if (!current()) return;
-            sessionStorage.setItem(storageKey, attempt);
+            sessionStorage.setItem(storageKey, receipt);
             location.reload();
           } catch {
             // Keep the normal error and manual retry when offline or storage is unavailable.
           } finally {
-            for (const name of actions) window.removeEventListener(name, cancel, true);
             failures.clear();
             checking = false;
           }

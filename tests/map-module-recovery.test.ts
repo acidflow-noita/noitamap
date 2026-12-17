@@ -47,6 +47,56 @@ it('keeps application exceptions and persistent missing modules from causing rel
   expect(reload).not.toHaveBeenCalled();
 });
 
+it('checks missing dependencies even when the browser only reports their parent', async () => {
+  vi.useFakeTimers();
+  try {
+    const { dom, fetch, reload, fail } = start('previous');
+    const first = origin + '/build/overlays-first.js';
+    const second = origin + '/build/world-edge-detail-second.js';
+    Object.defineProperty(dom, 'performance', { value: { getEntriesByType: () => [
+      { name: first, responseStatus: 404 }, { name: second, responseStatus: 404 },
+      { name: origin + '/build/loaded.js', responseStatus: 200 },
+      { name: origin + '/error.js', responseStatus: 404 },
+      { name: 'https://other.example/build/missing.js', responseStatus: 404 },
+    ] } });
+    const seen = new Set<string>();
+    fetch.mockImplementation(async input => {
+      const url = String(input);
+      if (url === '/') return new Response(entry('previous'));
+      if (url !== decoder && !seen.has(url)) {
+        seen.add(url);
+        return new Response('', { status: 404 });
+      }
+      return new Response('', { headers: { 'Content-Type': 'text/javascript' } });
+    });
+    fail('Failed to fetch dynamically imported module: ' + decoder);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(reload).not.toHaveBeenCalled();
+    expect(seen).toEqual(new Set([first, second]));
+    await vi.runAllTimersAsync();
+    expect(fetch.mock.calls.map(([file]) => String(file))).toEqual(['/', decoder, first, second, first, second]);
+    expect(reload).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+it('allows a newly exposed lazy import to recover without looping on the same build', async () => {
+  vi.useFakeTimers();
+  try {
+    const { reload, fail } = start('previous');
+    const report = async (path: string) => {
+      fail('Failed to fetch dynamically imported module: ' + path);
+      await vi.runAllTimersAsync();
+    };
+    await report(decoder);
+    await report('/build/png-decode-example.js');
+    expect(reload).toHaveBeenCalledOnce();
+    await report(origin + '/build/telescope-inputs-test.js');
+    expect(reload).toHaveBeenCalledTimes(2);
+    await report(origin + '/build/generated-world-test.js');
+    expect(reload).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
 it('waits for a rolling deployment to serve its own immutable file, then reloads just once', async () => {
   vi.useFakeTimers();
   try {
@@ -98,6 +148,15 @@ it('bounds missing-file probes and ignores other origins', async () => {
     expect(fetch).toHaveBeenCalledTimes(7);
     expect(reload).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); }
+});
+
+it('leaves the map alone if input precedes a later failed import', async () => {
+  const { dom, reload, fail, fetch } = start('previous');
+  dom.dispatchEvent(new Event('wheel'));
+  fail('Failed to fetch dynamically imported module: ' + decoder);
+  await Promise.resolve();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
 });
 
 it('does not refresh over an edit made while checking the active release', async () => {
