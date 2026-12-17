@@ -1599,6 +1599,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   const updateSpoilerControlVisibility = (baked: boolean) => {
     const label = document.querySelector<HTMLElement>('label[for="spoilerFreeToggle"]');
     if (!spoilerFreeToggle || !label) return;
+    spoilerFreeToggle.checked = isSpoilerFree();
     spoilerFreeToggle.hidden = baked;
     spoilerFreeToggle.disabled = baked;
     label.hidden = baked;
@@ -1642,7 +1643,6 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     }
   }) as EventListener);
   if (spoilerFreeToggle) {
-    spoilerFreeToggle.checked = isSpoilerFree();
     spoilerFreeToggle.addEventListener("change", () => {
       setSpoilerFree(spoilerFreeToggle.checked);
       // Dispose the popover entirely and remove any leftover DOM elements

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('i18next', () => ({ default: { t: (key: string) => key, on: vi.fn() } }));
@@ -83,6 +84,17 @@ function expectBusy(busy: boolean) {
 }
 
 describe('toolbar state follows the current map request', () => {
+  it('only offers Spoiler-free on maps that can render live markers', () => {
+    const page = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
+    const label = page.querySelector<HTMLLabelElement>('label[for="spoilerFreeToggle"]')!;
+    document.body.append(label);
+    expect(label.classList.contains('d-none')).toBe(true);
+    for (const map of ['dynamic-main-branch', 'regular-main-branch', 'ups-main', 'new-game-plus-dynamic-main-branch']) {
+      ui.updateDynamicUIVisibility(map);
+      expect(label.classList.contains('d-none')).toBe(!map.includes('dynamic'));
+    }
+  });
+
   it('keeps the Classic seed readable and prevents generation after toolbar refreshes', async () => {
     vi.resetModules();
     const locked = await import('../src/dynamic_ui');
