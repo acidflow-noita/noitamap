@@ -9,7 +9,7 @@ import type { SampledLattice } from './world-material-sampler';
 import Flatbush from 'flatbush';
 
 const worldSampler = loadOnce(() => import('./world-material-sampler'));
-const backend = loadOnce(() => import('./instant-terrain-backend'));
+const materialGrid = loadOnce(() => import('./instant-terrain-backend').then(api => api.getWorldMaterialGrid));
 
 export type SceneGrid = ReturnType<typeof sceneMaterialGrid> & { clip?: {x:number; y:number; width:number; height:number} };
 export type EdgePlacement = TerrainScene & { entranceOrigin?: {x: number; y: number} };
@@ -38,7 +38,7 @@ export async function createSceneEdgeWorld(result: GenerationResult, current = (
   waitForUpload = true): Promise<SceneEdgeWorld> {
   const [{ createWorldMaterialSampler }, lattice] = await Promise.all([
     worldSampler(),
-    result.worldCacheKey ? backend().then(api => api.getWorldMaterialGrid(result, waitForUpload))
+    result.worldCacheKey ? materialGrid().then(read => read(result, waitForUpload))
       .catch(() => undefined) : undefined,
   ]);
   // Index placements, not decoded images. A close-up only needs the rooms

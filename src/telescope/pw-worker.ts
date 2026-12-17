@@ -12,12 +12,13 @@ import { bottomElevatorColumns } from './terrain-elevator';
 import { isWorkerSpawns, packWorkerSpawns, unpackWorkerSpawns } from "./worker-spawns";
 import { loadWorkerTelescopeModules } from "./load-worker-telescope";
 import { installTelescopeShim } from "./telescope-dom-shim";
-import { installFetchInterceptor, installImageSrcInterceptor } from "./telescope-data-bridge";
+import { installFetchInterceptor } from "./telescope-data-bridge";
 
 // We MUST install shims synchronously BEFORE any dynamic imports hit top-level await!
 installTelescopeShim();
+// Dedicated workers have no HTMLImageElement. Keep DOM image interception
+// and its PNG encoder in the page's initialization.
 installFetchInterceptor();
-installImageSrcInterceptor();
 
 const scenesReady = new Set<boolean>();
 const clipPlanes: Uint8Array[] = [];

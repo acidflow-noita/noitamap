@@ -75,3 +75,19 @@ it('reuses the sampler and grid module when CPU edges are already loaded', () =>
   }
   expect(plugin.transform.handler("import('./cpu-terrain-core')")).toBeUndefined();
 });
+
+it('keeps live scene bindings and PNG fallback cleanup in the painter without exposing the generator', () => {
+  const plugin = worker('scene-art-worker');
+  const scenes = 'noita-telescope-full-pixels/pixel_scene_generation.js';
+  const transformed = plugin.transform.handler(`import('${scenes}')`).code;
+  expect(transformed).toContain('virtual:noitamap-worker/inputs');
+  const inputs = plugin.load(plugin.resolveId('virtual:noitamap-worker/inputs'));
+  expect(inputs).toContain('virtual:noitamap-worker/paint-scenes');
+  const api = plugin.load(plugin.resolveId('virtual:noitamap-worker/paint-scenes'));
+  expect(api).toContain(scenes);
+  for (const key of ['PIXEL_SCENE_DATA', 'injectPixelSceneData', 'injectPixelSceneSpawnData',
+    'ensureScenePixels', 'initPixelSceneTextures', 'recolorPixelSceneForBiome',
+    'recolorPixelScene', 'texturePixelSceneForBiome']) expect(api).toContain(key);
+  expect(api).not.toContain('export *');
+  expect(worker('pw-worker').transform.handler(`import('${scenes}')`)).toBeUndefined();
+});

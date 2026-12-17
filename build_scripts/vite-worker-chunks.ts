@@ -101,6 +101,12 @@ export function workerChunks(root: string): Plugin {
         const exports = list.map((id, index) => {
           const file = id.startsWith('.') ? resolve(root, 'src/telescope', id + '.ts') : id;
           imports.set(id, `import("${key}").then(m => m.g${index})`);
+          if (role === 'scene-art-worker' && id === 'noita-telescope-full-pixels/pixel_scene_generation.js') {
+            const subset = prefix + 'paint-scenes';
+            modules.set(subset, `export { PIXEL_SCENE_DATA, injectPixelSceneData, injectPixelSceneSpawnData, ensureScenePixels,
+              initPixelSceneTextures, recolorPixelSceneForBiome, recolorPixelScene, texturePixelSceneForBiome } from ${JSON.stringify(file)};`);
+            return `export * as g${index} from ${JSON.stringify(subset)};`;
+          }
           return `export * as g${index} from ${JSON.stringify(file)};`;
         });
         modules.set(key, exports.join('\n'));
