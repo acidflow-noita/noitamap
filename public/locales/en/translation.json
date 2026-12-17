@@ -5439,7 +5439,9 @@
   },
   "mapSettings": {
     "title": "Map settings",
-    "classicFirst": "Always load the classic static map first instead of the Daily map"
+    "classicFirst": "Always use the Classic map",
+    "actionDisabled": "Action disabled",
+    "classicLocked": "Turn off “Always use the Classic map” in Map settings to load other maps or generate a seed."
   },
   "privacyBrowser": {
     "title": "Privacy Browser Detected",

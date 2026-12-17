@@ -5214,7 +5214,9 @@
   },
   "mapSettings": {
     "title": "Nastavení mapy",
-    "classicFirst": "Vždy nejprve otevřít klasickou statickou mapu místo denní mapy"
+    "classicFirst": "Vždy používat klasickou mapu",
+    "actionDisabled": "Akce není dostupná",
+    "classicLocked": "Chcete-li otevřít jinou mapu nebo vygenerovat mapu ze seedu, vypněte v nastavení mapy možnost „Vždy používat klasickou mapu“."
   },
   "seedReport": {
     "title": "Přehled seedu",

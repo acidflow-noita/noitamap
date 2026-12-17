@@ -13,6 +13,26 @@ const link = (extra = '') => base + '/?m=dy&se=91&u=AQAAAAA&p=1.AA&x=-3152&y=874
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 describe('in-page mod navigation', () => {
+  it('keeps Classic selected on valid mod links and still moves the camera', () => {
+    const f = setup('?m=r');
+    f.setCurrentMap('regular-main-branch');
+    localStorage.setItem('noitamap-classic-first', '1');
+    try {
+      expect(f.accept(link().replace('se=91', 'se=bad'))).toBe(false);
+      expect(f.accept(link())).toBe(true);
+      expect(f.goto).toHaveBeenCalledWith({ x: -3152, y: 874, zoom: 2 ** -8.68 });
+      expect(f.updateSeed).not.toHaveBeenCalled();
+      expect(f.setMap).not.toHaveBeenCalled();
+      expect(f.renderDynamic).not.toHaveBeenCalled();
+      expect(new URL(f.href()).searchParams.get('m')).toBe('r');
+      expect(new URL(f.href()).searchParams.has('se')).toBe(false);
+      expect(sessionStorage.getItem('noitamap-before-classic')).not.toContain('AQAAAAA');
+    } finally {
+      localStorage.removeItem('noitamap-classic-first');
+      sessionStorage.removeItem('noitamap-before-classic');
+    }
+  });
+
   it('moves within a warmed seed without generation and preserves display preferences', () => {
     const f = setup(); expect(f.accept(link())).toBe(true);
     expect(f.renderDynamic).not.toHaveBeenCalled(); expect(f.setMap).not.toHaveBeenCalled();

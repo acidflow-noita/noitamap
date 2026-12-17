@@ -34,7 +34,7 @@ interface Relocated {
 
 let relocated: Relocated[] = [];
 let inMenu = false;
-let activeMap = "";
+let hasSeedControls = false;
 let narrowDesktop: MediaQueryList | undefined;
 
 // The same controls are compact icons in the toolbar and named actions in More.
@@ -109,12 +109,12 @@ function toggleDivider(show: boolean): void {
  * toggles dynamic-map UI visibility (updateDynamicUIVisibility).
  */
 function syncOverflowMenu(): void {
-  if (isDynamicMap(activeMap) || narrowDesktop?.matches) moveIntoMenu();
+  if (hasSeedControls || narrowDesktop?.matches) moveIntoMenu();
   else restoreToNavbar();
 }
 
-export function updateOverflowMenu(currentMap: string): void {
-  activeMap = currentMap;
+export function updateOverflowMenu(currentMap: string, classicLocked = false): void {
+  hasSeedControls = classicLocked || isDynamicMap(currentMap);
   if (!narrowDesktop && typeof window.matchMedia === "function") {
     narrowDesktop = window.matchMedia(NARROW_DESKTOP_QUERY);
     narrowDesktop.addEventListener("change", syncOverflowMenu);

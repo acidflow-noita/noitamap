@@ -5214,7 +5214,9 @@
   },
   "mapSettings": {
     "title": "Ajustes del mapa",
-    "classicFirst": "Abrir siempre primero el mapa estático clásico en lugar del mapa diario"
+    "classicFirst": "Usar siempre el mapa clásico",
+    "actionDisabled": "Acción desactivada",
+    "classicLocked": "Desactiva «Usar siempre el mapa clásico» en los ajustes del mapa para abrir otros mapas o generar uno con una semilla."
   },
   "seedReport": {
     "title": "Informe de semilla",

@@ -1,5 +1,5 @@
 import type { AppState } from '../app';
-import { openClassicByDefault } from '../start-map';
+import { applyClassicLock } from '../start-map';
 
 import { asMapName, NG_PLUS_MAP, ngPlusForMap, type MapName } from './tile_data';
 import type { OverlayKey } from './overlays';
@@ -211,8 +211,10 @@ export function parseURL(href = window.location.toString()): URLState {
  * of this history entry may restore the exact camera that produced them.
  * Reading a link, a mod handoff or a different run always uses its own URL. */
 export function openingURL(): URLState {
-  const route = parseURL();
-  if (openClassicByDefault(window.location.search)) route.map = 'regular-main-branch';
+  const url = new URL(window.location.href);
+  if (applyClassicLock(url) && url.href !== window.location.href)
+    window.history.replaceState(window.history.state, '', url);
+  const route = parseURL(url.href);
   try {
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
     const saved = window.history.state?.mapCamera;

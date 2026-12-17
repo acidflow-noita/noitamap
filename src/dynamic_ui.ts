@@ -13,6 +13,7 @@ import { updateURLWithSeed, updateURLWithNGPlus } from "./data_sources/url";
 import { getCurrentDynamicSeed, getCompletedDynamicSeed, runDynamicMap, runDynamicMapFromURL } from "./dynamic-map";
 import type { DynamicMapOptions } from "./dynamic-map";
 import { isSpoilerFree } from "./spoiler-free";
+import { CLASSIC_SEED } from "./start-map";
 import { updateOverflowMenu } from "./overflow-menu";
 import { dailyMapPrefix, getDailyBakeStatus, getDailyBakeProgress, refreshDailyBakeProgress, subscribeDailyBakeStatus } from './telescope/daily-bake-status';
 import { localBakeTime, scheduledBakeReadyAt } from './telescope/daily-bake-progress';
@@ -33,6 +34,7 @@ export type SeedKind = "daily" | "previousDaily" | "custom";
 
 let toolbarEl: HTMLElement | null = null;
 let toolbarItems: HTMLElement[] = [];
+let classicLocked = false;
 let seedInput: HTMLInputElement | null = null;
 let ngPlusPicker: ReturnType<typeof createNGPlusLevelPicker> | null = null;
 let generateBtn: HTMLButtonElement | null = null;
@@ -53,11 +55,35 @@ let loadingStripHideElement: HTMLElement | undefined;
 
 // ─── Build ───────────────────────────────────────────────────────────────────
 
-/**
- * Create and inject the dynamic map toolbar into the nav button container.
- */
-export function createDynamicUI(opts: DynamicMapOptions): void {
+/** Disabled buttons receive no pointer events. Put the explanation on a
+ * focusable parent so it also works with the keyboard and touch. */
+function explainClassicLock(host: HTMLElement, labelKey: string, button?: HTMLButtonElement) {
+  if (button) {
+    button.disabled = true;
+    button.removeAttribute('data-bs-toggle');
+    button.removeAttribute('data-noitamap-popover');
+    host.setAttribute('aria-disabled', 'true');
+    host.setAttribute('role', 'button');
+    host.tabIndex = 0;
+  }
+  host.classList.add('classic-locked-control');
+  host.setAttribute('aria-label', i18next.t(labelKey));
+  host.dataset.noitamapPopover = '';
+  host.dataset.bsPlacement = 'bottom';
+  host.dataset.bsTrigger = 'hover focus';
+  host.dataset.i18nTitle = 'mapSettings.actionDisabled';
+  host.dataset.i18nContent = 'mapSettings.classicLocked';
+  host.dataset.bsTitle = i18next.t('mapSettings.actionDisabled');
+  host.dataset.bsContent = i18next.t('mapSettings.classicLocked');
+  host.removeAttribute('data-popover-owner');
+  host.removeAttribute('data-bs-html');
+  host.addEventListener('click', () => host.focus());
+}
+
+/** Create and inject the dynamic map toolbar into the nav button container. */
+export function createDynamicUI(opts: DynamicMapOptions, locked = false): void {
   dynamicOpts = opts;
+  classicLocked = locked;
 
   const buttonContainer = document.querySelector<HTMLElement>(".navbar-controls");
   if (!buttonContainer) return;
@@ -127,7 +153,7 @@ export function createDynamicUI(opts: DynamicMapOptions): void {
   seedInput.setAttribute("data-bs-title", i18next.t("dynamicMap.placeholder"));
   seedInput.setAttribute("data-bs-content", i18next.t("dynamicMap.seedTooltipCustom"));
   seedInput.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" && !ev.isComposing) {
+    if (!classicLocked && ev.key === "Enter" && !ev.isComposing) {
       ev.preventDefault();
       void onGenerateClick();
     }
@@ -208,6 +234,26 @@ export function createDynamicUI(opts: DynamicMapOptions): void {
   for (const el of toolbarItems) {
     if (overlaySel) buttonContainer.insertBefore(el, overlaySel);
     else buttonContainer.appendChild(el);
+  }
+
+  if (classicLocked) {
+    const selector = document.querySelector<HTMLButtonElement>('#mapSelectorButton');
+    if (selector?.parentElement) explainClassicLock(selector.parentElement, 'maps.regular', selector);
+    for (const button of [prevDailySeedBtn, dailySeedBtn]) {
+      const wrapper = document.createElement('span');
+      button.replaceWith(wrapper);
+      wrapper.append(button);
+      button.style.display = '';
+      explainClassicLock(wrapper, button.dataset.i18nTitle!, button);
+    }
+    generateWrapper.style.display = '';
+    explainClassicLock(generateWrapper, 'dynamicMap.generate.label', generateBtn);
+    seedInput.style.display = '';
+    seedInput.style.webkitTextSecurity = 'none';
+    seedInput.value = String(CLASSIC_SEED);
+    seedInput.readOnly = true;
+    explainClassicLock(seedInput, 'dynamicMap.placeholder');
+    return;
   }
 
   // Initialize popovers and tooltips
@@ -322,7 +368,7 @@ export function updateDynamicUIVisibility(currentMap: string): void {
   if (ngPlus) ngPlusPicker?.setLevel(dynamicOpts?.ngPlus || 1);
   else ngPlusPicker?.close();
   if (!isDynamic) setDynamicUIBusy(false);
-  toolbarItems.forEach(el => {
+  if (!classicLocked) toolbarItems.forEach(el => {
     const dailyOnly = el === dailySeedBtn || el === prevDailySeedBtn;
     el.style.display = isDynamic && !(nightmare && dailyOnly) && (el !== ngPlusPicker?.element || ngPlus) ? "" : "none";
   });
@@ -364,7 +410,7 @@ export function updateDynamicUIVisibility(currentMap: string): void {
 
   // Relocate secondary controls into the "..." menu on the dynamic map;
   // restore them to the navbar on static maps.
-  updateOverflowMenu(currentMap);
+  updateOverflowMenu(currentMap, classicLocked);
 
   if (isDynamic) {
     // Only populate seedInput from last-known seed if the input is empty.
@@ -486,6 +532,7 @@ function finishSeedEntry(): void {
 
 /** The current pipeline owns busy state; first paint alone does not finish it. */
 export function setDynamicUIBusy(busy: boolean, fromMap = false): void {
+  if (classicLocked) return;
   // An older map can finish while the toolbar is resolving a newer Daily URL.
   if (!busy && fromMap && pendingToolbarLookup) return;
   pendingToolbarLookup = false;
@@ -687,6 +734,7 @@ export function finishLoadingStrip(): void {
 /** Resolution callbacks preserve text edited during loading. Explicit seed
  * selections replace that draft; repeating its value preserves the caret. */
 export function setDynamicUISeed(seed: number, _isDaily: boolean, preserveDraft = false): void {
+  if (classicLocked) return;
   if (dynamicOpts?.ngPlus) ngPlusPicker?.setLevel(dynamicOpts.ngPlus);
   if (preserveDraft && seedInputEdited) return;
   if (seedInput) {

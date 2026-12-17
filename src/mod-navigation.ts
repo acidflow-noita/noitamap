@@ -1,6 +1,7 @@
 import { asMapName, isDynamicMap, NG_PLUS_MAP, type MapName } from './data_sources/tile_data';
 import { parseURL, reorderParams, type URLState } from './data_sources/url';
 import type { ZoomPos } from './app_osd';
+import { applyClassicLock } from './start-map';
 
 const GAME_PARAMS = ['m', 'se', 'ds', 'ng', 'u', 'p', 'sun'] as const;
 const OWNED_PARAMS = [...GAME_PARAMS, 'x', 'y', 'z'] as const;
@@ -62,7 +63,9 @@ export function createModNavigation(options: ModNavigationOptions) {
     accept(href: string): boolean {
       const current = new URL(options.href()), parsed = parseModNavigation(href, current.origin);
       if (!parsed) return false;
-      const { url, state } = parsed, next = mergeModNavigation(current, url), request = ++epoch;
+      const { url } = parsed;
+      const state = applyClassicLock(url) ? { ...parseURL(url.href), map: 'regular-main-branch' as const } : parsed.state;
+      const next = mergeModNavigation(current, url), request = ++epoch;
       const previousState = parseURL(current.href);
       const gameChanged = state.map !== options.getMap() || state.seed !== previousState.seed
         || state.ngPlus !== previousState.ngPlus

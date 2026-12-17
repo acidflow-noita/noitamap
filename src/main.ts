@@ -195,7 +195,7 @@ import { prepareMapMenu, createMapSelectorRenderer, refreshMapSelectorDate, upda
 import { initMouseTracker } from "./mouse_tracker";
 import { isSpoilerFree, setSpoilerFree, onSpoilerFreeChange, isBakedSeedView } from "./spoiler-free";
 import { isLightMode, setLightMode } from "./light-mode";
-import { initStartMapToggle } from "./start-map";
+import { classicFirst, initStartMapToggle } from "./start-map";
 import { installPopoverTouchDismiss } from "./popover-util";
 import { isSkipCreatures, setSkipCreatures } from "./skip-creatures";
 import { isPortalAnimations, setPortalAnimations } from "./portal-animations";
@@ -264,6 +264,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   const searchForm = assertElementById("search-form", HTMLFormElement);
   const overlayButtonsElement = assertElementById("overlay-selector", HTMLDivElement);
   const mapSelectorButton = assertElementById("mapSelectorButton", HTMLButtonElement);
+  const classicLocked = classicFirst();
   const tooltipElement = assertElementById("coordinate", HTMLElement);
   const coordinatesText = tooltipElement.innerText;
   const rendererForm = assertElementById("renderer-form", HTMLFormElement);
@@ -696,7 +697,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     }
   }
 
-  createDynamicUI(dynamicOpts);
+  createDynamicUI(dynamicOpts, classicLocked);
   if (isDynamicMap(openedMap)) {
     const seed = urlState.seed ?? (dynamicOpts.gameMode === 'nightmare' ? NIGHTMARE_DEFAULT_SEED : getCachedDailySeed());
     if (seed !== null) setDynamicUISeed(seed, !!initialDaily || !!urlState.dailySeed);
@@ -780,7 +781,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     osd: app.osd as unknown as OpenSeadragon.Viewer,
     osdElement: osdRootElement,
     getMap: () => app.getMap(),
-    setMap: (mapName: string) => app.setMap(asMapName(mapName) ?? (mapName as any)),
+    setMap: (mapName: string) => classicLocked ? Promise.resolve() : app.setMap(asMapName(mapName) ?? (mapName as any)),
     updateURLWithSidebar,
     urlState: { sidebarOpen: urlState.sidebarOpen, canvas: urlState.canvas, seed: urlState.seed },
     getBakedSageSnapshot: () => getLastGenerationResult()?.sage,
@@ -799,6 +800,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       return seed === null ? null : getCachedDailySeedIdentity(seed);
     },
     setSeedParams: (seed: number) => {
+      if (classicLocked) return;
       updateURLWithSeed(seed, false);
       // Always update seed UI immediately
       setDynamicUISeed(seed, false);
@@ -810,6 +812,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       }
     },
     openTodaysDaily: async () => {
+      if (classicLocked) return false;
       const url = new URL(window.location.href);
       url.searchParams.delete('se');
       url.searchParams.delete('seed');
@@ -836,6 +839,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       updateURLWithCanvas(type);
     },
     setSearchMap: (mapName: string) => {
+      if (classicLocked) return;
       if (_unifiedSearch) _unifiedSearch.currentMap = mapName as any;
     },
     onMapChange: (callback: (mapName: string) => void) => {
@@ -1240,6 +1244,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   // respond to changes of map
   const mapLinksUL = prepareMapMenu(mapSelectorButton, () => app.getMap());
   mapLinksUL.addEventListener("click", (ev) => {
+    if (classicLocked) { ev.preventDefault(); return; }
     if (!(ev.target instanceof HTMLElement)) return;
 
     const link = ev.target.closest(`.${NAV_LINK_IDENTIFIER}`);
@@ -1655,7 +1660,8 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     });
   }
 
-  initStartMapToggle(document.querySelector<HTMLInputElement>('#classicFirstToggle'));
+  initStartMapToggle(document.querySelector<HTMLInputElement>('#classicFirstToggle'),
+    () => updateURL({ map: app.getMap(), pos: app.osd.getZoomPos() }));
 
   // Handle light-mode toggle — full reload so OSD re-opens without the
   // left/right PW static tile sources. Dynamic generation is IDB-cached,

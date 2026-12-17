@@ -565,7 +565,18 @@ body.toggle-hidden div.osOverlayHighlight {
   flex-shrink: 0;
 }
 
-#map-selector [data-bs-toggle="menu"] {
+.classic-locked-control[aria-disabled] {
+  cursor: not-allowed;
+  border-radius: var(--control-radius);
+}
+.classic-locked-control[aria-disabled]:focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 2px;
+}
+.classic-locked-control > button:disabled {
+  pointer-events: none;
+}
+#map-selector #mapSelectorButton {
   inline-size: 100%;
   min-inline-size: 0;
   text-align: left;
@@ -1172,7 +1183,7 @@ body.toggle-hidden div.osOverlayHighlight {
   display: flex;
   flex-direction: column;
 }
-#more-menu :is(.menu-item, .icon-button) {
+#more-menu > .menu :is(.menu-item, .icon-button) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -1191,18 +1202,18 @@ body.toggle-hidden div.osOverlayHighlight {
   text-align: start;
   text-decoration: none;
 }
-#more-menu :is(.menu-item, .icon-button) > :is(i, svg) {
+#more-menu > .menu :is(.menu-item, .icon-button) > :is(i, svg) {
   flex: none;
   inline-size: 1rem;
   font-size: 1rem;
   color: var(--text-muted);
   text-align: center;
 }
-#more-menu :is(.menu-item, .icon-button) > span {
+#more-menu > .menu :is(.menu-item, .icon-button) > span {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-#more-menu :is(.menu-item, .icon-button):is(:hover, :focus-visible, :has(:focus-visible)) {
+#more-menu > .menu :is(.menu-item, .icon-button):is(:hover, :focus-visible, :has(:focus-visible)) {
   background: var(--control-hover-bg);
 }
 #more-menu .icon-button:has(input:checked) {
@@ -1221,8 +1232,8 @@ body.toggle-hidden div.osOverlayHighlight {
 #more-menu-controls-divider {
   margin: .375rem .75rem;
 }
-@media (pointer: coarse) {
-  #more-menu :is(.menu-item, .icon-button) { min-height: 2.75rem; }
+@media (pointer: coarse), (max-width: 1023.98px) {
+  #more-menu > .menu :is(.menu-item, .icon-button) { min-height: 2.75rem; }
 }
 @media (max-width: 575px) {
   #more-menu > .menu {

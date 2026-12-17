@@ -160,9 +160,9 @@
       (() => {
         const params = new URLSearchParams(location.search);
         const map = params.get("m");
-        // Match the unpinned landing route in start-map.ts before any Daily requests.
+        // Match the Classic lock in start-map.ts before any Daily requests.
         try {
-          if (!location.search && localStorage.getItem("noitamap-classic-first") === "1") return;
+          if (localStorage.getItem("noitamap-classic-first") === "1") return;
         } catch { /* The default Daily also works without storage. */ }
         const daily = !location.search || (["1", "true"].includes(params.get("ds")) &&
           [null, "dy", "dynamic-main-branch"].includes(map) && !params.has("nb"));
@@ -555,7 +555,7 @@
                       <div class="switch">
                         <input type="checkbox" role="switch" switch id="classicFirstToggle" autocomplete="off" />
                       </div>
-                      <label for="classicFirstToggle" class="flex-grow-1" data-i18n="mapSettings.classicFirst">Always load the classic static map first instead of the Daily map</label>
+                      <label for="classicFirstToggle" class="flex-grow-1" data-i18n="mapSettings.classicFirst">Always use the Classic map</label>
                     </div>
                     <div class="dynamic-map-only" id="perfModeDropdown">
                       <hr class="menu-divider" />

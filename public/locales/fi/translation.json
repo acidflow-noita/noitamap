@@ -5214,7 +5214,9 @@
   },
   "mapSettings": {
     "title": "Kartan asetukset",
-    "classicFirst": "Avaa ensin aina perinteinen staattinen kartta päivän kartan sijaan"
+    "classicFirst": "Käytä aina klassista karttaa",
+    "actionDisabled": "Toiminto ei ole käytettävissä",
+    "classicLocked": "Poista kartan asetuksista valinta ”Käytä aina klassista karttaa”, jotta voit avata muita karttoja tai luoda kartan siemenestä."
   },
   "seedReport": {
     "title": "Siemenraportti",

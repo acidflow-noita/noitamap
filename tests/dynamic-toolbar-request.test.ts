@@ -83,6 +83,33 @@ function expectBusy(busy: boolean) {
 }
 
 describe('toolbar state follows the current map request', () => {
+  it('keeps the Classic seed readable and prevents generation after toolbar refreshes', async () => {
+    vi.resetModules();
+    const locked = await import('../src/dynamic_ui');
+    document.body.innerHTML = '<div class="navbar-controls"><div id="map-selector"><button id="mapSelectorButton" data-bs-toggle="menu"></button></div></div>';
+    history.replaceState(null, '', '/?m=r');
+    locked.createDynamicUI(opts, true);
+    locked.updateDynamicUIVisibility('regular-main-branch');
+    locked.setDynamicUIBusy(false, true);
+    locked.setDynamicUISeed(1234, false);
+    const field = document.querySelector<HTMLInputElement>('#dynamicSeedInput')!;
+    expect(field.readOnly).toBe(true);
+    expect(field.value).toBe('786433191');
+    expect(field.style.display).not.toBe('none');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    for (const id of [...controls, 'mapSelectorButton']) {
+      const control = button(id);
+      expect(control.disabled).toBe(true);
+      expect(control.parentElement?.tabIndex).toBe(0);
+      expect(control.parentElement?.dataset.i18nContent).toBe('mapSettings.classicLocked');
+      control.click();
+    }
+    expect(location.search).toBe('?m=r');
+    expect(daily.fetchDailySeed).not.toHaveBeenCalled();
+    expect(daily.fetchPreviousDailySeed).not.toHaveBeenCalled();
+    expect(engine.generateDynamicMap).not.toHaveBeenCalled();
+  });
+
   it('uses a themed toolbar menu for all NG+ levels and keeps selection in sync', async () => {
     opts.ngPlus = 28;
     ui.updateDynamicUIVisibility('new-game-plus-dynamic-main-branch');

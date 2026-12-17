@@ -5214,7 +5214,9 @@
   },
   "mapSettings": {
     "title": "Kaartinstellingen",
-    "classicFirst": "Open altijd eerst de klassieke statische kaart in plaats van de dagkaart"
+    "classicFirst": "Altijd de klassieke kaart gebruiken",
+    "actionDisabled": "Actie uitgeschakeld",
+    "classicLocked": "Schakel ‘Altijd de klassieke kaart gebruiken’ uit in de kaartinstellingen om andere kaarten te laden of een kaart uit een seed te genereren."
   },
   "seedReport": {
     "title": "Seedrapport",

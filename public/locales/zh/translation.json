@@ -5214,7 +5214,9 @@
   },
   "mapSettings": {
     "title": "地图设置",
-    "classicFirst": "始终优先打开经典静态地图，而不是每日地图"
+    "classicFirst": "始终使用经典地图",
+    "actionDisabled": "此操作已禁用",
+    "classicLocked": "如需加载其他地图或使用种子生成地图，请在地图设置中关闭“始终使用经典地图”。"
   },
   "seedReport": {
     "title": "种子报告",

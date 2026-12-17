@@ -5214,7 +5214,9 @@
   },
   "mapSettings": {
     "title": "Paramètres de la carte",
-    "classicFirst": "Toujours ouvrir la carte statique classique à la place de la carte du jour"
+    "classicFirst": "Toujours utiliser la carte classique",
+    "actionDisabled": "Action désactivée",
+    "classicLocked": "Désactivez « Toujours utiliser la carte classique » dans les paramètres de la carte pour ouvrir d’autres cartes ou en générer une à partir d’une graine."
   },
   "seedReport": {
     "title": "Rapport de graine",
