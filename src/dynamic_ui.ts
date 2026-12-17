@@ -67,6 +67,7 @@ function explainClassicLock(host: HTMLElement, labelKey: string, button?: HTMLBu
     host.tabIndex = 0;
   }
   host.classList.add('classic-locked-control');
+  host.dataset.popoverTouch = 'info';
   host.setAttribute('aria-label', i18next.t(labelKey));
   host.dataset.noitamapPopover = '';
   host.dataset.bsPlacement = 'bottom';

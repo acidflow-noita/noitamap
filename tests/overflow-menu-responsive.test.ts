@@ -42,6 +42,20 @@ afterEach(() => {
 });
 
 describe('responsive overflow controls', () => {
+  it('permits explanations for locked actions on touch and leaves Share free to copy', async () => {
+    media.matches = true;
+    const { installPopoverTouchDismiss } = await import('../src/popover-util');
+    installPopoverTouchDismiss();
+    const show = (el: Element) => el.dispatchEvent(new Event('show.bs.popover', { bubbles: true, cancelable: true }));
+    expect(show(document.getElementById('shareButton')!)).toBe(false);
+    for (const el of [document.createElement('span'), document.createElement('input')]) {
+      el.setAttribute('role', 'button');
+      el.dataset.popoverTouch = 'info';
+      row.append(el);
+      expect(show(el)).toBe(true);
+    }
+  });
+
   it('opens Classic without a leading separator and labels relocated actions exactly once', () => {
     const divider = document.getElementById('more-menu-controls-divider')!;
     expect(divider.classList.contains('d-none')).toBe(true);

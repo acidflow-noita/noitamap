@@ -96,11 +96,13 @@ describe('toolbar state follows the current map request', () => {
     expect(field.readOnly).toBe(true);
     expect(field.value).toBe('786433191');
     expect(field.style.display).not.toBe('none');
+    expect(field.dataset.popoverTouch).toBe('info');
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     for (const id of [...controls, 'mapSelectorButton']) {
       const control = button(id);
       expect(control.disabled).toBe(true);
       expect(control.parentElement?.tabIndex).toBe(0);
+      expect(control.parentElement?.dataset.popoverTouch).toBe('info');
       expect(control.parentElement?.dataset.i18nContent).toBe('mapSettings.classicLocked');
       control.click();
     }

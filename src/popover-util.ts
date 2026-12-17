@@ -173,11 +173,16 @@ const isTouchPrimary = () =>
 // <label>s, the search + seed <input>s, dropdown toggles, etc. A plain info
 // affordance (an "i" <button> whose only purpose IS the popover) is NOT
 // actionable and keeps tap-to-reveal.
-const isActionable = (el: Element | null): boolean =>
-  !!el &&
-  el.matches(
+const isActionable = (el: Element | null): boolean => {
+  if (!el) return false;
+  // A locked control can only explain its state. An enabled button like
+  // Share has its own action even when it also has desktop hover help.
+  const touch = el.getAttribute('data-popover-touch');
+  if (touch === 'info' || touch === 'action') return touch === 'action';
+  return el.matches(
     'a, label, input, textarea, select, [href], [role="button"], [data-bs-toggle="menu"], [data-bs-toggle="drawer"]',
   );
+};
 
 /**
  * Make Bootstrap popovers behave on touch devices.
