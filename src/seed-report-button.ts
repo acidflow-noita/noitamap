@@ -18,6 +18,7 @@ import { authService } from "./auth/auth-service";
 const BTN_ID = "seedReportToggleBtn";
 
 export interface SeedReportButtonOptions {
+  available: boolean;
   /** Load (or no-op) the Pro bundle. */
   loadProBundle: () => Promise<boolean>;
 }
@@ -25,7 +26,7 @@ export interface SeedReportButtonOptions {
 export function createSeedReportButton(
   anchor: HTMLElement,
   opts: SeedReportButtonOptions,
-): void {
+): ((available: boolean) => void) | undefined {
   if (document.getElementById(BTN_ID)) return;
 
   const wrap = document.createElement("div");
@@ -97,6 +98,10 @@ export function createSeedReportButton(
     open: boolean,
     current?: () => boolean,
   ): Promise<boolean> {
+    if (open && input.disabled) {
+      input.checked = false;
+      return false;
+    }
     requested = open;
     const stillWanted = current ?? requestProSidebar("report", open);
     updateURLWithSeedReport(open);
@@ -164,11 +169,23 @@ export function createSeedReportButton(
     void ensureProAndDispatch(input.checked);
   });
 
+  const setAvailable = (available: boolean) => {
+    wrap.classList.toggle("d-none", !available);
+    input.disabled = !available;
+    if (!available && (requested || input.checked || pending)) {
+      input.checked = false;
+      void ensureProAndDispatch(false);
+    }
+  };
+  setAvailable(opts.available);
+
   // A restored report gets the same immediate, closeable loading shell while
   // auth resolves. Its checkbox now represents the visible shell as well as
   // the loaded report; cancellation prevents any late open from winning.
   const initial = parseURL().seedReportOpen;
-  if (initial) {
+  if (initial && !opts.available) {
+    updateURLWithSeedReport(false);
+  } else if (initial) {
     requested = true;
     input.checked = true;
     const current = requestProSidebar("report", true);
@@ -177,4 +194,5 @@ export function createSeedReportButton(
       if (current()) await ensureProAndDispatch(true, current);
     });
   }
+  return setAvailable;
 }

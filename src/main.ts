@@ -1052,10 +1052,13 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   // Seed Report toggle button — sits next to the drawing toggle.
   // Auto-loads the Pro bundle on first click. The bundle renders the subscriber
   // tools or the existing locked/skeleton views from the resolved auth state.
+  let setSeedReportAvailable: ReturnType<typeof createSeedReportButton>;
   {
     const drawingWrap = document.getElementById("drawing-ui-wrapper");
     if (drawingWrap) {
-      createSeedReportButton(drawingWrap, { loadProBundle: () => loadProBundle("report") });
+      setSeedReportAvailable = createSeedReportButton(drawingWrap, {
+        available: isDynamicMap(app.getMap()), loadProBundle: () => loadProBundle("report"),
+      });
       createGuessrButton(drawingWrap);
     }
   }
@@ -1073,7 +1076,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   if (drawingReturn) {
     if ((drawingReturn.data as { sidebarOpen?: boolean })?.sidebarOpen) drawingUI.openFromURL();
     else void loadDrawing();
-  } else if (!urlState.seedReportOpen) {
+  } else if (!urlState.seedReportOpen || !isDynamicMap(app.getMap())) {
     if (urlState.sidebarOpen) drawingUI.openFromURL();
     else if (isDev && localStorage.getItem("noitamap-dev-drawing") === "1") loadProBundle("drawing");
   }
@@ -1182,6 +1185,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     // instances only need work when the selected map actually changes.
     if (renderedMap === state.map) return;
     renderedMap = state.map;
+    setSeedReportAvailable?.(isDynamicMap(state.map));
     updateDynamicUIVisibility(state.map);
     updateMapSelectorText(state.map);
 

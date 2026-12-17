@@ -11,6 +11,7 @@ import { requestProSidebar } from "../src/pro-sidebar-intent";
 let finish: (value: boolean) => void;
 let load: ReturnType<typeof vi.fn>;
 let input: HTMLInputElement;
+let setAvailable: (available: boolean) => void;
 const click = (open: boolean) => { input.checked = open; input.dispatchEvent(new Event("change")); };
 const installReport = () => {
   const panel = document.createElement("div"); panel.id = "seed-report-v3"; document.body.appendChild(panel);
@@ -30,7 +31,7 @@ beforeEach(() => {
     expect(document.getElementById("seed-report-loading")?.getAttribute("aria-busy")).toBe("true");
     return new Promise<boolean>((resolve) => { finish = resolve; });
   });
-  createSeedReportButton(document.getElementById("drawing-ui-wrapper")!, {loadProBundle: load});
+  setAvailable = createSeedReportButton(document.getElementById("drawing-ui-wrapper")!, {available: true, loadProBundle: load})!;
   input = document.getElementById("seedReportToggleBtn") as HTMLInputElement;
 });
 afterEach(() => {
@@ -41,6 +42,34 @@ afterEach(() => {
 });
 
 describe("immediate seed report loading feedback", () => {
+  it("ignores report links on a static map without downloading the bundle", () => {
+    document.getElementById("seed-report-ui-wrapper")!.remove();
+    state.initial = true;
+    createSeedReportButton(document.getElementById("drawing-ui-wrapper")!, {available: false, loadProBundle: load});
+    expect(document.getElementById("seed-report-ui-wrapper")!.classList.contains("d-none")).toBe(true);
+    expect(document.getElementById("seed-report-loading")).toBeNull();
+    expect(state.updateURL).toHaveBeenCalledWith(false);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending report when leaving a seed and restores the button on return", async () => {
+    click(true);
+    setAvailable(false);
+    expect(input.disabled).toBe(true);
+    expect(input.checked).toBe(false);
+    expect(document.getElementById("seed-report-loading")).toBeNull();
+    const toggle = installReport();
+    finish(true);
+    await Promise.resolve();
+    expect(toggle).not.toHaveBeenCalledWith(true);
+    setAvailable(true);
+    input.click();
+    expect(toggle).toHaveBeenCalledWith(true);
+    setAvailable(false);
+    expect(toggle).toHaveBeenLastCalledWith(false);
+    expect(state.updateURL).toHaveBeenLastCalledWith(false);
+  });
+
   it("shows feedback synchronously, before downloading, and hands off when ready", async () => {
     click(true);
     expect(document.getElementById("seed-report-loading")?.getAttribute("aria-busy")).toBe("true");
