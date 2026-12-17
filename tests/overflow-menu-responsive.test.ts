@@ -42,6 +42,24 @@ afterEach(() => {
 });
 
 describe('responsive overflow controls', () => {
+  it('opens Classic without a leading separator and labels relocated actions exactly once', () => {
+    const divider = document.getElementById('more-menu-controls-divider')!;
+    expect(divider.classList.contains('d-none')).toBe(true);
+    updateOverflowMenu('regular-main-branch');
+    expect(divider.classList.contains('d-none')).toBe(true);
+    const grid = document.querySelector('label[for="chunkGridToggler"]')!;
+    for (let pass = 0; pass < 2; pass++) {
+      updateOverflowMenu('dynamic-main-branch');
+      expect(divider.classList.contains('d-none')).toBe(false);
+      expect(grid.querySelectorAll('[data-i18n="chunkGrid.title"]')).toHaveLength(1);
+      expect(grid.textContent?.trim()).toBe('Chunk Grid');
+      expect(document.querySelector('#shareButton [data-i18n="shareLink.title"]')).toBeTruthy();
+      updateOverflowMenu('regular-main-branch');
+      expect(grid.textContent?.trim()).toBe('');
+      expect(divider.classList.contains('d-none')).toBe(true);
+    }
+  });
+
   it('moves static secondary controls at narrow desktop widths and restores the same live elements', () => {
     const originalOrder = Array.from(row.children);
     const overlays = document.getElementById('overlay-selector')!;

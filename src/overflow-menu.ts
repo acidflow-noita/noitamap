@@ -37,6 +37,12 @@ let inMenu = false;
 let activeMap = "";
 let narrowDesktop: MediaQueryList | undefined;
 
+// The same controls are compact icons in the toolbar and named actions in More.
+// A normal i18n span keeps the visible text current during language changes.
+function suppressToolbarHelp(event: Event): void {
+  event.preventDefault();
+}
+
 /** Move the v6 nested label/input as one control, preserving listeners and state. */
 function resolveElements(id: string): HTMLElement[] {
   if (id === "spoilerFreeToggle") {
@@ -61,12 +67,23 @@ function moveIntoMenu(): void {
       relocated.push({ el, placeholder });
     }
   }
-  inMenu = true;
-  toggleDivider(true);
+  for (const action of slot.querySelectorAll<HTMLElement>(".icon-button[data-i18n-title]")) {
+    const label = document.createElement("span");
+    label.className = "more-action-label";
+    label.dataset.i18n = action.dataset.i18nTitle;
+    label.textContent = action.dataset.bsTitle ?? "";
+    action.append(label);
+  }
+  slot.addEventListener("show.bs.popover", suppressToolbarHelp);
+  inMenu = relocated.length > 0;
+  toggleDivider(inMenu);
 }
 
 function restoreToNavbar(): void {
   if (!inMenu) return;
+  const slot = document.getElementById("more-menu-controls");
+  slot?.removeEventListener("show.bs.popover", suppressToolbarHelp);
+  slot?.querySelectorAll(".more-action-label").forEach(label => label.remove());
   // Restore in reverse so earlier placeholders remain valid as later nodes move.
   for (let i = relocated.length - 1; i >= 0; i--) {
     const { el, placeholder } = relocated[i];
