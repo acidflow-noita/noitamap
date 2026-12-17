@@ -141,6 +141,7 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
     camera?: SkyCamera, atmosphere: SkyAtmosphere = {}) {
     if (mask.length !== width * height) throw new Error('Wrong sky mask dimensions');
     const rgba = new Uint8ClampedArray(width * height * 4);
+    const packed = new Uint32Array(rgba.buffer);
     const fog = clamp(atmosphere.fog ?? state.fog, 0, 1);
     // At full fog the final shader replaces every panorama sample with the
     // same value. Only silhouette coverage and the later biome grade survive.
@@ -190,6 +191,12 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
     });
     function paintRows(first: number, end: number, elevation: number, from: number, to: number) {
       for (let row = from; row < to; row++) {
+        // Small spans follow the surface height. The far side of a ridge
+        // can be completely concealed by its capture mask.
+        const offset = row * width;
+        let visible = first;
+        while (visible < end && !mask[offset + visible]) ++visible;
+        if (visible === end) continue;
         const wy = y + (row + 0.5) * step;
         // Above the registered scenery the whole map shares one atmosphere.
         const surfaceWeight = camera ? 1 : clamp((wy + 1024) / 512, 0, 1);
@@ -202,7 +209,10 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
         const baseR = colors[0][0] * (0.5 + 0.5 * mix);
         const baseG = colors[0][1] * (0.55 + 0.45 * mix);
         const baseB = colors[0][2] * (0.7 + 0.3 * mix);
-        const strips = layers.flatMap(layer => {
+        const strips: { layer: typeof layers[number]; offset: number; nextOffset: number;
+          blend: number; opacity: number; capAlpha?: number }[] = [];
+        let uniform = true;
+        for (const layer of layers) {
           // The sunset is a horizon band in screen space. Keep it at the
           // registered horizon, even when the underlying gradient spans the sky.
           let v = sy, opacity = layer.opacity;
@@ -226,7 +236,7 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
             if (!camera && localY < 0 && layer.cap) {
               capAlpha = layer.cap(1 - localY / layer.depth);
               v = 1;
-            } else if (localY < 0 || ((camera || storm) && localY >= extent)) return [];
+            } else if (localY < 0 || ((camera || storm) && localY >= extent)) continue;
             else if (!camera && !storm) v = Math.min(v, layer.height - 1);
           }
           const texY = !camera && !layer.depth ? Math.max(0, v - 0.5) : v;
@@ -234,12 +244,12 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
           const blend = !camera && !layer.depth ? texY - Math.floor(texY) : 0;
           const next = blend ? Math.min(ty + 1, layer.height - 1) : ty;
           const kind = Math.max(layer.rows[ty], layer.rows[next]);
-          return kind ? [{ layer, offset: ty * layer.width, nextOffset: next * layer.width,
-            blend, opacity, capAlpha, uniform: capAlpha !== undefined || kind === 1 }] : [];
-        });
-        const uniform = strips.every(strip => strip.uniform);
+          if (!kind) continue;
+          if (kind !== 1 && capAlpha === undefined) uniform = false;
+          strips.push({ layer, offset: ty * layer.width, nextOffset: next * layer.width, blend, opacity, capAlpha });
+        }
         let colorReady = false, red = 0, green = 0, blue = 0;
-        for (let col = first; col < end; col++) {
+        for (let col = visible; col < end; col++) {
           const i = row * width + col;
           if (!mask[i]) continue;
           const wx = x + (col + 0.5) * step;
@@ -274,6 +284,21 @@ export function createSkyPainter(art: SkyArt, state: StartingSky, worldWidth = 7
           rgba[i * 4 + 1] = green;
           rgba[i * 4 + 2] = blue;
           rgba[i * 4 + 3] = mask[i];
+          // A uniform strip has one exact clamped RGB triple. Reuse its
+          // native word over opaque spans, preserving fractional coverage.
+          if (uniform && !camera && end - col > 8) {
+            const last = row * width + end;
+            rgba[i * 4 + 3] = 255;
+            const opaque = packed[i];
+            rgba[i * 4 + 3] = mask[i];
+            for (let j = i + 1; j < last; ++j) {
+              const alpha = mask[j];
+              if (!alpha) continue;
+              packed[j] = opaque;
+              if (alpha !== 255) rgba[j * 4 + 3] = alpha;
+            }
+            break;
+          }
         }
       }
     }

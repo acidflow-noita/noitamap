@@ -419,10 +419,11 @@ async function runDynamicMapRequest(
 
   onLoadingChange?.(true);
 
-  // The first HD request already yields to the publication or disk lookup.
-  // A timer here can leave a completed startup read waiting behind unrelated
-  // tasks. Keep the paint opportunity for reseeds and the legacy renderer.
-  if (currentSeed !== null || !isInstantTerrainEnabled()) await new Promise(r => setTimeout(r, 0));
+  // Both startup and Regular desktop switches yield to publication or
+  // storage. Queue that I/O before the next full background repaint.
+  const liveSwitch = changingWorld && !isDaily && !lightMode && gameMode === 'normal' &&
+    ngPlus === 0 && useParallelPipeline();
+  if ((currentSeed !== null && !liveSwitch) || !isInstantTerrainEnabled()) await new Promise(r => setTimeout(r, 0));
   if (myToken !== generationToken) return null;
 
   // The initial viewer may already have queued the validated Daily layers.

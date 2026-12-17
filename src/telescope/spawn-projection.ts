@@ -1,3 +1,4 @@
+import { isCompiledScan } from './scene-corners';
 import { worldKernel, type WorldKernel } from './world-kernel';
 import { enemyTables, type EnemyPlan } from './enemy-tables';
 import { ProjectedMembers } from './projected-members';
@@ -48,8 +49,9 @@ export function projectSpawns(packet: Packet, data: Biomes, pw: number, short: b
     }
     const shift = pw * (width * 512 - (short ? 8 : 0));
     const fixed = rows.byteLength + bands.byteLength;
+    const compiled = full && !short && isCompiledScan(data);
     const plan = enemies && Number.isSafeInteger(enemies.seed) && Number.isSafeInteger(enemies.ng)
-      ? enemyTables(enemies.lists, enemies.ng) : undefined;
+      ? enemyTables(enemies.lists, enemies.ng, compiled) : undefined;
     const bytes = fixed + width + slots.length * 256;
     const ptr = engine.input_ptr(bytes + (plan?.bytes.length ?? 0));
     if (!ptr || ptr % 4) return;
@@ -67,7 +69,17 @@ export function projectSpawns(packet: Packet, data: Biomes, pw: number, short: b
       if (table.length > 256) return;
       for (let j = 0; j < table.length; j++) {
         const row = table[j];
-        if (row && (backgrounds.has(row.funcName) ||
+        if (row && compiled && (slots[b] === 'the_sky' || slots[b] === 'the_end')) {
+          // Both vertical biomes disable these callbacks. The ordinary
+          // big-enemy callback returns immediately without a big list.
+          const fn = row.funcName;
+          if (fn === 'spawn_heart' || fn === 'spawn_wands' || fn === 'spawn_potions' || fn === 'spawn_potion_altar') continue;
+          if (enemies && fn === 'spawn_big_enemies' && !enemies.lists[slots[b]]?.big) continue;
+        }
+        // The compile worker consumes only POIs and pixel scenes.
+        // Background-only callbacks have private coordinate seeds. Keep
+        // every callback that may also produce a placement.
+        if (row && ((!compiled && backgrounds.has(row.funcName)) ||
             (row.active !== false && (!placements || placements.has(row.funcName))))) {
           const id = plan && row.active !== false && !backgrounds.has(row.funcName)
             ? plan.handlers.get(slots[b] + '/' + row.funcName) : undefined;

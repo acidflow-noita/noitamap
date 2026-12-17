@@ -1,3 +1,4 @@
+import { markCompiledScan } from '../src/telescope/scene-corners';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
@@ -114,12 +115,17 @@ it.each(['noita-telescope', 'noita-telescope-vm'])(
         for (const [seed, ng, pw] of [[195331, 0, 0], [0xffffffff, 7, -1], [0, 0, 1]]) {
           const width = ng ? 64 : 70, dx = pw * (width * 512 - (ng ? 8 : 0));
           const plane = new Uint32Array(width * 48).fill(1);
-          const data = { pixels: plane, heavenPixels: plane, hellPixels: plane };
-          for (const biome of ['the_end', 'the_sky', 'vault', 'snowcastle', 'crypt', 'fungicave']) {
+          const compiled = fork.endsWith('-vm') && !ng;
+          for (const biome of ['the_end', 'the_sky', 'vault', 'snowcastle', 'crypt', 'fungicave', 'wandcave', 'rainforest']) {
+            const data = { pixels: plane, heavenPixels: plane, hellPixels: plane };
             const rows: number[] = [];
             const table = BIOME_SPAWN_FUNCTION_MAP[biome];
             for (const [idx, row] of table.entries()) {
-              if (!row || row.active === false || !['spawn_small_enemies', 'spawn_big_enemies'].includes(row.funcName)) continue;
+              if (!row || row.active === false) continue;
+              const extra = compiled && ['spawn_scorpions', 'spawn_robots', 'spawn_unique_enemy2', 'spawn_nest'].includes(row.funcName);
+              const vertical = compiled && ['the_end', 'the_sky'].includes(biome) &&
+                ['spawn_heart', 'spawn_potions', 'spawn_wands', 'spawn_potion_altar'].includes(row.funcName);
+              if (!extra && !vertical && !['spawn_small_enemies', 'spawn_big_enemies'].includes(row.funcName)) continue;
               for (let i = 0; i < 200; i++) rows.push(0, 10 + (i % 40) * 10, 110 + i, idx);
             }
             if (!rows.length) continue;
@@ -127,12 +133,15 @@ it.each(['noita-telescope', 'noita-telescope-vm'])(
             const args = [packet, data, pw, !!ng, [], fork.endsWith('-vm'), false, { 1: biome },
               BIOME_SPAWN_FUNCTION_MAP, backgroundFunctions, placementFunctions] as const;
             const reference = projectSpawns(...args)!;
+            if (compiled) markCompiledScan(data);
             const fast = projectSpawns(...args, { seed, ng, lists: BIOME_ENEMY_MAP })!;
             const collect = (projection: typeof fast, band: number) => {
               const result: unknown[] = [];
               visitProjection(projection, band, dx, band * 24570, site => {
                 if (site.enemies) {
-                  if (!site.direct || biome === 'snowcastle') throw Error('Bypassed conditional callback');
+                  const fn = table[site.spawnFunctionIndex].funcName;
+                  if (!site.direct || (biome === 'snowcastle' && ['spawn_small_enemies', 'spawn_big_enemies'].includes(fn)))
+                    throw Error('Bypassed conditional callback');
                   native++;
                 } else if (projection === fast) delegated++;
                 const group = site.enemies ?? spawnSwitch(data, biome, site.spawnFunctionIndex, seed, ng,

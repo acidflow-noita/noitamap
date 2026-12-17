@@ -1,3 +1,4 @@
+import { markCompiledScan } from './scene-corners';
 import { packWorkerLayout } from './worker-layout';
 import { packWorkerScenes, slimWorkerScene } from './worker-scene-transfer';
 import { layoutSnapshot, worldSnapshot } from './snapshot-inputs';
@@ -202,6 +203,8 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
       Object.assign(modules.appMod.app, e.data.recolor, { ngPlusCount: ngPlus, gameMode, biomeData });
     }
     phase = "scanning main-plane spawns";
+    if (e.data.kind === 'compile' && e.data.fullPixels && ngPlus === 0 && gameMode === 'normal' && !dailySeed)
+      markCompiledScan(biomeData);
     const projected = modules.poiScannerMod.projectWorkerSpawns?.(
       tileSpawns, biomeData, pw, ngPlus > 0 || gameMode === "nightmare", elevatorColumns, seed, ngPlus,
     );

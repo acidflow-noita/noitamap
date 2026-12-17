@@ -3,6 +3,7 @@
  * pixels already on the drawer's own canvas. No snapshot or extra surface. */
 type Pass = {
   enable: (signal: AbortSignal) => () => void;
+  defer: (publish: () => void) => boolean;
 };
 const installed = new WeakMap<object, Pass>();
 
@@ -15,7 +16,7 @@ function rasterState(drawer: any, items: any[], update: boolean) {
   const area = viewport.getBounds(true);
   const state: unknown[] = [canvas.width, canvas.height, area.x, area.y, area.width, area.height,
     viewport.getZoom(true), context.imageSmoothingEnabled];
-  let background = false;
+  let background = false, visibleSky = false;
   for (const item of items) {
     if (item.opacity === 0 || item.source?.waitingForTerrain?.()) continue;
     const src = item.source;
@@ -29,6 +30,7 @@ function rasterState(drawer: any, items: any[], update: boolean) {
     const tiles = update ? item.getTilesToDraw() : item.lastDrawn;
     if (!tiles || (visible && !tiles.length)) return;
     if (visible && src.__staticBackground) background = true;
+    if (visible && src.__seededSkyDetail) visibleSky = true;
     state.push(item, src, item.compositeOperation, visible, tiles.length);
     for (const { tile } of tiles) {
       if (!tile.loaded || tile.processing || tile.opacity !== 1 || tile.flipped) return;
@@ -37,7 +39,7 @@ function rasterState(drawer: any, items: any[], update: boolean) {
       state.push(tile, pixels, tile.cacheKey, tile.position.x, tile.position.y, tile.size.x, tile.size.y);
     }
   }
-  return background ? state : undefined;
+  return background ? { state, visibleSky } : undefined;
 }
 
 /** Install before terrain-display takes ownership of the drawer. Its
@@ -47,23 +49,50 @@ export function installTransitionBackdrop(viewer: any) {
   if (!drawer || installed.has(drawer) || drawer.drawRaster || drawer.getType?.() !== 'canvas' ||
       !drawer.canvas || !drawer.context || !drawer._calculateCanvasSize || !drawer.getDataToDraw) return;
   const draw = drawer.draw;
-  let owner: AbortSignal | undefined;
-  let previous: unknown[] | undefined;
+  let owner: { cancel: () => void; defer: Pass['defer'] } | undefined;
+  let previous: ReturnType<typeof rasterState>;
   const reset = () => { previous = undefined; };
   const enable = (signal: AbortSignal) => {
-    reset();
-    owner = signal;
-    const cancel = () => {
-      if (owner === signal) { owner = undefined; reset(); }
-      signal.removeEventListener('abort', cancel);
+    owner?.cancel();
+    let waiting = true;
+    let sky: (() => void) | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const present = () => {
+      if (!waiting) return;
+      waiting = false;
+      clearTimeout(timeout);
+      viewer.removeHandler?.('terrain-frame-ready', present);
+      viewer.removeHandler?.('viewport-change', present);
+      const publish = sky;
+      sky = undefined;
+      publish?.();
     };
+    // Only combine draws when the preceding sky is already on screen.
+    // Always release on movement or a slow/failed terrain preparation.
+    const defer = (publish: () => void) => {
+      if (!waiting || !previous?.visibleSky || signal.aborted) return false;
+      sky = publish;
+      timeout ??= setTimeout(present, 300);
+      return true;
+    };
+    const finish = () => {
+      if (owner?.cancel !== cancel) return;
+      owner = undefined;
+      reset();
+      signal.removeEventListener('abort', cancel);
+      present();
+    };
+    const cancel = () => { sky = undefined; finish(); };
+    owner = { cancel, defer };
+    viewer.addHandler?.('terrain-frame-ready', present);
+    viewer.addHandler?.('viewport-change', present);
     signal.addEventListener('abort', cancel, { once: true });
-    return cancel;
+    return finish;
   };
   const reuse = (items: any[]) => {
-    const prior = previous;
+    const prior = previous?.state;
     if (!owner || !prior) return false;
-    const state = rasterState(drawer, items, true);
+    const state = rasterState(drawer, items, true)?.state;
     return !!state && state.length === prior.length && state.every((value, i) => value === prior[i]);
   };
   drawer.draw = function(this: any, items: any[]) {
@@ -84,9 +113,13 @@ export function installTransitionBackdrop(viewer: any) {
     if (owner && performance.now() - start >= 4) previous = rasterState(drawer, items, false);
   };
   drawer.canvas.addEventListener('contextrestored', reset);
-  installed.set(drawer, { enable });
+  installed.set(drawer, { enable, defer: publish => owner?.defer(publish) ?? false });
 }
 
 export function beginTransitionBackdrop(viewer: any, signal: AbortSignal) {
   if (!signal.aborted) return installed.get((viewer?.viewer ?? viewer)?.drawer)?.enable(signal);
+}
+
+export function synchronizeSky(viewer: any, publish: () => void) {
+  return installed.get((viewer.viewer ?? viewer).drawer)?.defer(publish);
 }

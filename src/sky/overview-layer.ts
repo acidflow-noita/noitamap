@@ -1,3 +1,4 @@
+import { synchronizeSky } from '../telescope/transition-backdrop';
 import { skyOverviewRect } from './overview';
 import type { MatteRect } from './matte';
 
@@ -114,6 +115,9 @@ export function attachSkyImage(viewer: any, bitmap: ImageBitmap, captures: Captu
       // At native zoom, wait for the correctly masked edges at this camera.
       const pixelSize = Math.abs(viewer.viewport.deltaPixelsFromPointsNoRotate(new OpenSeadragon.Point(rect.step, 0), true).x);
       if (item.getDrawArea() && pixelSize * OpenSeadragon.pixelDensityRatio > 1 && !item.getFullyLoaded()) return;
+      // On a costly stationary switch the complete panorama can join the
+      // terrain draw. Recheck tile coverage if a camera change releases it.
+      if (synchronizeSky(viewer, publish)) return;
       published = true;
       stopWaiting?.();
       item.setOpacity(1);

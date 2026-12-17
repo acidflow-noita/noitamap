@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, inflateSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
-import { SkyMatte } from "../src/sky/matte";
+import { alphaLevels, skyDirectory, SkyMatte } from "../src/sky/matte";
 import { painterFromArchive } from "../src/sky/art";
 import { startingSky } from "../src/sky/start-state";
 import { createPlaneOwnership } from "../src/telescope/terrain-policy";
@@ -155,4 +155,26 @@ it.each(['ng-plus', 'nightmare'])('matches the %s overview across all three capt
   expect(Buffer.from(packed.filter((_, i) => i % 4 === 3)).equals(Buffer.from(alpha!))).toBe(true);
   expect(fine).not.toHaveBeenCalled();
   expect(await matte.raster({ x: 0, y: 30000, width: 1, height: 1, step: 1 })).toBeNull();
+});
+
+it('matches every native coverage sample when switching zoom levels in a mixed sky chunk', async () => {
+  const source = load('regular-matte.bin');
+  const { cols, dir, offsets } = skyDirectory(source);
+  const index = dir.findIndex(id => id > 1);
+  const record = dir[index] - 2;
+  const first = offsets.getUint32(record * 4, true);
+  const last = offsets.getUint32((record + 1) * 4, true);
+  const archive = load('regular-matte-fine.bin');
+  const reference = alphaLevels(inflateSync(new Uint8Array(archive, first, last - first)));
+  const read = vi.fn(async () => archive);
+  const matte = new SkyMatte(source, read);
+  const x = matte.left + 512 * (index % cols);
+  const y = matte.top + 512 * Math.floor(index / cols);
+  for (const step of [4, 1, 8, 2, 4]) {
+    const width = 512 / step;
+    const actual = await matte.raster({ x, y, width, height: width, step });
+    const expected = reference[Math.log2(step)];
+    expect(Buffer.from(actual ?? new Uint8Array(expected.length)).equals(expected)).toBe(true);
+  }
+  expect(read).toHaveBeenCalledOnce();
 });

@@ -30,6 +30,41 @@ export function alphaLevels(bits: Uint8Array) {
   }
 }
 
+// A fine DZI sample spans 1, 2, 4 or 8 native pixels per axis. Each
+// horizontal group fits in one source byte. Count native bits directly,
+// then round coverage once, just like alphaLevels. The coarse levels
+// already live in the directory and never need to be recomputed here.
+const popcount = new Uint8Array(256);
+for (let i = 1; i < 256; ++i) popcount[i] = popcount[i >> 1] + (i & 1);
+
+function fineLevel(bits: Uint8Array, step: number) {
+  if (step !== 1 && step !== 2 && step !== 4 && step !== 8)
+    return alphaLevels(bits)[Math.log2(step)];
+  const size = CHUNK / step;
+  const alpha = new Uint8Array(size * size);
+  if (step === 1) {
+    for (let i = 0; i < alpha.length; ++i)
+      alpha[i] = ((bits[i >>> 3] >>> (i & 7)) & 1) * 255;
+    return alpha;
+  }
+  const stride = CHUNK / 8, mask = (1 << step) - 1;
+  const opacity = Uint8Array.from({ length: step * step + 1 },
+    (_, count) => Math.round(255 * count / (step * step)));
+  let next = 0;
+  for (let y = 0; y < CHUNK; y += step) {
+    for (let x = 0; x < stride; ++x) {
+      const start = y * stride + x;
+      for (let shift = 0; shift < 8; shift += step) {
+        let count = 0;
+        for (let row = 0; row < step; ++row)
+          count += popcount[(bits[start + row * stride] >>> shift) & mask];
+        alpha[next++] = opacity[count];
+      }
+    }
+  }
+  return alpha;
+}
+
 export interface MatteRect {
   x: number;
   y: number;
@@ -69,7 +104,7 @@ export class SkyMatte {
   private readonly coarse: Uint8Array;
   private compressed?: Promise<Uint8Array<ArrayBuffer>>;
   private retryFineAfter = 0;
-  private fine = new Map<number, Promise<Uint8Array[]>>();
+  private fine = new Map<number, Promise<(step: number) => Uint8Array>>();
 
   constructor(
     buffer: ArrayBuffer,
@@ -130,10 +165,9 @@ export class SkyMatte {
         .then((bytes) => {
           if (bytes.byteLength !== (CHUNK * CHUNK) / 8)
             throw Error("Invalid sky silhouette");
-          return alphaLevels(new Uint8Array(bytes)).slice(
-            0,
-            Math.log2(COARSE_STEP),
-          );
+          const bits = new Uint8Array(bytes);
+          const levels: Uint8Array[] = [];
+          return (step: number) => levels[step] ??= fineLevel(bits, step);
         })
         .catch((error) => {
           this.fine.delete(record);
@@ -141,9 +175,9 @@ export class SkyMatte {
         });
     }
     this.fine.set(record, result);
-    // About 340 KiB per decoded native chunk. Overviews use only the small
-    // prefiltered planes and never populate this cache.
-    if (this.fine.size > 12) this.fine.delete(this.fine.keys().next().value!);
+    // 32 KiB of source bits plus at most 340 KiB of requested levels.
+    // Keep retained coverage below 4 MiB even after visiting every level.
+    if (this.fine.size > 11) this.fine.delete(this.fine.keys().next().value!);
     return result;
   }
 
@@ -180,7 +214,7 @@ export class SkyMatte {
         let plane: Uint8Array | undefined;
         if (id > 1) {
           if (step < COARSE_STEP)
-            plane = (await this.levels(id - 2))[Math.log2(step)];
+            plane = (await this.levels(id - 2))(step);
           else {
             // Sum of all subsequent 4:1 mip areas, including the current one.
             const end = (id - 1) * coarseLevels,

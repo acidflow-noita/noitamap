@@ -97,6 +97,28 @@ describe('independent live-map startup work', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('queues a desktop seed lookup before the repaint and rejects a late cache hit', async () => {
+    vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+    vi.mocked(fetchDailySeed).mockResolvedValue(100);
+    const viewer = {};
+    await runDynamicMap(42, false, { viewer });
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('Worker', class {});
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8, maxTouchPoints: 0 });
+    vi.useFakeTimers();
+    try {
+      const pages = barrier();
+      vi.mocked(getCachedGeneration).mockReturnValueOnce(pages.promise.then(() => ({ ...generated, seed: 43 })));
+      const switching = runDynamicMap(43, false, { viewer });
+      for (let i = 0; i < 20 && vi.mocked(getCachedGeneration).mock.calls.length < 2; ++i) await Promise.resolve();
+      expect(getCachedGeneration).toHaveBeenCalledTimes(2);
+      clearDynamicMap(viewer);
+      pages.resolve();
+      expect(await switching).toBeNull();
+      expect(renderGenerationResult).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('starts the first HD cache lookup without waiting for a timer and still respects cancellation', async () => {
     vi.useFakeTimers();
     try {

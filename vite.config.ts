@@ -1,3 +1,4 @@
+import { workerSceneCorners } from './build_scripts/vite-scene-corners.ts';
 import { codeCacheKey, deliveryPlugin, mapPreloads } from "./build_scripts/vite-delivery.ts";
 import { guessrAssetsPlugin } from "./build_scripts/vite-guessr-assets.ts";
 import { localeAssetsPlugin } from "./build_scripts/vite-locales.ts";
@@ -85,7 +86,7 @@ export default defineConfig({
     format: "es",
     plugins: () => [
       workerChunks(import.meta.dirname), codeCacheKey(), shimTelescopePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs),
-      telescopeScenesPlugin(import.meta.dirname, sceneInputs), generatorInputsPlugin(), browserTelescopePlugin(),
+      telescopeScenesPlugin(import.meta.dirname, sceneInputs), generatorInputsPlugin(), workerSceneCorners(import.meta.dirname), browserTelescopePlugin(),
       terrainBitsPlugin(), packedTerrainTexturesPlugin(import.meta.dirname), atlasChunksPlugin(import.meta.dirname),
       skyStripsPlugin(import.meta.dirname),
       landmarkPlugin(import.meta.dirname, runtimeAssetInputs),

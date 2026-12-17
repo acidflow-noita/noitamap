@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { beginTransitionBackdrop, installTransitionBackdrop } from '../src/telescope/transition-backdrop';
+import { beginTransitionBackdrop, installTransitionBackdrop, synchronizeSky } from '../src/telescope/transition-backdrop';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -24,11 +24,13 @@ function fixture(duration = 12) {
     getDataToDraw: vi.fn(() => pixels), _calculateCanvasSize: () => ({ x: 1920, y: 1080 }),
     _drawTiles: vi.fn(),
   };
-  const viewer = { drawer };
+  const events = new EventTarget();
+  const viewer = { drawer, addHandler: events.addEventListener.bind(events),
+    removeHandler: events.removeEventListener.bind(events) };
   installTransitionBackdrop(viewer);
   const controller = new AbortController();
   const release = beginTransitionBackdrop({ viewer }, controller.signal)!;
-  return { item, tile, area, canvas, drawer, draw, viewer, controller, release };
+  return { item, tile, area, canvas, drawer, draw, viewer, controller, release, events };
 }
 
 it('retains only the current canvas while new layers are invisible and still services the pending viewport', () => {
@@ -99,4 +101,47 @@ it('leaves cheap background paints on the original path', () => {
   drawer.draw([item]);
   expect(draw).toHaveBeenCalledTimes(2);
   expect(drawer.getDataToDraw).not.toHaveBeenCalled();
+});
+
+it.each(['terrain-frame-ready', 'viewport-change', 'finish', 'timeout'])(
+  'releases a ready sky once on %s, only over an already visible sky', reason => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { viewer, events, drawer, item, release } = fixture();
+      const publish = vi.fn(() => expect(synchronizeSky(viewer, publish)).toBe(false));
+      expect(synchronizeSky(viewer, publish)).toBe(false);
+      drawer.draw([item]);
+      expect(synchronizeSky(viewer, publish)).toBe(false);
+      drawer.draw([item, { ...item, source: { __seededSkyDetail: true } }]);
+      expect(synchronizeSky(viewer, publish)).toBe(true);
+      expect(publish).not.toHaveBeenCalled();
+      if (reason === 'finish') release();
+      else if (reason === 'timeout') vi.advanceTimersByTime(300);
+      else events.dispatchEvent(new Event(reason));
+      expect(publish).toHaveBeenCalledOnce();
+      events.dispatchEvent(new Event('terrain-frame-ready'));
+      release();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(publish).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  },
+);
+
+it.each(['abort', 'supersede'])('discards a pending sky on %s', reason => {
+  const { viewer, drawer, item, events, controller, release } = fixture();
+  const publish = vi.fn();
+  const layers = [item, { ...item, source: { __seededSkyDetail: true } }];
+  drawer.draw(layers);
+  expect(synchronizeSky(viewer, publish)).toBe(true);
+  if (reason === 'abort') controller.abort();
+  const next = beginTransitionBackdrop(viewer, new AbortController().signal)!;
+  release();
+  expect(synchronizeSky(viewer, publish)).toBe(false);
+  drawer.draw(layers);
+  const latest = vi.fn();
+  expect(synchronizeSky(viewer, latest)).toBe(true);
+  events.dispatchEvent(new Event('terrain-frame-ready'));
+  next();
+  expect(latest).toHaveBeenCalledOnce();
+  expect(publish).not.toHaveBeenCalled();
 });

@@ -238,20 +238,36 @@ const encoder = new TextEncoder(), decoder = new TextDecoder();
 const childLabel = encoder.encode('_item_entity_');
 let idBuffer: Uint8Array | undefined;
 
-// Called only for finite values in the seven-digit range. Math.round and
-// writing a plain zero for -0 match spawnID and childID exactly.
+// Decimal pairs avoid repeated division by variable powers of ten
+// across every creature and child in a newly generated inventory.
+const pairs = new Uint8Array(200);
+for (let i = 0; i < 100; i++) {
+  pairs[2 * i] = 48 + Math.floor(i / 10);
+  pairs[2 * i + 1] = 48 + i % 10;
+}
+
+function writePair(bytes: Uint8Array, at: number, n: number) {
+  bytes[at] = pairs[n * 2];
+  bytes[at + 1] = pairs[n * 2 + 1];
+}
+
+// Math.round and writing a plain zero for -0 match spawnID and childID.
 function writeNumber(bytes: Uint8Array, at: number, value: number) {
   let n = Math.round(value);
-  if (n < 0) { bytes[at++] = 45; n = -n; } // '-'
-  let divisor = 1;
-  while (divisor * 10 <= n) divisor *= 10;
-  do {
-    const digit = Math.trunc(n / divisor);
-    bytes[at++] = 48 + digit;
-    n -= digit * divisor;
-    divisor = Math.trunc(divisor / 10);
-  } while (divisor);
-  return at;
+  if (n < 0) { bytes[at++] = 45; n = -n; }
+  if (n < 10) { bytes[at] = 48 + n; return at + 1; }
+  if (n < 100) { writePair(bytes, at, n); return at + 2; }
+  const stop = at + (n < 1000 ? 3 : n < 10000 ? 4 : n < 100000 ? 5 : n < 1000000 ? 6 : 7);
+  let end = stop;
+  while (n >= 100) {
+    const next = (n / 100) | 0;
+    end -= 2;
+    writePair(bytes, end, n - next * 100);
+    n = next;
+  }
+  if (n < 10) bytes[at] = 48 + n;
+  else writePair(bytes, at, n);
+  return stop;
 }
 
 function writePosition(bytes: Uint8Array, at: number, x: number, y: number, i: number) {

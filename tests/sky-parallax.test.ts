@@ -371,3 +371,21 @@ it('preserves the foot of mountain sheets where the lakeshore falls below the op
   const paint = createSkyPainter(fixture(5, sprite), state);
   for (const y of [150, 220, 350]) expect(paint(pixel(-12940, y), opaque)[0]).toBe(255);
 });
+
+it('keeps fractional sky coverage and hidden pixels when copying uniform color across a row', () => {
+  const palette = new Uint8Array(11 * 512 * 3);
+  for (let i = 0; i < 512; i++) palette.set([81, 167, 243], i * 3);
+  const paint = createSkyPainter({ palette, sprites: new Map() }, { ...state, fog: 0.17, noGradient: false });
+  const bounds = { x: -1024, y: -15744, width: 33, height: 5, step: 16 };
+  const mask = Uint8Array.from({ length: bounds.width * bounds.height }, (_, i) =>
+    i < bounds.width ? 0 : [0, 0, 1, 127, 0, 128, 254, 255][i % 8]);
+  const output = paint(bounds, mask);
+  for (let y = 0; y < bounds.height; y++) {
+    for (let x = 0; x < bounds.width; x++) {
+      const i = y * bounds.width + x;
+      const sample = { ...bounds, x: bounds.x + x * bounds.step, y: bounds.y + y * bounds.step,
+        width: 1, height: 1 };
+      expect(output.subarray(i * 4, i * 4 + 4)).toEqual(paint(sample, mask.subarray(i, i + 1)));
+    }
+  }
+});
