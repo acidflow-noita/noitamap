@@ -1,9 +1,28 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { assignPoiIds } from '../src/telescope/poi-ids';
+import { limitMainWorldPOIs } from '../src/telescope/world-coverage';
 import { getAllPOIsFlat } from '../src/telescope/poi-inventory';
 import type { GenerationResult } from '../src/telescope/telescope-adapter';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('limits fixed Essence Eaters to the main world without renumbering other POIs', async () => {
+  const records = [12569, 23783, -23783, 48925, -6883, 29469, -43235]
+    .map(x => ({ type: 'item', item: 'essence_eater', x, y: 16 }));
+  records.push({ type: 'item', item: 'book', x: 40, y: 50 });
+  const world = { worldSize: 70, poisByPW: { '0,0': records } };
+  await assignPoiIds(world.poisByPW, new AbortController().signal);
+  const full = getAllPOIsFlat(world);
+  const view = { ...world, poisByPW: { ...world.poisByPW } };
+  limitMainWorldPOIs(view);
+  const flat = getAllPOIsFlat(view);
+  expect(flat.map(p => p.x)).toEqual([12569, -6883, 40]);
+  expect(flat.map(p => p.id)).toEqual([full[0].id, full[4].id, full[7].id]);
+  expect(records).toHaveLength(8);
+  expect(view.poisByPW['0,0']).toHaveLength(3);
+  limitMainWorldPOIs(view);
+  expect(getAllPOIsFlat(view)).toEqual(flat);
+});
 
 function setScreen(width: number, stored?: string) {
   vi.resetModules();

@@ -25,6 +25,7 @@
 
 import { generateDynamicMap, type GenerationResult } from "./telescope/telescope-adapter";
 import { assignPoiIds } from "./telescope/poi-ids";
+import { limitMainWorldPOIs } from "./telescope/world-coverage";
 import { getUnlocksFromURL, getUrlUnlockKind } from "./unlocks";
 import { getSunUnlocks } from "./sun-unlocks";
 import { getPillarFlagsFromURL } from "./pillars-unlocks";
@@ -257,6 +258,7 @@ function ensureVariant(seed: number, isDaily: boolean, desc: UnlockDescriptor): 
     lifetime.signal.throwIfAborted();
     await assignPoiIds(result.poisByPW, lifetime.signal);
     lifetime.signal.throwIfAborted();
+    if (isLightMode()) limitMainWorldPOIs(result);
     altCache.set(cacheKey, result);
     altIndexes.set(cacheKey, indexPois(result));
     const listeners = [...readyListeners, ...persistentReadyListeners];

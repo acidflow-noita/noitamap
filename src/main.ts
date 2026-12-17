@@ -13,6 +13,7 @@ import { getCachedDailyComparisonTarget, getCachedDailySeed, getCachedDailySeedI
 import { getPOIDisplayName } from "./telescope/poi-display-name";
 import { getPOIBiomeDescription } from "./data_sources/biome-names";
 import { getCachedGeneration } from "./telescope/tile-cache";
+import { limitMainWorldPOIs } from "./telescope/world-coverage";
 import { telescopeSearchUrl } from './search/telescope-link';
 import i18next, { initializeTranslations, STARTUP_MESSAGES, SUPPORTED_LANGUAGES } from "./i18n";
 import { finishNavbarStartup, showStartupFailure } from './startup';
@@ -883,7 +884,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       // cache writes) which can disturb the currently-rendered map.
       try {
         const cached = await getCachedGeneration(dailyCacheKey(seed));
-        if (cached?.poisByPW) return getAllPOIsFlat({ poisByPW: cached.poisByPW } as any);
+        if (cached?.poisByPW) {
+          if (isLightMode()) limitMainWorldPOIs(cached);
+          return getAllPOIsFlat(cached);
+        }
         if (dynamicOpts.gameMode === "nightmare" || getCurrentNGPlus() > 1) return null;
         // The comparison target is ALWAYS a daily seed, whose POIs are already
         // baked + served as generation.json by the CI pipeline. Fetch them
@@ -903,7 +907,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
           }
           const gen = await fetchBakedGeneration(prefix, worlds, seed, revision,
             { includesCaptureEdges: getCurrentNGPlus() === 1 }).catch(() => null);
-          if (gen?.poisByPW) return getAllPOIsFlat({ poisByPW: gen.poisByPW } as any);
+          if (gen?.poisByPW) {
+            if (isLightMode()) limitMainWorldPOIs(gen);
+            return getAllPOIsFlat(gen);
+          }
         }
         return null;
       } catch (e) {

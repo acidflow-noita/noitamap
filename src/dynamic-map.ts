@@ -41,6 +41,7 @@ import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import { createGenerationCheckpoint, yieldGenerationTask, yieldMapTask } from './telescope/generation-task';
 import { projectCompiledSearch, type CompiledLabels } from './telescope/compiled-search';
 import { assignPoiIds } from './telescope/poi-ids';
+import { limitMainWorldPOIs } from './telescope/world-coverage';
 import { connectMarkerScans, loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
 import { warmMarkerPainter } from './telescope/marker-art';
 import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
@@ -737,6 +738,7 @@ async function runDynamicMapRequest(
       if (compiled) await yieldMapTask();
     } else await inventory;
     if (myToken !== generationToken) return null;
+    if (lightMode) limitMainWorldPOIs(result);
     const save = () => {
       const saveStarted = performance.now();
       return cacheGeneration(cacheKey, seed, result, undefined, freshPages, feed ? tryWorldSave : undefined, compiled?.snapshot).then(() => {
