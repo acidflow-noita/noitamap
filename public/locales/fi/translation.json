@@ -5216,9 +5216,9 @@
     "title": "Animoidut portaalit",
     "content": "Animoi portaalit pelin efektien GPU-hiukkassimulaatiolla. Vain ruudulla näkyvät portaalit simuloidaan. Poista käytöstä heikolla näytönohjaimella tai jos kartan vieritys tuntuu tahmealta. Tulee voimaan heti ilman uudelleenlatausta."
   },
-  "perfMode": {
-    "title": "Suorituskyky",
-    "content": "Suorituskykyasetukset hitaille laitteille ja pienille näytöille."
+  "mapSettings": {
+    "title": "Kartan asetukset",
+    "classicFirst": "Avaa ensin aina perinteinen staattinen kartta päivän kartan sijaan"
   },
   "seedReport": {
     "title": "Siemenraportti",

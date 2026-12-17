@@ -5216,9 +5216,9 @@
     "title": "Portal beranimasi",
     "content": "Menganimasikan portal dengan simulasi partikel GPU dari efek dalam game. Hanya portal yang terlihat di layar yang disimulasikan. Matikan pada GPU lemah atau jika menggeser peta terasa lambat. Berlaku seketika, tanpa muat ulang."
   },
-  "perfMode": {
-    "title": "Performa",
-    "content": "Opsi performa untuk perangkat lambat dan layar kecil."
+  "mapSettings": {
+    "title": "Pengaturan peta",
+    "classicFirst": "Selalu buka peta statis klasik terlebih dahulu, bukan peta harian"
   },
   "seedReport": {
     "title": "Laporan seed",

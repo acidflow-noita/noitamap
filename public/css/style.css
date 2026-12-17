@@ -1141,13 +1141,18 @@ body.toggle-hidden div.osOverlayHighlight {
 /* (intentionally left blank — #auth-button-wrapper is handled above with
    z-index: auto so it doesn't cover navbar dropdown menus.) */
 
-/* Performance switches sit in menu text rows so each label remains a
-   native form label and clicking a control keeps the menu open. */
-#perfModeDropdown .menu-text.form-field {
+#mapSettingsMenu {
+  inline-size: min(20rem, calc(100vw - 2rem));
+  max-block-size: min(70dvh, 32rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#mapSettingsMenu .menu-text.form-field {
   padding-block: .5rem;
   padding-inline: var(--control-padding-x);
 }
-#perfModeDropdown .menu-text > label {
+#mapSettingsMenu .menu-text > label {
+  cursor: pointer;
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1166,24 +1171,6 @@ body.toggle-hidden div.osOverlayHighlight {
   #more-menu-controls {
     max-width: 100%;
   }
-}
-
-/* Nested Performance controls expand in flow to avoid the overflow menu's
-   scroll clipping. The outer menu retains Floating UI positioning. */
-#more-menu-controls #perfModeDropdown:has(> .menu.show) {
-  flex: 1 0 100%;
-  min-width: 0;
-}
-#more-menu-controls #perfModeDropdown > .menu {
-  position: static !important;
-  inset: auto !important;
-  transform: none !important;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  max-height: none;
-  overflow: visible;
-  margin: var(--panel-padding) 0 0;
 }
 
 /* Frame for the QLC sideworld overlay (see src/sideworld.ts).

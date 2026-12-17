@@ -5441,9 +5441,9 @@
     "title": "Animated portals",
     "content": "Animate portals with a GPU particle simulation of the game's effects. Only portals on screen are simulated. Turn off on weak GPUs or if panning feels sluggish. Applies instantly, no reload."
   },
-  "perfMode": {
-    "title": "Performance",
-    "content": "Performance options for slow devices and small screens."
+  "mapSettings": {
+    "title": "Map settings",
+    "classicFirst": "Always load the classic static map first instead of the Daily map"
   },
   "privacyBrowser": {
     "title": "Privacy Browser Detected",

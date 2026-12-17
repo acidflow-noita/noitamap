@@ -5216,9 +5216,9 @@
     "title": "Animerade portaler",
     "content": "Animerar portaler med en GPU-partikelsimulering av spelets effekter. Endast portaler på skärmen simuleras. Stäng av på svaga grafikkort eller om panorering känns seg. Gäller direkt, utan omladdning."
   },
-  "perfMode": {
-    "title": "Prestanda",
-    "content": "Prestandaalternativ för långsamma enheter och små skärmar."
+  "mapSettings": {
+    "title": "Kartinställningar",
+    "classicFirst": "Öppna alltid den klassiska statiska kartan först i stället för dagens karta"
   },
   "seedReport": {
     "title": "Frörapport",

@@ -7,7 +7,7 @@
  *
  * The controls are MOVED, not recreated: reparenting a live DOM node preserves
  * its event listeners and Bootstrap instances, so the delegated overlay handler
- * (main.ts), the perf-mode popover wiring, and every other listener keep
+ * (main.ts) and every other listener keep
  * working unchanged.
  *
  * Each moved element leaves behind a placeholder comment node marking its
@@ -22,7 +22,6 @@ const NARROW_DESKTOP_QUERY = "(min-width: 1024px) and (max-width: 1279.98px)";
 // one; the rest are single icon buttons/dropdowns.
 const OVERFLOW_IDS = [
   "spoilerFreeToggle", // the visible control is the sibling <label>, handled specially
-  "perfModeDropdown",
   "shareButton",
   "dynamicNerdModeButton",
   "overlay-selector",

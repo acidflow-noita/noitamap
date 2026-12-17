@@ -5216,9 +5216,9 @@
     "title": "Animované portály",
     "content": "Animuje portály pomocí GPU simulace částic podle efektů ze hry. Simulují se jen portály na obrazovce. Vypněte na slabých GPU nebo pokud se posouvání mapy zadrhává. Projeví se okamžitě, bez obnovení stránky."
   },
-  "perfMode": {
-    "title": "Výkon",
-    "content": "Možnosti výkonu pro pomalá zařízení a malé obrazovky."
+  "mapSettings": {
+    "title": "Nastavení mapy",
+    "classicFirst": "Vždy nejprve otevřít klasickou statickou mapu místo denní mapy"
   },
   "seedReport": {
     "title": "Přehled seedu",

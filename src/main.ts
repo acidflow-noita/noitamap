@@ -195,6 +195,7 @@ import { prepareMapMenu, createMapSelectorRenderer, refreshMapSelectorDate, upda
 import { initMouseTracker } from "./mouse_tracker";
 import { isSpoilerFree, setSpoilerFree, onSpoilerFreeChange, isBakedSeedView } from "./spoiler-free";
 import { isLightMode, setLightMode } from "./light-mode";
+import { initStartMapToggle } from "./start-map";
 import { initHDRendererToggle } from "./hd-renderer-control";
 import { installPopoverTouchDismiss } from "./popover-util";
 import { isSkipCreatures, setSkipCreatures } from "./skip-creatures";
@@ -1308,10 +1309,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   // Touch devices can't "un-hover", so hover/focus popovers stay stuck open —
   // one global pointerup listener makes them tap-to-dismiss (mobile only).
   installPopoverTouchDismiss();
-  // The perfMode button uses data-bs-toggle="menu", so attach its popover
+  // The settings button uses data-bs-toggle="menu", so attach its popover
   // to the dropdown wrapper element.
-  const perfModeBtn = document.getElementById("perfModeButton");
-  const perfDropdownEl = document.getElementById("perfModeDropdown");
+  const perfModeBtn = document.getElementById("mapSettingsButton");
+  const perfDropdownEl = document.getElementById("mapSettingsDropdown");
   if (perfDropdownEl && perfModeBtn) {
     const isPerfDropdownOpen = () =>
       perfModeBtn.getAttribute("aria-expanded") === "true" ||
@@ -1663,6 +1664,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   }
 
   initHDRendererToggle(() => updateURL({ map: app.getMap(), pos: app.osd.getZoomPos() }));
+  initStartMapToggle(document.querySelector<HTMLInputElement>('#classicFirstToggle'));
 
   // Handle light-mode toggle — full reload so OSD re-opens without the
   // left/right PW static tile sources. Dynamic generation is IDB-cached,

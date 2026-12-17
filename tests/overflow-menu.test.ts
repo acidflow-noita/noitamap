@@ -10,7 +10,7 @@ let style: HTMLStyleElement;
 beforeEach(() => {
   const parsed = new DOMParser().parseFromString(html, 'text/html');
   const controls = document.createElement('nav'); controls.className = 'navbar';
-  for (const id of ['perfModeDropdown', 'more-menu']) controls.append(parsed.getElementById(id)!);
+  for (const id of ['mapSettingsDropdown', 'more-menu']) controls.append(parsed.getElementById(id)!);
   document.body.append(controls);
   style = document.createElement('style');
   style.textContent = css; document.head.append(style);
@@ -23,22 +23,16 @@ beforeEach(() => {
 });
 afterEach(() => { updateOverflowMenu('regular-main-branch'); document.body.replaceChildren(); style.remove(); });
 
-describe('Performance submenu in the overflow menu', () => {
-  it('expands in normal flow instead of being clipped below its scrolling parent', () => {
-    const original = document.getElementById('perfModeDropdown')!;
+describe('Map settings and overflow menus', () => {
+  it('keeps Settings on the navbar across map changes and wraps translated labels', () => {
+    const original = document.getElementById('mapSettingsDropdown')!;
     const input = original.querySelector<HTMLInputElement>('#lightModeToggle')!;
     input.checked = true;
     updateOverflowMenu('dynamic-main-branch');
-    expect(original.parentElement?.id).toBe('more-menu-controls');
-    const menu = original.querySelector<HTMLElement>('.menu')!;
-    menu.classList.add('show');
-    // jsdom validates selector/cascade, not browser layout or Popper geometry.
-    const computed = getComputedStyle(menu);
-    expect(computed.position).toBe('static');
-    expect(computed.transform).toBe('none');
-    expect(computed.overflow).toBe('visible');
-    expect(computed.maxHeight).toBe('none');
-    expect(getComputedStyle(original).flexBasis).toBe('100%');
+    expect(original.parentElement?.className).toBe('navbar');
+    expect(original.querySelector('#classicFirstToggle')!.closest('.dynamic-map-only')).toBeNull();
+    const menu = original.querySelector<HTMLElement>('#mapSettingsMenu')!;
+    expect(getComputedStyle(menu).overflowY).toBe('auto');
     expect(getComputedStyle(menu.querySelector('.menu-text > label')!).whiteSpace).toBe('normal');
     updateOverflowMenu('regular-main-branch');
     expect(original.parentElement?.className).toBe('navbar');
@@ -56,6 +50,6 @@ describe('Performance submenu in the overflow menu', () => {
     expect(outer.style.getPropertyValue('overflow-y')).toBe('auto');
     expect(rules.some(rule => rule.selectorText === '#more-menu .menu')).toBe(false);
     expect(document.getElementById('moreMenuButton')!.dataset.bsAutoClose).toBe('outside');
-    expect(document.getElementById('perfModeButton')!.dataset.bsAutoClose).toBe('outside');
+    expect(document.getElementById('mapSettingsButton')!.dataset.bsAutoClose).toBe('outside');
   });
 });

@@ -5216,9 +5216,9 @@
     "title": "Portales animados",
     "content": "Anima los portales con una simulación de partículas en la GPU de los efectos del juego. Solo se simulan los portales visibles en pantalla. Desactívalo en GPU débiles o si el desplazamiento va lento. Se aplica al instante, sin recargar."
   },
-  "perfMode": {
-    "title": "Rendimiento",
-    "content": "Opciones de rendimiento para dispositivos lentos y pantallas pequeñas."
+  "mapSettings": {
+    "title": "Ajustes del mapa",
+    "classicFirst": "Abrir siempre primero el mapa estático clásico en lugar del mapa diario"
   },
   "seedReport": {
     "title": "Informe de semilla",

@@ -5216,9 +5216,9 @@
     "title": "Geanimeerde portalen",
     "content": "Animeert portalen met een GPU-deeltjessimulatie van de effecten uit het spel. Alleen portalen op het scherm worden gesimuleerd. Zet uit op zwakke GPU's of als het verschuiven van de kaart traag aanvoelt. Wordt direct toegepast, zonder herladen."
   },
-  "perfMode": {
-    "title": "Prestaties",
-    "content": "Prestatieopties voor langzame apparaten en kleine schermen."
+  "mapSettings": {
+    "title": "Kaartinstellingen",
+    "classicFirst": "Open altijd eerst de klassieke statische kaart in plaats van de dagkaart"
   },
   "seedReport": {
     "title": "Seedrapport",

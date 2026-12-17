@@ -5216,9 +5216,9 @@
     "title": "Portais animados",
     "content": "Anima os portais com uma simulação de partículas na GPU dos efeitos do jogo. Apenas os portais visíveis na tela são simulados. Desative em GPUs fracas ou se a navegação ficar lenta. Aplica-se na hora, sem recarregar."
   },
-  "perfMode": {
-    "title": "Desempenho",
-    "content": "Opções de desempenho para dispositivos lentos e telas pequenas."
+  "mapSettings": {
+    "title": "Configurações do mapa",
+    "classicFirst": "Sempre abrir primeiro o mapa estático clássico em vez do mapa diário"
   },
   "seedReport": {
     "title": "Relatório da semente",

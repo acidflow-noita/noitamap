@@ -160,6 +160,10 @@
       (() => {
         const params = new URLSearchParams(location.search);
         const map = params.get("m");
+        // Match the unpinned landing route in start-map.ts before any Daily requests.
+        try {
+          if (!location.search && localStorage.getItem("noitamap-classic-first") === "1") return;
+        } catch { /* The default Daily also works without storage. */ }
         const daily = !location.search || (["1", "true"].includes(params.get("ds")) &&
           [null, "dy", "dynamic-main-branch"].includes(map) && !params.has("nb"));
         const pinned = params.get("se") ?? params.get("seed");
@@ -522,143 +526,156 @@
                 </label>
 
                 <div
-                  class="position-relative dynamic-map-only"
-                  id="perfModeDropdown"
+                  class="position-relative"
+                  id="mapSettingsDropdown"
                   data-noitamap-popover
                   data-bs-placement="bottom"
                   data-bs-trigger="manual"
-                  data-i18n-title="perfMode.title"
-                  data-bs-title="Performance"
-                  data-i18n-content="perfMode.content"
-                  data-bs-content="Performance options for slow devices and small screens."
+                  data-i18n-title="mapSettings.title"
+                  data-bs-title="Map settings"
                 >
                   <button
                     type="button"
                     class="icon-button btn btn-sm btn-outline theme-secondary"
-                    id="perfModeButton"
+                    id="mapSettingsButton"
                     data-bs-toggle="menu"
                     data-bs-auto-close="outside"
+                    aria-controls="mapSettingsMenu"
                     aria-expanded="false"
                   >
-                    <i class="bi bi-speedometer"></i>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M10 2h4l.68 2.62 1.64.95L19 4.85l2 3.46-1.94 1.93v3.52L21 15.69l-2 3.46-2.68-.72-1.64.95L14 22h-4l-.68-2.62-1.64-.95L5 19.15l-2-3.46 1.94-1.93v-3.52L3 8.31l2-3.46 2.68.72 1.64-.95Z" />
+                      <circle cx="12" cy="12" r="3.5" />
+                    </svg>
+                    <span class="visually-hidden" data-i18n="mapSettings.title">Map settings</span>
                   </button>
-                  <div class="menu" aria-labelledby="perfModeButton">
-                    <div
-                      class="menu-text form-field d-flex align-items-center gap-3 mb-0"
-                      id="hdRendererPopover"
-                      data-noitamap-popover
-                      data-bs-placement="bottom"
-                      data-bs-trigger="hover"
-                      data-i18n-title="hdRenderer.title"
-                      data-bs-title="HD renderer"
-                      data-i18n-content="hdRenderer.content"
-                      data-bs-content="Use the GPU for detailed terrain on generated maps. Enabled by default. Reloads the map. Daily map images are unchanged."
-                    >
+                  <div class="menu" id="mapSettingsMenu" aria-labelledby="mapSettingsButton">
+                    <div class="menu-text fw-semibold" data-i18n="mapSettings.title">Map settings</div>
+                    <div class="menu-text form-field d-flex align-items-center gap-3 mb-0">
                       <div class="switch">
-                        <input type="checkbox" role="switch" switch id="hdRendererToggle" autocomplete="off" />
+                        <input type="checkbox" role="switch" switch id="classicFirstToggle" autocomplete="off" />
                       </div>
-                      <label
-                        class="flex-grow-1"
-                        for="hdRendererToggle"
-                        style="cursor: pointer"
-                        data-i18n="hdRenderer.title"
-                        >HD renderer</label
-                      >
+                      <label for="classicFirstToggle" class="flex-grow-1" data-i18n="mapSettings.classicFirst">Always load the classic static map first instead of the Daily map</label>
                     </div>
-                    <div
-                      class="menu-text form-field d-flex align-items-center gap-3 mb-0"
-                      data-noitamap-popover
-                      data-bs-placement="bottom"
-                      data-bs-trigger="hover"
-                      data-i18n-title="mainWorldOnly.title"
-                      data-bs-title="Main world only"
-                      data-i18n-content="mainWorldOnly.content"
-                      data-bs-content="Only load the main world. Skips east/west parallel worlds (both the static background and dynamic POIs). Reduces memory use on mobile / low-RAM devices. On by default on small screens."
-                    >
-                      <div class="switch">
-                        <input type="checkbox" role="switch" switch id="lightModeToggle" autocomplete="off" />
-                      </div>
-                      <label
-                        class="flex-grow-1"
-                        for="lightModeToggle"
-                        style="cursor: pointer"
-                        data-i18n="mainWorldOnly.title"
-                        >Render main world only</label
+                    <div class="dynamic-map-only" id="perfModeDropdown">
+                      <hr class="menu-divider" />
+                      <div
+                        class="menu-text form-field d-flex align-items-center gap-3 mb-0"
+                        id="hdRendererPopover"
+                        data-noitamap-popover
+                        data-bs-placement="bottom"
+                        data-bs-trigger="hover"
+                        data-i18n-title="hdRenderer.title"
+                        data-bs-title="HD renderer"
+                        data-i18n-content="hdRenderer.content"
+                        data-bs-content="Use the GPU for detailed terrain on generated maps. Enabled by default. Reloads the map. Daily map images are unchanged."
                       >
-                    </div>
-                    <div
-                      class="menu-text form-field d-flex align-items-center gap-3 mb-0"
-                      id="skipCreaturesPopover"
-                      data-noitamap-popover
-                      data-bs-placement="bottom"
-                      data-bs-trigger="hover"
-                      data-i18n-title="skipCreatures.title"
-                      data-bs-title="Don't add creatures"
-                      data-i18n-content="skipCreatures.content"
-                      data-i18n-content-feature="skipCreatures.title"
-                      data-bs-content="Skip enemies/creatures everywhere — they're not added to the map and not surfaced in search. Massively reduces marker count (~32k of the daily seed's POIs are creatures). On by default on small screens."
-                    >
-                      <div class="switch">
-                        <input type="checkbox" role="switch" switch id="skipCreaturesToggle" autocomplete="off" />
+                        <div class="switch">
+                          <input type="checkbox" role="switch" switch id="hdRendererToggle" autocomplete="off" />
+                        </div>
+                        <label
+                          class="flex-grow-1"
+                          for="hdRendererToggle"
+                          style="cursor: pointer"
+                          data-i18n="hdRenderer.title"
+                          >HD renderer</label
+                        >
                       </div>
-                      <label
-                        class="flex-grow-1"
-                        for="skipCreaturesToggle"
-                        style="cursor: pointer"
-                        data-i18n="skipCreatures.title"
-                        >Don't add creatures</label
+                      <div
+                        class="menu-text form-field d-flex align-items-center gap-3 mb-0"
+                        data-noitamap-popover
+                        data-bs-placement="bottom"
+                        data-bs-trigger="hover"
+                        data-i18n-title="mainWorldOnly.title"
+                        data-bs-title="Main world only"
+                        data-i18n-content="mainWorldOnly.content"
+                        data-bs-content="Only load the main world. Skips east/west parallel worlds (both the static background and dynamic POIs). Reduces memory use on mobile / low-RAM devices. On by default on small screens."
                       >
-                    </div>
-                    <div
-                      class="menu-text form-field d-flex align-items-center gap-3 mb-0"
-                      id="simplisticBackgroundPopover"
-                      data-noitamap-popover
-                      data-bs-placement="bottom"
-                      data-bs-trigger="hover"
-                      data-i18n-title="simplisticBackground.title"
-                      data-bs-title="Use simplistic map background"
-                      data-i18n-content="simplisticBackground.content"
-                      data-i18n-content-feature="simplisticBackground.title"
-                      data-bs-content="Replace the streamed map background tiles with a tiny flat image per parallel world. Big bandwidth/memory saver on slow connections and low-RAM devices; the background looks blocky."
-                    >
-                      <div class="switch">
-                        <input
-                          type="checkbox"
-                          role="switch"
-                          switch
-                          id="simplisticBackgroundToggle"
-                          autocomplete="off"
-                        />
+                        <div class="switch">
+                          <input type="checkbox" role="switch" switch id="lightModeToggle" autocomplete="off" />
+                        </div>
+                        <label
+                          class="flex-grow-1"
+                          for="lightModeToggle"
+                          style="cursor: pointer"
+                          data-i18n="mainWorldOnly.title"
+                          >Render main world only</label
+                        >
                       </div>
-                      <label
-                        class="flex-grow-1"
-                        for="simplisticBackgroundToggle"
-                        style="cursor: pointer"
-                        data-i18n="simplisticBackground.title"
-                        >Use simplistic map background</label
+                      <div
+                        class="menu-text form-field d-flex align-items-center gap-3 mb-0"
+                        id="skipCreaturesPopover"
+                        data-noitamap-popover
+                        data-bs-placement="bottom"
+                        data-bs-trigger="hover"
+                        data-i18n-title="skipCreatures.title"
+                        data-bs-title="Don't add creatures"
+                        data-i18n-content="skipCreatures.content"
+                        data-i18n-content-feature="skipCreatures.title"
+                        data-bs-content="Skip enemies/creatures everywhere — they're not added to the map and not surfaced in search. Massively reduces marker count (~32k of the daily seed's POIs are creatures). On by default on small screens."
                       >
-                    </div>
-                    <div
-                      class="menu-text form-field d-flex align-items-center gap-3 mb-0"
-                      id="portalAnimationsPopover"
-                      data-noitamap-popover
-                      data-bs-placement="bottom"
-                      data-bs-trigger="hover"
-                      data-i18n-title="portalAnimations.title"
-                      data-bs-title="Animated portals"
-                      data-i18n-content="portalAnimations.content"
-                      data-bs-content="Animate portals with a GPU particle simulation of the game's effects. Only portals on screen are simulated. Turn off on weak GPUs or if panning feels sluggish. Applies instantly, no reload."
-                    >
-                      <div class="switch">
-                        <input type="checkbox" role="switch" switch id="portalAnimationsToggle" autocomplete="off" />
+                        <div class="switch">
+                          <input type="checkbox" role="switch" switch id="skipCreaturesToggle" autocomplete="off" />
+                        </div>
+                        <label
+                          class="flex-grow-1"
+                          for="skipCreaturesToggle"
+                          style="cursor: pointer"
+                          data-i18n="skipCreatures.title"
+                          >Don't add creatures</label
+                        >
                       </div>
-                      <label
-                        class="flex-grow-1"
-                        for="portalAnimationsToggle"
-                        style="cursor: pointer"
-                        data-i18n="portalAnimations.title"
-                        >Animated portals</label
+                      <div
+                        class="menu-text form-field d-flex align-items-center gap-3 mb-0"
+                        id="simplisticBackgroundPopover"
+                        data-noitamap-popover
+                        data-bs-placement="bottom"
+                        data-bs-trigger="hover"
+                        data-i18n-title="simplisticBackground.title"
+                        data-bs-title="Use simplistic map background"
+                        data-i18n-content="simplisticBackground.content"
+                        data-i18n-content-feature="simplisticBackground.title"
+                        data-bs-content="Replace the streamed map background tiles with a tiny flat image per parallel world. Big bandwidth/memory saver on slow connections and low-RAM devices; the background looks blocky."
                       >
+                        <div class="switch">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            switch
+                            id="simplisticBackgroundToggle"
+                            autocomplete="off"
+                          />
+                        </div>
+                        <label
+                          class="flex-grow-1"
+                          for="simplisticBackgroundToggle"
+                          style="cursor: pointer"
+                          data-i18n="simplisticBackground.title"
+                          >Use simplistic map background</label
+                        >
+                      </div>
+                      <div
+                        class="menu-text form-field d-flex align-items-center gap-3 mb-0"
+                        id="portalAnimationsPopover"
+                        data-noitamap-popover
+                        data-bs-placement="bottom"
+                        data-bs-trigger="hover"
+                        data-i18n-title="portalAnimations.title"
+                        data-bs-title="Animated portals"
+                        data-i18n-content="portalAnimations.content"
+                        data-bs-content="Animate portals with a GPU particle simulation of the game's effects. Only portals on screen are simulated. Turn off on weak GPUs or if panning feels sluggish. Applies instantly, no reload."
+                      >
+                        <div class="switch">
+                          <input type="checkbox" role="switch" switch id="portalAnimationsToggle" autocomplete="off" />
+                        </div>
+                        <label
+                          class="flex-grow-1"
+                          for="portalAnimationsToggle"
+                          style="cursor: pointer"
+                          data-i18n="portalAnimations.title"
+                          >Animated portals</label
+                        >
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -934,7 +951,7 @@
                     <i class="bi bi-three-dots"></i>
                   </button>
                   <div class="menu" aria-labelledby="moreMenuButton">
-                    <!-- Live controls reparented here by overflow-menu.ts (spoiler-free, perf, share, telescope, overlays). -->
+                    <!-- Live controls reparented here by overflow-menu.ts (spoiler-free, share, telescope, overlays). -->
                     <div id="more-menu-controls-slot">
                       <div id="more-menu-controls" class="d-flex flex-wrap align-items-center gap-3 px-4 py-3"></div>
                     </div>

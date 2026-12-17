@@ -5216,9 +5216,9 @@
     "title": "Animowane portale",
     "content": "Animuje portale za pomocą symulacji cząsteczek na GPU odtwarzającej efekty z gry. Symulowane są tylko portale widoczne na ekranie. Wyłącz na słabych GPU lub gdy przesuwanie mapy jest ociężałe. Działa natychmiast, bez przeładowania."
   },
-  "perfMode": {
-    "title": "Wydajność",
-    "content": "Opcje wydajności dla wolnych urządzeń i małych ekranów."
+  "mapSettings": {
+    "title": "Ustawienia mapy",
+    "classicFirst": "Zawsze otwieraj najpierw klasyczną mapę statyczną zamiast mapy dnia"
   },
   "seedReport": {
     "title": "Raport ziarna",

@@ -5216,9 +5216,9 @@
     "title": "Animierte Portale",
     "content": "Animiert Portale mit einer GPU-Partikelsimulation der Spieleffekte. Nur sichtbare Portale werden simuliert. Bei schwacher GPU oder ruckelndem Verschieben ausschalten. Wirkt sofort, ohne Neuladen."
   },
-  "perfMode": {
-    "title": "Leistung",
-    "content": "Leistungsoptionen für langsame Geräte und kleine Bildschirme."
+  "mapSettings": {
+    "title": "Karteneinstellungen",
+    "classicFirst": "Immer zuerst die klassische statische Karte statt der Tageskarte öffnen"
   },
   "seedReport": {
     "title": "Seed-Bericht",

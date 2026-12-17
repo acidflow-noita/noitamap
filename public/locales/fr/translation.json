@@ -5216,9 +5216,9 @@
     "title": "Portails animés",
     "content": "Anime les portails avec une simulation de particules sur GPU reproduisant les effets du jeu. Seuls les portails visibles à l'écran sont simulés. Désactivez sur un GPU faible ou si le déplacement de la carte saccade. S'applique immédiatement, sans rechargement."
   },
-  "perfMode": {
-    "title": "Performance",
-    "content": "Options de performance pour les appareils lents et les petits écrans."
+  "mapSettings": {
+    "title": "Paramètres de la carte",
+    "classicFirst": "Toujours ouvrir la carte statique classique à la place de la carte du jour"
   },
   "seedReport": {
     "title": "Rapport de graine",

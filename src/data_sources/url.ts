@@ -1,4 +1,5 @@
 import type { AppState } from '../app';
+import { openClassicByDefault } from '../start-map';
 
 import { asMapName, NG_PLUS_MAP, ngPlusForMap, type MapName } from './tile_data';
 import type { OverlayKey } from './overlays';
@@ -211,6 +212,7 @@ export function parseURL(href = window.location.toString()): URLState {
  * Reading a link, a mod handoff or a different run always uses its own URL. */
 export function openingURL(): URLState {
   const route = parseURL();
+  if (openClassicByDefault(window.location.search)) route.map = 'regular-main-branch';
   try {
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
     const saved = window.history.state?.mapCamera;
