@@ -1,11 +1,12 @@
 import { packScenePages, type GenerationPage } from './generation-page';
 import { serializeTileLayer, type CachedTileLayer } from './tile-layer-cache';
+import { unpackWorkerLayout, type WorkerFills } from './worker-layout';
 import type { PixelScene, TileLayer } from './telescope-adapter';
 
 /** One sealed message per producer. Only the receiving ends cross the page
  * thread. A different generation, even of the same seed, has its own ports. */
 export type SnapshotInputs = { layout: MessagePort; worlds: MessagePort[]; layers: number };
-type Layout = { seed: number; layers: CachedTileLayer[] };
+type Layout = { seed: number; layers: CachedTileLayer[]; fills?: WorkerFills };
 type World = { seed: number; world: string; count: number; scenes: number;
   pages: GenerationPage[]; art: GenerationPage[] };
 
@@ -27,10 +28,12 @@ function queue(value: Layout | World, transfer: ArrayBuffer[]) {
   }
 }
 
-export function layoutSnapshot(seed: number, source: TileLayer[]) {
+export function layoutSnapshot(seed: number, source: TileLayer[], fills?: WorkerFills) {
   try {
     const layers = source.map(serializeTileLayer);
-    return queue({ seed, layers }, layers.flatMap(layer => layer.buffer ? [layer.buffer] : []));
+    // The typed fill table is cloned once. Its original buffer still has
+    // to reach the page and terrain worker.
+    return queue({ seed, layers, fills }, layers.flatMap(layer => layer.buffer ? [layer.buffer] : []));
   } catch { return; } // Storage is optional, including in restricted workers.
 }
 
@@ -69,7 +72,10 @@ export async function readSnapshotInputs(inputs: SnapshotInputs, entry: {
     receive<Layout>(inputs.layout), Promise.all(inputs.worlds.map(port => receive<World>(port))),
   ]);
   const keys = Object.keys(entry.poisByPW);
-  if (layout.seed !== entry.seed || layout.layers.length !== inputs.layers || !inputs.layers ||
+  const layers = layout.fills
+    ? unpackWorkerLayout(layout.layers, layout.fills)?.map(layer => layer.isFill ? serializeTileLayer(layer) : layer)
+    : layout.layers;
+  if (layout.seed !== entry.seed || layers?.length !== inputs.layers || !inputs.layers ||
       worlds.length !== keys.length || keys.length !== Object.keys(entry.pixelScenesByPW).length)
     throw new Error('Mismatched generation snapshot');
   const pages = new Map<string, GenerationPage[]>(), scenes = new Map<string, GenerationPage[]>();
@@ -80,5 +86,5 @@ export async function readSnapshotInputs(inputs: SnapshotInputs, entry: {
     pages.set(world, source.pages);
     scenes.set(world, source.art);
   }
-  return { layers: layout.layers, pages, scenes };
+  return { layers, pages, scenes };
 }

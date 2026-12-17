@@ -130,3 +130,28 @@ it('discards the early snapshot for a different viewer, key or request owner', a
   beginDynamicRequest();
   expect(takeInitialGeneration(viewer, beginDynamicRequest(), key)).toBe(getCachedGeneration);
 });
+
+it('primes immutable room textures only for a matching desktop reload and ignores a rejected hint', async () => {
+  const painter = vi.fn(async () => { throw new Error('unavailable'); });
+  vi.doMock('../src/telescope/room-art', () => ({}));
+  vi.doMock('../src/telescope/room-materials', () => ({}));
+  vi.doMock('../src/telescope/terrain-scenes', () => ({ loadSceneMaterialPainter: painter }));
+  const enabled = vi.spyOn(await import('../src/telescope/parallel-pipeline'), 'useParallelPipeline').mockReturnValue(true);
+  const prior = vi.spyOn(await import('../src/telescope/instant-terrain-backend'), 'preloadPreviousTerrain')
+    .mockReturnValueOnce(undefined).mockReturnValue('saved');
+  try {
+    await start('m=dy&se=42');
+    await vi.dynamicImportSettled();
+    expect(painter).not.toHaveBeenCalled();
+    await start('m=dy&se=42');
+    await vi.dynamicImportSettled();
+    expect(painter).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    enabled.mockRestore();
+    prior.mockRestore();
+    vi.doUnmock('../src/telescope/room-art');
+    vi.doUnmock('../src/telescope/room-materials');
+    vi.doUnmock('../src/telescope/terrain-scenes');
+  }
+});

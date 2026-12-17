@@ -44,20 +44,32 @@ impl Encoder<'_> {
         Some(key)
     }
 
+    #[inline(always)]
     fn flush(&mut self) -> Option<()> {
-        while self.repeats != 0 {
-            let (count, shift) = if self.pending == EMPTY {
-                (self.repeats.min(32768), 0)
-            } else {
-                (self.repeats.min(32), 10)
-            };
-            let token = self.pending | (((count - 1) as u16) << shift);
-            self.tokens
-                .get_mut(self.emitted..self.emitted + 2)?
-                .copy_from_slice(&token.to_le_bytes());
-            self.emitted += 2;
-            self.repeats -= count;
+        // Most runs fit in a single token. Only repeat the write for
+        // runs beyond the format's 15-bit or 5-bit length field.
+        let (limit, shift) = if self.pending == EMPTY {
+            (32768, 0)
+        } else {
+            (32, 10)
+        };
+        let mut left = std::mem::take(&mut self.repeats);
+        while left > limit {
+            self.push_token(self.pending | (((limit - 1) as u16) << shift))?;
+            left -= limit;
         }
+        if left != 0 {
+            self.push_token(self.pending | (((left - 1) as u16) << shift))?;
+        }
+        Some(())
+    }
+
+    #[inline]
+    fn push_token(&mut self, token: u16) -> Option<()> {
+        self.tokens
+            .get_mut(self.emitted..self.emitted + 2)?
+            .copy_from_slice(&token.to_le_bytes());
+        self.emitted += 2;
         Some(())
     }
 
@@ -75,6 +87,7 @@ impl Encoder<'_> {
 
     // A stripe holds at most 255 nonempty samples. A wider palette uses
     // the reference encoder. Index zero always denotes (positive zero, air).
+    #[inline(always)]
     fn paint(&mut self, mut x: usize, mut pixels: &mut [u8], bits: u32, id: u16) -> Option<()> {
         if bits == 0 && id == 0 {
             return self.record(EMPTY, pixels.len());
@@ -94,7 +107,14 @@ impl Encoder<'_> {
                 self.texture[at..at + 4].copy_from_slice(&(id as f32).to_le_bytes());
             }
             let n = pixels.len().min(STRIPE - x % STRIPE);
-            pixels[..n].fill(*entry);
+            // Single pixels and full stripes can use fixed-size stores.
+            if n == 1 {
+                pixels[0] = *entry;
+            } else if n == STRIPE {
+                pixels[..STRIPE].copy_from_slice(&[*entry; STRIPE]);
+            } else {
+                pixels[..n].fill(*entry);
+            }
             pixels = &mut pixels[n..];
             x += n;
         }
@@ -128,6 +148,8 @@ fn encode(
         return None;
     }
     let (coverage, materials) = planes.split_at(count * 4);
+    let coverage = coverage.as_chunks::<4>().0;
+    let materials = materials.as_chunks::<2>().0;
     // Only the claimed indices travel back to JS. Expand into the final
     // transferable byte texture there using the very same row descriptors.
     let index_bytes = count.next_multiple_of(4);
@@ -167,20 +189,24 @@ fn encode(
         end = start + len;
         let stop = cursor + len;
         let mut x = start % columns;
-        while cursor < stop {
-            let pos = cursor;
-            let bits = word(&coverage[pos * 4..]);
-            let id = u16::from_le_bytes([materials[pos * 2], materials[pos * 2 + 1]]);
-            cursor += 1;
-            while cursor < stop
-                && word(&coverage[cursor * 4..]) == bits
-                && u16::from_le_bytes([materials[cursor * 2], materials[cursor * 2 + 1]]) == id
-            {
-                cursor += 1;
+        // Each sample starts the next run or extends the current one.
+        // Compare both integer words, including signed zero and NaN bits.
+        let mut pos = cursor;
+        let mut bits = u32::from_le_bytes(coverage[pos]);
+        let mut id = u16::from_le_bytes(materials[pos]);
+        for current in cursor + 1..stop {
+            let next_bits = u32::from_le_bytes(coverage[current]);
+            let next_id = u16::from_le_bytes(materials[current]);
+            if (bits != next_bits) | (id != next_id) {
+                encoder.paint(x, &mut indices[pos..current], bits, id)?;
+                x += current - pos;
+                bits = next_bits;
+                id = next_id;
+                pos = current;
             }
-            encoder.paint(x, &mut indices[pos..cursor], bits, id)?;
-            x += cursor - pos;
         }
+        encoder.paint(x, &mut indices[pos..stop], bits, id)?;
+        cursor = stop;
     }
     if cursor != count {
         return None;

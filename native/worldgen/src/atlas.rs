@@ -98,22 +98,39 @@ pub extern "C" fn atlas_layer(x: u32, y: u32, width: u32, height: u32) -> u32 {
             if bytes.len() != w * h * 3 {
                 return 0;
             }
-            for (row, src) in bytes.chunks_exact(3 * w).enumerate() {
-                let at = HEADER + (y + row) * *pitch + x;
-                for (target, block) in data[at..at + w].chunks_mut(8).zip(src.chunks(24)) {
-                    if let Some(rgb) = solid_rgb(block) {
-                        target.fill(if rgb == 0 { 0 } else { 2 });
-                        continue;
+            for (y_offset, src) in bytes.chunks_exact(3 * w).enumerate() {
+                let at = HEADER + (y + y_offset) * *pitch + x;
+                let row = &mut data[at..at + w];
+                let mut column = 0;
+                while column < w {
+                    if column + 8 <= w {
+                        if let Some(rgb) = solid_rgb(&src[3 * column..3 * column + 24]) {
+                            row[column..column + 8]
+                                .copy_from_slice(&[if rgb == 0 { 0 } else { 2 }; 8]);
+                            column += 8;
+                            continue;
+                        }
                     }
-                    for (dst, px) in target.iter_mut().zip(block.chunks_exact(3)) {
-                        let c = u32::from_be_bytes([0, px[0], px[1], px[2]]);
+                    let stop = w.min(column + 8);
+                    while column < stop {
+                        let at = 3 * column;
+                        let dst = &mut row[column];
+                        column += 1;
+                        // Read one RGB triple with one word load. The last
+                        // pixel of each row has only three bytes available.
+                        let c = if column < w {
+                            u32::from_be_bytes(src[at..at + 4].try_into().unwrap()) >> 8
+                        } else {
+                            u32::from_be_bytes([0, src[at], src[at + 1], src[at + 2]])
+                        };
                         let mut i = bucket(c);
                         let mut entry = lookup[i];
                         // The high byte holds the provisional palette index.
                         // Reserve slot zero for black even after a hash collision.
                         while entry & RGB != c {
                             if entry == 0 && i != 0 {
-                                let id = if px[0] == px[1] && px[1] == px[2] {
+                                // RG and GB coincide exactly for gray.
+                                let id = if (c & 0xffff) == (c >> 8) {
                                     1
                                 } else if *next == 255 {
                                     // A full 256-entry palette triggers the reference
@@ -166,7 +183,20 @@ pub extern "C" fn atlas_finish() -> u32 {
             }
             dst.copy_from_slice(&(color & RGB).to_le_bytes());
         }
-        for pixel in &mut data[HEADER..] {
+        // A byte in 0..=2 is already final. Test eight at a time.
+        // Any high bit or both low bits set means at least one
+        // direct colour needs the sorted palette translation.
+        let (groups, remainder) = data[HEADER..].as_chunks_mut::<8>();
+        for group in groups {
+            let bits = u64::from_le_bytes(*group);
+            if (bits & 0xfcfc_fcfc_fcfc_fcfc) | (bits & (bits >> 1) & 0x0101_0101_0101_0101) == 0 {
+                continue;
+            }
+            for x in group {
+                *x = translation[*x as usize];
+            }
+        }
+        for pixel in remainder {
             *pixel = translation[*pixel as usize];
         }
         with_output(|out| {
@@ -174,4 +204,46 @@ pub extern "C" fn atlas_finish() -> u32 {
             1
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layer(x: u32, pixels: &[[u8; 3]]) {
+        crate::INPUT.with(|input| *input.borrow_mut() = pixels.as_flattened().to_vec());
+        assert_eq!(atlas_layer(x, 0, pixels.len() as u32, 1), 1);
+    }
+
+    #[test]
+    fn remaps_direct_colours_in_mixed_blocks_and_the_tail() {
+        assert_eq!(atlas_begin(27, 1), 1);
+        layer(0, &[[255; 3]; 24]);
+        layer(8, &[[0; 3]; 8]);
+        // The first colour has provisional index 3, but sorts second.
+        layer(
+            16,
+            &[
+                [9, 1, 1],
+                [6; 3],
+                [0; 3],
+                [255; 3],
+                [6; 3],
+                [6; 3],
+                [6; 3],
+                [6; 3],
+                [1, 1, 2],
+                [6; 3],
+                [9, 1, 1],
+            ],
+        );
+        assert_eq!(atlas_finish(), 1);
+        crate::OUTPUT.with(|output| {
+            let data = output.borrow();
+            let texels = &data[HEADER..HEADER + 27];
+            assert_eq!(texels[..8], [2; 8]);
+            assert_eq!(texels[8..16], [0; 8]);
+            assert_eq!(texels[16..], [4, 1, 0, 2, 1, 1, 1, 1, 3, 1, 4]);
+        });
+    }
 }

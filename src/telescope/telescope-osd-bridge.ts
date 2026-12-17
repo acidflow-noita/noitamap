@@ -46,6 +46,7 @@ import { getWorldMaterialGrid, hasEarlyMaterialGrid, prepareInstantTerrain, prim
 import { loadTempleMaskPixels, templeExitMask, templeMaskPlacements } from './temple-mask-placements';
 import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
+import { roomArtwork, roomMaterials } from './room-inputs';
 import { liveSceneBitmaps, type restoreRecentSceneBitmaps } from './recent-scene-bitmaps';
 import { prepareBiomeBackgroundLayer, prepareGeneratedBiomeBackground, attachBiomeBackgroundLayer, clearBiomeBackgroundLayers } from "./biome-background-layer";
 
@@ -1652,7 +1653,8 @@ function _eachLayer(fn: (item: any, kind: string, i: number) => void): void {
 function getSceneCategory(scene: PixelScene): string | null {
   const key = scene.key;
   const name = scene.name;
-  const biome = key.split('/')[0];
+  const slash = key.indexOf('/');
+  const biome = slash < 0 ? key : key.slice(0, slash);
 
   if (key === 'general/orbroom') return 'biomeChunk';
   if (biome === 'spliced') return 'spliced';
@@ -1677,10 +1679,14 @@ const pendingEntrances = new WeakMap<object, Promise<void>>();
 type SceneBatch = {
   config: string;
   selection: SceneSelection;
-  keys: Map<PixelScene, string>;
+  artwork: PixelScene[];
+  plan: ArtworkPlan;
 };
 const batches = new WeakMap<PixelScene[], SceneBatch>();
-const pendingArtwork = new WeakMap<TileLayer[], Map<string, Promise<void>>>();
+// A null job reserves a shared variant for its first placement in world
+// order. A side worker finishing first must not choose the source pixels.
+type ArtworkPlan = { keys: Map<PixelScene, string>; jobs: Map<string, Promise<void> | null> };
+const pendingArtwork = new WeakMap<TileLayer[], ArtworkPlan>();
 
 function batchConfig() {
   return JSON.stringify([sceneFilterConfig({ worldCacheKey: 'regular' }), pixelSceneConfig.layers, pixelSceneConfig.layerOverrides]);
@@ -1700,17 +1706,19 @@ function separateArtKey(scene: PixelScene, seed: number) {
  * obsolete plan if any layer setting changed while the scans were running. */
 function compiledScenes(result: GenerationResult): SceneSelection | undefined {
   const config = batchConfig();
-  const visible: PixelScene[] = [], captured: PixelScene[] = [];
-  const keys = new Map<PixelScene, string>();
+  const plan = pendingArtwork.get(result.tileLayers);
+  if (!plan) return;
+  const visible: PixelScene[] = [], captured: PixelScene[] = [], artwork: PixelScene[] = [];
   for (const scenes of Object.values(result.pixelScenesByPW)) {
     const batch = batches.get(scenes);
-    if (!batch || batch.config !== config) return;
+    if (!batch || batch.plan !== plan || batch.config !== config) return;
     for (const scene of batch.selection.visible) visible.push(scene);
     for (const scene of batch.selection.captured) captured.push(scene);
-    for (const [scene, key] of batch.keys) keys.set(scene, key);
+    for (const scene of batch.artwork) artwork.push(scene);
     batches.delete(scenes);
   }
-  return { visible, captured, keys };
+  pendingArtwork.delete(result.tileLayers);
+  return { visible, captured, keys: plan.keys, jobs: plan.jobs, artwork };
 }
 
 /** A finished Regular scan owns its final room coordinates, independently
@@ -1724,21 +1732,27 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
   if (!artists) return;
   const captured: PixelScene[] = [];
   const visible = renderableScenes({ worldSize: 70, isNGP: false, pixelScenesByPW: { batch: scenes } }, captured);
-  const keys = new Map<PixelScene, string>();
+  let plan = pendingArtwork.get(layers);
+  if (!plan) pendingArtwork.set(layers, plan = { keys: new Map(), jobs: new Map() });
+  const { keys, jobs: work } = plan;
   const unique = new Map<string, PixelScene>();
+  const artwork: PixelScene[] = [];
   for (const scene of visible) {
-    if (isRepeatedTempleTemplate(scene) || isSkyOrHellRoom(scene.key)) continue;
+    if (isRepeatedTempleTemplate(scene)) continue;
+    if (isSkyOrHellRoom(scene.key)) { artwork.push(scene); continue; }
     const key = separateArtKey(scene, seed);
     keys.set(scene, key);
-    if (!unique.has(key)) unique.set(key, scene);
+    if (!unique.has(key)) {
+      unique.set(key, scene);
+      artwork.push(scene);
+    }
   }
-  batches.set(scenes, { config: batchConfig(), selection: { visible, captured }, keys });
+  batches.set(scenes, { config: batchConfig(), selection: { visible, captured }, artwork, plan });
   if (!isSimplisticBackground()) for (const scene of capturedGoldRepairs(visible, 70)) {
     unique.set(separateArtKey(scene, seed), scene);
   }
-  let work = pendingArtwork.get(layers);
-  if (!work) pendingArtwork.set(layers, work = new Map());
   const reads: string[] = [];
+  const packed: Array<[string, PixelScene, NonNullable<ReturnType<typeof preparedSceneArt>>]> = [];
   for (const [key, scene] of unique) {
     if (work.has(key)) continue;
     const existing = liveSceneBitmaps.acquire(key);
@@ -1748,7 +1762,13 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
     // completed world. Other shared variants keep the ordinary painter order.
     const cave = carvedRoomBiome(scene.key) === 'friend_1' && key.includes('|friend-bg-v2|');
     if (!cave && !biomeShopVisualPath(scene.key) && !isWaterCaveLayout(scene.key) && scene.key !== GOLD_ROOM_REPAIR_KEY) {
-      reads.push(key);
+      // Fresh material replacements are cheap to recolor. Don't serialize
+      // them behind unrelated PNG writes and decodes. The ordinary cache
+      // remains available to a reload or a return to a saved generation.
+      const record = key === scene.key && preparedSceneArt(scene, pixelSceneConfig);
+      if (record) packed.push([key, scene, record]);
+      else if (scene.variantKey?.split('&').some(part => part && !part.startsWith('biome='))) work.set(key, null);
+      else reads.push(key);
       continue;
     }
     if (preparedSceneArt(scene, pixelSceneConfig)) continue;
@@ -1760,6 +1780,18 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
       liveSceneBitmaps.adopt(key, result.bitmap).release();
     });
     work.set(key, job.catch(() => {}));
+  }
+  if (packed.length) {
+    // These lossless PNGs already arrived with the scene catalogue.
+    // Avoid reading another copy behind unrelated scene cache writes.
+    const ready = prepareAssetJobs(packed, async ([key, scene, record]) => {
+      if (!current()) return;
+      const art = await openPreparedArt(record);
+      if (!art) return;
+      if (!current() || key !== separateArtKey(scene, seed)) { art.bitmap.close(); return; }
+      liveSceneBitmaps.adopt(key, art.bitmap).release();
+    }).catch(() => {});
+    for (const [key] of packed) work.set(key, ready);
   }
   if (reads.length) {
     const jobs = work;
@@ -1820,7 +1852,7 @@ function sceneFilterConfig(result: Pick<GenerationResult, 'worldCacheKey'>) {
 function positionedRooms(result: GenerationResult) {
   let grid: Promise<ReturnType<typeof import('./room-materials').roomGrids>> | undefined;
   return async <T extends import('./terrain-scenes').TerrainScene>(scene: T): Promise<T> => {
-    grid ??= Promise.all([import('./room-materials'),
+    grid ??= Promise.all([roomMaterials(),
       result.worldCacheKey && result.tileLayers.length ? getWorldMaterialGrid(result).catch(() => undefined) : undefined,
     ]).then(([api, lattice]) => api.roomGrids(result, lattice));
     return { ...scene, roomGrid: (await grid)(scene) };
@@ -2033,16 +2065,21 @@ function isCapturedPixelScene(scene: PixelScene, result: Pick<GenerationResult, 
   // changed. Treating one as captured would punch its mask into neutral tiles.
   if (questMoonEffect(scene.key)) return false;
   // Regular and Nightmare have fixed orb rooms in their captures. NG+ places them per seed.
+  const slash = scene.key.indexOf('/');
   return (scene.key === 'general/orbroom' && !result.isNGP) ||
     (isCapturedGoldRoom(scene, result.worldSize) && !isSimplisticBackground()) ||
-    pixelSceneConfig.skipNames.has(scene.name) || pixelSceneConfig.skipBiomes.has(scene.key.split('/')[0]);
+    pixelSceneConfig.skipNames.has(scene.name) || pixelSceneConfig.skipBiomes.has(slash < 0 ? scene.key : scene.key.slice(0, slash));
 }
 
-type SceneSelection = { visible: PixelScene[]; captured: PixelScene[]; keys?: Map<PixelScene, string> };
+type SceneSelection = {
+  visible: PixelScene[]; captured: PixelScene[];
+  keys?: ArtworkPlan['keys']; jobs?: ArtworkPlan['jobs']; artwork?: PixelScene[];
+};
 
 function renderableScenes(result: Pick<GenerationResult, 'isNGP' | 'worldSize' | 'pixelScenesByPW'>, captured?: PixelScene[]): PixelScene[] {
   if (!pixelSceneConfig.enabled && !captured) return [];
-  const allScenes = Object.values(result.pixelScenesByPW).flat();
+  const groups = Object.values(result.pixelScenesByPW);
+  const allScenes = groups.length === 1 ? groups[0] : groups.flat();
   const visible = allScenes.filter(s => {
     if (!s) return false;
     if (isCapturedPixelScene(s, result)) { captured?.push(s); return false; }
@@ -2197,14 +2234,23 @@ async function buildSceneBitmaps(
     return key + (detailOnTop ? '|undressed' : '|world=' + contextKey);
   };
   let validScenes = selection ? selection.visible.filter(scene => !isRepeatedTempleTemplate(scene)) : renderableScenes(result);
+  // Every placement still draws and clips in its original order. Only the
+  // bitmap lookup can use the first representative of each key per world.
+  let artwork = separateEdges && selection?.artwork ? selection.artwork.slice() : undefined;
   if (pixelSceneConfig.enabled) validScenes.push(...entrance);
+  if (pixelSceneConfig.enabled && artwork) artwork.push(...entrance);
   if (validScenes.some(scene => scene.key === 'general/orbroom')) {
     const { splitOrbRoomArt } = await import('./orb-room-art');
     validScenes = await splitOrbRoomArt(validScenes);
+    artwork = undefined;
   }
   // Correct the captured base only for live/exported scene composition. Baked
   // daily display skips this entire path and keeps its finished pixels.
-  if (!isSimplisticBackground()) validScenes.unshift(...capturedGoldRepairs(validScenes, result.worldSize));
+  if (!isSimplisticBackground()) {
+    const repairs = capturedGoldRepairs(validScenes, result.worldSize);
+    validScenes.unshift(...repairs);
+    artwork?.unshift(...repairs);
+  }
   const bitmapByKey = new Map<string, ImageBitmap>();
   const roomArt = new Map<string, import('./room-art').DrawRoom>();
   const releases: Array<() => void> = [];
@@ -2234,7 +2280,7 @@ async function buildSceneBitmaps(
     const uniqueKeys = new Map<string, PixelScene>();
     const floors = new Map<string, PixelScene>();
     const rooms = new Map<string, PixelScene>();
-    for (const scene of validScenes) {
+    for (const scene of artwork ?? validScenes) {
       if (separateEdges && typeof OffscreenCanvas !== 'undefined' && isSkyOrHellRoom(scene.key)) {
         const override = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
         if (override?.mid ?? pixelSceneConfig.layers.mid) rooms.set(renderKey(scene), scene);
@@ -2252,7 +2298,7 @@ async function buildSceneBitmaps(
     // Only the four shared stencils and small grid windows are needed for
     // the live viewer. Exports still receive independently owned full images.
     const roomWork = rooms.size ? (async () => {
-      const renderer = await (await import('./room-art')).createRoomArt(result.seed, current);
+      const renderer = await (await roomArtwork()).createRoomArt(result.seed, current);
       if (!current()) { renderer.close(); return; }
       releases.push(renderer.close);
       for (const [key, room] of rooms) {
@@ -2281,7 +2327,7 @@ async function buildSceneBitmaps(
     let cacheHitCount = 0;
     let fallbackCount = 0;
     let missingCount = 0;
-    const underway = selection && separateEdges ? pendingArtwork.get(worldResult.tileLayers) : undefined;
+    const underway = separateEdges ? selection?.jobs : undefined;
     const entrances = detailOnTop && memory ? pendingEntrances.get(worldResult.tileLayers) : undefined;
     const demand = keyArr.filter(([key, scene]) =>
       !(underway?.has(key) || (selection?.keys && scene.entranceParts && entrances)));
@@ -2327,8 +2373,9 @@ async function buildSceneBitmaps(
     };
     const loadBitmap = async (rk: string, scene: PixelScene, cached: Awaited<ReturnType<typeof getCachedSceneBitmap>> | undefined) => {
       if (!current()) return;
-      if (scene.entranceParts && entrances) {
-        await entrances;
+      const pending = scene.entranceParts ? entrances : underway?.get(rk);
+      if (pending) {
+        await pending;
         if (!current() || acquire(rk)) return;
       }
       if (cached) {

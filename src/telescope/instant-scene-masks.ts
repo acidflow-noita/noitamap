@@ -67,7 +67,11 @@ export async function loadInstantSceneMasks(
     const mask = byKey.get(scene.key);
     if (!mask) continue;
     const crops = generatedCrops?.(scene);
-    if (!crops?.length) { masks.push({ x: scene.x, y: scene.y, ...mask }); continue; }
+    if (!crops?.length) {
+      masks.push({ x: scene.x, y: scene.y, width: mask.width, height: mask.height,
+        bits: mask.bits, airBits: mask.airBits });
+      continue;
+    }
     // The same Lua template can be captured on one side of a biome boundary
     // and generated on the other. Only change this placement's copy.
     if (crops.some(c => c.x <= scene.x && c.y <= scene.y &&

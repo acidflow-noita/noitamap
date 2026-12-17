@@ -197,6 +197,57 @@ it('uses only a free initialized side worker for masks, leaving the layout worke
   pool.dispose();
 });
 
+describe('saving on the side scanner', () => {
+  async function clipping() {
+    const { pool, workers } = harness();
+    const ready = pool.prewarm(true);
+    workers[0].done(); workers[1].done();
+    await ready;
+    const clip = pool.tryClip({ masks: [], center: 35, owners: [] },
+      { x: 0, y: 0, width: 512, height: 512 }, new AbortController().signal);
+    const { port1, port2 } = new MessageChannel();
+    const shared = vi.fn();
+    const entry = {
+      cacheKey: 'regular', seed: 42, timestamp: 1, ngPlus: 0, isNGP: false,
+      worldSize: 70, worldCenter: 35, parallelWorlds: [0], tileLayers: [],
+      biomeDataPixels: new ArrayBuffer(0), biomeDataW: 70, biomeDataH: 48,
+      poisByPW: { '0,0': [{}] }, pixelScenesByPW: { '0,0': [] },
+    };
+    expect(pool.trySave(entry, shared)).toBeUndefined();
+    const saved = pool.trySave(entry, shared, undefined, undefined, { layout: port2, layers: 1, worlds: [] });
+    expect(shared).not.toHaveBeenCalled();
+    expect(pool.stats).toMatchObject({ busy: 1, queued: 1, workers: 2 });
+    return { pool, workers, saved, clip, close() { port1.close(); port2.close(); pool.dispose(); } };
+  }
+
+  it('sends a sealed snapshot after the masks without blocking a new layout', async () => {
+    const { pool, workers: [owner, side], saved, clip, close } = await clipping();
+    const layout = pool.runLayout({ pw: 0, fullPixels: true });
+    expect(owner.messages.at(-1).kind).toBe('layout');
+    const request = side.messages.at(-1);
+    expect(request.kind).toBe('clip-data');
+    side.onmessage({ data: { requestId: request.requestId, success: true, pw: 0, packed: { data: Uint32Array.of(1) } } });
+    await clip;
+    const write = side.messages.at(-1);
+    expect(write.kind).toBe('snapshot');
+    side.onmessage({ data: { requestId: write.requestId, success: true, pw: 0, saved: true } });
+    owner.done();
+    await Promise.all([layout, saved]);
+    expect(pool.stats).toMatchObject({ busy: 0, queued: 0, workers: 2 });
+    close();
+  });
+
+  it('returns a failed mask worker’s pending write for retry without replacing the owner', async () => {
+    const { pool, workers, saved, clip, close } = await clipping();
+    workers[1].done(false);
+    await expect(clip).rejects.toThrow('bad seed');
+    await expect(saved).rejects.toThrow('Snapshot worker unavailable');
+    expect(pool.stats).toMatchObject({ busy: 0, queued: 0, workers: 1 });
+    expect(workers[0].terminate).not.toHaveBeenCalled();
+    close();
+  });
+});
+
 describe('compiled layout scans', () => {
   const base = { pw: 0, seed: 42, fullPixels: true };
   const worlds = [0, -1, 1].map(pw => ({ ...base, pw }));
@@ -205,14 +256,41 @@ describe('compiled layout scans', () => {
     worker.onmessage({ data: { requestId, pw, success: true, count: 0, pages: [], pixelScenes: [] } });
   }
 
-  it('leaves small pools, old browsers and cancelled generations on the original route', () => {
-    expect(harness(2).pool.startCompiledLayout(base, worlds)).toBeUndefined();
+  it('leaves single workers, old browsers and cancelled generations on the original route', () => {
+    expect(harness(1).pool.startCompiledLayout(base, worlds)).toBeUndefined();
     const { pool, workers } = harness(3);
     expect(pool.startCompiledLayout(base, worlds, AbortSignal.abort())).toBeUndefined();
     vi.stubGlobal('MessageChannel', undefined);
     try { expect(pool.startCompiledLayout(base, worlds)).toBeUndefined(); }
     finally { vi.unstubAllGlobals(); }
     expect(workers).toHaveLength(0);
+    pool.dispose();
+  });
+
+  it.each([0, 1])('lets scanner %i take the queued world without changing result order', async first => {
+    const { pool, workers } = harness(2);
+    const { layout, packets } = pool.startCompiledLayout(base, worlds)!;
+    const [owner, middle] = workers;
+    const { outputs } = owner.messages[0];
+    expect(pool.stats).toMatchObject({ workers: 2, busy: 2, queued: 1 });
+    outputs[0].close();
+    middle.messages[0].spawnInput.close();
+    outputs[1].postMessage('west');
+    owner.done();
+    await layout;
+    expect(pool.stats.queued).toBe(1);
+    finish(workers[first], 1 - first);
+    const west = workers[first].messages.at(-1);
+    expect(west.pw).toBe(-1);
+    await expect(new Promise(resolve => {
+      west.spawnInput.onmessage = (event: MessageEvent) => resolve(event.data);
+    })).resolves.toBe('west');
+    outputs[1].close();
+    west.spawnInput.close();
+    finish(workers[1 - first], first);
+    finish(workers[first], -1);
+    expect((await Promise.all(packets)).map(p => p.pw)).toEqual([0, -1, 1]);
+    expect(pool.stats).toMatchObject({ workers: 2, busy: 0, queued: 0, completed: 4 });
     pool.dispose();
   });
 

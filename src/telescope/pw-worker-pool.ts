@@ -1,3 +1,4 @@
+import { unpackWorkerLayout } from './worker-layout';
 import { unpackWorkerScenes } from './worker-scene-transfer';
 import { unpackWorldPOIs } from './worker-results';
 import type { WorkerScenes } from './worker-scenes';
@@ -18,7 +19,8 @@ export interface ParallelWorldRequest {
   [key: string]: unknown;
 }
 export interface ParallelWorldResult { surfaceSceneCount: number; pw: number; pois: any[]; pixelScenes: any[] }
-type Layout = { layers: import("./telescope-adapter").TileLayer[]; spawns: WorkerSpawns; snapshot?: MessagePort };
+type Layout = { layers: import("./telescope-adapter").TileLayer[]; spawns: WorkerSpawns; snapshot?: MessagePort;
+  packedFills?: import('./worker-layout').WorkerFills };
 type Job = { onLayout?: (data: Layout) => void; id: number; input: ParallelWorldRequest; scenes?: () => WorkerScenes; signal?: AbortSignal;
   transfer?: Transferable[];
   cleanup?: () => void; resolve: (result: any) => void; reject: (error: Error) => void };
@@ -57,12 +59,13 @@ export class ParallelWorldWorkerPool {
     return this.enqueue({ ...input, kind: "layout" }, undefined, signal);
   }
 
-  /** The first two scans can start from the producer's exact signed
-   * spawn rows while it serializes the layout snapshot. Every channel
+  /** Each free scanner can start from the producer's exact signed
+   * spawn rows while it serializes the layout snapshot. With two workers
+   * the first to finish a scan takes the remaining channel. Every channel
    * is single-use and belongs to this request, including same-seed retries. */
   startCompiledLayout(input: ParallelWorldRequest, worlds: ParallelWorldRequest[], signal?: AbortSignal,
     connect?: () => MessagePort[] | undefined) {
-    if (this.limit < 3 || !input.fullPixels || worlds.length !== 3 || typeof MessageChannel !== 'function' ||
+    if (this.limit < 2 || !input.fullPixels || worlds.length !== 3 || typeof MessageChannel !== 'function' ||
       typeof AbortSignal === 'undefined' || typeof AbortSignal.any !== 'function' || this.disposed || signal?.aborted) return;
     let links: MessageChannel[];
     try { links = [new MessageChannel(), new MessageChannel()]; } catch { return; }
@@ -100,14 +103,18 @@ export class ParallelWorldWorkerPool {
     return this.slots.find(s => s.fork && !s.layout && !s.job && s.initialized);
   }
 
-  trySave(...args: Parameters<typeof packedSnapshot>): Promise<void> | undefined {
-    if (this.disposed || this.queue.length || !this.spare()) return;
-    const snapshot = packedSnapshot(...args);
+  trySave(...[entry, shared, nonce, scenes, inputs]: Parameters<typeof packedSnapshot>): Promise<void> | undefined {
+    if (this.disposed || this.queue.length || (!this.spare() && !(inputs && this.clipping()))) return;
+    const snapshot = packedSnapshot(entry, shared, nonce, scenes, inputs);
     const transfer: Transferable[] = snapshot.inputs ? [snapshot.inputs.layout, ...snapshot.inputs.worlds]
       : snapshot.entry.tileLayers.map(l => l.buffer).filter((v): v is ArrayBuffer => !!v);
     if (snapshot.scenes) for (const group of snapshot.scenes.values())
       for (const page of group) transfer.push(page.data.buffer as ArrayBuffer);
     return this.enqueue({ pw: 0, fullPixels: true, kind: 'snapshot', snapshot }, undefined, undefined, transfer);
+  }
+
+  private clipping() {
+    return this.slots.some(slot => slot.job?.input.kind === 'clip-data');
   }
 
   /** Reuse a finished side scan for independent scene masks. Never queue this
@@ -136,7 +143,9 @@ export class ParallelWorldWorkerPool {
         signal.addEventListener('abort', abort, { once: true });
         job.cleanup = () => signal.removeEventListener('abort', abort);
       }
-      this.queue.push(job);
+      // An optional save waiting for masks yields the queue to a new seed.
+      if (this.queue[0]?.input.kind === 'snapshot') this.queue.unshift(job);
+      else this.queue.push(job);
       this.pump();
     });
   }
@@ -170,6 +179,15 @@ export class ParallelWorldWorkerPool {
         : next.input.kind === 'layout' && owner
         ? owner : this.slots.find(slot => !slot.job && slot.fork === next.input.fullPixels);
       if (slot?.job) return;
+      // A two-worker desktop has only one side scanner. Let its mask
+      // finish before writing the sealed snapshot. Never occupy the layout
+      // worker or hold up another generation for an optional cache write.
+      if (!slot && next.input.kind === 'snapshot') {
+        if (this.clipping()) return;
+        this.queue.shift();
+        next.reject(new Error('Snapshot worker unavailable'));
+        continue;
+      }
       if (!slot) {
         const obsolete = this.slots.find(slot => !slot.job);
         if (obsolete) this.retire(obsolete);
@@ -202,6 +220,8 @@ export class ParallelWorldWorkerPool {
         const eagerLayout = input.fullPixels && input.prepareOnly === true && !input.warmLayout && !owner;
         if (eagerLayout || input.warmLayout || input.kind === 'layout') slot.layout = true;
         slot.worker.postMessage({ ...input, compactEnemies: true, compactScenes: true,
+          ...(input.kind === 'layout' && input.prepareSnapshot === true && input.fullPixels && input.ngPlus === 0 &&
+            input.gameMode === 'normal' && { compactLayout: true }),
           ...(eagerLayout && { eagerLayout: true }), requestId: slot.job.id, workerScenes }, slot.job.transfer);
         if (workerScenes) this.sceneSnapshots++;
       } catch (error) {
@@ -228,6 +248,11 @@ export class ParallelWorldWorkerPool {
       : Array.isArray(data.pois) && Array.isArray(data.pixelScenes);
     if (!valid) {
       this.fail(slot, new Error('Invalid PW worker result')); return;
+    }
+    if (data.packedFills !== undefined) {
+      const layers = job.input.kind === 'layout' && unpackWorkerLayout(data.layers, data.packedFills);
+      if (!layers) { this.fail(slot, new Error('Invalid packed PW layout')); return; }
+      data.layers = layers;
     }
     if (job.onLayout) {
       // Deliver the layout to terrain without freeing the slot. Its

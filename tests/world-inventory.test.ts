@@ -9,6 +9,36 @@ import { getAllPOIsFlat } from '../src/telescope/poi-inventory';
 import { POITextTable } from '../src/search/poi-text-index';
 import { packScenePages, preparePageIDs, unpackGenerationPage, PAGE_ITEMS } from '../src/telescope/generation-page';
 
+it('decodes early side packets but keeps the requested order for POIs, scenes and snapshot ports', async () => {
+  const channels = Array.from({ length: 4 }, () => new MessageChannel());
+  const packet = (pw: number): WorldPacket => ({
+    pw, count: 1, pages: [[{ x: pw, y: 0, type: 'item', item: 'wand' }]],
+    pixelScenes: [{ x: pw } as WorldPacket['pixelScenes'][number]], snapshot: channels[pw + 1].port1,
+  });
+  const seen: number[] = [];
+  let complete!: (packet: WorldPacket) => void;
+  const main = new Promise<WorldPacket>(resolve => { complete = resolve; });
+  const side = packet(1);
+  const pages = side.pages;
+  let read = false;
+  Object.defineProperty(side, 'pages', { get: () => { read = true; return pages; } });
+  try {
+    const building = assembleInventory([main, packet(-1), side], scenes => seen.push(scenes[0].x),
+      undefined, { port: channels[3].port1, layers: 2 });
+    await Promise.resolve();
+    expect(read).toBe(true);
+    expect(seen).toEqual([]);
+    complete(packet(0));
+    const built = await building;
+    expect(seen).toEqual([0, -1, 1]);
+    expect(Object.keys(built.poisByPW)).toEqual(['0,0', '-1,0', '1,0']);
+    expect(built.read('1,0', 0)).toBe(pages[0]);
+    for (const [i, slot] of [1, 0, 2].entries()) expect(built.snapshot?.worlds[i]).toBe(channels[slot].port1);
+  } finally {
+    for (const { port1, port2 } of channels) { port1.close(); port2.close(); }
+  }
+});
+
 function group(x: number, native: boolean) {
   const members = new ProjectedMembers('sheep', 1 + x % 3, new Float32Array([0, 1.25, -1.75]), 0);
   const items = native ? members : members.expand(x, -2);

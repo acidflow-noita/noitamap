@@ -8,6 +8,7 @@ import { readTerrainUpload, type IndexedMaterialGrid } from "./terrain-upload-ca
 import { installTelescopeShim } from "./telescope-dom-shim";
 import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
+import { unpackWorkerLayout } from './worker-layout';
 import { waitForTerrainGPU } from './terrain-gpu-ready';
 import { createTerrainViewportCompositor, renderWorkerViewport } from './terrain-viewport-compositor';
 import type { createGPUViewportCompositor } from './gpu-viewport-compositor';
@@ -176,7 +177,10 @@ self.onmessage = ({ data }) => {
           self.postMessage({ id, token, progress: true, lattice }, [data.buffer, indices.buffer]);
           gridSent = true;
         } : undefined;
-        const upload = await buildSharedTerrainUpload(gen.tileLayers.map(restoreTileLayer), gen.biomeData, {
+        const regions = gen.tileLayers.map(restoreTileLayer);
+        const layers = gen.packedFills ? unpackWorkerLayout(regions, gen.packedFills) : regions;
+        if (!layers) throw new Error('Invalid compact terrain layout');
+        const upload = await buildSharedTerrainUpload(layers, gen.biomeData, {
           seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode,
           // A direct upload request arrives only after the lookup missed,
           // or when a new generation has a new, unique sky start time.

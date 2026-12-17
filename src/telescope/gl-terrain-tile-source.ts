@@ -26,6 +26,7 @@ export interface GLTerrainDeps {
   GENERATOR_CONFIG: any;
 }
 export interface GLTerrainGeneration {
+  packedFills?: import('./worker-layout').WorkerFills;
   worldCacheKey?: string;
   parallelWorlds?: number[];
   plane?: VerticalPlane;

@@ -2,13 +2,13 @@
   "source": {
     "Cargo.lock": "7337aaae70ff9ebcd34260b4603f0e9b245b958128671c37f8ce280130a438c0",
     "Cargo.toml": "840347e609b48e1cebd7fd68598c0fcb16486cb20e3ae51a885a55e494f48e47",
-    "src/atlas.rs": "0dfeaef2359eac2ab0af045276a38e66a0ee40a58d46bf6773c54411c92b67ee",
+    "src/atlas.rs": "7af1c4dd1188255e217ae247f453c5d46f4df9d90c67ed789d7a11269202dc75",
     "src/cave_walk.rs": "814f657b83328cb57272d4659b1bcd62bf9dc7e3de79326511a7e85e8fb212b1",
     "src/clipping.rs": "fa1493c4d4c0864179bb87e9dc051e43bb1425d36a2ad2b848dc7a86a2901534",
     "src/enemies.rs": "20732de81176260b40e0a4b4a828b62f3fe3e915a16a7cb9c67a1032f1a40f1e",
     "src/lattice.rs": "4bb15c9349fabac930f9ec2a3f339e8c6b8d9a1a1694df031554c818d060f521",
     "src/lib.rs": "e7c3629af0fadd0e9e1fc55c3f40d40a36eb66d61d4b56c715093fe28d5e0864",
-    "src/material_grid.rs": "b59d91b5742bfefda1cc449c81f5891d72e0b0732bdb085da33110ff455b3400",
+    "src/material_grid.rs": "8a2f51c2b5babd82f69467cf761961be809d3b7ca9c2a4b53f1200a4d4430806",
     "src/nolla.rs": "081749f69bf6ccc600b3be7a00717ad74746183c9cbf7f648b4ae76fcd99e475",
     "src/pyramid.rs": "6263032bab47b174d8a85fcac2351263305a5215a8b60cb13ee829e399ef0f9b",
     "src/scene_bands.rs": "8ef4dc402b6ee48b83d04c8a08f57042ff7bfc29bfda43e6f92e8fe927b71c01",
@@ -17,5 +17,5 @@
     "src/wang_finish.rs": "ecc0da52bd09227077ce87e8dcb8c09ff931349f023668d069b3b323c3709fe3",
     "src/wang_scan.rs": "969705c2360d3b2afaf66b6b5a972ecfe5bfbc7f85ec48299b547e473597fc45"
   },
-  "wasm": "6fa6a746f40dfd4aaefec6f4c4fefbc38b49a09c07a7a9b02317a4fe3fd83460"
+  "wasm": "c4e9f01517fdef750b8354f708718ac7a557685db14bbe69ded1f1be1a5f9c62"
 }

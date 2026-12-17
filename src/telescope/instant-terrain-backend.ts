@@ -564,9 +564,11 @@ export async function prepareInstantTerrain(
     slot.materialsReady = false;
     slot.materialGrid = undefined;
     let deliverGrid: ((grid: IndexedMaterialGrid) => void) | undefined;
-    const streamGrid = freshLayout && !daily && !!gen.worldCacheKey && !gen.isNGP && (gen.gameMode ?? 'normal') === 'normal' &&
+    const restoring = !!restore && gen.parallelWorlds?.length === 3 && !('dailySeed' in gen && gen.dailySeed);
+    const earlyGrid = (freshLayout || restoring) && !daily && !!gen.worldCacheKey && !gen.isNGP && (gen.gameMode ?? 'normal') === 'normal' &&
       (gen.parallelWorlds?.length ?? 0) > 1 && useParallelPipeline();
-    slot.earlyGrid = streamGrid ? new Promise(resolve => { deliverGrid = resolve; }) : undefined;
+    const streamGrid = freshLayout && earlyGrid;
+    slot.earlyGrid = earlyGrid ? new Promise(resolve => { deliverGrid = resolve; }) : undefined;
     slot.token = token;
     slot.layers = gen.tileLayers;
     slot.biomes = gen.biomeData;
@@ -601,7 +603,14 @@ export async function prepareInstantTerrain(
           const hit = early ?? await slot.worker.request("restore-upload", { token, limit, world: gen.worldCacheKey, seed: gen.seed });
           current();
           upload = hit.upload;
-          if (upload) performance.mark?.("noitamap.world.restore.terrain");
+          if (upload) {
+            // The restore worker has already validated these immutable samples.
+            // Rooms can bind the same grid while the GPU receives its textures.
+            // Dense or missing grids still join the completed renderer.
+            const grid = upload.engine?.lattice;
+            if (restoring && grid?.pairs) deliverGrid?.(grid);
+            performance.mark?.("noitamap.world.restore.terrain");
+          }
         }
         if (!upload) {
           // Generation already opened the main-thread game archive. Share its
@@ -610,13 +619,18 @@ export async function prepareInstantTerrain(
           const { loadLiquidMaterialIds } = await liquidSurfaces();
           const liquidMaterialIds = [...await loadLiquidMaterialIds()];
           current();
-          const layers = prepared.tileLayers.map(serializeTileLayer);
+          // Keep the fill chunk packet from the layout worker through this
+          // second hop. The page keeps its independent, fully expanded world.
+          const packedFills = streamGrid && prepared.packedFills?.entries.byteLength ? prepared.packedFills : undefined;
+          const source = packedFills ? prepared.tileLayers.filter(layer => !layer.isFill) : prepared.tileLayers;
+          const layers = source.map(serializeTileLayer);
           const transfer = layers.map(layer => layer.buffer).filter((value): value is ArrayBuffer => value !== null);
+          if (packedFills) transfer.push(packedFills.entries.buffer as ArrayBuffer);
           slot.clippingToken = token;
           let received: IndexedMaterialGrid | undefined;
           const data = await slot.worker.request('prepare', { token, limit, generation: {
             seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode, tileLayers: layers,
-            biomeData: prepared.biomeData, liquidMaterialIds, streamGrid,
+            biomeData: prepared.biomeData, liquidMaterialIds, streamGrid, ...(packedFills && { packedFills }),
             parallelPlants: streamGrid ? pipelineBudget().helpers : (gen.parallelWorlds?.length ?? 0) > 1 &&
               typeof navigator !== 'undefined' && navigator.maxTouchPoints === 0 && navigator.hardwareConcurrency >= 8,
           } }, undefined, transfer, streamGrid ? lattice => {

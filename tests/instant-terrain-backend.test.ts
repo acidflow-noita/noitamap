@@ -372,6 +372,35 @@ it('overlaps a matching stored upload with startup and reuses its worker token f
   } finally { releaseInstantTerrainBackend(); }
 });
 
+it('lets rooms bind a matching restored grid while its GPU upload is pending', async () => {
+  const d = deps(); directContext(d);
+  const { prewarmInstantTerrain, primeTerrainRestore, prepareInstantTerrain, getWorldMaterialGrid,
+    releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
+  const gen = { ...generation(9), worldCacheKey: 'restored', parallelWorlds: [0, -1, 1] };
+  const { signal } = new AbortController();
+  let finish!: () => void;
+  const gpu = new Promise<boolean>(resolve => { finish = () => resolve(true); });
+  d.build.mockImplementation(() => gpu as any);
+  try {
+    await prewarmInstantTerrain();
+    primeTerrainRestore('restored', 9, signal);
+    const worker = TestWorker.instances[0], { id } = worker.sent[0];
+    const preparing = prepareInstantTerrain(gen, d, 0, signal);
+    const rooms = getWorldMaterialGrid(gen);
+    const lattice = { GW: 1, GH: 1, chunkCovered: Uint8Array.of(1),
+      pairs: { width: 1, height: 2, indices: Uint8Array.of(0), data: Float32Array.of(1, 8) } };
+    worker.reply({ id, upload: { engine: { lattice }, pairs: lattice.pairs } });
+    await vi.waitFor(() => expect(d.build).toHaveBeenCalledOnce());
+    expect(await rooms).toBe(lattice);
+    expect(await getWorldMaterialGrid({ ...gen, seed: 10 })).toBeUndefined();
+    expect(await getWorldMaterialGrid(gen, false)).toBeUndefined();
+    finish();
+    await preparing;
+    expect(await getWorldMaterialGrid(gen, false)).toBe(lattice);
+    expect(worker.sent).toHaveLength(1);
+  } finally { finish(); releaseInstantTerrainBackend(); }
+});
+
 it.each(['cancel', 'world', 'seed', 'limit'])('never consumes a stale primed terrain upload after a %s change', async change => {
   const d = deps(); directContext(d);
   const { prewarmInstantTerrain, primeTerrainRestore, prepareInstantTerrain, releaseInstantTerrainBackend } =

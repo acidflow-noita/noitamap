@@ -15,6 +15,7 @@ import { getCachedGeneration } from './telescope/tile-cache';
 import { useParallelPipeline } from './telescope/parallel-pipeline';
 import { telescopeCacheKey } from './telescope/cache-identity';
 import { preloadPreviousTerrain } from './telescope/instant-terrain-backend';
+import { roomArtwork, roomMaterials } from './telescope/room-inputs';
 import { provenance as sceneRevision } from 'virtual:noitamap-telescope-asset-identity';
 import { decodeUnlocks, getUnlocksFromURL, getUrlUnlockKind } from './unlocks';
 
@@ -82,6 +83,13 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
     if (prior) {
       opened.osd.viewer?.staticBackgroundResidency?.prioritizeRestore?.();
       primeOpeningCamera(opened.osd, openingKey(prior));
+      // The regular desktop viewer will need the same immutable room
+      // materials after this read. Start the nested texture imports now,
+      // with Telescope's interceptors installed and its atlas in flight.
+      void Promise.allSettled([
+        roomArtwork(), roomMaterials(),
+        import('./telescope/terrain-scenes').then(api => api.loadSceneMaterialPainter()),
+      ]);
     }
   }
   let header: Parameters<ObserveTerrain>[0] | undefined, observer: ObserveTerrain | undefined;

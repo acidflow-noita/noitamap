@@ -1,3 +1,4 @@
+import { packWorkerLayout } from './worker-layout';
 import { packWorkerScenes, slimWorkerScene } from './worker-scene-transfer';
 import { layoutSnapshot, worldSnapshot } from './snapshot-inputs';
 import { preparePageIDs } from './generation-page';
@@ -147,8 +148,12 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
         if (layer.buffer?.buffer) transfer.add(layer.buffer.buffer);
         if (layer.tileIndices?.buffer) transfer.add(layer.tileIndices.buffer);
       }
-      const snapshot = e.data.prepareSnapshot ? layoutSnapshot(seed, layers) : undefined;
-      self.postMessage({ success: true, requestId: e.data.requestId, pw, layers, spawns, snapshot },
+      const packed = e.data.compactLayout && e.data.fullPixels && ngPlus === 0 && gameMode === 'normal'
+        ? packWorkerLayout(layers) : undefined;
+      const snapshot = e.data.prepareSnapshot ? layoutSnapshot(seed, packed?.layers ?? layers, packed?.fills) : undefined;
+      if (packed) transfer.add(packed.fills.entries.buffer);
+      self.postMessage({ success: true, requestId: e.data.requestId, pw, layers: packed?.layers ?? layers,
+        ...(packed && { packedFills: packed.fills }), spawns, snapshot },
         snapshot ? [...transfer, snapshot] : [...transfer]);
       if (e.data.follow) {
         // Re-enter normal setup to install this world's unlock and seed

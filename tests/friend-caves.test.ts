@@ -67,7 +67,7 @@ beforeAll(async () => {
   }, 'const textures = new Map();');
   bridge = functions('src/telescope/telescope-osd-bridge.ts', [
     'cleanSceneColors', 'sceneBitmapColors', 'exitCapsuleBackgrounds', 'getScenePngIndex', 'resolveScenePath', 'decodeScenePng', 'imgElementToBitmap',
-    'sceneRenderKey', 'recolorSceneVariant', 'compositeSceneBitmap',
+    'sceneRenderKey', 'recolorSceneVariant', 'compositeSceneBitmap', 'positionedRooms', 'hasSceneEdges',
   ], {
     ...policy, ...telescope, ...goldRoom, pitPart, pitBackground, decodePngToRgba, applyFlatLiquidArt, ImageData, HTMLCanvasElement: Canvas,
     OffscreenCanvas: class {
@@ -93,6 +93,8 @@ afterEach(() => vi.restoreAllMocks());
 
 function bitmapScenePolicy() {
   return { pixelSceneConfig: { enabled: true }, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
+    positionedRooms: bridge.positionedRooms, hasSceneEdges: bridge.hasSceneEdges,
+    isSkyOrHellRoom: policy.isSkyOrHellRoom,
     isWaterCaveLayout: policy.isWaterCaveLayout, biomeShopVisualPath: policy.biomeShopVisualPath };
 }
 

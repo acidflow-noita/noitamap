@@ -38,13 +38,16 @@ export function encodeInventory(world: string, pois: POI[]) {
   return { pages, transfer };
 }
 
-/** Materialize the public POI model once. Marker projection and persistence
- * retain the wire pages, so neither needs to re-inspect the object graph. */
-export async function assembleInventory(packets: WorldPacket[], restore: (scenes: PixelScene[]) => void, signal?: AbortSignal): Promise<WorldInventory> {
+/** Decode each world's public POIs as soon as its scan finishes. Keep the
+ * wire order for links, layer order and the sealed generation snapshot. */
+export async function assembleInventory(packets: (WorldPacket | Promise<WorldPacket>)[], restore: (scenes: PixelScene[]) => void,
+  signal?: AbortSignal, layout?: { port: MessagePort; layers: number }): Promise<WorldInventory> {
   const poisByPW: GenerationResult['poisByPW'] = {}, pixelScenesByPW: GenerationResult['pixelScenesByPW'] = {};
   const pages = new Map<string, GenerationPage[]>();
-  const checkpoint = createGenerationCheckpoint(signal);
-  for (const packet of packets) {
+  const decoded = await Promise.all(packets.map(async incoming => {
+    const packet = await incoming;
+    signal?.throwIfAborted();
+    const checkpoint = createGenerationCheckpoint(signal);
     const { pw, count, pixelScenes } = packet, key = pw + ',0';
     if (pages.has(key) || !Number.isSafeInteger(count) || count < 0 ||
         !Array.isArray(packet.pages) || packet.pages.length !== Math.ceil(count / PAGE_ITEMS))
@@ -60,11 +63,19 @@ export async function assembleInventory(packets: WorldPacket[], restore: (scenes
       if (!decoded) throw new Error('Invalid worker inventory page');
       pois.push(...decoded as POI[]);
     }
-    poisByPW[key] = pois;
+    return { key, pois, pixelScenes, snapshot: packet.snapshot };
+  }));
+  signal?.throwIfAborted();
+  for (const { key, pois, pixelScenes } of decoded) {
     restore(pixelScenes);
+    poisByPW[key] = pois;
     pixelScenesByPW[key] = pixelScenes;
   }
-  return { poisByPW, pixelScenesByPW, read: (world, start) => pages.get(world)![start / PAGE_ITEMS] };
+  const inventory: WorldInventory = { poisByPW, pixelScenesByPW, read: (world, start) => pages.get(world)![start / PAGE_ITEMS] };
+  if (layout && decoded.every(p => p.snapshot)) inventory.snapshot = {
+    layout: layout.port, layers: layout.layers, worlds: decoded.map(p => p.snapshot!),
+  };
+  return inventory;
 }
 
 export async function sendInventoryPages(inventory: WorldInventory, signal: AbortSignal,

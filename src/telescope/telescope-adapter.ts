@@ -173,7 +173,7 @@ export interface GenerateOptions {
    * This snapshot is not a complete map and must not be presented as one. */
   onTerrainReady?: (terrain: Pick<GenerationResult,
     "seed" | "gameMode" | "ngPlus" | "isNGP" | "worldSize" | "worldCenter" | "tileLayers" |
-    "biomeData" | "parallelWorlds">) => void;
+    "biomeData" | "parallelWorlds"> & { packedFills?: import('./worker-layout').WorkerFills }) => void;
 }
 
 // ─── State ──────────────────────────────────────────────────────────────────
@@ -628,7 +628,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   const tileLayers: TileLayer[] = layout?.layers ?? await generateBiomeTiles(
     biomeData.pixels, w, h, GENERATOR_CONFIG, seed, ngPlus, 0, gameMode, createGenerationCheckpoint(opts.signal),
   );
-  // A linked layout has already yielded to three workers. Dispatch
+  // A linked layout has already yielded to the workers. Dispatch
   // terrain on receipt, then give input its turn at the next checkpoint.
   if (!early || !layout) await yieldGenerationTask(opts.signal);
 
@@ -639,7 +639,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
 
   opts.signal?.throwIfAborted();
   opts.onTerrainReady?.({ seed, gameMode, ngPlus, isNGP, worldSize, worldCenter,
-    tileLayers, biomeData, parallelWorlds });
+    tileLayers, biomeData, parallelWorlds, ...(layout?.packedFills && { packedFills: layout.packedFills }) });
   const elevatorColumns = bottomElevatorColumns(tileLayers, biomeData.pixels, worldSize);
 
   // Step 3: Prescan spawn functions (once per seed, reused across PWs)
@@ -663,17 +663,15 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
     try {
       // Wire order is stable even if a side scan completes first. The same
       // pages go straight to the marker index, cache and interaction model.
-      const packets = await waitForGenerationWork(Promise.all([0, ...backgroundWorlds].map(async (pw, i) => {
+      const packets = [0, ...backgroundWorlds].map(async (pw, i) => {
         const packet = await (early?.packets[i] ?? workerPool.compile({ ...compileInput(pw), tileSpawns, elevatorColumns,
           prepareSnapshot: !!layout.snapshot }, opts.signal));
         opts.signal?.throwIfAborted();
         opts.onSceneBatch?.(tileLayers, packet.pixelScenes);
         return packet;
-      })), opts.signal);
-      const inventory = await assembleInventory(packets, restoreSceneImages, opts.signal);
-      if (layout.snapshot && packets.every(p => p.snapshot)) inventory.snapshot = {
-        layout: layout.snapshot, layers: tileLayers.length, worlds: packets.map(p => p.snapshot!),
-      };
+      });
+      const inventory = await waitForGenerationWork(assembleInventory(packets, restoreSceneImages, opts.signal,
+        layout.snapshot && { port: layout.snapshot, layers: tileLayers.length }), opts.signal);
       opts.signal?.throwIfAborted();
       const eyes = findEyeMessages(biomeData.pixels, seed, ngPlus);
       opts.onInventory(inventory);
