@@ -143,6 +143,22 @@ export class SpriteRenderer {
 
   get surface() { return this.canvas; }
 
+  /** A partial first upload makes Firefox zero the entire atlas inside
+   * texSubImage2D. Clear the gaps on the GPU using this renderer's own
+   * context and its default transparent clear colour. */
+  private clearAtlas(gl: WebGL2RenderingContext, texture: WebGLTexture) {
+    const target = gl.createFramebuffer();
+    if (!target) throw Error('Could not initialize sprite atlas');
+    try {
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target);
+      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    } finally {
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.deleteFramebuffer(target);
+    }
+  }
+
   /** Idle callers can pause between images. Only complete batches are drawn.
    * Drawing resumes a pending upload at the first unfinished image. */
   prepare(batch: SpriteBatch, pause?: () => boolean): boolean | undefined {
@@ -165,8 +181,11 @@ export class SpriteRenderer {
       if (layer.next === batch.atlas.length) return true;
       gl.bindTexture(gl.TEXTURE_2D, layer.texture);
       while (layer.next < batch.atlas.length && !pause?.()) {
-        const { image, x, y } = batch.atlas[layer.next++];
+        const { image, x, y } = batch.atlas[layer.next];
+        if (layer.next === 0 && (x || y || image.width !== batch.width || image.height !== batch.height))
+          this.clearAtlas(gl, layer.texture);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        layer.next++;
       }
       if (gl.getError() !== gl.NO_ERROR) throw Error('Sprite batch upload failed');
       return layer.next === batch.atlas.length ? true : undefined;
