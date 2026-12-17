@@ -157,3 +157,14 @@ it('stages point overlays away from layout and restores the original container e
   expect(viewer.overlaysContainer).toBe(container);
   expect(viewer.forceRedraw).toHaveBeenCalledTimes(2);
 });
+
+it('allows native selection in a static card without starting an OSD gesture', async () => {
+  const { overlay } = await createCard();
+  const target = overlay.element.querySelector('.osOverlayPopup h2')!;
+  const press = vi.fn();
+  for (const type of ['pointerdown', 'mousedown', 'touchstart']) {
+    overlay.element.addEventListener(type, press);
+    expect(target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))).toBe(true);
+  }
+  expect(press).not.toHaveBeenCalled();
+});

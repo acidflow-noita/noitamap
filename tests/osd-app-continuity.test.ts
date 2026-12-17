@@ -596,3 +596,50 @@ it.each([[1, '__instantTerrain'], [2, '__instantTerrain'], [1, '__biomeBg'], [2,
     OSD.pixelDensityRatio = 1;
   }
 });
+
+it('keeps a moving pinch centered across pointer updates and a one-finger handoff', () => {
+  const mount = document.createElement('div');
+  document.body.appendChild(mount);
+  const app = new AppOSD(mount, false), viewer = app.viewer, v = app.viewport;
+  try {
+    v.resetContentSize(new OSD.Point(1024, 1024));
+    v.zoomTo(4, undefined, true);
+    const tracker = viewer.innerTracker, point = (x: number, y: number) => new OSD.Point(x, y);
+    const anchor = v.pointFromPixel(point(80, 110), true);
+    const touch = { pointerType: 'touch', eventSource: tracker };
+    const pinch = (x: number, y: number, from: number, to: number) =>
+      tracker.pinchHandler({ ...touch, lastCenter: point(x, y), center: point(x + 18, y + 10),
+        lastDistance: from, distance: to });
+    // Both fingers can move before the next animation frame.
+    pinch(80, 110, 80, 120);
+    pinch(98, 120, 120, 160);
+    expect(v.getZoom(true)).toBeCloseTo(8);
+    expect(v.pixelFromPoint(anchor, true).distanceTo(point(116, 130))).toBeLessThan(1e-8);
+    pinch(116, 130, 160, 0);
+    pinch(116, 130, 0, 10);
+    expect(v.getZoom(true)).toBeCloseTo(8);
+
+    // OSD 6.1.1 leaves one captured touch but zero contacts on pointerleave.
+    const remaining = tracker.getActivePointersListByType('touch');
+    remaining.add({ id: 1, captured: true });
+    viewer.raiseEvent('canvas-exit', { ...touch, tracker });
+    expect(remaining.contacts).toBe(1);
+    tracker.dragHandler({ ...touch, delta: point(12, -7) });
+    tracker.dragEndHandler({ ...touch, speed: 940, direction: 1 });
+    expect(v.pixelFromPoint(anchor).distanceTo(point(128, 123))).toBeLessThan(1e-8);
+    const click = { ...touch, quick: true, preventDefaultAction: false };
+    viewer.raiseEvent('canvas-click', click);
+    expect(click.preventDefaultAction).toBe(true);
+    remaining.removeById(1);
+    remaining.removeContact();
+    for (const pointerType of ['touch', 'mouse']) {
+      viewer.raiseEvent('canvas-press', { pointerType });
+      const tap = { quick: true, preventDefaultAction: false };
+      viewer.raiseEvent('canvas-click', tap);
+      expect(tap.preventDefaultAction).toBe(false);
+    }
+  } finally {
+    viewer.destroy();
+    mount.remove();
+  }
+});

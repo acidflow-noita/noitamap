@@ -7,6 +7,7 @@ import { isSimplisticBackground } from './simplistic-background';
 import { CHUNK_SIZE } from './constants';
 import { cameraPixelDelta, readCameraMatrix } from './portals/geometry';
 import { installCanvasRecovery, loadRasterTile, PIXEL_MAP_DRAW_OPTIONS } from './osd-pixel-rendering';
+import { installMapTouch } from './osd-touch';
 import { installTileContinuity } from './osd-tile-continuity';
 import { installTerrainAdmission } from './osd-terrain-admission';
 import { installTransitionBackdrop } from './telescope/transition-backdrop';
@@ -106,11 +107,15 @@ export class AppOSD {
       minScrollDeltaTime: 10,
       springStiffness: 50,
       preserveViewport: true,
+      // A tap immediately before a pinch must not turn the remaining
+      // finger's pan into vertical drag-to-zoom.
+      gestureSettingsTouch: { dblClickDragToZoom: false },
       gestureSettingsMouse: {
         clickToZoom: false,
       },
       opacity: 1,
     });
+    installMapTouch(this.viewer);
     installCanvasRecovery(this.viewer);
     installTileContinuity(this.viewer);
     installTerrainAdmission(this.viewer);

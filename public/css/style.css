@@ -199,7 +199,11 @@ html {
   position: fixed;
 }
 
+/* Keep Safari's text selection and long-press callout off the map surface. */
 #osContainer {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   flex: 1 1 0;
   min-block-size: 0;
   height: 100%;
@@ -462,6 +466,12 @@ body.toggle-hidden div.osOverlayHighlight {
 
 .search-result:focus {
   background: oklch(1 0 0 / 0.06);
+}
+
+#osContainer :is(.osOverlayPopup, .marker-tooltip, input, textarea, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 #osContainer :focus-visible {

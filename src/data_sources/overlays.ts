@@ -273,6 +273,9 @@ function resetPopupPosition(popup: HTMLElement): void {
 function createOverlayPopup({ name, aliases, text, wiki, fileName, x, y }: PointOfInterest, overlayType?: OverlayKey) {
   const popup = document.createElement('div');
   popup.className = 'osOverlayPopup';
+  // Let the browser start a text selection on cards nested in the OSD canvas.
+  for (const type of ['pointerdown', 'mousedown', 'touchstart'])
+    popup.addEventListener(type, event => event.stopPropagation());
   popup.addEventListener('map-card-remove', () => dismissPopovers(popup));
 
   // Store original data for retranslation
