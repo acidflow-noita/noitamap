@@ -1,7 +1,7 @@
 /** Bounded support evidence only. Never record tokens, URLs, payloads or guesses. */
 export interface ConnectionDiagnostic {
   event: 'socket-close' | 'keepalive-timeout' | 'game-update-timeout' | 'subscription-failed' | 'subscription-revoked'
-    | 'send-failed' | 'broadcast-retry' | 'broadcast-failed' | 'connected';
+    | 'send-failed' | 'broadcast-retry' | 'broadcast-failed' | 'connected' | 'guess-map-failed' | 'guess-map-retry';
   status?: number;
   code?: string;
   attempt?: number;
@@ -10,7 +10,7 @@ export interface ConnectionDiagnostic {
 const KEY = 'noitamap-guessr-connection-diagnostics-v1';
 const events: (ConnectionDiagnostic & { at: string })[] = [];
 const names = new Set(['socket-close', 'keepalive-timeout', 'game-update-timeout', 'subscription-failed', 'subscription-revoked',
-  'send-failed', 'broadcast-retry', 'broadcast-failed', 'connected']);
+  'send-failed', 'broadcast-retry', 'broadcast-failed', 'connected', 'guess-map-failed', 'guess-map-retry']);
 function safeRecord(value: any): ConnectionDiagnostic & { at: string } | null {
   if (!value || !names.has(value.event) || typeof value.at !== 'string' || !Number.isFinite(Date.parse(value.at))) return null;
   const record: ConnectionDiagnostic & { at: string } = { at: value.at, event: value.event };

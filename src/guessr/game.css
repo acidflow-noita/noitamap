@@ -798,6 +798,12 @@ header.page-heading {
   background: var(--bg);
   user-select: none;
 }
+.map-board > .guess-map-retry {
+  position: absolute;
+  inset-block-start: .5rem;
+  inset-inline-end: .5rem;
+  z-index: 2;
+}
 .map-keyboard-help { display: none; }
 .map-board:focus-visible:not(.locked) > .map-keyboard-help {
   display: block;

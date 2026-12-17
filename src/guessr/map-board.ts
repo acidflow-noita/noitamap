@@ -5,6 +5,7 @@ import { PIXEL_MAP_DRAW_OPTIONS } from "../osd-pixel-rendering";
 import { constrainMapView, frameMap, frameMarkers, frameReplayMap } from "./map-framing";
 import { bindAttribute, bindText } from "./i18n";
 import { twitchColor } from './player-color';
+import { connectionDiagnostic } from './connection-diagnostics';
 import { gameShortcut } from './game-keyboard';
 import { mapPose, mapView, type MapPose, type MapReplayAction } from './guess-map-replay';
 import type { ReplayMotion } from './replay-motion';
@@ -24,6 +25,7 @@ export class MapBoard {
   private resize: ResizeObserver;
   private tiles?: OpenSeadragon.Viewer;
   private tilesReady = false;
+  private retryTiles?: HTMLButtonElement;
   private fittedMarkers: Point[] | null = null;
   // Retain the result after manual pan/zoom so reset can fit those points again.
   private resultMarkers: Point[] | null = null;
@@ -71,7 +73,8 @@ export class MapBoard {
       const mount = document.createElement("div");
       mount.className = "map-tiles";
       element.append(mount);
-      this.tiles = OpenSeadragon({
+      const tilesRoot = map.tiles.replace(/\/?$/, '/');
+      const viewer = this.tiles = OpenSeadragon({
         element: mount,
         showNavigationControl: false,
         showNavigator: false,
@@ -82,11 +85,60 @@ export class MapBoard {
         preserveViewport: true,
         drawer: "canvas",
         maxImageCacheCount: 32,
+        // Allow a second attempt during a short round even when the first
+        // connection stalls without returning a response.
+        timeout: 5000,
+        tileRetryMax: 1,
+        tileRetryDelay: 500,
         maxZoomPixelRatio: 70,
         animationTime: 0,
         ...PIXEL_MAP_DRAW_OPTIONS,
       });
-      this.tiles.addTiledImage({
+      const failed = new Set<OpenSeadragon.Tile>();
+      const retrying = new WeakSet<OpenSeadragon.Tile>();
+      const pending = new WeakMap<OpenSeadragon.Tile, OpenSeadragon.ImageJob>();
+      let drawn = false;
+      viewer.addOnceHandler('tile-drawn', () => { drawn = true; });
+      viewer.addHandler('tile-loaded', ({ tile, tiledImage, promise }) => {
+        pending.delete(tile);
+        if (!retrying.delete(tile)) return;
+        // After a failed pass OSD can consider the empty viewport fully
+        // loaded. Refresh its visible tile list once the retry is drawable.
+        void promise.then(() => { if (this.tiles === viewer) tiledImage.update(true); });
+      });
+      viewer.addHandler('tile-load-failed', ({ tile, tiledImage, tries }) => {
+        // OSD reports each attempt, including the first one before its retry.
+        if (this.tiles !== viewer) return;
+        // OSD 6.1.1 reuses ImageJob on timeout. Detach the old image so a
+        // late event cannot complete or fail the next attempt on its behalf.
+        const job = pending.get(tile);
+        if (job) {
+          pending.delete(tile);
+          OpenSeadragon.TileSource.prototype.downloadTileAbort.call(job.source, job);
+        }
+        if (tries === 1) { retrying.add(tile); return; }
+        failed.add(tile);
+        if (this.retryTiles) return;
+        connectionDiagnostic({ event: 'guess-map-failed', code: drawn ? 'after-draw' : 'before-draw' });
+        const retry = this.retryTiles = bindText(document.createElement('button'), 'Retry image');
+        retry.type = 'button';
+        retry.className = 'guess-map-retry small secondary';
+        for (const type of ['pointerdown', 'keydown']) retry.addEventListener(type, event => event.stopPropagation());
+        retry.onclick = () => {
+          if (this.tiles !== viewer) return;
+          retry.remove();
+          this.retryTiles = undefined;
+          connectionDiagnostic({ event: 'guess-map-retry' });
+          // Failed tiles stay marked absent across camera and round changes.
+          // Requeue only these tiles. Preserve the current view, pins and clues.
+          for (const item of failed) item.exists = true;
+          failed.clear();
+          tiledImage.update(true);
+          viewer.forceRedraw();
+        };
+        this.element.append(retry);
+      });
+      viewer.addTiledImage({
         tileSource: {
           width: map.width,
           height: map.height,
@@ -95,7 +147,14 @@ export class MapBoard {
           minLevel: 0,
           maxLevel: map.maxLevel,
           getTileUrl: (level: number, x: number, y: number) =>
-            `${map.tiles}${level}/${x}_${y}.webp`,
+            `${tilesRoot}${level}/${x}_${y}.webp`,
+          downloadTileStart(job: OpenSeadragon.ImageJob) {
+            // A cached HTTP error or undecodable image can outlive a reload.
+            if (viewer.isDestroyed()) return job.fail('Guess map closed', null);
+            if (retrying.has(job.tile)) job.src = job.tile.getUrl() + '?retry=' + Date.now();
+            pending.set(job.tile, job);
+            OpenSeadragon.TileSource.prototype.downloadTileStart.call(this, job);
+          },
         },
         x: bounds.x,
         y: bounds.y,
@@ -131,6 +190,7 @@ export class MapBoard {
     this.flushCamera();
     this.cameraListener = undefined;
     this.pinListeners.clear();
+    this.retryTiles?.remove();
     this.tiles?.destroy();
     this.tiles = undefined;
     this.tilesReady = false;

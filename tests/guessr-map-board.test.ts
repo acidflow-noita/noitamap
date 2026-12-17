@@ -30,11 +30,12 @@ vi.mock("openseadragon", async (original) => {
       animationTime: 0,
       degrees: 0,
     });
-    return (harness.viewer = {
+    return (harness.viewer = Object.assign(new OSD.EventSource(), {
       viewport,
+      forceRedraw: vi.fn(),
       addTiledImage: (image: any) => queueMicrotask(() => image.success()),
       destroy: vi.fn(),
-    });
+    }));
   };
   return {
     default: Object.assign(create, { Point: OSD.Point, Rect: OSD.Rect }),
@@ -446,4 +447,63 @@ describe("guess-map camera", () => {
     expect(camera().height).toBe(bounds.width / 2);
     aligned(viewer.viewport);
   });
+});
+
+it('recovers failed guess tiles in place without submitting a pin or resetting the camera', async () => {
+  const { mount, board, viewer, guess } = await fixture();
+  expect(harness.options).toMatchObject({ tileRetryMax: 1, tileRetryDelay: 500, timeout: 5000 });
+  const tiledImage = { update: vi.fn() };
+  const one = { exists: false }, two = { exists: false };
+  const fail = (tile: typeof one, tries: number) =>
+    viewer.raiseEvent('tile-load-failed', { tile, tiledImage, tries });
+  board.zoom(3);
+  board.setMarkers({ x: 1000, y: 2000 });
+  const before = camera(), pin = board.svg.querySelector('[data-pin-kind="guess"]');
+  expect(pin).not.toBeNull();
+  fail(one, 1);
+  expect(mount.querySelector('button')).toBeNull();
+  fail(one, 2);
+  fail(two, 2);
+  expect(mount.querySelectorAll('button')).toHaveLength(1);
+  const retry = mount.querySelector('button')!;
+  retry.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+  retry.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true, cancelable: true }));
+  expect(mount.setPointerCapture).not.toHaveBeenCalled();
+  retry.click();
+  expect(guess).not.toHaveBeenCalled();
+  expect(one.exists && two.exists).toBe(true);
+  expect(tiledImage.update).toHaveBeenCalledExactlyOnceWith(true);
+  expect(viewer.forceRedraw).toHaveBeenCalledOnce();
+  expect(camera()).toEqual(before);
+  expect(board.svg.querySelector('[data-pin-kind="guess"]')).toBe(pin);
+  expect(mount.querySelector('button')).toBeNull();
+});
+
+it('stops offering retries once a board has been replaced', async () => {
+  const { mount, board, viewer } = await fixture();
+  const failed = { tile: { exists: false }, tiledImage: { update: vi.fn() }, tries: 2 };
+  viewer.raiseEvent('tile-drawn', {});
+  viewer.raiseEvent('tile-load-failed', failed);
+  const retry = mount.querySelector('button')!;
+  board.destroy();
+  viewer.raiseEvent('tile-load-failed', failed);
+  expect(mount.querySelector('button')).toBeNull();
+  retry.click();
+  expect(failed.tiledImage.update).not.toHaveBeenCalled();
+});
+
+it('updates the draw list after an automatic retry has decoded, including on an idle board', async () => {
+  const { mount, viewer } = await fixture();
+  const tile = {}, tiledImage = { update: vi.fn() };
+  let ready!: () => void;
+  const promise = new Promise<void>(resolve => { ready = resolve; });
+  viewer.raiseEvent('tile-load-failed', { tile, tiledImage, tries: 1 });
+  viewer.raiseEvent('tile-loaded', { tile: {}, tiledImage, promise: Promise.resolve() });
+  viewer.raiseEvent('tile-loaded', { tile, tiledImage, promise });
+  await Promise.resolve();
+  expect(tiledImage.update).not.toHaveBeenCalled();
+  ready();
+  await promise;
+  expect(tiledImage.update).toHaveBeenCalledExactlyOnceWith(true);
+  expect(mount.querySelector('button')).toBeNull();
 });
