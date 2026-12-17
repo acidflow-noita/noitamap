@@ -1,5 +1,6 @@
 import { wrapsCaveTexture } from "virtual:noitamap-telescope-asset-identity";
 import { collectedOrbIcon } from "virtual:noitamap-marker-atlas";
+import { eyeCanvas } from './eye-art';
 import { primeSearchText } from '../search/world-search';
 import { entranceBackdrops } from './entrance-backdrops';
 import { loadOnce } from './load-once';
@@ -4315,7 +4316,7 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
     // Synthesized pillar place cards (Mountain Altar, The Tower, ...) carry
     // their display name directly (labelKey wins so the click-only marker's
     // baked name still translates); everything else derives from type.
-    if (poi.type === 'shop') {
+    if (poi.type === 'shop' || poi.type === 'eye_message') {
       title.textContent = getPOIDisplayName(poi);
     } else if (poi.type === 'pillar_place') {
       const pp = poi as any;
@@ -4344,6 +4345,14 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
       title.style.marginBottom = '0';
       header.append(image, wrapWithWikiLink(title, poi)); tooltipEl.append(header);
     } else tooltipEl.appendChild(wrapWithWikiLink(title, poi));
+    if (poi.type === 'eye_message') {
+      const image = eyeCanvas(poi.code, title.textContent || '');
+      if (image) {
+        image.style.maxWidth = '100%';
+        image.style.background = '#eee';
+        tooltipEl.appendChild(image);
+      }
+    }
     if (poi.item) {
       const itemDiv = document.createElement('div');
       itemDiv.style.cssText = 'color:var(--text-muted);font-size:var(--panel-heading-size)';
@@ -5067,6 +5076,16 @@ async function addOrbOverlays(
   preparedIcon?: Promise<string | null>,
 ): Promise<void> {
   if (!isCurrent()) return;
+  // Keep the same cleanup and unlock-switch lifetime as other seed art.
+  // Older Daily tiles contain no eye art. The Flatbush index owns clicks.
+  if (result.eyes) for (const eye of [...result.eyes.east, ...result.eyes.west]) {
+    const image = eyeCanvas(eye.code, eye.name);
+    if (!image) continue;
+    image.className = 'dynamic-poi poi-eye-message';
+    image.style.pointerEvents = 'none';
+    viewer.addOverlay({ element: image, location: new OpenSeadragon.Rect(eye.x, eye.y, eye.width, eye.height) });
+    dynamicOverlayElements.push(image);
+  }
   // Nightmare orb markers use the seed-specific positions from Telescope.
   if (result.gameMode === "nightmare" || result.isNGP) return;
 

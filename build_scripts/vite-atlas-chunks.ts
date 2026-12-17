@@ -9,6 +9,36 @@ const ATLAS = "\0noitamap-sprite-atlas";
 const PART = "\0noitamap-sprite-atlas-part-";
 const PUBLIC_PART = "virtual:noitamap-sprite-atlas-part-";
 const markerAtlas = 'virtual:noitamap-marker-atlas';
+const eyeArt = 'virtual:noitamap-eye-art';
+
+/** The source sheets put each 11×7 glyph on a separate line. Store the
+ * five masks once. The viewer can draw the native spacing synchronously. */
+function eyeGlyphs(root: string, watch: (file: string) => void) {
+  const glyphs: number[][] = [];
+  const messages: Record<string, string[]> = {};
+  for (const code of ['E1','W1','E2','W2','E3','W3','E4','W4','E5']) {
+    const file = resolve(root, 'public/data/secret_messages/eye_message_' + code + '.png');
+    watch(file);
+    const { data, width, height, channels, depth } = decode(readFileSync(file));
+    if (width !== 473 || height % 7 || channels !== 4 || depth !== 8) throw Error('Unexpected eye sheet ' + code);
+    const lines = messages[code] = [] as string[];
+    for (let y = 0; y < height; y += 7) {
+      let line = '';
+      for (let x = (lines.length % 2) * 6; x + 11 <= width; x += 12) {
+        const mask: number[] = [];
+        for (let p = 0; p < 77; ++p) {
+          if (data[((y + Math.floor(p / 11)) * width + x + p % 11) * 4 + 3]) mask.push(p);
+        }
+        if (!mask.length) break;
+        const index = glyphs.findIndex(g => g.length === mask.length && g.every((n, i) => n === mask[i]));
+        line += index < 0 ? glyphs.push(mask) - 1 : index;
+      }
+      lines.push(line);
+    }
+  }
+  if (glyphs.length !== 5) throw Error('Unexpected eye glyphs');
+  return { glyphs, messages };
+}
 
 /** Keep every field (including animation metadata) without one giant JS
  * module. These remain dynamic script imports: no new CSP connect-src fetch. */
@@ -87,7 +117,7 @@ export function atlasChunksPlugin(root: string) {
     enforce: "pre",
     configResolved(this: void, config: { command: string }) { production = config.command === 'build'; },
     resolveId(this: void, id: string, importer?: string) {
-      if (id === markerAtlas) return '\0' + markerAtlas;
+      if (id === markerAtlas || id === eyeArt) return '\0' + id;
       if (id.startsWith(PUBLIC_PART))
         return PART + id.slice(PUBLIC_PART.length);
       if (
@@ -102,6 +132,10 @@ export function atlasChunksPlugin(root: string) {
       addWatchFile(file: string): void;
       emitFile(asset: { type: 'asset'; name: string; source: Uint8Array }): string;
     }, id: string) {
+      if (id === '\0' + eyeArt) {
+        const { glyphs, messages } = eyeGlyphs(root, file => this.addWatchFile(file));
+        return `export const glyphs = ${JSON.stringify(glyphs)}, messages = ${JSON.stringify(messages)};`;
+      }
       if (id !== '\0' + markerAtlas && id !== ATLAS && !id.startsWith(PART)) return null;
       this.addWatchFile(path);
       this.addWatchFile(sheetPath);

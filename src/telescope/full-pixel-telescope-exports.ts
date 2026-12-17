@@ -14,8 +14,6 @@ export * as unlocksMod from "noita-telescope-full-pixels/unlocks.js";
 // @ts-ignore
 export * as utilsMod from "noita-telescope-full-pixels/utils.js";
 // @ts-ignore
-export * as eyeMessagesMod from "noita-telescope-full-pixels/eye_messages.js";
-// @ts-ignore
 export * as imageProcessingMod from "noita-telescope-full-pixels/image_processing.js";
 // @ts-ignore
 export * as staticSpawnsMod from "noita-telescope-full-pixels/static_spawns.js";

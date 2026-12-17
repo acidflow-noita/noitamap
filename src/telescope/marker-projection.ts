@@ -574,7 +574,8 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
       // Gate Guardian / lake-hut book etc. are already painted into the baked
       // background — add only an invisible click target so the card opens on
       // map click.
-      addClickOnlyMarker(items, poi, pw);
+      if (poi.type === 'eye_message') addClickOnlyMarker(items, poi, pw, poi.width, poi.height);
+      else addClickOnlyMarker(items, poi, pw);
     } else if (!ENEMY_SPAWN_TYPES.has(poi.type)) {
       addMarkerItem(items, poi, pw, worldCenter, atlas);
       if (!skipCreatures && entity(poi)?.id === 'ghost_crystal')

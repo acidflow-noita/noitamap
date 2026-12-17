@@ -1,3 +1,4 @@
+import { eyeMessages } from "./eye-messages";
 import { scanWorldSpawns } from "./scan-world-spawns";
 import { nightmarePitScenes } from "./nightmare-lava-pit";
 import { captureWorlds } from "./world-coverage";
@@ -55,7 +56,6 @@ let UNLOCKABLES: any;
 let setUnlocks: any;
 let getWorldSize: any;
 let getWorldCenter: any;
-let findEyeMessages: any;
 let addStaticPixelScenes: any;
 let telescopeApp: any;
 let BIOME_COLOR_LOOKUP: any;
@@ -140,7 +140,7 @@ export interface GenerationResult {
   poisByPW: Record<string, POI[]>;
   /** Pixel scenes keyed by "pw,pwVertical" */
   pixelScenesByPW: Record<string, PixelScene[]>;
-  eyes: any;
+  eyes?: ReturnType<typeof eyeMessages>;
   parallelWorlds: number[];
 }
 
@@ -274,7 +274,6 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   const genConfigMod = telescope.genConfigMod;
   const unlocksMod = telescope.unlocksMod;
   const utilsMod = telescope.utilsMod;
-  const eyeMessagesMod = telescope.eyeMessagesMod;
   const imageProcessingMod = telescope.imageProcessingMod;
   const staticSpawnsMod = telescope.staticSpawnsMod;
   const pngSanitizerMod = telescope.pngSanitizerMod;
@@ -309,7 +308,6 @@ async function _doInitTelescope(background?: AbortSignal): Promise<TelescopeInpu
   setUnlocks = unlocksMod.setUnlocks;
   getWorldSize = utilsMod.getWorldSize;
   getWorldCenter = utilsMod.getWorldCenter;
-  findEyeMessages = eyeMessagesMod.findEyeMessages;
   addStaticPixelScenes = staticSpawnsMod.addStaticPixelScenes;
   telescopeApp = appMod.app;
   BIOME_COLOR_LOOKUP = imageProcessingMod.BIOME_COLOR_LOOKUP;
@@ -673,7 +671,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
       const inventory = await waitForGenerationWork(assembleInventory(packets, restoreSceneImages, opts.signal,
         layout.snapshot && { port: layout.snapshot, layers: tileLayers.length }), opts.signal);
       opts.signal?.throwIfAborted();
-      const eyes = findEyeMessages(biomeData.pixels, seed, ngPlus);
+      const eyes = eyeMessages(world);
       opts.onInventory(inventory);
       performance.mark?.('noitamap.world.compiled');
       return { ...world, skyStartedAt, startingLoadoutVersion: 1, calendar: { ...telescopeMods.settingsMod.appSettings.date },
@@ -734,8 +732,6 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   }
 
   completeWorldPlacements(world, opts, telescopeMods);
-  // Step 5: Eye messages (main world only)
-  const eyes = gameMode === "normal" ? findEyeMessages(biomeData.pixels, seed, ngPlus) : [];
 
   const t1 = performance.now();
   console.log(`[Telescope] Generation complete in ${((t1 - t0) / 1000).toFixed(2)}s`);
@@ -755,7 +751,6 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
     biomeData,
     poisByPW,
     pixelScenesByPW,
-    eyes,
     parallelWorlds,
   });
 }

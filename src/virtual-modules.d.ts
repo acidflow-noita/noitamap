@@ -50,6 +50,10 @@ declare module "virtual:noitamap-asset-pages" {
   export const assetManifests: Record<string, { file: string; revision: string; bytes: number }>;
   export const warmPages: { file: string; revision: string; bytes: number }[];
 }
+declare module "virtual:noitamap-eye-art" {
+  export const glyphs: number[][];
+  export const messages: Record<string, string[]>;
+}
 declare module "virtual:noitamap-marker-atlas" {
   export const filterIcons: Record<string, string>;
   export const collectedOrbIcon: string;
