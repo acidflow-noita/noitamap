@@ -241,7 +241,7 @@ export function attachBiomeBackgroundLayer(
           if (own >= 0) {
             for (let i = world.getItemCount() - 1; i > own; --i) {
               const base = world.getItemAt(i).source;
-              if (base?.__staticBackground || base?.__seededSkyOverview || base?.__simplisticBase) {
+              if (base?.__staticBackground || base?.__seededSkyOverview) {
                 world.setItemIndex(item, i);
                 break;
               }

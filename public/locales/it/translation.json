@@ -5208,10 +5208,6 @@
     "title": "Non aggiungere creature",
     "content": "Salta nemici/creature ovunque - non vengono aggiunti alla mappa né mostrati nella ricerca. Riduce drasticamente il numero di marcatori (~32k dei POI del seed giornaliero sono creature)."
   },
-  "simplisticBackground": {
-    "title": "Utilizzare uno sfondo semplice della mappa",
-    "content": "Sostituisci i riquadri di sfondo della mappa in streaming con una piccola immagine piatta per mondo parallelo. Grande risparmio di larghezza di banda/memoria su connessioni lente e dispositivi con poca RAM; lo sfondo sembra squadrato."
-  },
   "portalAnimations": {
     "title": "Portali animati",
     "content": "Anima i portali con una simulazione di particelle su GPU degli effetti del gioco. Vengono simulati solo i portali visibili sullo schermo. Disattiva su GPU deboli o se lo scorrimento della mappa risulta lento. Si applica subito, senza ricaricare."
@@ -5852,10 +5848,6 @@
       "progress_hut_b": "Bacchetta sperimentale (Requisiti)",
       "secret_null": "Annullamento Altare"
     }
-  },
-  "hdRenderer": {
-    "title": "Rendering HD",
-    "content": "Usa la GPU per mostrare un terreno dettagliato nelle mappe generate. Attivo per impostazione predefinita. Ricarica la mappa. Le immagini delle mappe giornaliere non cambiano."
   },
   "startup": {
     "failed": "Impossibile avviare Noitamap. Ricarica la pagina per riprovare.",

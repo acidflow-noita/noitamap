@@ -35,7 +35,6 @@ import { generationCacheKey, generationSettings, takeInitialGeneration } from ".
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
 import { isLightMode } from "./light-mode";
 import { isConstrainedConnection } from './map-connection';
-import { isSimplisticBackground } from "./simplistic-background";
 import { skyMode } from './sky/modes';
 import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "./sky/layer";
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
@@ -336,15 +335,13 @@ async function runDynamicMapRequest(
     skySelectedAt = Date.now();
   }
   const modeSky = skyMode(gameMode, ngPlus);
-  const showSky = !isSimplisticBackground();
-  if (!showSky) clearSeededSky(viewer);
   clearOpeningCamera(viewer);
   beginAltSeed(seed, gameMode, ngPlus);
   opts.onMapReplacementStart?.();
   if (myToken !== generationToken) return null;
 
   const noBaked = ngPlus > 1 || !shouldUseBakedTerrain(window.location.search) || (gameMode === "nightmare" && seed !== NIGHTMARE_DEFAULT_SEED);
-  if (showSky && noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt, undefined, modeSky);
+  if (noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt, undefined, modeSky);
   // These changes already require replacement, before Daily detection can
   // await the network. On a different seed, remove its foreground in the same input task.
   const retiredEarly = modeChanged || seed !== currentSeed || currentAllowsBaked !== !noBaked || !dynamicRendered;
@@ -463,7 +460,7 @@ async function runDynamicMapRequest(
       const initial = prefix === "daily" || prefix === "ng-plus-daily" ? await initialDaily?.tiles : null;
       if (myToken !== generationToken) return null;
       const startSky = (bakedSeed: number, sky: BakedSky, stamp?: string) => {
-        if (showSky && sky.skyStartedAt !== undefined && myToken === generationToken)
+        if (sky.skyStartedAt !== undefined && myToken === generationToken)
           showSeededSky(viewer, bakedSeed, ngPlus, skyStartTime(sky, stamp, skySelectedAt), sky.skyOverviewUrl, modeSky);
       };
       let probe = initial ?? await probeBakedDZIs(prefix, seed, undefined, startSky);
@@ -565,7 +562,7 @@ async function runDynamicMapRequest(
     // published sky clock while rendering a consistent replacement.
     if (bakedData && !bakedData.probe.baked && bakedData.probe.incompatiblePlacements)
       skySelectedAt = bakedData.probe.skyStartedAt ?? skySelectedAt;
-    if (showSky && !noBaked) {
+    if (!noBaked) {
       const publication = bakedData?.probe.baked ? bakedData.probe : undefined;
       const stamp = publication?.placements.find(placement => placement.pw === 0)?.bust;
       // The middle manifest owns the published sky. Legacy bakes supply

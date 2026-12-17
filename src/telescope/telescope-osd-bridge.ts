@@ -36,7 +36,6 @@ import { getPOISpawnDetails } from './poi-spawn-details';
 import { prepareAssetJobs } from './background-idle';
 import type { StaticTerrainMask } from "./static-terrain-mask";
 import { loadInstantSceneMasks } from "./instant-scene-masks";
-import { isSimplisticBackground } from '../simplistic-background';
 import { GOLD_ROOM_REPAIR_KEY, isCapturedGoldRoom, capturedGoldRepairs } from './captured-gold-room';
 import type { TerrainSceneData, TerrainSceneSource } from "./terrain-scenes";
 import { questMoonEffect } from './quest-moon';
@@ -469,7 +468,7 @@ export function prewarmMapPresentation(gameMode = "normal", capturedBackground =
 function isDynamicSeedItem(item: any): boolean {
   const src = item?.source as any;
   if (!src) return false;
-  if (src.__simplisticBase || src.__seededSkyOverview) return false;
+  if (src.__seededSkyOverview) return false;
   if (src.__bakedDzi) return true;
   const url: unknown = src.tilesUrl;
   if (typeof url !== 'string') {
@@ -554,8 +553,7 @@ export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false):
     const world = viewer.world;
     for (let i = world.getItemCount() - 1; i >= 0; i--) {
       const item = world.getItemAt(i);
-      // Skip base layers: static DZI tiles (string tilesUrl) and the
-      // simplistic flat-PNG background. isDynamicSeedItem also matches baked
+      // Keep the static capture. isDynamicSeedItem also matches baked
       // DZIs by worker hostname, so in-flight items whose success callback
       // hasn't yet set __bakedDzi still get cleaned up.
       if (item && isDynamicSeedItem(item) && !(keepBiomeBackgrounds && item.source.__biomeBg)) {
@@ -1749,7 +1747,7 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
     }
   }
   batches.set(scenes, { config: batchConfig(), selection: { visible, captured }, artwork, plan });
-  if (!isSimplisticBackground()) for (const scene of capturedGoldRepairs(visible, 70)) {
+  for (const scene of capturedGoldRepairs(visible, 70)) {
     unique.set(separateArtKey(scene, seed), scene);
   }
   const reads: string[] = [];
@@ -1845,7 +1843,7 @@ function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, curre
 function sceneFilterConfig(result: Pick<GenerationResult, 'worldCacheKey'>) {
   if (!result.worldCacheKey || (pixelSceneConfig.skipFn && pixelSceneConfig.skipFn !== defaultSceneFilter)) return;
   return [!!pixelSceneConfig.skipFn, pixelSceneConfig.enabled, pixelSceneConfig.categories,
-    [...pixelSceneConfig.skipNames].sort(), [...pixelSceneConfig.skipBiomes].sort(), isSimplisticBackground()];
+    [...pixelSceneConfig.skipNames].sort(), [...pixelSceneConfig.skipBiomes].sort(), false]; // Retain the full-background cache identity.
 }
 
 // A placement can be consumed concurrently by the bitmap, native edge and
@@ -2068,7 +2066,7 @@ function isCapturedPixelScene(scene: PixelScene, result: Pick<GenerationResult, 
   // Regular and Nightmare have fixed orb rooms in their captures. NG+ places them per seed.
   const slash = scene.key.indexOf('/');
   return (scene.key === 'general/orbroom' && !result.isNGP) ||
-    (isCapturedGoldRoom(scene, result.worldSize) && !isSimplisticBackground()) ||
+    isCapturedGoldRoom(scene, result.worldSize) ||
     pixelSceneConfig.skipNames.has(scene.name) || pixelSceneConfig.skipBiomes.has(slash < 0 ? scene.key : scene.key.slice(0, slash));
 }
 
@@ -2247,11 +2245,9 @@ async function buildSceneBitmaps(
   }
   // Correct the captured base only for live/exported scene composition. Baked
   // daily display skips this entire path and keeps its finished pixels.
-  if (!isSimplisticBackground()) {
-    const repairs = capturedGoldRepairs(validScenes, result.worldSize);
-    validScenes.unshift(...repairs);
-    artwork?.unshift(...repairs);
-  }
+  const repairs = capturedGoldRepairs(validScenes, result.worldSize);
+  validScenes.unshift(...repairs);
+  artwork?.unshift(...repairs);
   const bitmapByKey = new Map<string, ImageBitmap>();
   const roomArt = new Map<string, import('./room-art').DrawRoom>();
   const releases: Array<() => void> = [];
@@ -5648,7 +5644,7 @@ export async function renderGenerationResult(
 
     installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons, previews);
     installLiquidWobble(viewer, {
-      capture: isSimplisticBackground() ? null : capturedWaterMap(result),
+      capture: capturedWaterMap(result),
       exclusions: bounds => liquidMarkerExclusions(activeMarkerData, bounds),
     });
 

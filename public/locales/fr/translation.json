@@ -5208,10 +5208,6 @@
     "title": "Ne pas ajouter de créatures",
     "content": "Ignore les ennemis/créatures partout - ils ne sont pas ajoutés à la carte ni présentés dans la recherche. Réduit massivement le nombre de marqueurs (~32k des POI du seed quotidien sont des créatures)."
   },
-  "simplisticBackground": {
-    "title": "Utiliser un arrière-plan de carte simpliste",
-    "content": "Remplacez les tuiles d'arrière-plan de la carte diffusées par une petite image plate par monde parallèle. Gros économiseur de bande passante/mémoire sur les connexions lentes et les appareils à faible RAM ; l'arrière-plan semble en blocs."
-  },
   "portalAnimations": {
     "title": "Portails animés",
     "content": "Anime les portails avec une simulation de particules sur GPU reproduisant les effets du jeu. Seuls les portails visibles à l'écran sont simulés. Désactivez sur un GPU faible ou si le déplacement de la carte saccade. S'applique immédiatement, sans rechargement."
@@ -5852,10 +5848,6 @@
       "progress_hut_b": "Baguette expérimentale (Conditions)",
       "secret_null": "Autel d'annulation"
     }
-  },
-  "hdRenderer": {
-    "title": "Rendu HD",
-    "content": "Utilise le GPU pour afficher un terrain détaillé sur les cartes générées. Activé par défaut. Recharge la carte. Les images des cartes quotidiennes restent inchangées."
   },
   "startup": {
     "failed": "Impossible de démarrer Noitamap. Rechargez la page pour réessayer.",

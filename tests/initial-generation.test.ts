@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 it.each([
-  'm=regular-main-branch&se=42', 'm=dy', 'se=42&ds=1', 'se=42&terrain=approx',
+  'm=regular-main-branch&se=42', 'm=dy', 'se=42&ds=1',
   'se=42&bake=local', 'm=dy&se=100', 'm=dy&se=99', 'm=dngp&ng=1&se=99',
   'm=nightmare-dynamic-main-branch&se=' + NIGHTMARE_DEFAULT_SEED,
 ])('leaves a static, Daily or non-live request alone (%s)', async url => {

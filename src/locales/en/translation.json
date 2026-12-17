@@ -5433,10 +5433,6 @@
     "title": "Don't add creatures",
     "content": "Skip enemies/creatures everywhere — they're not added to the map and not surfaced in search. Massively reduces marker count (~32k of the daily seed's POIs are creatures)."
   },
-  "simplisticBackground": {
-    "title": "Use simplistic map background",
-    "content": "Replace the streamed map background tiles with a tiny flat image per parallel world. Big bandwidth/memory saver on slow connections and low-RAM devices; the background looks blocky."
-  },
   "portalAnimations": {
     "title": "Animated portals",
     "content": "Animate portals with a GPU particle simulation of the game's effects. Only portals on screen are simulated. Turn off on weak GPUs or if panning feels sluggish. Applies instantly, no reload."
@@ -5797,10 +5793,6 @@
       "progress_hut_b": "Experimental Wand (Requirements)",
       "secret_null": "Nullifying Altar"
     }
-  },
-  "hdRenderer": {
-    "title": "HD renderer",
-    "content": "Use the GPU for detailed terrain on generated maps. Enabled by default. Reloads the map. Daily map images are unchanged."
   },
   "startup": {
     "failed": "Noitamap could not start. Reload the page to try again.",

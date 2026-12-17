@@ -83,8 +83,8 @@ describe('toggle-bound portal backgrounds', () => {
     f.patches.destroy(); expect(f.items).toEqual([f.base, loot, late]);
     expect(f.handlers.size).toBe(0);
   });
-  it('recognizes the simplified base without treating a seed image as background', () => {
-    const f = fixture(); f.base.source = { __simplisticBase: true } as any;
+  it('does not treat a late seed image as background', () => {
+    const f = fixture();
     const seed = { source: {}, setOpacity: vi.fn() }; f.items.push(seed);
     f.patches.showForPortals([cube.id]); const item = f.loaded();
     expect(f.items).toEqual([f.base, item, seed]);

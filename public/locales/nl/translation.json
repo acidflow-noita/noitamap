@@ -5208,10 +5208,6 @@
     "title": "Geen wezens toevoegen",
     "content": "Slaat vijanden/wezens overal over - ze worden niet toegevoegd aan de kaart en verschijnen niet in de zoekresultaten. Vermindert het aantal markeringen aanzienlijk (~32k van de POI's van de dagelijkse seed zijn wezens)."
   },
-  "simplisticBackground": {
-    "title": "Een simplistische kaartachtergrond gebruiken",
-    "content": "Vervang de achtergrondtegels van de gestreamde kaart door een kleine platte afbeelding per parallelle wereld. Grote bandbreedte/geheugenbesparing op langzame verbindingen en apparaten met weinig RAM; de achtergrond ziet er blokkerig uit."
-  },
   "portalAnimations": {
     "title": "Geanimeerde portalen",
     "content": "Animeert portalen met een GPU-deeltjessimulatie van de effecten uit het spel. Alleen portalen op het scherm worden gesimuleerd. Zet uit op zwakke GPU's of als het verschuiven van de kaart traag aanvoelt. Wordt direct toegepast, zonder herladen."
@@ -5852,10 +5848,6 @@
       "progress_hut_b": "Experimentele toverstok (Requirements)",
       "secret_null": "Nullifying Altar"
     }
-  },
-  "hdRenderer": {
-    "title": "HD-renderer",
-    "content": "Gebruikt de GPU voor gedetailleerd terrein op gegenereerde kaarten. Standaard ingeschakeld. Laadt de kaart opnieuw. Afbeeldingen van dagelijkse kaarten blijven ongewijzigd."
   },
   "startup": {
     "failed": "Noitamap kon niet worden gestart. Vernieuw de pagina om het opnieuw te proberen.",

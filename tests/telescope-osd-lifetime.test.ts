@@ -188,7 +188,7 @@ function presentationFixture(instant = true) {
     createMarkerTileSource: vi.fn(() => ({})), installPortalAnimations: vi.fn(), prepareVisibleSuns: vi.fn(),
     clearLiquidWobble: vi.fn(), installLiquidWobble: vi.fn(),
     getActiveSunUnlocks: vi.fn(() => ['sun', 'dark_sun']), getActiveDescriptor: () => 'all',
-    isSimplisticBackground: () => false, capturedWaterMap: () => 'dynamic-main-branch',
+    capturedWaterMap: () => 'dynamic-main-branch',
     renderableScenes: () => [], ensurePixelSceneData: vi.fn(), liquidMarkerExclusions: vi.fn(() => []),
     resetPOICardContext: vi.fn(), releaseSceneArtists: vi.fn(), liveSceneBitmaps: { clear: vi.fn() }, entranceBackdrops: { clear: vi.fn() },
     resetPersistentBiomeBackgrounds: vi.fn(), clearBiomeBackgroundLayers: vi.fn(),

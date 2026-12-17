@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/data_sources/tile_data', () => ({ fetchMapVersions: vi.fn(), getTileData: vi.fn() }));
 vi.mock('../src/data_sources/overlays', () => ({ createOverlays: vi.fn() }));
 vi.mock('../src/light-mode', () => ({ isLightMode: () => false }));
-vi.mock('../src/simplistic-background', () => ({ isSimplisticBackground: () => false }));
 import { AppOSD } from '../src/app_osd';
 class Point { constructor(public x: number, public y: number) {} }
 let now = 0, next = 0;

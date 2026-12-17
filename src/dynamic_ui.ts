@@ -326,7 +326,6 @@ export function updateDynamicUIVisibility(currentMap: string): void {
     const dailyOnly = el === dailySeedBtn || el === prevDailySeedBtn;
     el.style.display = isDynamic && !(nightmare && dailyOnly) && (el !== ngPlusPicker?.element || ngPlus) ? "" : "none";
   });
-  document.getElementById("simplisticBackgroundPopover")?.classList.toggle("d-none", nightmare || ngPlus);
 
   // Toggle any dynamic-map-only controls outside the toolbar (e.g. light-mode switch in navbar)
   document.querySelectorAll(".dynamic-map-only").forEach((el) => {

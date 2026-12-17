@@ -196,10 +196,8 @@ import { initMouseTracker } from "./mouse_tracker";
 import { isSpoilerFree, setSpoilerFree, onSpoilerFreeChange, isBakedSeedView } from "./spoiler-free";
 import { isLightMode, setLightMode } from "./light-mode";
 import { initStartMapToggle } from "./start-map";
-import { initHDRendererToggle } from "./hd-renderer-control";
 import { installPopoverTouchDismiss } from "./popover-util";
 import { isSkipCreatures, setSkipCreatures } from "./skip-creatures";
-import { isSimplisticBackground, setSimplisticBackground } from "./simplistic-background";
 import { isPortalAnimations, setPortalAnimations } from "./portal-animations";
 import { createLanguageSelector } from "./language-selector";
 import { updateTranslations } from "./i18n-dom";
@@ -1619,15 +1617,9 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
 
     updateSpoilerControlVisibility(baked);
 
-    // Daily baked maps already have all POIs baked in and render fast, so the
-    // "Don't add creatures" / "Use simplistic map background" perf toggles serve
-    // no purpose — disable them and explain why via their popovers. Each popover
-    // host carries data-i18n-content-feature (its own title key) so the
-    // "<feature> is unavailable for daily seeds" string interpolates and
-    // survives language switches (see i18n-dom.ts).
+    // Published Daily markers cannot be removed from the baked images.
     const perfToggles: [string, string, string][] = [
       ["skipCreaturesToggle", "skipCreaturesPopover", "skipCreatures.content"],
-      ["simplisticBackgroundToggle", "simplisticBackgroundPopover", "simplisticBackground.content"],
     ];
     for (const [toggleId, popoverId, defaultContentKey] of perfToggles) {
       const toggle = document.getElementById(toggleId) as HTMLInputElement | null;
@@ -1663,7 +1655,6 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     });
   }
 
-  initHDRendererToggle(() => updateURL({ map: app.getMap(), pos: app.osd.getZoomPos() }));
   initStartMapToggle(document.querySelector<HTMLInputElement>('#classicFirstToggle'));
 
   // Handle light-mode toggle — full reload so OSD re-opens without the
@@ -1688,19 +1679,6 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     skipCreaturesToggle.addEventListener("change", () => {
       setSkipCreatures(skipCreaturesToggle.checked);
       skipCreaturesToggle.blur();
-      setTimeout(() => window.location.reload(), 50);
-    });
-  }
-
-  // "Use simplistic map background" toggle — swaps the streamed DZI tile
-  // pyramids for a flat per-PW PNG. The choice is applied when OSD opens the
-  // map (AppOSD.setMap), so reload to rebuild the viewer from scratch.
-  const simplisticBackgroundToggle = document.getElementById("simplisticBackgroundToggle") as HTMLInputElement | null;
-  if (simplisticBackgroundToggle) {
-    simplisticBackgroundToggle.checked = isSimplisticBackground();
-    simplisticBackgroundToggle.addEventListener("change", () => {
-      setSimplisticBackground(simplisticBackgroundToggle.checked);
-      simplisticBackgroundToggle.blur();
       setTimeout(() => window.location.reload(), 50);
     });
   }

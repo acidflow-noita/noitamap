@@ -6,7 +6,6 @@ import { fetchDailySeed } from './data_sources/daily_seed';
 import { isLightMode } from './light-mode';
 import { shouldUseBakedTerrain } from './renderer_settings';
 import { showSeededSky, skyStartTime } from './sky/layer';
-import { isSimplisticBackground } from './simplistic-background';
 import { addBakedDZIsToOSD, probeBakedDZIs, type BakedDziProbeOk, type BakedDziProbeResult, type BakedSky } from './telescope/baked-dzi-loader';
 
 // Opening tiles and the full generation pipeline share ownership of the viewer.
@@ -45,7 +44,7 @@ export function startInitialDaily(route: URLState, opening: Promise<{ osd: AppOS
   const prefix = dailyMapPrefix('daily', mapName === NG_PLUS_MAP ? 1 : 0);
   const startSky = (seed: number, sky: BakedSky, generatedAt?: string) => {
     void opening.then(({ osd, map }) => {
-      if (sky.skyStartedAt !== undefined && token === generationToken && map === mapName && !isSimplisticBackground())
+      if (sky.skyStartedAt !== undefined && token === generationToken && map === mapName)
         showSeededSky(osd, seed, mapName === NG_PLUS_MAP ? 1 : 0, skyStartTime(sky, generatedAt, Date.now()), sky.skyOverviewUrl);
     }).catch(() => {});
   };

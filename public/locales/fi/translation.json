@@ -5208,10 +5208,6 @@
     "title": "Älä lisää olentoja",
     "content": "Ohittaa viholliset/olennot kaikkialla - niitä ei lisätä kartalle eikä haku löydä niitä. Vähentää merkittävästi merkkien määrää (~32k päivittäisen seedin POIsta on olentoja)."
   },
-  "simplisticBackground": {
-    "title": "Käytä yksinkertaista karttataustaa",
-    "content": "Korvaa suoratoistokartan taustalaatat pienellä litteällä kuvalla rinnakkaismaailmaa kohti. Suuri kaistanleveyden/muistin säästö hitaat yhteydet ja vähän RAM-laitteita; tausta näyttää jäykältä."
-  },
   "portalAnimations": {
     "title": "Animoidut portaalit",
     "content": "Animoi portaalit pelin efektien GPU-hiukkassimulaatiolla. Vain ruudulla näkyvät portaalit simuloidaan. Poista käytöstä heikolla näytönohjaimella tai jos kartan vieritys tuntuu tahmealta. Tulee voimaan heti ilman uudelleenlatausta."
@@ -5852,10 +5848,6 @@
       "progress_hut_b": "Kokeellinen sauva (Requirements)",
       "secret_null": "Nullifying Altar"
     }
-  },
-  "hdRenderer": {
-    "title": "HD-renderöinti",
-    "content": "Käyttää näytönohjainta yksityiskohtaisen maaston piirtämiseen luoduilla kartoilla. Oletuksena käytössä. Lataa kartan uudelleen. Päivittäisten karttojen kuvat eivät muutu."
   },
   "startup": {
     "failed": "Noitamap ei käynnistynyt. Lataa sivu uudelleen ja yritä uudestaan.",

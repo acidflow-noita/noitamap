@@ -24,10 +24,10 @@ interface PatchItem {
   setOpacity(opacity: number): void;
   getFullyLoaded?(): boolean;
   getDrawArea?(): unknown;
-  source?: { tilesUrl?: string; __simplisticBase?: boolean };
+  source?: { tilesUrl?: string };
 }
 function isCapturedBase(item: PatchItem) {
-  return item.source?.__simplisticBase || capturedTileRoots.some(root => item.source?.tilesUrl?.startsWith(root));
+  return capturedTileRoots.some(root => item.source?.tilesUrl?.startsWith(root));
 }
 interface PatchViewer {
   addTiledImage(options: {
@@ -60,7 +60,7 @@ export class PortalBackgroundPatches {
     this.viewer.world.addHandler('add-item', this.orderLayers);
     for (const portal of portals) {
       const bunker = portal.entity === 'teleport_bunker_back' && bunkers.get(portal.x + ':' + portal.y);
-      // Flat performance backgrounds have no captured glow to replace.
+      // Only the captured Regular map contains these frozen glows.
       if (bunker && !Array.from({ length: viewer.world.getItemCount() }, (_, i) => viewer.world.getItemAt(i))
         .some(item => item.source?.tilesUrl && isCapturedBase(item))) continue;
       const room = bunker ? { url: bunker, markerX: 24, markerY: 24, width: 48 } : rooms[portal.entity];

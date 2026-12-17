@@ -16,7 +16,8 @@ describe("no public live full-pixel toggle on any map or view", () => {
     ).toBeNull();
     expect(doc.body.textContent).not.toContain("Render every pixel");
     // Keep unrelated performance/rendering controls intact.
-    expect(doc.getElementById("simplisticBackgroundToggle")).not.toBeNull();
+    expect(doc.querySelector('#simplisticBackgroundToggle, #hdRendererToggle')).toBeNull();
+    expect(doc.getElementById('lightModeToggle')).not.toBeNull();
     expect(doc.getElementById("renderer-form")).not.toBeNull();
   });
 

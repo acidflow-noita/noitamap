@@ -5208,10 +5208,6 @@
     "title": "Nepřidávat tvory",
     "content": "Přeskočí nepřátele/tvory všude - nejsou přidáni na mapu ani se nezobrazí ve vyhledávání. Výrazně snižuje počet značek (~32k POI denního seedu jsou tvorové)."
   },
-  "simplisticBackground": {
-    "title": "Používat zjednodušené pozadí mapy",
-    "content": "Nahraďte streamované dlaždice pozadí mapy malým plochým obrázkem pro paralelní svět. Velká šířka pásma/úspora paměti na pomalých připojeních a zařízeních s nízkou RAM; pozadí vypadá hranaté."
-  },
   "portalAnimations": {
     "title": "Animované portály",
     "content": "Animuje portály pomocí GPU simulace částic podle efektů ze hry. Simulují se jen portály na obrazovce. Vypněte na slabých GPU nebo pokud se posouvání mapy zadrhává. Projeví se okamžitě, bez obnovení stránky."
@@ -5852,10 +5848,6 @@
       "progress_hut_b": "Experimentální hůlka (Requirements)",
       "secret_null": "Nullifying Altar"
     }
-  },
-  "hdRenderer": {
-    "title": "HD vykreslování",
-    "content": "Používá GPU pro detailní terén na generovaných mapách. Ve výchozím nastavení zapnuto. Znovu načte mapu. Obrázky denních map se nemění."
   },
   "startup": {
     "failed": "Noitamap se nepodařilo spustit. Obnovte stránku a zkuste to znovu.",

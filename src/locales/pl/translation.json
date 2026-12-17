@@ -5208,10 +5208,6 @@
     "title": "Nie dodawaj stworzeń",
     "content": "Pomija wrogów/stworzenia wszędzie - nie są dodawane do mapy ani wyświetlane w wyszukiwaniu. Znacznie zmniejsza liczbę znaczników (~32k POI z dziennego seeda to stworzenia)."
   },
-  "simplisticBackground": {
-    "title": "Użyj uproszczonego tła mapy",
-    "content": "Zamień kafelki tła mapy przesyłanej strumieniowo na mały, płaski obraz dla każdego świata równoległego. Duża przepustowość/oszczędność pamięci na wolnych połączeniach i urządzeniach z małą ilością pamięci RAM; tło wygląda blokowo."
-  },
   "portalAnimations": {
     "title": "Animowane portale",
     "content": "Animuje portale za pomocą symulacji cząsteczek na GPU odtwarzającej efekty z gry. Symulowane są tylko portale widoczne na ekranie. Wyłącz na słabych GPU lub gdy przesuwanie mapy jest ociężałe. Działa natychmiast, bez przeładowania."
@@ -5852,10 +5848,6 @@
       "progress_hut_b": "Eksperymentalna różdżka (Requirements)",
       "secret_null": "Ołtarz unieważniania"
     }
-  },
-  "hdRenderer": {
-    "title": "Renderowanie HD",
-    "content": "Używa GPU do wyświetlania szczegółowego terenu na generowanych mapach. Domyślnie włączone. Ponownie ładuje mapę. Obrazy map dziennych pozostają bez zmian."
   },
   "startup": {
     "failed": "Nie udało się uruchomić Noitamap. Odśwież stronę i spróbuj ponownie.",

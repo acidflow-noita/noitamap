@@ -2,7 +2,7 @@ import { AppOSD, type ZoomPos } from './app_osd';
 import { isDynamicMap, startMapVersionCheck } from './data_sources/tile_data';
 import { openingURL } from './data_sources/url';
 import { generationToken, startInitialDaily } from './initial-daily';
-import { getStoredRenderer, isInstantTerrainEnabled } from './renderer_settings';
+import { clearRetiredMapSettings, getStoredRenderer, isInstantTerrainEnabled } from './renderer_settings';
 import { warmOpeningWorkers } from './opening-workers';
 import { measureMapReload, showStartupFailure, startWhenReady } from './startup';
 import { negotiateTabHandoff } from './tab-coordinator';
@@ -25,6 +25,7 @@ async function openViewer(mount: HTMLElement, versions: ReturnType<typeof startM
 const handoff = negotiateTabHandoff();
 startWhenReady(async () => {
   if (!await handoff) return;
+  clearRetiredMapSettings();
   const route = openingURL();
   const mount = assertElementById('osContainer', HTMLElement);
   // Ownership is settled. Overlap the existing version probes with the module

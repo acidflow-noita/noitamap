@@ -5208,10 +5208,6 @@
     "title": "Jangan tambahkan makhluk",
     "content": "Lewati musuh/makhluk di mana saja - tidak ditambahkan ke peta dan tidak muncul di pencarian. Sangat mengurangi jumlah penanda (~32k POI seed harian adalah makhluk)."
   },
-  "simplisticBackground": {
-    "title": "Gunakan latar belakang peta yang sederhana",
-    "content": "Ganti ubin latar belakang peta yang dialirkan dengan gambar datar kecil per dunia paralel. Penghemat bandwidth/memori besar pada koneksi lambat dan perangkat dengan RAM rendah; latar belakang terlihat kotak-kotak."
-  },
   "portalAnimations": {
     "title": "Portal beranimasi",
     "content": "Menganimasikan portal dengan simulasi partikel GPU dari efek dalam game. Hanya portal yang terlihat di layar yang disimulasikan. Matikan pada GPU lemah atau jika menggeser peta terasa lambat. Berlaku seketika, tanpa muat ulang."
@@ -5852,10 +5848,6 @@
       "progress_hut_b": "Tongkat eksperimental (Persyaratan)",
       "secret_null": "Nullifying Altar"
     }
-  },
-  "hdRenderer": {
-    "title": "Perender HD",
-    "content": "Menggunakan GPU untuk medan yang mendetail pada peta yang dihasilkan. Aktif secara bawaan. Memuat ulang peta. Gambar peta harian tidak berubah."
   },
   "startup": {
     "failed": "Noitamap tidak dapat dimulai. Muat ulang halaman untuk mencoba lagi.",

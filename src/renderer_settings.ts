@@ -1,5 +1,4 @@
 const RENDERER_STORAGE_KEY = 'noitamap-renderer';
-const HD_RENDERER_STORAGE_KEY = 'noitamap-hd-renderer';
 
 export type RendererType = 'canvas' | 'webgl';
 
@@ -56,42 +55,19 @@ export function isGLTerrainEnabled(): boolean {
   return fullPixelTerrainForBake;
 }
 
-/** Live GPU detail defaults on. Keep old diagnostic links usable, without
- * reviving the unrelated, slow offline-pyramid preference. */
-export function isHDRendererEnabled(): boolean {
-  if (typeof window !== 'undefined') {
-    const override = new URLSearchParams(window.location?.search ?? '').get('terrain');
-    if (override === 'gpu') return true;
-    if (override === 'approx') return false;
-  }
+// Older clients could persist an approximate renderer or a flat background.
+// Clear only those obsolete preferences. No rendering decision reads them.
+export function clearRetiredMapSettings(): void {
   try {
-    return localStorage.getItem(HD_RENDERER_STORAGE_KEY) !== 'false';
-  } catch {
-    return true;
-  }
-}
-
-export function setHDRendererEnabled(enabled: boolean): void {
-  let persisted = false;
-  try {
-    localStorage.setItem(HD_RENDERER_STORAGE_KEY, String(enabled));
-    persisted = true;
-  } catch {
-    // Keep the choice through the required reload even if storage is blocked.
-  }
-  if (typeof window !== 'undefined') {
-    const url = new URL(window.location.href);
-    if (persisted) url.searchParams.delete('terrain');
-    else url.searchParams.set('terrain', enabled ? 'gpu' : 'approx');
-    window.history.replaceState(window.history.state, '', url);
-  }
+    localStorage.removeItem('noitamap-hd-renderer');
+    localStorage.removeItem('noitamap-simplistic-background');
+  } catch { /* Private windows can deny access to storage. */ }
 }
 
 /** GPU pixels at the requested display resolution, independent of the offline
  * native-resolution pyramid renderer. Native entrypoints select their mode. */
 export function isInstantTerrainEnabled(): boolean {
-  return !fullPixelTerrainForBake && typeof window !== 'undefined' &&
-    isHDRendererEnabled();
+  return !fullPixelTerrainForBake && typeof window !== 'undefined';
 }
 
 /** Generation, worker data, material tables and cache identities must all use

@@ -18,7 +18,6 @@ vi.mock('../src/i18n', () => ({ default: { t: (_key: string, options: any) => op
 vi.mock('i18next', () => ({ default: { t: (_key: string, options: any) => options?.defaultValue ?? '' } }));
 vi.mock('../src/data_sources/tile_data', () => ({ fetchMapVersions: vi.fn(), getTileData: vi.fn() }));
 vi.mock('../src/light-mode', () => ({ isLightMode: () => false }));
-vi.mock('../src/simplistic-background', () => ({ isSimplisticBackground: () => false }));
 
 class Popover {
   static instances = new Map<Element, Popover>();

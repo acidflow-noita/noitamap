@@ -40,7 +40,7 @@ const createBridge = new Function('exports', 'attachBiomeBackgroundLayer', '_bgL
   const dynamicTiledImages = new Set();
   let dynamicOverlayElements = [], dynamicBlobUrls = [], activeOrbTargets = [];
   const isGLTerrainEnabled = () => false, isInstantTerrainEnabled = () => false, isLightMode = () => false;
-  const isSimplisticBackground = () => false, capturedWaterMap = () => null;
+  const capturedWaterMap = () => null;
   const clearPortalAnimations = () => {}, clearInstantTerrain = () => {}, clearTerrainPngEncoders = () => {};
   const getActiveSunUnlocks = () => [], prepareVisibleSuns = () => undefined;
   const clearLiquidWobble = () => {};

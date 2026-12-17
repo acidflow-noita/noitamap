@@ -1,12 +1,12 @@
 import { isSkipCreatures } from '../skip-creatures';
 import { isSpoilerFree } from '../spoiler-free';
-import { isSimplisticBackground } from '../simplistic-background';
 import { MapImageCache } from './map-image-cache';
 import type { MapSurfaces } from './terrain-display';
 
 export function openingKey(world: string) {
   const query = new URLSearchParams(window.location.search);
-  return JSON.stringify([world, isSimplisticBackground(), isSkipCreatures(), isSpoilerFree(),
+  // Keep the old full-background cache key and exclude flat images.
+  return JSON.stringify([world, false, isSkipCreatures(), isSpoilerFree(),
     query.get('sun'), query.get('weatherAt')]);
 }
 
