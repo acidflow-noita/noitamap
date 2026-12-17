@@ -5206,7 +5206,7 @@
   },
   "skipCreatures": {
     "title": "Keine Kreaturen hinzufügen",
-    "content": "Überspringt Feinde/Kreaturen überall - sie werden weder zur Karte hinzugefügt noch in der Suche angezeigt. Reduziert die Anzahl der Marker drastisch (~32k der POIs des täglichen Seeds sind Kreaturen). Auf kleinen Bildschirmen standardmäßig aktiviert."
+    "content": "Überspringt Feinde/Kreaturen überall - sie werden weder zur Karte hinzugefügt noch in der Suche angezeigt. Reduziert die Anzahl der Marker drastisch (~32k der POIs des täglichen Seeds sind Kreaturen)."
   },
   "simplisticBackground": {
     "title": "Einfachen Kartenhintergrund verwenden",

@@ -5431,7 +5431,7 @@
   },
   "skipCreatures": {
     "title": "Don't add creatures",
-    "content": "Skip enemies/creatures everywhere — they're not added to the map and not surfaced in search. Massively reduces marker count (~32k of the daily seed's POIs are creatures). On by default on small screens."
+    "content": "Skip enemies/creatures everywhere — they're not added to the map and not surfaced in search. Massively reduces marker count (~32k of the daily seed's POIs are creatures)."
   },
   "simplisticBackground": {
     "title": "Use simplistic map background",

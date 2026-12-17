@@ -5206,7 +5206,7 @@
   },
   "skipCreatures": {
     "title": "Nie dodawaj stworzeń",
-    "content": "Pomija wrogów/stworzenia wszędzie - nie są dodawane do mapy ani wyświetlane w wyszukiwaniu. Znacznie zmniejsza liczbę znaczników (~32k POI z dziennego seeda to stworzenia). Domyślnie włączone na małych ekranach."
+    "content": "Pomija wrogów/stworzenia wszędzie - nie są dodawane do mapy ani wyświetlane w wyszukiwaniu. Znacznie zmniejsza liczbę znaczników (~32k POI z dziennego seeda to stworzenia)."
   },
   "simplisticBackground": {
     "title": "Użyj uproszczonego tła mapy",

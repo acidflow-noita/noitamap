@@ -5206,7 +5206,7 @@
   },
   "skipCreatures": {
     "title": "Lägg inte till varelser",
-    "content": "Hoppar över fiender/varelser överallt - de läggs inte till på kartan och visas inte i sökningen. Minskar antalet markörer avsevärt (~32k av det dagliga seedets POI:er är varelser). Aktiverat som standard på små skärmar."
+    "content": "Hoppar över fiender/varelser överallt - de läggs inte till på kartan och visas inte i sökningen. Minskar antalet markörer avsevärt (~32k av det dagliga seedets POI:er är varelser)."
   },
   "simplisticBackground": {
     "title": "Använd förenklad kartbakgrund",

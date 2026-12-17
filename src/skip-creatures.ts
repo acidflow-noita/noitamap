@@ -1,22 +1,10 @@
-/**
- * skip-creatures.ts
- *
- * "Skip creatures" = don't render `enemies`/`props` POIs as markers on the
- * map. Massively reduces marker count (the daily seed has ~32k creatures vs
- * ~9k everything else) which helps slow devices stay responsive.
- *
- * Persisted in localStorage. Default ON for mobile, OFF for desktop.
- */
-
+/** Keep creature markers and search results unless the user opts out.
+ * Light mode independently limits the map to the main world. */
 const STORAGE_KEY = "noitamap-skip-creatures";
 
-const defaultEnabled =
-  typeof window !== "undefined" &&
-  typeof window.matchMedia === "function" &&
-  window.matchMedia("(max-width: 768px)").matches;
-
-const stored = localStorage.getItem(STORAGE_KEY);
-let _enabled: boolean = stored === null ? defaultEnabled : stored === "1";
+let _enabled = false;
+try { _enabled = globalThis.localStorage?.getItem(STORAGE_KEY) === "1"; }
+catch { /* Storage is optional on embedded and private maps. */ }
 
 const _listeners: ((enabled: boolean) => void)[] = [];
 
@@ -26,7 +14,8 @@ export function isSkipCreatures(): boolean {
 
 export function setSkipCreatures(enabled: boolean): void {
   _enabled = enabled;
-  localStorage.setItem(STORAGE_KEY, enabled ? "1" : "0");
+  try { globalThis.localStorage?.setItem(STORAGE_KEY, enabled ? "1" : "0"); }
+  catch { /* Keep the session preference. */ }
   for (const fn of _listeners) fn(enabled);
 }
 

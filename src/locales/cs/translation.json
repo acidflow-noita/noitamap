@@ -5206,7 +5206,7 @@
   },
   "skipCreatures": {
     "title": "Nepřidávat tvory",
-    "content": "Přeskočí nepřátele/tvory všude - nejsou přidáni na mapu ani se nezobrazí ve vyhledávání. Výrazně snižuje počet značek (~32k POI denního seedu jsou tvorové). Standardně zapnuto na malých obrazovkách."
+    "content": "Přeskočí nepřátele/tvory všude - nejsou přidáni na mapu ani se nezobrazí ve vyhledávání. Výrazně snižuje počet značek (~32k POI denního seedu jsou tvorové)."
   },
   "simplisticBackground": {
     "title": "Používat zjednodušené pozadí mapy",

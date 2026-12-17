@@ -5206,7 +5206,7 @@
   },
   "skipCreatures": {
     "title": "Ne pas ajouter de créatures",
-    "content": "Ignore les ennemis/créatures partout - ils ne sont pas ajoutés à la carte ni présentés dans la recherche. Réduit massivement le nombre de marqueurs (~32k des POI du seed quotidien sont des créatures). Activé par défaut sur les petits écrans."
+    "content": "Ignore les ennemis/créatures partout - ils ne sont pas ajoutés à la carte ni présentés dans la recherche. Réduit massivement le nombre de marqueurs (~32k des POI du seed quotidien sont des créatures)."
   },
   "simplisticBackground": {
     "title": "Utiliser un arrière-plan de carte simpliste",

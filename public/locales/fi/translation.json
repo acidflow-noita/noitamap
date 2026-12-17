@@ -5206,7 +5206,7 @@
   },
   "skipCreatures": {
     "title": "Älä lisää olentoja",
-    "content": "Ohittaa viholliset/olennot kaikkialla - niitä ei lisätä kartalle eikä haku löydä niitä. Vähentää merkittävästi merkkien määrää (~32k päivittäisen seedin POIsta on olentoja). Oletuksena päällä pienissä näytöissä."
+    "content": "Ohittaa viholliset/olennot kaikkialla - niitä ei lisätä kartalle eikä haku löydä niitä. Vähentää merkittävästi merkkien määrää (~32k päivittäisen seedin POIsta on olentoja)."
   },
   "simplisticBackground": {
     "title": "Käytä yksinkertaista karttataustaa",

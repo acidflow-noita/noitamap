@@ -5206,7 +5206,7 @@
   },
   "skipCreatures": {
     "title": "Não adicionar criaturas",
-    "content": "Ignora inimigos/criaturas em todo lugar - não são adicionados ao mapa nem aparecem na busca. Reduz drasticamente o número de marcadores (~32k dos POIs da seed diária são criaturas). Ativado por padrão em telas pequenas."
+    "content": "Ignora inimigos/criaturas em todo lugar - não são adicionados ao mapa nem aparecem na busca. Reduz drasticamente o número de marcadores (~32k dos POIs da seed diária são criaturas)."
   },
   "simplisticBackground": {
     "title": "Usar um fundo de mapa simplista",
