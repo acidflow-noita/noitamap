@@ -9,6 +9,7 @@ import { cameraPixelDelta, readCameraMatrix } from './portals/geometry';
 import { installCanvasRecovery, loadRasterTile, PIXEL_MAP_DRAW_OPTIONS } from './osd-pixel-rendering';
 import { installTileContinuity } from './osd-tile-continuity';
 import { installTerrainAdmission } from './osd-terrain-admission';
+import { installTransitionBackdrop } from './telescope/transition-backdrop';
 import { installStaticBackgroundResidency } from './osd-static-background';
 import { installOffscreenRedrawGuard } from './osd-offscreen-redraw';
 import { skyMode } from './sky/modes';
@@ -115,6 +116,7 @@ export class AppOSD {
     installTerrainAdmission(this.viewer);
     installStaticBackgroundResidency(this.viewer);
     installOffscreenRedrawGuard(this.viewer, () => isDynamicMap(this.mapName));
+    installTransitionBackdrop(this.viewer);
 
     // Mobile layout can give OSD a one-pixel container on the opening frame.
     // Its resize scales that old camera by the screen diagonals. Reframe

@@ -144,6 +144,7 @@ export function createPixelSceneTileSource(options: {
   let pendingArt = false, frameArea: EdgeBounds | undefined;
   source.__sceneFrameReady = (width: number, height: number) =>
     !destroyed && !pendingArt && (!edges || !frameArea || edges.ready(frameArea, width, height, true));
+  source.waitingForTerrain = () => options.canDraw?.() === false;
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     frameArea = undefined;
     pendingArt = destroyed || options.canDraw?.() === false;

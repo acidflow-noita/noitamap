@@ -45,6 +45,7 @@ import { assignPoiIds } from './telescope/poi-ids';
 import { connectMarkerScans, loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
 import { warmMarkerPainter } from './telescope/marker-art';
 import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
+import { beginTransitionBackdrop } from './telescope/transition-backdrop';
 import { applyOrbCollection } from './telescope/orb-collection';
 import { sendInventoryPages, type WorldInventory } from './telescope/world-inventory';
 import { sharePOIPages, type SharedPOIPages } from './telescope/generation-page';
@@ -300,11 +301,16 @@ export async function runDynamicMap(
   opts: DynamicMapOptions,
 ): Promise<GenerationResult | null> {
   const myToken = beginDynamicRequest();
+  let releaseBackdrop: (() => void) | undefined;
   try {
     opts.onRequestStateChange?.(true);
     if (myToken !== generationToken) return null;
+    if (!isDailyParam && currentSeed !== null && currentSeed !== seed && !opts.ngPlus &&
+        (opts.gameMode ?? 'normal') === 'normal' && !isLightMode() && useParallelPipeline())
+      releaseBackdrop = beginTransitionBackdrop(opts.viewer, dynamicRequestSignal());
     return await runDynamicMapRequest(seed, isDailyParam, opts, myToken);
   } finally {
+    releaseBackdrop?.();
     if (myToken === generationToken) opts.onRequestStateChange?.(false);
   }
 }

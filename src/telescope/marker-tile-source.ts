@@ -220,6 +220,7 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     return pending;
   };
   source.destroy = () => { destroyed = true; releaseBatch(); detach?.(); art?.dispose(); viewportSprites = undefined; };
+  source.waitingForTerrain = () => canDraw?.() === false;
   source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
     projected = false;
     if (destroyed || canDraw?.() === false) return true;

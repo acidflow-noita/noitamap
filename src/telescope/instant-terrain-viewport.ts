@@ -940,6 +940,7 @@ export function createInstantTerrainViewport(options: {
   };
   Object.defineProperty(source, 'isDisposed', { get: () => destroyed });
   // Also used by artwork drawn immediately below terrain in the same OSD pass.
+  source.waitingForTerrain = () => !destroyed && !signal.aborted && !painted && !directOpening && !frame;
   source.canPresentTerrain = () => !destroyed && !signal.aborted &&
     (painted || (!!frame && hasDetail(planInstantTerrainViewport(vp, bounds))));
   source.isInstantTerrainBusy = () => !destroyed && !signal.aborted && (!!active && !active.ahead || !!pending && !pending.ahead);
