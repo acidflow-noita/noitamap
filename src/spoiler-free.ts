@@ -6,20 +6,22 @@
  * - Spell sprites → spell:_unidentified, label "Spell"
  * - Everything else → spell:_unidentified, label "Something"
  * - Popups show no detailed data (no spells, materials, contents, etc.)
- * - Persisted in localStorage, ON by default
+ * - Persisted in localStorage, off by default
  */
+
+import { isBakedSeedView, onBakedSeedChange } from "./baked-seed-view";
+export { isBakedSeedView, setBakedSeedView } from "./baked-seed-view";
 
 const STORAGE_KEY = "noitamap-spoiler-free";
 
 // Default to OFF — users who want to hide spoilers toggle it on
 const stored = localStorage.getItem(STORAGE_KEY);
 let _enabled: boolean = stored === null ? false : stored === "1";
-let _bakedView = false;
 
 const _listeners: ((enabled: boolean) => void)[] = [];
 
 export function isSpoilerFree(): boolean {
-  return _enabled && !_bakedView;
+  return _enabled && !isBakedSeedView();
 }
 
 export function setSpoilerFree(enabled: boolean): void {
@@ -94,17 +96,7 @@ export function applySpoilerFree(
   return result;
 }
 
-/** A baked image already contains identities. Suspend (do not erase) the
- * user's preference so it becomes effective again on an unbaked map. */
-export function isBakedSeedView(): boolean { return _bakedView; }
-export function setBakedSeedView(baked: boolean): void {
-  const previous = isSpoilerFree();
-  _bakedView = baked;
+onBakedSeedChange(() => {
   _sfCache.clear();
-  if (isSpoilerFree() !== previous) for (const listener of _listeners) listener(isSpoilerFree());
-}
-// Installed at module initialization, before the fast baked probe can finish.
-// This also handles baked maps selected before the navbar controls are ready.
-if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("bakedSeedChange", ((event: CustomEvent) => setBakedSeedView(!!event.detail?.baked)) as EventListener);
-}
+  if (_enabled) for (const listener of _listeners) listener(isSpoilerFree());
+});

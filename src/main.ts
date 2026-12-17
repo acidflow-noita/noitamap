@@ -1615,37 +1615,26 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     popover?.dispose();
     if (!baked) new bootstrap.Popover(label);
   };
-  updateSpoilerControlVisibility(isBakedSeedView());
-  // Baked seeds flatten wand/spell/item identities into the DZI pixels, so
-  // spoiler-free cannot strip them — hide the ineffective control. The saved
-  // preference is suspended (not cleared) while the baked map is active. Event fired by dynamic-map.ts whenever the baked state of
-  // the current view changes.
-  window.addEventListener("bakedSeedChange", ((e: CustomEvent) => {
-    const baked = !!e.detail?.baked;
+  const skipCreaturesToggle = document.querySelector<HTMLInputElement>("#skipCreaturesToggle");
+  function syncMarkerControls(baked: boolean) {
     bakedViewActive = baked;
     loadingProgress.setBaked(baked);
-
     updateSpoilerControlVisibility(baked);
-
-    // Published Daily markers cannot be removed from the baked images.
-    const perfToggles: [string, string, string][] = [
-      ["skipCreaturesToggle", "skipCreaturesPopover", "skipCreatures.content"],
-    ];
-    for (const [toggleId, popoverId, defaultContentKey] of perfToggles) {
-      const toggle = document.getElementById(toggleId) as HTMLInputElement | null;
-      const host = document.getElementById(popoverId);
-      if (!toggle || !host) continue;
-      toggle.disabled = baked;
-      const featureKey = host.getAttribute("data-i18n-content-feature");
-      const contentKey = baked ? "spoilerFree.unavailableDaily" : defaultContentKey;
-      const opts = baked && featureKey ? { feature: i18next.t(featureKey) } : undefined;
-      host.setAttribute("data-i18n-content", contentKey);
-      host.setAttribute("data-bs-content", i18next.t(contentKey, opts as any) as string);
-      const existing = bootstrap.Popover.getInstance(host);
-      if (existing) existing.dispose();
-      new bootstrap.Popover(host);
-    }
-  }) as EventListener);
+    const seed = document.querySelector<HTMLInputElement>("#dynamicSeedInput");
+    if (seed && !classicLocked) seed.style.webkitTextSecurity = isSpoilerFree() ? "disc" : "none";
+    if (!skipCreaturesToggle) return;
+    skipCreaturesToggle.checked = isSkipCreatures();
+    skipCreaturesToggle.disabled = baked;
+    const host = document.getElementById("skipCreaturesPopover");
+    if (!host) return;
+    const contentKey = baked ? "spoilerFree.unavailableDaily" : "skipCreatures.content";
+    host.dataset.i18nContent = contentKey;
+    host.dataset.bsContent = i18next.t(contentKey, { feature: i18next.t("skipCreatures.title") });
+    bootstrap.Popover.getInstance(host)?.dispose();
+    new bootstrap.Popover(host);
+  }
+  syncMarkerControls(isBakedSeedView());
+  window.addEventListener("bakedSeedChange", () => syncMarkerControls(isBakedSeedView()));
   if (spoilerFreeToggle) {
     spoilerFreeToggle.addEventListener("change", () => {
       setSpoilerFree(spoilerFreeToggle.checked);
@@ -1680,12 +1669,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     });
   }
 
-  // "Don't add creatures" toggle — strips enemy/prop POIs from the marker
-  // layer. Doesn't need a full reload (no biome/PW change), but we re-render
-  // so the marker layer rebuilds without enemies.
-  const skipCreaturesToggle = document.getElementById("skipCreaturesToggle") as HTMLInputElement | null;
   if (skipCreaturesToggle) {
-    skipCreaturesToggle.checked = isSkipCreatures();
     skipCreaturesToggle.addEventListener("change", () => {
       setSkipCreatures(skipCreaturesToggle.checked);
       skipCreaturesToggle.blur();

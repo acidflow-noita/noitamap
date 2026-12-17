@@ -14,6 +14,22 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 describe("baked seed spoiler preference", () => {
+  it("keeps visible baked creatures searchable and clickable without forgetting the live preference", async () => {
+    localStorage.setItem("noitamap-skip-creatures", "1");
+    const { isSkipCreatures, onSkipCreaturesChange } = await import("../src/skip-creatures");
+    const changed = vi.fn();
+    onSkipCreaturesChange(changed);
+    expect(isSkipCreatures()).toBe(true);
+    const change = (baked: boolean) => window.dispatchEvent(new CustomEvent("bakedSeedChange", { detail: { baked } }));
+    change(true);
+    change(true);
+    expect(isSkipCreatures()).toBe(false);
+    expect(localStorage.getItem("noitamap-skip-creatures")).toBe("1");
+    change(false);
+    expect(isSkipCreatures()).toBe(true);
+    expect(changed.mock.calls).toEqual([[false], [true]]);
+  });
+
   it("suspends rather than erases the saved preference on a baked seed", async () => {
     localStorage.setItem("noitamap-spoiler-free", "1");
     const policy = await import("../src/spoiler-free");
