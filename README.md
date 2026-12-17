@@ -167,6 +167,18 @@ Linux EGL is installed, ownership exclusions, native textures, alpha-aware mip
 reduction, matching overlaps and cache reuse. These checks do not replace manual
 browser inspection or constitute complete simulation of Noita's runtime.
 
+### Bake the classic Regular map
+
+Use Node 24 from the repository root. The first command builds the full terrain and decorations for the original Regular seed using normal play rules. The default `regular` mode remains the Daily baker.
+
+```bash
+node build_scripts/build-full-pixel-bake.mjs --mode=classic --seed=786433191 --out=task/classic/bake --concurrency=12 --resume
+node tests/helpers/verify-native-daily-bake.mjs task/classic/bake
+UV_THREADPOOL_SIZE=16 node --import tsx build_scripts/bake-classic-map.mjs task/classic/bake task/classic/captures task/classic/tiles 12
+```
+
+Place the three matching Regular background snapshots under `captures/{left,middle,right}/v1/`, each with its original `maps/`, `regular-background.json` and `currentVersion.txt`. The last command checks their digests against the local catalog, reconstructs the sky at the recorded start time, composites the terrain and both Moons at native resolution, then reduces the finished image for levels 16 through 0. It checks each lossless WebP against its input and compares shared columns across worlds. The destination must be new. The three directories are local Pages snapshots. Publication and switching the viewer are separate steps.
+
 ### Compare against the captured engine map
 
 The Regular capture at seed **786433191** is the geometry ground truth. The

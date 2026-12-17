@@ -45,7 +45,10 @@ const args = Object.fromEntries(
   }),
 );
 const mode = String(args.mode ?? "regular");
-if (!["regular", "nightmare", "ng-plus"].includes(mode)) throw new Error("Unsupported bake mode: " + mode);
+if (!["regular", "nightmare", "ng-plus", "classic"].includes(mode)) throw new Error("Unsupported bake mode: " + mode);
+const capture = mode === "classic" ? "regular" : mode;
+if (mode === "classic" && (typeof args.seed !== "string" || !/^\d+$/.test(args.seed) || args["patch-from"]))
+  throw new Error("A classic map requires a full bake with an explicit --seed");
 const backend = String(args.backend || "cpu");
 if (!["cpu", "gpu"].includes(backend)) throw new Error("backend must be cpu or gpu");
 let gpuInfo = null;
@@ -214,7 +217,7 @@ for (const file of [
   "lib/noita-telescope-vm/data/material_atlas.bin",
   "lib/noita-telescope-vm/data/material_atlas.json",
   ...["art.ts", "biome-grade.ts", "mountain-panorama.ts", "overview.ts", "parallax.ts", "start-state.ts",
-    "sky-art.bin", mode + "-sky-overview.bin"].map(file => "src/sky/" + file),
+    "sky-art.bin", capture + "-sky-overview.bin"].map(file => "src/sky/" + file),
 ])
   fingerprint.update(await readFile(resolve(root, file)));
 const codeHash = fingerprint.digest("hex").slice(0, 16);
@@ -467,7 +470,7 @@ if (baseline) {
   if (Number.isSafeInteger(archivedSkyStartedAt) && (middle.skyOverviewVersion ?? 0) < skyOverviewVersion) {
     if (middle.skyStartedAt !== archivedSkyStartedAt) throw Error("Archived sky clocks disagree");
     const { bakeSkyOverview } = await import("./bake-sky-overview.mjs");
-    const image = await bakeSkyOverview(seed, archivedSkyStartedAt, mode, ngPlus);
+    const image = await bakeSkyOverview(seed, archivedSkyStartedAt, capture, ngPlus);
     const path = "middle/" + bakedSkyOverviewName(seed, archivedSkyStartedAt);
     await atomicWrite(resolve(delta, path), image);
     skyOverview = { version: skyOverviewVersion, startedAt: archivedSkyStartedAt, path,
@@ -581,7 +584,7 @@ try {
     if (verified + 4 + Number(includeSky) > 20000) throw new Error(`${world} exceeds the publication file budget`);
     if (includeSky) {
       const { bakeSkyOverview } = await import("./bake-sky-overview.mjs");
-      await atomicWrite(resolve(publish, world, bakedSkyOverviewName(seed, skyStartedAt)), await bakeSkyOverview(seed, skyStartedAt, mode, ngPlus));
+      await atomicWrite(resolve(publish, world, bakedSkyOverviewName(seed, skyStartedAt)), await bakeSkyOverview(seed, skyStartedAt, capture, ngPlus));
     }
     const descriptor = {
       Image: {

@@ -48,6 +48,16 @@ describe("native bake explicitly selects final pixels, independently of the publ
     expect(getItem).not.toHaveBeenCalled();
   });
 
+  it("renders the classic seed as a normal game with both parallel worlds", async () => {
+    const stop = new Error("generation boundary");
+    generateDynamicMap.mockRejectedValue(stop);
+    await expect(prepareBake(786433191, "classic")).rejects.toBe(stop);
+    expect(generateDynamicMap).toHaveBeenCalledWith({
+      seed: 786433191, gameMode: "normal", ngPlus: 0, dailySeed: false,
+      unlocks: null, parallelWorlds: [0, -1, 1],
+    });
+  });
+
   it("selects final pixels before initializing a separate render worker", async () => {
     expect(isGLTerrainEnabled()).toBe(false);
     const stop = new Error("asset-loading boundary");

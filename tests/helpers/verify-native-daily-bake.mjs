@@ -64,7 +64,13 @@ function addSample(x, y, reason) {
 }
 for (const [key, source] of Object.entries(snapshot.sceneData.sources)) {
   if (!source.backgroundArt) continue;
+  // The capsule uses temple art. Entrance pieces are cropped directly
+  // from game PNGs and carry their crop bounds in the exported scene key.
+  const crop = /^(mountain\/[a-z0-9_]+_background)\/(\d+),(\d+),(\d+),(\d+)$/.exec(key);
   const bgPath =
+    (key === "snowcastle/altar_snowcastle_capsule"
+      ? "data/biome_impl/temple/altar_snowcastle_capsule_background.png"
+      : crop ? "data/biome_impl/" + crop[1] + ".png" : null) ??
     SCENE_BACKGROUNDS[key] ??
     (key.startsWith("snowcastle_cavern/")
       ? SCENE_BACKGROUNDS[key.replace("snowcastle_cavern/", "snowcastle/")]
@@ -74,7 +80,12 @@ for (const [key, source] of Object.entries(snapshot.sceneData.sources)) {
     .file(bgPath.replace("data/backgrounds/", "data/"))
     .async("uint8array");
   // Decode authored PNG samples independently, without Photoshop ICC conversion.
-  const native = await sharp(bytes, { ignoreIcc: true })
+  const image = sharp(bytes, { ignoreIcc: true });
+  if (crop) {
+    const [left, top, width, height] = crop.slice(2).map(Number);
+    image.extract({ left, top, width, height });
+  }
+  const native = await image
     .ensureAlpha()
     .raw()
     .toBuffer();

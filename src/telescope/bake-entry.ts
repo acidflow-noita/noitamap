@@ -12,7 +12,7 @@ import {
 
 /** Exactly one seed/POI generation. Main and vertical terrain data are exported
  * read-only to all native renderer workers rather than regenerated per tile. */
-export async function prepareBake(seed: number, mode: "regular" | "nightmare" | "ng-plus" = "regular", skyStartedAt?: number) {
+export async function prepareBake(seed: number, mode: "regular" | "nightmare" | "ng-plus" | "classic" = "regular", skyStartedAt?: number) {
   // Offline baking must select the full generation fork explicitly. Browser
   // preferences (including old saved opt-ins) no longer control this mode.
   setFullPixelTerrainForBake(true);
@@ -22,9 +22,9 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
     skyStartedAt,
     gameMode: mode === "nightmare" ? "nightmare" : "normal",
     ngPlus: mode === "ng-plus" ? 1 : 0,
-    dailySeed: mode !== "nightmare",
+    dailySeed: mode === "regular" || mode === "ng-plus",
     unlocks: null,
-    parallelWorlds: mode === "regular" ? [0, -1, 1] : captureWorlds(mode, mode === "ng-plus"),
+    parallelWorlds: mode === "regular" || mode === "classic" ? [0, -1, 1] : captureWorlds(mode, mode === "ng-plus"),
   });
   const { serializeGenerationForBake } = await import("./baked-generation");
   const planes: Record<string, any> = {};
