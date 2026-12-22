@@ -2,6 +2,7 @@ import type { SceneArt, FlatSceneArt } from './scene-art-pack';
 import { packs, provenance } from 'virtual:noitamap-scene-assets';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
 import { loadSceneAssetOffThread, loadSceneInputsOffThread } from './scene-input-loader';
+import { unpackSceneInputs } from './unpack-scene-inputs';
 import { openingWorker } from '../opening-workers';
 import { decodeScenePixelRuns, type ScenePixelRuns } from './scene-pixel-runs';
 
@@ -43,7 +44,7 @@ export function prepareScenePixelInputs(inline = false): Promise<Record<string, 
       });
     progress = performance.now();
     const result = inline
-      ? await (await import('./unpack-scene-inputs')).unpackSceneInputs(data, pack.bytes, provenance)
+      ? await unpackSceneInputs(data, pack.bytes, provenance)
       : await loadSceneInputsOffThread(data, pack.bytes, provenance, () => openingWorker('pixels'));
     if (!result.fullPixels || Object.keys(result.data).length !== pack.scenes)
       throw new Error('Prepared scene pixel count differs');

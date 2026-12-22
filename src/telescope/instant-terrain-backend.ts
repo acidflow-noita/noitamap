@@ -1,4 +1,5 @@
 import { loadOnce } from './load-once';
+import { loadTelescopeModules } from './load-telescope';
 import { openingWorker, previousTerrain } from '../opening-workers';
 import { pipelineBudget, useParallelPipeline } from './parallel-pipeline';
 import type { IndexedMaterialGrid } from './terrain-upload-cache';
@@ -444,7 +445,7 @@ export function preloadPreviousTerrain(seed: number, key: string, revision: stri
     // atlas decode as well as the read, independently of the shader link.
     void Promise.allSettled([sharedTerrain(), viewportCompositor(), gpuReady(),
       import('./telescope-data-bridge').then(api => api.prefetchMaterialAtlas()),
-      import('./load-telescope').then(api => api.loadTelescopeModules(true))
+      loadTelescopeModules(true)
         .then(telescope => telescope.materialAtlasMod.initMaterialAtlas())]);
     return world as string;
   } catch { /* A private tab or blocked worker can use normal restoration. */ }

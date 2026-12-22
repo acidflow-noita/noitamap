@@ -46,16 +46,19 @@ async function compile(root: string, input = "index.html") {
   });
 }
 
-it("keeps live seed preloads while prioritizing large toolbar modules and stylesheets", () => {
+it("starts all static toolbar imports together after handoff and leaves optional imports alone", () => {
   const host = { hostType: "js", hostId: "build/map-entry-abcdef12.js" };
-  const roots = ["main", "vendor", "i18n", "bootstrap-ui", "attribution", "map-data-biome_boundries_py.tailwind", "dynamic-map"]
+  const roots = ["main", "vendor", "i18n", "bootstrap-ui", "initial-generation", "map-data-ui", "dynamic-map"]
     .map(name => `build/${name}-Ab-c_561.js`);
   const css = "build/main-A123456789.css";
-  const deps = [...roots, css, "build/vendor-png-a1234567.js", "build/vendor-osd-a1234567.js",
-    "build/map-data-biome_boundries_py-12345678.js", "build/generator-layout-12345678.js"];
-  expect(mapPreloads(roots[0], deps, host)).toEqual([...roots, css]);
+  const deps = [...roots, css, "build/vendor-png-a1234567.js", "build/marker-ui-12345678.js",
+    "build/overlays-12345678.js", "build/map-navigation-12345678.js"];
+  expect(mapPreloads(roots[0], deps, host)).toEqual(deps);
+  expect(mapPreloads("build/telescope-lib-abc12345.js", deps, host)).toEqual([]);
   expect(mapPreloads("build/initial-generation-abc12345.js", deps, host)).toEqual(deps);
   expect(mapPreloads("build/terrain-scenes-abc12345.js", deps, host)).toEqual(deps);
+  expect(mapPreloads("build/room-art-abc12345.js", deps, host)).toEqual(deps);
+  expect(mapPreloads("build/room-materials-abc12345.js", deps, host)).toEqual(deps);
   expect(mapPreloads("build/other-abc12345.js", deps, host)).toEqual([]);
   expect(mapPreloads(host.hostId, deps, { hostType: "html", hostId: "index.html" })).toEqual(deps);
   expect(mapPreloads(host.hostId, deps, { hostType: "html", hostId: "guess/index.html" })).toEqual([]);

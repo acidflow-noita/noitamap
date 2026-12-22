@@ -1,6 +1,6 @@
 import { isSpoilerFree, onSpoilerFreeChange } from '../spoiler-free';
 import { isPortalAnimations, onPortalAnimationsChange } from '../portal-animations';
-import type { PortalSeed } from './placements';
+import { collectPortals, type PortalSeed } from './placements';
 import type { PortalGPUOverlay, PortalGPUStats } from './overlay';
 import type { PortalBackgroundPatches } from './background-patches';
 import { prepareSunPreviews, SunOverlay, type SunPreviews } from './suns/overlay';
@@ -31,7 +31,7 @@ async function start(){
   const ticket=revision,viewer=owner,current=seed;
   publish({status:'loading',error:null,stats:null});
   try {
-    const [{PortalGPUOverlay,loadPortalResources,createGPURuntime},{collectPortals},{PortalBackgroundPatches}]=await Promise.all([import('./overlay'),import('./placements'),import('./background-patches')]);
+    const [{PortalGPUOverlay,loadPortalResources,createGPURuntime},{PortalBackgroundPatches}]=await Promise.all([import('./overlay'),import('./background-patches')]);
     if(ticket!==revision)return;
     const portals=collectPortals(current);
     backgrounds=new PortalBackgroundPatches(viewer,portals,error=>{if(ticket===revision)fail(error);});

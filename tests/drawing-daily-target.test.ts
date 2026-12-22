@@ -11,7 +11,7 @@ function visit(node: any) {
   forEachChild(node, visit);
 }
 visit(source);
-const build = new Function('app', 'runDynamicMapFromURL', transpileModule(`
+const build = new Function('app', 'runDynamicMapFromURL', 'classicLocked', transpileModule(`
   let pendingDynamicSeed: number | null = 12631;
   let drawingDailyRequest: { run?: Promise<unknown> } | undefined;
   const dynamicOpts = { viewer: 'fixture' };
@@ -20,12 +20,21 @@ const build = new Function('app', 'runDynamicMapFromURL', transpileModule(`
 `, { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText);
 afterEach(() => { history.replaceState(null, '', '/'); });
 
-function fixture(map: string) {
+function fixture(map: string, classicLocked = false) {
   const run = vi.fn().mockResolvedValue({ seed: 200 });
   const app = { getMap: () => map, setMap: vi.fn(async () => { map = 'dynamic-main-branch'; flow.handoff(); }) };
-  const flow = build(app, run);
+  const flow = build(app, run, classicLocked);
   return { flow, run, app };
 }
+it('keeps the Classic map and avoids a Daily download when locked', async () => {
+  history.replaceState(null, '', '/?m=r&x=-312&y=1354&z=1000');
+  const before = location.href;
+  const f = fixture('regular-main-branch', true);
+  expect(await f.flow.open()).toBe(false);
+  expect(f.app.setMap).not.toHaveBeenCalled();
+  expect(f.run).not.toHaveBeenCalled();
+  expect(location.href).toBe(before);
+});
 it('loads exactly one published Daily on a static-to-dynamic import', async () => {
   history.replaceState(null, '', '/?m=r&se=12631&seed=12631&nb=1&x=-312&y=1354&z=1000');
   const f = fixture('regular-main-branch');
