@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('i18next', () => ({ default: { t: (key: string) => key, on: vi.fn() } }));
 vi.mock('../src/data_sources/overlays', () => ({ isValidOverlayKey: () => false }));
 vi.mock('../src/data_sources/daily_seed', () => ({
-  fetchDailySeed: vi.fn(), fetchPreviousDailySeed: vi.fn(),
+  fetchDailySeed: vi.fn(), fetchPreviousDailySeed: vi.fn(), isKnownCustomSeed: vi.fn(),
   getCachedDailySeedIdentity: () => null, subscribeDailySeedIdentity: () => () => {},
 }));
-vi.mock('../src/renderer_settings', () => ({ shouldUseBakedTerrain: () => false, isInstantTerrainEnabled: () => false }));
+vi.mock('../src/renderer_settings', () => ({ shouldUseBakedTerrain: vi.fn(() => false), isInstantTerrainEnabled: () => false }));
 vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn(), cacheGeneration: vi.fn(async () => {}) }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ ensureTelescopeCacheVersion: vi.fn(async () => {}) }));
 vi.mock('../src/telescope/instant-terrain-backend', () => ({ preloadTerrainModules: vi.fn(), prewarmInstantTerrain: vi.fn(), releaseInstantTerrainBackend: vi.fn() }));
@@ -161,6 +161,41 @@ describe('toolbar state follows the current map request', () => {
     expect(map.getLastGenerationResult()?.seed).toBe(100);
     expect(requests.mock.calls).toEqual([[true], [false]]);
     edit('77'); expectBusy(false);
+  });
+
+  it('leaves Daily for a known custom seed without waiting for a metadata refresh', async () => {
+    button(controls[1]).click();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(map.getLastGenerationResult()?.seed).toBe(100);
+    vi.mocked((await import('../src/renderer_settings')).shouldUseBakedTerrain).mockReturnValue(true);
+    vi.mocked(daily.isKnownCustomSeed).mockImplementation(seed => seed === 42);
+    vi.mocked(daily.fetchDailySeed).mockClear().mockReturnValue(deferred<number>().promise);
+    vi.mocked(daily.fetchPreviousDailySeed).mockClear().mockReturnValue(deferred<number>().promise);
+    edit('42'); button(controls[0]).click();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(daily.fetchDailySeed).not.toHaveBeenCalled();
+    expect(daily.fetchPreviousDailySeed).not.toHaveBeenCalled();
+    expect(engine.generateDynamicMap).toHaveBeenLastCalledWith(expect.objectContaining({ seed: 42, dailySeed: false }));
+    expect(map.getLastGenerationResult()?.seed).toBe(42);
+    expect(new URL(location.href).searchParams.has('ds')).toBe(false);
+    expectBusy(false);
+  });
+
+  it('checks both unknown identities concurrently and still routes an entered Daily to its bake', async () => {
+    vi.mocked((await import('../src/renderer_settings')).shouldUseBakedTerrain).mockReturnValue(true);
+    const { probeBakedDZIs } = await import('../src/telescope/baked-dzi-loader');
+    vi.mocked(probeBakedDZIs).mockResolvedValue({ baked: false, reason: 'no publication' });
+    const pending = deferred<number>();
+    vi.mocked(daily.fetchDailySeed).mockReturnValueOnce(pending.promise);
+    edit('100'); button(controls[0]).click();
+    expect(daily.fetchPreviousDailySeed).toHaveBeenCalledOnce();
+    expect(engine.generateDynamicMap).not.toHaveBeenCalled();
+    pending.resolve(100);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(daily.fetchDailySeed).toHaveBeenCalledOnce();
+    expect(vi.mocked(probeBakedDZIs).mock.calls[0].slice(0, 2)).toEqual(['daily', 100]);
+    expect(new URL(location.href).searchParams.get('ds')).toBe('1');
+    expectBusy(false);
   });
 
   it('does not let an obsolete URL lookup reset a newer request', async () => {

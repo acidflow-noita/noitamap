@@ -5,6 +5,7 @@ import {
   fetchPreviousDailySeed,
   getCachedDailyComparisonTarget,
   getCachedDailySeedIdentity,
+  isKnownCustomSeed,
   getCachedDailySeed,
   getCachedPreviousDailySeed,
 } from "../src/data_sources/daily_seed";
@@ -80,6 +81,21 @@ it("does not label an inconsistent daily pointer pair as a valid comparison", as
   await fetchDailySeed();
   await fetchPreviousDailySeed();
   expect(getCachedDailyComparisonTarget(today)).toBeNull();
+  expect(isKnownCustomSeed(42)).toBe(false);
+});
+it("rules out a submitted number only with both published identities from this UTC day", async () => {
+  await fetchDailySeed();
+  expect(isKnownCustomSeed(42)).toBe(false);
+  await fetchPreviousDailySeed();
+  vi.advanceTimersByTime(65_000);
+  expect(isKnownCustomSeed(today)).toBe(false);
+  expect(isKnownCustomSeed(previous)).toBe(false);
+  expect(isKnownCustomSeed(42)).toBe(true);
+  const refreshing = fetchDailySeed(true);
+  expect(isKnownCustomSeed(42)).toBe(false);
+  await refreshing;
+  vi.setSystemTime(new Date("2026-09-18T00:00:00Z"));
+  expect(isKnownCustomSeed(42)).toBe(false);
 });
 it.each(["0", "1.5", "42garbage", "4294967296", "", "-1"])(
   "rejects invalid seed metadata %s instead of accepting a prefix",

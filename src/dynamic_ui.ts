@@ -517,7 +517,7 @@ async function onGenerateClick(): Promise<void> {
   try {
     updateURLWithSeed(seed, false);
     showLoadingStrip();
-    await runDynamicMap(seed, false, dynamicOpts);
+    await runDynamicMap(seed, false, { ...dynamicOpts, fromSeedInput: true });
   } catch (e) {
     console.error("[DynamicUI] Generate failed:", e);
   } finally {

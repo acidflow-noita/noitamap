@@ -199,6 +199,14 @@ export function getCachedDailySeed(): number | null {
   return null;
 }
 
+/** Only a complete, consistent pair from this UTC day can rule out both
+ * published maps when a player enters a different number in the toolbar. */
+export function isKnownCustomSeed(seed: number): boolean {
+  const today = getCachedDailySeed(), yesterday = getCachedPreviousDailySeed();
+  return today !== null && yesterday !== null && today !== yesterday &&
+    seed !== today && seed !== yesterday && !daily.pending && !previous.pending;
+}
+
 /** Label a comparison from the same daily identity used by the seed controls.
  * The broad map isDaily flag also includes older bakes, so it cannot do this.
  * A missing previous pointer need not hide the known "yesterday" identity. */

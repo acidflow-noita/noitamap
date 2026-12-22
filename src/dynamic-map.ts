@@ -24,7 +24,7 @@ import { isInstantTerrainEnabled, shouldUseBakedTerrain } from "./renderer_setti
  */
 
 import { addBakedWorlds, beginDynamicRequest, dynamicRequestSignal, generationToken, type InitialDaily } from "./initial-daily";
-import { fetchDailySeed, fetchPreviousDailySeed } from "./data_sources/daily_seed";
+import { fetchDailySeed, fetchPreviousDailySeed, isKnownCustomSeed } from "./data_sources/daily_seed";
 import { parseURL, updateURLWithSeed, clearSeedParams } from "./data_sources/url";
 import { getCachedGeneration, cacheGeneration, readAheadGeneration, type PreviousGeneration } from "./telescope/tile-cache";
 import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParallelWorlds, restoreNGPlusTerrainCells, tryWorldSave, type GenerationResult } from "./telescope/telescope-adapter";
@@ -71,6 +71,8 @@ import { gameTranslator } from "./game-translations/translator";
 // ─── Types & state ───────────────────────────────────────────────────────────
 
 export interface DynamicMapOptions {
+  /** A submitted number, distinct from a URL, mod handoff or Daily button. */
+  fromSeedInput?: boolean;
   gameMode?: DynamicGameMode;
   ngPlus?: number;
   /** OSD viewer instance */
@@ -371,9 +373,16 @@ async function runDynamicMapRequest(
   // Auto-detect daily seed: if not explicitly daily, compare against today's daily.
   // This handles the mod sending ?se=<seed> without ds=1 when the player is on a daily run.
   let isDaily = gameMode === "normal" && (isDailyParam || isLocalBakeView());
-  if (!isDaily && gameMode === "normal") {
+  // A known custom number can leave Daily immediately. For an unknown pair
+  // overlap the reads and use the same answer for loadout and baked routing.
+  const submitted = opts.fromSeedInput && !isDaily && gameMode === "normal";
+  const custom = submitted && isKnownCustomSeed(seed);
+  const previous = submitted && !custom && !noBaked ? fetchPreviousDailySeed().catch(() => null) : null;
+  let today = initialDaily?.today;
+  if (!isDaily && !custom && gameMode === "normal") {
     try {
-      const dailySeed = await fetchDailySeed();
+      today ??= fetchDailySeed();
+      const dailySeed = await today;
       if (myToken !== generationToken) return null;
       if (dailySeed === seed) {
         isDaily = true;
@@ -436,18 +445,18 @@ async function runDynamicMapRequest(
   let bakeOnly = gameMode === "nightmare" && !noBaked;
   const bakedProbePromise: Promise<{ probe: BakedDziProbeResult; generation: GenerationResult | null } | null> = (async () => {
     try {
-      if (noBaked) return null;
+      if (noBaked || custom) return null;
       // Resolve the prefix with minimal round-trips. fetchDailySeed is already
       // cached (resolveSeed + the fast-path pre-warm), so this is usually free;
       // the previous-daily lookup (an extra request) only fires when the seed
       // isn't today's — keeping the common daily overlay off that RTT.
       let prefix: import("./telescope/baked-dzi-loader").BakedMapPrefix | null =
         gameMode === "nightmare" ? "nightmare" : isLocalBakeView() ? dailyMapPrefix("daily", ngPlus) : null;
-      const todayDaily = prefix ? null : await (initialDaily?.today ?? fetchDailySeed()).catch(() => null);
+      const todayDaily = prefix ? null : await (today ?? fetchDailySeed()).catch(() => null);
       if (!prefix && todayDaily !== null && seed === todayDaily) {
         prefix = dailyMapPrefix("daily", ngPlus);
       } else if (!prefix) {
-        const prevDaily = await fetchPreviousDailySeed().catch(() => null);
+        const prevDaily = await (previous ?? fetchPreviousDailySeed()).catch(() => null);
         if (prevDaily !== null && seed === prevDaily) prefix = dailyMapPrefix("previous-daily", ngPlus);
         if (!prefix && isDaily && ngPlus === 1 && (todayDaily === null || prevDaily === null)) bakeOnly = true;
       }
