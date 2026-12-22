@@ -13,15 +13,18 @@ const launch = {
 type Role = keyof typeof launch;
 const waiting = new Map<Role, { worker: Worker; release(): void }>();
 
+export function previousTerrainSeed(seed: number): boolean {
+  try {
+    const prior = sessionStorage.getItem(previousTerrain);
+    return !!prior && prior.length <= 8192 && JSON.parse(prior)?.[2] === seed;
+  } catch { return false; }
+}
+
 /** Start just the scripts on a same-tab reload, before the large viewer
  * and toolbar imports. Only a normal consumer can send a job, after all
  * the usual route, version and seed checks. Never reuse a busy worker. */
 export function warmOpeningWorkers(seed: number) {
-  if (!useParallelPipeline() || waiting.size) return;
-  try {
-    const prior = sessionStorage.getItem(previousTerrain);
-    if (!prior || prior.length > 8192 || JSON.parse(prior)?.[2] !== seed) return;
-  } catch { return; }
+  if (!useParallelPipeline() || waiting.size || !previousTerrainSeed(seed)) return;
   for (const role of Object.keys(launch) as Role[]) {
     try {
       const worker = launch[role]();

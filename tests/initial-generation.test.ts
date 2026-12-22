@@ -9,6 +9,7 @@ import { getCachedGeneration } from '../src/telescope/tile-cache';
 import { prepareScenePixelInputs } from '../src/telescope/prepared-scene-pixels';
 import { initTelescope, prewarmParallelWorlds } from '../src/telescope/telescope-adapter';
 import { encodePillarFlags, PILLAR_FLAG_ORDER } from '../src/pillars-unlocks';
+import { previousTerrain } from '../src/opening-workers';
 
 vi.mock('../src/data_sources/daily_seed', () => ({
   fetchDailySeed: vi.fn(async () => 100), fetchPreviousDailySeed: vi.fn(async () => 99),
@@ -29,6 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   read.mockReset().mockResolvedValue(null);
   localStorage.clear();
+  sessionStorage.clear();
   localStorage.setItem('noitamap-telescope-version', 'current');
 });
 
@@ -68,6 +70,54 @@ it('leaves fresh Daily and unknown previous publications to the main request', a
   expect(initTelescope).not.toHaveBeenCalled();
   expect(prepareScenePixelInputs).not.toHaveBeenCalled();
   expect(prewarmParallelWorlds).not.toHaveBeenCalled();
+});
+
+it('starts the same-tab snapshot during revalidation without publishing a seed or changing unlocks', async () => {
+  const enabled = vi.spyOn(await import('../src/telescope/parallel-pipeline'), 'useParallelPipeline').mockReturnValue(true);
+  sessionStorage.setItem(previousTerrain, JSON.stringify(['last-world', 8192, 42]));
+  let resume!: (seed: number) => void;
+  vi.mocked(fetchDailySeed).mockReturnValueOnce(new Promise(resolve => { resume = resolve; }));
+  const saved = { seed: 42, tileLayers: [{}] };
+  read.mockResolvedValueOnce(saved);
+  try {
+    const pending = start('m=dy&se=42&u=AQAAAAA');
+    await Promise.resolve();
+    const key = '42-sea_lava|p-';
+    expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function));
+    expect(prepareScenePixelInputs).not.toHaveBeenCalled();
+    expect(initTelescope).not.toHaveBeenCalled();
+    expect(prewarmParallelWorlds).not.toHaveBeenCalled();
+    expect(localStorage.getItem('noitamap-unlocks')).toBeNull();
+    const owner = beginDynamicRequest();
+    resume(100);
+    await pending;
+    expect(await takeInitialGeneration(viewer, owner, key)(key)).toBe(saved);
+    expect(read).toHaveBeenCalledOnce();
+    expect(takeInitialGeneration(viewer, owner, key)).toBe(getCachedGeneration);
+  } finally { enabled.mockRestore(); }
+});
+
+it('does not hand a speculative custom snapshot to a new Daily of the same number', async () => {
+  const enabled = vi.spyOn(await import('../src/telescope/parallel-pipeline'), 'useParallelPipeline').mockReturnValue(true);
+  try {
+    sessionStorage.setItem(previousTerrain, JSON.stringify(['last-world', 8192, 100]));
+    await start('m=dy&se=100');
+    expect(read).toHaveBeenCalledOnce();
+    expect(initTelescope).not.toHaveBeenCalled();
+    expect(takeInitialGeneration(viewer, beginDynamicRequest(), '100-all|p-|daily-loadout-v1')).toBe(getCachedGeneration);
+  } finally { enabled.mockRestore(); }
+});
+
+it('drops an unused same-tab snapshot when a bake takes over', async () => {
+  const enabled = vi.spyOn(await import('../src/telescope/parallel-pipeline'), 'useParallelPipeline').mockReturnValue(true);
+  vi.useFakeTimers();
+  try {
+    sessionStorage.setItem(previousTerrain, JSON.stringify(['last-world', 8192, 100]));
+    await start('m=dy&se=100');
+    expect(read).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(30_000);
+    expect(takeInitialGeneration(viewer, beginDynamicRequest(), '100-all|p-')).toBe(getCachedGeneration);
+  } finally { enabled.mockRestore(); vi.useRealTimers(); }
 });
 
 it('starts the exact NG+ read while controls load and passes the same pending snapshot to the first request', async () => {

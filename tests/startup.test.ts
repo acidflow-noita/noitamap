@@ -46,6 +46,14 @@ describe('navbar startup', () => {
 });
 
 describe('document readiness', () => {
+  it('starts both expired lookups without waiting on either server', () => {
+    const doc = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
+    const script = [...doc.scripts].find(s => s.textContent.includes('__noitamapInitialDaily'))!.textContent;
+    const fetch = vi.fn((_url: string) => new Promise<Response>(() => {}));
+    runInNewContext(script, { location: { search: '?m=dy&se=42' }, URLSearchParams, Date, fetch, AbortSignal, window: {},
+      localStorage: { getItem: () => null } });
+    expect(fetch.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['current_seed.txt', 'previous_seed.txt']);
+  });
   it('reuses fresh identities on a pinned custom route and never preloads a forced-live or classic route', async () => {
     const html = readFileSync('index.html', 'utf8');
     const doc = new DOMParser().parseFromString(html, 'text/html');

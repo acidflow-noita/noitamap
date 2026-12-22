@@ -208,14 +208,11 @@
         const identity = "https://daily-seed.acidflow.stream/current_seed.txt";
         const cached = cachedSeed("current");
         if (!daily) {
-          const previous = value => {
-            if (value.trim() !== pinned && !cachedSeed("previous"))
-              read("https://daily-seed.acidflow.stream/previous_seed.txt", "no-store");
-          };
-          if (cached) previous(cached);
-          else void read(identity, "no-store").then(response => response.ok ? response.clone().text() : null).then(value => {
-            if (value !== null && window.__noitamapInitialDaily?.responses === responses) previous(value);
-          }).catch(() => {});
+          // A pinned custom view needs both identities after their short
+          // cache expires. Keep the reads independent, including on F5.
+          if (!cached) read(identity, "no-store");
+          if (cached !== pinned && !cachedSeed("previous"))
+            read("https://daily-seed.acidflow.stream/previous_seed.txt", "no-store");
           return;
         }
         if (!cached) read(identity, "no-store");

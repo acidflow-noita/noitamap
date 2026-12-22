@@ -5,6 +5,7 @@ import { fetchDailySeed, fetchPreviousDailySeed } from './data_sources/daily_see
 import { dynamicGameMode, isDynamicMap, NIGHTMARE_DEFAULT_SEED, type DynamicGameMode, type MapName } from './data_sources/tile_data';
 import type { URLState } from './data_sources/url';
 import { generationToken } from './initial-daily';
+import { previousTerrainSeed } from './opening-workers';
 import { isLightMode } from './light-mode';
 import { getPillarFlagsFromURL } from './pillars-unlocks';
 import { isInstantTerrainEnabled, shouldUseBakedTerrain } from './renderer_settings';
@@ -12,6 +13,7 @@ import { isLocalBakeView } from './telescope/baked-dzi-loader';
 import { initTelescope, prewarmParallelWorlds } from './telescope/telescope-adapter';
 import { TELESCOPE_VERSION } from './telescope/telescope-cache-version';
 import { getCachedGeneration } from './telescope/tile-cache';
+import { GENERATION_READ_WAIT_MS } from './telescope/generation-cache-records';
 import { useParallelPipeline } from './telescope/parallel-pipeline';
 import { telescopeCacheKey } from './telescope/cache-identity';
 import { preloadPreviousTerrain } from './telescope/instant-terrain-backend';
@@ -42,11 +44,29 @@ export function generationSettings(forceAll: boolean, preview = false) {
 }
 
 type ObserveTerrain = NonNullable<Parameters<typeof getCachedGeneration>[1]>;
-type Candidate = { token: number; key: string; read: typeof getCachedGeneration };
+type Candidate = { token: number; key: string; read: typeof getCachedGeneration; expiry?: ReturnType<typeof setTimeout> };
 const initial = new WeakMap<object, Candidate>();
 
-/** Called after mod-tab handoff, in parallel with the toolbar import. Never
- * speculate on a possible publication, create a renderer or run generation.
+function startSnapshot(viewer: object, token: number, key: string, provisional = false) {
+  let header: Parameters<ObserveTerrain>[0] | undefined, observer: ObserveTerrain | undefined;
+  const pending = getCachedGeneration(key, identity => {
+    header = identity;
+    observer?.(identity);
+  });
+  const candidate: Candidate = { token: token + 1, key, read: (_, notify) => {
+    if (header) notify?.(header);
+    else observer = notify;
+    return pending;
+  } };
+  initial.set(viewer, candidate);
+  // A new Daily can take the baked route and never visit the live reader.
+  // Bound the lifetime of that unused world to one cache-read window.
+  if (provisional) candidate.expiry = setTimeout(() => {
+    if (initial.get(viewer) === candidate) initial.delete(viewer);
+  }, GENERATION_READ_WAIT_MS);
+}
+
+/** Called after mod-tab handoff, in parallel with the toolbar import.
  * The real request still resolves its full identity and owns every draw. */
 export async function startInitialGeneration(route: URLState, opening: Promise<{ osd: AppOSD; map: MapName }>, token: number) {
   const map = route.map ?? 'dynamic-main-branch', seed = route.seed;
@@ -55,6 +75,18 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
   const mode = dynamicGameMode(map), level = route.ngPlus ?? 0;
   const mayBake = shouldUseBakedTerrain(location.search) && level <= 1;
   if (mode === 'nightmare' && mayBake && seed === NIGHTMARE_DEFAULT_SEED) return;
+  const cacheKey = () => generationCacheKey(seed, generationSettings(false, true).unlockKey, false, mode, level);
+  let started: string | undefined;
+  // On a same-tab desktop reload, read the previous live snapshot during
+  // Daily revalidation. A different publication, seed, mode or unlock key
+  // cannot consume it. No request for artwork or generation starts here.
+  if (mode === 'normal' && !level && !isLightMode() && useParallelPipeline() && previousTerrainSeed(seed) &&
+      localStorage.getItem('noitamap-telescope-version') === TELESCOPE_VERSION) {
+    const opened = await opening;
+    if (opened.map !== map || generationToken !== token || !isInstantTerrainEnabled()) return;
+    started = cacheKey();
+    startSnapshot(opened.osd, token, started, true);
+  }
   if (mode === 'normal') {
     if (await fetchDailySeed() === seed || generationToken !== token) return;
     if (mayBake) {
@@ -77,7 +109,7 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
     if (!isLightMode()) prewarmParallelWorlds();
     return;
   }
-  const key = generationCacheKey(seed, generationSettings(false, true).unlockKey, false, mode, level);
+  const key = cacheKey();
   if (mode === 'normal' && !level && !isLightMode() && useParallelPipeline()) {
     const prior = preloadPreviousTerrain(seed, telescopeCacheKey(key, true), sceneRevision);
     if (prior) {
@@ -92,16 +124,7 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
       ]);
     }
   }
-  let header: Parameters<ObserveTerrain>[0] | undefined, observer: ObserveTerrain | undefined;
-  const pending = getCachedGeneration(key, identity => {
-    header = identity;
-    observer?.(identity);
-  });
-  initial.set(opened.osd, { token: token + 1, key, read: (_, notify) => {
-    if (header) notify?.(header);
-    else observer = notify;
-    return pending;
-  } });
+  if (started !== key) startSnapshot(opened.osd, token, key);
 }
 
 /** An initial snapshot belongs to the first request only. A handoff, mode
@@ -109,5 +132,6 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
 export function takeInitialGeneration(viewer: object, token: number, key: string) {
   const candidate = initial.get(viewer);
   initial.delete(viewer);
+  clearTimeout(candidate?.expiry);
   return candidate?.token === token && candidate.key === key ? candidate.read : getCachedGeneration;
 }
