@@ -56,14 +56,21 @@ export function deliveryPlugin(): Plugin {
         inputs.every(input => input.endsWith('.html')) &&
         inputs.some(input => resolve(config.root, input) === resolve(config.root, "index.html"));
     },
-    async transformIndexHtml(html) {
+    async transformIndexHtml(html, { bundle, filename }) {
       if (!enabled) return html;
       html = html.replace(pinnedCode, '$1$2?delivery=2"');
       if (html.includes('src="/auth-bootstrap.js"')) {
         const script = await readFile(resolve(config.root, 'public/auth-bootstrap.js'), 'utf8');
+        // Start mod transfer just after the redirect scrubber. The viewer
+        // imports this same module and remains responsible for load errors.
+        const coordinator = filename === resolve(config.root, 'index.html') && bundle &&
+          Object.values(bundle).find(file => file.type === 'chunk' && file.name === 'tab-coordinator');
+        const handoff = coordinator
+          ? `<script data-cfasync="false">if(new URLSearchParams(location.search).get("src")==="mod")void import("/${coordinator.fileName}").catch(()=>{});</script>`
+          : '';
         // The generated CSP hashes this exact bootstrap. Preserve its position.
         html = html.replace(/<script\b[^>]*\bsrc="\/auth-bootstrap\.js"[^>]*>\s*<\/script>/,
-          `<script data-cfasync="false">${script}</script>`);
+          `<script data-cfasync="false">${script}</script>${handoff}`);
       }
       return { html, tags: [{ tag: 'meta', attrs: { name: 'noitamap-build', content: stamp }, injectTo: 'head' }] };
     },

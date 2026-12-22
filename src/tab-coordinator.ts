@@ -126,7 +126,8 @@ function closeDuplicate() {
       <p>You can close this tab.</p><button id="nm-close-btn">Close tab</button></div></div>`;
     document.getElementById('nm-close-btn')?.addEventListener('click', () => { try { window.close(); } catch {} });
   };
-  if (document.body) show(); else document.addEventListener('DOMContentLoaded', show, { once: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show, { once: true });
+  else show();
   try { window.close(); } catch {}
 }
 let channel: BroadcastChannel | null = null;
@@ -140,6 +141,9 @@ const coordinator = createTabCoordinator({ channel, id: tabId, href: () => windo
   },
   replaceURL: href => history.replaceState(history.state, '', href), closeDuplicate });
 export const negotiateTabHandoff = () => coordinator.negotiate();
+// The production document can run this module before the viewer, styles and
+// OpenSeadragon arrive. Both entry points share the same negotiation.
+if (typeof window !== 'undefined' && marker(window.location.href)) void negotiateTabHandoff();
 export function registerTabHandoff(accept: (url: string) => boolean) {
   let unregister: (() => void) | undefined, release: (() => void) | undefined;
   const suspend = () => { unregister?.(); unregister = undefined; release?.(); release = undefined; };

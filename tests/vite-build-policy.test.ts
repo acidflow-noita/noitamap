@@ -341,6 +341,12 @@ describe("browser build boundaries", () => {
         file.facadeModuleId === resolve(root, "index.html"),
     );
     expect(entry).toBeTruthy();
+    const coordinator = output.find(file => file.type === 'chunk' && file.name === 'tab-coordinator');
+    expect(coordinator?.imports).toEqual([]);
+    const probe = `import("/${coordinator.fileName}")`;
+    expect(html.indexOf(probe)).toBeGreaterThan(html.indexOf('</script>'));
+    expect(html.indexOf(probe)).toBeLessThan(html.indexOf('/vendor/openseadragon-'));
+    expect(html).not.toContain(`src="/${coordinator.fileName}"`);
     const eager = new Set<string>();
     const visit = (name: string) => {
       if (eager.has(name)) return;
