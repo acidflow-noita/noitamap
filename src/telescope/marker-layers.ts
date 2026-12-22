@@ -8,6 +8,17 @@ export function drawMarkerLayers(atlas: Record<string, AtlasEntry>, sprite: Mark
   replaced: boolean, isTaikasauva: boolean, w: number, h: number, osdX: number, osdY: number,
   originX: number, originY: number, bx: number, by: number, drawScale: number, minPixels: number, emit: DrawSprite) {
   const drawKeys = Array.isArray(sprite) ? sprite : [sprite];
+  // The canonical key supplies the broad bounds, spoiler replacement and
+  // card. Each saved limb has its own hotspot relative to the same body.
+  if (drawKeys.length > 1 && atlas[drawKeys[0]]?.lukki) {
+    if (w * drawScale < minPixels || h * drawScale < minPixels) return;
+    for (let i = 1; i < drawKeys.length; i++) {
+      const a = atlas[drawKeys[i]];
+      emit(a.x, a.y, a.w, a.h, (osdX - originX - bx - a.ox!) * drawScale,
+        (osdY - originY - by - a.oy!) * drawScale, a.w * drawScale, a.h * drawScale, false);
+    }
+    return;
+  }
   let isMain = true;
   let rootW = 0;
   let rootH = 0;

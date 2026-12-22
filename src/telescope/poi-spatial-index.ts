@@ -21,6 +21,8 @@ import { url as markerAtlasUrl, revision as markerAtlasRevision, sheetUrl, sheet
 
 import { primeWorldPart, readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type MarkerTable, type PackedMarkers } from './marker-records';
+import { lukkiInput, placeLukki } from './lukki-poses';
+import { worldKernel } from './world-kernel';
 import { collectPortals, preparePortalPlacements } from '../portals/placements';
 import { FIRST_FRAME_SIZE, fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 
@@ -195,7 +197,7 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
       worker.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed,
         worldCenter: result.worldCenter, worldSize: result.worldSize, worldCacheKey: result.worldCacheKey,
         part, persistent: mayRetainMarkerWorker(), skipCreatures, groups: sizes, streaming: true,
-        overview: painting?.hint }, painting ? [painting.hint.port] : []);
+        lukki: lukkiInput(result, skipCreatures), overview: painting?.hint }, painting ? [painting.hint.port] : []);
       const finished = new Promise<{ packed: PackedMarkers; overview?: Overview }>((resolve, reject) => {
         controller.signal.onabort = () => reject(controller.signal.reason);
         worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);
@@ -295,7 +297,8 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
       // Sending later batches yields to input. Observe a failure even if it arrives during that yield.
       void finished.catch(() => {});
       active.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed, worldCenter, worldSize, worldCacheKey,
-        part: cacheWorld ? part : undefined, persistent: mayRetainMarkerWorker(), skipCreatures, groups: groupSizes });
+        part: cacheWorld ? part : undefined, persistent: mayRetainMarkerWorker(), skipCreatures, groups: groupSizes,
+        lukki: lukkiInput(result, skipCreatures) });
       for (const [group, [key, pois]] of groups.entries()) {
         const pw = parseInt(key);
         for (let offset = 0; offset < pois.length;) {
@@ -334,6 +337,7 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
     for (const item of group) items.push(item);
   }
   items.push(...fixedMarkers(result, portals, items));
+  placeLukki(lukkiInput(result, skipCreatures), atlas, items, worldKernel());
   return { items, table: undefined, bounds: await prepareMarkerBounds(items, atlas, worldCacheKey, checkpoint) };
 }
 
@@ -395,7 +399,9 @@ export function drawSpriteToCanvas(
   let rootCenterX = displayW / 2;
   let rootCenterY = displayH / 2;
 
-  for (const key of keys) {
+  const posed = keys.length > 1 && cachedAtlas[keys[0]]?.lukki;
+  const scrubbed = applySpoilerFree(keys[0], cachedAtlas) !== keys[0];
+  for (const key of posed ? (scrubbed ? [keys[0]] : keys.slice(1)) : keys) {
     const resolvedKey = applySpoilerFree(key, cachedAtlas);
     const entry = cachedAtlas[resolvedKey];
     if (!entry) continue;

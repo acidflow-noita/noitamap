@@ -821,6 +821,7 @@ async function main() {
 
     if (s.physics) atlasEntry.physics = s.physics;
     if (s.multipart) atlasEntry.multipart = s.multipart;
+    if (s.lukki) atlasEntry.lukki = s.lukki;
     if (s.room) atlasEntry.room = s.room;
     atlas[s.key] = atlasEntry;
     s._px = curX;
@@ -947,6 +948,10 @@ async function main() {
   console.log(`[build-spritesheet] Wrote ${OUT_JSON} (${Object.keys(atlas).length} entries)`);
 
   writeFileSyncRetry(RUNTIME_JSON, atlasJson);
+  const { contactTable } = await import('../src/telescope/lukki-shape.js');
+  const reaches = [...new Set(sprites.flatMap(s => s.lukki ? [s.lukki[0]] : []))].sort((a, b) => a - b);
+  writeFileSyncRetry(path.join(path.dirname(RUNTIME_JSON), 'lukki-contacts.json'),
+    JSON.stringify({ reaches, poses: contactTable(reaches) }) + '\n');
   console.log(`[build-spritesheet] Wrote ${RUNTIME_JSON} (runtime bundled atlas)`);
   // The atlas is bundled, but the PNG is served separately. Version its URL
   // by bytes so a cached older sheet can never be paired with the new atlas.

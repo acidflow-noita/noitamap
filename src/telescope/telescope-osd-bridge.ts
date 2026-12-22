@@ -131,6 +131,8 @@ import {
 } from './poi-spatial-index';
 import type { MarkerData, MarkerIndex, MarkerItem } from './poi-spatial-index';
 import { markerAnchor, touchesMarker } from './marker-projection';
+import { drawMarkerLayers } from './marker-layers';
+import { saveLukkiPoses } from './lukki-records';
 import { sharedMarker } from './shared-marker';
 import {
   pillarSegmentTitle,
@@ -1053,7 +1055,8 @@ let _decorDraws: DecorDraw[] | null = null;
 export async function prepareDecorationExport(
   result: GenerationResult,
   includeScenes = true
-): Promise<{ cellSize: number; cells: { cx: number; cy: number }[]; mimicSpritesVersion: number; physicsSpritesVersion: number } | null> {
+): Promise<{ cellSize: number; cells: { cx: number; cy: number }[]; mimicSpritesVersion: number; physicsSpritesVersion: number;
+  lukkiPoses: Record<number, string> } | null> {
   const draws: DecorDraw[] = [];
 
   // 1. Pixel scenes (z-order below markers, so pushed first).
@@ -1078,34 +1081,10 @@ export async function prepareDecorationExport(
   // baked seeds client-side).
   const md = await buildMarkerData(result);
   for (const item of md.items) {
-    const keys = Array.isArray(item.spriteKey) ? item.spriteKey : [item.spriteKey];
-    const isTaikasauva = !!(item.poi && (item.poi as any).isTaikasauva);
-    let isMain = true;
-    let rootOX = 0,
-      rootOY = 0;
-    for (const k of keys) {
-      const a = md.atlas[k];
-      if (!a) continue;
-      if (isMain) {
-        isMain = false;
-        rootOX = a.ox ?? item.w / 2;
-        rootOY = a.oy ?? item.h / 2;
-      }
-      // Same math as the tile source: layer top-left = marker centre minus the
-      // root layer's origin (per-layer l_ox cancels out at drawScale=1).
-      draws.push({
-        img: md.spritesheet,
-        sx: a.x,
-        sy: a.y,
-        sw: a.w,
-        sh: a.h,
-        x: item.osdX - rootOX,
-        y: item.osdY - rootOY,
-        w: a.w,
-        h: a.h,
-        rot: isTaikasauva,
+    drawMarkerLayers(md.atlas, item.spriteKey, false, !!item.poi?.isTaikasauva, item.w, item.h,
+      item.osdX, item.osdY, 0, 0, 0, 0, 1, 0, (sx, sy, sw, sh, x, y, w, h, rot) => {
+        draws.push({ img: md.spritesheet, sx, sy, sw, sh, x, y, w, h, rot });
       });
-    }
   }
   _decorDraws = draws;
 
@@ -1125,7 +1104,8 @@ export async function prepareDecorationExport(
   console.log(
     `[OSD Bridge] Decor export prepared: ${sceneCount} scenes + ${draws.length - sceneCount} sprite layers, ${cells.length} cells`
   );
-  return { cellSize: DECOR_CELL, cells, mimicSpritesVersion: MIMIC_SPRITES_VERSION, physicsSpritesVersion: PHYSICS_SPRITES_VERSION };
+  return { cellSize: DECOR_CELL, cells, mimicSpritesVersion: MIMIC_SPRITES_VERSION, physicsSpritesVersion: PHYSICS_SPRITES_VERSION,
+    lukkiPoses: saveLukkiPoses(md.items, result.worldSize) };
 }
 
 /** Render one decor grid cell; returns a PNG data URL or null when empty. */

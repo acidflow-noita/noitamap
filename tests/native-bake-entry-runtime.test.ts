@@ -178,6 +178,8 @@ it("prepares missing scene assets and the CI seed through the actual native bake
       files.push(file);
       expect(file.parallelWorlds).toEqual([pw]);
       expect(file.mimicSpritesVersion).toBe(1);
+      expect(Object.keys(file.lukkiPoses)).toEqual([String(pw)]);
+      expect(atob(file.lukkiPoses[pw]).length).toBeGreaterThan(0);
       expect(Object.keys(file.reportInventory.worlds)).toEqual([String(pw)]);
       expect(Object.keys(file.poisByPW).every(key => Number(key.split(",")[0]) === pw)).toBe(true);
       expect(Object.keys(file.pixelScenesByPW).every(key => Number(key.split(",")[0]) === pw)).toBe(true);
@@ -191,6 +193,7 @@ it("prepares missing scene assets and the CI seed through the actual native bake
       await expect(stat(resolve(metadataRoot, world, "manifest.json"))).rejects.toThrow();
     }
     const combined = hydrateBakedGeneration(files);
+    expect(combined.lukkiPoses).toEqual(snapshot.metadata.lukkiPoses);
     expect(combined.reportInventory).toEqual(snapshot.metadata.reportInventory);
     expect(combined.reportInventory).toEqual(createReportInventorySnapshot(snapshot.seed, getAllPOIsFlat(combined), [-1, 0, 1]));
     const pois = getAllPOIsFlat(combined), finds = reportFindInventory(pois);

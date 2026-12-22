@@ -7,7 +7,7 @@ const { roomPose, rooms } = require('./boss-rooms.cjs');
 
 // Nearest-neighbour inverse mapping preserves the original pixel palette.
 // Coordinates are relative to the body or head, never the surrounding canvas.
-function compose(id, layers, room) {
+function compose(id, layers, room, radius = 0) {
   const placements = layers.map(({ part, x = 0, y = 0, angle = 0, scale = 1 }) => {
     const c = Math.cos(angle), s = Math.sin(angle);
     const xs = [], ys = [];
@@ -20,9 +20,10 @@ function compose(id, layers, room) {
     return { part, x, y, c, s, scale, left: Math.floor(Math.min(...xs)), right: Math.ceil(Math.max(...xs)),
       top: Math.floor(Math.min(...ys)), bottom: Math.ceil(Math.max(...ys)) };
   });
-  const left = Math.min(...placements.map(p => p.left)), top = Math.min(...placements.map(p => p.top));
-  const width = Math.max(...placements.map(p => p.right)) - left;
-  const height = Math.max(...placements.map(p => p.bottom)) - top;
+  const left = Math.min(...placements.map(p => p.left), radius ? -radius : Infinity);
+  const top = Math.min(...placements.map(p => p.top), radius ? -radius : Infinity);
+  const width = Math.max(...placements.map(p => p.right), radius || -Infinity) - left;
+  const height = Math.max(...placements.map(p => p.bottom), radius || -Infinity) - top;
   const data = Buffer.alloc(width * height * 4);
   for (const p of placements) {
     const { part: a, c, s } = p;
@@ -41,6 +42,10 @@ function compose(id, layers, room) {
       data[to + 3] = Math.round(alpha + back);
     }
   }
+  return maskedFrame(id, data, width, height, -left, -top, room);
+}
+
+function maskedFrame(id, data, width, height, ox, oy, room) {
   // One bit per 4x4 block lets the picker skip transparent gaps between
   // limbs without decoding the atlas or reading pixels from a GPU canvas.
   const columns = Math.ceil(width / 4);
@@ -52,10 +57,28 @@ function compose(id, layers, room) {
   }
   return { key: 'enemy:' + id, data, width, height, multipart: mask.toString('base64'),
     room: room && [room.dx, room.dy],
-    xmlData: { offset_x: -left, offset_y: -top } };
+    xmlData: { offset_x: ox, offset_y: oy } };
+}
+
+function legFrame(id, pieces) {
+  const { width, height, data, xmlData } = compose(id, pieces);
+  let left = width, right = 0, top = height, bottom = 0;
+  for (let i = 0; i < width * height; i++) if (data[i * 4 + 3]) {
+    const x = i % width, y = Math.floor(i / width);
+    left = Math.min(left, x); top = Math.min(top, y);
+    right = Math.max(right, x + 1); bottom = Math.max(bottom, y + 1);
+  }
+  const w = right - left, h = bottom - top;
+  const cropped = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const start = ((top + y) * width + left) * 4;
+    data.copy(cropped, y * w * 4, start, start + w * 4);
+  }
+  return maskedFrame(id, cropped, w, h, xmlData.offset_x - left, xmlData.offset_y - top);
 }
 
 async function multipartCreatures(zip) {
+  const { directions, extensions, legShape } = await import('../src/telescope/lukki-shape.js');
   const files = new Map(Object.entries(zip.files).map(([name, entry]) => [name.toLowerCase(), entry]));
   const nodes = new Map(), images = new Map();
   function file(name) {
@@ -95,6 +118,14 @@ async function multipartCreatures(zip) {
       oy: Number(def?.attrs.offset_y ?? component.offset_y ?? height / 2) };
   }
   const result = [];
+  const variants = [];
+  function addLeg(layers, [upper, lower, joint], [kx, ky, ex, ey], contact = false) {
+    const segment = (part, x, y, dx, dy, overlap = 1) => layers.push({ part, x, y,
+      angle: Math.atan2(dy, dx), scale: (Math.hypot(dx, dy) + overlap) / part.width });
+    segment(upper, 0, 0, kx, ky);
+    segment(lower, kx, ky, ex - kx, ey - ky, contact ? 0 : 1);
+    if (joint) layers.push({ part: joint, x: kx, y: ky });
+  }
   const entity = name => xml('data/entities/animals/' + name + '.xml');
   const read = async name => PNG.sync.read(await file(name).async('nodebuffer'));
   for (const id of [...Object.keys(rooms), ...Object.keys(poses)]) {
@@ -114,13 +145,16 @@ async function multipartCreatures(zip) {
     // joint samples. Bosses use a spread stance with the feet below the body.
     for (const { base, limb } of children) {
       if (components(limb, 'IKLimbComponent').length) {
-        const [kx, ky, ex, ey] = legs[index++];
-        const [upper, lower, joint] = await Promise.all(sprites(limb).map(frame));
-        const segment = (part, x, y, dx, dy) => layers.push({ part, x, y,
-          angle: Math.atan2(dy, dx), scale: (Math.hypot(dx, dy) + 1) / part.width });
-        segment(upper, 0, 0, kx, ky);
-        segment(lower, kx, ky, ex - kx, ey - ky);
-        if (joint) layers.push({ part: joint, x: kx, y: ky });
+        const frames = await Promise.all(sprites(limb).map(frame));
+        if (!room && !index) {
+          const length = Number(joints[0].attrs.length);
+          for (let slot = 0; slot < directions; slot++) for (const [tier, reach] of extensions.entries()) {
+            const pieces = [];
+            addLeg(pieces, frames, legShape(slot, reach, length), true);
+            variants.push(legFrame(id + '/' + (slot * extensions.length + tier), pieces));
+          }
+        }
+        addLeg(layers, frames, legs[index++]);
       }
       const chain = components(limb, 'VerletPhysicsComponent')[0];
       if (!chain) continue;
@@ -139,10 +173,21 @@ async function multipartCreatures(zip) {
       layers.push(...parts.reverse());
     }
     if (index !== legs.length) throw new Error('Limb count changed for ' + id);
+    const body = layers.length;
     for (const component of sprites(root)) {
       if (component.additive !== '1') layers.push({ part: await frame(component) });
     }
-    result.push(compose(id, layers, room));
+    if (room) result.push(compose(id, layers, room));
+    else {
+      const length = Number(joints[0].attrs.length);
+      // A single broad-phase rectangle covers every variant. Selecting a
+      // different leg never requires rebuilding the spatial index.
+      const entry = compose(id, layers, null, length + 3);
+      const walkers = children.filter(({ limb }) => components(limb, 'IKLimbWalkerComponent').length).length;
+      entry.lukki = [length, index, walkers];
+      result.push(entry);
+      variants.push(compose(id + '/body', layers.slice(body)));
+    }
   }
 
   for (const id of ['tank', 'tank_rocket', 'tank_super']) {
@@ -171,6 +216,6 @@ async function multipartCreatures(zip) {
     }
     result.push(compose(id, layers.reverse()));
   }
-  return result;
+  return result.concat(variants);
 }
 module.exports = { multipartCreatures };

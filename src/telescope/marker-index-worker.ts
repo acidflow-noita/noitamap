@@ -8,9 +8,11 @@ import { saveWorldParts } from './prepared-world-cache';
 import type { POI } from './telescope-adapter';
 import { fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 import type { PortalPlacement } from '../portals/placements';
+import { placeLukki, type LukkiInput } from './lukki-poses';
+import { prepareWorldKernel, worldKernel } from './world-kernel';
 
 type Settings = { type: 'start'; streaming?: boolean; overview?: OverviewHint; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
-  worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean };
+  worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean; lukki?: LukkiInput };
 type Inputs = { type: 'inputs'; inputs: MessagePort[]; worlds: number[]; seed: number; center: number; skip: boolean; atlas?: Settings['atlas'] };
 type Request = Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[] };
 let settings: Settings;
@@ -68,6 +70,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
   if (failed) return;
   try {
     if (data.type === 'inputs') {
+      if (!data.skip) void prepareWorldKernel();
       const atlas = data.atlas ?? settings?.atlas;
       if (!atlas) throw new Error('Missing marker atlas');
       const work = readScans(data, atlas);
@@ -77,6 +80,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const atlas = data.atlas ?? incoming?.atlas ?? settings?.atlas;
       if (!atlas) throw new Error('Missing marker atlas');
       settings = { ...data, atlas };
+      if (settings.lukki?.layers.length) void prepareWorldKernel();
       if (data.streaming && !incoming) {
         stream = new MarkerStream(atlas, data.groups, data.skipCreatures);
         records = stream.records;
@@ -102,6 +106,13 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       records.append(fixed, -1, 0, []);
       const bounds = stream?.index() ?? await prepareMarkerBounds(items, settings.atlas, settings.part ? undefined : settings.worldCacheKey);
       const packed = records.finish(settings.groups, bounds);
+      if (settings.lukki) {
+        const start = performance.now();
+        const count = placeLukki(settings.lukki, settings.atlas, packed, worldKernel(), stream?.lukkiRows);
+        if (count) performance.mark('noitamap.lukki', { detail: { count, ms: performance.now() - start,
+          source: settings.lukki.saved ? 'baked' : worldKernel() ? 'wasm' : 'js' } });
+        settings.lukki = undefined;
+      }
       const overview = settings.overview && stream && sendOverview(settings.overview, packed, settings.atlas, stream.rotated);
       settings.overview = undefined;
       stream = undefined;

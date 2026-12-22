@@ -10,6 +10,7 @@ const inputs = [
   "public/data.zip",
   "build_scripts/build-spritesheet.cjs",
   "build_scripts/multipart-creatures.cjs",
+  "src/telescope/lukki-shape.js",
   "build_scripts/boss-rooms.cjs",
   "build_data/creature-poses.json",
   "build_scripts/game-xml.cjs",
@@ -24,6 +25,7 @@ const outputs = [
   "public/assets/spritesheet.png",
   "public/assets/atlas.json",
   "src/data/atlas.json",
+  "src/data/lukki-contacts.json",
   "src/data/spritesheet-revision.json",
 ];
 let root: string;

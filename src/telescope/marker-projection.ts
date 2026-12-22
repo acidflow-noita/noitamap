@@ -18,6 +18,8 @@ export interface AtlasEntry {
   physics?: { source: string; material: string; normalMapped: boolean };
   /** Base64 occupancy mask for a complete creature, one bit per 4×4 pixels. */
   multipart?: string;
+  /** Native maximum reach and number of independently placed limbs. */
+  lukki?: readonly number[];
   /** Offset from the original, link-stable room POI to the posed body. */
   room?: readonly number[];
   /** Sprite offset X (hotspot X from left edge) */
@@ -700,11 +702,22 @@ export function touchesMarker(item: MarkerItem, atlas: Record<string, AtlasEntry
     return u >= -padding && u < item.w + padding && v >= -padding && v < item.h + padding;
   }
   if (!entry?.multipart) return true;
-  const u = Math.floor((x - item.osdX + (entry.ox ?? item.w / 2)) / 4);
-  const v = Math.floor((y - item.osdY + (entry.oy ?? item.h / 2)) / 4);
+  if (entry.lukki && Array.isArray(item.spriteKey)) {
+    for (let i = 1; i < item.spriteKey.length; i++) {
+      const part = atlas[item.spriteKey[i]];
+      if (part?.multipart && hitPart(part, x - item.osdX, y - item.osdY)) return true;
+    }
+    return false;
+  }
+  return hitPart(entry, x - item.osdX, y - item.osdY);
+}
+
+function hitPart(entry: AtlasEntry, x: number, y: number) {
+  const u = Math.floor((x + (entry.ox ?? entry.w / 2)) / 4);
+  const v = Math.floor((y + (entry.oy ?? entry.h / 2)) / 4);
   const width = Math.ceil(entry.w / 4), height = Math.ceil(entry.h / 4);
   let bits = masks.get(entry);
-  if (!bits) masks.set(entry, bits = atob(entry.multipart));
+  if (!bits) masks.set(entry, bits = atob(entry.multipart!));
   for (let row = Math.max(v - 1, 0); row <= Math.min(v + 1, height - 1); row++) {
     for (let column = Math.max(u - 1, 0); column <= Math.min(u + 1, width - 1); column++) {
       const bit = row * width + column;

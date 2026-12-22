@@ -20,7 +20,7 @@ it('reproduces the composed native frames and their hit masks from the checked-i
   const frames = await multipartCreatures(await zip);
   const expected = Object.keys(atlas).filter(k => atlas[k].multipart);
   expect(frames.map((f: {key:string}) => f.key).sort()).toEqual(expected.sort());
-  expect(expected).toHaveLength(22);
+  expect(expected.filter(key => !key.includes('/'))).toHaveLength(22);
   for (const frame of frames) {
     const a = atlas[frame.key];
     expect([a.w,a.h,a.ox,a.oy,a.multipart], frame.key).toEqual(

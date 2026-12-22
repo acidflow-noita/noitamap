@@ -18712,7 +18712,7 @@
     ]
   },
   "enemy:tank": {
-    "x": 2588,
+    "x": 2778,
     "y": 726,
     "w": 22,
     "h": 21,
@@ -18979,7 +18979,7 @@
     ]
   },
   "enemy:tank_rocket": {
-    "x": 2611,
+    "x": 2801,
     "y": 726,
     "w": 22,
     "h": 21,
@@ -19064,7 +19064,7 @@
     ]
   },
   "enemy:tank_super": {
-    "x": 2634,
+    "x": 2824,
     "y": 726,
     "w": 22,
     "h": 21,
@@ -57421,59 +57421,89 @@
   "enemy:lukki": {
     "x": 1988,
     "y": 726,
-    "w": 68,
-    "h": 59,
-    "ox": 34,
-    "oy": 32,
-    "multipart": "AAAAwAjg8OEHx+f/AfwB+B/4f5DPMQ8jAwQMADAAAAA="
+    "w": 86,
+    "h": 86,
+    "ox": 43,
+    "oy": 43,
+    "multipart": "AAAAAAAAAAAAAAAAgAEGOAAPPwDHA/w/AOAnAPwfgP8PYJ8HzMEAMAAADAAABAAAAAAAAAAAAAAAAAAAAA==",
+    "lukki": [
+      40,
+      8,
+      0
+    ]
   },
   "enemy:lukki_creepy": {
-    "x": 2057,
+    "x": 2075,
     "y": 726,
-    "w": 63,
-    "h": 55,
-    "ox": 31,
-    "oy": 15,
-    "multipart": "gADAAPAB4AHgA/AH+B38G/wz1iPaQ0gDwANAAA=="
+    "w": 86,
+    "h": 86,
+    "ox": 43,
+    "oy": 43,
+    "multipart": "AAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAGAOADAPAAAHwAgD8A8DsA/g2AfwawHgG0hwCkAQB4AAACAAAAAA==",
+    "lukki": [
+      40,
+      8,
+      7
+    ]
   },
   "enemy:lukki_creepy_long": {
-    "x": 2121,
+    "x": 2162,
     "y": 726,
-    "w": 97,
-    "h": 101,
-    "ox": 47,
-    "oy": 23,
-    "multipart": "ABgAADAAACAAAMAAALwBAPgDAAAPAAAfAAD/AAC/AQBzBgDjGABDYQCGggEGBQMECwwIFhgIKGAY0IAQoAEDQAMEgAQIAAkAABIAACQAAAAAAA=="
+    "w": 166,
+    "h": 166,
+    "ox": 83,
+    "oy": 83,
+    "multipart": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAAwAAAAAEAAAAAAAAMAAADgDQAAAIA/AAAAAOABAAAAwAcAAACAfwAAAAC/AQAAAOYMAAAAjGMAAAAYCgMAAGAoGAAAwKBgAAAAwQIDAAAECwwAAAgoYAAAMKABAQBAgAYMAAAAGiAAAABIgAAAACABAAAAgAQAAAAAEgAAAAAAAAAAAAAAAAA=",
+    "lukki": [
+      80,
+      8,
+      7
+    ]
   },
   "enemy:lukki_dark": {
-    "x": 2219,
+    "x": 2329,
     "y": 726,
-    "w": 210,
-    "h": 187,
-    "ox": 101,
-    "oy": 98,
-    "multipart": "AAAAAAAAAAAAA4ABAAAAwAAYAAAAABCAAQAAAAAGGAAAAACAgQMAAAAAcDgAAAAAAJwDAAAAAAA7AAAAAADgAwAAAAAAOAAAAAAAAAYAAAAAAMAAAAAAAAAYAAAAAACAAQAAAAAAMAAAAPx/AAYAAOD/H8AAAAAAAA8YAAAAAIAHA2AAAADgYYB/AAAA8D///wEABvz/AfgB4P//BwBwAO///wMAAPAA/P8PAAAHgP/gAQB4APg/cACAA4ADDgwAGAB4gAMDgAGAA+DBAAAAOABwGAAAgAMADAYAADgAgIEAAAADABAwAABgAAADBAAADABAAAAAgAEACAAAABAAgAEAAAACADAAAABgAAAGAAAADADAAAAAgAEACAAAABAAAAAAAAACAAAAAABAAAAAAAAAAAAAAAAA"
+    "w": 246,
+    "h": 246,
+    "ox": 123,
+    "oy": 123,
+    "multipart": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAEAAAAAAAGgAEAAAAAAAMwAAAAAACAAQYAAAAAAGDAAAAAAAAAMBgAAAAAAAAcAwAAAAAAAO4AAAAAAAAAHwAAAAAAAMADAAAAAAAAYAAAAAAAAAAYAAAAAAAAAAYAAAAAAACAAQAAAAAAAGAAAAAAAPwAGAAAAAD/fwAGAAAAAAB4wAAAAAAAADgwAAAAAAAAPAzADwAAAAD8D/8/AAAAAP77A38AAMD//x8A8AAA/P//AQAAAIAH4P8/AAAAcAD4px8AAAAHAP8DBgAA4ADg3oEDAAAMABzgwQAAgACAA+BgAAAAAHAAcDAAAAAADgAYDAAAAMABAAYGAAAAMACAgQEAAAAMAGDAAAAAgAMAGAAAAABgAAAGAAAAABgAgAEAAAAABgAgAAAAAIABAAgAAAAAIAAAAgAAAAAIAIAAAAAAAAMAAAAAAADAAAAAAAAAADAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+    "lukki": [
+      120,
+      8,
+      0
+    ]
   },
   "enemy:lukki_longleg": {
-    "x": 2430,
+    "x": 2576,
     "y": 726,
-    "w": 129,
-    "h": 131,
-    "ox": 64,
-    "oy": 69,
-    "multipart": "AAAAAAAQAAAAYAAIAIABGAAAAhgAAAwMAAAwHAAAwAwAAIANAAAAGwAAABYDABg8/wM/eAPgx3EDAADnAwAA+MMBAOD/B4D/HxiAgw/ggMMdAIPBYQCM4YABgMEAAwCBAAwAAAEQAAACIAAABmAAAATAAAAIgAAAEAABAAAAAgAAAAYAAAAEAAA="
+    "w": 166,
+    "h": 166,
+    "ox": 83,
+    "oy": 83,
+    "multipart": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAQAAAAAIAAGAACAAQwAAAAMGAAAACAwAAAAgHEAAAAA7AAAAACwAQAAAEACAAAAAM3/AAAMnAMAgP9wBwCAA88HAAAA8A8AAACA/x8AAJj/xwAA8P8BDgDg4AdgAIDhOAADAMPBAAAAhgEGAAAMAhgAABAMwAAAADAAAwAAQAAMAAAAARAAAAAEQAAAABAAAQAAQAAGAAAAAAgAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "lukki": [
+      80,
+      8,
+      0
+    ]
   },
   "enemy:lukki_tiny": {
-    "x": 2560,
+    "x": 2743,
     "y": 726,
-    "w": 27,
-    "h": 24,
-    "ox": 13,
-    "oy": 10,
-    "multipart": "AIbH50MA"
+    "w": 34,
+    "h": 34,
+    "ox": 17,
+    "oy": 17,
+    "multipart": "AAAAwMCHDx8IAAA=",
+    "lukki": [
+      14,
+      6,
+      5
+    ]
   },
   "enemy:boss_dragon": {
-    "x": 2657,
+    "x": 2847,
     "y": 726,
     "w": 157,
     "h": 128,
@@ -57482,7 +57512,7 @@
     "multipart": "OAAAAAD+AAAAAP8DAAAA/wcAAAD/DwAAAP8fAAAA+D8AAADwfwAAAMB/AAAAgH8AAAAA/wAAAAD/AQAAAP4BAAAA/AEAAAD8AQAAAPgDAAAA/AMAAAD4BwAAAPgHAAQA8A8ABgDwDwAPAOA/4B8A4H/wHwDA//8PAID//38AgP//PwAA//8DAAD8/wEAAPz/AAAA4H8AAAAAAgAAAAAAAA=="
   },
   "enemy:worm": {
-    "x": 2815,
+    "x": 3005,
     "y": 726,
     "w": 56,
     "h": 20,
@@ -57491,7 +57521,7 @@
     "multipart": "Dvj////7//gC"
   },
   "enemy:worm_big": {
-    "x": 2872,
+    "x": 3062,
     "y": 726,
     "w": 123,
     "h": 40,
@@ -57500,7 +57530,7 @@
     "multipart": "AAAAAz4A+N//gf////////////f////5////wf//AAD/BwAAHAEA"
   },
   "enemy:worm_end": {
-    "x": 2996,
+    "x": 3186,
     "y": 726,
     "w": 197,
     "h": 51,
@@ -57509,7 +57539,7 @@
     "multipart": "LgAAAAAB/A8AAMD/lv8JAOD/D/+/APb/P/z/f/7///D//////5P//////8///////2+e/////wMA+P//PwEAAPv/HwAAAED+DwAAAABAAAAAAA=="
   },
   "enemy:worm_skull": {
-    "x": 3194,
+    "x": 3384,
     "y": 726,
     "w": 189,
     "h": 50,
@@ -57518,7 +57548,7 @@
     "multipart": "AAAAAAAAMAAAAJAD/wEAAPo7/38AQP9///8b+v8/////7/9///////8/0P///78FwP///24AAP7+3wEAAID/PwAAAABIAgAAAAAAAAAA"
   },
   "enemy:worm_tiny": {
-    "x": 3384,
+    "x": 3574,
     "y": 726,
     "w": 42,
     "h": 14,
@@ -57527,7 +57557,7 @@
     "multipart": "h/vffwAA"
   },
   "enemy:meatmaggot": {
-    "x": 3427,
+    "x": 3617,
     "y": 726,
     "w": 54,
     "h": 16,
@@ -57536,7 +57566,7 @@
     "multipart": "D/7/9//jDw=="
   },
   "enemy:eel": {
-    "x": 3482,
+    "x": 3672,
     "y": 726,
     "w": 75,
     "h": 26,
@@ -57546,12 +57576,8706 @@
   },
   "enemy:maggot_tiny": {
     "x": 0,
-    "y": 925,
+    "y": 973,
     "w": 646,
     "h": 152,
     "ox": 72,
     "oy": 52,
     "multipart": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAmAMAAAAAAAAAAAAAAAAAAGcAAAAwZwAAAAAAAAAAAAAAAADA/wEAAOz+wQAAAAAAAAAAAAAAwIb7w/kB+P2TcwAAAAAAAAAAAACw3/7P8wf+/3/3DAAAAAAAAAAAAGB+////B/7///8/AAAAAAAAAAAAgv3///8P/P///39wAAAAAAAAAAAf/////x/8/////+8cAAAAAAAAwP79//////P///////0BAAAAAACA+///////D////////wcAAAAAABj+//////9/8P//////bw4AAAAAe/v////////A////////3Q8AAAD2/////////8P////////7HxwCM9z/////////3///////////uw//9v////////8/////////////3/3////////////w////////////////////////f4D/////////////////////////A/j///////////////////////8fAH7///////////////////////wBsP///////////////////78/5wcA7On/////////////////338AAABgDvv//////////////98PjgEAAAAA3N///////////////z4AAAAAAABgTv////////////83BwAAAAAAAAAg3P///////////x8AAAAAAAAAAABg/////////////gAAAAAAAAAAAAD7/v///////7/nAAAAAAAAAAAAAODD/v//////HzgAAAAAAAAAAAAAAAj7/////3//AAAAAAAAAAAAAAAAANhv/////3sCAAAAAAAAAAAAAAAAYDfd3//f3gMAAAAAAAAAAAAAAAAAuGF/9v9gAAAAAAAAAAAAAAAAAAAAgPvDPQMAAAAAAAAAAAAAAAAAAAAAwAnMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+  },
+  "enemy:lukki/0": {
+    "x": 647,
+    "y": 973,
+    "w": 9,
+    "h": 11,
+    "ox": 1,
+    "oy": 11,
+    "multipart": "3gA="
+  },
+  "enemy:lukki/1": {
+    "x": 657,
+    "y": 973,
+    "w": 10,
+    "h": 12,
+    "ox": 1,
+    "oy": 11,
+    "multipart": "/gE="
+  },
+  "enemy:lukki/2": {
+    "x": 668,
+    "y": 973,
+    "w": 11,
+    "h": 11,
+    "ox": 0,
+    "oy": 10,
+    "multipart": "/gE="
+  },
+  "enemy:lukki/3": {
+    "x": 680,
+    "y": 973,
+    "w": 15,
+    "h": 12,
+    "ox": 0,
+    "oy": 10,
+    "multipart": "/As="
+  },
+  "enemy:lukki/4": {
+    "x": 696,
+    "y": 973,
+    "w": 19,
+    "h": 12,
+    "ox": 0,
+    "oy": 9,
+    "multipart": "7E8="
+  },
+  "enemy:lukki/5": {
+    "x": 716,
+    "y": 973,
+    "w": 24,
+    "h": 11,
+    "ox": 0,
+    "oy": 7,
+    "multipart": "3h8C"
+  },
+  "enemy:lukki/6": {
+    "x": 741,
+    "y": 973,
+    "w": 31,
+    "h": 10,
+    "ox": 0,
+    "oy": 5,
+    "multipart": "P3/A"
+  },
+  "enemy:lukki/7": {
+    "x": 773,
+    "y": 973,
+    "w": 36,
+    "h": 8,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "f8AD"
+  },
+  "enemy:lukki/8": {
+    "x": 810,
+    "y": 973,
+    "w": 10,
+    "h": 11,
+    "ox": 0,
+    "oy": 9,
+    "multipart": "/gA="
+  },
+  "enemy:lukki/9": {
+    "x": 821,
+    "y": 973,
+    "w": 12,
+    "h": 11,
+    "ox": 0,
+    "oy": 8,
+    "multipart": "/gE="
+  },
+  "enemy:lukki/10": {
+    "x": 834,
+    "y": 973,
+    "w": 13,
+    "h": 12,
+    "ox": 0,
+    "oy": 7,
+    "multipart": "fgU="
+  },
+  "enemy:lukki/11": {
+    "x": 848,
+    "y": 973,
+    "w": 15,
+    "h": 12,
+    "ox": 0,
+    "oy": 6,
+    "multipart": "/wg="
+  },
+  "enemy:lukki/12": {
+    "x": 864,
+    "y": 973,
+    "w": 17,
+    "h": 13,
+    "ox": 0,
+    "oy": 4,
+    "multipart": "72MI"
+  },
+  "enemy:lukki/13": {
+    "x": 882,
+    "y": 973,
+    "w": 22,
+    "h": 13,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "HwyD"
+  },
+  "enemy:lukki/14": {
+    "x": 905,
+    "y": 973,
+    "w": 28,
+    "h": 16,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "vx8cCA=="
+  },
+  "enemy:lukki/15": {
+    "x": 934,
+    "y": 973,
+    "w": 33,
+    "h": 18,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "B3zAAQcY"
+  },
+  "enemy:lukki/16": {
+    "x": 968,
+    "y": 973,
+    "w": 12,
+    "h": 9,
+    "ox": 0,
+    "oy": 6,
+    "multipart": "fwA="
+  },
+  "enemy:lukki/17": {
+    "x": 981,
+    "y": 973,
+    "w": 13,
+    "h": 10,
+    "ox": 0,
+    "oy": 5,
+    "multipart": "fwI="
+  },
+  "enemy:lukki/18": {
+    "x": 995,
+    "y": 973,
+    "w": 14,
+    "h": 10,
+    "ox": 0,
+    "oy": 3,
+    "multipart": "XwY="
+  },
+  "enemy:lukki/19": {
+    "x": 1010,
+    "y": 973,
+    "w": 15,
+    "h": 12,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "zww="
+  },
+  "enemy:lukki/20": {
+    "x": 1026,
+    "y": 973,
+    "w": 17,
+    "h": 15,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "/yME"
+  },
+  "enemy:lukki/21": {
+    "x": 1044,
+    "y": 973,
+    "w": 18,
+    "h": 18,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "x2MIAQ=="
+  },
+  "enemy:lukki/22": {
+    "x": 1063,
+    "y": 973,
+    "w": 22,
+    "h": 23,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "w8dBMAg="
+  },
+  "enemy:lukki/23": {
+    "x": 1086,
+    "y": 973,
+    "w": 26,
+    "h": 26,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "gwMHAwMDAQ=="
+  },
+  "enemy:lukki/24": {
+    "x": 1113,
+    "y": 973,
+    "w": 13,
+    "h": 7,
+    "ox": 0,
+    "oy": 3,
+    "multipart": "fw=="
+  },
+  "enemy:lukki/25": {
+    "x": 1127,
+    "y": 973,
+    "w": 13,
+    "h": 8,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "/w=="
+  },
+  "enemy:lukki/26": {
+    "x": 1141,
+    "y": 973,
+    "w": 14,
+    "h": 12,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "/wY="
+  },
+  "enemy:lukki/27": {
+    "x": 1156,
+    "y": 973,
+    "w": 15,
+    "h": 14,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "7yQ="
+  },
+  "enemy:lukki/28": {
+    "x": 1172,
+    "y": 973,
+    "w": 15,
+    "h": 18,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "80wE"
+  },
+  "enemy:lukki/29": {
+    "x": 1188,
+    "y": 973,
+    "w": 16,
+    "h": 23,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "c85M"
+  },
+  "enemy:lukki/30": {
+    "x": 1205,
+    "y": 973,
+    "w": 16,
+    "h": 28,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "c86ICA=="
+  },
+  "enemy:lukki/31": {
+    "x": 1222,
+    "y": 973,
+    "w": 18,
+    "h": 33,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "YxjGEIYQ"
+  },
+  "enemy:lukki/32": {
+    "x": 1241,
+    "y": 973,
+    "w": 12,
+    "h": 6,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki/33": {
+    "x": 1254,
+    "y": 973,
+    "w": 13,
+    "h": 8,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "/w=="
+  },
+  "enemy:lukki/34": {
+    "x": 1268,
+    "y": 973,
+    "w": 13,
+    "h": 12,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "8w8="
+  },
+  "enemy:lukki/35": {
+    "x": 1282,
+    "y": 973,
+    "w": 13,
+    "h": 15,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "8z4="
+  },
+  "enemy:lukki/36": {
+    "x": 1296,
+    "y": 973,
+    "w": 12,
+    "h": 19,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "uz0="
+  },
+  "enemy:lukki/37": {
+    "x": 1309,
+    "y": 973,
+    "w": 13,
+    "h": 24,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "M84m"
+  },
+  "enemy:lukki/38": {
+    "x": 1323,
+    "y": 973,
+    "w": 12,
+    "h": 31,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "22xb"
+  },
+  "enemy:lukki/39": {
+    "x": 1336,
+    "y": 973,
+    "w": 10,
+    "h": 36,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "2WZLAg=="
+  },
+  "enemy:lukki/40": {
+    "x": 1347,
+    "y": 973,
+    "w": 12,
+    "h": 8,
+    "ox": 12,
+    "oy": 2,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki/41": {
+    "x": 1360,
+    "y": 973,
+    "w": 13,
+    "h": 10,
+    "ox": 13,
+    "oy": 2,
+    "multipart": "fgY="
+  },
+  "enemy:lukki/42": {
+    "x": 1374,
+    "y": 973,
+    "w": 13,
+    "h": 12,
+    "ox": 13,
+    "oy": 1,
+    "multipart": "fgc="
+  },
+  "enemy:lukki/43": {
+    "x": 1388,
+    "y": 973,
+    "w": 13,
+    "h": 16,
+    "ox": 13,
+    "oy": 1,
+    "multipart": "fnM="
+  },
+  "enemy:lukki/44": {
+    "x": 1402,
+    "y": 973,
+    "w": 12,
+    "h": 20,
+    "ox": 12,
+    "oy": 1,
+    "multipart": "/iY="
+  },
+  "enemy:lukki/45": {
+    "x": 1415,
+    "y": 973,
+    "w": 12,
+    "h": 24,
+    "ox": 12,
+    "oy": 0,
+    "multipart": "9jIB"
+  },
+  "enemy:lukki/46": {
+    "x": 1428,
+    "y": 973,
+    "w": 11,
+    "h": 31,
+    "ox": 11,
+    "oy": 0,
+    "multipart": "9pZN"
+  },
+  "enemy:lukki/47": {
+    "x": 1440,
+    "y": 973,
+    "w": 10,
+    "h": 36,
+    "ox": 9,
+    "oy": 0,
+    "multipart": "9rYkAQ=="
+  },
+  "enemy:lukki/48": {
+    "x": 1451,
+    "y": 973,
+    "w": 13,
+    "h": 8,
+    "ox": 13,
+    "oy": 3,
+    "multipart": "fw=="
+  },
+  "enemy:lukki/49": {
+    "x": 1465,
+    "y": 973,
+    "w": 13,
+    "h": 9,
+    "ox": 13,
+    "oy": 2,
+    "multipart": "PwQ="
+  },
+  "enemy:lukki/50": {
+    "x": 1479,
+    "y": 973,
+    "w": 14,
+    "h": 12,
+    "ox": 14,
+    "oy": 2,
+    "multipart": "fwM="
+  },
+  "enemy:lukki/51": {
+    "x": 1494,
+    "y": 973,
+    "w": 15,
+    "h": 15,
+    "ox": 15,
+    "oy": 2,
+    "multipart": "/iM="
+  },
+  "enemy:lukki/52": {
+    "x": 1510,
+    "y": 973,
+    "w": 15,
+    "h": 18,
+    "ox": 15,
+    "oy": 1,
+    "multipart": "fjEC"
+  },
+  "enemy:lukki/53": {
+    "x": 1526,
+    "y": 973,
+    "w": 16,
+    "h": 23,
+    "ox": 16,
+    "oy": 1,
+    "multipart": "/BMT"
+  },
+  "enemy:lukki/54": {
+    "x": 1543,
+    "y": 973,
+    "w": 16,
+    "h": 29,
+    "ox": 16,
+    "oy": 1,
+    "multipart": "7DcREQ=="
+  },
+  "enemy:lukki/55": {
+    "x": 1560,
+    "y": 973,
+    "w": 18,
+    "h": 32,
+    "ox": 18,
+    "oy": 0,
+    "multipart": "mDszRgg="
+  },
+  "enemy:lukki/56": {
+    "x": 1579,
+    "y": 973,
+    "w": 12,
+    "h": 10,
+    "ox": 12,
+    "oy": 6,
+    "multipart": "vwA="
+  },
+  "enemy:lukki/57": {
+    "x": 1592,
+    "y": 973,
+    "w": 13,
+    "h": 11,
+    "ox": 13,
+    "oy": 5,
+    "multipart": "/wI="
+  },
+  "enemy:lukki/58": {
+    "x": 1606,
+    "y": 973,
+    "w": 14,
+    "h": 11,
+    "ox": 14,
+    "oy": 3,
+    "multipart": "fwI="
+  },
+  "enemy:lukki/59": {
+    "x": 1621,
+    "y": 973,
+    "w": 15,
+    "h": 12,
+    "ox": 15,
+    "oy": 2,
+    "multipart": "HwE="
+  },
+  "enemy:lukki/60": {
+    "x": 1637,
+    "y": 973,
+    "w": 17,
+    "h": 15,
+    "ox": 17,
+    "oy": 2,
+    "multipart": "f4UA"
+  },
+  "enemy:lukki/61": {
+    "x": 1655,
+    "y": 973,
+    "w": 19,
+    "h": 19,
+    "ox": 19,
+    "oy": 2,
+    "multipart": "/o8QAA=="
+  },
+  "enemy:lukki/62": {
+    "x": 1675,
+    "y": 973,
+    "w": 23,
+    "h": 23,
+    "ox": 23,
+    "oy": 1,
+    "multipart": "uHcMQQA="
+  },
+  "enemy:lukki/63": {
+    "x": 1699,
+    "y": 973,
+    "w": 27,
+    "h": 27,
+    "ox": 27,
+    "oy": 1,
+    "multipart": "YDzHYRgEAA=="
+  },
+  "enemy:lukki/64": {
+    "x": 1727,
+    "y": 973,
+    "w": 10,
+    "h": 11,
+    "ox": 10,
+    "oy": 9,
+    "multipart": "+wE="
+  },
+  "enemy:lukki/65": {
+    "x": 1738,
+    "y": 973,
+    "w": 12,
+    "h": 11,
+    "ox": 12,
+    "oy": 8,
+    "multipart": "/wE="
+  },
+  "enemy:lukki/66": {
+    "x": 1751,
+    "y": 973,
+    "w": 13,
+    "h": 12,
+    "ox": 13,
+    "oy": 7,
+    "multipart": "9wE="
+  },
+  "enemy:lukki/67": {
+    "x": 1765,
+    "y": 973,
+    "w": 15,
+    "h": 12,
+    "ox": 15,
+    "oy": 6,
+    "multipart": "/wE="
+  },
+  "enemy:lukki/68": {
+    "x": 1781,
+    "y": 973,
+    "w": 18,
+    "h": 12,
+    "ox": 18,
+    "oy": 4,
+    "multipart": "Pwc="
+  },
+  "enemy:lukki/69": {
+    "x": 1800,
+    "y": 973,
+    "w": 23,
+    "h": 13,
+    "ox": 23,
+    "oy": 2,
+    "multipart": "/xAE"
+  },
+  "enemy:lukki/70": {
+    "x": 1824,
+    "y": 973,
+    "w": 29,
+    "h": 16,
+    "ox": 29,
+    "oy": 2,
+    "multipart": "/H4DAw=="
+  },
+  "enemy:lukki/71": {
+    "x": 1854,
+    "y": 973,
+    "w": 33,
+    "h": 17,
+    "ox": 33,
+    "oy": 1,
+    "multipart": "8Pk5GBAA"
+  },
+  "enemy:lukki/72": {
+    "x": 1888,
+    "y": 973,
+    "w": 9,
+    "h": 11,
+    "ox": 8,
+    "oy": 11,
+    "multipart": "2wE="
+  },
+  "enemy:lukki/73": {
+    "x": 1898,
+    "y": 973,
+    "w": 10,
+    "h": 12,
+    "ox": 9,
+    "oy": 11,
+    "multipart": "+wE="
+  },
+  "enemy:lukki/74": {
+    "x": 1909,
+    "y": 973,
+    "w": 12,
+    "h": 11,
+    "ox": 12,
+    "oy": 10,
+    "multipart": "ewE="
+  },
+  "enemy:lukki/75": {
+    "x": 1922,
+    "y": 973,
+    "w": 16,
+    "h": 12,
+    "ox": 16,
+    "oy": 10,
+    "multipart": "9wk="
+  },
+  "enemy:lukki/76": {
+    "x": 1939,
+    "y": 973,
+    "w": 20,
+    "h": 11,
+    "ox": 20,
+    "oy": 9,
+    "multipart": "7mc="
+  },
+  "enemy:lukki/77": {
+    "x": 1960,
+    "y": 973,
+    "w": 25,
+    "h": 10,
+    "ox": 25,
+    "oy": 7,
+    "multipart": "vn0A"
+  },
+  "enemy:lukki/78": {
+    "x": 1986,
+    "y": 973,
+    "w": 31,
+    "h": 9,
+    "ox": 31,
+    "oy": 5,
+    "multipart": "/ucB"
+  },
+  "enemy:lukki/79": {
+    "x": 2018,
+    "y": 973,
+    "w": 36,
+    "h": 7,
+    "ox": 36,
+    "oy": 2,
+    "multipart": "/A8A"
+  },
+  "enemy:lukki/80": {
+    "x": 2055,
+    "y": 973,
+    "w": 8,
+    "h": 12,
+    "ox": 6,
+    "oy": 12,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki/81": {
+    "x": 2064,
+    "y": 973,
+    "w": 10,
+    "h": 13,
+    "ox": 8,
+    "oy": 13,
+    "multipart": "2w0="
+  },
+  "enemy:lukki/82": {
+    "x": 2075,
+    "y": 973,
+    "w": 12,
+    "h": 13,
+    "ox": 11,
+    "oy": 13,
+    "multipart": "+wk="
+  },
+  "enemy:lukki/83": {
+    "x": 2088,
+    "y": 973,
+    "w": 16,
+    "h": 13,
+    "ox": 15,
+    "oy": 13,
+    "multipart": "940="
+  },
+  "enemy:lukki/84": {
+    "x": 2105,
+    "y": 973,
+    "w": 20,
+    "h": 12,
+    "ox": 19,
+    "oy": 12,
+    "multipart": "7mM="
+  },
+  "enemy:lukki/85": {
+    "x": 2126,
+    "y": 973,
+    "w": 24,
+    "h": 12,
+    "ox": 24,
+    "oy": 12,
+    "multipart": "zg4D"
+  },
+  "enemy:lukki/86": {
+    "x": 2151,
+    "y": 973,
+    "w": 31,
+    "h": 11,
+    "ox": 31,
+    "oy": 11,
+    "multipart": "PvfA"
+  },
+  "enemy:lukki/87": {
+    "x": 2183,
+    "y": 973,
+    "w": 36,
+    "h": 10,
+    "ox": 36,
+    "oy": 9,
+    "multipart": "f+ADBg=="
+  },
+  "enemy:lukki/88": {
+    "x": 2220,
+    "y": 973,
+    "w": 8,
+    "h": 13,
+    "ox": 5,
+    "oy": 13,
+    "multipart": "vw=="
+  },
+  "enemy:lukki/89": {
+    "x": 2229,
+    "y": 973,
+    "w": 9,
+    "h": 13,
+    "ox": 7,
+    "oy": 13,
+    "multipart": "+wU="
+  },
+  "enemy:lukki/90": {
+    "x": 2239,
+    "y": 973,
+    "w": 12,
+    "h": 14,
+    "ox": 10,
+    "oy": 14,
+    "multipart": "vwk="
+  },
+  "enemy:lukki/91": {
+    "x": 2252,
+    "y": 973,
+    "w": 15,
+    "h": 15,
+    "ox": 13,
+    "oy": 15,
+    "multipart": "9sw="
+  },
+  "enemy:lukki/92": {
+    "x": 2268,
+    "y": 973,
+    "w": 18,
+    "h": 15,
+    "ox": 17,
+    "oy": 15,
+    "multipart": "72EM"
+  },
+  "enemy:lukki/93": {
+    "x": 2287,
+    "y": 973,
+    "w": 23,
+    "h": 16,
+    "ox": 22,
+    "oy": 16,
+    "multipart": "jwbD"
+  },
+  "enemy:lukki/94": {
+    "x": 2311,
+    "y": 973,
+    "w": 29,
+    "h": 16,
+    "ox": 28,
+    "oy": 16,
+    "multipart": "Hzhw4A=="
+  },
+  "enemy:lukki/95": {
+    "x": 2341,
+    "y": 973,
+    "w": 32,
+    "h": 18,
+    "ox": 32,
+    "oy": 18,
+    "multipart": "Dzxw4MA="
+  },
+  "enemy:lukki/96": {
+    "x": 2374,
+    "y": 973,
+    "w": 10,
+    "h": 12,
+    "ox": 4,
+    "oy": 12,
+    "multipart": "/gA="
+  },
+  "enemy:lukki/97": {
+    "x": 2385,
+    "y": 973,
+    "w": 11,
+    "h": 13,
+    "ox": 6,
+    "oy": 13,
+    "multipart": "vgU="
+  },
+  "enemy:lukki/98": {
+    "x": 2397,
+    "y": 973,
+    "w": 11,
+    "h": 14,
+    "ox": 8,
+    "oy": 14,
+    "multipart": "vw0="
+  },
+  "enemy:lukki/99": {
+    "x": 2409,
+    "y": 973,
+    "w": 12,
+    "h": 15,
+    "ox": 10,
+    "oy": 15,
+    "multipart": "Jwk="
+  },
+  "enemy:lukki/100": {
+    "x": 2422,
+    "y": 973,
+    "w": 15,
+    "h": 17,
+    "ox": 13,
+    "oy": 17,
+    "multipart": "z8wI"
+  },
+  "enemy:lukki/101": {
+    "x": 2438,
+    "y": 973,
+    "w": 19,
+    "h": 19,
+    "ox": 17,
+    "oy": 19,
+    "multipart": "j2GMAQ=="
+  },
+  "enemy:lukki/102": {
+    "x": 2458,
+    "y": 973,
+    "w": 23,
+    "h": 23,
+    "ox": 22,
+    "oy": 23,
+    "multipart": "j4NBMAw="
+  },
+  "enemy:lukki/103": {
+    "x": 2482,
+    "y": 973,
+    "w": 27,
+    "h": 27,
+    "ox": 26,
+    "oy": 27,
+    "multipart": "AwcHAwODAQ=="
+  },
+  "enemy:lukki/104": {
+    "x": 2510,
+    "y": 973,
+    "w": 11,
+    "h": 10,
+    "ox": 2,
+    "oy": 10,
+    "multipart": "/wA="
+  },
+  "enemy:lukki/105": {
+    "x": 2522,
+    "y": 973,
+    "w": 11,
+    "h": 12,
+    "ox": 3,
+    "oy": 12,
+    "multipart": "/wA="
+  },
+  "enemy:lukki/106": {
+    "x": 2534,
+    "y": 973,
+    "w": 12,
+    "h": 13,
+    "ox": 5,
+    "oy": 13,
+    "multipart": "twU="
+  },
+  "enemy:lukki/107": {
+    "x": 2547,
+    "y": 973,
+    "w": 12,
+    "h": 15,
+    "ox": 6,
+    "oy": 15,
+    "multipart": "tw0="
+  },
+  "enemy:lukki/108": {
+    "x": 2560,
+    "y": 973,
+    "w": 12,
+    "h": 18,
+    "ox": 8,
+    "oy": 18,
+    "multipart": "J20="
+  },
+  "enemy:lukki/109": {
+    "x": 2573,
+    "y": 973,
+    "w": 13,
+    "h": 23,
+    "ox": 11,
+    "oy": 23,
+    "multipart": "58zM"
+  },
+  "enemy:lukki/110": {
+    "x": 2587,
+    "y": 973,
+    "w": 16,
+    "h": 29,
+    "ox": 14,
+    "oy": 29,
+    "multipart": "c8zMjA=="
+  },
+  "enemy:lukki/111": {
+    "x": 2604,
+    "y": 973,
+    "w": 17,
+    "h": 33,
+    "ox": 16,
+    "oy": 33,
+    "multipart": "YRjGGMIQ"
+  },
+  "enemy:lukki/112": {
+    "x": 2622,
+    "y": 973,
+    "w": 11,
+    "h": 9,
+    "ox": 0,
+    "oy": 8,
+    "multipart": "fwA="
+  },
+  "enemy:lukki/113": {
+    "x": 2634,
+    "y": 973,
+    "w": 12,
+    "h": 10,
+    "ox": 1,
+    "oy": 9,
+    "multipart": "/wA="
+  },
+  "enemy:lukki/114": {
+    "x": 2647,
+    "y": 973,
+    "w": 11,
+    "h": 12,
+    "ox": 1,
+    "oy": 12,
+    "multipart": "9wA="
+  },
+  "enemy:lukki/115": {
+    "x": 2659,
+    "y": 973,
+    "w": 12,
+    "h": 16,
+    "ox": 2,
+    "oy": 16,
+    "multipart": "twc="
+  },
+  "enemy:lukki/116": {
+    "x": 2672,
+    "y": 973,
+    "w": 11,
+    "h": 20,
+    "ox": 2,
+    "oy": 20,
+    "multipart": "uzc="
+  },
+  "enemy:lukki/117": {
+    "x": 2684,
+    "y": 973,
+    "w": 10,
+    "h": 25,
+    "ox": 3,
+    "oy": 25,
+    "multipart": "ua0N"
+  },
+  "enemy:lukki/118": {
+    "x": 2695,
+    "y": 973,
+    "w": 9,
+    "h": 31,
+    "ox": 4,
+    "oy": 31,
+    "multipart": "mS1t"
+  },
+  "enemy:lukki/119": {
+    "x": 2705,
+    "y": 973,
+    "w": 7,
+    "h": 36,
+    "ox": 5,
+    "oy": 36,
+    "multipart": "9eoD"
+  },
+  "enemy:lukki/120": {
+    "x": 2713,
+    "y": 973,
+    "w": 11,
+    "h": 9,
+    "ox": 11,
+    "oy": 8,
+    "multipart": "NwE="
+  },
+  "enemy:lukki/121": {
+    "x": 2725,
+    "y": 973,
+    "w": 12,
+    "h": 10,
+    "ox": 11,
+    "oy": 9,
+    "multipart": "twE="
+  },
+  "enemy:lukki/122": {
+    "x": 2738,
+    "y": 973,
+    "w": 11,
+    "h": 11,
+    "ox": 10,
+    "oy": 11,
+    "multipart": "vwE="
+  },
+  "enemy:lukki/123": {
+    "x": 2750,
+    "y": 973,
+    "w": 12,
+    "h": 15,
+    "ox": 10,
+    "oy": 15,
+    "multipart": "nw0="
+  },
+  "enemy:lukki/124": {
+    "x": 2763,
+    "y": 973,
+    "w": 12,
+    "h": 19,
+    "ox": 9,
+    "oy": 19,
+    "multipart": "3mw="
+  },
+  "enemy:lukki/125": {
+    "x": 2776,
+    "y": 973,
+    "w": 11,
+    "h": 24,
+    "ox": 7,
+    "oy": 24,
+    "multipart": "3jYD"
+  },
+  "enemy:lukki/126": {
+    "x": 2788,
+    "y": 973,
+    "w": 10,
+    "h": 31,
+    "ox": 5,
+    "oy": 31,
+    "multipart": "1rJt"
+  },
+  "enemy:lukki/127": {
+    "x": 2799,
+    "y": 973,
+    "w": 8,
+    "h": 36,
+    "ox": 2,
+    "oy": 36,
+    "multipart": "+lUB"
+  },
+  "enemy:lukki/128": {
+    "x": 2808,
+    "y": 973,
+    "w": 11,
+    "h": 10,
+    "ox": 9,
+    "oy": 10,
+    "multipart": "vwE="
+  },
+  "enemy:lukki/129": {
+    "x": 2820,
+    "y": 973,
+    "w": 11,
+    "h": 12,
+    "ox": 8,
+    "oy": 12,
+    "multipart": "vwE="
+  },
+  "enemy:lukki/130": {
+    "x": 2832,
+    "y": 973,
+    "w": 12,
+    "h": 13,
+    "ox": 7,
+    "oy": 13,
+    "multipart": "nwU="
+  },
+  "enemy:lukki/131": {
+    "x": 2845,
+    "y": 973,
+    "w": 12,
+    "h": 15,
+    "ox": 6,
+    "oy": 15,
+    "multipart": "3wY="
+  },
+  "enemy:lukki/132": {
+    "x": 2858,
+    "y": 973,
+    "w": 13,
+    "h": 17,
+    "ox": 4,
+    "oy": 17,
+    "multipart": "HzMC"
+  },
+  "enemy:lukki/133": {
+    "x": 2872,
+    "y": 973,
+    "w": 13,
+    "h": 22,
+    "ox": 2,
+    "oy": 22,
+    "multipart": "PxER"
+  },
+  "enemy:lukki/134": {
+    "x": 2886,
+    "y": 973,
+    "w": 16,
+    "h": 28,
+    "ox": 2,
+    "oy": 28,
+    "multipart": "bDczAw=="
+  },
+  "enemy:lukki/135": {
+    "x": 2903,
+    "y": 973,
+    "w": 18,
+    "h": 33,
+    "ox": 1,
+    "oy": 33,
+    "multipart": "mDkjxhgB"
+  },
+  "enemy:lukki/136": {
+    "x": 2922,
+    "y": 973,
+    "w": 9,
+    "h": 12,
+    "ox": 6,
+    "oy": 12,
+    "multipart": "2wE="
+  },
+  "enemy:lukki/137": {
+    "x": 2932,
+    "y": 973,
+    "w": 10,
+    "h": 13,
+    "ox": 5,
+    "oy": 13,
+    "multipart": "+wQ="
+  },
+  "enemy:lukki/138": {
+    "x": 2943,
+    "y": 973,
+    "w": 10,
+    "h": 14,
+    "ox": 3,
+    "oy": 14,
+    "multipart": "+wY="
+  },
+  "enemy:lukki/139": {
+    "x": 2954,
+    "y": 973,
+    "w": 12,
+    "h": 15,
+    "ox": 2,
+    "oy": 15,
+    "multipart": "fwI="
+  },
+  "enemy:lukki/140": {
+    "x": 2967,
+    "y": 973,
+    "w": 15,
+    "h": 17,
+    "ox": 2,
+    "oy": 17,
+    "multipart": "fzMB"
+  },
+  "enemy:lukki/141": {
+    "x": 2983,
+    "y": 973,
+    "w": 18,
+    "h": 18,
+    "ox": 1,
+    "oy": 18,
+    "multipart": "fowRAA=="
+  },
+  "enemy:lukki/142": {
+    "x": 3002,
+    "y": 973,
+    "w": 23,
+    "h": 22,
+    "ox": 1,
+    "oy": 22,
+    "multipart": "vGMMQwA="
+  },
+  "enemy:lukki/143": {
+    "x": 3026,
+    "y": 973,
+    "w": 26,
+    "h": 26,
+    "ox": 0,
+    "oy": 26,
+    "multipart": "cB7DcBgEAA=="
+  },
+  "enemy:lukki/144": {
+    "x": 3053,
+    "y": 973,
+    "w": 7,
+    "h": 13,
+    "ox": 3,
+    "oy": 13,
+    "multipart": "fQ=="
+  },
+  "enemy:lukki/145": {
+    "x": 3061,
+    "y": 973,
+    "w": 8,
+    "h": 13,
+    "ox": 2,
+    "oy": 13,
+    "multipart": "fw=="
+  },
+  "enemy:lukki/146": {
+    "x": 3070,
+    "y": 973,
+    "w": 12,
+    "h": 14,
+    "ox": 2,
+    "oy": 14,
+    "multipart": "+wM="
+  },
+  "enemy:lukki/147": {
+    "x": 3083,
+    "y": 973,
+    "w": 14,
+    "h": 15,
+    "ox": 1,
+    "oy": 15,
+    "multipart": "9xs="
+  },
+  "enemy:lukki/148": {
+    "x": 3098,
+    "y": 973,
+    "w": 18,
+    "h": 15,
+    "ox": 1,
+    "oy": 15,
+    "multipart": "zo8A"
+  },
+  "enemy:lukki/149": {
+    "x": 3117,
+    "y": 973,
+    "w": 23,
+    "h": 16,
+    "ox": 1,
+    "oy": 16,
+    "multipart": "nH8M"
+  },
+  "enemy:lukki/150": {
+    "x": 3141,
+    "y": 973,
+    "w": 28,
+    "h": 16,
+    "ox": 0,
+    "oy": 16,
+    "multipart": "fMdhAA=="
+  },
+  "enemy:lukki/151": {
+    "x": 3170,
+    "y": 973,
+    "w": 33,
+    "h": 18,
+    "ox": 0,
+    "oy": 17,
+    "multipart": "8Hk4OBAA"
+  },
+  "enemy:lukki/152": {
+    "x": 3204,
+    "y": 973,
+    "w": 6,
+    "h": 12,
+    "ox": 1,
+    "oy": 12,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki/153": {
+    "x": 3211,
+    "y": 973,
+    "w": 8,
+    "h": 13,
+    "ox": 1,
+    "oy": 13,
+    "multipart": "fw=="
+  },
+  "enemy:lukki/154": {
+    "x": 3220,
+    "y": 973,
+    "w": 12,
+    "h": 13,
+    "ox": 1,
+    "oy": 13,
+    "multipart": "/gM="
+  },
+  "enemy:lukki/155": {
+    "x": 3233,
+    "y": 973,
+    "w": 15,
+    "h": 13,
+    "ox": 1,
+    "oy": 13,
+    "multipart": "5hs="
+  },
+  "enemy:lukki/156": {
+    "x": 3249,
+    "y": 973,
+    "w": 19,
+    "h": 12,
+    "ox": 0,
+    "oy": 12,
+    "multipart": "7k8="
+  },
+  "enemy:lukki/157": {
+    "x": 3269,
+    "y": 973,
+    "w": 24,
+    "h": 13,
+    "ox": 0,
+    "oy": 12,
+    "multipart": "nD8E"
+  },
+  "enemy:lukki/158": {
+    "x": 3294,
+    "y": 973,
+    "w": 31,
+    "h": 12,
+    "ox": 0,
+    "oy": 11,
+    "multipart": "eP8H"
+  },
+  "enemy:lukki/159": {
+    "x": 3326,
+    "y": 973,
+    "w": 36,
+    "h": 10,
+    "ox": 0,
+    "oy": 9,
+    "multipart": "+P8MAA=="
+  },
+  "enemy:lukki/body": {
+    "x": 3363,
+    "y": 973,
+    "w": 20,
+    "h": 20,
+    "ox": 10,
+    "oy": 10,
+    "multipart": "////AQ=="
+  },
+  "enemy:lukki_creepy/0": {
+    "x": 3384,
+    "y": 973,
+    "w": 9,
+    "h": 11,
+    "ox": 1,
+    "oy": 11,
+    "multipart": "3gA="
+  },
+  "enemy:lukki_creepy/1": {
+    "x": 3394,
+    "y": 973,
+    "w": 10,
+    "h": 12,
+    "ox": 1,
+    "oy": 11,
+    "multipart": "/gE="
+  },
+  "enemy:lukki_creepy/2": {
+    "x": 3405,
+    "y": 973,
+    "w": 11,
+    "h": 11,
+    "ox": 0,
+    "oy": 10,
+    "multipart": "/gE="
+  },
+  "enemy:lukki_creepy/3": {
+    "x": 3417,
+    "y": 973,
+    "w": 15,
+    "h": 12,
+    "ox": 0,
+    "oy": 10,
+    "multipart": "/As="
+  },
+  "enemy:lukki_creepy/4": {
+    "x": 3433,
+    "y": 973,
+    "w": 19,
+    "h": 12,
+    "ox": 0,
+    "oy": 9,
+    "multipart": "7E8="
+  },
+  "enemy:lukki_creepy/5": {
+    "x": 3453,
+    "y": 973,
+    "w": 24,
+    "h": 11,
+    "ox": 0,
+    "oy": 7,
+    "multipart": "3h8C"
+  },
+  "enemy:lukki_creepy/6": {
+    "x": 3478,
+    "y": 973,
+    "w": 31,
+    "h": 10,
+    "ox": 0,
+    "oy": 5,
+    "multipart": "P3/A"
+  },
+  "enemy:lukki_creepy/7": {
+    "x": 3510,
+    "y": 973,
+    "w": 36,
+    "h": 8,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "f8AD"
+  },
+  "enemy:lukki_creepy/8": {
+    "x": 3547,
+    "y": 973,
+    "w": 10,
+    "h": 11,
+    "ox": 0,
+    "oy": 9,
+    "multipart": "/gA="
+  },
+  "enemy:lukki_creepy/9": {
+    "x": 3558,
+    "y": 973,
+    "w": 12,
+    "h": 11,
+    "ox": 0,
+    "oy": 8,
+    "multipart": "/gE="
+  },
+  "enemy:lukki_creepy/10": {
+    "x": 3571,
+    "y": 973,
+    "w": 13,
+    "h": 12,
+    "ox": 0,
+    "oy": 7,
+    "multipart": "fgU="
+  },
+  "enemy:lukki_creepy/11": {
+    "x": 3585,
+    "y": 973,
+    "w": 15,
+    "h": 12,
+    "ox": 0,
+    "oy": 6,
+    "multipart": "/wg="
+  },
+  "enemy:lukki_creepy/12": {
+    "x": 3601,
+    "y": 973,
+    "w": 17,
+    "h": 13,
+    "ox": 0,
+    "oy": 4,
+    "multipart": "72MI"
+  },
+  "enemy:lukki_creepy/13": {
+    "x": 3619,
+    "y": 973,
+    "w": 22,
+    "h": 13,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "HwyD"
+  },
+  "enemy:lukki_creepy/14": {
+    "x": 3642,
+    "y": 973,
+    "w": 28,
+    "h": 16,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "vx8cCA=="
+  },
+  "enemy:lukki_creepy/15": {
+    "x": 3671,
+    "y": 973,
+    "w": 33,
+    "h": 18,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "B3zAAQcY"
+  },
+  "enemy:lukki_creepy/16": {
+    "x": 3705,
+    "y": 973,
+    "w": 12,
+    "h": 9,
+    "ox": 0,
+    "oy": 6,
+    "multipart": "fwA="
+  },
+  "enemy:lukki_creepy/17": {
+    "x": 3718,
+    "y": 973,
+    "w": 13,
+    "h": 10,
+    "ox": 0,
+    "oy": 5,
+    "multipart": "fwI="
+  },
+  "enemy:lukki_creepy/18": {
+    "x": 3732,
+    "y": 973,
+    "w": 14,
+    "h": 10,
+    "ox": 0,
+    "oy": 3,
+    "multipart": "XwY="
+  },
+  "enemy:lukki_creepy/19": {
+    "x": 3747,
+    "y": 973,
+    "w": 15,
+    "h": 12,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "zww="
+  },
+  "enemy:lukki_creepy/20": {
+    "x": 3763,
+    "y": 973,
+    "w": 17,
+    "h": 15,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "/yME"
+  },
+  "enemy:lukki_creepy/21": {
+    "x": 3781,
+    "y": 973,
+    "w": 18,
+    "h": 18,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "x2MIAQ=="
+  },
+  "enemy:lukki_creepy/22": {
+    "x": 3800,
+    "y": 973,
+    "w": 22,
+    "h": 23,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "w8dBMAg="
+  },
+  "enemy:lukki_creepy/23": {
+    "x": 3823,
+    "y": 973,
+    "w": 26,
+    "h": 26,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "gwMHAwMDAQ=="
+  },
+  "enemy:lukki_creepy/24": {
+    "x": 3850,
+    "y": 973,
+    "w": 13,
+    "h": 7,
+    "ox": 0,
+    "oy": 3,
+    "multipart": "fw=="
+  },
+  "enemy:lukki_creepy/25": {
+    "x": 3864,
+    "y": 973,
+    "w": 13,
+    "h": 8,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "/w=="
+  },
+  "enemy:lukki_creepy/26": {
+    "x": 3878,
+    "y": 973,
+    "w": 14,
+    "h": 12,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "/wY="
+  },
+  "enemy:lukki_creepy/27": {
+    "x": 3893,
+    "y": 973,
+    "w": 15,
+    "h": 14,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "7yQ="
+  },
+  "enemy:lukki_creepy/28": {
+    "x": 3909,
+    "y": 973,
+    "w": 15,
+    "h": 18,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "80wE"
+  },
+  "enemy:lukki_creepy/29": {
+    "x": 3925,
+    "y": 973,
+    "w": 16,
+    "h": 23,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "c85M"
+  },
+  "enemy:lukki_creepy/30": {
+    "x": 3942,
+    "y": 973,
+    "w": 16,
+    "h": 28,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "c86ICA=="
+  },
+  "enemy:lukki_creepy/31": {
+    "x": 3959,
+    "y": 973,
+    "w": 18,
+    "h": 33,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "YxjGEIYQ"
+  },
+  "enemy:lukki_creepy/32": {
+    "x": 3978,
+    "y": 973,
+    "w": 12,
+    "h": 6,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki_creepy/33": {
+    "x": 3991,
+    "y": 973,
+    "w": 13,
+    "h": 8,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "/w=="
+  },
+  "enemy:lukki_creepy/34": {
+    "x": 4005,
+    "y": 973,
+    "w": 13,
+    "h": 12,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "8w8="
+  },
+  "enemy:lukki_creepy/35": {
+    "x": 4019,
+    "y": 973,
+    "w": 13,
+    "h": 15,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "8z4="
+  },
+  "enemy:lukki_creepy/36": {
+    "x": 4033,
+    "y": 973,
+    "w": 12,
+    "h": 19,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "uz0="
+  },
+  "enemy:lukki_creepy/37": {
+    "x": 4046,
+    "y": 973,
+    "w": 13,
+    "h": 24,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "M84m"
+  },
+  "enemy:lukki_creepy/38": {
+    "x": 4060,
+    "y": 973,
+    "w": 12,
+    "h": 31,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "22xb"
+  },
+  "enemy:lukki_creepy/39": {
+    "x": 4073,
+    "y": 973,
+    "w": 10,
+    "h": 36,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "2WZLAg=="
+  },
+  "enemy:lukki_creepy/40": {
+    "x": 4084,
+    "y": 973,
+    "w": 12,
+    "h": 8,
+    "ox": 12,
+    "oy": 2,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki_creepy/41": {
+    "x": 0,
+    "y": 1126,
+    "w": 13,
+    "h": 10,
+    "ox": 13,
+    "oy": 2,
+    "multipart": "fgY="
+  },
+  "enemy:lukki_creepy/42": {
+    "x": 14,
+    "y": 1126,
+    "w": 13,
+    "h": 12,
+    "ox": 13,
+    "oy": 1,
+    "multipart": "fgc="
+  },
+  "enemy:lukki_creepy/43": {
+    "x": 28,
+    "y": 1126,
+    "w": 13,
+    "h": 16,
+    "ox": 13,
+    "oy": 1,
+    "multipart": "fnM="
+  },
+  "enemy:lukki_creepy/44": {
+    "x": 42,
+    "y": 1126,
+    "w": 12,
+    "h": 20,
+    "ox": 12,
+    "oy": 1,
+    "multipart": "/iY="
+  },
+  "enemy:lukki_creepy/45": {
+    "x": 55,
+    "y": 1126,
+    "w": 12,
+    "h": 24,
+    "ox": 12,
+    "oy": 0,
+    "multipart": "9jIB"
+  },
+  "enemy:lukki_creepy/46": {
+    "x": 68,
+    "y": 1126,
+    "w": 11,
+    "h": 31,
+    "ox": 11,
+    "oy": 0,
+    "multipart": "9pZN"
+  },
+  "enemy:lukki_creepy/47": {
+    "x": 80,
+    "y": 1126,
+    "w": 10,
+    "h": 36,
+    "ox": 9,
+    "oy": 0,
+    "multipart": "9rYkAQ=="
+  },
+  "enemy:lukki_creepy/48": {
+    "x": 91,
+    "y": 1126,
+    "w": 13,
+    "h": 8,
+    "ox": 13,
+    "oy": 3,
+    "multipart": "fw=="
+  },
+  "enemy:lukki_creepy/49": {
+    "x": 105,
+    "y": 1126,
+    "w": 13,
+    "h": 9,
+    "ox": 13,
+    "oy": 2,
+    "multipart": "PwQ="
+  },
+  "enemy:lukki_creepy/50": {
+    "x": 119,
+    "y": 1126,
+    "w": 14,
+    "h": 12,
+    "ox": 14,
+    "oy": 2,
+    "multipart": "fwM="
+  },
+  "enemy:lukki_creepy/51": {
+    "x": 134,
+    "y": 1126,
+    "w": 15,
+    "h": 15,
+    "ox": 15,
+    "oy": 2,
+    "multipart": "/iM="
+  },
+  "enemy:lukki_creepy/52": {
+    "x": 150,
+    "y": 1126,
+    "w": 15,
+    "h": 18,
+    "ox": 15,
+    "oy": 1,
+    "multipart": "fjEC"
+  },
+  "enemy:lukki_creepy/53": {
+    "x": 166,
+    "y": 1126,
+    "w": 16,
+    "h": 23,
+    "ox": 16,
+    "oy": 1,
+    "multipart": "/BMT"
+  },
+  "enemy:lukki_creepy/54": {
+    "x": 183,
+    "y": 1126,
+    "w": 16,
+    "h": 29,
+    "ox": 16,
+    "oy": 1,
+    "multipart": "7DcREQ=="
+  },
+  "enemy:lukki_creepy/55": {
+    "x": 200,
+    "y": 1126,
+    "w": 18,
+    "h": 32,
+    "ox": 18,
+    "oy": 0,
+    "multipart": "mDszRgg="
+  },
+  "enemy:lukki_creepy/56": {
+    "x": 219,
+    "y": 1126,
+    "w": 12,
+    "h": 10,
+    "ox": 12,
+    "oy": 6,
+    "multipart": "vwA="
+  },
+  "enemy:lukki_creepy/57": {
+    "x": 232,
+    "y": 1126,
+    "w": 13,
+    "h": 11,
+    "ox": 13,
+    "oy": 5,
+    "multipart": "/wI="
+  },
+  "enemy:lukki_creepy/58": {
+    "x": 246,
+    "y": 1126,
+    "w": 14,
+    "h": 11,
+    "ox": 14,
+    "oy": 3,
+    "multipart": "fwI="
+  },
+  "enemy:lukki_creepy/59": {
+    "x": 261,
+    "y": 1126,
+    "w": 15,
+    "h": 12,
+    "ox": 15,
+    "oy": 2,
+    "multipart": "HwE="
+  },
+  "enemy:lukki_creepy/60": {
+    "x": 277,
+    "y": 1126,
+    "w": 17,
+    "h": 15,
+    "ox": 17,
+    "oy": 2,
+    "multipart": "f4UA"
+  },
+  "enemy:lukki_creepy/61": {
+    "x": 295,
+    "y": 1126,
+    "w": 19,
+    "h": 19,
+    "ox": 19,
+    "oy": 2,
+    "multipart": "/o8QAA=="
+  },
+  "enemy:lukki_creepy/62": {
+    "x": 315,
+    "y": 1126,
+    "w": 23,
+    "h": 23,
+    "ox": 23,
+    "oy": 1,
+    "multipart": "uHcMQQA="
+  },
+  "enemy:lukki_creepy/63": {
+    "x": 339,
+    "y": 1126,
+    "w": 27,
+    "h": 27,
+    "ox": 27,
+    "oy": 1,
+    "multipart": "YDzHYRgEAA=="
+  },
+  "enemy:lukki_creepy/64": {
+    "x": 367,
+    "y": 1126,
+    "w": 10,
+    "h": 11,
+    "ox": 10,
+    "oy": 9,
+    "multipart": "+wE="
+  },
+  "enemy:lukki_creepy/65": {
+    "x": 378,
+    "y": 1126,
+    "w": 12,
+    "h": 11,
+    "ox": 12,
+    "oy": 8,
+    "multipart": "/wE="
+  },
+  "enemy:lukki_creepy/66": {
+    "x": 391,
+    "y": 1126,
+    "w": 13,
+    "h": 12,
+    "ox": 13,
+    "oy": 7,
+    "multipart": "9wE="
+  },
+  "enemy:lukki_creepy/67": {
+    "x": 405,
+    "y": 1126,
+    "w": 15,
+    "h": 12,
+    "ox": 15,
+    "oy": 6,
+    "multipart": "/wE="
+  },
+  "enemy:lukki_creepy/68": {
+    "x": 421,
+    "y": 1126,
+    "w": 18,
+    "h": 12,
+    "ox": 18,
+    "oy": 4,
+    "multipart": "Pwc="
+  },
+  "enemy:lukki_creepy/69": {
+    "x": 440,
+    "y": 1126,
+    "w": 23,
+    "h": 13,
+    "ox": 23,
+    "oy": 2,
+    "multipart": "/xAE"
+  },
+  "enemy:lukki_creepy/70": {
+    "x": 464,
+    "y": 1126,
+    "w": 29,
+    "h": 16,
+    "ox": 29,
+    "oy": 2,
+    "multipart": "/H4DAw=="
+  },
+  "enemy:lukki_creepy/71": {
+    "x": 494,
+    "y": 1126,
+    "w": 33,
+    "h": 17,
+    "ox": 33,
+    "oy": 1,
+    "multipart": "8Pk5GBAA"
+  },
+  "enemy:lukki_creepy/72": {
+    "x": 528,
+    "y": 1126,
+    "w": 9,
+    "h": 11,
+    "ox": 8,
+    "oy": 11,
+    "multipart": "2wE="
+  },
+  "enemy:lukki_creepy/73": {
+    "x": 538,
+    "y": 1126,
+    "w": 10,
+    "h": 12,
+    "ox": 9,
+    "oy": 11,
+    "multipart": "+wE="
+  },
+  "enemy:lukki_creepy/74": {
+    "x": 549,
+    "y": 1126,
+    "w": 12,
+    "h": 11,
+    "ox": 12,
+    "oy": 10,
+    "multipart": "ewE="
+  },
+  "enemy:lukki_creepy/75": {
+    "x": 562,
+    "y": 1126,
+    "w": 16,
+    "h": 12,
+    "ox": 16,
+    "oy": 10,
+    "multipart": "9wk="
+  },
+  "enemy:lukki_creepy/76": {
+    "x": 579,
+    "y": 1126,
+    "w": 20,
+    "h": 11,
+    "ox": 20,
+    "oy": 9,
+    "multipart": "7mc="
+  },
+  "enemy:lukki_creepy/77": {
+    "x": 600,
+    "y": 1126,
+    "w": 25,
+    "h": 10,
+    "ox": 25,
+    "oy": 7,
+    "multipart": "vn0A"
+  },
+  "enemy:lukki_creepy/78": {
+    "x": 626,
+    "y": 1126,
+    "w": 31,
+    "h": 9,
+    "ox": 31,
+    "oy": 5,
+    "multipart": "/ucB"
+  },
+  "enemy:lukki_creepy/79": {
+    "x": 658,
+    "y": 1126,
+    "w": 36,
+    "h": 7,
+    "ox": 36,
+    "oy": 2,
+    "multipart": "/A8A"
+  },
+  "enemy:lukki_creepy/80": {
+    "x": 695,
+    "y": 1126,
+    "w": 8,
+    "h": 12,
+    "ox": 6,
+    "oy": 12,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki_creepy/81": {
+    "x": 704,
+    "y": 1126,
+    "w": 10,
+    "h": 13,
+    "ox": 8,
+    "oy": 13,
+    "multipart": "2w0="
+  },
+  "enemy:lukki_creepy/82": {
+    "x": 715,
+    "y": 1126,
+    "w": 12,
+    "h": 13,
+    "ox": 11,
+    "oy": 13,
+    "multipart": "+wk="
+  },
+  "enemy:lukki_creepy/83": {
+    "x": 728,
+    "y": 1126,
+    "w": 16,
+    "h": 13,
+    "ox": 15,
+    "oy": 13,
+    "multipart": "940="
+  },
+  "enemy:lukki_creepy/84": {
+    "x": 745,
+    "y": 1126,
+    "w": 20,
+    "h": 12,
+    "ox": 19,
+    "oy": 12,
+    "multipart": "7mM="
+  },
+  "enemy:lukki_creepy/85": {
+    "x": 766,
+    "y": 1126,
+    "w": 24,
+    "h": 12,
+    "ox": 24,
+    "oy": 12,
+    "multipart": "zg4D"
+  },
+  "enemy:lukki_creepy/86": {
+    "x": 791,
+    "y": 1126,
+    "w": 31,
+    "h": 11,
+    "ox": 31,
+    "oy": 11,
+    "multipart": "PvfA"
+  },
+  "enemy:lukki_creepy/87": {
+    "x": 823,
+    "y": 1126,
+    "w": 36,
+    "h": 10,
+    "ox": 36,
+    "oy": 9,
+    "multipart": "f+ADBg=="
+  },
+  "enemy:lukki_creepy/88": {
+    "x": 860,
+    "y": 1126,
+    "w": 8,
+    "h": 13,
+    "ox": 5,
+    "oy": 13,
+    "multipart": "vw=="
+  },
+  "enemy:lukki_creepy/89": {
+    "x": 869,
+    "y": 1126,
+    "w": 9,
+    "h": 13,
+    "ox": 7,
+    "oy": 13,
+    "multipart": "+wU="
+  },
+  "enemy:lukki_creepy/90": {
+    "x": 879,
+    "y": 1126,
+    "w": 12,
+    "h": 14,
+    "ox": 10,
+    "oy": 14,
+    "multipart": "vwk="
+  },
+  "enemy:lukki_creepy/91": {
+    "x": 892,
+    "y": 1126,
+    "w": 15,
+    "h": 15,
+    "ox": 13,
+    "oy": 15,
+    "multipart": "9sw="
+  },
+  "enemy:lukki_creepy/92": {
+    "x": 908,
+    "y": 1126,
+    "w": 18,
+    "h": 15,
+    "ox": 17,
+    "oy": 15,
+    "multipart": "72EM"
+  },
+  "enemy:lukki_creepy/93": {
+    "x": 927,
+    "y": 1126,
+    "w": 23,
+    "h": 16,
+    "ox": 22,
+    "oy": 16,
+    "multipart": "jwbD"
+  },
+  "enemy:lukki_creepy/94": {
+    "x": 951,
+    "y": 1126,
+    "w": 29,
+    "h": 16,
+    "ox": 28,
+    "oy": 16,
+    "multipart": "Hzhw4A=="
+  },
+  "enemy:lukki_creepy/95": {
+    "x": 981,
+    "y": 1126,
+    "w": 32,
+    "h": 18,
+    "ox": 32,
+    "oy": 18,
+    "multipart": "Dzxw4MA="
+  },
+  "enemy:lukki_creepy/96": {
+    "x": 1014,
+    "y": 1126,
+    "w": 10,
+    "h": 12,
+    "ox": 4,
+    "oy": 12,
+    "multipart": "/gA="
+  },
+  "enemy:lukki_creepy/97": {
+    "x": 1025,
+    "y": 1126,
+    "w": 11,
+    "h": 13,
+    "ox": 6,
+    "oy": 13,
+    "multipart": "vgU="
+  },
+  "enemy:lukki_creepy/98": {
+    "x": 1037,
+    "y": 1126,
+    "w": 11,
+    "h": 14,
+    "ox": 8,
+    "oy": 14,
+    "multipart": "vw0="
+  },
+  "enemy:lukki_creepy/99": {
+    "x": 1049,
+    "y": 1126,
+    "w": 12,
+    "h": 15,
+    "ox": 10,
+    "oy": 15,
+    "multipart": "Jwk="
+  },
+  "enemy:lukki_creepy/100": {
+    "x": 1062,
+    "y": 1126,
+    "w": 15,
+    "h": 17,
+    "ox": 13,
+    "oy": 17,
+    "multipart": "z8wI"
+  },
+  "enemy:lukki_creepy/101": {
+    "x": 1078,
+    "y": 1126,
+    "w": 19,
+    "h": 19,
+    "ox": 17,
+    "oy": 19,
+    "multipart": "j2GMAQ=="
+  },
+  "enemy:lukki_creepy/102": {
+    "x": 1098,
+    "y": 1126,
+    "w": 23,
+    "h": 23,
+    "ox": 22,
+    "oy": 23,
+    "multipart": "j4NBMAw="
+  },
+  "enemy:lukki_creepy/103": {
+    "x": 1122,
+    "y": 1126,
+    "w": 27,
+    "h": 27,
+    "ox": 26,
+    "oy": 27,
+    "multipart": "AwcHAwODAQ=="
+  },
+  "enemy:lukki_creepy/104": {
+    "x": 1150,
+    "y": 1126,
+    "w": 11,
+    "h": 10,
+    "ox": 2,
+    "oy": 10,
+    "multipart": "/wA="
+  },
+  "enemy:lukki_creepy/105": {
+    "x": 1162,
+    "y": 1126,
+    "w": 11,
+    "h": 12,
+    "ox": 3,
+    "oy": 12,
+    "multipart": "/wA="
+  },
+  "enemy:lukki_creepy/106": {
+    "x": 1174,
+    "y": 1126,
+    "w": 12,
+    "h": 13,
+    "ox": 5,
+    "oy": 13,
+    "multipart": "twU="
+  },
+  "enemy:lukki_creepy/107": {
+    "x": 1187,
+    "y": 1126,
+    "w": 12,
+    "h": 15,
+    "ox": 6,
+    "oy": 15,
+    "multipart": "tw0="
+  },
+  "enemy:lukki_creepy/108": {
+    "x": 1200,
+    "y": 1126,
+    "w": 12,
+    "h": 18,
+    "ox": 8,
+    "oy": 18,
+    "multipart": "J20="
+  },
+  "enemy:lukki_creepy/109": {
+    "x": 1213,
+    "y": 1126,
+    "w": 13,
+    "h": 23,
+    "ox": 11,
+    "oy": 23,
+    "multipart": "58zM"
+  },
+  "enemy:lukki_creepy/110": {
+    "x": 1227,
+    "y": 1126,
+    "w": 16,
+    "h": 29,
+    "ox": 14,
+    "oy": 29,
+    "multipart": "c8zMjA=="
+  },
+  "enemy:lukki_creepy/111": {
+    "x": 1244,
+    "y": 1126,
+    "w": 17,
+    "h": 33,
+    "ox": 16,
+    "oy": 33,
+    "multipart": "YRjGGMIQ"
+  },
+  "enemy:lukki_creepy/112": {
+    "x": 1262,
+    "y": 1126,
+    "w": 11,
+    "h": 9,
+    "ox": 0,
+    "oy": 8,
+    "multipart": "fwA="
+  },
+  "enemy:lukki_creepy/113": {
+    "x": 1274,
+    "y": 1126,
+    "w": 12,
+    "h": 10,
+    "ox": 1,
+    "oy": 9,
+    "multipart": "/wA="
+  },
+  "enemy:lukki_creepy/114": {
+    "x": 1287,
+    "y": 1126,
+    "w": 11,
+    "h": 12,
+    "ox": 1,
+    "oy": 12,
+    "multipart": "9wA="
+  },
+  "enemy:lukki_creepy/115": {
+    "x": 1299,
+    "y": 1126,
+    "w": 12,
+    "h": 16,
+    "ox": 2,
+    "oy": 16,
+    "multipart": "twc="
+  },
+  "enemy:lukki_creepy/116": {
+    "x": 1312,
+    "y": 1126,
+    "w": 11,
+    "h": 20,
+    "ox": 2,
+    "oy": 20,
+    "multipart": "uzc="
+  },
+  "enemy:lukki_creepy/117": {
+    "x": 1324,
+    "y": 1126,
+    "w": 10,
+    "h": 25,
+    "ox": 3,
+    "oy": 25,
+    "multipart": "ua0N"
+  },
+  "enemy:lukki_creepy/118": {
+    "x": 1335,
+    "y": 1126,
+    "w": 9,
+    "h": 31,
+    "ox": 4,
+    "oy": 31,
+    "multipart": "mS1t"
+  },
+  "enemy:lukki_creepy/119": {
+    "x": 1345,
+    "y": 1126,
+    "w": 7,
+    "h": 36,
+    "ox": 5,
+    "oy": 36,
+    "multipart": "9eoD"
+  },
+  "enemy:lukki_creepy/120": {
+    "x": 1353,
+    "y": 1126,
+    "w": 11,
+    "h": 9,
+    "ox": 11,
+    "oy": 8,
+    "multipart": "NwE="
+  },
+  "enemy:lukki_creepy/121": {
+    "x": 1365,
+    "y": 1126,
+    "w": 12,
+    "h": 10,
+    "ox": 11,
+    "oy": 9,
+    "multipart": "twE="
+  },
+  "enemy:lukki_creepy/122": {
+    "x": 1378,
+    "y": 1126,
+    "w": 11,
+    "h": 11,
+    "ox": 10,
+    "oy": 11,
+    "multipart": "vwE="
+  },
+  "enemy:lukki_creepy/123": {
+    "x": 1390,
+    "y": 1126,
+    "w": 12,
+    "h": 15,
+    "ox": 10,
+    "oy": 15,
+    "multipart": "nw0="
+  },
+  "enemy:lukki_creepy/124": {
+    "x": 1403,
+    "y": 1126,
+    "w": 12,
+    "h": 19,
+    "ox": 9,
+    "oy": 19,
+    "multipart": "3mw="
+  },
+  "enemy:lukki_creepy/125": {
+    "x": 1416,
+    "y": 1126,
+    "w": 11,
+    "h": 24,
+    "ox": 7,
+    "oy": 24,
+    "multipart": "3jYD"
+  },
+  "enemy:lukki_creepy/126": {
+    "x": 1428,
+    "y": 1126,
+    "w": 10,
+    "h": 31,
+    "ox": 5,
+    "oy": 31,
+    "multipart": "1rJt"
+  },
+  "enemy:lukki_creepy/127": {
+    "x": 1439,
+    "y": 1126,
+    "w": 8,
+    "h": 36,
+    "ox": 2,
+    "oy": 36,
+    "multipart": "+lUB"
+  },
+  "enemy:lukki_creepy/128": {
+    "x": 1448,
+    "y": 1126,
+    "w": 11,
+    "h": 10,
+    "ox": 9,
+    "oy": 10,
+    "multipart": "vwE="
+  },
+  "enemy:lukki_creepy/129": {
+    "x": 1460,
+    "y": 1126,
+    "w": 11,
+    "h": 12,
+    "ox": 8,
+    "oy": 12,
+    "multipart": "vwE="
+  },
+  "enemy:lukki_creepy/130": {
+    "x": 1472,
+    "y": 1126,
+    "w": 12,
+    "h": 13,
+    "ox": 7,
+    "oy": 13,
+    "multipart": "nwU="
+  },
+  "enemy:lukki_creepy/131": {
+    "x": 1485,
+    "y": 1126,
+    "w": 12,
+    "h": 15,
+    "ox": 6,
+    "oy": 15,
+    "multipart": "3wY="
+  },
+  "enemy:lukki_creepy/132": {
+    "x": 1498,
+    "y": 1126,
+    "w": 13,
+    "h": 17,
+    "ox": 4,
+    "oy": 17,
+    "multipart": "HzMC"
+  },
+  "enemy:lukki_creepy/133": {
+    "x": 1512,
+    "y": 1126,
+    "w": 13,
+    "h": 22,
+    "ox": 2,
+    "oy": 22,
+    "multipart": "PxER"
+  },
+  "enemy:lukki_creepy/134": {
+    "x": 1526,
+    "y": 1126,
+    "w": 16,
+    "h": 28,
+    "ox": 2,
+    "oy": 28,
+    "multipart": "bDczAw=="
+  },
+  "enemy:lukki_creepy/135": {
+    "x": 1543,
+    "y": 1126,
+    "w": 18,
+    "h": 33,
+    "ox": 1,
+    "oy": 33,
+    "multipart": "mDkjxhgB"
+  },
+  "enemy:lukki_creepy/136": {
+    "x": 1562,
+    "y": 1126,
+    "w": 9,
+    "h": 12,
+    "ox": 6,
+    "oy": 12,
+    "multipart": "2wE="
+  },
+  "enemy:lukki_creepy/137": {
+    "x": 1572,
+    "y": 1126,
+    "w": 10,
+    "h": 13,
+    "ox": 5,
+    "oy": 13,
+    "multipart": "+wQ="
+  },
+  "enemy:lukki_creepy/138": {
+    "x": 1583,
+    "y": 1126,
+    "w": 10,
+    "h": 14,
+    "ox": 3,
+    "oy": 14,
+    "multipart": "+wY="
+  },
+  "enemy:lukki_creepy/139": {
+    "x": 1594,
+    "y": 1126,
+    "w": 12,
+    "h": 15,
+    "ox": 2,
+    "oy": 15,
+    "multipart": "fwI="
+  },
+  "enemy:lukki_creepy/140": {
+    "x": 1607,
+    "y": 1126,
+    "w": 15,
+    "h": 17,
+    "ox": 2,
+    "oy": 17,
+    "multipart": "fzMB"
+  },
+  "enemy:lukki_creepy/141": {
+    "x": 1623,
+    "y": 1126,
+    "w": 18,
+    "h": 18,
+    "ox": 1,
+    "oy": 18,
+    "multipart": "fowRAA=="
+  },
+  "enemy:lukki_creepy/142": {
+    "x": 1642,
+    "y": 1126,
+    "w": 23,
+    "h": 22,
+    "ox": 1,
+    "oy": 22,
+    "multipart": "vGMMQwA="
+  },
+  "enemy:lukki_creepy/143": {
+    "x": 1666,
+    "y": 1126,
+    "w": 26,
+    "h": 26,
+    "ox": 0,
+    "oy": 26,
+    "multipart": "cB7DcBgEAA=="
+  },
+  "enemy:lukki_creepy/144": {
+    "x": 1693,
+    "y": 1126,
+    "w": 7,
+    "h": 13,
+    "ox": 3,
+    "oy": 13,
+    "multipart": "fQ=="
+  },
+  "enemy:lukki_creepy/145": {
+    "x": 1701,
+    "y": 1126,
+    "w": 8,
+    "h": 13,
+    "ox": 2,
+    "oy": 13,
+    "multipart": "fw=="
+  },
+  "enemy:lukki_creepy/146": {
+    "x": 1710,
+    "y": 1126,
+    "w": 12,
+    "h": 14,
+    "ox": 2,
+    "oy": 14,
+    "multipart": "+wM="
+  },
+  "enemy:lukki_creepy/147": {
+    "x": 1723,
+    "y": 1126,
+    "w": 14,
+    "h": 15,
+    "ox": 1,
+    "oy": 15,
+    "multipart": "9xs="
+  },
+  "enemy:lukki_creepy/148": {
+    "x": 1738,
+    "y": 1126,
+    "w": 18,
+    "h": 15,
+    "ox": 1,
+    "oy": 15,
+    "multipart": "zo8A"
+  },
+  "enemy:lukki_creepy/149": {
+    "x": 1757,
+    "y": 1126,
+    "w": 23,
+    "h": 16,
+    "ox": 1,
+    "oy": 16,
+    "multipart": "nH8M"
+  },
+  "enemy:lukki_creepy/150": {
+    "x": 1781,
+    "y": 1126,
+    "w": 28,
+    "h": 16,
+    "ox": 0,
+    "oy": 16,
+    "multipart": "fMdhAA=="
+  },
+  "enemy:lukki_creepy/151": {
+    "x": 1810,
+    "y": 1126,
+    "w": 33,
+    "h": 18,
+    "ox": 0,
+    "oy": 17,
+    "multipart": "8Hk4OBAA"
+  },
+  "enemy:lukki_creepy/152": {
+    "x": 1844,
+    "y": 1126,
+    "w": 6,
+    "h": 12,
+    "ox": 1,
+    "oy": 12,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki_creepy/153": {
+    "x": 1851,
+    "y": 1126,
+    "w": 8,
+    "h": 13,
+    "ox": 1,
+    "oy": 13,
+    "multipart": "fw=="
+  },
+  "enemy:lukki_creepy/154": {
+    "x": 1860,
+    "y": 1126,
+    "w": 12,
+    "h": 13,
+    "ox": 1,
+    "oy": 13,
+    "multipart": "/gM="
+  },
+  "enemy:lukki_creepy/155": {
+    "x": 1873,
+    "y": 1126,
+    "w": 15,
+    "h": 13,
+    "ox": 1,
+    "oy": 13,
+    "multipart": "5hs="
+  },
+  "enemy:lukki_creepy/156": {
+    "x": 1889,
+    "y": 1126,
+    "w": 19,
+    "h": 12,
+    "ox": 0,
+    "oy": 12,
+    "multipart": "7k8="
+  },
+  "enemy:lukki_creepy/157": {
+    "x": 1909,
+    "y": 1126,
+    "w": 24,
+    "h": 13,
+    "ox": 0,
+    "oy": 12,
+    "multipart": "nD8E"
+  },
+  "enemy:lukki_creepy/158": {
+    "x": 1934,
+    "y": 1126,
+    "w": 31,
+    "h": 12,
+    "ox": 0,
+    "oy": 11,
+    "multipart": "eP8H"
+  },
+  "enemy:lukki_creepy/159": {
+    "x": 1966,
+    "y": 1126,
+    "w": 36,
+    "h": 10,
+    "ox": 0,
+    "oy": 9,
+    "multipart": "+P8MAA=="
+  },
+  "enemy:lukki_creepy/body": {
+    "x": 2003,
+    "y": 1126,
+    "w": 8,
+    "h": 8,
+    "ox": 4,
+    "oy": 4,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_creepy_long/0": {
+    "x": 2012,
+    "y": 1126,
+    "w": 13,
+    "h": 22,
+    "ox": 1,
+    "oy": 21,
+    "multipart": "7HZX"
+  },
+  "enemy:lukki_creepy_long/1": {
+    "x": 2026,
+    "y": 1126,
+    "w": 17,
+    "h": 22,
+    "ox": 1,
+    "oy": 20,
+    "multipart": "jLm1IQ=="
+  },
+  "enemy:lukki_creepy_long/2": {
+    "x": 2044,
+    "y": 1126,
+    "w": 23,
+    "h": 22,
+    "ox": 0,
+    "oy": 19,
+    "multipart": "GGfNIQg="
+  },
+  "enemy:lukki_creepy_long/3": {
+    "x": 2068,
+    "y": 1126,
+    "w": 31,
+    "h": 22,
+    "ox": 0,
+    "oy": 18,
+    "multipart": "MDhuR8GA"
+  },
+  "enemy:lukki_creepy_long/4": {
+    "x": 2100,
+    "y": 1126,
+    "w": 38,
+    "h": 22,
+    "ox": -1,
+    "oy": 16,
+    "multipart": "cODhzGEAAwg="
+  },
+  "enemy:lukki_creepy_long/5": {
+    "x": 2139,
+    "y": 1126,
+    "w": 49,
+    "h": 20,
+    "ox": -1,
+    "oy": 13,
+    "multipart": "4IA3PIwAAoAB"
+  },
+  "enemy:lukki_creepy_long/6": {
+    "x": 2189,
+    "y": 1126,
+    "w": 62,
+    "h": 19,
+    "ox": -1,
+    "oy": 9,
+    "multipart": "4AP/Dg8cAHAAwA=="
+  },
+  "enemy:lukki_creepy_long/7": {
+    "x": 2252,
+    "y": 1126,
+    "w": 73,
+    "h": 14,
+    "ox": -1,
+    "oy": 3,
+    "multipart": "/w9g4QEAeAAADg=="
+  },
+  "enemy:lukki_creepy_long/8": {
+    "x": 2326,
+    "y": 1126,
+    "w": 17,
+    "h": 21,
+    "ox": 0,
+    "oy": 17,
+    "multipart": "mLlXCA=="
+  },
+  "enemy:lukki_creepy_long/9": {
+    "x": 2344,
+    "y": 1126,
+    "w": 19,
+    "h": 22,
+    "ox": 0,
+    "oy": 15,
+    "multipart": "2P+FEA=="
+  },
+  "enemy:lukki_creepy_long/10": {
+    "x": 2364,
+    "y": 1126,
+    "w": 21,
+    "h": 23,
+    "ox": -1,
+    "oy": 13,
+    "multipart": "uH9FEAQ="
+  },
+  "enemy:lukki_creepy_long/11": {
+    "x": 2386,
+    "y": 1126,
+    "w": 27,
+    "h": 24,
+    "ox": -1,
+    "oy": 11,
+    "multipart": "cP8ZDAQC"
+  },
+  "enemy:lukki_creepy_long/12": {
+    "x": 2414,
+    "y": 1126,
+    "w": 35,
+    "h": 25,
+    "ox": -1,
+    "oy": 8,
+    "multipart": "/L4FAwQYIEA="
+  },
+  "enemy:lukki_creepy_long/13": {
+    "x": 2450,
+    "y": 1126,
+    "w": 44,
+    "h": 25,
+    "ox": -1,
+    "oy": 3,
+    "multipart": "/zEMwAAEYAACEA=="
+  },
+  "enemy:lukki_creepy_long/14": {
+    "x": 2495,
+    "y": 1126,
+    "w": 56,
+    "h": 30,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "HwD/ADAAGAAMAAYAA4A="
+  },
+  "enemy:lukki_creepy_long/15": {
+    "x": 2552,
+    "y": 1126,
+    "w": 66,
+    "h": 34,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "BwB8AMAPADgAwAAABwAcAGAAgAE="
+  },
+  "enemy:lukki_creepy_long/16": {
+    "x": 2619,
+    "y": 1126,
+    "w": 20,
+    "h": 18,
+    "ox": -1,
+    "oy": 11,
+    "multipart": "+D8iAA=="
+  },
+  "enemy:lukki_creepy_long/17": {
+    "x": 2640,
+    "y": 1126,
+    "w": 22,
+    "h": 20,
+    "ox": -1,
+    "oy": 9,
+    "multipart": "+L8hDA=="
+  },
+  "enemy:lukki_creepy_long/18": {
+    "x": 2663,
+    "y": 1126,
+    "w": 24,
+    "h": 22,
+    "ox": -1,
+    "oy": 6,
+    "multipart": "/w9DEAI="
+  },
+  "enemy:lukki_creepy_long/19": {
+    "x": 2688,
+    "y": 1126,
+    "w": 26,
+    "h": 24,
+    "ox": -1,
+    "oy": 3,
+    "multipart": "fzcIBAIB"
+  },
+  "enemy:lukki_creepy_long/20": {
+    "x": 2715,
+    "y": 1126,
+    "w": 29,
+    "h": 29,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "//5AQEBAQEA="
+  },
+  "enemy:lukki_creepy_long/21": {
+    "x": 2745,
+    "y": 1126,
+    "w": 35,
+    "h": 36,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "D/yBAwQIMECAAAE="
+  },
+  "enemy:lukki_creepy_long/22": {
+    "x": 2781,
+    "y": 1126,
+    "w": 45,
+    "h": 45,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "B+AAPAAegAEQAAMgAAZAAASA"
+  },
+  "enemy:lukki_creepy_long/23": {
+    "x": 2827,
+    "y": 1126,
+    "w": 53,
+    "h": 52,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "A4ABwAHAAOAAcAAwAAwABgADgABgADA="
+  },
+  "enemy:lukki_creepy_long/24": {
+    "x": 2881,
+    "y": 1126,
+    "w": 22,
+    "h": 14,
+    "ox": -1,
+    "oy": 5,
+    "multipart": "/2cI"
+  },
+  "enemy:lukki_creepy_long/25": {
+    "x": 2904,
+    "y": 1126,
+    "w": 23,
+    "h": 15,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "P84Y"
+  },
+  "enemy:lukki_creepy_long/26": {
+    "x": 2928,
+    "y": 1126,
+    "w": 24,
+    "h": 22,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "vw9jDAE="
+  },
+  "enemy:lukki_creepy_long/27": {
+    "x": 2953,
+    "y": 1126,
+    "w": 25,
+    "h": 28,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "Bz8YBsEgAA=="
+  },
+  "enemy:lukki_creepy_long/28": {
+    "x": 2979,
+    "y": 1126,
+    "w": 26,
+    "h": 36,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "AwcfDAbBIBA="
+  },
+  "enemy:lukki_creepy_long/29": {
+    "x": 3006,
+    "y": 1126,
+    "w": 28,
+    "h": 44,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "AwcHDgYCwUAgCA=="
+  },
+  "enemy:lukki_creepy_long/30": {
+    "x": 3035,
+    "y": 1126,
+    "w": 30,
+    "h": 55,
+    "ox": 0,
+    "oy": -1,
+    "multipart": "AwYOGDBgQMBAwMCAgIA="
+  },
+  "enemy:lukki_creepy_long/31": {
+    "x": 3066,
+    "y": 1126,
+    "w": 35,
+    "h": 65,
+    "ox": 0,
+    "oy": -1,
+    "multipart": "AwYYYMABAwwwYIAAAwYIEGCAAAE="
+  },
+  "enemy:lukki_creepy_long/32": {
+    "x": 3102,
+    "y": 1126,
+    "w": 23,
+    "h": 12,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "j/8A"
+  },
+  "enemy:lukki_creepy_long/33": {
+    "x": 3126,
+    "y": 1126,
+    "w": 23,
+    "h": 17,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "h88fAQ=="
+  },
+  "enemy:lukki_creepy_long/34": {
+    "x": 3150,
+    "y": 1126,
+    "w": 23,
+    "h": 24,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "g4PjjAE="
+  },
+  "enemy:lukki_creepy_long/35": {
+    "x": 3174,
+    "y": 1126,
+    "w": 23,
+    "h": 30,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "g8PBOGMI"
+  },
+  "enemy:lukki_creepy_long/36": {
+    "x": 3198,
+    "y": 1126,
+    "w": 23,
+    "h": 39,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "w+FgMIwxhAE="
+  },
+  "enemy:lukki_creepy_long/37": {
+    "x": 3222,
+    "y": 1126,
+    "w": 22,
+    "h": 48,
+    "ox": 0,
+    "oy": -1,
+    "multipart": "w2AwGAxjGMIQ"
+  },
+  "enemy:lukki_creepy_long/38": {
+    "x": 3245,
+    "y": 1126,
+    "w": 19,
+    "h": 61,
+    "ox": 0,
+    "oy": -1,
+    "multipart": "YxxjGMYYI4QQIQ=="
+  },
+  "enemy:lukki_creepy_long/39": {
+    "x": 3265,
+    "y": 1126,
+    "w": 16,
+    "h": 72,
+    "ox": 1,
+    "oy": -1,
+    "multipart": "M3NmxIyIiIiI"
+  },
+  "enemy:lukki_creepy_long/40": {
+    "x": 3282,
+    "y": 1126,
+    "w": 22,
+    "h": 10,
+    "ox": 23,
+    "oy": 1,
+    "multipart": "/4MD"
+  },
+  "enemy:lukki_creepy_long/41": {
+    "x": 3305,
+    "y": 1126,
+    "w": 22,
+    "h": 15,
+    "ox": 23,
+    "oy": 1,
+    "multipart": "/Pdw"
+  },
+  "enemy:lukki_creepy_long/42": {
+    "x": 3328,
+    "y": 1126,
+    "w": 22,
+    "h": 21,
+    "ox": 23,
+    "oy": 0,
+    "multipart": "uDMYHAQ="
+  },
+  "enemy:lukki_creepy_long/43": {
+    "x": 3351,
+    "y": 1126,
+    "w": 22,
+    "h": 29,
+    "ox": 23,
+    "oy": 0,
+    "multipart": "OGcMh4NB"
+  },
+  "enemy:lukki_creepy_long/44": {
+    "x": 3374,
+    "y": 1126,
+    "w": 22,
+    "h": 38,
+    "ox": 23,
+    "oy": 0,
+    "multipart": "MM4Yw2AwCAY="
+  },
+  "enemy:lukki_creepy_long/45": {
+    "x": 3397,
+    "y": 1126,
+    "w": 22,
+    "h": 49,
+    "ox": 22,
+    "oy": 0,
+    "multipart": "MM4wxjAMhkEgCA=="
+  },
+  "enemy:lukki_creepy_long/46": {
+    "x": 3420,
+    "y": 1126,
+    "w": 19,
+    "h": 61,
+    "ox": 19,
+    "oy": -1,
+    "multipart": "GDNmxAhjDCEEIQ=="
+  },
+  "enemy:lukki_creepy_long/47": {
+    "x": 3440,
+    "y": 1126,
+    "w": 16,
+    "h": 72,
+    "ox": 15,
+    "oy": -1,
+    "multipart": "yExmMhMRERER"
+  },
+  "enemy:lukki_creepy_long/48": {
+    "x": 3457,
+    "y": 1126,
+    "w": 23,
+    "h": 13,
+    "ox": 23,
+    "oy": 5,
+    "multipart": "n89B"
+  },
+  "enemy:lukki_creepy_long/49": {
+    "x": 3481,
+    "y": 1126,
+    "w": 23,
+    "h": 15,
+    "ox": 24,
+    "oy": 2,
+    "multipart": "v8Fg"
+  },
+  "enemy:lukki_creepy_long/50": {
+    "x": 3505,
+    "y": 1126,
+    "w": 24,
+    "h": 21,
+    "ox": 25,
+    "oy": 1,
+    "multipart": "/2AYDAI="
+  },
+  "enemy:lukki_creepy_long/51": {
+    "x": 3530,
+    "y": 1126,
+    "w": 25,
+    "h": 27,
+    "ox": 26,
+    "oy": 1,
+    "multipart": "+N9gYCAwAA=="
+  },
+  "enemy:lukki_creepy_long/52": {
+    "x": 3556,
+    "y": 1126,
+    "w": 26,
+    "h": 34,
+    "ox": 27,
+    "oy": 0,
+    "multipart": "cN5hMBAIDAQ="
+  },
+  "enemy:lukki_creepy_long/53": {
+    "x": 3583,
+    "y": 1126,
+    "w": 27,
+    "h": 44,
+    "ox": 28,
+    "oy": 0,
+    "multipart": "cDznMAgEBgKBAA=="
+  },
+  "enemy:lukki_creepy_long/54": {
+    "x": 3611,
+    "y": 1126,
+    "w": 28,
+    "h": 56,
+    "ox": 29,
+    "oy": 0,
+    "multipart": "QDiO4zgMBoFAIBAIAA=="
+  },
+  "enemy:lukki_creepy_long/55": {
+    "x": 3640,
+    "y": 1126,
+    "w": 34,
+    "h": 66,
+    "ox": 34,
+    "oy": 0,
+    "multipart": "gIEDAwMDAwYGBAwYECBgQIAAAQA="
+  },
+  "enemy:lukki_creepy_long/56": {
+    "x": 3675,
+    "y": 1126,
+    "w": 21,
+    "h": 17,
+    "ox": 21,
+    "oy": 11,
+    "multipart": "w+czCA=="
+  },
+  "enemy:lukki_creepy_long/57": {
+    "x": 3697,
+    "y": 1126,
+    "w": 23,
+    "h": 19,
+    "ox": 23,
+    "oy": 9,
+    "multipart": "z28TDA=="
+  },
+  "enemy:lukki_creepy_long/58": {
+    "x": 3721,
+    "y": 1126,
+    "w": 24,
+    "h": 21,
+    "ox": 25,
+    "oy": 6,
+    "multipart": "3z8IBgE="
+  },
+  "enemy:lukki_creepy_long/59": {
+    "x": 3746,
+    "y": 1126,
+    "w": 26,
+    "h": 24,
+    "ox": 27,
+    "oy": 3,
+    "multipart": "/3RgIBAA"
+  },
+  "enemy:lukki_creepy_long/60": {
+    "x": 3773,
+    "y": 1126,
+    "w": 29,
+    "h": 28,
+    "ox": 30,
+    "oy": 1,
+    "multipart": "/wMBAQEBAQ=="
+  },
+  "enemy:lukki_creepy_long/61": {
+    "x": 3803,
+    "y": 1126,
+    "w": 34,
+    "h": 36,
+    "ox": 35,
+    "oy": 1,
+    "multipart": "8P0cGBAgQIAAAQA="
+  },
+  "enemy:lukki_creepy_long/62": {
+    "x": 3838,
+    "y": 1126,
+    "w": 44,
+    "h": 45,
+    "ox": 45,
+    "oy": 0,
+    "multipart": "AAcePHjAAAIYQAACGEAAAgA="
+  },
+  "enemy:lukki_creepy_long/63": {
+    "x": 3883,
+    "y": 1126,
+    "w": 52,
+    "h": 53,
+    "ox": 53,
+    "oy": 0,
+    "multipart": "ABjAAxzAAQzgAAzAAAyAABgAARAAAgA="
+  },
+  "enemy:lukki_creepy_long/64": {
+    "x": 3936,
+    "y": 1126,
+    "w": 17,
+    "h": 21,
+    "ox": 17,
+    "oy": 17,
+    "multipart": "4zzvCQ=="
+  },
+  "enemy:lukki_creepy_long/65": {
+    "x": 3954,
+    "y": 1126,
+    "w": 19,
+    "h": 21,
+    "ox": 19,
+    "oy": 15,
+    "multipart": "4zQtBA=="
+  },
+  "enemy:lukki_creepy_long/66": {
+    "x": 3974,
+    "y": 1126,
+    "w": 22,
+    "h": 23,
+    "ox": 22,
+    "oy": 13,
+    "multipart": "w9PHQQA="
+  },
+  "enemy:lukki_creepy_long/67": {
+    "x": 3997,
+    "y": 1126,
+    "w": 26,
+    "h": 24,
+    "ox": 27,
+    "oy": 11,
+    "multipart": "h18+EAgA"
+  },
+  "enemy:lukki_creepy_long/68": {
+    "x": 4024,
+    "y": 1126,
+    "w": 33,
+    "h": 25,
+    "ox": 34,
+    "oy": 8,
+    "multipart": "HvQPGhAgQAA="
+  },
+  "enemy:lukki_creepy_long/69": {
+    "x": 0,
+    "y": 1199,
+    "w": 43,
+    "h": 25,
+    "ox": 44,
+    "oy": 3,
+    "multipart": "/Ge4AQQwgAAEAA=="
+  },
+  "enemy:lukki_creepy_long/70": {
+    "x": 44,
+    "y": 1199,
+    "w": 55,
+    "h": 30,
+    "ox": 56,
+    "oy": 1,
+    "multipart": "gD/8gQEwAASAATAABAA="
+  },
+  "enemy:lukki_creepy_long/71": {
+    "x": 100,
+    "y": 1199,
+    "w": 65,
+    "h": 35,
+    "ox": 66,
+    "oy": 1,
+    "multipart": "APAB+AF/AAcABwADAAMAAwABAAA="
+  },
+  "enemy:lukki_creepy_long/72": {
+    "x": 166,
+    "y": 1199,
+    "w": 12,
+    "h": 22,
+    "ox": 12,
+    "oy": 21,
+    "multipart": "2d4A"
+  },
+  "enemy:lukki_creepy_long/73": {
+    "x": 179,
+    "y": 1199,
+    "w": 15,
+    "h": 22,
+    "ox": 15,
+    "oy": 20,
+    "multipart": "M/cd"
+  },
+  "enemy:lukki_creepy_long/74": {
+    "x": 195,
+    "y": 1199,
+    "w": 22,
+    "h": 22,
+    "ox": 22,
+    "oy": 19,
+    "multipart": "xvFlcQA="
+  },
+  "enemy:lukki_creepy_long/75": {
+    "x": 218,
+    "y": 1199,
+    "w": 29,
+    "h": 22,
+    "ox": 29,
+    "oy": 18,
+    "multipart": "Bh46c8EB"
+  },
+  "enemy:lukki_creepy_long/76": {
+    "x": 248,
+    "y": 1199,
+    "w": 37,
+    "h": 22,
+    "ox": 38,
+    "oy": 16,
+    "multipart": "GPBhjuADBAA="
+  },
+  "enemy:lukki_creepy_long/77": {
+    "x": 286,
+    "y": 1199,
+    "w": 48,
+    "h": 21,
+    "ox": 49,
+    "oy": 13,
+    "multipart": "cIA9DG/AAxAA"
+  },
+  "enemy:lukki_creepy_long/78": {
+    "x": 335,
+    "y": 1199,
+    "w": 61,
+    "h": 19,
+    "ox": 62,
+    "oy": 9,
+    "multipart": "wAdwfxzgBgADAA=="
+  },
+  "enemy:lukki_creepy_long/79": {
+    "x": 397,
+    "y": 1199,
+    "w": 72,
+    "h": 15,
+    "ox": 73,
+    "oy": 3,
+    "multipart": "wP/Dg88BwAAA"
+  },
+  "enemy:lukki_creepy_long/80": {
+    "x": 470,
+    "y": 1199,
+    "w": 10,
+    "h": 22,
+    "ox": 9,
+    "oy": 23,
+    "multipart": "2/8D"
+  },
+  "enemy:lukki_creepy_long/81": {
+    "x": 481,
+    "y": 1199,
+    "w": 15,
+    "h": 22,
+    "ox": 14,
+    "oy": 23,
+    "multipart": "Zt/N"
+  },
+  "enemy:lukki_creepy_long/82": {
+    "x": 497,
+    "y": 1199,
+    "w": 21,
+    "h": 22,
+    "ox": 21,
+    "oy": 23,
+    "multipart": "jKNtEQw="
+  },
+  "enemy:lukki_creepy_long/83": {
+    "x": 519,
+    "y": 1199,
+    "w": 29,
+    "h": 22,
+    "ox": 29,
+    "oy": 23,
+    "multipart": "GBw2Y2HA"
+  },
+  "enemy:lukki_creepy_long/84": {
+    "x": 549,
+    "y": 1199,
+    "w": 38,
+    "h": 22,
+    "ox": 38,
+    "oy": 23,
+    "multipart": "MPDhzHCBAQw="
+  },
+  "enemy:lukki_creepy_long/85": {
+    "x": 588,
+    "y": 1199,
+    "w": 49,
+    "h": 22,
+    "ox": 49,
+    "oy": 22,
+    "multipart": "YIA/OI4BA8AAMA=="
+  },
+  "enemy:lukki_creepy_long/86": {
+    "x": 638,
+    "y": 1199,
+    "w": 61,
+    "h": 19,
+    "ox": 62,
+    "oy": 19,
+    "multipart": "8AF+BwMcAHgA4A=="
+  },
+  "enemy:lukki_creepy_long/87": {
+    "x": 700,
+    "y": 1199,
+    "w": 72,
+    "h": 16,
+    "ox": 73,
+    "oy": 15,
+    "multipart": "/wcA+AAAHwDg"
+  },
+  "enemy:lukki_creepy_long/88": {
+    "x": 773,
+    "y": 1199,
+    "w": 13,
+    "h": 23,
+    "ox": 8,
+    "oy": 23,
+    "multipart": "bHZn"
+  },
+  "enemy:lukki_creepy_long/89": {
+    "x": 787,
+    "y": 1199,
+    "w": 15,
+    "h": 23,
+    "ox": 13,
+    "oy": 24,
+    "multipart": "7P7N"
+  },
+  "enemy:lukki_creepy_long/90": {
+    "x": 803,
+    "y": 1199,
+    "w": 21,
+    "h": 24,
+    "ox": 20,
+    "oy": 25,
+    "multipart": "GGdNMAw="
+  },
+  "enemy:lukki_creepy_long/91": {
+    "x": 825,
+    "y": 1199,
+    "w": 27,
+    "h": 25,
+    "ox": 26,
+    "oy": 26,
+    "multipart": "ON4oBAaDAQ=="
+  },
+  "enemy:lukki_creepy_long/92": {
+    "x": 853,
+    "y": 1199,
+    "w": 34,
+    "h": 26,
+    "ox": 34,
+    "oy": 27,
+    "multipart": "ePwMAQYcMGA="
+  },
+  "enemy:lukki_creepy_long/93": {
+    "x": 888,
+    "y": 1199,
+    "w": 44,
+    "h": 27,
+    "ox": 44,
+    "oy": 28,
+    "multipart": "+HgGYAAGcAADGA=="
+  },
+  "enemy:lukki_creepy_long/94": {
+    "x": 933,
+    "y": 1199,
+    "w": 56,
+    "h": 28,
+    "ox": 56,
+    "oy": 29,
+    "multipart": "/wHwAHAAOAAcAAYAAw=="
+  },
+  "enemy:lukki_creepy_long/95": {
+    "x": 990,
+    "y": 1199,
+    "w": 66,
+    "h": 34,
+    "ox": 66,
+    "oy": 34,
+    "multipart": "BwD4AQAPADAAwAEABwAcAGAAgAE="
+  },
+  "enemy:lukki_creepy_long/96": {
+    "x": 1057,
+    "y": 1199,
+    "w": 17,
+    "h": 21,
+    "ox": 6,
+    "oy": 21,
+    "multipart": "2L1jBA=="
+  },
+  "enemy:lukki_creepy_long/97": {
+    "x": 1075,
+    "y": 1199,
+    "w": 19,
+    "h": 23,
+    "ox": 10,
+    "oy": 23,
+    "multipart": "mK/GCA=="
+  },
+  "enemy:lukki_creepy_long/98": {
+    "x": 1095,
+    "y": 1199,
+    "w": 21,
+    "h": 24,
+    "ox": 15,
+    "oy": 25,
+    "multipart": "uBdhGAY="
+  },
+  "enemy:lukki_creepy_long/99": {
+    "x": 1117,
+    "y": 1199,
+    "w": 24,
+    "h": 26,
+    "ox": 21,
+    "oy": 27,
+    "multipart": "/AnCIAwD"
+  },
+  "enemy:lukki_creepy_long/100": {
+    "x": 1142,
+    "y": 1199,
+    "w": 28,
+    "h": 29,
+    "ox": 27,
+    "oy": 30,
+    "multipart": "fzAQCAQCgQ=="
+  },
+  "enemy:lukki_creepy_long/101": {
+    "x": 1171,
+    "y": 1199,
+    "w": 36,
+    "h": 34,
+    "ox": 35,
+    "oy": 35,
+    "multipart": "/8ABAwQYMGCAAAE="
+  },
+  "enemy:lukki_creepy_long/102": {
+    "x": 1208,
+    "y": 1199,
+    "w": 45,
+    "h": 44,
+    "ox": 45,
+    "oy": 45,
+    "multipart": "B8AB8AAMgAEQAAMgAAZgAAw="
+  },
+  "enemy:lukki_creepy_long/103": {
+    "x": 1254,
+    "y": 1199,
+    "w": 53,
+    "h": 52,
+    "ox": 53,
+    "oy": 53,
+    "multipart": "A4ABwAHAAeAAYAAQAAwABgADwAFgADg="
+  },
+  "enemy:lukki_creepy_long/104": {
+    "x": 1308,
+    "y": 1199,
+    "w": 21,
+    "h": 17,
+    "ox": 4,
+    "oy": 17,
+    "multipart": "/NcYAg=="
+  },
+  "enemy:lukki_creepy_long/105": {
+    "x": 1330,
+    "y": 1199,
+    "w": 21,
+    "h": 19,
+    "ox": 6,
+    "oy": 19,
+    "multipart": "/Mc4Bg=="
+  },
+  "enemy:lukki_creepy_long/106": {
+    "x": 1352,
+    "y": 1199,
+    "w": 23,
+    "h": 22,
+    "ox": 10,
+    "oy": 22,
+    "multipart": "P4wxDAE="
+  },
+  "enemy:lukki_creepy_long/107": {
+    "x": 1376,
+    "y": 1199,
+    "w": 24,
+    "h": 26,
+    "ox": 13,
+    "oy": 27,
+    "multipart": "PwxjGIYA"
+  },
+  "enemy:lukki_creepy_long/108": {
+    "x": 1401,
+    "y": 1199,
+    "w": 25,
+    "h": 33,
+    "ox": 17,
+    "oy": 34,
+    "multipart": "DzwYBIPBIBA="
+  },
+  "enemy:lukki_creepy_long/109": {
+    "x": 1427,
+    "y": 1199,
+    "w": 25,
+    "h": 43,
+    "ox": 22,
+    "oy": 44,
+    "multipart": "AwceDAKBQWAQCA=="
+  },
+  "enemy:lukki_creepy_long/110": {
+    "x": 1453,
+    "y": 1199,
+    "w": 30,
+    "h": 55,
+    "ox": 29,
+    "oy": 56,
+    "multipart": "AwYMGHBgQEBAQMDAwMA="
+  },
+  "enemy:lukki_creepy_long/111": {
+    "x": 1484,
+    "y": 1199,
+    "w": 35,
+    "h": 65,
+    "ox": 34,
+    "oy": 66,
+    "multipart": "AQYYYIABAwwQYIAAAQYMMGDAAAE="
+  },
+  "enemy:lukki_creepy_long/112": {
+    "x": 1520,
+    "y": 1199,
+    "w": 22,
+    "h": 12,
+    "ox": 1,
+    "oy": 12,
+    "multipart": "v3cA"
+  },
+  "enemy:lukki_creepy_long/113": {
+    "x": 1543,
+    "y": 1199,
+    "w": 22,
+    "h": 15,
+    "ox": 2,
+    "oy": 15,
+    "multipart": "P+cc"
+  },
+  "enemy:lukki_creepy_long/114": {
+    "x": 1566,
+    "y": 1199,
+    "w": 22,
+    "h": 22,
+    "ox": 3,
+    "oy": 22,
+    "multipart": "D44xxwA="
+  },
+  "enemy:lukki_creepy_long/115": {
+    "x": 1589,
+    "y": 1199,
+    "w": 22,
+    "h": 29,
+    "ox": 4,
+    "oy": 29,
+    "multipart": "B49jjGEI"
+  },
+  "enemy:lukki_creepy_long/116": {
+    "x": 1612,
+    "y": 1199,
+    "w": 22,
+    "h": 37,
+    "ox": 6,
+    "oy": 38,
+    "multipart": "g8PBGMYwhgA="
+  },
+  "enemy:lukki_creepy_long/117": {
+    "x": 1635,
+    "y": 1199,
+    "w": 21,
+    "h": 48,
+    "ox": 8,
+    "oy": 49,
+    "multipart": "geBwOIxhDMMY"
+  },
+  "enemy:lukki_creepy_long/118": {
+    "x": 1657,
+    "y": 1199,
+    "w": 19,
+    "h": 61,
+    "ox": 10,
+    "oy": 62,
+    "multipart": "YQjDEMYIIcYYIQ=="
+  },
+  "enemy:lukki_creepy_long/119": {
+    "x": 1677,
+    "y": 1199,
+    "w": 15,
+    "h": 72,
+    "ox": 12,
+    "oy": 73,
+    "multipart": "ESNmxMzMzMzM"
+  },
+  "enemy:lukki_creepy_long/120": {
+    "x": 1693,
+    "y": 1199,
+    "w": 22,
+    "h": 13,
+    "ox": 21,
+    "oy": 12,
+    "multipart": "v8dD"
+  },
+  "enemy:lukki_creepy_long/121": {
+    "x": 1716,
+    "y": 1199,
+    "w": 22,
+    "h": 17,
+    "ox": 20,
+    "oy": 16,
+    "multipart": "/8FgEA=="
+  },
+  "enemy:lukki_creepy_long/122": {
+    "x": 1739,
+    "y": 1199,
+    "w": 22,
+    "h": 23,
+    "ox": 19,
+    "oy": 23,
+    "multipart": "/DM4HAY="
+  },
+  "enemy:lukki_creepy_long/123": {
+    "x": 1762,
+    "y": 1199,
+    "w": 22,
+    "h": 31,
+    "ox": 18,
+    "oy": 31,
+    "multipart": "uHMMBoNh"
+  },
+  "enemy:lukki_creepy_long/124": {
+    "x": 1785,
+    "y": 1199,
+    "w": 22,
+    "h": 38,
+    "ox": 16,
+    "oy": 39,
+    "multipart": "MOMMg2AwDAI="
+  },
+  "enemy:lukki_creepy_long/125": {
+    "x": 1808,
+    "y": 1199,
+    "w": 20,
+    "h": 49,
+    "ox": 13,
+    "oy": 50,
+    "multipart": "EDMzwhDGEMYA"
+  },
+  "enemy:lukki_creepy_long/126": {
+    "x": 1829,
+    "y": 1199,
+    "w": 19,
+    "h": 62,
+    "ox": 9,
+    "oy": 63,
+    "multipart": "EDFixghjCGGMIQ=="
+  },
+  "enemy:lukki_creepy_long/127": {
+    "x": 1849,
+    "y": 1199,
+    "w": 14,
+    "h": 73,
+    "ox": 3,
+    "oy": 74,
+    "multipart": "yEQmMxERMzMRAQ=="
+  },
+  "enemy:lukki_creepy_long/128": {
+    "x": 1864,
+    "y": 1199,
+    "w": 21,
+    "h": 17,
+    "ox": 17,
+    "oy": 17,
+    "multipart": "x+9wCA=="
+  },
+  "enemy:lukki_creepy_long/129": {
+    "x": 1886,
+    "y": 1199,
+    "w": 22,
+    "h": 19,
+    "ox": 15,
+    "oy": 19,
+    "multipart": "32wwDA=="
+  },
+  "enemy:lukki_creepy_long/130": {
+    "x": 1909,
+    "y": 1199,
+    "w": 23,
+    "h": 21,
+    "ox": 13,
+    "oy": 22,
+    "multipart": "/2AYDAM="
+  },
+  "enemy:lukki_creepy_long/131": {
+    "x": 1933,
+    "y": 1199,
+    "w": 24,
+    "h": 27,
+    "ox": 11,
+    "oy": 28,
+    "multipart": "/zAIhkEA"
+  },
+  "enemy:lukki_creepy_long/132": {
+    "x": 1958,
+    "y": 1199,
+    "w": 25,
+    "h": 35,
+    "ox": 8,
+    "oy": 36,
+    "multipart": "+MdgMBgIBAY="
+  },
+  "enemy:lukki_creepy_long/133": {
+    "x": 1984,
+    "y": 1199,
+    "w": 25,
+    "h": 44,
+    "ox": 3,
+    "oy": 45,
+    "multipart": "cM5hEAgEAoNBAA=="
+  },
+  "enemy:lukki_creepy_long/134": {
+    "x": 2010,
+    "y": 1199,
+    "w": 30,
+    "h": 56,
+    "ox": 2,
+    "oy": 57,
+    "multipart": "wGAwGA4GAgICAwMDAQE="
+  },
+  "enemy:lukki_creepy_long/135": {
+    "x": 2041,
+    "y": 1199,
+    "w": 34,
+    "h": 66,
+    "ox": 1,
+    "oy": 67,
+    "multipart": "gAEBAwMDAwYGDAgYMCBAwIAAAQA="
+  },
+  "enemy:lukki_creepy_long/136": {
+    "x": 2076,
+    "y": 1199,
+    "w": 18,
+    "h": 20,
+    "ox": 11,
+    "oy": 21,
+    "multipart": "4zhrAA=="
+  },
+  "enemy:lukki_creepy_long/137": {
+    "x": 2095,
+    "y": 1199,
+    "w": 20,
+    "h": 22,
+    "ox": 9,
+    "oy": 23,
+    "multipart": "421jDA=="
+  },
+  "enemy:lukki_creepy_long/138": {
+    "x": 2116,
+    "y": 1199,
+    "w": 22,
+    "h": 24,
+    "ox": 6,
+    "oy": 25,
+    "multipart": "xzcOwwA="
+  },
+  "enemy:lukki_creepy_long/139": {
+    "x": 2139,
+    "y": 1199,
+    "w": 24,
+    "h": 26,
+    "ox": 3,
+    "oy": 27,
+    "multipart": "Xx4MQxAA"
+  },
+  "enemy:lukki_creepy_long/140": {
+    "x": 2164,
+    "y": 1199,
+    "w": 29,
+    "h": 29,
+    "ox": 2,
+    "oy": 30,
+    "multipart": "/wMDAwMDAQE="
+  },
+  "enemy:lukki_creepy_long/141": {
+    "x": 2194,
+    "y": 1199,
+    "w": 36,
+    "h": 35,
+    "ox": 1,
+    "oy": 36,
+    "multipart": "/H0YECBgwIABAQA="
+  },
+  "enemy:lukki_creepy_long/142": {
+    "x": 2231,
+    "y": 1199,
+    "w": 45,
+    "h": 45,
+    "ox": 1,
+    "oy": 46,
+    "multipart": "AA448IADCMAABGAABjAAAxAA"
+  },
+  "enemy:lukki_creepy_long/143": {
+    "x": 2277,
+    "y": 1199,
+    "w": 52,
+    "h": 53,
+    "ox": 0,
+    "oy": 53,
+    "multipart": "ABiAAQzgAA7AAAzAAAyAARiAARAAAgA="
+  },
+  "enemy:lukki_creepy_long/144": {
+    "x": 2330,
+    "y": 1199,
+    "w": 14,
+    "h": 22,
+    "ox": 5,
+    "oy": 23,
+    "multipart": "M/c7"
+  },
+  "enemy:lukki_creepy_long/145": {
+    "x": 2345,
+    "y": 1199,
+    "w": 15,
+    "h": 23,
+    "ox": 2,
+    "oy": 24,
+    "multipart": "M9cR"
+  },
+  "enemy:lukki_creepy_long/146": {
+    "x": 2361,
+    "y": 1199,
+    "w": 22,
+    "h": 24,
+    "ox": 2,
+    "oy": 25,
+    "multipart": "x7PNQwA="
+  },
+  "enemy:lukki_creepy_long/147": {
+    "x": 2384,
+    "y": 1199,
+    "w": 28,
+    "h": 25,
+    "ox": 1,
+    "oy": 26,
+    "multipart": "Dp94MAgEAA=="
+  },
+  "enemy:lukki_creepy_long/148": {
+    "x": 2413,
+    "y": 1199,
+    "w": 36,
+    "h": 26,
+    "ox": 1,
+    "oy": 27,
+    "multipart": "POgbNDBgQAA="
+  },
+  "enemy:lukki_creepy_long/149": {
+    "x": 2450,
+    "y": 1199,
+    "w": 44,
+    "h": 28,
+    "ox": 0,
+    "oy": 28,
+    "multipart": "+MMkAwxggAEEAA=="
+  },
+  "enemy:lukki_creepy_long/150": {
+    "x": 2495,
+    "y": 1199,
+    "w": 55,
+    "h": 30,
+    "ox": -1,
+    "oy": 30,
+    "multipart": "4D8cgANwAAzAATAABAA="
+  },
+  "enemy:lukki_creepy_long/151": {
+    "x": 2551,
+    "y": 1199,
+    "w": 65,
+    "h": 35,
+    "ox": -1,
+    "oy": 35,
+    "multipart": "AOABfAAeAA8AB4ADgAOAAwABAAA="
+  },
+  "enemy:lukki_creepy_long/152": {
+    "x": 2617,
+    "y": 1199,
+    "w": 12,
+    "h": 23,
+    "ox": 2,
+    "oy": 23,
+    "multipart": "0v8C"
+  },
+  "enemy:lukki_creepy_long/153": {
+    "x": 2630,
+    "y": 1199,
+    "w": 17,
+    "h": 23,
+    "ox": 1,
+    "oy": 23,
+    "multipart": "xry1Aw=="
+  },
+  "enemy:lukki_creepy_long/154": {
+    "x": 2648,
+    "y": 1199,
+    "w": 24,
+    "h": 23,
+    "ox": 1,
+    "oy": 23,
+    "multipart": "jOPNYwA="
+  },
+  "enemy:lukki_creepy_long/155": {
+    "x": 2673,
+    "y": 1199,
+    "w": 30,
+    "h": 23,
+    "ox": 0,
+    "oy": 23,
+    "multipart": "GDx2xoMB"
+  },
+  "enemy:lukki_creepy_long/156": {
+    "x": 2704,
+    "y": 1199,
+    "w": 39,
+    "h": 23,
+    "ox": 0,
+    "oy": 23,
+    "multipart": "MODBnMEHBAA="
+  },
+  "enemy:lukki_creepy_long/157": {
+    "x": 2744,
+    "y": 1199,
+    "w": 48,
+    "h": 22,
+    "ox": -1,
+    "oy": 22,
+    "multipart": "YIA/HO+ABxAA"
+  },
+  "enemy:lukki_creepy_long/158": {
+    "x": 2793,
+    "y": 1199,
+    "w": 61,
+    "h": 19,
+    "ox": -1,
+    "oy": 19,
+    "multipart": "wAdwfhyADwADAA=="
+  },
+  "enemy:lukki_creepy_long/159": {
+    "x": 2855,
+    "y": 1199,
+    "w": 72,
+    "h": 16,
+    "ox": -1,
+    "oy": 15,
+    "multipart": "gP/jB/ADwAMA"
+  },
+  "enemy:lukki_creepy_long/body": {
+    "x": 2928,
+    "y": 1199,
+    "w": 8,
+    "h": 8,
+    "ox": 4,
+    "oy": 4,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_dark/0": {
+    "x": 2937,
+    "y": 1199,
+    "w": 19,
+    "h": 32,
+    "ox": 2,
+    "oy": 31,
+    "multipart": "mHPv/98="
+  },
+  "enemy:lukki_dark/1": {
+    "x": 2957,
+    "y": 1199,
+    "w": 24,
+    "h": 33,
+    "ox": 1,
+    "oy": 30,
+    "multipart": "MM777jmGIA=="
+  },
+  "enemy:lukki_dark/2": {
+    "x": 2982,
+    "y": 1199,
+    "w": 34,
+    "h": 33,
+    "ox": 0,
+    "oy": 29,
+    "multipart": "YODg4ebs0KDAAAE="
+  },
+  "enemy:lukki_dark/3": {
+    "x": 3017,
+    "y": 1199,
+    "w": 45,
+    "h": 33,
+    "ox": 0,
+    "oy": 27,
+    "multipart": "wAAe8ME7HvNgAwTAAAg="
+  },
+  "enemy:lukki_dark/4": {
+    "x": 3063,
+    "y": 1199,
+    "w": 57,
+    "h": 32,
+    "ox": -1,
+    "oy": 24,
+    "multipart": "gAPwAb6Bx/HAOcAEwADA"
+  },
+  "enemy:lukki_dark/5": {
+    "x": 3121,
+    "y": 1199,
+    "w": 73,
+    "h": 31,
+    "ox": -1,
+    "oy": 20,
+    "multipart": "AA4A/gB+Dn7g8ACOAMAAAAwAwA=="
+  },
+  "enemy:lukki_dark/6": {
+    "x": 3195,
+    "y": 1199,
+    "w": 92,
+    "h": 27,
+    "ox": -2,
+    "oy": 13,
+    "multipart": "AH4A+n/AP/DgA/AAAOABAMABAIAB"
+  },
+  "enemy:lukki_dark/7": {
+    "x": 3288,
+    "y": 1199,
+    "w": 108,
+    "h": 21,
+    "ox": -2,
+    "oy": 4,
+    "multipart": "//8B+P8/AADADwAA4AEAAHgAAAAC"
+  },
+  "enemy:lukki_dark/8": {
+    "x": 3397,
+    "y": 1199,
+    "w": 25,
+    "h": 31,
+    "ox": 0,
+    "oy": 25,
+    "multipart": "cBzP9/kkEA=="
+  },
+  "enemy:lukki_dark/9": {
+    "x": 3423,
+    "y": 1199,
+    "w": 28,
+    "h": 33,
+    "ox": 0,
+    "oy": 23,
+    "multipart": "YDjffR6BQCA="
+  },
+  "enemy:lukki_dark/10": {
+    "x": 3452,
+    "y": 1199,
+    "w": 32,
+    "h": 34,
+    "ox": -1,
+    "oy": 20,
+    "multipart": "wPD834eBgICA"
+  },
+  "enemy:lukki_dark/11": {
+    "x": 3485,
+    "y": 1199,
+    "w": 40,
+    "h": 36,
+    "ox": -1,
+    "oy": 16,
+    "multipart": "wOP/88MBAwgggAAC"
+  },
+  "enemy:lukki_dark/12": {
+    "x": 3526,
+    "y": 1199,
+    "w": 52,
+    "h": 38,
+    "ox": -1,
+    "oy": 12,
+    "multipart": "wIf//JgBBsAAEAAGwAAQAAI="
+  },
+  "enemy:lukki_dark/13": {
+    "x": 3579,
+    "y": 1199,
+    "w": 66,
+    "h": 39,
+    "ox": -1,
+    "oy": 6,
+    "multipart": "/w/+PwBgAIABAAcADAAwAGAAgAEAAg=="
+  },
+  "enemy:lukki_dark/14": {
+    "x": 3646,
+    "y": 1199,
+    "w": 84,
+    "h": 44,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "fwDg/wcA/QEAMAAADAAAAwDAAAAwAAAMAIABAEA="
+  },
+  "enemy:lukki_dark/15": {
+    "x": 3731,
+    "y": 1199,
+    "w": 99,
+    "h": 51,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "DwAA/AAA4A8AAP4DAMAPAAA8AADgAACAAwAAHAAAcAAAwAEAAAYAABg="
+  },
+  "enemy:lukki_dark/16": {
+    "x": 3831,
+    "y": 1199,
+    "w": 31,
+    "h": 28,
+    "ox": 0,
+    "oy": 18,
+    "multipart": "4PB+Pz8YDA=="
+  },
+  "enemy:lukki_dark/17": {
+    "x": 3863,
+    "y": 1199,
+    "w": 32,
+    "h": 30,
+    "ox": -1,
+    "oy": 14,
+    "multipart": "4Pz/ZzAwEBA="
+  },
+  "enemy:lukki_dark/18": {
+    "x": 3896,
+    "y": 1199,
+    "w": 36,
+    "h": 33,
+    "ox": -1,
+    "oy": 10,
+    "multipart": "4P9/BgYMGBAwIAA="
+  },
+  "enemy:lukki_dark/19": {
+    "x": 3933,
+    "y": 1199,
+    "w": 39,
+    "h": 36,
+    "ox": -1,
+    "oy": 5,
+    "multipart": "//8PMMAAAQQQYIAB"
+  },
+  "enemy:lukki_dark/20": {
+    "x": 3973,
+    "y": 1199,
+    "w": 43,
+    "h": 44,
+    "ox": -1,
+    "oy": 3,
+    "multipart": "f/g/gAEMYAADGMAABjAAAQ=="
+  },
+  "enemy:lukki_dark/21": {
+    "x": 4017,
+    "y": 1199,
+    "w": 53,
+    "h": 54,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "D8AfgP8APgAMAAOAAWAAGAAEAAFAADAACA=="
+  },
+  "enemy:lukki_dark/22": {
+    "x": 0,
+    "y": 1273,
+    "w": 67,
+    "h": 68,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "BwA+APABgA8AfADAAwAGABwAMABgAIABAAIADAAYACAAwAAAAQ=="
+  },
+  "enemy:lukki_dark/23": {
+    "x": 68,
+    "y": 1273,
+    "w": 79,
+    "h": 78,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "BwDwAAA8AIAHAOAAADwAgAcA4AEAHACAAwBwAAAGAMAAABgAgAEAMAAABgBgAAAMAIA="
+  },
+  "enemy:lukki_dark/24": {
+    "x": 148,
+    "y": 1273,
+    "w": 33,
+    "h": 21,
+    "ox": -1,
+    "oy": 8,
+    "multipart": "/P/d4eBAAA=="
+  },
+  "enemy:lukki_dark/25": {
+    "x": 182,
+    "y": 1273,
+    "w": 34,
+    "h": 24,
+    "ox": -1,
+    "oy": 4,
+    "multipart": "//+DgYGBAQ=="
+  },
+  "enemy:lukki_dark/26": {
+    "x": 217,
+    "y": 1273,
+    "w": 36,
+    "h": 33,
+    "ox": -1,
+    "oy": 3,
+    "multipart": "P/4DBw4ODAwMCAA="
+  },
+  "enemy:lukki_dark/27": {
+    "x": 254,
+    "y": 1273,
+    "w": 38,
+    "h": 42,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "D/wBP+CAAQYMMGCAAAI="
+  },
+  "enemy:lukki_dark/28": {
+    "x": 293,
+    "y": 1273,
+    "w": 41,
+    "h": 53,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "B/gAP+APeIABDCCAAQxggAEMIAA="
+  },
+  "enemy:lukki_dark/29": {
+    "x": 335,
+    "y": 1273,
+    "w": 42,
+    "h": 66,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "B3gAD+AAHsADHMAABhiAAAQwgAEEIAAB"
+  },
+  "enemy:lukki_dark/30": {
+    "x": 378,
+    "y": 1273,
+    "w": 44,
+    "h": 83,
+    "ox": 0,
+    "oy": -1,
+    "multipart": "BziAA3gAB3gABzAABzCAAQxgAAMQgAAEIAABCEA="
+  },
+  "enemy:lukki_dark/31": {
+    "x": 423,
+    "y": 1273,
+    "w": 53,
+    "h": 98,
+    "ox": 1,
+    "oy": -1,
+    "multipart": "A8AB4AAwABwADgAHgAHAAHAAOAAMAAeAAWAAGAAMAAPAACAAGAAGAAFAADA="
+  },
+  "enemy:lukki_dark/32": {
+    "x": 477,
+    "y": 1273,
+    "w": 33,
+    "h": 18,
+    "ox": -1,
+    "oy": 3,
+    "multipart": "H/7j8zEA"
+  },
+  "enemy:lukki_dark/33": {
+    "x": 511,
+    "y": 1273,
+    "w": 34,
+    "h": 25,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "D/7Ah4/DgQA="
+  },
+  "enemy:lukki_dark/34": {
+    "x": 546,
+    "y": 1273,
+    "w": 34,
+    "h": 35,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Bz7wAQ8eHg4GBgA="
+  },
+  "enemy:lukki_dark/35": {
+    "x": 581,
+    "y": 1273,
+    "w": 34,
+    "h": 46,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Ax54wAMeODgwMDAwIAA="
+  },
+  "enemy:lukki_dark/36": {
+    "x": 616,
+    "y": 1273,
+    "w": 34,
+    "h": 58,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "Aw544IEHHHDg4MDAgIGBAQE="
+  },
+  "enemy:lukki_dark/37": {
+    "x": 651,
+    "y": 1273,
+    "w": 33,
+    "h": 73,
+    "ox": 1,
+    "oy": -1,
+    "multipart": "Bw444IABBxxwwIEBAwMGBAwYGBAgAA=="
+  },
+  "enemy:lukki_dark/38": {
+    "x": 685,
+    "y": 1273,
+    "w": 30,
+    "h": 92,
+    "ox": 1,
+    "oy": -2,
+    "multipart": "AwcGDgwcGDgwYODA4GBgYCAgMDAQEBA="
+  },
+  "enemy:lukki_dark/39": {
+    "x": 716,
+    "y": 1273,
+    "w": 23,
+    "h": 108,
+    "ox": 1,
+    "oy": -2,
+    "multipart": "w3AchsMwDIZhMAzDMAzDMAzDEAQB"
+  },
+  "enemy:lukki_dark/40": {
+    "x": 740,
+    "y": 1273,
+    "w": 33,
+    "h": 16,
+    "ox": 34,
+    "oy": 2,
+    "multipart": "///9gAc="
+  },
+  "enemy:lukki_dark/41": {
+    "x": 774,
+    "y": 1273,
+    "w": 33,
+    "h": 24,
+    "ox": 34,
+    "oy": 2,
+    "multipart": "4P39+MADHA=="
+  },
+  "enemy:lukki_dark/42": {
+    "x": 808,
+    "y": 1273,
+    "w": 33,
+    "h": 33,
+    "ox": 34,
+    "oy": 1,
+    "multipart": "4PH7eHDAAw44QAA="
+  },
+  "enemy:lukki_dark/43": {
+    "x": 842,
+    "y": 1273,
+    "w": 33,
+    "h": 45,
+    "ox": 34,
+    "oy": 1,
+    "multipart": "wMHj4fHggAEHGGCAAQI="
+  },
+  "enemy:lukki_dark/44": {
+    "x": 876,
+    "y": 1273,
+    "w": 33,
+    "h": 57,
+    "ox": 34,
+    "oy": 0,
+    "multipart": "wMHDw8HBwYEDBhxwwAADBBA="
+  },
+  "enemy:lukki_dark/45": {
+    "x": 910,
+    "y": 1273,
+    "w": 32,
+    "h": 73,
+    "ox": 32,
+    "oy": 0,
+    "multipart": "wOBwMDgcDgYDAwMGBgwMCBgQEA=="
+  },
+  "enemy:lukki_dark/46": {
+    "x": 943,
+    "y": 1273,
+    "w": 29,
+    "h": 93,
+    "ox": 29,
+    "oy": 0,
+    "multipart": "wOBwcDA4GAwOBgcDAwMCBgYEBAwMDAgI"
+  },
+  "enemy:lukki_dark/47": {
+    "x": 973,
+    "y": 1273,
+    "w": 23,
+    "h": 109,
+    "ox": 22,
+    "oy": -1,
+    "multipart": "MAxjGMcwjmEcwzAMwzAMwzAMwyAI"
+  },
+  "enemy:lukki_dark/48": {
+    "x": 997,
+    "y": 1273,
+    "w": 33,
+    "h": 20,
+    "ox": 34,
+    "oy": 8,
+    "multipart": "f/7zwwEG"
+  },
+  "enemy:lukki_dark/49": {
+    "x": 1031,
+    "y": 1273,
+    "w": 34,
+    "h": 23,
+    "ox": 35,
+    "oy": 4,
+    "multipart": "//874IADBg=="
+  },
+  "enemy:lukki_dark/50": {
+    "x": 1066,
+    "y": 1273,
+    "w": 36,
+    "h": 31,
+    "ox": 37,
+    "oy": 2,
+    "multipart": "//8fMMAAAwQY"
+  },
+  "enemy:lukki_dark/51": {
+    "x": 1103,
+    "y": 1273,
+    "w": 38,
+    "h": 42,
+    "ox": 39,
+    "oy": 2,
+    "multipart": "wPP/xwAHGMAAAwhgAAE="
+  },
+  "enemy:lukki_dark/52": {
+    "x": 1142,
+    "y": 1273,
+    "w": 40,
+    "h": 52,
+    "ox": 41,
+    "oy": 1,
+    "multipart": "gMPPzwcHDGCAAQYQwAADCAA="
+  },
+  "enemy:lukki_dark/53": {
+    "x": 1183,
+    "y": 1273,
+    "w": 41,
+    "h": 67,
+    "ox": 42,
+    "oy": 1,
+    "multipart": "AAc+eODAgwccYAADGMAABCAAAQhAAAIA"
+  },
+  "enemy:lukki_dark/54": {
+    "x": 1225,
+    "y": 1273,
+    "w": 43,
+    "h": 84,
+    "ox": 44,
+    "oy": 0,
+    "multipart": "AAY48IADDjjggAMHGMAABjCAAQxgAAMIQAACEAA="
+  },
+  "enemy:lukki_dark/55": {
+    "x": 1269,
+    "y": 1273,
+    "w": 51,
+    "h": 99,
+    "ox": 51,
+    "oy": 0,
+    "multipart": "ABiAAzgAB3AAB2AABuAADsAADIABOAADYAAEgAAYAAMgAAZAAAgAAQA="
+  },
+  "enemy:lukki_dark/56": {
+    "x": 1321,
+    "y": 1273,
+    "w": 31,
+    "h": 27,
+    "ox": 31,
+    "oy": 18,
+    "multipart": "Ax9+/vwYMA=="
+  },
+  "enemy:lukki_dark/57": {
+    "x": 1353,
+    "y": 1273,
+    "w": 33,
+    "h": 29,
+    "ox": 33,
+    "oy": 14,
+    "multipart": "B378M8+AAQYI"
+  },
+  "enemy:lukki_dark/58": {
+    "x": 1387,
+    "y": 1273,
+    "w": 36,
+    "h": 33,
+    "ox": 37,
+    "oy": 10,
+    "multipart": "H/6PN2CAAAEGCAA="
+  },
+  "enemy:lukki_dark/59": {
+    "x": 1424,
+    "y": 1273,
+    "w": 39,
+    "h": 36,
+    "ox": 40,
+    "oy": 5,
+    "multipart": "//8/wAACCCCAAAYA"
+  },
+  "enemy:lukki_dark/60": {
+    "x": 1464,
+    "y": 1273,
+    "w": 43,
+    "h": 43,
+    "ox": 44,
+    "oy": 2,
+    "multipart": "////AAYwgAEMYAABCEAAAA=="
+  },
+  "enemy:lukki_dark/61": {
+    "x": 1508,
+    "y": 1273,
+    "w": 51,
+    "h": 54,
+    "ox": 53,
+    "oy": 1,
+    "multipart": "AB/8+wcPYAAMwAAQAANgAAyAABAAAgA="
+  },
+  "enemy:lukki_dark/62": {
+    "x": 1560,
+    "y": 1273,
+    "w": 65,
+    "h": 68,
+    "ox": 67,
+    "oy": 1,
+    "multipart": "AMAB4AH4AXwAPgAeAAwADAAYABgAMAAgAGAAQADAAIAAAAEAAA=="
+  },
+  "enemy:lukki_dark/63": {
+    "x": 1626,
+    "y": 1273,
+    "w": 77,
+    "h": 80,
+    "ox": 79,
+    "oy": 1,
+    "multipart": "AAAMAPAAwAcAHgDwAMADAB4AcADAAwAMAOAAAAYAMAAAAwAYAMAAAAwAYAAAAwAQAAA="
+  },
+  "enemy:lukki_dark/64": {
+    "x": 1704,
+    "y": 1273,
+    "w": 25,
+    "h": 31,
+    "ox": 25,
+    "oy": 25,
+    "multipart": "g8PD46OTGA=="
+  },
+  "enemy:lukki_dark/65": {
+    "x": 1730,
+    "y": 1273,
+    "w": 28,
+    "h": 32,
+    "ox": 28,
+    "oy": 23,
+    "multipart": "g8NnpxcLBA=="
+  },
+  "enemy:lukki_dark/66": {
+    "x": 1759,
+    "y": 1273,
+    "w": 33,
+    "h": 34,
+    "ox": 33,
+    "oy": 20,
+    "multipart": "Ax78mDd+0IAAAQA="
+  },
+  "enemy:lukki_dark/67": {
+    "x": 1793,
+    "y": 1273,
+    "w": 40,
+    "h": 36,
+    "ox": 40,
+    "oy": 16,
+    "multipart": "D/yw3/gDBxBAAAEA"
+  },
+  "enemy:lukki_dark/68": {
+    "x": 1834,
+    "y": 1273,
+    "w": 51,
+    "h": 38,
+    "ox": 52,
+    "oy": 12,
+    "multipart": "PID/OH4DbgAEwAAIAAEgAAA="
+  },
+  "enemy:lukki_dark/69": {
+    "x": 1886,
+    "y": 1273,
+    "w": 66,
+    "h": 40,
+    "ox": 67,
+    "oy": 6,
+    "multipart": "8H/g/+MAwwDAAIABgAEAAwADAAIAAA=="
+  },
+  "enemy:lukki_dark/70": {
+    "x": 1953,
+    "y": 1273,
+    "w": 83,
+    "h": 45,
+    "ox": 85,
+    "oy": 2,
+    "multipart": "AOAf8P8DfwBgAAAOAGAAAA4A4AAADgDAAAAMAIAAAAA="
+  },
+  "enemy:lukki_dark/71": {
+    "x": 2037,
+    "y": 1273,
+    "w": 97,
+    "h": 52,
+    "ox": 99,
+    "oy": 1,
+    "multipart": "AADwAQD8AQD/AOAPAOADAOAAAPAAAGAAAHAAAHAAAHAAADAAADAAAAA="
+  },
+  "enemy:lukki_dark/72": {
+    "x": 2135,
+    "y": 1273,
+    "w": 18,
+    "h": 33,
+    "ox": 17,
+    "oy": 31,
+    "multipart": "Y5zzXs8B"
+  },
+  "enemy:lukki_dark/73": {
+    "x": 2154,
+    "y": 1273,
+    "w": 24,
+    "h": 33,
+    "ox": 23,
+    "oy": 30,
+    "multipart": "w/E82x7HAQ=="
+  },
+  "enemy:lukki_dark/74": {
+    "x": 2179,
+    "y": 1273,
+    "w": 33,
+    "h": 34,
+    "ox": 33,
+    "oy": 29,
+    "multipart": "Dhx48CFn3PBAAQA="
+  },
+  "enemy:lukki_dark/75": {
+    "x": 2213,
+    "y": 1273,
+    "w": 44,
+    "h": 33,
+    "ox": 44,
+    "oy": 27,
+    "multipart": "GOABH9hjuIEPOAABAA=="
+  },
+  "enemy:lukki_dark/76": {
+    "x": 2258,
+    "y": 1273,
+    "w": 57,
+    "h": 33,
+    "ox": 57,
+    "oy": 24,
+    "multipart": "cAD4AP6A48PgM8APgAIAAQA="
+  },
+  "enemy:lukki_dark/77": {
+    "x": 2316,
+    "y": 1273,
+    "w": 73,
+    "h": 32,
+    "ox": 74,
+    "oy": 20,
+    "multipart": "gAMAfwC8H2DggwF4B4AZAGAAAA=="
+  },
+  "enemy:lukki_dark/78": {
+    "x": 2390,
+    "y": 1273,
+    "w": 93,
+    "h": 28,
+    "ox": 94,
+    "oy": 13,
+    "multipart": "AD4AgP8fwIP/8AB4OAAADgAAAwAA"
+  },
+  "enemy:lukki_dark/79": {
+    "x": 2484,
+    "y": 1273,
+    "w": 109,
+    "h": 22,
+    "ox": 110,
+    "oy": 4,
+    "multipart": "APz/D/D/f8AHAIAPAAAeAAAwAAAA"
+  },
+  "enemy:lukki_dark/80": {
+    "x": 2594,
+    "y": 1273,
+    "w": 16,
+    "h": 33,
+    "ox": 14,
+    "oy": 34,
+    "multipart": "bu7/3Qg="
+  },
+  "enemy:lukki_dark/81": {
+    "x": 2611,
+    "y": 1273,
+    "w": 24,
+    "h": 33,
+    "ox": 22,
+    "oy": 34,
+    "multipart": "DOd53h7HIA=="
+  },
+  "enemy:lukki_dark/82": {
+    "x": 2636,
+    "y": 1273,
+    "w": 33,
+    "h": 33,
+    "ox": 32,
+    "oy": 34,
+    "multipart": "OHDwcGNmXDDggAE="
+  },
+  "enemy:lukki_dark/83": {
+    "x": 2670,
+    "y": 1273,
+    "w": 45,
+    "h": 33,
+    "ox": 44,
+    "oy": 34,
+    "multipart": "YAAP+MAZjjNwAQbgAA4="
+  },
+  "enemy:lukki_dark/84": {
+    "x": 2716,
+    "y": 1273,
+    "w": 57,
+    "h": 33,
+    "ox": 57,
+    "oy": 34,
+    "multipart": "wAHwANyAw+HgGOAE4ADgACA="
+  },
+  "enemy:lukki_dark/85": {
+    "x": 2774,
+    "y": 1273,
+    "w": 73,
+    "h": 32,
+    "ox": 73,
+    "oy": 32,
+    "multipart": "gAcAfwA+BzxwcAAPAPAAAA4A4A=="
+  },
+  "enemy:lukki_dark/86": {
+    "x": 2848,
+    "y": 1273,
+    "w": 93,
+    "h": 29,
+    "ox": 93,
+    "oy": 29,
+    "multipart": "AB4AwH8A/uEBD8AHAAAfAAA+AAD4AABg"
+  },
+  "enemy:lukki_dark/87": {
+    "x": 2942,
+    "y": 1273,
+    "w": 109,
+    "h": 23,
+    "ox": 110,
+    "oy": 22,
+    "multipart": "/v8A8P9/AAAAPwAAgB8AAOAPAABw"
+  },
+  "enemy:lukki_dark/88": {
+    "x": 3052,
+    "y": 1273,
+    "w": 20,
+    "h": 33,
+    "ox": 12,
+    "oy": 34,
+    "multipart": "GHPvf2cI"
+  },
+  "enemy:lukki_dark/89": {
+    "x": 3073,
+    "y": 1273,
+    "w": 23,
+    "h": 34,
+    "ox": 19,
+    "oy": 35,
+    "multipart": "MM77dwzDMA=="
+  },
+  "enemy:lukki_dark/90": {
+    "x": 3097,
+    "y": 1273,
+    "w": 31,
+    "h": 36,
+    "ox": 29,
+    "oy": 37,
+    "multipart": "YHh4zsfBwMDA"
+  },
+  "enemy:lukki_dark/91": {
+    "x": 3129,
+    "y": 1273,
+    "w": 42,
+    "h": 38,
+    "ox": 40,
+    "oy": 39,
+    "multipart": "wIEPbxwzMIABDGAABzA="
+  },
+  "enemy:lukki_dark/92": {
+    "x": 3172,
+    "y": 1273,
+    "w": 52,
+    "h": 40,
+    "ox": 51,
+    "oy": 41,
+    "multipart": "gAN++J0DA+AAGAAD4AAYAAM="
+  },
+  "enemy:lukki_dark/93": {
+    "x": 3225,
+    "y": 1273,
+    "w": 67,
+    "h": 41,
+    "ox": 66,
+    "oy": 42,
+    "multipart": "wAf+HwBwAMAAgAMADgAYAHAAwACAAwAC"
+  },
+  "enemy:lukki_dark/94": {
+    "x": 3293,
+    "y": 1273,
+    "w": 84,
+    "h": 43,
+    "ox": 84,
+    "oy": 44,
+    "multipart": "/x8A/gMAwAAAMAAADgCAAwDgAQA4AAAOAIADAGA="
+  },
+  "enemy:lukki_dark/95": {
+    "x": 3378,
+    "y": 1273,
+    "w": 99,
+    "h": 51,
+    "ox": 99,
+    "oy": 51,
+    "multipart": "DwAA+AAAgD8AAPgBAIAHAAA8AADgAACABwAAHgAA+AAAwAEAAA8AABw="
+  },
+  "enemy:lukki_dark/96": {
+    "x": 3478,
+    "y": 1273,
+    "w": 27,
+    "h": 31,
+    "ox": 9,
+    "oy": 31,
+    "multipart": "YDzPt+kwGA=="
+  },
+  "enemy:lukki_dark/97": {
+    "x": 3506,
+    "y": 1273,
+    "w": 29,
+    "h": 33,
+    "ox": 15,
+    "oy": 33,
+    "multipart": "4Hh+dzE4OBgQ"
+  },
+  "enemy:lukki_dark/98": {
+    "x": 3536,
+    "y": 1273,
+    "w": 33,
+    "h": 36,
+    "ox": 23,
+    "oy": 37,
+    "multipart": "4PH5GwYMHBgwYAA="
+  },
+  "enemy:lukki_dark/99": {
+    "x": 3570,
+    "y": 1273,
+    "w": 36,
+    "h": 39,
+    "ox": 31,
+    "oy": 40,
+    "multipart": "4P8HBgwYMGDAgAED"
+  },
+  "enemy:lukki_dark/100": {
+    "x": 3607,
+    "y": 1273,
+    "w": 43,
+    "h": 43,
+    "ox": 41,
+    "oy": 44,
+    "multipart": "/+MfgAAEYAADGMAABjCAAQ=="
+  },
+  "enemy:lukki_dark/101": {
+    "x": 3651,
+    "y": 1273,
+    "w": 54,
+    "h": 51,
+    "ox": 53,
+    "oy": 53,
+    "multipart": "fwD+AXAAMAAMAAPAAWAAGAAOgAPAADA="
+  },
+  "enemy:lukki_dark/102": {
+    "x": 3706,
+    "y": 1273,
+    "w": 68,
+    "h": 65,
+    "ox": 67,
+    "oy": 67,
+    "multipart": "BwA4AMADAB4A8ACAAwAGABwAMADgAIABAAMADAAYAHAAwAAAAQ=="
+  },
+  "enemy:lukki_dark/103": {
+    "x": 3775,
+    "y": 1273,
+    "w": 80,
+    "h": 77,
+    "ox": 79,
+    "oy": 79,
+    "multipart": "AwBgAAAcAIADAOAAADwAAA8A4AAAHACAAwBwAAAGAOAAABwAgAMAOAAABwBgAAAOAMA="
+  },
+  "enemy:lukki_dark/104": {
+    "x": 3856,
+    "y": 1273,
+    "w": 31,
+    "h": 25,
+    "ox": 6,
+    "oy": 25,
+    "multipart": "4Px/OR4OBA=="
+  },
+  "enemy:lukki_dark/105": {
+    "x": 3888,
+    "y": 1273,
+    "w": 32,
+    "h": 28,
+    "ox": 9,
+    "oy": 28,
+    "multipart": "8P9gODgcDA=="
+  },
+  "enemy:lukki_dark/106": {
+    "x": 3921,
+    "y": 1273,
+    "w": 34,
+    "h": 33,
+    "ox": 14,
+    "oy": 33,
+    "multipart": "//kDAwMHBg4MGAA="
+  },
+  "enemy:lukki_dark/107": {
+    "x": 3956,
+    "y": 1273,
+    "w": 36,
+    "h": 40,
+    "ox": 20,
+    "oy": 40,
+    "multipart": "/+EDBg4MHBgwcGAA"
+  },
+  "enemy:lukki_dark/108": {
+    "x": 3993,
+    "y": 1273,
+    "w": 38,
+    "h": 51,
+    "ox": 26,
+    "oy": 52,
+    "multipart": "D/ABP+CAAQYYYMAAAwwwwAA="
+  },
+  "enemy:lukki_dark/109": {
+    "x": 4032,
+    "y": 1273,
+    "w": 40,
+    "h": 66,
+    "ox": 34,
+    "oy": 67,
+    "multipart": "AzjAAzzAAw4wwAADDDDAAAMMOGAAAQ=="
+  },
+  "enemy:lukki_dark/110": {
+    "x": 0,
+    "y": 1383,
+    "w": 45,
+    "h": 83,
+    "ox": 43,
+    "oy": 85,
+    "multipart": "AWAADMABMAAOwAE4AAMwAAMgAAZgAAZgAAZgAAZgAA4="
+  },
+  "enemy:lukki_dark/111": {
+    "x": 46,
+    "y": 1383,
+    "w": 52,
+    "h": 97,
+    "ox": 51,
+    "oy": 99,
+    "multipart": "AWAAGAAGwAEwABwAA8AAOAAOgAEwAAaAATAABoABMAAGwAE4AAbAABA="
+  },
+  "enemy:lukki_dark/112": {
+    "x": 99,
+    "y": 1383,
+    "w": 33,
+    "h": 18,
+    "ox": 2,
+    "oy": 17,
+    "multipart": "//n5eDAA"
+  },
+  "enemy:lukki_dark/113": {
+    "x": 133,
+    "y": 1383,
+    "w": 33,
+    "h": 24,
+    "ox": 3,
+    "oy": 23,
+    "multipart": "//HD4+HgAA=="
+  },
+  "enemy:lukki_dark/114": {
+    "x": 167,
+    "y": 1383,
+    "w": 34,
+    "h": 33,
+    "ox": 5,
+    "oy": 33,
+    "multipart": "D/iDBwcHhwcHBgA="
+  },
+  "enemy:lukki_dark/115": {
+    "x": 202,
+    "y": 1383,
+    "w": 33,
+    "h": 44,
+    "ox": 6,
+    "oy": 44,
+    "multipart": "BzzgAQ8ODAwcHBwYAA=="
+  },
+  "enemy:lukki_dark/116": {
+    "x": 236,
+    "y": 1383,
+    "w": 33,
+    "h": 57,
+    "ox": 9,
+    "oy": 57,
+    "multipart": "AxxwwAMOPDAwcGDg4MCBAQE="
+  },
+  "enemy:lukki_dark/117": {
+    "x": 270,
+    "y": 1383,
+    "w": 32,
+    "h": 73,
+    "ox": 12,
+    "oy": 74,
+    "multipart": "AQcGDDhwYODA4GBgMDAwGBwMCA=="
+  },
+  "enemy:lukki_dark/118": {
+    "x": 303,
+    "y": 1383,
+    "w": 28,
+    "h": 93,
+    "ox": 15,
+    "oy": 94,
+    "multipart": "gYHAwGBgcDA4GAwGg2AwGAyHw2Ag"
+  },
+  "enemy:lukki_dark/119": {
+    "x": 332,
+    "y": 1383,
+    "w": 22,
+    "h": 109,
+    "ox": 18,
+    "oy": 110,
+    "multipart": "QTAIhmEwDIZhMAzDMAzDGA7jGIZB"
+  },
+  "enemy:lukki_dark/120": {
+    "x": 355,
+    "y": 1383,
+    "w": 32,
+    "h": 19,
+    "ox": 31,
+    "oy": 17,
+    "multipart": "/x988MA="
+  },
+  "enemy:lukki_dark/121": {
+    "x": 388,
+    "y": 1383,
+    "w": 33,
+    "h": 24,
+    "ox": 30,
+    "oy": 23,
+    "multipart": "/x944IEHHA=="
+  },
+  "enemy:lukki_dark/122": {
+    "x": 422,
+    "y": 1383,
+    "w": 33,
+    "h": 34,
+    "ox": 29,
+    "oy": 34,
+    "multipart": "4H08OOCBBx5wYAA="
+  },
+  "enemy:lukki_dark/123": {
+    "x": 456,
+    "y": 1383,
+    "w": 33,
+    "h": 45,
+    "ox": 27,
+    "oy": 45,
+    "multipart": "4OF4eHDAAAcOOOCAAQI="
+  },
+  "enemy:lukki_dark/124": {
+    "x": 490,
+    "y": 1383,
+    "w": 32,
+    "h": 57,
+    "ox": 24,
+    "oy": 58,
+    "multipart": "wOA4HA4HAwYODBw4MHAg"
+  },
+  "enemy:lukki_dark/125": {
+    "x": 523,
+    "y": 1383,
+    "w": 31,
+    "h": 73,
+    "ox": 20,
+    "oy": 74,
+    "multipart": "wGBwOBwOBwMDBwYGDAwcGBg4IA=="
+  },
+  "enemy:lukki_dark/126": {
+    "x": 555,
+    "y": 1383,
+    "w": 27,
+    "h": 92,
+    "ox": 13,
+    "oy": 94,
+    "multipart": "QDAMhuEwHIfBYDAYCAwGg4PhYDAA"
+  },
+  "enemy:lukki_dark/127": {
+    "x": 583,
+    "y": 1383,
+    "w": 21,
+    "h": 108,
+    "ox": 4,
+    "oy": 110,
+    "multipart": "MARhCMMQhnEMwzAMwzAMwzAMwzAA"
+  },
+  "enemy:lukki_dark/128": {
+    "x": 605,
+    "y": 1383,
+    "w": 31,
+    "h": 25,
+    "ox": 25,
+    "oy": 25,
+    "multipart": "Bz/+HDhwIA=="
+  },
+  "enemy:lukki_dark/129": {
+    "x": 637,
+    "y": 1383,
+    "w": 33,
+    "h": 28,
+    "ox": 23,
+    "oy": 28,
+    "multipart": "H/4bYMABBww="
+  },
+  "enemy:lukki_dark/130": {
+    "x": 671,
+    "y": 1383,
+    "w": 34,
+    "h": 32,
+    "ox": 20,
+    "oy": 33,
+    "multipart": "/x8YcMCAAwYc"
+  },
+  "enemy:lukki_dark/131": {
+    "x": 706,
+    "y": 1383,
+    "w": 36,
+    "h": 40,
+    "ox": 16,
+    "oy": 41,
+    "multipart": "/z8MGGDAgAMGDDgA"
+  },
+  "enemy:lukki_dark/132": {
+    "x": 743,
+    "y": 1383,
+    "w": 38,
+    "h": 52,
+    "ox": 12,
+    "oy": 53,
+    "multipart": "wOPzwQEDDDCAAQYYYAADDAA="
+  },
+  "enemy:lukki_dark/133": {
+    "x": 782,
+    "y": 1383,
+    "w": 39,
+    "h": 66,
+    "ox": 6,
+    "oy": 67,
+    "multipart": "AIMHBwcPDDDAAAMMMMAAAwwwwAACAA=="
+  },
+  "enemy:lukki_dark/134": {
+    "x": 822,
+    "y": 1383,
+    "w": 44,
+    "h": 84,
+    "ox": 2,
+    "oy": 85,
+    "multipart": "AAQY4IABBhhwwAEGMIABDGAAARxgAAMYwAAGMAA="
+  },
+  "enemy:lukki_dark/135": {
+    "x": 867,
+    "y": 1383,
+    "w": 51,
+    "h": 99,
+    "ox": 1,
+    "oy": 100,
+    "multipart": "ABAAATAAAzAAA2AABuAADuAADIABMAADYAAMgAEYAANwAA7AABgAAQA="
+  },
+  "enemy:lukki_dark/136": {
+    "x": 919,
+    "y": 1383,
+    "w": 28,
+    "h": 31,
+    "ox": 18,
+    "oy": 31,
+    "multipart": "g4fHx+ZwMA=="
+  },
+  "enemy:lukki_dark/137": {
+    "x": 948,
+    "y": 1383,
+    "w": 30,
+    "h": 32,
+    "ox": 14,
+    "oy": 33,
+    "multipart": "Bw8/9gYODAw="
+  },
+  "enemy:lukki_dark/138": {
+    "x": 979,
+    "y": 1383,
+    "w": 33,
+    "h": 36,
+    "ox": 10,
+    "oy": 37,
+    "multipart": "B37sG2zAgAEDBgA="
+  },
+  "enemy:lukki_dark/139": {
+    "x": 1013,
+    "y": 1383,
+    "w": 36,
+    "h": 39,
+    "ox": 5,
+    "oy": 40,
+    "multipart": "P/4PGDBgwIABAwYA"
+  },
+  "enemy:lukki_dark/140": {
+    "x": 1050,
+    "y": 1383,
+    "w": 44,
+    "h": 43,
+    "ox": 3,
+    "oy": 44,
+    "multipart": "/veAAAQwgAEMYAADGMAAAA=="
+  },
+  "enemy:lukki_dark/141": {
+    "x": 1095,
+    "y": 1383,
+    "w": 54,
+    "h": 53,
+    "ox": 2,
+    "oy": 54,
+    "multipart": "AD//wQcwAAwAA2AAGAAGgAFwAAwAA0AAAA=="
+  },
+  "enemy:lukki_dark/142": {
+    "x": 1150,
+    "y": 1383,
+    "w": 68,
+    "h": 67,
+    "ox": 1,
+    "oy": 68,
+    "multipart": "AMAB8AB4AD4AHgAMAAwAGAAYADAAMABgAGAAwADAAYABAAMAAA=="
+  },
+  "enemy:lukki_dark/143": {
+    "x": 1219,
+    "y": 1383,
+    "w": 78,
+    "h": 79,
+    "ox": 0,
+    "oy": 79,
+    "multipart": "AAAMAHAAwAEADgA4AOABAA8AOACAAQAMAOAAAAYAMACAAwAcAMAAAA4AcAAAAwAQAAA="
+  },
+  "enemy:lukki_dark/144": {
+    "x": 1298,
+    "y": 1383,
+    "w": 21,
+    "h": 33,
+    "ox": 8,
+    "oy": 34,
+    "multipart": "w3A832cbBg=="
+  },
+  "enemy:lukki_dark/145": {
+    "x": 1320,
+    "y": 1383,
+    "w": 24,
+    "h": 34,
+    "ox": 4,
+    "oy": 35,
+    "multipart": "w/F8+zwMAw=="
+  },
+  "enemy:lukki_dark/146": {
+    "x": 1345,
+    "y": 1383,
+    "w": 33,
+    "h": 36,
+    "ox": 3,
+    "oy": 37,
+    "multipart": "Djz4mDNs8IABAwA="
+  },
+  "enemy:lukki_dark/147": {
+    "x": 1379,
+    "y": 1383,
+    "w": 42,
+    "h": 38,
+    "ox": 2,
+    "oy": 39,
+    "multipart": "HOCDfQxn4AMMYAADGAA="
+  },
+  "enemy:lukki_dark/148": {
+    "x": 1422,
+    "y": 1383,
+    "w": 53,
+    "h": 41,
+    "ox": 1,
+    "oy": 41,
+    "multipart": "OAD+wP0w4AyAA2AAHAADwAAQAAA="
+  },
+  "enemy:lukki_dark/149": {
+    "x": 1476,
+    "y": 1383,
+    "w": 66,
+    "h": 42,
+    "ox": 0,
+    "oy": 42,
+    "multipart": "4A/A/8MAwAGAAYABgAOAAwAHAAYABAAA"
+  },
+  "enemy:lukki_dark/150": {
+    "x": 1543,
+    "y": 1383,
+    "w": 83,
+    "h": 44,
+    "ox": -1,
+    "oy": 44,
+    "multipart": "AP8f4AcABwBwAAAHAHAAAA4AYAAADwDgAAAMAAA="
+  },
+  "enemy:lukki_dark/151": {
+    "x": 1627,
+    "y": 1383,
+    "w": 98,
+    "h": 53,
+    "ox": -1,
+    "oy": 52,
+    "multipart": "AADgAQD8AIA/AOAPAOADAOAAAOAAAPAAAHAAAHAAAHgAAHgAADAAACAAAAA="
+  },
+  "enemy:lukki_dark/152": {
+    "x": 1726,
+    "y": 1383,
+    "w": 18,
+    "h": 33,
+    "ox": 3,
+    "oy": 34,
+    "multipart": "xhj31p4C"
+  },
+  "enemy:lukki_dark/153": {
+    "x": 1745,
+    "y": 1383,
+    "w": 25,
+    "h": 34,
+    "ox": 2,
+    "oy": 34,
+    "multipart": "DIfHc5uNhgE="
+  },
+  "enemy:lukki_dark/154": {
+    "x": 1771,
+    "y": 1383,
+    "w": 35,
+    "h": 34,
+    "ox": 1,
+    "oy": 34,
+    "multipart": "GHjwcGPM2OEBAQA="
+  },
+  "enemy:lukki_dark/155": {
+    "x": 1807,
+    "y": 1383,
+    "w": 46,
+    "h": 34,
+    "ox": 1,
+    "oy": 34,
+    "multipart": "cAAP2ME5DmNgBzgAAQA="
+  },
+  "enemy:lukki_dark/156": {
+    "x": 1854,
+    "y": 1383,
+    "w": 58,
+    "h": 34,
+    "ox": 0,
+    "oy": 34,
+    "multipart": "wAHwAfwBx8GBcYAfAAYAAQA="
+  },
+  "enemy:lukki_dark/157": {
+    "x": 1913,
+    "y": 1383,
+    "w": 73,
+    "h": 33,
+    "ox": -1,
+    "oy": 32,
+    "multipart": "AAcA/gA4H+DAwwN4BwA8AGAAAAEAAA=="
+  },
+  "enemy:lukki_dark/158": {
+    "x": 1987,
+    "y": 1383,
+    "w": 92,
+    "h": 30,
+    "ox": -2,
+    "oy": 29,
+    "multipart": "ADwAgP8D8PAPHgDOBwD4AAAcAAACAAA="
+  },
+  "enemy:lukki_dark/159": {
+    "x": 2080,
+    "y": 1383,
+    "w": 108,
+    "h": 23,
+    "ox": -2,
+    "oy": 22,
+    "multipart": "APj/B/i/H/gBAPgBAPABAIADAAAA"
+  },
+  "enemy:lukki_dark/body": {
+    "x": 2189,
+    "y": 1383,
+    "w": 32,
+    "h": 32,
+    "ox": 16,
+    "oy": 16,
+    "multipart": "fP7+////fnw="
+  },
+  "enemy:lukki_longleg/0": {
+    "x": 2222,
+    "y": 1383,
+    "w": 13,
+    "h": 22,
+    "ox": 1,
+    "oy": 21,
+    "multipart": "7HZX"
+  },
+  "enemy:lukki_longleg/1": {
+    "x": 2236,
+    "y": 1383,
+    "w": 17,
+    "h": 22,
+    "ox": 1,
+    "oy": 20,
+    "multipart": "jLm1IQ=="
+  },
+  "enemy:lukki_longleg/2": {
+    "x": 2254,
+    "y": 1383,
+    "w": 23,
+    "h": 22,
+    "ox": 0,
+    "oy": 19,
+    "multipart": "GGfNIQg="
+  },
+  "enemy:lukki_longleg/3": {
+    "x": 2278,
+    "y": 1383,
+    "w": 31,
+    "h": 22,
+    "ox": 0,
+    "oy": 18,
+    "multipart": "MDhuR8GA"
+  },
+  "enemy:lukki_longleg/4": {
+    "x": 2310,
+    "y": 1383,
+    "w": 38,
+    "h": 22,
+    "ox": -1,
+    "oy": 16,
+    "multipart": "cODhzGEAAwg="
+  },
+  "enemy:lukki_longleg/5": {
+    "x": 2349,
+    "y": 1383,
+    "w": 49,
+    "h": 20,
+    "ox": -1,
+    "oy": 13,
+    "multipart": "4IA3PIwAAoAB"
+  },
+  "enemy:lukki_longleg/6": {
+    "x": 2399,
+    "y": 1383,
+    "w": 62,
+    "h": 19,
+    "ox": -1,
+    "oy": 9,
+    "multipart": "4AP/Dg8cAHAAwA=="
+  },
+  "enemy:lukki_longleg/7": {
+    "x": 2462,
+    "y": 1383,
+    "w": 73,
+    "h": 14,
+    "ox": -1,
+    "oy": 3,
+    "multipart": "/w9g4QEAeAAADg=="
+  },
+  "enemy:lukki_longleg/8": {
+    "x": 2536,
+    "y": 1383,
+    "w": 17,
+    "h": 21,
+    "ox": 0,
+    "oy": 17,
+    "multipart": "mLlXCA=="
+  },
+  "enemy:lukki_longleg/9": {
+    "x": 2554,
+    "y": 1383,
+    "w": 19,
+    "h": 22,
+    "ox": 0,
+    "oy": 15,
+    "multipart": "2P+FEA=="
+  },
+  "enemy:lukki_longleg/10": {
+    "x": 2574,
+    "y": 1383,
+    "w": 21,
+    "h": 23,
+    "ox": -1,
+    "oy": 13,
+    "multipart": "uH9FEAQ="
+  },
+  "enemy:lukki_longleg/11": {
+    "x": 2596,
+    "y": 1383,
+    "w": 27,
+    "h": 24,
+    "ox": -1,
+    "oy": 11,
+    "multipart": "cP8ZDAQC"
+  },
+  "enemy:lukki_longleg/12": {
+    "x": 2624,
+    "y": 1383,
+    "w": 35,
+    "h": 25,
+    "ox": -1,
+    "oy": 8,
+    "multipart": "/L4FAwQYIEA="
+  },
+  "enemy:lukki_longleg/13": {
+    "x": 2660,
+    "y": 1383,
+    "w": 44,
+    "h": 25,
+    "ox": -1,
+    "oy": 3,
+    "multipart": "/zEMwAAEYAACEA=="
+  },
+  "enemy:lukki_longleg/14": {
+    "x": 2705,
+    "y": 1383,
+    "w": 56,
+    "h": 30,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "HwD/ADAAGAAMAAYAA4A="
+  },
+  "enemy:lukki_longleg/15": {
+    "x": 2762,
+    "y": 1383,
+    "w": 66,
+    "h": 34,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "BwB8AMAPADgAwAAABwAcAGAAgAE="
+  },
+  "enemy:lukki_longleg/16": {
+    "x": 2829,
+    "y": 1383,
+    "w": 20,
+    "h": 18,
+    "ox": -1,
+    "oy": 11,
+    "multipart": "+D8iAA=="
+  },
+  "enemy:lukki_longleg/17": {
+    "x": 2850,
+    "y": 1383,
+    "w": 22,
+    "h": 20,
+    "ox": -1,
+    "oy": 9,
+    "multipart": "+L8hDA=="
+  },
+  "enemy:lukki_longleg/18": {
+    "x": 2873,
+    "y": 1383,
+    "w": 24,
+    "h": 22,
+    "ox": -1,
+    "oy": 6,
+    "multipart": "/w9DEAI="
+  },
+  "enemy:lukki_longleg/19": {
+    "x": 2898,
+    "y": 1383,
+    "w": 26,
+    "h": 24,
+    "ox": -1,
+    "oy": 3,
+    "multipart": "fzcIBAIB"
+  },
+  "enemy:lukki_longleg/20": {
+    "x": 2925,
+    "y": 1383,
+    "w": 29,
+    "h": 29,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "//5AQEBAQEA="
+  },
+  "enemy:lukki_longleg/21": {
+    "x": 2955,
+    "y": 1383,
+    "w": 35,
+    "h": 36,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "D/yBAwQIMECAAAE="
+  },
+  "enemy:lukki_longleg/22": {
+    "x": 2991,
+    "y": 1383,
+    "w": 45,
+    "h": 45,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "B+AAPAAegAEQAAMgAAZAAASA"
+  },
+  "enemy:lukki_longleg/23": {
+    "x": 3037,
+    "y": 1383,
+    "w": 53,
+    "h": 52,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "A4ABwAHAAOAAcAAwAAwABgADgABgADA="
+  },
+  "enemy:lukki_longleg/24": {
+    "x": 3091,
+    "y": 1383,
+    "w": 22,
+    "h": 14,
+    "ox": -1,
+    "oy": 5,
+    "multipart": "/2cI"
+  },
+  "enemy:lukki_longleg/25": {
+    "x": 3114,
+    "y": 1383,
+    "w": 23,
+    "h": 15,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "P84Y"
+  },
+  "enemy:lukki_longleg/26": {
+    "x": 3138,
+    "y": 1383,
+    "w": 24,
+    "h": 22,
+    "ox": -1,
+    "oy": 2,
+    "multipart": "vw9jDAE="
+  },
+  "enemy:lukki_longleg/27": {
+    "x": 3163,
+    "y": 1383,
+    "w": 25,
+    "h": 28,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "Bz8YBsEgAA=="
+  },
+  "enemy:lukki_longleg/28": {
+    "x": 3189,
+    "y": 1383,
+    "w": 26,
+    "h": 36,
+    "ox": -1,
+    "oy": 1,
+    "multipart": "AwcfDAbBIBA="
+  },
+  "enemy:lukki_longleg/29": {
+    "x": 3216,
+    "y": 1383,
+    "w": 28,
+    "h": 44,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "AwcHDgYCwUAgCA=="
+  },
+  "enemy:lukki_longleg/30": {
+    "x": 3245,
+    "y": 1383,
+    "w": 30,
+    "h": 55,
+    "ox": 0,
+    "oy": -1,
+    "multipart": "AwYOGDBgQMBAwMCAgIA="
+  },
+  "enemy:lukki_longleg/31": {
+    "x": 3276,
+    "y": 1383,
+    "w": 35,
+    "h": 65,
+    "ox": 0,
+    "oy": -1,
+    "multipart": "AwYYYMABAwwwYIAAAwYIEGCAAAE="
+  },
+  "enemy:lukki_longleg/32": {
+    "x": 3312,
+    "y": 1383,
+    "w": 23,
+    "h": 12,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "j/8A"
+  },
+  "enemy:lukki_longleg/33": {
+    "x": 3336,
+    "y": 1383,
+    "w": 23,
+    "h": 17,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "h88fAQ=="
+  },
+  "enemy:lukki_longleg/34": {
+    "x": 3360,
+    "y": 1383,
+    "w": 23,
+    "h": 24,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "g4PjjAE="
+  },
+  "enemy:lukki_longleg/35": {
+    "x": 3384,
+    "y": 1383,
+    "w": 23,
+    "h": 30,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "g8PBOGMI"
+  },
+  "enemy:lukki_longleg/36": {
+    "x": 3408,
+    "y": 1383,
+    "w": 23,
+    "h": 39,
+    "ox": 0,
+    "oy": 0,
+    "multipart": "w+FgMIwxhAE="
+  },
+  "enemy:lukki_longleg/37": {
+    "x": 3432,
+    "y": 1383,
+    "w": 22,
+    "h": 48,
+    "ox": 0,
+    "oy": -1,
+    "multipart": "w2AwGAxjGMIQ"
+  },
+  "enemy:lukki_longleg/38": {
+    "x": 3455,
+    "y": 1383,
+    "w": 19,
+    "h": 61,
+    "ox": 0,
+    "oy": -1,
+    "multipart": "YxxjGMYYI4QQIQ=="
+  },
+  "enemy:lukki_longleg/39": {
+    "x": 3475,
+    "y": 1383,
+    "w": 16,
+    "h": 72,
+    "ox": 1,
+    "oy": -1,
+    "multipart": "M3NmxIyIiIiI"
+  },
+  "enemy:lukki_longleg/40": {
+    "x": 3492,
+    "y": 1383,
+    "w": 22,
+    "h": 10,
+    "ox": 23,
+    "oy": 1,
+    "multipart": "/4MD"
+  },
+  "enemy:lukki_longleg/41": {
+    "x": 3515,
+    "y": 1383,
+    "w": 22,
+    "h": 15,
+    "ox": 23,
+    "oy": 1,
+    "multipart": "/Pdw"
+  },
+  "enemy:lukki_longleg/42": {
+    "x": 3538,
+    "y": 1383,
+    "w": 22,
+    "h": 21,
+    "ox": 23,
+    "oy": 0,
+    "multipart": "uDMYHAQ="
+  },
+  "enemy:lukki_longleg/43": {
+    "x": 3561,
+    "y": 1383,
+    "w": 22,
+    "h": 29,
+    "ox": 23,
+    "oy": 0,
+    "multipart": "OGcMh4NB"
+  },
+  "enemy:lukki_longleg/44": {
+    "x": 3584,
+    "y": 1383,
+    "w": 22,
+    "h": 38,
+    "ox": 23,
+    "oy": 0,
+    "multipart": "MM4Yw2AwCAY="
+  },
+  "enemy:lukki_longleg/45": {
+    "x": 3607,
+    "y": 1383,
+    "w": 22,
+    "h": 49,
+    "ox": 22,
+    "oy": 0,
+    "multipart": "MM4wxjAMhkEgCA=="
+  },
+  "enemy:lukki_longleg/46": {
+    "x": 3630,
+    "y": 1383,
+    "w": 19,
+    "h": 61,
+    "ox": 19,
+    "oy": -1,
+    "multipart": "GDNmxAhjDCEEIQ=="
+  },
+  "enemy:lukki_longleg/47": {
+    "x": 3650,
+    "y": 1383,
+    "w": 16,
+    "h": 72,
+    "ox": 15,
+    "oy": -1,
+    "multipart": "yExmMhMRERER"
+  },
+  "enemy:lukki_longleg/48": {
+    "x": 3667,
+    "y": 1383,
+    "w": 23,
+    "h": 13,
+    "ox": 23,
+    "oy": 5,
+    "multipart": "n89B"
+  },
+  "enemy:lukki_longleg/49": {
+    "x": 3691,
+    "y": 1383,
+    "w": 23,
+    "h": 15,
+    "ox": 24,
+    "oy": 2,
+    "multipart": "v8Fg"
+  },
+  "enemy:lukki_longleg/50": {
+    "x": 3715,
+    "y": 1383,
+    "w": 24,
+    "h": 21,
+    "ox": 25,
+    "oy": 1,
+    "multipart": "/2AYDAI="
+  },
+  "enemy:lukki_longleg/51": {
+    "x": 3740,
+    "y": 1383,
+    "w": 25,
+    "h": 27,
+    "ox": 26,
+    "oy": 1,
+    "multipart": "+N9gYCAwAA=="
+  },
+  "enemy:lukki_longleg/52": {
+    "x": 3766,
+    "y": 1383,
+    "w": 26,
+    "h": 34,
+    "ox": 27,
+    "oy": 0,
+    "multipart": "cN5hMBAIDAQ="
+  },
+  "enemy:lukki_longleg/53": {
+    "x": 3793,
+    "y": 1383,
+    "w": 27,
+    "h": 44,
+    "ox": 28,
+    "oy": 0,
+    "multipart": "cDznMAgEBgKBAA=="
+  },
+  "enemy:lukki_longleg/54": {
+    "x": 3821,
+    "y": 1383,
+    "w": 28,
+    "h": 56,
+    "ox": 29,
+    "oy": 0,
+    "multipart": "QDiO4zgMBoFAIBAIAA=="
+  },
+  "enemy:lukki_longleg/55": {
+    "x": 3850,
+    "y": 1383,
+    "w": 34,
+    "h": 66,
+    "ox": 34,
+    "oy": 0,
+    "multipart": "gIEDAwMDAwYGBAwYECBgQIAAAQA="
+  },
+  "enemy:lukki_longleg/56": {
+    "x": 3885,
+    "y": 1383,
+    "w": 21,
+    "h": 17,
+    "ox": 21,
+    "oy": 11,
+    "multipart": "w+czCA=="
+  },
+  "enemy:lukki_longleg/57": {
+    "x": 3907,
+    "y": 1383,
+    "w": 23,
+    "h": 19,
+    "ox": 23,
+    "oy": 9,
+    "multipart": "z28TDA=="
+  },
+  "enemy:lukki_longleg/58": {
+    "x": 3931,
+    "y": 1383,
+    "w": 24,
+    "h": 21,
+    "ox": 25,
+    "oy": 6,
+    "multipart": "3z8IBgE="
+  },
+  "enemy:lukki_longleg/59": {
+    "x": 3956,
+    "y": 1383,
+    "w": 26,
+    "h": 24,
+    "ox": 27,
+    "oy": 3,
+    "multipart": "/3RgIBAA"
+  },
+  "enemy:lukki_longleg/60": {
+    "x": 3983,
+    "y": 1383,
+    "w": 29,
+    "h": 28,
+    "ox": 30,
+    "oy": 1,
+    "multipart": "/wMBAQEBAQ=="
+  },
+  "enemy:lukki_longleg/61": {
+    "x": 4013,
+    "y": 1383,
+    "w": 34,
+    "h": 36,
+    "ox": 35,
+    "oy": 1,
+    "multipart": "8P0cGBAgQIAAAQA="
+  },
+  "enemy:lukki_longleg/62": {
+    "x": 4048,
+    "y": 1383,
+    "w": 44,
+    "h": 45,
+    "ox": 45,
+    "oy": 0,
+    "multipart": "AAcePHjAAAIYQAACGEAAAgA="
+  },
+  "enemy:lukki_longleg/63": {
+    "x": 0,
+    "y": 1493,
+    "w": 52,
+    "h": 53,
+    "ox": 53,
+    "oy": 0,
+    "multipart": "ABjAAxzAAQzgAAzAAAyAABgAARAAAgA="
+  },
+  "enemy:lukki_longleg/64": {
+    "x": 53,
+    "y": 1493,
+    "w": 17,
+    "h": 21,
+    "ox": 17,
+    "oy": 17,
+    "multipart": "4zzvCQ=="
+  },
+  "enemy:lukki_longleg/65": {
+    "x": 71,
+    "y": 1493,
+    "w": 19,
+    "h": 21,
+    "ox": 19,
+    "oy": 15,
+    "multipart": "4zQtBA=="
+  },
+  "enemy:lukki_longleg/66": {
+    "x": 91,
+    "y": 1493,
+    "w": 22,
+    "h": 23,
+    "ox": 22,
+    "oy": 13,
+    "multipart": "w9PHQQA="
+  },
+  "enemy:lukki_longleg/67": {
+    "x": 114,
+    "y": 1493,
+    "w": 26,
+    "h": 24,
+    "ox": 27,
+    "oy": 11,
+    "multipart": "h18+EAgA"
+  },
+  "enemy:lukki_longleg/68": {
+    "x": 141,
+    "y": 1493,
+    "w": 33,
+    "h": 25,
+    "ox": 34,
+    "oy": 8,
+    "multipart": "HvQPGhAgQAA="
+  },
+  "enemy:lukki_longleg/69": {
+    "x": 175,
+    "y": 1493,
+    "w": 43,
+    "h": 25,
+    "ox": 44,
+    "oy": 3,
+    "multipart": "/Ge4AQQwgAAEAA=="
+  },
+  "enemy:lukki_longleg/70": {
+    "x": 219,
+    "y": 1493,
+    "w": 55,
+    "h": 30,
+    "ox": 56,
+    "oy": 1,
+    "multipart": "gD/8gQEwAASAATAABAA="
+  },
+  "enemy:lukki_longleg/71": {
+    "x": 275,
+    "y": 1493,
+    "w": 65,
+    "h": 35,
+    "ox": 66,
+    "oy": 1,
+    "multipart": "APAB+AF/AAcABwADAAMAAwABAAA="
+  },
+  "enemy:lukki_longleg/72": {
+    "x": 341,
+    "y": 1493,
+    "w": 12,
+    "h": 22,
+    "ox": 12,
+    "oy": 21,
+    "multipart": "2d4A"
+  },
+  "enemy:lukki_longleg/73": {
+    "x": 354,
+    "y": 1493,
+    "w": 15,
+    "h": 22,
+    "ox": 15,
+    "oy": 20,
+    "multipart": "M/cd"
+  },
+  "enemy:lukki_longleg/74": {
+    "x": 370,
+    "y": 1493,
+    "w": 22,
+    "h": 22,
+    "ox": 22,
+    "oy": 19,
+    "multipart": "xvFlcQA="
+  },
+  "enemy:lukki_longleg/75": {
+    "x": 393,
+    "y": 1493,
+    "w": 29,
+    "h": 22,
+    "ox": 29,
+    "oy": 18,
+    "multipart": "Bh46c8EB"
+  },
+  "enemy:lukki_longleg/76": {
+    "x": 423,
+    "y": 1493,
+    "w": 37,
+    "h": 22,
+    "ox": 38,
+    "oy": 16,
+    "multipart": "GPBhjuADBAA="
+  },
+  "enemy:lukki_longleg/77": {
+    "x": 461,
+    "y": 1493,
+    "w": 48,
+    "h": 21,
+    "ox": 49,
+    "oy": 13,
+    "multipart": "cIA9DG/AAxAA"
+  },
+  "enemy:lukki_longleg/78": {
+    "x": 510,
+    "y": 1493,
+    "w": 61,
+    "h": 19,
+    "ox": 62,
+    "oy": 9,
+    "multipart": "wAdwfxzgBgADAA=="
+  },
+  "enemy:lukki_longleg/79": {
+    "x": 572,
+    "y": 1493,
+    "w": 72,
+    "h": 15,
+    "ox": 73,
+    "oy": 3,
+    "multipart": "wP/Dg88BwAAA"
+  },
+  "enemy:lukki_longleg/80": {
+    "x": 645,
+    "y": 1493,
+    "w": 10,
+    "h": 22,
+    "ox": 9,
+    "oy": 23,
+    "multipart": "2/8D"
+  },
+  "enemy:lukki_longleg/81": {
+    "x": 656,
+    "y": 1493,
+    "w": 15,
+    "h": 22,
+    "ox": 14,
+    "oy": 23,
+    "multipart": "Zt/N"
+  },
+  "enemy:lukki_longleg/82": {
+    "x": 672,
+    "y": 1493,
+    "w": 21,
+    "h": 22,
+    "ox": 21,
+    "oy": 23,
+    "multipart": "jKNtEQw="
+  },
+  "enemy:lukki_longleg/83": {
+    "x": 694,
+    "y": 1493,
+    "w": 29,
+    "h": 22,
+    "ox": 29,
+    "oy": 23,
+    "multipart": "GBw2Y2HA"
+  },
+  "enemy:lukki_longleg/84": {
+    "x": 724,
+    "y": 1493,
+    "w": 38,
+    "h": 22,
+    "ox": 38,
+    "oy": 23,
+    "multipart": "MPDhzHCBAQw="
+  },
+  "enemy:lukki_longleg/85": {
+    "x": 763,
+    "y": 1493,
+    "w": 49,
+    "h": 22,
+    "ox": 49,
+    "oy": 22,
+    "multipart": "YIA/OI4BA8AAMA=="
+  },
+  "enemy:lukki_longleg/86": {
+    "x": 813,
+    "y": 1493,
+    "w": 61,
+    "h": 19,
+    "ox": 62,
+    "oy": 19,
+    "multipart": "8AF+BwMcAHgA4A=="
+  },
+  "enemy:lukki_longleg/87": {
+    "x": 875,
+    "y": 1493,
+    "w": 72,
+    "h": 16,
+    "ox": 73,
+    "oy": 15,
+    "multipart": "/wcA+AAAHwDg"
+  },
+  "enemy:lukki_longleg/88": {
+    "x": 948,
+    "y": 1493,
+    "w": 13,
+    "h": 23,
+    "ox": 8,
+    "oy": 23,
+    "multipart": "bHZn"
+  },
+  "enemy:lukki_longleg/89": {
+    "x": 962,
+    "y": 1493,
+    "w": 15,
+    "h": 23,
+    "ox": 13,
+    "oy": 24,
+    "multipart": "7P7N"
+  },
+  "enemy:lukki_longleg/90": {
+    "x": 978,
+    "y": 1493,
+    "w": 21,
+    "h": 24,
+    "ox": 20,
+    "oy": 25,
+    "multipart": "GGdNMAw="
+  },
+  "enemy:lukki_longleg/91": {
+    "x": 1000,
+    "y": 1493,
+    "w": 27,
+    "h": 25,
+    "ox": 26,
+    "oy": 26,
+    "multipart": "ON4oBAaDAQ=="
+  },
+  "enemy:lukki_longleg/92": {
+    "x": 1028,
+    "y": 1493,
+    "w": 34,
+    "h": 26,
+    "ox": 34,
+    "oy": 27,
+    "multipart": "ePwMAQYcMGA="
+  },
+  "enemy:lukki_longleg/93": {
+    "x": 1063,
+    "y": 1493,
+    "w": 44,
+    "h": 27,
+    "ox": 44,
+    "oy": 28,
+    "multipart": "+HgGYAAGcAADGA=="
+  },
+  "enemy:lukki_longleg/94": {
+    "x": 1108,
+    "y": 1493,
+    "w": 56,
+    "h": 28,
+    "ox": 56,
+    "oy": 29,
+    "multipart": "/wHwAHAAOAAcAAYAAw=="
+  },
+  "enemy:lukki_longleg/95": {
+    "x": 1165,
+    "y": 1493,
+    "w": 66,
+    "h": 34,
+    "ox": 66,
+    "oy": 34,
+    "multipart": "BwD4AQAPADAAwAEABwAcAGAAgAE="
+  },
+  "enemy:lukki_longleg/96": {
+    "x": 1232,
+    "y": 1493,
+    "w": 17,
+    "h": 21,
+    "ox": 6,
+    "oy": 21,
+    "multipart": "2L1jBA=="
+  },
+  "enemy:lukki_longleg/97": {
+    "x": 1250,
+    "y": 1493,
+    "w": 19,
+    "h": 23,
+    "ox": 10,
+    "oy": 23,
+    "multipart": "mK/GCA=="
+  },
+  "enemy:lukki_longleg/98": {
+    "x": 1270,
+    "y": 1493,
+    "w": 21,
+    "h": 24,
+    "ox": 15,
+    "oy": 25,
+    "multipart": "uBdhGAY="
+  },
+  "enemy:lukki_longleg/99": {
+    "x": 1292,
+    "y": 1493,
+    "w": 24,
+    "h": 26,
+    "ox": 21,
+    "oy": 27,
+    "multipart": "/AnCIAwD"
+  },
+  "enemy:lukki_longleg/100": {
+    "x": 1317,
+    "y": 1493,
+    "w": 28,
+    "h": 29,
+    "ox": 27,
+    "oy": 30,
+    "multipart": "fzAQCAQCgQ=="
+  },
+  "enemy:lukki_longleg/101": {
+    "x": 1346,
+    "y": 1493,
+    "w": 36,
+    "h": 34,
+    "ox": 35,
+    "oy": 35,
+    "multipart": "/8ABAwQYMGCAAAE="
+  },
+  "enemy:lukki_longleg/102": {
+    "x": 1383,
+    "y": 1493,
+    "w": 45,
+    "h": 44,
+    "ox": 45,
+    "oy": 45,
+    "multipart": "B8AB8AAMgAEQAAMgAAZgAAw="
+  },
+  "enemy:lukki_longleg/103": {
+    "x": 1429,
+    "y": 1493,
+    "w": 53,
+    "h": 52,
+    "ox": 53,
+    "oy": 53,
+    "multipart": "A4ABwAHAAeAAYAAQAAwABgADwAFgADg="
+  },
+  "enemy:lukki_longleg/104": {
+    "x": 1483,
+    "y": 1493,
+    "w": 21,
+    "h": 17,
+    "ox": 4,
+    "oy": 17,
+    "multipart": "/NcYAg=="
+  },
+  "enemy:lukki_longleg/105": {
+    "x": 1505,
+    "y": 1493,
+    "w": 21,
+    "h": 19,
+    "ox": 6,
+    "oy": 19,
+    "multipart": "/Mc4Bg=="
+  },
+  "enemy:lukki_longleg/106": {
+    "x": 1527,
+    "y": 1493,
+    "w": 23,
+    "h": 22,
+    "ox": 10,
+    "oy": 22,
+    "multipart": "P4wxDAE="
+  },
+  "enemy:lukki_longleg/107": {
+    "x": 1551,
+    "y": 1493,
+    "w": 24,
+    "h": 26,
+    "ox": 13,
+    "oy": 27,
+    "multipart": "PwxjGIYA"
+  },
+  "enemy:lukki_longleg/108": {
+    "x": 1576,
+    "y": 1493,
+    "w": 25,
+    "h": 33,
+    "ox": 17,
+    "oy": 34,
+    "multipart": "DzwYBIPBIBA="
+  },
+  "enemy:lukki_longleg/109": {
+    "x": 1602,
+    "y": 1493,
+    "w": 25,
+    "h": 43,
+    "ox": 22,
+    "oy": 44,
+    "multipart": "AwceDAKBQWAQCA=="
+  },
+  "enemy:lukki_longleg/110": {
+    "x": 1628,
+    "y": 1493,
+    "w": 30,
+    "h": 55,
+    "ox": 29,
+    "oy": 56,
+    "multipart": "AwYMGHBgQEBAQMDAwMA="
+  },
+  "enemy:lukki_longleg/111": {
+    "x": 1659,
+    "y": 1493,
+    "w": 35,
+    "h": 65,
+    "ox": 34,
+    "oy": 66,
+    "multipart": "AQYYYIABAwwQYIAAAQYMMGDAAAE="
+  },
+  "enemy:lukki_longleg/112": {
+    "x": 1695,
+    "y": 1493,
+    "w": 22,
+    "h": 12,
+    "ox": 1,
+    "oy": 12,
+    "multipart": "v3cA"
+  },
+  "enemy:lukki_longleg/113": {
+    "x": 1718,
+    "y": 1493,
+    "w": 22,
+    "h": 15,
+    "ox": 2,
+    "oy": 15,
+    "multipart": "P+cc"
+  },
+  "enemy:lukki_longleg/114": {
+    "x": 1741,
+    "y": 1493,
+    "w": 22,
+    "h": 22,
+    "ox": 3,
+    "oy": 22,
+    "multipart": "D44xxwA="
+  },
+  "enemy:lukki_longleg/115": {
+    "x": 1764,
+    "y": 1493,
+    "w": 22,
+    "h": 29,
+    "ox": 4,
+    "oy": 29,
+    "multipart": "B49jjGEI"
+  },
+  "enemy:lukki_longleg/116": {
+    "x": 1787,
+    "y": 1493,
+    "w": 22,
+    "h": 37,
+    "ox": 6,
+    "oy": 38,
+    "multipart": "g8PBGMYwhgA="
+  },
+  "enemy:lukki_longleg/117": {
+    "x": 1810,
+    "y": 1493,
+    "w": 21,
+    "h": 48,
+    "ox": 8,
+    "oy": 49,
+    "multipart": "geBwOIxhDMMY"
+  },
+  "enemy:lukki_longleg/118": {
+    "x": 1832,
+    "y": 1493,
+    "w": 19,
+    "h": 61,
+    "ox": 10,
+    "oy": 62,
+    "multipart": "YQjDEMYIIcYYIQ=="
+  },
+  "enemy:lukki_longleg/119": {
+    "x": 1852,
+    "y": 1493,
+    "w": 15,
+    "h": 72,
+    "ox": 12,
+    "oy": 73,
+    "multipart": "ESNmxMzMzMzM"
+  },
+  "enemy:lukki_longleg/120": {
+    "x": 1868,
+    "y": 1493,
+    "w": 22,
+    "h": 13,
+    "ox": 21,
+    "oy": 12,
+    "multipart": "v8dD"
+  },
+  "enemy:lukki_longleg/121": {
+    "x": 1891,
+    "y": 1493,
+    "w": 22,
+    "h": 17,
+    "ox": 20,
+    "oy": 16,
+    "multipart": "/8FgEA=="
+  },
+  "enemy:lukki_longleg/122": {
+    "x": 1914,
+    "y": 1493,
+    "w": 22,
+    "h": 23,
+    "ox": 19,
+    "oy": 23,
+    "multipart": "/DM4HAY="
+  },
+  "enemy:lukki_longleg/123": {
+    "x": 1937,
+    "y": 1493,
+    "w": 22,
+    "h": 31,
+    "ox": 18,
+    "oy": 31,
+    "multipart": "uHMMBoNh"
+  },
+  "enemy:lukki_longleg/124": {
+    "x": 1960,
+    "y": 1493,
+    "w": 22,
+    "h": 38,
+    "ox": 16,
+    "oy": 39,
+    "multipart": "MOMMg2AwDAI="
+  },
+  "enemy:lukki_longleg/125": {
+    "x": 1983,
+    "y": 1493,
+    "w": 20,
+    "h": 49,
+    "ox": 13,
+    "oy": 50,
+    "multipart": "EDMzwhDGEMYA"
+  },
+  "enemy:lukki_longleg/126": {
+    "x": 2004,
+    "y": 1493,
+    "w": 19,
+    "h": 62,
+    "ox": 9,
+    "oy": 63,
+    "multipart": "EDFixghjCGGMIQ=="
+  },
+  "enemy:lukki_longleg/127": {
+    "x": 2024,
+    "y": 1493,
+    "w": 14,
+    "h": 73,
+    "ox": 3,
+    "oy": 74,
+    "multipart": "yEQmMxERMzMRAQ=="
+  },
+  "enemy:lukki_longleg/128": {
+    "x": 2039,
+    "y": 1493,
+    "w": 21,
+    "h": 17,
+    "ox": 17,
+    "oy": 17,
+    "multipart": "x+9wCA=="
+  },
+  "enemy:lukki_longleg/129": {
+    "x": 2061,
+    "y": 1493,
+    "w": 22,
+    "h": 19,
+    "ox": 15,
+    "oy": 19,
+    "multipart": "32wwDA=="
+  },
+  "enemy:lukki_longleg/130": {
+    "x": 2084,
+    "y": 1493,
+    "w": 23,
+    "h": 21,
+    "ox": 13,
+    "oy": 22,
+    "multipart": "/2AYDAM="
+  },
+  "enemy:lukki_longleg/131": {
+    "x": 2108,
+    "y": 1493,
+    "w": 24,
+    "h": 27,
+    "ox": 11,
+    "oy": 28,
+    "multipart": "/zAIhkEA"
+  },
+  "enemy:lukki_longleg/132": {
+    "x": 2133,
+    "y": 1493,
+    "w": 25,
+    "h": 35,
+    "ox": 8,
+    "oy": 36,
+    "multipart": "+MdgMBgIBAY="
+  },
+  "enemy:lukki_longleg/133": {
+    "x": 2159,
+    "y": 1493,
+    "w": 25,
+    "h": 44,
+    "ox": 3,
+    "oy": 45,
+    "multipart": "cM5hEAgEAoNBAA=="
+  },
+  "enemy:lukki_longleg/134": {
+    "x": 2185,
+    "y": 1493,
+    "w": 30,
+    "h": 56,
+    "ox": 2,
+    "oy": 57,
+    "multipart": "wGAwGA4GAgICAwMDAQE="
+  },
+  "enemy:lukki_longleg/135": {
+    "x": 2216,
+    "y": 1493,
+    "w": 34,
+    "h": 66,
+    "ox": 1,
+    "oy": 67,
+    "multipart": "gAEBAwMDAwYGDAgYMCBAwIAAAQA="
+  },
+  "enemy:lukki_longleg/136": {
+    "x": 2251,
+    "y": 1493,
+    "w": 18,
+    "h": 20,
+    "ox": 11,
+    "oy": 21,
+    "multipart": "4zhrAA=="
+  },
+  "enemy:lukki_longleg/137": {
+    "x": 2270,
+    "y": 1493,
+    "w": 20,
+    "h": 22,
+    "ox": 9,
+    "oy": 23,
+    "multipart": "421jDA=="
+  },
+  "enemy:lukki_longleg/138": {
+    "x": 2291,
+    "y": 1493,
+    "w": 22,
+    "h": 24,
+    "ox": 6,
+    "oy": 25,
+    "multipart": "xzcOwwA="
+  },
+  "enemy:lukki_longleg/139": {
+    "x": 2314,
+    "y": 1493,
+    "w": 24,
+    "h": 26,
+    "ox": 3,
+    "oy": 27,
+    "multipart": "Xx4MQxAA"
+  },
+  "enemy:lukki_longleg/140": {
+    "x": 2339,
+    "y": 1493,
+    "w": 29,
+    "h": 29,
+    "ox": 2,
+    "oy": 30,
+    "multipart": "/wMDAwMDAQE="
+  },
+  "enemy:lukki_longleg/141": {
+    "x": 2369,
+    "y": 1493,
+    "w": 36,
+    "h": 35,
+    "ox": 1,
+    "oy": 36,
+    "multipart": "/H0YECBgwIABAQA="
+  },
+  "enemy:lukki_longleg/142": {
+    "x": 2406,
+    "y": 1493,
+    "w": 45,
+    "h": 45,
+    "ox": 1,
+    "oy": 46,
+    "multipart": "AA448IADCMAABGAABjAAAxAA"
+  },
+  "enemy:lukki_longleg/143": {
+    "x": 2452,
+    "y": 1493,
+    "w": 52,
+    "h": 53,
+    "ox": 0,
+    "oy": 53,
+    "multipart": "ABiAAQzgAA7AAAzAAAyAARiAARAAAgA="
+  },
+  "enemy:lukki_longleg/144": {
+    "x": 2505,
+    "y": 1493,
+    "w": 14,
+    "h": 22,
+    "ox": 5,
+    "oy": 23,
+    "multipart": "M/c7"
+  },
+  "enemy:lukki_longleg/145": {
+    "x": 2520,
+    "y": 1493,
+    "w": 15,
+    "h": 23,
+    "ox": 2,
+    "oy": 24,
+    "multipart": "M9cR"
+  },
+  "enemy:lukki_longleg/146": {
+    "x": 2536,
+    "y": 1493,
+    "w": 22,
+    "h": 24,
+    "ox": 2,
+    "oy": 25,
+    "multipart": "x7PNQwA="
+  },
+  "enemy:lukki_longleg/147": {
+    "x": 2559,
+    "y": 1493,
+    "w": 28,
+    "h": 25,
+    "ox": 1,
+    "oy": 26,
+    "multipart": "Dp94MAgEAA=="
+  },
+  "enemy:lukki_longleg/148": {
+    "x": 2588,
+    "y": 1493,
+    "w": 36,
+    "h": 26,
+    "ox": 1,
+    "oy": 27,
+    "multipart": "POgbNDBgQAA="
+  },
+  "enemy:lukki_longleg/149": {
+    "x": 2625,
+    "y": 1493,
+    "w": 44,
+    "h": 28,
+    "ox": 0,
+    "oy": 28,
+    "multipart": "+MMkAwxggAEEAA=="
+  },
+  "enemy:lukki_longleg/150": {
+    "x": 2670,
+    "y": 1493,
+    "w": 55,
+    "h": 30,
+    "ox": -1,
+    "oy": 30,
+    "multipart": "4D8cgANwAAzAATAABAA="
+  },
+  "enemy:lukki_longleg/151": {
+    "x": 2726,
+    "y": 1493,
+    "w": 65,
+    "h": 35,
+    "ox": -1,
+    "oy": 35,
+    "multipart": "AOABfAAeAA8AB4ADgAOAAwABAAA="
+  },
+  "enemy:lukki_longleg/152": {
+    "x": 2792,
+    "y": 1493,
+    "w": 12,
+    "h": 23,
+    "ox": 2,
+    "oy": 23,
+    "multipart": "0v8C"
+  },
+  "enemy:lukki_longleg/153": {
+    "x": 2805,
+    "y": 1493,
+    "w": 17,
+    "h": 23,
+    "ox": 1,
+    "oy": 23,
+    "multipart": "xry1Aw=="
+  },
+  "enemy:lukki_longleg/154": {
+    "x": 2823,
+    "y": 1493,
+    "w": 24,
+    "h": 23,
+    "ox": 1,
+    "oy": 23,
+    "multipart": "jOPNYwA="
+  },
+  "enemy:lukki_longleg/155": {
+    "x": 2848,
+    "y": 1493,
+    "w": 30,
+    "h": 23,
+    "ox": 0,
+    "oy": 23,
+    "multipart": "GDx2xoMB"
+  },
+  "enemy:lukki_longleg/156": {
+    "x": 2879,
+    "y": 1493,
+    "w": 39,
+    "h": 23,
+    "ox": 0,
+    "oy": 23,
+    "multipart": "MODBnMEHBAA="
+  },
+  "enemy:lukki_longleg/157": {
+    "x": 2919,
+    "y": 1493,
+    "w": 48,
+    "h": 22,
+    "ox": -1,
+    "oy": 22,
+    "multipart": "YIA/HO+ABxAA"
+  },
+  "enemy:lukki_longleg/158": {
+    "x": 2968,
+    "y": 1493,
+    "w": 61,
+    "h": 19,
+    "ox": -1,
+    "oy": 19,
+    "multipart": "wAdwfhyADwADAA=="
+  },
+  "enemy:lukki_longleg/159": {
+    "x": 3030,
+    "y": 1493,
+    "w": 72,
+    "h": 16,
+    "ox": -1,
+    "oy": 15,
+    "multipart": "gP/jB/ADwAMA"
+  },
+  "enemy:lukki_longleg/body": {
+    "x": 3103,
+    "y": 1493,
+    "w": 20,
+    "h": 20,
+    "ox": 10,
+    "oy": 10,
+    "multipart": "7v/vAA=="
+  },
+  "enemy:lukki_tiny/0": {
+    "x": 3124,
+    "y": 1493,
+    "w": 4,
+    "h": 5,
+    "ox": 0,
+    "oy": 4,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/1": {
+    "x": 3129,
+    "y": 1493,
+    "w": 5,
+    "h": 5,
+    "ox": 0,
+    "oy": 4,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/2": {
+    "x": 3135,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 0,
+    "oy": 4,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/3": {
+    "x": 3142,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 0,
+    "oy": 4,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/4": {
+    "x": 3149,
+    "y": 1493,
+    "w": 7,
+    "h": 4,
+    "ox": 0,
+    "oy": 3,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/5": {
+    "x": 3157,
+    "y": 1493,
+    "w": 9,
+    "h": 5,
+    "ox": 0,
+    "oy": 3,
+    "multipart": "Iw=="
+  },
+  "enemy:lukki_tiny/6": {
+    "x": 3167,
+    "y": 1493,
+    "w": 11,
+    "h": 4,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/7": {
+    "x": 3179,
+    "y": 1493,
+    "w": 13,
+    "h": 4,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/8": {
+    "x": 3193,
+    "y": 1493,
+    "w": 5,
+    "h": 4,
+    "ox": 0,
+    "oy": 3,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/9": {
+    "x": 3199,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 0,
+    "oy": 3,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/10": {
+    "x": 3206,
+    "y": 1493,
+    "w": 6,
+    "h": 4,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/11": {
+    "x": 3213,
+    "y": 1493,
+    "w": 7,
+    "h": 4,
+    "ox": 0,
+    "oy": 2,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/12": {
+    "x": 3221,
+    "y": 1493,
+    "w": 7,
+    "h": 4,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/13": {
+    "x": 3229,
+    "y": 1493,
+    "w": 8,
+    "h": 5,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Cw=="
+  },
+  "enemy:lukki_tiny/14": {
+    "x": 3238,
+    "y": 1493,
+    "w": 10,
+    "h": 6,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Jw=="
+  },
+  "enemy:lukki_tiny/15": {
+    "x": 3249,
+    "y": 1493,
+    "w": 11,
+    "h": 7,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Nw=="
+  },
+  "enemy:lukki_tiny/16": {
+    "x": 3261,
+    "y": 1493,
+    "w": 5,
+    "h": 3,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/17": {
+    "x": 3267,
+    "y": 1493,
+    "w": 6,
+    "h": 3,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/18": {
+    "x": 3274,
+    "y": 1493,
+    "w": 6,
+    "h": 3,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/19": {
+    "x": 3281,
+    "y": 1493,
+    "w": 7,
+    "h": 5,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/20": {
+    "x": 3289,
+    "y": 1493,
+    "w": 7,
+    "h": 6,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Cw=="
+  },
+  "enemy:lukki_tiny/21": {
+    "x": 3297,
+    "y": 1493,
+    "w": 8,
+    "h": 7,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/22": {
+    "x": 3306,
+    "y": 1493,
+    "w": 8,
+    "h": 9,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Lw=="
+  },
+  "enemy:lukki_tiny/23": {
+    "x": 3315,
+    "y": 1493,
+    "w": 9,
+    "h": 11,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "mwE="
+  },
+  "enemy:lukki_tiny/24": {
+    "x": 3325,
+    "y": 1493,
+    "w": 6,
+    "h": 4,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/25": {
+    "x": 3332,
+    "y": 1493,
+    "w": 6,
+    "h": 4,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/26": {
+    "x": 3339,
+    "y": 1493,
+    "w": 6,
+    "h": 4,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/27": {
+    "x": 3346,
+    "y": 1493,
+    "w": 6,
+    "h": 6,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/28": {
+    "x": 3353,
+    "y": 1493,
+    "w": 6,
+    "h": 7,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/29": {
+    "x": 3360,
+    "y": 1493,
+    "w": 7,
+    "h": 9,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/30": {
+    "x": 3368,
+    "y": 1493,
+    "w": 7,
+    "h": 10,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "Lw=="
+  },
+  "enemy:lukki_tiny/31": {
+    "x": 3376,
+    "y": 1493,
+    "w": 7,
+    "h": 12,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "Lw=="
+  },
+  "enemy:lukki_tiny/32": {
+    "x": 3384,
+    "y": 1493,
+    "w": 5,
+    "h": 4,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/33": {
+    "x": 3390,
+    "y": 1493,
+    "w": 5,
+    "h": 5,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/34": {
+    "x": 3396,
+    "y": 1493,
+    "w": 5,
+    "h": 5,
+    "ox": 0,
+    "oy": 1,
+    "multipart": "DQ=="
+  },
+  "enemy:lukki_tiny/35": {
+    "x": 3402,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/36": {
+    "x": 3409,
+    "y": 1493,
+    "w": 6,
+    "h": 6,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/37": {
+    "x": 3416,
+    "y": 1493,
+    "w": 6,
+    "h": 9,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "HQ=="
+  },
+  "enemy:lukki_tiny/38": {
+    "x": 3423,
+    "y": 1493,
+    "w": 6,
+    "h": 11,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "PQ=="
+  },
+  "enemy:lukki_tiny/39": {
+    "x": 3430,
+    "y": 1493,
+    "w": 5,
+    "h": 13,
+    "ox": 1,
+    "oy": 0,
+    "multipart": "dQ=="
+  },
+  "enemy:lukki_tiny/40": {
+    "x": 3436,
+    "y": 1493,
+    "w": 5,
+    "h": 4,
+    "ox": 5,
+    "oy": 1,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/41": {
+    "x": 3442,
+    "y": 1493,
+    "w": 5,
+    "h": 5,
+    "ox": 5,
+    "oy": 1,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/42": {
+    "x": 3448,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 5,
+    "oy": 1,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/43": {
+    "x": 3454,
+    "y": 1493,
+    "w": 6,
+    "h": 6,
+    "ox": 5,
+    "oy": 0,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/44": {
+    "x": 3461,
+    "y": 1493,
+    "w": 6,
+    "h": 7,
+    "ox": 5,
+    "oy": 0,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/45": {
+    "x": 3468,
+    "y": 1493,
+    "w": 6,
+    "h": 9,
+    "ox": 5,
+    "oy": 0,
+    "multipart": "Fw=="
+  },
+  "enemy:lukki_tiny/46": {
+    "x": 3475,
+    "y": 1493,
+    "w": 6,
+    "h": 11,
+    "ox": 5,
+    "oy": 0,
+    "multipart": "Fw=="
+  },
+  "enemy:lukki_tiny/47": {
+    "x": 3482,
+    "y": 1493,
+    "w": 5,
+    "h": 13,
+    "ox": 4,
+    "oy": 0,
+    "multipart": "Vw=="
+  },
+  "enemy:lukki_tiny/48": {
+    "x": 3488,
+    "y": 1493,
+    "w": 6,
+    "h": 4,
+    "ox": 6,
+    "oy": 2,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/49": {
+    "x": 3495,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 6,
+    "oy": 2,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/50": {
+    "x": 3502,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 6,
+    "oy": 1,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/51": {
+    "x": 3509,
+    "y": 1493,
+    "w": 6,
+    "h": 6,
+    "ox": 6,
+    "oy": 1,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/52": {
+    "x": 3516,
+    "y": 1493,
+    "w": 6,
+    "h": 7,
+    "ox": 6,
+    "oy": 1,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/53": {
+    "x": 3523,
+    "y": 1493,
+    "w": 7,
+    "h": 9,
+    "ox": 7,
+    "oy": 1,
+    "multipart": "Fw=="
+  },
+  "enemy:lukki_tiny/54": {
+    "x": 3531,
+    "y": 1493,
+    "w": 7,
+    "h": 10,
+    "ox": 6,
+    "oy": 0,
+    "multipart": "Fw=="
+  },
+  "enemy:lukki_tiny/55": {
+    "x": 3539,
+    "y": 1493,
+    "w": 8,
+    "h": 12,
+    "ox": 7,
+    "oy": 0,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/56": {
+    "x": 3548,
+    "y": 1493,
+    "w": 5,
+    "h": 4,
+    "ox": 5,
+    "oy": 2,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/57": {
+    "x": 3554,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 6,
+    "oy": 2,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/58": {
+    "x": 3561,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 6,
+    "oy": 2,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/59": {
+    "x": 3568,
+    "y": 1493,
+    "w": 7,
+    "h": 6,
+    "ox": 7,
+    "oy": 2,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/60": {
+    "x": 3576,
+    "y": 1493,
+    "w": 7,
+    "h": 7,
+    "ox": 7,
+    "oy": 2,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/61": {
+    "x": 3584,
+    "y": 1493,
+    "w": 8,
+    "h": 7,
+    "ox": 8,
+    "oy": 1,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/62": {
+    "x": 3593,
+    "y": 1493,
+    "w": 9,
+    "h": 9,
+    "ox": 9,
+    "oy": 1,
+    "multipart": "XwA="
+  },
+  "enemy:lukki_tiny/63": {
+    "x": 3603,
+    "y": 1493,
+    "w": 10,
+    "h": 10,
+    "ox": 10,
+    "oy": 1,
+    "multipart": "XwA="
+  },
+  "enemy:lukki_tiny/64": {
+    "x": 3614,
+    "y": 1493,
+    "w": 5,
+    "h": 4,
+    "ox": 5,
+    "oy": 3,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/65": {
+    "x": 3620,
+    "y": 1493,
+    "w": 6,
+    "h": 4,
+    "ox": 6,
+    "oy": 3,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/66": {
+    "x": 3627,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 6,
+    "oy": 3,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/67": {
+    "x": 3634,
+    "y": 1493,
+    "w": 7,
+    "h": 5,
+    "ox": 7,
+    "oy": 2,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/68": {
+    "x": 3642,
+    "y": 1493,
+    "w": 7,
+    "h": 5,
+    "ox": 7,
+    "oy": 2,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/69": {
+    "x": 3650,
+    "y": 1493,
+    "w": 9,
+    "h": 6,
+    "ox": 9,
+    "oy": 2,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/70": {
+    "x": 3660,
+    "y": 1493,
+    "w": 11,
+    "h": 7,
+    "ox": 11,
+    "oy": 2,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/71": {
+    "x": 3672,
+    "y": 1493,
+    "w": 12,
+    "h": 7,
+    "ox": 12,
+    "oy": 1,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/72": {
+    "x": 3685,
+    "y": 1493,
+    "w": 4,
+    "h": 5,
+    "ox": 4,
+    "oy": 4,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/73": {
+    "x": 3690,
+    "y": 1493,
+    "w": 5,
+    "h": 5,
+    "ox": 5,
+    "oy": 4,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/74": {
+    "x": 3696,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 6,
+    "oy": 4,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/75": {
+    "x": 3703,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 6,
+    "oy": 4,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/76": {
+    "x": 3710,
+    "y": 1493,
+    "w": 8,
+    "h": 4,
+    "ox": 8,
+    "oy": 3,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/77": {
+    "x": 3719,
+    "y": 1493,
+    "w": 9,
+    "h": 4,
+    "ox": 9,
+    "oy": 3,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/78": {
+    "x": 3729,
+    "y": 1493,
+    "w": 11,
+    "h": 4,
+    "ox": 11,
+    "oy": 3,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/79": {
+    "x": 3741,
+    "y": 1493,
+    "w": 13,
+    "h": 4,
+    "ox": 13,
+    "oy": 2,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/80": {
+    "x": 3755,
+    "y": 1493,
+    "w": 4,
+    "h": 5,
+    "ox": 3,
+    "oy": 5,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/81": {
+    "x": 3760,
+    "y": 1493,
+    "w": 5,
+    "h": 5,
+    "ox": 4,
+    "oy": 5,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/82": {
+    "x": 3766,
+    "y": 1493,
+    "w": 6,
+    "h": 5,
+    "ox": 5,
+    "oy": 5,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/83": {
+    "x": 3773,
+    "y": 1493,
+    "w": 6,
+    "h": 6,
+    "ox": 6,
+    "oy": 5,
+    "multipart": "Cw=="
+  },
+  "enemy:lukki_tiny/84": {
+    "x": 3780,
+    "y": 1493,
+    "w": 7,
+    "h": 6,
+    "ox": 7,
+    "oy": 5,
+    "multipart": "Cw=="
+  },
+  "enemy:lukki_tiny/85": {
+    "x": 3788,
+    "y": 1493,
+    "w": 9,
+    "h": 6,
+    "ox": 9,
+    "oy": 5,
+    "multipart": "Nw=="
+  },
+  "enemy:lukki_tiny/86": {
+    "x": 3798,
+    "y": 1493,
+    "w": 11,
+    "h": 6,
+    "ox": 11,
+    "oy": 5,
+    "multipart": "Nw=="
+  },
+  "enemy:lukki_tiny/87": {
+    "x": 3810,
+    "y": 1493,
+    "w": 13,
+    "h": 5,
+    "ox": 13,
+    "oy": 4,
+    "multipart": "zw=="
+  },
+  "enemy:lukki_tiny/88": {
+    "x": 3824,
+    "y": 1493,
+    "w": 4,
+    "h": 6,
+    "ox": 2,
+    "oy": 6,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/89": {
+    "x": 3829,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 3,
+    "oy": 6,
+    "multipart": "DQ=="
+  },
+  "enemy:lukki_tiny/90": {
+    "x": 3835,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 4,
+    "oy": 6,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/91": {
+    "x": 3841,
+    "y": 1493,
+    "w": 6,
+    "h": 6,
+    "ox": 5,
+    "oy": 6,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/92": {
+    "x": 3848,
+    "y": 1493,
+    "w": 7,
+    "h": 6,
+    "ox": 6,
+    "oy": 6,
+    "multipart": "Cw=="
+  },
+  "enemy:lukki_tiny/93": {
+    "x": 3856,
+    "y": 1493,
+    "w": 9,
+    "h": 7,
+    "ox": 8,
+    "oy": 7,
+    "multipart": "Mw=="
+  },
+  "enemy:lukki_tiny/94": {
+    "x": 3866,
+    "y": 1493,
+    "w": 10,
+    "h": 7,
+    "ox": 10,
+    "oy": 6,
+    "multipart": "Nw=="
+  },
+  "enemy:lukki_tiny/95": {
+    "x": 3877,
+    "y": 1493,
+    "w": 12,
+    "h": 8,
+    "ox": 12,
+    "oy": 7,
+    "multipart": "Nw=="
+  },
+  "enemy:lukki_tiny/96": {
+    "x": 3890,
+    "y": 1493,
+    "w": 4,
+    "h": 5,
+    "ox": 2,
+    "oy": 5,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/97": {
+    "x": 3895,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 3,
+    "oy": 6,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/98": {
+    "x": 3901,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 3,
+    "oy": 6,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/99": {
+    "x": 3907,
+    "y": 1493,
+    "w": 6,
+    "h": 7,
+    "ox": 4,
+    "oy": 7,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/100": {
+    "x": 3914,
+    "y": 1493,
+    "w": 7,
+    "h": 7,
+    "ox": 5,
+    "oy": 7,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/101": {
+    "x": 3922,
+    "y": 1493,
+    "w": 7,
+    "h": 8,
+    "ox": 6,
+    "oy": 8,
+    "multipart": "Cw=="
+  },
+  "enemy:lukki_tiny/102": {
+    "x": 3930,
+    "y": 1493,
+    "w": 9,
+    "h": 9,
+    "ox": 8,
+    "oy": 9,
+    "multipart": "swE="
+  },
+  "enemy:lukki_tiny/103": {
+    "x": 3940,
+    "y": 1493,
+    "w": 10,
+    "h": 10,
+    "ox": 9,
+    "oy": 10,
+    "multipart": "swE="
+  },
+  "enemy:lukki_tiny/104": {
+    "x": 3951,
+    "y": 1493,
+    "w": 4,
+    "h": 5,
+    "ox": 1,
+    "oy": 5,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/105": {
+    "x": 3956,
+    "y": 1493,
+    "w": 4,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/106": {
+    "x": 3961,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 2,
+    "oy": 6,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/107": {
+    "x": 3967,
+    "y": 1493,
+    "w": 5,
+    "h": 7,
+    "ox": 3,
+    "oy": 7,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/108": {
+    "x": 3973,
+    "y": 1493,
+    "w": 5,
+    "h": 7,
+    "ox": 3,
+    "oy": 7,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/109": {
+    "x": 3979,
+    "y": 1493,
+    "w": 6,
+    "h": 9,
+    "ox": 4,
+    "oy": 9,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki_tiny/110": {
+    "x": 3986,
+    "y": 1493,
+    "w": 7,
+    "h": 11,
+    "ox": 5,
+    "oy": 11,
+    "multipart": "PQ=="
+  },
+  "enemy:lukki_tiny/111": {
+    "x": 3994,
+    "y": 1493,
+    "w": 7,
+    "h": 12,
+    "ox": 6,
+    "oy": 12,
+    "multipart": "LQ=="
+  },
+  "enemy:lukki_tiny/112": {
+    "x": 4002,
+    "y": 1493,
+    "w": 5,
+    "h": 4,
+    "ox": 1,
+    "oy": 4,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/113": {
+    "x": 4008,
+    "y": 1493,
+    "w": 5,
+    "h": 5,
+    "ox": 1,
+    "oy": 5,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/114": {
+    "x": 4014,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/115": {
+    "x": 4020,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/116": {
+    "x": 4026,
+    "y": 1493,
+    "w": 4,
+    "h": 8,
+    "ox": 1,
+    "oy": 8,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/117": {
+    "x": 4031,
+    "y": 1493,
+    "w": 4,
+    "h": 9,
+    "ox": 1,
+    "oy": 9,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/118": {
+    "x": 4036,
+    "y": 1493,
+    "w": 4,
+    "h": 11,
+    "ox": 1,
+    "oy": 11,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/119": {
+    "x": 4041,
+    "y": 1493,
+    "w": 4,
+    "h": 13,
+    "ox": 2,
+    "oy": 13,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/120": {
+    "x": 4046,
+    "y": 1493,
+    "w": 5,
+    "h": 4,
+    "ox": 4,
+    "oy": 4,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/121": {
+    "x": 4052,
+    "y": 1493,
+    "w": 5,
+    "h": 5,
+    "ox": 4,
+    "oy": 5,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/122": {
+    "x": 4058,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 4,
+    "oy": 6,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/123": {
+    "x": 4064,
+    "y": 1493,
+    "w": 5,
+    "h": 6,
+    "ox": 4,
+    "oy": 6,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/124": {
+    "x": 4070,
+    "y": 1493,
+    "w": 4,
+    "h": 7,
+    "ox": 3,
+    "oy": 7,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/125": {
+    "x": 4075,
+    "y": 1493,
+    "w": 5,
+    "h": 9,
+    "ox": 3,
+    "oy": 9,
+    "multipart": "Fw=="
+  },
+  "enemy:lukki_tiny/126": {
+    "x": 4081,
+    "y": 1493,
+    "w": 4,
+    "h": 11,
+    "ox": 2,
+    "oy": 11,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/127": {
+    "x": 4086,
+    "y": 1493,
+    "w": 4,
+    "h": 13,
+    "ox": 1,
+    "oy": 13,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/128": {
+    "x": 4091,
+    "y": 1493,
+    "w": 4,
+    "h": 5,
+    "ox": 3,
+    "oy": 5,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/129": {
+    "x": 0,
+    "y": 1567,
+    "w": 5,
+    "h": 6,
+    "ox": 3,
+    "oy": 6,
+    "multipart": "DQ=="
+  },
+  "enemy:lukki_tiny/130": {
+    "x": 6,
+    "y": 1567,
+    "w": 4,
+    "h": 6,
+    "ox": 2,
+    "oy": 6,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/131": {
+    "x": 11,
+    "y": 1567,
+    "w": 4,
+    "h": 7,
+    "ox": 2,
+    "oy": 7,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/132": {
+    "x": 16,
+    "y": 1567,
+    "w": 4,
+    "h": 7,
+    "ox": 1,
+    "oy": 7,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/133": {
+    "x": 21,
+    "y": 1567,
+    "w": 5,
+    "h": 8,
+    "ox": 1,
+    "oy": 8,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/134": {
+    "x": 27,
+    "y": 1567,
+    "w": 6,
+    "h": 10,
+    "ox": 1,
+    "oy": 10,
+    "multipart": "Fw=="
+  },
+  "enemy:lukki_tiny/135": {
+    "x": 34,
+    "y": 1567,
+    "w": 7,
+    "h": 11,
+    "ox": 1,
+    "oy": 11,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/136": {
+    "x": 42,
+    "y": 1567,
+    "w": 3,
+    "h": 5,
+    "ox": 1,
+    "oy": 5,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/137": {
+    "x": 46,
+    "y": 1567,
+    "w": 3,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/138": {
+    "x": 50,
+    "y": 1567,
+    "w": 3,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/139": {
+    "x": 54,
+    "y": 1567,
+    "w": 5,
+    "h": 7,
+    "ox": 1,
+    "oy": 7,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/140": {
+    "x": 60,
+    "y": 1567,
+    "w": 6,
+    "h": 7,
+    "ox": 1,
+    "oy": 7,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/141": {
+    "x": 67,
+    "y": 1567,
+    "w": 7,
+    "h": 8,
+    "ox": 1,
+    "oy": 8,
+    "multipart": "Dw=="
+  },
+  "enemy:lukki_tiny/142": {
+    "x": 75,
+    "y": 1567,
+    "w": 9,
+    "h": 8,
+    "ox": 1,
+    "oy": 8,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/143": {
+    "x": 85,
+    "y": 1567,
+    "w": 11,
+    "h": 9,
+    "ox": 1,
+    "oy": 9,
+    "multipart": "XgA="
+  },
+  "enemy:lukki_tiny/144": {
+    "x": 97,
+    "y": 1567,
+    "w": 4,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/145": {
+    "x": 102,
+    "y": 1567,
+    "w": 4,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/146": {
+    "x": 107,
+    "y": 1567,
+    "w": 4,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/147": {
+    "x": 112,
+    "y": 1567,
+    "w": 6,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/148": {
+    "x": 119,
+    "y": 1567,
+    "w": 7,
+    "h": 6,
+    "ox": 1,
+    "oy": 6,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/149": {
+    "x": 127,
+    "y": 1567,
+    "w": 9,
+    "h": 7,
+    "ox": 1,
+    "oy": 7,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/150": {
+    "x": 137,
+    "y": 1567,
+    "w": 10,
+    "h": 7,
+    "ox": 0,
+    "oy": 6,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/151": {
+    "x": 148,
+    "y": 1567,
+    "w": 12,
+    "h": 7,
+    "ox": 0,
+    "oy": 6,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/152": {
+    "x": 161,
+    "y": 1567,
+    "w": 4,
+    "h": 5,
+    "ox": 1,
+    "oy": 5,
+    "multipart": "Aw=="
+  },
+  "enemy:lukki_tiny/153": {
+    "x": 166,
+    "y": 1567,
+    "w": 5,
+    "h": 5,
+    "ox": 1,
+    "oy": 5,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/154": {
+    "x": 172,
+    "y": 1567,
+    "w": 5,
+    "h": 5,
+    "ox": 1,
+    "oy": 5,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/155": {
+    "x": 178,
+    "y": 1567,
+    "w": 5,
+    "h": 6,
+    "ox": 0,
+    "oy": 5,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/156": {
+    "x": 184,
+    "y": 1567,
+    "w": 6,
+    "h": 6,
+    "ox": 0,
+    "oy": 5,
+    "multipart": "Bw=="
+  },
+  "enemy:lukki_tiny/157": {
+    "x": 191,
+    "y": 1567,
+    "w": 9,
+    "h": 6,
+    "ox": 0,
+    "oy": 5,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/158": {
+    "x": 201,
+    "y": 1567,
+    "w": 11,
+    "h": 6,
+    "ox": 0,
+    "oy": 5,
+    "multipart": "Hw=="
+  },
+  "enemy:lukki_tiny/159": {
+    "x": 213,
+    "y": 1567,
+    "w": 13,
+    "h": 5,
+    "ox": 0,
+    "oy": 4,
+    "multipart": "Pw=="
+  },
+  "enemy:lukki_tiny/body": {
+    "x": 227,
+    "y": 1567,
+    "w": 20,
+    "h": 20,
+    "ox": 10,
+    "oy": 10,
+    "multipart": "gDgHAA=="
   },
   "physics-source:items_gfx/normals_orb_40_noise": {
     "x": 1392,

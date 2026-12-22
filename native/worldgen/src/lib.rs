@@ -70,6 +70,7 @@ mod cave_walk;
 mod clipping;
 mod enemies;
 mod lattice;
+mod lukki;
 mod material_grid;
 mod nolla;
 mod pyramid;
