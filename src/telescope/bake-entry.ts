@@ -54,6 +54,7 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
   // The revision describes newly exported decoration pixels, not merely POIs.
   metadata.mimicSpritesVersion = decor.mimicSpritesVersion;
   metadata.physicsSpritesVersion = decor.physicsSpritesVersion;
+  metadata.creatureSpritesVersion = 1;
   metadata.templeCrystalVersion = TEMPLE_CRYSTAL_VERSION;
   return {
     seed,

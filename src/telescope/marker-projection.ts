@@ -16,6 +16,10 @@ export interface AtlasEntry {
   h: number;
   /** Original atlas pixels and the physics material declared by the entity. */
   physics?: { source: string; material: string; normalMapped: boolean };
+  /** Base64 occupancy mask for a complete creature, one bit per 4×4 pixels. */
+  multipart?: string;
+  /** Offset from the original, link-stable room POI to the posed body. */
+  room?: readonly number[];
   /** Sprite offset X (hotspot X from left edge) */
   ox?: number;
   /** Sprite offset Y (hotspot Y from top edge) */
@@ -298,8 +302,8 @@ export function getSpriteKey(poi: POI, atlas?: Record<string, AtlasEntry>): stri
   // Can be a string, or an array of strings to composite multiple sprite layers (drawn sequentially at 0,0 offset).
   const BOSS_SPRITE_KEYS: Record<string, string | string[]> = {
     alchemist_boss: "enemy:boss_alchemist_boss_alchemist",
-    pyramid_boss: "enemy:boss_limbs_body",
-    dragon: "enemy:dragon_head",
+    pyramid_boss: "enemy:boss_limbs",
+    dragon: "enemy:boss_dragon",
     boss_wizard: [
       "enemy:boss_wizard_wizard_body",
       "enemy:boss_wizard_wizard_hand",
@@ -311,9 +315,9 @@ export function getSpriteKey(poi: POI, atlas?: Record<string, AtlasEntry>): stri
     friend: "enemy:friend",
     boss_sky: "enemy:boss_sky_boss_sky",
     islandspirit: "enemy:boss_spirit_boss_spirit",
-    boss_centipede: "enemy:boss_centipede_body",
-    boss_robot: "enemy:boss_robot_body",
-    boss_meat: "enemy:boss_meat_body",
+    boss_centipede: "enemy:boss_centipede",
+    boss_robot: "enemy:boss_robot",
+    boss_meat: "enemy:boss_meat",
     boss_pit: "enemy:boss_pit",
     // Syväolento (Leviathan): no body sprite in the atlas. Its eye (last open
     // frame, baked as enemy:boss_fish_eye_open) IS the boss marker.
@@ -417,8 +421,8 @@ function addMarkerItem(
     poi,
     pw,
     spriteKey: keyRaw,
-    osdX: poi.x,
-    osdY: poi.y + yOffset,
+    osdX: poi.x + (entry.room?.[0] ?? 0),
+    osdY: poi.y + yOffset + (entry.room?.[1] ?? 0),
     w: frame ? frame.w : entry.w,
     h: frame ? frame.h : entry.h,
   });
@@ -678,6 +682,34 @@ export function fixedMarkers(seed: PortalSeed, portals: PortalPlacement[], exist
   return items;
 }
 
+/** Creature frames can extend far to one side of their spawn. Keep existing
+ * centered hit boxes for ordinary inventory icons. */
+export function markerAnchor(key: string, atlas: Record<string, AtlasEntry>) {
+  const entry = atlas[key];
+  return entry?.multipart || key?.startsWith('spell:card/') ? entry : undefined;
+}
+
+const masks = new WeakMap<AtlasEntry, string>();
+
+/** A leg can reach over a hundred pixels away from the spawn. Restrict
+ * hits to occupied cells and their immediate neighbours, including thin tips. */
+export function touchesMarker(item: MarkerItem, atlas: Record<string, AtlasEntry>, x: number, y: number) {
+  const entry = atlas[Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey];
+  if (!entry?.multipart) return true;
+  const u = Math.floor((x - item.osdX + (entry.ox ?? item.w / 2)) / 4);
+  const v = Math.floor((y - item.osdY + (entry.oy ?? item.h / 2)) / 4);
+  const width = Math.ceil(entry.w / 4), height = Math.ceil(entry.h / 4);
+  let bits = masks.get(entry);
+  if (!bits) masks.set(entry, bits = atob(entry.multipart));
+  for (let row = Math.max(v - 1, 0); row <= Math.min(v + 1, height - 1); row++) {
+    for (let column = Math.max(u - 1, 0); column <= Math.min(u + 1, width - 1); column++) {
+      const bit = row * width + column;
+      if (bits.charCodeAt(bit >> 3) & (1 << (bit & 7))) return true;
+    }
+  }
+  return false;
+}
+
 export async function prepareMarkerBounds(items: MarkerItem[], atlas: Record<string, AtlasEntry>, worldCacheKey?: string,
   checkpoint?: () => Promise<void> | undefined) {
   // Spell cards extend 19px above their entity and only 1px below it; their
@@ -687,7 +719,7 @@ export async function prepareMarkerBounds(items: MarkerItem[], atlas: Record<str
     const pause = checkpoint?.();
     if (pause) await pause;
     const key = Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey;
-    const sprite = key?.startsWith('spell:card/') ? atlas[key] : undefined;
+    const sprite = markerAnchor(key, atlas);
     const left = item.osdX - (sprite?.ox ?? item.w / 2);
     const top = item.osdY - (sprite?.oy ?? item.h / 2);
     bounds[i * 4] = left;

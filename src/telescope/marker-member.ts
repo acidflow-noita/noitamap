@@ -2,7 +2,7 @@ import { canonicalEntityId } from './entity-canonical';
 import { usesDustAnimation } from '../portals/card-data';
 import { visitSpawnMembers } from './generation-page';
 import { indexMarkerBounds } from './marker-bounds';
-import { memberTemplate, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
+import { markerAnchor, memberTemplate, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 import { MarkerRecords, type PackedMarkers } from './marker-records';
 import { readMarkerTransfer, type MarkerTransfer } from './marker-transfer';
 import type { POI } from './telescope-adapter';
@@ -77,21 +77,20 @@ export class MarkerStream {
 
   ordinary(item: MarkerItem, group: number, root: number, child: number, sprite: number, patch: number) {
     if (item.poi.isTaikasauva) this.rotated.push(this.count);
-    const key = Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey;
-    const card = key?.startsWith('spell:card/') ? this.atlas[key] : undefined;
     this.write(item.pw, group, root, child, sprite, patch, item.osdX, item.osdY, item.w, item.h,
-      item.poi.x, item.poi.y, group >= 0 && usesDustAnimation(item.poi), card);
+      item.poi.x, item.poi.y, group >= 0 && usesDustAnimation(item.poi), item.spriteKey);
   }
 
   write(pw: number, group: number, root: number, child: number, sprite: number, patch: number,
-    osdX: number, osdY: number, w: number, h: number, x: number, y: number, dust: boolean, card?: AtlasEntry) {
+    osdX: number, osdY: number, w: number, h: number, x: number, y: number, dust: boolean, key: MarkerItem['spriteKey']) {
     const i = this.count * 6, j = this.count * 4;
     if (i === this.coords.length) this.grow();
     this.count++;
     const r = this.refs, c = this.coords, b = this.bounds;
     r[i] = pw; r[i + 1] = group; r[i + 2] = root; r[i + 3] = child; r[i + 4] = sprite; r[i + 5] = patch;
     c[i] = osdX; c[i + 1] = osdY; c[i + 2] = w; c[i + 3] = h; c[i + 4] = x; c[i + 5] = y;
-    const left = osdX - (card?.ox ?? w / 2), top = osdY - (card?.oy ?? h / 2);
+    const anchor = markerAnchor(Array.isArray(key) ? key[0] : key, this.atlas);
+    const left = osdX - (anchor?.ox ?? w / 2), top = osdY - (anchor?.oy ?? h / 2);
     b[j] = left; b[j + 1] = top; b[j + 2] = left + w; b[j + 3] = top + h;
     if (dust) this.known.push({ osdX, osdY });
   }

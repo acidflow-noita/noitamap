@@ -18712,90 +18712,13 @@
     ]
   },
   "enemy:tank": {
-    "x": 4068,
-    "y": 486,
+    "x": 2588,
+    "y": 726,
     "w": 22,
-    "h": 20,
+    "h": 21,
     "ox": 9,
     "oy": 16,
-    "fw": 22,
-    "fh": 20,
-    "fc": 1,
-    "fpr": 11,
-    "fwait": 0.16,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 1,
-        "frame_wait": 0.16,
-        "frames_per_row": 11
-      },
-      {
-        "name": "walk",
-        "pos_x": 0,
-        "pos_y": 20,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.1,
-        "frames_per_row": 11
-      },
-      {
-        "name": "run",
-        "pos_x": 0,
-        "pos_y": 20,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 11
-      },
-      {
-        "name": "burn",
-        "pos_x": 0,
-        "pos_y": 20,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 11
-      },
-      {
-        "name": "attack",
-        "pos_x": 0,
-        "pos_y": 40,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.07,
-        "frames_per_row": 11
-      },
-      {
-        "name": "attack_ranged",
-        "pos_x": 0,
-        "pos_y": 40,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.07,
-        "frames_per_row": 11
-      },
-      {
-        "name": "attack_grenade",
-        "pos_x": 0,
-        "pos_y": 60,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 11,
-        "frame_wait": 0.04,
-        "frames_per_row": 11
-      }
-    ]
+    "multipart": "wvc9DwA="
   },
   "enemy:tank_emissive": {
     "x": 0,
@@ -19056,80 +18979,13 @@
     ]
   },
   "enemy:tank_rocket": {
-    "x": 69,
-    "y": 511,
+    "x": 2611,
+    "y": 726,
     "w": 22,
-    "h": 20,
+    "h": 21,
     "ox": 9,
     "oy": 16,
-    "fw": 22,
-    "fh": 20,
-    "fc": 1,
-    "fpr": 4,
-    "fwait": 0.16,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 1,
-        "frame_wait": 0.16,
-        "frames_per_row": 4
-      },
-      {
-        "name": "walk",
-        "pos_x": 0,
-        "pos_y": 20,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.1,
-        "frames_per_row": 4
-      },
-      {
-        "name": "run",
-        "pos_x": 0,
-        "pos_y": 20,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 4
-      },
-      {
-        "name": "burn",
-        "pos_x": 0,
-        "pos_y": 20,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 4
-      },
-      {
-        "name": "attack",
-        "pos_x": 0,
-        "pos_y": 40,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.07,
-        "frames_per_row": 4
-      },
-      {
-        "name": "attack_ranged",
-        "pos_x": 0,
-        "pos_y": 40,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.07,
-        "frames_per_row": 4
-      }
-    ]
+    "multipart": "wvc9DwA="
   },
   "enemy:tank_rocket_gun": {
     "x": 92,
@@ -19208,90 +19064,13 @@
     ]
   },
   "enemy:tank_super": {
-    "x": 115,
-    "y": 511,
+    "x": 2634,
+    "y": 726,
     "w": 22,
-    "h": 20,
+    "h": 21,
     "ox": 9,
     "oy": 16,
-    "fw": 22,
-    "fh": 20,
-    "fc": 1,
-    "fpr": 11,
-    "fwait": 0.16,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 1,
-        "frame_wait": 0.16,
-        "frames_per_row": 11
-      },
-      {
-        "name": "walk",
-        "pos_x": 0,
-        "pos_y": 20,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.1,
-        "frames_per_row": 11
-      },
-      {
-        "name": "run",
-        "pos_x": 0,
-        "pos_y": 20,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 11
-      },
-      {
-        "name": "burn",
-        "pos_x": 0,
-        "pos_y": 20,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 11
-      },
-      {
-        "name": "attack",
-        "pos_x": 0,
-        "pos_y": 40,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.07,
-        "frames_per_row": 11
-      },
-      {
-        "name": "attack_ranged",
-        "pos_x": 0,
-        "pos_y": 40,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 4,
-        "frame_wait": 0.07,
-        "frames_per_row": 11
-      },
-      {
-        "name": "attack_grenade",
-        "pos_x": 0,
-        "pos_y": 60,
-        "frame_width": 22,
-        "frame_height": 20,
-        "frame_count": 11,
-        "frame_wait": 0.04,
-        "frames_per_row": 11
-      }
-    ]
+    "multipart": "wvc9DwA="
   },
   "enemy:tank_super_emissive": {
     "x": 138,
@@ -57587,6 +57366,193 @@
       "normalMapped": true
     }
   },
+  "enemy:boss_centipede": {
+    "x": 1228,
+    "y": 726,
+    "w": 138,
+    "h": 198,
+    "ox": 69,
+    "oy": 48,
+    "multipart": "AAAAAAAAAAAAAMADAAAAfwAAAP4HAAD8fwAA8P8HAID/fwAA/P8DAPD/HwDA//8BAP7/DwD4/38AwP//AwD8/w8A4P9/AOD//w8A////A////x/8////9////7////f/+ff/+88f/w9//vg/+OEH/+EPf/wHf/jjf/zBH/7hD/zxj3/gHx/8A//88Q/4/59/gH9//gP0+3EfoPqffwBV/64C8P9/FQCgT4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "room": [
+      -10,
+      -17
+    ]
+  },
+  "enemy:boss_robot": {
+    "x": 1367,
+    "y": 726,
+    "w": 302,
+    "h": 131,
+    "ox": 151,
+    "oy": 22,
+    "multipart": "AAAAAAAAAAAAAAAAAIAfAAAAAAAAAAD8AwAAAAAAAADgPwAAAAAAAMb//w8ABwAAAPD/////fwAAAAD//////w8AAAD8//////8DAADgv////59/AAAA7///////HwAA/P//8Pj/9wMA8Lb/BwD///YAgDf/HwDg/+0cAJ7b9wAAeN6cB3Cc7QcAAP6Z4cDB2B4AAMCfMTgHxuwBAAB4OwM3MMweAADAN2NAgGHsAQAAbDMMABhmHgAAwDbCAMBgZgMAAGxjGAAGYzYAAMAmBgMgEGYDAABmQiAAACE2AABgIgwAABhiAgAAJoIAAIAwZgAAIGIYAAAAYwYAACMGAAAAMGYAADBiAAAAAGEEAAAhBAAAAABGAAAQAgAAAABgDACAMQAAAAAAwAAAGAAAAAAAAAgAgAAAAAA=",
+    "room": [
+      93,
+      -26
+    ]
+  },
+  "enemy:boss_meat": {
+    "x": 1670,
+    "y": 726,
+    "w": 136,
+    "h": 97,
+    "ox": 68,
+    "oy": 24,
+    "multipart": "AIAHAACAfwAAAP8DAAD8DwAA8H8AAOD/AQD8/38A+P//A+D//w/A//9/gH//+wF/+McP/HADf/jjAPxzjwHwnz0DwPu4DACrohMATABmAFAAkAFAAEACAAEADAAAABAAAABAAAAAAAAAAAA=",
+    "room": [
+      -3,
+      133
+    ]
+  },
+  "enemy:boss_limbs": {
+    "x": 1807,
+    "y": 726,
+    "w": 180,
+    "h": 154,
+    "ox": 89,
+    "oy": 24,
+    "multipart": "AAAAAAAAAAA/AAAAAPAPAAAAAP8DAAAA4P8AAAAA/B8AAACA/wMAAADwfwAAAAD+DwAAAOD/BwAAAP7/AQAA8P9/AAAAfoYPAADAB/ABAADYAX4AAAA/wA8AAOAP/AEAAPyBOgAAwGtYBwAAaAmtAQAASbMkAADw//8PAAD+//8BAMD//x8AAPD//wEAAPz/PwAAgP//BwAA8P//AAAA//8fAADg//8DAAD8/38AAID//w8AAPD//wHg///////5/////z/+/////4P/////P+D/////A/j///8/AA==",
+    "room": [
+      -7,
+      -74
+    ]
+  },
+  "enemy:lukki": {
+    "x": 1988,
+    "y": 726,
+    "w": 68,
+    "h": 59,
+    "ox": 34,
+    "oy": 32,
+    "multipart": "AAAAwAjg8OEHx+f/AfwB+B/4f5DPMQ8jAwQMADAAAAA="
+  },
+  "enemy:lukki_creepy": {
+    "x": 2057,
+    "y": 726,
+    "w": 63,
+    "h": 55,
+    "ox": 31,
+    "oy": 15,
+    "multipart": "gADAAPAB4AHgA/AH+B38G/wz1iPaQ0gDwANAAA=="
+  },
+  "enemy:lukki_creepy_long": {
+    "x": 2121,
+    "y": 726,
+    "w": 97,
+    "h": 101,
+    "ox": 47,
+    "oy": 23,
+    "multipart": "ABgAADAAACAAAMAAALwBAPgDAAAPAAAfAAD/AAC/AQBzBgDjGABDYQCGggEGBQMECwwIFhgIKGAY0IAQoAEDQAMEgAQIAAkAABIAACQAAAAAAA=="
+  },
+  "enemy:lukki_dark": {
+    "x": 2219,
+    "y": 726,
+    "w": 210,
+    "h": 187,
+    "ox": 101,
+    "oy": 98,
+    "multipart": "AAAAAAAAAAAAA4ABAAAAwAAYAAAAABCAAQAAAAAGGAAAAACAgQMAAAAAcDgAAAAAAJwDAAAAAAA7AAAAAADgAwAAAAAAOAAAAAAAAAYAAAAAAMAAAAAAAAAYAAAAAACAAQAAAAAAMAAAAPx/AAYAAOD/H8AAAAAAAA8YAAAAAIAHA2AAAADgYYB/AAAA8D///wEABvz/AfgB4P//BwBwAO///wMAAPAA/P8PAAAHgP/gAQB4APg/cACAA4ADDgwAGAB4gAMDgAGAA+DBAAAAOABwGAAAgAMADAYAADgAgIEAAAADABAwAABgAAADBAAADABAAAAAgAEACAAAABAAgAEAAAACADAAAABgAAAGAAAADADAAAAAgAEACAAAABAAAAAAAAACAAAAAABAAAAAAAAAAAAAAAAA"
+  },
+  "enemy:lukki_longleg": {
+    "x": 2430,
+    "y": 726,
+    "w": 129,
+    "h": 131,
+    "ox": 64,
+    "oy": 69,
+    "multipart": "AAAAAAAQAAAAYAAIAIABGAAAAhgAAAwMAAAwHAAAwAwAAIANAAAAGwAAABYDABg8/wM/eAPgx3EDAADnAwAA+MMBAOD/B4D/HxiAgw/ggMMdAIPBYQCM4YABgMEAAwCBAAwAAAEQAAACIAAABmAAAATAAAAIgAAAEAABAAAAAgAAAAYAAAAEAAA="
+  },
+  "enemy:lukki_tiny": {
+    "x": 2560,
+    "y": 726,
+    "w": 27,
+    "h": 24,
+    "ox": 13,
+    "oy": 10,
+    "multipart": "AIbH50MA"
+  },
+  "enemy:boss_dragon": {
+    "x": 2657,
+    "y": 726,
+    "w": 157,
+    "h": 128,
+    "ox": 17,
+    "oy": 15,
+    "multipart": "OAAAAAD+AAAAAP8DAAAA/wcAAAD/DwAAAP8fAAAA+D8AAADwfwAAAMB/AAAAgH8AAAAA/wAAAAD/AQAAAP4BAAAA/AEAAAD8AQAAAPgDAAAA/AMAAAD4BwAAAPgHAAQA8A8ABgDwDwAPAOA/4B8A4H/wHwDA//8PAID//38AgP//PwAA//8DAAD8/wEAAPz/AAAA4H8AAAAAAgAAAAAAAA=="
+  },
+  "enemy:worm": {
+    "x": 2815,
+    "y": 726,
+    "w": 56,
+    "h": 20,
+    "ox": 7,
+    "oy": 8,
+    "multipart": "Dvj////7//gC"
+  },
+  "enemy:worm_big": {
+    "x": 2872,
+    "y": 726,
+    "w": 123,
+    "h": 40,
+    "ox": 14,
+    "oy": 16,
+    "multipart": "AAAAAz4A+N//gf////////////f////5////wf//AAD/BwAAHAEA"
+  },
+  "enemy:worm_end": {
+    "x": 2996,
+    "y": 726,
+    "w": 197,
+    "h": 51,
+    "ox": 16,
+    "oy": 18,
+    "multipart": "LgAAAAAB/A8AAMD/lv8JAOD/D/+/APb/P/z/f/7///D//////5P//////8///////2+e/////wMA+P//PwEAAPv/HwAAAED+DwAAAABAAAAAAA=="
+  },
+  "enemy:worm_skull": {
+    "x": 3194,
+    "y": 726,
+    "w": 189,
+    "h": 50,
+    "ox": 12,
+    "oy": 18,
+    "multipart": "AAAAAAAAMAAAAJAD/wEAAPo7/38AQP9///8b+v8/////7/9///////8/0P///78FwP///24AAP7+3wEAAID/PwAAAABIAgAAAAAAAAAA"
+  },
+  "enemy:worm_tiny": {
+    "x": 3384,
+    "y": 726,
+    "w": 42,
+    "h": 14,
+    "ox": 5,
+    "oy": 6,
+    "multipart": "h/vffwAA"
+  },
+  "enemy:meatmaggot": {
+    "x": 3427,
+    "y": 726,
+    "w": 54,
+    "h": 16,
+    "ox": 5,
+    "oy": 6,
+    "multipart": "D/7/9//jDw=="
+  },
+  "enemy:eel": {
+    "x": 3482,
+    "y": 726,
+    "w": 75,
+    "h": 26,
+    "ox": 18,
+    "oy": 11,
+    "multipart": "CADgk93/////j/4fIAAAAAA="
+  },
+  "enemy:maggot_tiny": {
+    "x": 0,
+    "y": 925,
+    "w": 646,
+    "h": 152,
+    "ox": 72,
+    "oy": 52,
+    "multipart": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAmAMAAAAAAAAAAAAAAAAAAGcAAAAwZwAAAAAAAAAAAAAAAADA/wEAAOz+wQAAAAAAAAAAAAAAwIb7w/kB+P2TcwAAAAAAAAAAAACw3/7P8wf+/3/3DAAAAAAAAAAAAGB+////B/7///8/AAAAAAAAAAAAgv3///8P/P///39wAAAAAAAAAAAf/////x/8/////+8cAAAAAAAAwP79//////P///////0BAAAAAACA+///////D////////wcAAAAAABj+//////9/8P//////bw4AAAAAe/v////////A////////3Q8AAAD2/////////8P////////7HxwCM9z/////////3///////////uw//9v////////8/////////////3/3////////////w////////////////////////f4D/////////////////////////A/j///////////////////////8fAH7///////////////////////wBsP///////////////////78/5wcA7On/////////////////338AAABgDvv//////////////98PjgEAAAAA3N///////////////z4AAAAAAABgTv////////////83BwAAAAAAAAAg3P///////////x8AAAAAAAAAAABg/////////////gAAAAAAAAAAAAD7/v///////7/nAAAAAAAAAAAAAODD/v//////HzgAAAAAAAAAAAAAAAj7/////3//AAAAAAAAAAAAAAAAANhv/////3sCAAAAAAAAAAAAAAAAYDfd3//f3gMAAAAAAAAAAAAAAAAAuGF/9v9gAAAAAAAAAAAAAAAAAAAAgPvDPQMAAAAAAAAAAAAAAAAAAAAAwAnMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+  },
   "physics-source:items_gfx/normals_orb_40_noise": {
     "x": 1392,
     "y": 407,
@@ -58581,72 +58547,6 @@
     "w": 28,
     "h": 43
   },
-  "enemy:boss_centipede": {
-    "x": 582,
-    "y": 211,
-    "w": 96,
-    "h": 96,
-    "ox": 48,
-    "oy": 48,
-    "fw": 96,
-    "fh": 96,
-    "fc": 4,
-    "fpr": 4,
-    "fwait": 0.12,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 96,
-        "frame_height": 96,
-        "frame_count": 4,
-        "frame_wait": 0.12,
-        "frames_per_row": 4
-      },
-      {
-        "name": "open",
-        "pos_x": 0,
-        "pos_y": 96,
-        "frame_width": 96,
-        "frame_height": 96,
-        "frame_count": 7,
-        "frame_wait": 0.09,
-        "frames_per_row": 7
-      },
-      {
-        "name": "close",
-        "pos_x": 0,
-        "pos_y": 288,
-        "frame_width": 96,
-        "frame_height": 96,
-        "frame_count": 7,
-        "frame_wait": 0.09,
-        "frames_per_row": 7
-      },
-      {
-        "name": "opened",
-        "pos_x": 0,
-        "pos_y": 384,
-        "frame_width": 96,
-        "frame_height": 96,
-        "frame_count": 10,
-        "frame_wait": 0.11,
-        "frames_per_row": 10
-      },
-      {
-        "name": "aggro",
-        "pos_x": 0,
-        "pos_y": 480,
-        "frame_width": 96,
-        "frame_height": 96,
-        "frame_count": 7,
-        "frame_wait": 0.13,
-        "frames_per_row": 10
-      }
-    ]
-  },
   "enemy:boss_centipede_minion": {
     "x": 184,
     "y": 511,
@@ -59053,72 +58953,6 @@
       }
     ]
   },
-  "enemy:boss_dragon": {
-    "x": 2229,
-    "y": 407,
-    "w": 32,
-    "h": 32,
-    "ox": 17,
-    "oy": 15,
-    "fw": 32,
-    "fh": 32,
-    "fc": 1,
-    "fpr": 4,
-    "fwait": 0.09,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "mouth_shut",
-        "pos_x": 0,
-        "pos_y": 1,
-        "frame_width": 32,
-        "frame_height": 32,
-        "frame_count": 1,
-        "frame_wait": 0.09,
-        "frames_per_row": 4
-      },
-      {
-        "name": "open_mouth",
-        "pos_x": 0,
-        "pos_y": 34,
-        "frame_width": 33,
-        "frame_height": 33,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 4
-      },
-      {
-        "name": "mouth_open",
-        "pos_x": 0,
-        "pos_y": 67,
-        "frame_width": 32,
-        "frame_height": 32,
-        "frame_count": 1,
-        "frame_wait": 0.09,
-        "frames_per_row": 4
-      },
-      {
-        "name": "shut_mouth",
-        "pos_x": 0,
-        "pos_y": 100,
-        "frame_width": 33,
-        "frame_height": 33,
-        "frame_count": 2,
-        "frame_wait": 0.07,
-        "frames_per_row": 4
-      },
-      {
-        "name": "eat",
-        "pos_x": 0,
-        "pos_y": 133,
-        "frame_width": 33,
-        "frame_height": 33,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 4
-      }
-    ]
-  },
   "enemy:eye": {
     "x": 985,
     "y": 211,
@@ -59494,112 +59328,6 @@
         "frame_count": 1,
         "frame_wait": 0.12,
         "frames_per_row": 4
-      }
-    ]
-  },
-  "enemy:boss_limbs": {
-    "x": 490,
-    "y": 358,
-    "w": 48,
-    "h": 48,
-    "ox": 24,
-    "oy": 24,
-    "fw": 48,
-    "fh": 48,
-    "fc": 12,
-    "fpr": 12,
-    "fwait": 0.12,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 12,
-        "frame_wait": 0.12,
-        "frames_per_row": 12
-      },
-      {
-        "name": "open",
-        "pos_x": 0,
-        "pos_y": 48,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 6,
-        "frame_wait": 0.09,
-        "frames_per_row": 12
-      },
-      {
-        "name": "opened",
-        "pos_x": 0,
-        "pos_y": 96,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 5,
-        "frame_wait": 0.12,
-        "frames_per_row": 12
-      },
-      {
-        "name": "close",
-        "pos_x": 0,
-        "pos_y": 144,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 5,
-        "frame_wait": 0.09,
-        "frames_per_row": 12
-      },
-      {
-        "name": "attack_ranged",
-        "pos_x": 0,
-        "pos_y": 192,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 7,
-        "frame_wait": 0.09,
-        "frames_per_row": 12
-      },
-      {
-        "name": "hurt",
-        "pos_x": 0,
-        "pos_y": 240,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 2,
-        "frame_wait": 0.09,
-        "frames_per_row": 12
-      },
-      {
-        "name": "charge",
-        "pos_x": 0,
-        "pos_y": 288,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 12,
-        "frame_wait": 0.07,
-        "frames_per_row": 12
-      },
-      {
-        "name": "death2",
-        "pos_x": 0,
-        "pos_y": 336,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 3,
-        "frame_wait": 0.093,
-        "frames_per_row": 12
-      },
-      {
-        "name": "death1",
-        "pos_x": 0,
-        "pos_y": 384,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 5,
-        "frame_wait": 0.07,
-        "frames_per_row": 12
       }
     ]
   },
@@ -60178,62 +59906,6 @@
       }
     ]
   },
-  "enemy:boss_meat": {
-    "x": 686,
-    "y": 358,
-    "w": 48,
-    "h": 48,
-    "ox": 24,
-    "oy": 24,
-    "fw": 48,
-    "fh": 48,
-    "fc": 1,
-    "fpr": 12,
-    "fwait": 0.12,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 1,
-        "frame_wait": 0.12,
-        "frames_per_row": 12
-      },
-      {
-        "name": "open",
-        "pos_x": 0,
-        "pos_y": 48,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 4
-      },
-      {
-        "name": "opened",
-        "pos_x": 0,
-        "pos_y": 96,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 1,
-        "frame_wait": 0.12,
-        "frames_per_row": 4
-      },
-      {
-        "name": "close",
-        "pos_x": 0,
-        "pos_y": 144,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 4,
-        "frame_wait": 0.09,
-        "frames_per_row": 4
-      }
-    ]
-  },
   "enemy:knee": {
     "x": 3472,
     "y": 713,
@@ -60319,32 +59991,6 @@
     "y": 713,
     "w": 11,
     "h": 11
-  },
-  "enemy:boss_robot": {
-    "x": 879,
-    "y": 407,
-    "w": 44,
-    "h": 44,
-    "ox": 22,
-    "oy": 22,
-    "fw": 44,
-    "fh": 44,
-    "fc": 6,
-    "fpr": 6,
-    "fwait": 0.12,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 44,
-        "frame_height": 44,
-        "frame_count": 6,
-        "frame_wait": 0.12,
-        "frames_per_row": 6
-      }
-    ]
   },
   "enemy:limb": {
     "x": 2064,
@@ -61351,74 +60997,6 @@
       }
     ]
   },
-  "enemy:worm": {
-    "x": 1600,
-    "y": 698,
-    "w": 17,
-    "h": 12,
-    "ox": 5,
-    "oy": 7,
-    "fw": 17,
-    "fh": 13,
-    "fc": 7,
-    "fpr": 7,
-    "fwait": 0.082,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "eat",
-        "pos_x": 0,
-        "pos_y": 1,
-        "frame_width": 17,
-        "frame_height": 13,
-        "frame_count": 7,
-        "frame_wait": 0.082,
-        "frames_per_row": 7
-      },
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 1,
-        "frame_width": 17,
-        "frame_height": 13,
-        "frame_count": 7,
-        "frame_wait": 0.082,
-        "frames_per_row": 7
-      }
-    ]
-  },
-  "enemy:worm_skull": {
-    "x": 2617,
-    "y": 407,
-    "w": 24,
-    "h": 32,
-    "ox": 12,
-    "oy": 16,
-    "fw": 24,
-    "fh": 32,
-    "fc": 1,
-    "fpr": 1,
-    "fwait": 0.082,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "eat",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 32,
-        "frame_count": 1,
-        "frame_wait": 0.082,
-        "frames_per_row": 1
-      }
-    ]
-  },
-  "enemy:eel": {
-    "x": 3661,
-    "y": 486,
-    "w": 20,
-    "h": 20
-  },
   "enemy:boss_dragon_endcrystal": {
     "x": 2229,
     "y": 407,
@@ -61824,143 +61402,6 @@
       }
     ]
   },
-  "enemy:worm_big": {
-    "x": 1213,
-    "y": 456,
-    "w": 29,
-    "h": 26,
-    "ox": 14,
-    "oy": 12,
-    "fw": 29,
-    "fh": 26,
-    "fc": 4,
-    "fpr": 4,
-    "fwait": 0.082,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 1,
-        "frame_width": 29,
-        "frame_height": 26,
-        "frame_count": 4,
-        "frame_wait": 0.082,
-        "frames_per_row": 4
-      },
-      {
-        "name": "eat",
-        "pos_x": 0,
-        "pos_y": 1,
-        "frame_width": 29,
-        "frame_height": 26,
-        "frame_count": 4,
-        "frame_wait": 0.082,
-        "frames_per_row": 4
-      }
-    ]
-  },
-  "enemy:lukki": {
-    "x": 256,
-    "y": 511,
-    "w": 20,
-    "h": 20,
-    "ox": 10,
-    "oy": 10,
-    "fw": 20,
-    "fh": 20,
-    "fc": 1,
-    "fpr": 1,
-    "fwait": 0.14,
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 20,
-        "frame_height": 20,
-        "frame_count": 1,
-        "frame_wait": 0.14,
-        "frames_per_row": 1
-      }
-    ]
-  },
-  "enemy:lukki_creepy": {
-    "x": 2813,
-    "y": 713,
-    "w": 8,
-    "h": 8,
-    "ox": 4,
-    "oy": 4,
-    "fw": 8,
-    "fh": 8,
-    "fc": 1,
-    "fpr": 1,
-    "fwait": 0.14,
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 8,
-        "frame_height": 8,
-        "frame_count": 1,
-        "frame_wait": 0.14,
-        "frames_per_row": 1
-      }
-    ]
-  },
-  "enemy:lukki_creepy_long": {
-    "x": 2822,
-    "y": 713,
-    "w": 8,
-    "h": 8,
-    "ox": 4,
-    "oy": 4,
-    "fw": 8,
-    "fh": 8,
-    "fc": 1,
-    "fpr": 1,
-    "fwait": 0.14,
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 8,
-        "frame_height": 8,
-        "frame_count": 1,
-        "frame_wait": 0.14,
-        "frames_per_row": 1
-      }
-    ]
-  },
-  "enemy:lukki_dark": {
-    "x": 2997,
-    "y": 407,
-    "w": 32,
-    "h": 32,
-    "ox": 16,
-    "oy": 16,
-    "fw": 32,
-    "fh": 32,
-    "fc": 4,
-    "fpr": 4,
-    "fwait": 0.04,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 32,
-        "frame_height": 32,
-        "frame_count": 4,
-        "frame_wait": 0.04,
-        "frames_per_row": 4
-      }
-    ]
-  },
   "enemy:chest_limb": {
     "x": 871,
     "y": 713,
@@ -62208,127 +61649,6 @@
         "frame_count": 4,
         "frame_wait": 0.08,
         "frames_per_row": 4
-      }
-    ]
-  },
-  "enemy:lukki_longleg": {
-    "x": 235,
-    "y": 511,
-    "w": 20,
-    "h": 20,
-    "ox": 10,
-    "oy": 10,
-    "fw": 20,
-    "fh": 20,
-    "fc": 1,
-    "fpr": 1,
-    "fwait": 0.14,
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 20,
-        "frame_height": 20,
-        "frame_count": 1,
-        "frame_wait": 0.14,
-        "frames_per_row": 1
-      }
-    ]
-  },
-  "enemy:lukki_tiny": {
-    "x": 340,
-    "y": 511,
-    "w": 20,
-    "h": 20,
-    "ox": 10,
-    "oy": 10,
-    "fw": 20,
-    "fh": 20,
-    "fc": 1,
-    "fpr": 1,
-    "fwait": 0.14,
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 20,
-        "frame_height": 20,
-        "frame_count": 1,
-        "frame_wait": 0.14,
-        "frames_per_row": 1
-      }
-    ]
-  },
-  "enemy:maggot_tiny": {
-    "x": 194,
-    "y": 211,
-    "w": 96,
-    "h": 96,
-    "ox": 72,
-    "oy": 48,
-    "fw": 96,
-    "fh": 96,
-    "fc": 1,
-    "fpr": 4,
-    "fwait": 0.082,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 96,
-        "frame_height": 96,
-        "frame_count": 1,
-        "frame_wait": 0.082,
-        "frames_per_row": 4
-      },
-      {
-        "name": "eat",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 96,
-        "frame_height": 96,
-        "frame_count": 1,
-        "frame_wait": 0.082,
-        "frames_per_row": 4
-      }
-    ]
-  },
-  "enemy:meatmaggot": {
-    "x": 1999,
-    "y": 713,
-    "w": 10,
-    "h": 9,
-    "ox": 5,
-    "fw": 10,
-    "fh": 9,
-    "fc": 1,
-    "fpr": 1,
-    "fwait": 0.082,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 10,
-        "frame_height": 9,
-        "frame_count": 1,
-        "frame_wait": 0.082,
-        "frames_per_row": 1
-      },
-      {
-        "name": "eat",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 10,
-        "frame_height": 9,
-        "frame_count": 1,
-        "frame_wait": 0.082,
-        "frames_per_row": 1
       }
     ]
   },
@@ -62840,42 +62160,6 @@
     "w": 11,
     "h": 11
   },
-  "enemy:worm_end": {
-    "x": 2337,
-    "y": 407,
-    "w": 32,
-    "h": 32,
-    "ox": 16,
-    "oy": 16,
-    "fw": 32,
-    "fh": 32,
-    "fc": 1,
-    "fpr": 1,
-    "fwait": 0.082,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 32,
-        "frame_height": 32,
-        "frame_count": 1,
-        "frame_wait": 0.082,
-        "frames_per_row": 1
-      },
-      {
-        "name": "eat",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 32,
-        "frame_height": 32,
-        "frame_count": 1,
-        "frame_wait": 0.082,
-        "frames_per_row": 1
-      }
-    ]
-  },
   "enemy:wizard_homing": {
     "x": 1686,
     "y": 574,
@@ -62959,41 +62243,6 @@
         "frame_count": 4,
         "frame_wait": 0.12,
         "frames_per_row": 15
-      }
-    ]
-  },
-  "enemy:worm_tiny": {
-    "x": 2032,
-    "y": 713,
-    "w": 10,
-    "h": 9,
-    "ox": 5,
-    "fw": 10,
-    "fh": 9,
-    "fc": 1,
-    "fpr": 1,
-    "fwait": 0.082,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 10,
-        "frame_height": 9,
-        "frame_count": 1,
-        "frame_wait": 0.082,
-        "frames_per_row": 1
-      },
-      {
-        "name": "eat",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 10,
-        "frame_height": 9,
-        "frame_count": 1,
-        "frame_wait": 0.082,
-        "frames_per_row": 1
       }
     ]
   },

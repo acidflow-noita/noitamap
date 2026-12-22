@@ -45,6 +45,7 @@ export interface BakedGenerationFile {
   /** Absent in legacy bakes whose decoration pixels omitted some mimics. */
   mimicSpritesVersion?: number;
   physicsSpritesVersion?: number;
+  creatureSpritesVersion?: number;
   templeCrystalVersion?: number;
   /** Optional validated-by-consumer report snapshot; older bakes omit it. */
   sage?: unknown;
@@ -122,6 +123,8 @@ export function serializeGenerationForBake(result: GenerationResult): BakedGener
   return {
     version: BAKED_GENERATION_VERSION,
     mimicSpritesVersion: knownMimicSprites ? MIMIC_SPRITES_VERSION : undefined,
+    creatureSpritesVersion: (result.parallelWorlds || [-1, 0, 1]).every(pw =>
+      result.bakedCreatureSpritesVersionByPW?.[pw] === 1) ? 1 : undefined,
     physicsSpritesVersion: physicsVersions.length && physicsVersion > 0 ? physicsVersion : undefined,
     reportInventory: createReportInventorySnapshot(result.seed,
       getAllPOIsFlat(completed), result.parallelWorlds),
@@ -151,6 +154,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
   const pixelScenesByPW: Record<string, any[]> = {};
   const pws = new Set<number>();
   const bakedMimicSpritesVersionByPW: Record<number, number> = {};
+  const bakedCreatureSpritesVersionByPW: Record<number, number> = {};
   const bakedPhysicsSpritesVersionByPW: Record<number, number> = {};
   const reportInventory: ReportInventorySnapshot = { version: 3, seed: base.seed, worlds: {} };
   let inventoryComplete = true;
@@ -186,6 +190,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
       pws.add(pw);
       bakedPhysicsSpritesVersionByPW[pw] = Number.isSafeInteger(f.physicsSpritesVersion) ? f.physicsSpritesVersion! : 0;
       bakedMimicSpritesVersionByPW[pw] = Number.isSafeInteger(f.mimicSpritesVersion) ? f.mimicSpritesVersion! : 0;
+      bakedCreatureSpritesVersionByPW[pw] = Number.isSafeInteger(f.creatureSpritesVersion) ? f.creatureSpritesVersion! : 0;
     }
     const inventory = readReportInventorySnapshot(f.reportInventory, base.seed, f.parallelWorlds || []);
     if (inventory) Object.assign(reportInventory.worlds, sliceReportInventorySnapshot(inventory, f.parallelWorlds || []).worlds);
@@ -214,6 +219,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
     sage: files.find(file => (file.sage as any)?.seed === base.seed)?.sage,
     reportInventory: inventoryComplete ? reportInventory : undefined,
     bakedMimicSpritesVersionByPW,
+    bakedCreatureSpritesVersionByPW,
     bakedPhysicsSpritesVersionByPW,
     ngPlus: base.ngPlus,
     gameMode: base.gameMode ?? "normal",

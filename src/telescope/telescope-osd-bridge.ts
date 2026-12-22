@@ -130,6 +130,7 @@ import {
   getSpriteNativeSize,
 } from './poi-spatial-index';
 import type { MarkerData, MarkerIndex, MarkerItem } from './poi-spatial-index';
+import { markerAnchor, touchesMarker } from './marker-projection';
 import { sharedMarker } from './shared-marker';
 import {
   pillarSegmentTitle,
@@ -152,7 +153,7 @@ import { legacyBakedMarkerData } from './legacy-baked-markers';
 import { PHYSICS_SPRITES_VERSION } from './scale-stones';
 import { poiNavigationOffsets } from './poi-navigation-offsets';
 import { cameraPixelDelta, readCameraMatrix } from '../portals/geometry';
-import { addBakedDZIsToOSD, clipLegacyStatueNuggets, type BakedDziPlacement } from './baked-dzi-loader';
+import { addBakedDZIsToOSD, clipLegacyStatueNuggets, clipPriorBosses, type BakedDziPlacement } from './baked-dzi-loader';
 import { gameTranslator } from '../game-translations/translator';
 import { isSpoilerFree, getSpoilerCategory, getSpoilerLabel, applySpoilerFree } from '../spoiler-free';
 import { isLightMode } from '../light-mode';
@@ -1251,10 +1252,10 @@ export async function exportBiomeRegionImages(result: GenerationResult): Promise
     const md = await buildMarkerData(result);
     for (const it of md.items) {
       const col = Math.round(it.osdX / pwOffsetPixels);
-      const l = it.osdX - it.w / 2,
-        r = it.osdX + it.w / 2;
-      const t = it.osdY - it.h / 2,
-        b = it.osdY + it.h / 2;
+      const key = Array.isArray(it.spriteKey) ? it.spriteKey[0] : it.spriteKey;
+      const sprite = markerAnchor(key, md.atlas);
+      const l = it.osdX - (sprite?.ox ?? it.w / 2), r = l + it.w;
+      const t = it.osdY - (sprite?.oy ?? it.h / 2), b = t + it.h;
       const cur = markerBoundsByCol.get(col);
       if (cur) {
         if (l < cur.minX) cur.minX = l;
@@ -4774,20 +4775,20 @@ function installClickHandler(viewer: OSDViewer, data: MarkerIndex): void {
     );
     if (results.length === 0) return null;
 
-    let bestIdx = results[0];
+    let nearest: MarkerItem | null = null;
     let bestDist = Infinity;
     for (const idx of results) {
       const item = data.table ? data.table.at(idx) : data.items[idx];
-      if (!item) continue;
+      if (!item || !touchesMarker(item, data.atlas, vpX, vpY)) continue;
       const dx = item.osdX - vpX;
       const dy = item.osdY - vpY;
       const dist = dx * dx + dy * dy;
       if (dist < bestDist) {
         bestDist = dist;
-        bestIdx = idx;
+        nearest = item;
       }
     }
-    return (data.table ? data.table.at(bestIdx) : data.items[bestIdx]) ?? null;
+    return nearest;
   }
 
   canvasClickHandler = (event: any) => {
@@ -4853,7 +4854,10 @@ function installClickHandler(viewer: OSDViewer, data: MarkerIndex): void {
       localX + searchRadius,
       localY + searchRadius
     );
-    osdCanvas.classList.toggle('poi-hover', results.length > 0);
+    osdCanvas.classList.toggle('poi-hover', results.some(idx => {
+      const item = data.table ? data.table.at(idx) : data.items[idx];
+      return !!item && touchesMarker(item, data.atlas, vpX, vpY);
+    }));
   };
   osdCanvas.addEventListener('mousemove', onMouseMove);
   const closeForDrawing = () => {
@@ -5231,7 +5235,8 @@ export async function renderGenerationResult(
       if (bakedDecorations) {
         value = await buildMarkerIndex(result, markerRequest.signal, true);
         markerRequest.signal.throwIfAborted();
-        const repairs = legacyBakedMarkerData(value, result.bakedMimicSpritesVersionByPW, result.bakedPhysicsSpritesVersionByPW);
+        const repairs = legacyBakedMarkerData(value, result.bakedMimicSpritesVersionByPW,
+          result.bakedPhysicsSpritesVersionByPW, result.bakedCreatureSpritesVersionByPW);
         if (!repairs) return { value };
         const { spritesheet } = await loadSpritesheetAndAtlas();
         visible = Object.assign(repairs, { spritesheet });
@@ -5599,7 +5604,10 @@ export async function renderGenerationResult(
         emitItemsDone();
       } else {
         // 2. Add as a custom OSD tiled layer
-        if (bakedDecorations && bakedDZIs) clipLegacyStatueNuggets(bakedDZIs, visibleMarkerData.items);
+        if (bakedDecorations && bakedDZIs) {
+          clipLegacyStatueNuggets(bakedDZIs, visibleMarkerData.items);
+          clipPriorBosses(bakedDZIs, visibleMarkerData.items);
+        }
         const drawer = (viewer.viewer ?? viewer).drawer;
         if (drawer?.setMarkers) {
           markerTiledImage = drawer.setMarkers(markerTileSource, visibleMarkerData.originX, visibleMarkerData.originY, markerRequest.signal);

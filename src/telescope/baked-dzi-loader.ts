@@ -45,6 +45,8 @@ type CroppableDzi = {
   getContentSize(): PixelPoint;
   setCroppingPolygons(polygons: PixelPoint[][]): void;
 };
+const bakedImagesByPlacement = new WeakMap<BakedDziPlacement, CroppableDzi>();
+const priorBodies = new WeakMap<BakedDziPlacement, MarkerItem[]>();
 
 /**
  * Per-PW DZI placement read out of a world's manifest. Coordinates match the
@@ -491,16 +493,37 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
   }
 }
 
-function cropLegacyCrystals(image: CroppableDzi, p: BakedDziPlacement): void {
-  if (!p.legacyCrystalGhosts?.length) return;
+// These rooms use the captured background under a transparent decoration
+// layer. Before adding the posed boss, let the old body reveal that background.
+// Only markers selected for repair on the matching world reach this function.
+const oldBodyWidths = new Map([['enemy:boss_centipede', 96], ['enemy:boss_robot', 44],
+  ['enemy:boss_meat', 48], ['enemy:boss_limbs', 48]]);
+export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[]) {
+  const bosses = repairs.filter(item => typeof item.spriteKey === 'string' && oldBodyWidths.has(item.spriteKey));
+  if (!bosses.length) return;
+  for (const p of placements) {
+    const here = bosses.filter(item => item.poi.x >= p.x && item.poi.x < p.x + p.width);
+    if (!here.length) continue;
+    priorBodies.set(p, here);
+    const image = bakedImagesByPlacement.get(p);
+    if (image) cropLegacyDecorations(image, p);
+  }
+}
+
+function cropLegacyDecorations(image: CroppableDzi, p: BakedDziPlacement): void {
+  if (!p.legacyCrystalGhosts?.length && !priorBodies.has(p)) return;
   const size = image.getContentSize(), scale = size.x / p.width;
   const polygons = [[{ x: 0, y: 0 }, { x: size.x, y: 0 }, { x: size.x, y: size.y }, { x: 0, y: size.y }]];
-  for (const { x, y } of p.legacyCrystalGhosts ?? []) {
-    const left = (x - p.x - 4) * scale, top = (y - p.y - 7) * scale;
-    const right = left + 8 * scale, bottom = top + 14 * scale;
-    // Opposite winding cuts just the 8 x 14 burned-in sprite out of this DZI.
+  function cut(x: number, y: number, w: number, h: number) {
+    const left = (x - p.x - w / 2) * scale, top = (y - p.y - h / 2) * scale;
+    const right = left + w * scale, bottom = top + h * scale;
     if (left >= 0 && top >= 0 && right <= size.x && bottom <= size.y)
       polygons.push([{ x: left, y: top }, { x: left, y: bottom }, { x: right, y: bottom }, { x: right, y: top }]);
+  }
+  for (const { x, y } of p.legacyCrystalGhosts ?? []) cut(x, y, 8, 14);
+  for (const { poi, spriteKey } of priorBodies.get(p) ?? []) {
+    const width = oldBodyWidths.get(String(spriteKey))!;
+    cut(poi.x, poi.y, width, width);
   }
   if (polygons.length > 1) image.setCroppingPolygons(polygons);
 }
@@ -599,7 +622,8 @@ export function addBakedDZIsToOSD(
             return !!area && !!area.intersection(item.source.getTileBounds(level, x, y));
           }) : undefined;
         installPhysicsRepair(viewer.viewer ?? viewer, event.item, p, exactBake ? versionQuery : undefined, reader);
-        cropLegacyCrystals(event.item, p);
+        bakedImagesByPlacement.set(p, event.item);
+        cropLegacyDecorations(event.item, p);
         // The clear above happens at the tile's exact (fractional) screen
         // position. Chrome anti-aliases both the clearRect and the drawImage
         // edge, so the boundary pixel column ends up ~80% covered, and the

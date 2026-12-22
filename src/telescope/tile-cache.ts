@@ -39,6 +39,7 @@ export interface CachedGeneration {
   reportInventory?: ReportInventorySnapshot;
   bakedMimicSpritesVersionByPW?: Record<number, number>;
   bakedPhysicsSpritesVersionByPW?: Record<number, number>;
+  bakedCreatureSpritesVersionByPW?: Record<number, number>;
   cacheKey: string;
   seed: number;
   dailySeed?: boolean;
@@ -225,6 +226,7 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       sage: result.sage,
       bakedMimicSpritesVersionByPW: result.bakedMimicSpritesVersionByPW,
       bakedPhysicsSpritesVersionByPW: result.bakedPhysicsSpritesVersionByPW,
+      bakedCreatureSpritesVersionByPW: result.bakedCreatureSpritesVersionByPW,
       reportInventory: readReportInventorySnapshot(result.reportInventory, seed, result.parallelWorlds || [-1, 0, 1]) ?? undefined,
       parallelWorlds: result.parallelWorlds || [-1, 0, 1],
       tileLayers,
@@ -392,6 +394,7 @@ export async function getCachedGeneration(cacheKey: string,
       sage: entry.sage,
       bakedMimicSpritesVersionByPW: entry.bakedMimicSpritesVersionByPW,
       bakedPhysicsSpritesVersionByPW: entry.bakedPhysicsSpritesVersionByPW,
+      bakedCreatureSpritesVersionByPW: entry.bakedCreatureSpritesVersionByPW,
       reportInventory: readReportInventorySnapshot(entry.reportInventory, entry.seed, entry.parallelWorlds || [-1, 0, 1]) ?? undefined,
       parallelWorlds: entry.parallelWorlds,
       biomeData,

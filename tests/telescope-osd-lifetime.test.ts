@@ -193,7 +193,7 @@ function presentationFixture(instant = true) {
     resetPOICardContext: vi.fn(), releaseSceneArtists: vi.fn(), liveSceneBitmaps: { clear: vi.fn() }, entranceBackdrops: { clear: vi.fn() },
     resetPersistentBiomeBackgrounds: vi.fn(), clearBiomeBackgroundLayers: vi.fn(),
     clearGLTerrain: vi.fn(), clearHighValueOverlays: vi.fn(),
-    legacyBakedMarkerData: vi.fn((): any => null), clipLegacyStatueNuggets: vi.fn(),
+    legacyBakedMarkerData: vi.fn((): any => null), clipLegacyStatueNuggets: vi.fn(), clipPriorBosses: vi.fn(),
     addBakedDZIsToOSD: vi.fn((_viewer: any, placements: any[], added: (item: any) => void) => {
       for (const placement of placements) added({ source: { tilesUrl: placement.dziUrl } });
     }),

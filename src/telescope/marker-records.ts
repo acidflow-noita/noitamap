@@ -46,7 +46,7 @@ export class MarkerRecords {
       this.hordePatches.set(biome, patch);
     }
     this.stream!.write(pw, group, root, child, this.sprites.index(sprite.spriteKey), patch,
-      x, y + sprite.osdY, sprite.w, sprite.h, x, y, dust);
+      x + sprite.osdX, y + sprite.osdY, sprite.w, sprite.h, x, y, dust, sprite.spriteKey);
   }
 
   append(items: MarkerItem[], group: number, offset: number, roots: POI[], origins?: WeakMap<POI, POI>) {

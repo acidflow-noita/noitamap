@@ -29,6 +29,7 @@ const { PNG } = require("pngjs");
 const { createHash } = require("node:crypto");
 const { buildSpellCards } = require("./spell-card-sprites.cjs");
 const { appendPhysicsMaterialSprites } = require("./physics-material-sprites.cjs");
+const { multipartCreatures } = require("./multipart-creatures.cjs");
 const { spritesheetInputFingerprint, hasCurrentSpritesheet, saveSpritesheetCache } = require("./spritesheet-cache.cjs");
 
 const DATA_ZIP = path.resolve(__dirname, "..", "public", "data.zip");
@@ -789,6 +790,8 @@ async function main() {
   // Keep existing atlas rectangles stable. Add these entity-specific material
   // variants at the end because multiple entities share one normal image.
   const physicsAliases = await appendPhysicsMaterialSprites(zip, sprites, getAtlasKey);
+  // Append the complete poses without moving any existing component frames.
+  sprites.push(...await multipartCreatures(zip));
   console.log(`[build-spritesheet] Total sprites: ${sprites.length}`);
 
   let curX = 0;
@@ -817,6 +820,8 @@ async function main() {
     }
 
     if (s.physics) atlasEntry.physics = s.physics;
+    if (s.multipart) atlasEntry.multipart = s.multipart;
+    if (s.room) atlasEntry.room = s.room;
     atlas[s.key] = atlasEntry;
     s._px = curX;
     s._py = curY;

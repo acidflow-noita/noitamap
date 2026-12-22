@@ -5,6 +5,9 @@ const { createHash } = require("node:crypto");
 const INPUTS = [
   "public/data.zip",
   "build_scripts/build-spritesheet.cjs",
+  "build_scripts/multipart-creatures.cjs",
+  "build_scripts/boss-rooms.cjs",
+  "build_data/creature-poses.json",
   "build_scripts/game-xml.cjs",
   "build_scripts/physics-material-sprites.cjs",
   "src/telescope/physics-shape.js",

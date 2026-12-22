@@ -79,7 +79,8 @@ export function packMarkerSheet(png: Buffer, atlas: MarkerAtlas) {
 
   // Shorter rows put vertical repeats within deflate's window. Leave a
   // transparent texel between neighbours and keep both axes within 2048.
-  const width = 1280;
+  // The complete creature frames need wider rows to stay below 2048px tall.
+  const width = 1536;
   let left = 0, top = 0, height = 0;
   for (const frame of [...frames.values()].sort((a, b) => b.h - a.h)) {
     if (frame.w > width) return;

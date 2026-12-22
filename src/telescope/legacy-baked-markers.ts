@@ -10,9 +10,19 @@ const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_da
 /** Old bakes omitted some mimics and drew the RGB normal maps of physics
  * pickups. Later bakes also include the idols and ending rewards. */
 export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<number, number>,
-  physicsVersions?: Record<number, number>): MarkerIndex | null {
+  physicsVersions?: Record<number, number>, creatureVersions?: Record<number, number>): MarkerIndex | null {
+  const rewards = new Set<string>();
   const items = data.items.filter(({ poi, pw, spriteKey }) => {
+    // The projector writes a boss before its drops. Keep those drops above
+    // a repaired tail or pedestal, as they would be in a new bake.
+    if (poi.id && rewards.has(poi.id)) return true;
     const root = Array.isArray(spriteKey) ? spriteKey[0] : spriteKey;
+    if (data.atlas[root]?.multipart) {
+      const revision = creatureVersions?.[pw];
+      if (Number.isSafeInteger(revision) && revision! >= 1) return false;
+      for (const child of poi.items ?? []) if (child.id) rewards.add(child.id);
+      return true;
+    }
     const required = firstPhysicsSprites.has(root) ? SCALE_STONES_VERSION
       : data.atlas[root]?.physics ? PHYSICS_SPRITES_VERSION : 0;
     if (required) {
@@ -29,10 +39,12 @@ export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<
   // Retain the existing layer coordinates, but index only the repaired
   // sprites so the tile source does no work for already-baked map contents.
   const index = new Flatbush(items.length);
-  for (const item of items) index.add(
-    item.osdX - item.w / 2 - data.originX, item.osdY - item.h / 2 - data.originY,
-    item.osdX + item.w / 2 - data.originX, item.osdY + item.h / 2 - data.originY,
-  );
+  for (const item of items) {
+    const frame = data.atlas[Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey];
+    const x = item.osdX - (frame?.ox ?? item.w / 2) - data.originX;
+    const y = item.osdY - (frame?.oy ?? item.h / 2) - data.originY;
+    index.add(x, y, x + item.w, y + item.h);
+  }
   index.finish();
   return { ...data, table: undefined, items, index };
 }

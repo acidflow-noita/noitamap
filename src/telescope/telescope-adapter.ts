@@ -123,6 +123,7 @@ export interface GenerationResult {
   /** Per-world decoration revision, retained when loading old daily bakes. */
   bakedMimicSpritesVersionByPW?: Record<number, number>;
   bakedPhysicsSpritesVersionByPW?: Record<number, number>;
+  bakedCreatureSpritesVersionByPW?: Record<number, number>;
   seed: number;
   dailySeed?: boolean;
   gameMode?: string;
