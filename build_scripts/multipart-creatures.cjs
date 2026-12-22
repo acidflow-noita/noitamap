@@ -367,17 +367,36 @@ async function multipartCreatures(zip) {
       const arms = components(root, 'Entity').flatMap(child => components(child, 'Base'))
         .filter(c => c.attrs.file === 'data/entities/misc/monk_arm.xml');
       if (arms.length !== 2) throw Error('Munkki hand count changed');
-      // Freeze one grounded reference phase for the entire atlas. Use the
-      // default wrist position and mirror the right trail on the left.
+      // Freeze one grounded reference phase for the entire atlas. Mirror
+      // the curve, with a separate particle lifetime on each side.
       const { NollaPrng } = await import('../lib/noita-telescope-vm/js/nolla_prng.js');
       const rng = new NollaPrng(0);
       const fx = components(await xml('data/entities/misc/monk_arm_fx.xml'), 'ParticleEmitterComponent')[0].attrs;
-      const lifetime = Math.round(Number(fx.lifetime_max) * 60);
-      const spark = { width: 1, height: 1, ox: 0, oy: 0, data: Buffer.from([0x96, 0xff, 0x46, 0x7f]) };
-      for (let age = 0; age < lifetime; age++) {
-        const points = monkArmEmitters(rng, 491315506, 184 - age, 547, 1, -2559.5, 9193, 15, -20);
-        for (const [x, y] of points) for (const side of [-1, 1]) {
-          layers.push({ part: spark, x: side * Math.round(x) - (side < 0 ? 1 : 0), y: Math.round(y) });
+      const min = Number(fx.lifetime_min), max = Number(fx.lifetime_max);
+      const seed = 491315506, sampleFrame = 184, handId = 547;
+      for (const side of [-1, 1]) {
+        const trail = new Map();
+        for (let age = 0; age < max * 60; age++) {
+          const points = monkArmEmitters(rng, seed, sampleFrame - age, handId, 1, -2559.5, 9193, 15, -20);
+          for (const [i, [u, v]] of points.entries()) {
+            const emitter = (side > 0 ? 548 : 552) + i;
+            const lifetime = min + (max - min) * rng.ProceduralRandom(seed, sampleFrame - age, emitter);
+            if (age / 60 >= lifetime) continue;
+            const x = side * Math.round(u) - (side < 0 ? 1 : 0), y = Math.round(v);
+            const key = x + y * 64;
+            const existing = trail.get(key);
+            if (existing) { existing.bright = true; continue; }
+            // Preserve the gaps visible in the game at one pixel per
+            // particle. A stationary wrist otherwise leaves a solid line.
+            if ([key-1, key+1, key-64, key+64].some(k => trail.has(k))) continue;
+            trail.set(key, { x, y, bright: false });
+          }
+        }
+        for (const { x, y, bright } of trail.values()) {
+          // The material is additive in Noita. Store its single-spark
+          // green from the capture and the brighter overlapping sparks.
+          const data = Buffer.from(bright ? [0x96,0xff,0x46,255] : [0x70,0xb2,0x3e,255]);
+          layers.push({ part: { width: 1, height: 1, ox: 0, oy: 0, data }, x, y });
         }
       }
       for (const arm of arms) {

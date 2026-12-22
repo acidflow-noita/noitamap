@@ -166,12 +166,16 @@ it('anchors both floating hands above Munkki and restores his card through eithe
       painted++;
     }
     expect(painted).toBeGreaterThan(0);
-    let sparks = 0;
-    for (let y = -19; y <= -10; y++) for (let x = 4; x < 15; x++) {
-      const offset = 4 * ((frame.y + frame.oy! + y) * sheet.width + frame.x + frame.ox! + x * side);
-      if (sheet.data.readUInt32BE(offset) >>> 8 === 0x96ff46) sparks++;
+    const sparks = new Set<number>();
+    for (let y = -20; y <= -10; y++) for (let x = 4; x <= 15; x++) {
+      const col = frame.x + frame.ox! + x * side - (side < 0 ? 1 : 0);
+      const pixel = (frame.y + frame.oy! + y) * sheet.width + col;
+      if ([0x96ff46ff, 0x70b23eff].includes(sheet.data.readUInt32BE(4 * pixel))) sparks.add(pixel);
     }
-    expect(sparks).toBeGreaterThanOrEqual(5);
+    expect(sparks.size).toBeGreaterThanOrEqual(5);
+    for (const pixel of sparks) {
+      expect(sparks.has(pixel + 1) || sparks.has(pixel + sheet.width)).toBe(false);
+    }
     expect(touchesMarker(marker, atlas, marker.osdX + side * 15, marker.osdY - 26)).toBe(true);
   }
   expect(touchesMarker(marker, atlas, marker.osdX, marker.osdY - 31)).toBe(false);
