@@ -14,7 +14,7 @@ const plans = {
   ],
   'scene-art-worker': [
     ['scene-tables', /\/lib\/noita-telescope-vm\/js\/(?:pixel_scene_generation|settings|potion_config)\.js$/],
-    ['scene-edges', /\/src\/telescope\/(?:scene-material-edges|watercave-scene|terrain-backgrounds|terrain-scenes|scene-material-grid)\.ts$/],
+    ['scene-edges', /\/lib\/noita-telescope-vm\/js\/gl\/(?:engine_resources|material_atlas)\.js$|\/src\/telescope\/(?:scene-material-edges|watercave-scene|terrain-backgrounds|terrain-scenes|scene-material-grid|terrain-material-colors)\.ts$/],
   ],
   'instant-terrain-worker': [
     // Prewarm can run while archives are unavailable. Restore needs only
@@ -37,6 +37,9 @@ const phases: Partial<Record<Role, Record<string, string[]>>> = {
     sampling: ['./world-material-sampler', './scene-material-grid'],
   },
   'pw-worker': {
+    // The two side scanners take on scene clipping and snapshot writes
+    // together after their placements reach the viewer.
+    publish: ['./snapshot-storage', './clipping-transfer', './gpu-viewport-compositor', './compiled-clipping'],
     templates: ['noita-telescope-full-pixels/generator_config.js', 'noita-telescope-full-pixels/png_sanitizer.js'],
   },
   'scene-art-worker': {
@@ -44,10 +47,12 @@ const phases: Partial<Record<Role, Record<string, string[]>>> = {
       'noita-telescope-full-pixels/pixel_scene_generation.js', 'noita-telescope-full-pixels/potion_config.js',
       'noita-telescope-full-pixels/settings.js', './unpack-scene-inputs', './telescope-assets', '../data-archive',
     ],
+    // The existing painter needs both the material atlas and the color
+    // sampler. Resolve them in the same import as the placement grid.
     detail: [
       './terrain-scenes', './scene-material-grid', './scene-material-edges', './watercave-scene',
       './terrain-backgrounds', './world-material-sampler', 'noita-telescope-full-pixels/edge_decals.js',
-      './mountain-stamp-materials',
+      './mountain-stamp-materials', './terrain-material-colors', 'noita-telescope-full-pixels/gl/material_atlas.js',
     ],
   },
   'instant-terrain-worker': {

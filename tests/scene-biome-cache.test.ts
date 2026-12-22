@@ -10,6 +10,12 @@ it.each([true, false])('preserves shop variants, Holy Mountain exit layers and l
   try {
     await build({ configFile: resolve(root, 'vite.config.ts'), publicDir: false, logLevel: 'error',
       plugins: [{ name: 'scene-biome-cache-fixture', enforce: 'pre', transform(code, id) {
+        // The public viewer no longer accepts a renderer in the URL. Keep
+        // both cache paths under test inside this isolated worker bundle.
+        if (id === root + '/src/renderer_settings.ts') return code.replace(
+          'export function isInstantTerrainEnabled(): boolean {',
+          'export function isInstantTerrainEnabled(): boolean { if (!globalThis.__watercaveFullPixels) return false;'
+        );
         if (id === root + '/src/telescope/scene-art.ts') return code + `
           const __originalComposite = compositeSceneBitmap;
           compositeSceneBitmap = (...args) => { globalThis.__sceneComposites++; return __originalComposite(...args); };`;

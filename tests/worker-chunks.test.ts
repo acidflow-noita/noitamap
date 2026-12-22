@@ -54,6 +54,18 @@ it('keeps shader-only and restore-only imports separate from material preparatio
   expect(module).not.toContain('terrain_renderer.js');
 });
 
+it('groups the post-scan jobs separately from the painter and the generator inputs', () => {
+  const scan = worker('pw-worker'), painter = worker('scene-art-worker');
+  for (const name of ['./snapshot-storage', './clipping-transfer', './gpu-viewport-compositor', './compiled-clipping']) {
+    expect(scan.transform.handler(`import('${name}')`).code).toContain('virtual:noitamap-worker/publish');
+    expect(painter.transform.handler(`import('${name}')`)).toBeUndefined();
+  }
+  for (const name of ['./terrain-material-colors', 'noita-telescope-full-pixels/gl/material_atlas.js']) {
+    expect(painter.transform.handler(`import('${name}')`).code).toContain('virtual:noitamap-worker/detail');
+    expect(scan.transform.handler(`import('${name}')`)).toBeUndefined();
+  }
+});
+
 it('leaves unrelated entries and explicit native chunk policies intact', () => {
   const plugin = worker('scene-art-worker');
   const imports = "import('./scene-material-grid')";

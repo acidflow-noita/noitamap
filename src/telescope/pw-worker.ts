@@ -7,6 +7,7 @@ import { prepareWorldKernel } from './world-kernel';
 import './worker-dom';
 import { packWorldPOIs } from './worker-results';
 import { loadWangTemplates } from "./wang-templates";
+import { installPreparedScenes, prepareSceneInputs } from './prepared-scenes';
 import { installWorkerScenes } from "./worker-scenes";
 import { scanWorldSpawns } from "./scan-world-spawns";
 import { bottomElevatorColumns } from './terrain-elevator';
@@ -89,6 +90,11 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
         import("noita-telescope-full-pixels/png_sanitizer.js"),
       ]).then(([config, png]) => loadWangTemplates(config.GENERATOR_CONFIG, png.loadPNG))
         .catch(error => console.warn("[PW worker] Retrying Wang inputs at layout:", error));
+    }
+    if (e.data.fullPixels && e.data.prepareOnly && !e.data.workerScenes && !scenesReady.has(true)) {
+      // The placement catalogue only depends on its versioned URL.
+      // Installation still waits for the worker's settings and full fork.
+      void prepareSceneInputs(true, true).catch(() => {}); // installPreparedScenes retries on demand.
     }
     const modules = await loadWorkerTelescopeModules(!!e.data.fullPixels);
     const { scanSpawnFunctions, getSpecialPoIs } = modules.poiScannerMod;
@@ -176,7 +182,6 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
       // Inflate/expand directly on this PW thread. No nested decode worker and
       // no hundreds-of-MB main-thread scene snapshot clone on a cold seed.
       try {
-        const { installPreparedScenes } = await import('./prepared-scenes');
         await installPreparedScenes(modules.pixelSceneMod, !!e.data.fullPixels, true);
       } catch (error) {
         console.warn('[PW worker] Prepared scenes unavailable; loading archives:', error);

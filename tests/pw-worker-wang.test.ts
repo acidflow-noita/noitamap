@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const inputs = vi.hoisted(() => ({
   config: { example: { wangFile: 'tile.png' } } as Record<string, any>,
+  scenes: vi.fn(async () => {}), install: vi.fn(async () => {}),
   loadPNG: vi.fn(), generate: vi.fn(async () => []), modules: vi.fn(),
 }));
 vi.mock('../src/telescope/worker-dom', () => ({}));
@@ -12,7 +13,7 @@ vi.mock('../src/telescope/telescope-data-bridge', () => ({
 vi.mock('../src/telescope/load-worker-telescope', () => ({ loadWorkerTelescopeModules: inputs.modules }));
 vi.mock('noita-telescope-full-pixels/generator_config.js', () => ({ GENERATOR_CONFIG: inputs.config }));
 vi.mock('noita-telescope-full-pixels/png_sanitizer.js', () => ({ loadPNG: inputs.loadPNG }));
-vi.mock('../src/telescope/prepared-scenes', () => ({ installPreparedScenes: async () => {} }));
+vi.mock('../src/telescope/prepared-scenes', () => ({ prepareSceneInputs: inputs.scenes, installPreparedScenes: inputs.install }));
 
 async function worker() {
   vi.resetModules();
@@ -47,8 +48,11 @@ it('runs Wang decoding alongside worker setup and joins the in-flight template e
   const prewarm = send({ requestId: 1, prepareOnly: true, eagerLayout: true });
   await vi.waitFor(() => expect(inputs.loadPNG).toHaveBeenCalledOnce());
   expect(host.postMessage).not.toHaveBeenCalled();
+  expect(inputs.scenes).toHaveBeenCalledExactlyOnceWith(true, true);
+  expect(inputs.install).not.toHaveBeenCalled();
   release();
   await prewarm;
+  expect(inputs.install).toHaveBeenCalledExactlyOnceWith(modules.pixelSceneMod, true, true);
   const layout = send({ requestId: 2, kind: 'layout' });
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(inputs.generate).not.toHaveBeenCalled();
@@ -58,6 +62,16 @@ it('runs Wang decoding alongside worker setup and joins the in-flight template e
   expect(inputs.loadPNG).toHaveBeenCalledOnce();
   expect(inputs.generate).toHaveBeenCalledTimes(2);
   expect(host.postMessage.mock.calls.map(call => call[0].success)).toEqual([true, true, true]);
+});
+
+it('still installs the catalogue when an early read fails and reuses the installed copy', async () => {
+  const { send, host } = await worker();
+  inputs.scenes.mockRejectedValueOnce(new Error('unavailable'));
+  await send({ requestId: 1, prepareOnly: true });
+  await send({ requestId: 2, prepareOnly: true });
+  expect(inputs.scenes).toHaveBeenCalledOnce();
+  expect(inputs.install).toHaveBeenCalledOnce();
+  expect(host.postMessage.mock.calls.map(call => call[0].success)).toEqual([true, true]);
 });
 
 it('retries missing template data after a failed optional preload', async () => {

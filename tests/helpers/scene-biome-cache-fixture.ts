@@ -99,7 +99,6 @@ async function checkExitCapsules(generation: GenerationResult, sceneData: Terrai
 }
 
 export async function run() {
-  window.location.search = (globalThis as any).__watercaveFullPixels ? '?terrain=gpu' : '?terrain=approx';
   const leases: any[] = [];
   try {
     const generation = await generateDynamicMap({ seed: 786433191, parallelWorlds: [-1, 0, 1], unlocks: null });

@@ -130,6 +130,23 @@ it.each(['small', 'noise', 'unsupported', 'shared', 'baked'])('leaves %s terrain
   expect(header).toMatchObject({ format: original, value: { tileLayers: input.tileLayers } });
 });
 
+it('overlaps up to 16 small reads for a desktop restore while retaining page validation', async () => {
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+  vi.stubGlobal('navigator', { hardwareConcurrency: 8, maxTouchPoints: 0 });
+  vi.stubGlobal('OffscreenCanvas', class {});
+  vi.stubGlobal('Worker', class {});
+  const fixture = generationCacheDB(), storage = owner(), input = generation(65);
+  await writeGenerationCache(storage, fixture.db, store, input);
+  const reads = vi.spyOn(storage, 'read');
+  const restored = await readGenerationCache<typeof input>(storage, fixture.db, store, cacheKey, () => {
+    expect(reads).toHaveBeenCalledTimes(17);
+  });
+  expect(reads).toHaveBeenCalledTimes(18);
+  expect(restored).toEqual(input);
+  for (const [key, record] of fixture.records) if (record.cacheKey[2] === 64) fixture.records.delete(key);
+  expect(await readGenerationCache(storage, fixture.db, store, cacheKey, () => {})).toBeUndefined();
+});
+
 it('queues compact snapshot ranges before synchronous preview work without growing individual batches', async () => {
   const fixture = generationCacheDB(), storage = owner(), input = generation(34);
   await writeGenerationCache(storage, fixture.db, store, input);

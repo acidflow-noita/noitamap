@@ -271,7 +271,9 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
     const cached = await readWorldPart<PackedMarkers>(worldCacheKey, part);
     signal?.throwIfAborted();
     if (cached) {
-      try { return await restoreMarkers(cached, groups, checkpoint); }
+      // Time only the validation work. A long IndexedDB read already
+      // gave the browser a task boundary and must not consume the CPU slice.
+      try { return await restoreMarkers(cached, groups, createGenerationCheckpoint(signal)); }
       catch (error) { signal?.throwIfAborted(); console.warn('[POISpatialIndex] Invalid stored markers', error); }
     }
   }

@@ -1,4 +1,4 @@
-import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
+import { createGenerationCheckpoint } from './generation-task';
 import { useParallelPipeline } from './parallel-pipeline';
 import { PAGE_ITEMS, packGenerationPage, unpackGenerationPage, type GenerationPage, type SharedPOIPages } from './generation-page';
 import { startLayerPacking, startLayerRestore, type GenerationLayer, type LayerRuns } from './generation-layer-runs';
@@ -14,6 +14,9 @@ const WRITE_DEPTH = 2;
 const READ_BATCH = 4;
 const READ_DEPTH = 4;
 const COMPACT_READ_DEPTH = 8;
+// The desktop viewer can queue an ordinary three-world snapshot (about
+// 48 pages) in one pass. Each callback still receives at most four pages.
+const DESKTOP_READ_DEPTH = 16;
 // A reload can queue behind a generation transaction from another document.
 // Reading the full seed snapshot is worth waiting longer for than one bitmap.
 export const GENERATION_READ_WAIT_MS = 30_000;
@@ -213,7 +216,7 @@ export async function readGenerationCache<T extends GenerationEntry>(
   const retained: Page[] | undefined = ahead?.retain ? [] : undefined;
   const checkpoint = saved && createGenerationCheckpoint();
   const decode = !saved && compact && !ahead && onHeader && useParallelPipeline()
-    ? createGenerationCheckpoint(undefined, yieldMapTask) : undefined;
+    ? createGenerationCheckpoint() : undefined;
   const restoreLayer = compact ? startLayerRestore(value.tileLayers, header.layerRuns, pages,
     ahead && (buffer => ahead.fits(buffer))) : undefined;
   if (compact ? !restoreLayer || header.timestamp !== value.timestamp : header.layerRuns !== undefined) return;
@@ -222,7 +225,7 @@ export async function readGenerationCache<T extends GenerationEntry>(
   // Idle snapshots still consult their cancellation and memory guards before
   // issuing each single-page read.
   const pending: Promise<Page[]>[] = [];
-  const depth = ahead ? 1 : compact ? COMPACT_READ_DEPTH : READ_DEPTH;
+  const depth = ahead ? 1 : decode ? DESKTOP_READ_DEPTH : compact ? COMPACT_READ_DEPTH : READ_DEPTH;
   const width = ahead ? 1 : READ_BATCH;
   let page = 0, issued = 0;
   let batch: Page[] = [];

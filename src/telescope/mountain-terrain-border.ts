@@ -45,7 +45,7 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   }
   const resources = async () => {
     const [{ initMaterialAtlas }, { terrainMaterialColors }, backgrounds] = await Promise.all([
-      import('noita-telescope-full-pixels/gl/material_atlas.js'), import('./terrain-composition'),
+      import('noita-telescope-full-pixels/gl/material_atlas.js'), import('./terrain-material-colors'),
       loadTerrainBackgrounds(['coalmine', 'coalmine_alt']),
     ]);
     const atlas = await initMaterialAtlas();
