@@ -8,7 +8,8 @@ import { saveWorldParts } from './prepared-world-cache';
 import type { POI } from './telescope-adapter';
 import { fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 import type { PortalPlacement } from '../portals/placements';
-import { placeLukki, type LukkiInput } from './lukki-poses';
+import { placeLukki } from './lukki-poses';
+import type { LukkiInput } from './lukki-input';
 import { prepareWorldKernel, worldKernel } from './world-kernel';
 
 type Settings = { type: 'start'; streaming?: boolean; overview?: OverviewHint; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;

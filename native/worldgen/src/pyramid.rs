@@ -114,7 +114,7 @@ pub(super) fn lookup(data: &[u8], x: i32, y: i32, scale: f32) -> (f32, f32) {
 }
 
 #[inline]
-fn density(data: &[u8], x: i32, y: i32, coverage: f32) -> f32 {
+pub(super) fn density(data: &[u8], x: i32, y: i32, coverage: f32) -> f32 {
     let warp = noise::<false>(
         &data[256..],
         (x as f64 * 0.035) as f32,

@@ -1,8 +1,8 @@
 import type { MarkerItem } from './marker-projection';
 import { directions, extensions } from './lukki-shape.js';
 
-// Thirteen bytes per creature, optionally followed by visible rectangles
-// when the high species bit is set. Match by world, pixel and species so a
+// The two high bits identify signed foot offsets and clipped rectangles.
+// Old bakes have neither or only rectangles. Match by world, pixel and species so a
 // missing group or a reordered inventory cannot assign a neighbour's legs.
 export const lukkiKeys = ['lukki', 'lukki_longleg', 'lukki_dark', 'lukki_tiny', 'lukki_creepy', 'lukki_creepy_long']
   .map(name => 'enemy:' + name);
@@ -20,9 +20,15 @@ export function saveLukkiPoses(items: Pick<MarkerItem, 'spriteKey' | 'pw' | 'osd
     record.setInt16(0, x, true);
     record.setInt16(2, y, true);
     const cuts = spriteKey.visibleRects;
-    bytes[4] = species | (cuts ? 128 : 0);
+    const shifts = spriteKey.legOffsets;
+    bytes[4] = species | (cuts ? 128 : 0) | (shifts ? 64 : 0);
     for (let i = 1; i < spriteKey.length - 1; i++) bytes[4 + i] = +spriteKey[i].slice(spriteKey[0].length + 1);
     output[pw] = (output[pw] ?? '') + String.fromCharCode(...bytes);
+    if (shifts) {
+      const block = new Uint8Array(16);
+      block.set(shifts);
+      output[pw] += String.fromCharCode(...block);
+    }
     if (cuts) {
       if (cuts.length > 65535 || cuts.length % 5) throw new Error('Invalid Lukki clip length');
       output[pw] += String.fromCharCode(cuts.length & 255, cuts.length >> 8, ...cuts);
@@ -45,6 +51,10 @@ export function readLukkiPoses(saved: Record<number, string>, worldSize: number)
       const y = view.getInt16(i + 2, true);
       const start = i + 4;
       i += stride;
+      if (bytes[start] & 64) {
+        i += 16;
+        if (i > bytes.length) break;
+      }
       if (bytes[start] & 128) {
         if (i + 2 > bytes.length) break;
         const size = view.getUint16(i, true);
@@ -56,16 +66,19 @@ export function readLukkiPoses(saved: Record<number, string>, worldSize: number)
   }
   return ({ x, y, key, count }: { x: number; y: number; key: string; count: number }) => {
     const row = records.get(x * 65536 + y);
-    if (!row || lukkiKeys[row[0] & 127] !== key) return;
+    if (!row || lukkiKeys[row[0] & 63] !== key) return;
     for (let i = 1; i <= count; i++) if (row[i] >= directions * extensions.length) return;
-    if (row[0] & 128) {
-      const cuts = row.subarray(11);
+    // A row starts at the flags byte followed by eight IDs and, if
+    // present, sixteen offset bytes. The clip length takes two bytes.
+    const clipStart = 9 + (row[0] & 64 ? 16 : 0) + 2;
+    const cuts = row[0] & 128 ? row.subarray(clipStart) : undefined;
+    const out = new Uint8Array(24 + (cuts?.length ?? 0));
+    out.set(row.subarray(1, count + 1));
+    if (row[0] & 64) out.set(row.subarray(9, 25), 8);
+    if (cuts) {
       for (let i = 0; i < cuts.length; i += 5) if (!cuts[i] || cuts[i] > count + 1) return;
-      const out = new Uint8Array(count + cuts.length);
-      out.set(row.subarray(1, count + 1));
-      out.set(cuts, count);
-      return out;
+      out.set(cuts, 24);
     }
-    return row.subarray(1, count + 1);
+    return out;
   };
 }

@@ -18,19 +18,21 @@ export function drawMarkerLayers(atlas: Record<string, AtlasEntry>, sprite: Mark
   if (drawKeys.length > 1 && atlas[drawKeys[0]]?.lukki) {
     if (w * drawScale < minPixels || h * drawScale < minPixels) return;
     const cuts = Array.isArray(sprite) && sprite.visibleRects;
+    const shifts = Array.isArray(sprite) ? sprite.legOffsets : undefined;
     if (cuts) {
       for (let i = 0; i < cuts.length; i += 5) {
         const a = atlas[drawKeys[cuts[i]]];
         const x = cuts[i + 1], y = cuts[i + 2], width = cuts[i + 3], height = cuts[i + 4];
-        emit(a.x + x, a.y + y, width, height, (osdX - originX - bx - a.ox! + x) * drawScale,
-          (osdY - originY - by - a.oy! + y) * drawScale, width * drawScale, height * drawScale, false);
+        const j = (cuts[i] - 1) * 2;
+        emit(a.x + x, a.y + y, width, height, (osdX - originX - bx - a.ox! + x + (shifts?.[j] ?? 0)) * drawScale,
+          (osdY - originY - by - a.oy! + y + (shifts?.[j + 1] ?? 0)) * drawScale, width * drawScale, height * drawScale, false);
       }
       return;
     }
     for (let i = 1; i < drawKeys.length; i++) {
       const a = atlas[drawKeys[i]];
-      emit(a.x, a.y, a.w, a.h, (osdX - originX - bx - a.ox!) * drawScale,
-        (osdY - originY - by - a.oy!) * drawScale, a.w * drawScale, a.h * drawScale, false);
+      emit(a.x, a.y, a.w, a.h, (osdX - originX - bx - a.ox! + (shifts?.[2 * i - 2] ?? 0)) * drawScale,
+        (osdY - originY - by - a.oy! + (shifts?.[2 * i - 1] ?? 0)) * drawScale, a.w * drawScale, a.h * drawScale, false);
     }
     return;
   }

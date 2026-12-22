@@ -28,9 +28,9 @@ export interface AtlasEntry {
   oy?: number;
 }
 
-/** Optional precomputed rectangles in layer, x, y, width, height order.
- * Structured clone keeps the list with its sprite through worker and IDB. */
-export type MarkerLayers = string[] & { visibleRects?: Uint8Array };
+/** Optional rectangles in layer, x, y, width, height order and signed x,y
+ * shifts for each limb. Structured clone retains both in workers and IDB. */
+export type MarkerLayers = string[] & { visibleRects?: Uint8Array; legOffsets?: Int8Array };
 
 export interface MarkerItem {
   poi: POI;
@@ -708,10 +708,12 @@ export function touchesMarker(item: MarkerItem, atlas: Record<string, AtlasEntry
   if (!entry?.multipart) return true;
   if (entry.lukki && Array.isArray(item.spriteKey)) {
     const cuts = item.spriteKey.visibleRects;
+    const shifts = item.spriteKey.legOffsets;
     if (cuts) {
       for (let i = 0; i < cuts.length; i += 5) {
         const part = atlas[item.spriteKey[cuts[i]]];
-        const dx = x - item.osdX, dy = y - item.osdY;
+        const dx = x - item.osdX - (shifts?.[2 * (cuts[i] - 1)] ?? 0);
+        const dy = y - item.osdY - (shifts?.[2 * (cuts[i] - 1) + 1] ?? 0);
         const u = dx + part.ox! - cuts[i + 1], v = dy + part.oy! - cuts[i + 2];
         if (u >= -1 && v >= -1 && u < cuts[i + 3] + 1 && v < cuts[i + 4] + 1 && hitPart(part, dx, dy)) return true;
       }
@@ -719,7 +721,8 @@ export function touchesMarker(item: MarkerItem, atlas: Record<string, AtlasEntry
     }
     for (let i = 1; i < item.spriteKey.length; i++) {
       const part = atlas[item.spriteKey[i]];
-      if (part?.multipart && hitPart(part, x - item.osdX, y - item.osdY)) return true;
+      if (part?.multipart && hitPart(part, x - item.osdX - (shifts?.[2 * i - 2] ?? 0),
+        y - item.osdY - (shifts?.[2 * i - 1] ?? 0))) return true;
     }
     return false;
   }

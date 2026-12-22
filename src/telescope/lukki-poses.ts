@@ -1,42 +1,16 @@
+import { resolveCellFull } from '../../lib/noita-telescope-vm/js/engine_resolve/chunk_wobble.js';
 import type { AtlasEntry, MarkerItem, MarkerLayers } from './marker-projection';
 import type { PackedMarkers } from './marker-records';
-import type { GenerationResult, TileLayer } from './telescope-adapter';
+import { latticePitch, type LukkiInput } from './lukki-input';
 import { directions, extensions } from './lukki-shape.js';
-import { poses, reaches } from '../data/lukki-contacts.json';
+import { poses, rays, reaches, tips } from '../data/lukki-contacts.json';
+import { lukkiCell, lukkiSeam, lukkiSeamCell, lukkiSolid } from './lukki-contact';
 import type { WorldKernel } from './world-kernel';
 import { lukkiKeys, readLukkiPoses } from './lukki-records';
 import type { StaticTerrainMask } from './static-terrain-mask';
 
-type Region = { width: number; minX: number; minY: number; validChunks: Set<string>; buffer: Uint8Array };
-export type LukkiInput = {
-  layers: Region[];
-  worldSize: number;
-  worldCenter: number;
-  saved?: Record<number, string>;
-  scenes?: StaticTerrainMask[];
-};
-
-// A marker worker needs only the Wang bytes in the jungle and the lair.
-// In particular never clone the layer canvases, material atlas or POI trees.
-export function lukkiInput(result: GenerationResult, skip: boolean): LukkiInput | undefined {
-  if (skip) return;
-  const { worldSize, worldCenter, lukkiPoses: saved } = result;
-  if (saved) return { layers: [], worldSize, worldCenter, saved };
-  const layers: Region[] = [];
-  for (const source of result.tileLayers ?? []) {
-    if (!source.biomeName?.startsWith('rainforest') || !source.buffer) continue;
-    const { width, minX, minY, validChunks, buffer } = source as TileLayer & Region;
-    if (validChunks) layers.push({ width, minX, minY, validChunks, buffer });
-  }
-  if (layers.length) return { layers, worldSize, worldCenter };
-}
-
 type Body = { key: string; x: number; y: number; pw: number; row: number; length: number; count: number; walkers: number;
   radius: number; rooms?: StaticTerrainMask[] };
-
-// The engine repeats the integer number of ten-pixel Wang samples. On
-// 64-chunk maps the pitch is 32760, eight pixels short of the map width.
-export const latticePitch = (width: number) => Math.trunc(width * 512 / 10) * 10;
 
 // Index the short list of bodies, not thousands of repeated room placements.
 // A limb can reach a stamp from outside it. Bodies and stamps are in absolute
@@ -69,6 +43,8 @@ const frames = Object.fromEntries(lukkiKeys.map(key => [key,
   [...Array.from({ length: size }, (_, code) => key + '/' + code), key + '/body']]));
 // Both implementations read the same baked offsets in 1/256 of a Wang cell.
 const points = Int16Array.from(poses.flat(2));
+const slopes = Int16Array.from(rays.flat());
+const feet = Int8Array.from(lukkiKeys.flatMap(key => tips[key as keyof typeof tips]));
 const weights = Uint16Array.from({ length: 256 }, (_, i) => (i * i * (768 - 2 * i) + 32768) >> 16);
 function initialState(body: Body) {
   // Gameplay uses the current animation RNG stream, which changes with
@@ -78,7 +54,7 @@ function initialState(body: Body) {
 
 // The last material write wins. Transparent pixels preserve the earlier
 // scene or, if none claimed the pixel, the underlying Wang terrain.
-function sceneCell(body: Body, x: number, y: number) {
+function sceneCell(body: Body, x: number, y: number, clearance = body.radius) {
   const rooms = body.rooms!;
   for (let i = rooms.length - 1; i >= 0; i--) {
     const m = rooms[i];
@@ -86,7 +62,7 @@ function sceneCell(body: Body, x: number, y: number) {
     if (u < 0 || v < 0 || u >= m.width || v >= m.height) continue;
     const bit = u + v * m.width, flag = 1 << (bit & 7);
     if (m.airBits && (m.airBits[bit >> 3] & flag)) return false;
-    if (m.bits[bit >> 3] & flag) return x * x + y * y >= body.radius * body.radius;
+    if (m.bits[bit >> 3] & flag) return x * x + y * y >= clearance * clearance;
   }
 }
 
@@ -98,7 +74,9 @@ function visibleLegs(body: Body, keys: MarkerLayers, atlas: Record<string, Atlas
   let cuts: number[] | undefined;
   for (let i = 1; i < keys.length; i++) {
     const part = atlas[keys[i]];
-    const { w, h, ox = 0, oy = 0 } = part;
+    const { w, h } = part;
+    const ox = (part.ox ?? 0) - (keys.legOffsets?.[2 * i - 2] ?? 0);
+    const oy = (part.oy ?? 0) - (keys.legOffsets?.[2 * i - 1] ?? 0);
     let hidden: Uint8Array | undefined;
     if (i < keys.length - 1) for (const room of body.rooms!) {
       const x0 = room.x - body.x + ox, y0 = room.y - body.y + oy;
@@ -115,7 +93,9 @@ function visibleLegs(body: Body, keys: MarkerLayers, atlas: Record<string, Atlas
           if (!room.bits[bit >> 3]) { x += 8 - (bit & 7); continue; }
           const cell = (y >> 2) * stride + (x >> 2);
           if (!(map.charCodeAt(cell >> 3) & (1 << (cell & 7)))) { x += 4 - (x & 3); continue; }
-          if ((room.bits[bit >> 3] & (1 << (bit & 7))) && sceneCell(body, x - ox, y - oy)) {
+          // Physics clears a pocket at spawn. The map still paints the
+          // original stamp, so clip against its pixels even in that pocket.
+          if ((room.bits[bit >> 3] & (1 << (bit & 7))) && sceneCell(body, x - ox, y - oy, 0)) {
             hidden ??= new Uint8Array(w * h);
             hidden[y * w + x] = 1;
           }
@@ -162,9 +142,9 @@ function crosses(body: Body, x: number, y: number, u: number, v: number) {
 function nativePoses(input: LukkiInput, bodies: Body[], kernel?: WorldKernel) {
   if (!kernel?.lukki_poses) return;
   const { worldSize, worldCenter, layers } = input;
-  const chunks = worldSize * 48, table = chunks * 8;
-  const start = table + points.byteLength;
-  let offset = start + bodies.length * 24;
+  const chunks = worldSize * 48, table = chunks * 16;
+  const start = table + points.byteLength + slopes.byteLength + feet.byteLength;
+  let offset = start + bodies.length * 28;
   let descriptors = offset;
   for (const body of bodies) if (body.rooms) offset += 4 + 24 * body.rooms.length;
   const masks = new Map<Uint8Array, number>();
@@ -180,8 +160,13 @@ function nativePoses(input: LukkiInput, bodies: Body[], kernel?: WorldKernel) {
   const bytes = new Uint8Array(kernel.memory.buffer, address, length);
   const words = new Int32Array(bytes.buffer, address, Math.floor(offset / 4));
   for (const [bits, begin] of masks) bytes.set(bits, begin);
-  words.fill(0, 0, chunks * 2);
+  words.fill(0, 0, chunks * 4);
+  if (input.walls) for (let i = 0; i < chunks; i++) {
+    if (input.walls[i]) words[i * 4 + 1] = -1;
+  }
   bytes.set(new Uint8Array(points.buffer), table);
+  bytes.set(new Uint8Array(slopes.buffer), table + points.byteLength);
+  bytes.set(feet, table + points.byteLength + slopes.byteLength);
   for (const { width, minX, minY, validChunks, buffer } of layers) {
     bytes.set(buffer, offset);
     const base = offset + 3 * ((4 - Math.trunc(minY * 512 / 10)) * width - Math.trunc(minX * 512 / 10));
@@ -189,8 +174,10 @@ function nativePoses(input: LukkiInput, bodies: Body[], kernel?: WorldKernel) {
       const comma = pair.indexOf(',');
       const chunk = +pair.slice(0, comma) + worldSize * +pair.slice(comma + 1);
       if (chunk >= 0 && chunk < chunks) {
-        words[chunk * 2] = base;
-        words[chunk * 2 + 1] = width;
+        words[chunk * 4] = base;
+        words[chunk * 4 + 1] = width;
+        words[chunk * 4 + 2] = offset;
+        words[chunk * 4 + 3] = offset + buffer.byteLength;
       }
     }
     offset += buffer.byteLength;
@@ -200,9 +187,10 @@ function nativePoses(input: LukkiInput, bodies: Body[], kernel?: WorldKernel) {
     words[i++] = body.x + worldCenter * 512 - body.pw * latticePitch(worldSize);
     words[i++] = body.y + 7168;
     words[i++] = body.length;
-    words[i++] = body.count | (body.walkers << 8) | (body.radius << 16);
+    words[i++] = body.count | (body.walkers << 8) | (body.radius << 16) | (lukkiKeys.indexOf(body.key) << 24);
     words[i++] = initialState(body);
     words[i++] = body.rooms ? descriptors : 0;
+    words[i++] = body.x;
     if (body.rooms) {
       let p = descriptors / 4;
       words[p++] = body.rooms.length;
@@ -218,7 +206,7 @@ function nativePoses(input: LukkiInput, bodies: Body[], kernel?: WorldKernel) {
     }
   }
   if (kernel.lukki_poses(worldSize, steps, bodies.length))
-    return new Uint8Array(kernel.memory.buffer, kernel.output_ptr(), bodies.length * 8);
+    return new Uint8Array(kernel.memory.buffer, kernel.output_ptr(), bodies.length * 24);
 }
 
 // Each footprint fits a 32x32 window of the joint Wang lattice. Keep one
@@ -234,7 +222,16 @@ function terrain(input: LukkiInput) {
       chunks[+pair.slice(0, comma) + worldSize * +pair.slice(comma + 1)] = region;
     }
   }
+  const walls = { w: worldSize, colorAt: (x: number, y: number) => input.walls![y * worldSize + x] };
+  const edge = { color: 0 };
+  const noise = () => true;
+  let border = false;
+  function rock(dx: number, dy: number) {
+    resolveCellFull(walls, current.x + dx, current.y + dy, noise, edge);
+    return !!edge.color;
+  }
   const samples = new Uint8Array(32 * 32);
+  const cells = new Uint16Array(32 * 32);
   let cx = 0, cy = 0, current: Body;
   function prepare(body: Body) {
     current = body;
@@ -242,25 +239,40 @@ function terrain(input: LukkiInput) {
     const y = (body.y + 7168 + .5) / 10;
     const left = Math.floor(x) - 15, top = Math.floor(y) - 15;
     cx = Math.round((x - left) * 256); cy = Math.round((y - top) * 256);
-    const extent = Math.ceil(body.length * 1.15 / 10) + 1;
+    const extent = Math.min(15, Math.ceil(body.length * 1.15 / 10) + 2);
     let covered = false;
+    border = false;
+    if (input.walls) {
+      const r = body.length + 44;
+      const mid = body.x + worldCenter * 512 - body.pw * worldSize * 512;
+      for (let j = (body.y + 7168 - r) >> 9; j <= (body.y + 7168 + r) >> 9; j++)
+        for (let i = (mid - r) >> 9; i <= (mid + r) >> 9; i++)
+          border ||= !!walls.colorAt((i + worldSize) % worldSize, Math.max(0, Math.min(j, 47)));
+    }
     for (let j = 15 - extent; j <= 15 + extent; j++) {
       const gy = j + top, row = ((gy * 10 + 9) >> 9) * worldSize;
       for (let i = 15 - extent; i <= 15 + extent; i++) {
         const gx = i + left, index = j * 32 + i;
-        const r = chunks[row + ((gx * 10 + 9) >> 9)];
-        if (!r) { samples[index] = 255; continue; }
+        const chunk = row + ((gx * 10 + 9) >> 9), r = chunks[chunk];
+        if (!r) {
+          const wall = input.walls?.[chunk];
+          samples[index] = wall ? 0 : 255;
+          cells[index] = wall ? 0 : 0xffff;
+          continue;
+        }
         covered = true;
         const k = (r.base + gy * r.width + gx) * 3, a = r.data;
         const red = a[k], green = a[k + 1], blue = a[k + 2];
         // The grayscale ramp is coverage. Only authored jungle solids
-        // (soil, dark soil, darkness and wood) add support. In particular
+        // (soil, dark soil and wood) add support. In particular
         // water and colored enemy/scene triggers cannot hold a foot.
         const rgb = (red << 16) | (green << 8) | blue;
+        const cell = lukkiCell(rgb);
+        cells[index] = !cell && lukkiSeam(gx, gy) ? lukkiSeamCell(a, r.width, k) : cell;
         // The procedural soil band starts at 0.7 density. Scale that to
         // the same midpoint as an explicitly painted material (0.5).
         samples[index] = red === green && green === blue ? Math.round(green * 5 / 7) :
-          rgb === 0x708040 || rgb === 0xaf8040 || rgb === 0x563e66 || rgb === 0x413f24 ? 255 : 0;
+          rgb === 0x708040 || rgb === 0xaf8040 || rgb === 0x413f24 ? 255 : 0;
       }
     }
     return covered || !!body.rooms;
@@ -270,6 +282,7 @@ function terrain(input: LukkiInput) {
       const cell = sceneCell(current, pixel(dx), pixel(dy));
       if (cell !== undefined) return cell;
     }
+    if (border && rock(pixel(dx), pixel(dy))) return true;
     const x = cx + dx, y = cy + dy;
     const k = (x >> 8) + (y >> 8) * 32;
     const u = weights[x & 255], v = weights[y & 255];
@@ -278,9 +291,83 @@ function terrain(input: LukkiInput) {
     return up * (256 - v) + down * v >= threshold * 65536;
   }
   const options = new Uint8Array(directions), ground = new Uint8Array(directions);
+  const shifts = new Int8Array(2 * directions);
+  const pending = new Uint8Array(directions);
+  const fallback = new Uint8Array(directions);
   return function choose(body: Body) {
     if (!prepare(body)) return;
     const entries = poses[reaches.indexOf(body.length)];
+    const ends = tips[body.key as keyof typeof tips];
+    const center = worldCenter * 512;
+    const left = Math.floor((body.x + center) / 10) - 15;
+    const top = Math.floor((body.y + 7168) / 10) - 15;
+    function clear(kx: number, ky: number, tx: number, ty: number, dx: number, dy: number) {
+      // Test the outside of the knee as well as the center of the shank.
+      // A noise notch can put the foot on the far side of a narrow lip.
+      if (solid(kx, ky) || solid((kx + tx) >> 1, (ky + ty) >> 1)) return false;
+      const length = Math.max(Math.abs(kx - tx), Math.abs(ky - ty));
+      if (length > 5 && solid(tx + Math.round((kx - tx) * 3 / length), ty + Math.round((ky - ty) * 3 / length))) return false;
+      if (body.length < 80) return !blocked(q(kx + ((kx - dx) >> 3)), q(ky + ((ky - dy) >> 3)), 104);
+      if (blocked(q((kx + dx) >> 1), q((ky + dy) >> 1), 90)) return false;
+      if (length > 32 && blocked(q((kx + tx) >> 1), q((ky + ty) >> 1), 90)) return false;
+      return !blocked(q(kx + ((kx - dx) >> 3)), q(ky + ((ky - dy) >> 3)), 83)
+        || !solid(kx + ((kx - dx) >> 4), ky + ((ky - dy) >> 4));
+    }
+    const q = (px: number) => Math.round(px * 25.6);
+    function solid(x: number, y: number) {
+      if (x * x + y * y < body.radius * body.radius) return false;
+      const room = body.rooms && sceneCell(body, x, y);
+      return room ?? ((border && rock(x, y)) || lukkiSolid(cells, left, top, body.x + x, body.y + y, center));
+    }
+
+    // Find the last air pixel next to the surface. A 1.15-length search
+    // ray can reach past the foot, so a ray hit alone is not a foothold.
+    // Allow a small shift only while the base still meets the body sprite.
+    function attach(slot: number, initial: number) {
+      const [rx, ry] = rays[slot];
+      for (let attempt = 0, tier = initial; attempt < 2 && tier >= 0 && tier < steps; attempt++) {
+        const code = slot * steps + tier, k = code * 8;
+        const x = ends[k], y = ends[k + 1];
+        const buried = solid(x, y);
+        // First use the original ray. At a grazing contact try the wall
+        // and floor normals as well. Each bracket ends at a tested socket.
+        for (let scan = 0; scan < 3; scan++) {
+          const ax = scan === 0 ? rx : scan === 1 ? 256 : 0;
+          const ay = scan === 0 ? ry : scan === 1 ? 0 : 256;
+          const min = ends[k + 2 + scan * 2], max = ends[k + 3 + scan * 2];
+          const at = (d: number) => solid(x + ((d * ax + 128) >> 8), y + ((d * ay + 128) >> 8));
+          let air = 0, rock = 0;
+          if (buried) {
+            if (min && !at(min)) air = min;
+            else if (scan && max && !at(max)) air = max;
+            else continue;
+          } else {
+            if (at(max + 1)) rock = max + 1;
+            else if (scan && at(min - 1)) rock = min - 1;
+            else continue;
+          }
+          while (Math.abs(air - rock) > 1) {
+            const mid = (air + rock) >> 1;
+            if (at(mid)) rock = mid;
+            else air = mid;
+          }
+          const dx = (air * ax + 128) >> 8, dy = (air * ay + 128) >> 8;
+          const [u, v] = entries[code];
+          const kneeX = pixel(u) + dx, kneeY = pixel(v) + dy;
+          const footX = x + dx, footY = y + dy;
+          if (!clear(kneeX, kneeY, footX, footY, dx, dy)) continue;
+          if (body.rooms && (crosses(body, q(dx), q(dy), u + q(dx), v + q(dy)) ||
+            crosses(body, q(kneeX), q(kneeY), q(footX), q(footY)))) continue;
+          options[slot] = code;
+          shifts[slot * 2] = dx;
+          shifts[slot * 2 + 1] = dy;
+          return true;
+        }
+        tier += buried ? -1 : 1;
+      }
+      return false;
+    }
+    shifts.fill(0);
     for (let slot = 0; slot < directions; slot++) {
       const start = slot * steps;
       let tier = 0;
@@ -311,7 +398,10 @@ function terrain(input: LukkiInput) {
             (!body.rooms || (!crosses(body, 0, 0, x, y) && !crosses(body, x, y, u, v)))) break;
       }
       options[slot] = start + Math.max(0, fit);
-      ground[slot] = fit < 0 ? 0 : hit && fit + 2 >= tier ? 2 : 1;
+      const initial = fit < 0 ? Math.max(0, tier - 1) : fit;
+      fallback[slot] = fit < 0 ? 0 : 1;
+      ground[slot] = hit ? 2 : fallback[slot];
+      pending[slot] = initial;
     }
     // Static first placement of each leg. No movement direction exists
     // yet, so the native directional penalty is identical for every ray.
@@ -320,9 +410,10 @@ function terrain(input: LukkiInput) {
       state = (Math.imul(state, 214013) + 2531011) >>> 0;
       return state >>> 16 & 32767;
     }
-    const ids: number[] = [];
+    const ids = new Uint8Array(24);
     const half = Math.round(body.length * 12.8);
     for (let leg = 0; leg < body.count; leg++) {
+      const checkpoint = state;
       let best = -1, score = Infinity;
       const angle = random() * directions;
       // IKLimbsAnimator tests ten jittered sectors. Walker components
@@ -336,7 +427,7 @@ function terrain(input: LukkiInput) {
         const point = entries[options[slot]];
         const u = point[2], v = point[3];
         if (walker) {
-          if (ground[slot] === 2 && ids.every(id => {
+          if (ground[slot] === 2 && ids.subarray(0, leg).every(id => {
             const other = entries[id];
             return (u - other[2]) ** 2 + (v - other[3]) ** 2 >= 410 * 410;
           })) { best = slot; break; }
@@ -347,12 +438,14 @@ function terrain(input: LukkiInput) {
         // a limb costs 0.25, a missed attachment costs 0.75.
         const cost = ((sx + u) ** 2 + (sy + v) ** 2) *
           (u * u + v * v > half * half ? 16 : 1) * (ground[slot] === 2 ? 9 : 16);
-        if (cost < score) { best = slot; score = cost; }
+        if (best < 0 || ground[slot] > ground[best] || (ground[slot] === ground[best] && cost < score)) {
+          best = slot; score = cost;
+        }
       }
       // A detached, near-full-length leg is the next one the animator
       // reconsiders. For a stationary snapshot search the remaining rays
       // before leaving such a leg suspended in air.
-      if (best < 0 || (ground[best] < 2 && options[best] % steps === steps - 1)) {
+      if (best < 0 || ground[best] < 2) {
         for (let j = 0; j < directions; j++) {
           const i = ((angle >> 15) + j) % directions;
           if (used & (1 << i)) continue;
@@ -360,8 +453,41 @@ function terrain(input: LukkiInput) {
           if (ground[best] === 2) break;
         }
       }
-      const code = options[best];
-      ids.push(code);
+      // Only resolve the selected direction. Failed probes retain the
+      // original free pose. Replay this limb's trial with the same jitter.
+      if (ground[best] === 2 && !attach(best, pending[best])) {
+        ground[best] = fallback[best];
+        state = checkpoint;
+        leg--;
+        continue;
+      }
+      // In a pocket narrower than the bent leg, several limbs can reach
+      // the same surface. Tuck a free leg into a neighbouring clear sector.
+      let code = options[best];
+      if (!ground[best]) {
+        for (let j = 1; j < directions; j++) {
+          const i = (best + (j % 2 ? -1 : 1) * Math.ceil(j / 2) + directions) % directions;
+          if (!ground[i]) continue;
+          const tier = options[i] - i * steps;
+          let n = tier;
+          while (--n >= 0) {
+            const index = i * steps + n;
+            const [x, y, u, v] = entries[index];
+            if (ids.subarray(0, leg).includes(index) || blocked(x, y, 70) || blocked(u, v) ||
+                (body.rooms && (crosses(body, 0, 0, x, y) || crosses(body, x, y, u, v)))) continue;
+            code = index;
+            break;
+          }
+          if (n >= 0) break;
+        }
+        if (code === options[best]) {
+          shifts[best * 2] = ends[size * 8 + best * 2];
+          shifts[best * 2 + 1] = ends[size * 8 + best * 2 + 1];
+        }
+      }
+      ids[leg] = code;
+      ids[8 + 2 * leg] = shifts[2 * best];
+      ids[9 + 2 * leg] = shifts[2 * best + 1];
       used |= 1 << best;
       sx += entries[code][2]; sy += entries[code][3];
     }
@@ -408,15 +534,18 @@ export function placeLukki(input: LukkiInput | undefined, atlas: Record<string, 
   for (let i = 0; i < bodies.length; i++) {
     const body = bodies[i];
     const ids = native ?? choose?.(body);
-    const offset = native ? i * 8 : 0;
+    const offset = native ? i * 24 : 0;
     if (!ids || ids[offset] === 255) continue;
     const names = frames[body.key];
     const keys: MarkerLayers = new Array<string>(body.count + 2);
     keys[0] = body.key;
     for (let j = 0; j < body.count; j++) keys[j + 1] = names[ids[offset + j]];
     keys[body.count + 1] = names[size];
+    const shifts = new Int8Array(body.count * 2);
+    for (let j = 0; j < shifts.length; j++) shifts[j] = ids[offset + 8 + j];
+    if (shifts.some(Boolean)) keys.legOffsets = shifts;
     if (body.rooms) visibleLegs(body, keys, atlas);
-    else if (input.saved && ids.length > body.count) keys.visibleRects = Uint8Array.from(ids.slice(body.count));
+    else if (input.saved && ids.length > 24) keys.visibleRects = Uint8Array.from(ids.slice(24));
     if (Array.isArray(data)) data[body.row].spriteKey = keys;
     else data.references[body.row + 4] = data.sprites.push(keys) - 1;
   }

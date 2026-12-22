@@ -1,11 +1,12 @@
 //! Pick already rasterized Lukki limbs against the local Wang field once,
 //! before the marker worker publishes its first frame. All positions and
 //! masks are in world pixels. Camera state is deliberately absent.
-use crate::{with_input, with_output};
+use crate::{lukki_contact, with_input, with_output};
 
 const SLOTS: usize = 20;
 const SIDE: usize = 32;
-const BODY: usize = 24;
+const BODY: usize = 28;
+const FOOT: usize = 8; // painted x,y and three pairs of signed shift limits
 const WEIGHT: [u16; 256] = {
     let mut table = [0; 256];
     let mut i = 0;
@@ -37,8 +38,16 @@ fn pixel(value: i32) -> i32 {
 
 struct Window<'a> {
     grid: [u8; SIDE * SIDE],
+    cells: [u16; SIDE * SIDE],
+    world_x: i32,
+    world_y: i32,
+    center: i32,
+    left: i32,
+    top: i32,
     x: i32,
     y: i32,
+    walls: &'a [u8],
+    border: bool,
     rooms: Vec<Room<'a>>,
     clearance_squared: i32,
 }
@@ -147,11 +156,24 @@ impl<'a> Window<'a> {
             return false;
         }
         let (left, top) = ((x / 10 - 15) as usize, (y / 10 - 15) as usize);
+        self.left = (self.world_x + self.center).div_euclid(10) - 15;
+        self.top = top as i32;
+        self.world_y = y - 7168;
         self.x = 15 * 256 + ((x % 10) * 256 + 133) / 10;
         self.y = 15 * 256 + ((y % 10) * 256 + 133) / 10;
+        // The biome boundary can move 42 pixels. Include the adjacent
+        // material pixel and rounding when testing the edge of the reach.
+        let r = length + 44;
+        let mid = (self.world_x + self.center).rem_euclid(width as i32 * 512);
+        self.border = ((y - r) >> 9..=(y + r) >> 9).any(|j| {
+            ((mid - r) >> 9..=(mid + r) >> 9).any(|i| {
+                let chunk = j.clamp(0, 47) * width as i32 + i.rem_euclid(width as i32);
+                word(self.walls, chunk as usize * 16 + 4) == -1
+            })
+        });
         // Include both samples for every interpolation, even when the
         // body lies on the edge of a neighbouring chunk.
-        let r = (length as usize * 115).div_ceil(1000) + 1;
+        let r = ((length as usize * 115).div_ceil(1000) + 2).min(15);
         // A spawn near a seam can have its center across the chunk edge.
         // Retain any covered part of its reach instead of losing the pose.
         let mut covered = !self.rooms.is_empty();
@@ -165,14 +187,22 @@ impl<'a> Window<'a> {
             while x0 < 16 + r {
                 let col = ((x0 + left) * 10 + 9) >> 9;
                 let x1 = (16 + r).min((col + 1) * 512 / 10 - left);
-                let chunk = (row * width + col) * 8;
+                let chunk = (row * width + col) * 16;
                 let stride = word(data, chunk + 4);
                 covered |= (1..=8192).contains(&stride);
                 let base = word(data, chunk);
+                let begin = word(data, chunk + 8) as usize;
+                let Some(region) = data.get(begin..word(data, chunk + 12) as usize) else {
+                    return false;
+                };
                 for j in y0..y1 {
                     let dst = &mut self.grid[j * SIDE + x0..j * SIDE + x1];
+                    let cells = &mut self.cells[j * SIDE + x0..j * SIDE + x1];
                     if !(1..=8192).contains(&stride) {
-                        dst.fill(255);
+                        // Terrain outside a known rock wall has zero Wang
+                        // coverage. The displaced boundary is tested separately.
+                        dst.fill(if stride == -1 { 0 } else { 255 });
+                        cells.fill(if stride == -1 { 0 } else { 0xffff });
                         continue;
                     }
                     let offset = base as i64 + ((j + top) * stride as usize + x0 + left) as i64 * 3;
@@ -182,13 +212,24 @@ impl<'a> Window<'a> {
                     else {
                         return false;
                     };
-                    for (pixel, rgb) in dst.iter_mut().zip(line.chunks_exact(3)) {
+                    for (i, (pixel, rgb)) in dst.iter_mut().zip(line.chunks_exact(3)).enumerate() {
+                        let color = (rgb[0] as u32) << 16 | (rgb[1] as u32) << 8 | rgb[2] as u32;
+                        let cell = lukki_contact::cell(color);
+                        cells[i] = if cell == 0 && lukki_contact::seam(left + x0 + i, top + j) {
+                            lukki_contact::seam_cell(
+                                region,
+                                stride as usize,
+                                (offset as usize + i * 3).wrapping_sub(begin),
+                            )
+                        } else {
+                            cell
+                        };
                         *pixel = if rgb[0] == rgb[1] && rgb[1] == rgb[2] {
                             // Procedural jungle soil begins at 0.7 density.
                             ((rgb[1] as u16 * 5 + 3) / 7) as u8
                         } else {
-                            match (rgb[0] as u32) << 16 | (rgb[1] as u32) << 8 | rgb[2] as u32 {
-                                0x708040 | 0xaf8040 | 0x563e66 | 0x413f24 => 255,
+                            match color {
+                                0x708040 | 0xaf8040 | 0x413f24 => 255,
                                 _ => 0,
                             }
                         };
@@ -201,6 +242,15 @@ impl<'a> Window<'a> {
         covered
     }
 
+    fn rock(&self, dx: i32, dy: i32) -> bool {
+        lukki_contact::wall(
+            self.walls,
+            self.center / 256,
+            self.world_x + self.center + dx,
+            self.world_y + 7168 + dy,
+        )
+    }
+
     #[inline(always)]
     fn blocked(&self, dx: i32, dy: i32, threshold: u32) -> bool {
         if !self.rooms.is_empty() {
@@ -208,9 +258,15 @@ impl<'a> Window<'a> {
                 return solid;
             }
         }
+        if self.border && self.rock(pixel(dx), pixel(dy)) {
+            return true;
+        }
         // 1/256 of a Wang cell, with the same smoothstep on both axes.
         let x = (self.x + dx) as usize;
         let y = (self.y + dy) as usize;
+        if x >= (SIDE - 1) * 256 || y >= (SIDE - 1) * 256 {
+            return true;
+        }
         let k = (x >> 8) + (y >> 8) * SIDE;
         let at = |i: usize| self.grid[i] as u32;
         let (a, b, c, d) = (at(k), at(k + 1), at(k + SIDE), at(k + SIDE + 1));
@@ -222,6 +278,124 @@ impl<'a> Window<'a> {
         (a * (256 - u) + b * u) * (256 - v) + (c * (256 - u) + d * u) * v >= threshold * 65536
     }
 
+    fn solid(&self, x: i32, y: i32) -> bool {
+        if x * x + y * y < self.clearance_squared {
+            return false;
+        }
+        if let Some(value) = self.cell(x, y) {
+            return value;
+        }
+        (self.border && self.rock(x, y))
+            || lukki_contact::solid(
+                &self.cells,
+                self.left,
+                self.top,
+                self.world_x + x,
+                self.world_y + y,
+                self.center,
+            )
+    }
+
+    // Check the bend and both segments after shifting. A grazing foot
+    // can land on the far side of a ridge just a few pixels wide.
+    fn clear(
+        &self,
+        (kx, ky): (i32, i32),
+        (tx, ty): (i32, i32),
+        (dx, dy): (i32, i32),
+        length: i32,
+    ) -> bool {
+        let q = |p: i32| (p * 128 + 2).div_euclid(5);
+        let span = (kx - tx).abs().max((ky - ty).abs());
+        let step = |a: i32| (a * 3 + span / 2).div_euclid(span);
+        let (mx, my) = ((kx + tx) >> 1, (ky + ty) >> 1);
+        let (x, y) = (kx - dx, ky - dy);
+        let outside = |threshold| self.blocked(q(kx + (x >> 3)), q(ky + (y >> 3)), threshold);
+        if length < 80 {
+            if outside(104) {
+                return false;
+            }
+        } else if self.blocked(q((kx + dx) >> 1), q((ky + dy) >> 1), 90)
+            || (span > 32 && self.blocked(q(mx), q(my), 90))
+            || (outside(83) && self.solid(kx + (x >> 4), ky + (y >> 4)))
+        {
+            return false;
+        }
+        !self.solid(kx, ky)
+            && !self.solid(mx, my)
+            && (span <= 5 || !self.solid(tx + step(kx - tx), ty + step(ky - ty)))
+    }
+
+    // Match the painted foot to a free pixel bordering solid material.
+    // Only accept shifts that keep the base on an opaque body pixel.
+    fn attach(
+        &self,
+        candidates: &[[i32; 4]],
+        ends: &[u8],
+        direction: &[u8],
+        initial: usize,
+        length: i32,
+    ) -> Option<(usize, i32, i32)> {
+        let angle = |at| i16::from_le_bytes([direction[at], direction[at + 1]]) as i32;
+        let axes = [(angle(0), angle(2)), (256, 0), (0, 256)];
+        let mut tier = initial;
+        for _ in 0..2 {
+            let &[u, v, _, _] = candidates.get(tier)?;
+            let end = |j: usize| ends[tier * FOOT + j] as i8 as i32;
+            let (x, y) = (end(0), end(1));
+            let buried = self.solid(x, y);
+            // Try the ray first, then the wall and floor normals.
+            for (i, (ax, ay)) in axes.into_iter().enumerate() {
+                let (lo, hi) = (end(2 + i * 2), end(3 + i * 2));
+                let at = |d: i32| self.solid(x + ((d * ax + 128) >> 8), y + ((d * ay + 128) >> 8));
+                let (mut air, mut rock) = (0, 0);
+                if buried {
+                    if lo != 0 && !at(lo) {
+                        air = lo;
+                    } else if i > 0 && hi != 0 && !at(hi) {
+                        air = hi;
+                    } else {
+                        continue;
+                    }
+                } else if at(hi + 1) {
+                    rock = hi + 1;
+                } else if i > 0 && at(lo - 1) {
+                    rock = lo - 1;
+                } else {
+                    continue;
+                }
+                while (air - rock).abs() > 1 {
+                    let mid = (air + rock) >> 1;
+                    if at(mid) {
+                        rock = mid;
+                    } else {
+                        air = mid;
+                    }
+                }
+                let (dx, dy) = ((air * ax + 128) >> 8, (air * ay + 128) >> 8);
+                let (kx, ky) = (pixel(u) + dx, pixel(v) + dy);
+                let (tx, ty) = (x + dx, y + dy);
+                if !self.clear((kx, ky), (tx, ty), (dx, dy), length) {
+                    continue;
+                }
+                let q = |p: i32| (p * 128 + 2).div_euclid(5);
+                if !self.rooms.is_empty()
+                    && (self.crosses(q(dx), q(dy), u + q(dx), v + q(dy))
+                        || self.crosses(q(kx), q(ky), q(tx), q(ty)))
+                {
+                    continue;
+                }
+                return Some((tier, dx, dy));
+            }
+            tier = if buried {
+                tier.checked_sub(1)?
+            } else {
+                tier + 1
+            };
+        }
+        None
+    }
+
     // The ten IKLimbsAnimator trials all cast from the same body. Cache
     // the first contact for each available direction across the entire
     // initial stance. Noita also has separate gravity-directed walkers.
@@ -231,8 +405,15 @@ impl<'a> Window<'a> {
         walkers: usize,
         mut state: u32,
         poses: &[[i32; 4]],
-        ids: &mut [u8],
+        slopes: &[u8],
+        tips: &[u8],
+        legs: usize,
+        result: &mut [u8],
     ) {
+        let (codes, offsets) = result.split_at_mut(8);
+        let ids = &mut codes[..legs];
+        let mut fallback = [0; SLOTS];
+        let mut pending = [0; SLOTS];
         let mut ground = [0; SLOTS];
         let mut options = [0; SLOTS];
         let steps = poses.len() / SLOTS;
@@ -278,7 +459,7 @@ impl<'a> Window<'a> {
                     && (self.rooms.is_empty()
                         || (!self.crosses(0, 0, x, y) && !self.crosses(x, y, u, v)))
                 {
-                    ground[slot] = if hit && fit + 2 >= tier { 2 } else { 1 };
+                    fallback[slot] = 1;
                     break;
                 }
                 if fit == 0 {
@@ -286,21 +467,29 @@ impl<'a> Window<'a> {
                 }
                 fit -= 1;
             }
+            ground[slot] = if hit { 2 } else { fallback[slot] };
+            pending[slot] = if fallback[slot] == 0 {
+                tier.saturating_sub(1)
+            } else {
+                fit
+            };
             options[slot] = (slot * steps + fit) as u8;
         }
-        let mut random = || {
-            state = state.wrapping_mul(214013).wrapping_add(2531011);
-            ((state >> 16) & 32767) as i32
+        let random = |state: &mut u32| {
+            *state = state.wrapping_mul(214013).wrapping_add(2531011);
+            ((*state >> 16) & 32767) as i32
         };
         let (mut sx, mut sy, mut used) = (0, 0, 0_u32);
         let half = (length * 128 + 5) / 10;
-        for leg in 0..ids.len() {
+        let mut leg = 0;
+        while leg < ids.len() {
+            let checkpoint = state;
             let mut best = SLOTS;
             let mut score = i64::MAX;
-            let phase = random() * SLOTS as i32;
+            let phase = random(&mut state) * SLOTS as i32;
             let walker = leg < walkers;
             for sample in 0..10 {
-                let jitter = random() - 16384;
+                let jitter = random(&mut state) - 16384;
                 let k = if walker {
                     (SLOTS as i32 / 4 + ((jitter * (sample + 1)) >> 16)) as usize
                 } else {
@@ -334,14 +523,17 @@ impl<'a> Window<'a> {
                 let cost = distance as i64
                     * if u * u + v * v > half * half { 16 } else { 1 }
                     * if ground[k] == 2 { 9 } else { 16 };
-                if cost < score {
+                if best == SLOTS
+                    || ground[k] > ground[best]
+                    || (ground[k] == ground[best] && cost < score)
+                {
                     score = cost;
                     best = k;
                 }
             }
             // An unsupported limb at full stretch is due for another
             // step. Try the remaining contact directions before settling.
-            if best == SLOTS || (ground[best] < 2 && options[best] as usize % steps == steps - 1) {
+            if best == SLOTS || ground[best] < 2 {
                 for j in 0..SLOTS {
                     let i = ((phase >> 15) as usize + j) % SLOTS;
                     if used & (1 << i) == 0 && (best == SLOTS || ground[i] > ground[best]) {
@@ -352,8 +544,61 @@ impl<'a> Window<'a> {
                     }
                 }
             }
-            let id = options[best];
+            // Resolve only the best trial. Reuse the same jitter on a
+            // miss. Each direction is tested at most once per creature.
+            let mut id = options[best];
+            if ground[best] == 2 {
+                let start = best * steps;
+                let Some((tier, dx, dy)) = self.attach(
+                    &poses[start..start + steps],
+                    &tips[start * FOOT..],
+                    &slopes[best * 4..],
+                    pending[best],
+                    length,
+                ) else {
+                    ground[best] = fallback[best];
+                    state = checkpoint;
+                    continue;
+                };
+                id = (start + tier) as u8;
+                options[best] = id;
+                offsets[leg * 2] = dx as u8;
+                offsets[leg * 2 + 1] = dy as u8;
+            } else if ground[best] == 0 {
+                // In a tight pocket fold the free leg into a neighbouring
+                // open sector, without drawing two identical legs.
+                'search: for j in 1..SLOTS {
+                    let i = if j % 2 == 1 {
+                        best + SLOTS - j.div_ceil(2)
+                    } else {
+                        best + j / 2
+                    } % SLOTS;
+                    if ground[i] == 0 {
+                        continue;
+                    }
+                    for index in (i * steps..options[i] as usize).rev() {
+                        let [x, y, u, v] = poses[index];
+                        if ids[..leg].contains(&(index as u8))
+                            || self.blocked(x, y, 70)
+                            || self.blocked(u, v, 128)
+                            || (!self.rooms.is_empty()
+                                && (self.crosses(0, 0, x, y) || self.crosses(x, y, u, v)))
+                        {
+                            continue;
+                        }
+                        id = index as u8;
+                        break 'search;
+                    }
+                }
+                if id == options[best] {
+                    // Last resort when no free sector fits. The build
+                    // measures the shortest fold inside the spawn pocket.
+                    let at = poses.len() * FOOT + best * 2;
+                    offsets[leg * 2..leg * 2 + 2].copy_from_slice(&tips[at..at + 2]);
+                }
+            }
             ids[leg] = id;
+            leg += 1;
             used |= 1 << best;
             sx += poses[id as usize][2];
             sy += poses[id as usize][3];
@@ -361,8 +606,8 @@ impl<'a> Window<'a> {
     }
 }
 
-// Chunk table [RGB origin, row stride], four joint tables in 1/256-cell
-// units, body rows [x,y,reach,limb and walker counts,RNG,room list],
+// Chunk table [origin, stride, start, end], four joint tables in 1/256-cell
+// units, directions and visible tips, body rows [x,y,reach,limb flags,RNG,room list,absolute x],
 // room descriptors and bitsets, then shared Wang region bytes.
 #[no_mangle]
 pub extern "C" fn lukki_poses(width: usize, steps: usize, count: usize) -> u32 {
@@ -371,15 +616,22 @@ pub extern "C" fn lukki_poses(width: usize, steps: usize, count: usize) -> u32 {
     }
     with_input(|data| {
         with_output(|out| {
-            let table = width * 48 * 8;
+            let table = width * 48 * 16;
             let size = steps * SLOTS;
-            let start = table + size * 4 * 8;
+            let directions = table + size * 4 * 8;
+            let tips = directions + SLOTS * 4;
+            let species_bytes = size * FOOT + SLOTS * 2;
+            let start = tips + species_bytes * 6;
             let end = start + count * BODY;
-            if data.len() < end {
+            if data.len() < end
+                || data[directions..tips]
+                    .chunks_exact(2)
+                    .any(|p| i16::from_le_bytes([p[0], p[1]]).unsigned_abs() > 256)
+            {
                 return 0;
             }
             let mut poses = Vec::with_capacity(size * 4);
-            for record in data[table..start].chunks_exact(8) {
+            for record in data[table..directions].chunks_exact(8) {
                 let mut pose = [0; 4];
                 for (value, bytes) in pose.iter_mut().zip(record.chunks_exact(2)) {
                     *value = i16::from_le_bytes(bytes.try_into().unwrap()) as i32;
@@ -391,15 +643,24 @@ pub extern "C" fn lukki_poses(width: usize, steps: usize, count: usize) -> u32 {
             }
             let mut window = Window {
                 grid: [0; SIDE * SIDE],
+                cells: [0xffff; SIDE * SIDE],
+                world_x: 0,
+                world_y: 0,
+                center: (width * 256) as i32,
+                left: 0,
+                top: 0,
                 x: 0,
                 y: 0,
+                walls: &data[..table],
+                border: false,
                 rooms: Vec::new(),
                 clearance_squared: 0,
             };
-            out.resize(count * 8, 255);
+            out.clear();
+            out.resize(count * 24, 0);
             for (body, ids) in data[start..end]
                 .chunks_exact(BODY)
-                .zip(out.chunks_exact_mut(8))
+                .zip(out.chunks_exact_mut(24))
             {
                 let length = word(body, 8);
                 let kind = match length {
@@ -412,8 +673,14 @@ pub extern "C" fn lukki_poses(width: usize, steps: usize, count: usize) -> u32 {
                 let spec = word(body, 12) as usize;
                 let legs = spec & 255;
                 let walkers = (spec >> 8) & 255;
+                let species = spec >> 24;
+                window.world_x = word(body, 24);
                 window.clearance_squared = ((spec >> 16) as u8 as i32).pow(2);
-                if legs > 8 || walkers > legs {
+                if legs > 8
+                    || walkers > legs
+                    || species >= 6
+                    || window.world_x.unsigned_abs() > 100_000_000
+                {
                     return 0;
                 }
                 if window.rooms(data, word(body, 20) as usize).is_none() {
@@ -425,8 +692,13 @@ pub extern "C" fn lukki_poses(width: usize, steps: usize, count: usize) -> u32 {
                         walkers,
                         word(body, 16) as u32,
                         &poses[kind * size..(kind + 1) * size],
-                        &mut ids[..legs],
+                        &data[directions..tips],
+                        &data[tips + species * species_bytes..tips + (species + 1) * species_bytes],
+                        legs,
+                        ids,
                     );
+                } else {
+                    ids[0] = 255;
                 }
             }
             1

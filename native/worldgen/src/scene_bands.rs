@@ -9,6 +9,11 @@ use super::{
 // float32 simplex but different gradients, scale, floor and precision.
 #[inline]
 fn magic(perm: &[u8], x: f32, y: f32) -> f32 {
+    edge_noise(perm, x as f64, y as f64) as f32
+}
+
+#[inline]
+pub(super) fn edge_noise(perm: &[u8], x: f64, y: f64) -> f64 {
     const S: f64 = 0.3660254037844386;
     const T: f64 = 0.21132486540518713;
     const GRAD: [(f64, f64); 12] = [
@@ -25,7 +30,6 @@ fn magic(perm: &[u8], x: f32, y: f32) -> f32 {
         (0., 1.),
         (0., -1.),
     ];
-    let (x, y) = (x as f64, y as f64);
     let s = (x + y) * S;
     let (i, j) = ((x + s).floor(), (y + s).floor());
     let t = (i + j) * T;
@@ -45,11 +49,11 @@ fn magic(perm: &[u8], x: f32, y: f32) -> f32 {
     let c0 = corner(u, v, i, j);
     let c1 = corner(u - a as f64 + T, v - b as f64 + T, i + a, j + b);
     let c2 = corner(u - 1. + T * 2., v - 1. + T * 2., i + 1, j + 1);
-    ((c1 + c0 + c2) * 70.) as f32
+    (c1 + c0 + c2) * 70.
 }
 
 #[inline]
-fn polka(x: f32, y: f32, lo: f64, hi: f64, prob: f64, boxed: bool) -> f32 {
+pub(super) fn polka(x: f32, y: f32, lo: f64, hi: f64, prob: f64, boxed: bool) -> f32 {
     let wrap = |c: f32| c - (c * f32::from_bits(0x3c66c2b4)).floor() * 71.;
     let (cx, cy) = (x.floor(), y.floor());
     let a = wrap(cx) + 26.;

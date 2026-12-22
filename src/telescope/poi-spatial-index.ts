@@ -21,7 +21,7 @@ import { url as markerAtlasUrl, revision as markerAtlasRevision, sheetUrl, sheet
 
 import { primeWorldPart, readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type MarkerTable, type PackedMarkers } from './marker-records';
-import { lukkiInput, placeLukki } from './lukki-poses';
+import { lukkiInput } from './lukki-input';
 import { lukkiScenes } from './lukki-scenes';
 import { worldKernel } from './world-kernel';
 import { collectPortals, preparePortalPlacements } from '../portals/placements';
@@ -107,10 +107,10 @@ export function canPrepareMarkersInWorker(result: GenerationResult): boolean {
 }
 
 // Bump the format when world-to-marker projection or record layout changes.
-// Fixed portal hit targets are stored with the projection. Adding the two
-// Lake returns changes those records without changing any POI group size.
+// The projection also stores signed Lukki leg offsets. Group sizes and
+// the marker sheet can stay identical across changes to foothold placement.
 const markerPart = (sizes: PackedMarkers['groups'], skipCreatures: boolean) =>
-  ['marker-records-v3', markerAtlasRevision, Number(skipCreatures), JSON.stringify(sizes)].join('/');
+  ['marker-records-v4', markerAtlasRevision, Number(skipCreatures), JSON.stringify(sizes)].join('/');
 
 export function primeMarkerRecords(world: string, sizes: PackedMarkers['groups'], signal: AbortSignal) {
   return primeWorldPart(world, markerPart(sizes, isSkipCreatures()), signal);
@@ -350,8 +350,14 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
     for (const item of group) items.push(item);
   }
   items.push(...fixedMarkers(result, portals, items));
-  if (lukki) lukki.scenes = await rooms;
-  placeLukki(lukki, atlas, items, worldKernel());
+  // The worker owns placement. Load its solver on the main thread only
+  // for the local fallback, keeping the terrain code out of menu startup.
+  if (lukki) {
+    const [{ placeLukki }, scenes] = await Promise.all([import('./lukki-poses'), rooms]);
+    signal?.throwIfAborted();
+    lukki.scenes = scenes;
+    placeLukki(lukki, atlas, items, worldKernel());
+  }
   return { items, table: undefined, bounds: await prepareMarkerBounds(items, atlas, worldCacheKey, checkpoint) };
 }
 

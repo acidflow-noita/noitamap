@@ -1,7 +1,7 @@
 import contacts from './scene-contact-materials.json';
 import type { ScenePixelRuns } from './scene-pixel-runs';
 import type { GenerationResult, PixelScene } from './telescope-adapter';
-import { latticePitch, type LukkiInput } from './lukki-poses';
+import { latticePitch, type LukkiInput } from './lukki-input';
 import type { StaticTerrainMask } from './static-terrain-mask';
 
 const materials = new Set(contacts);
