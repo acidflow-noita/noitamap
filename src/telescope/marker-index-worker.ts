@@ -22,6 +22,8 @@ const items: MarkerItem[] = [];
 let records = new MarkerRecords();
 let stream: MarkerStream | undefined;
 let failed = false;
+type PreparedTraps = ReturnType<typeof import('./trap-mounts').prepareTrapMounts>;
+let preparedTraps: Promise<PreparedTraps | undefined> | undefined;
 let incoming: { request: Inputs; atlas: Settings['atlas']; work: ReturnType<typeof readScans> } | undefined;
 
 async function readScans(source: Inputs, atlas: Settings['atlas']) {
@@ -72,7 +74,10 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
   if (failed) return;
   try {
     if (data.type === 'inputs') {
-      if (!data.skip) void prepareWorldKernel();
+      if (!data.skip) {
+        void prepareWorldKernel();
+        void import('./trap-mounts').catch(() => {});
+      }
       const atlas = data.atlas ?? settings?.atlas;
       if (!atlas) throw new Error('Missing marker atlas');
       const work = readScans(data, atlas);
@@ -85,7 +90,16 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       if (settings.lukki?.layers.length || settings.traps) void prepareWorldKernel();
       // Fetch these while projecting the groups. The finish step awaits
       // the same modules only if it actually encounters a trap.
-      if (settings.traps) void import('./trap-mounts').catch(() => {});
+      if (settings.traps) {
+        const loading = import('./trap-mounts');
+        const grid = settings.traps.grid;
+        if (incoming && grid) {
+          preparedTraps = Promise.all([incoming.work, loading]).then(([{ projection }, api]) => {
+            if (projection.trapRows.length && worldKernel()?.trap_mounts)
+              return api.prepareTrapMounts(grid, atlas, projection.positionView(), projection.trapRows);
+          }).catch(() => undefined);
+        } else void loading.catch(() => {});
+      }
       if (settings.traps?.archives) void import('./trap-archive').catch(() => {});
       if (data.streaming && !incoming) {
         stream = new MarkerStream(atlas, data.groups, data.skipCreatures);
@@ -122,8 +136,10 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       }
       if (settings.traps && (!stream || stream.trapRows.length)) {
         const { placeTrapMounts } = await import('./trap-mounts');
-        await placeTrapMounts(settings.traps, data.trapScenes, settings.atlas, packed, stream?.trapRows);
+        await placeTrapMounts(settings.traps, data.trapScenes, settings.atlas, packed, stream?.trapRows,
+          worldKernel(), await preparedTraps);
       }
+      preparedTraps = undefined;
       settings.traps = undefined;
       const overview = settings.overview && stream && sendOverview(settings.overview, packed, settings.atlas, stream.rotated);
       settings.overview = undefined;

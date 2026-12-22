@@ -99,6 +99,9 @@ export class MarkerStream {
     if (dust) this.known.push({ osdX, osdY });
   }
 
+  // Borrow the current buffers only while preparing the completed scan.
+  // The final index still trims the arrays after all fixed markers arrive.
+  positionView() { return this.records.positionView(this.coords, this.refs); }
   coordinates() { return this.coords.slice(0, this.count * 6); }
   references() { return this.refs.slice(0, this.count * 6); }
   index() { return indexMarkerBounds(this.bounds.subarray(0, this.count * 4)); }

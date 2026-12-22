@@ -82,12 +82,20 @@ pub(super) fn polka(x: f32, y: f32, lo: f64, hi: f64, prob: f64, boxed: bool) ->
     u * u * u
 }
 
-const FIELDS: usize = 15;
-const LIMIT: usize = 8;
-type Band = [f64; FIELDS];
+pub(super) const FIELDS: usize = 15;
+pub(super) const LIMIT: usize = 8;
+pub(super) type Band = [f64; FIELDS];
 
 #[inline]
-fn select(data: &[u8], bands: &[Band], x: i32, y: i32, d: f32, min: f64, max: f64) -> u16 {
+pub(super) fn select(
+    data: &[u8],
+    bands: &[Band],
+    x: i32,
+    y: i32,
+    d: f32,
+    min: f64,
+    max: f64,
+) -> u16 {
     if !(min <= d as f64 && d as f64 <= max) {
         return 0;
     }
@@ -118,6 +126,20 @@ fn select(data: &[u8], bands: &[Band], x: i32, y: i32, d: f32, min: f64, max: f6
         return id as u16;
     }
     0
+}
+
+pub(super) fn read_bands(bytes: &[u8], n: usize) -> (f64, f64, [Band; LIMIT]) {
+    let mut fields = bytes
+        .chunks_exact(8)
+        .map(|b| f64::from_le_bytes(b.try_into().unwrap()));
+    let (min, max) = (fields.next().unwrap(), fields.next().unwrap());
+    let mut bands = [[0.; FIELDS]; LIMIT];
+    for row in &mut bands[..n] {
+        for v in row {
+            *v = fields.next().unwrap();
+        }
+    }
+    (min, max, bands)
 }
 
 /// Two permutations, density limits, band records (all doubles), then
@@ -161,16 +183,7 @@ pub extern "C" fn scene_bands(
         {
             return 0;
         }
-        let mut fields = data[512..start]
-            .chunks_exact(8)
-            .map(|b| f64::from_le_bytes(b.try_into().unwrap()));
-        let (min, max) = (fields.next().unwrap(), fields.next().unwrap());
-        let mut bands = [[0.; FIELDS]; LIMIT];
-        for row in &mut bands[..n] {
-            for v in row {
-                *v = fields.next().unwrap();
-            }
-        }
+        let (min, max, bands) = read_bands(&data[512..start], n);
         // Cache the exact value-noise interpolation in density(). At
         // .035 frequency even a 1024-pixel row spans at most 37 cells.
         let perm = &data[256..512];

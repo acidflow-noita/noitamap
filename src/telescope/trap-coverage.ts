@@ -44,16 +44,10 @@ const cov = Float32Array.from({ length: 256 }, (_, i) => {
 const smooth = (t: number) => f(f(3 - 2*t) * f(t*t));
 const lerp = (a: number, b: number, t: number) => f(f(f(b-a)*t)+a);
 
-/** Query only the local cells used by the next 20px stamp, keeping the
- * absolute pixel phase for warp noise when the lattice wraps. */
-export function trapCoverage(input?: TrapCoverageInput): (x: number, y: number, biome: string) => boolean {
-  if (!input) return () => false;
+/** Both paths read the same source regions, including four-neighbour votes
+ * at a region seam and the six-pixel phase shift in the vertical worlds. */
+export function trapLattice(input: TrapCoverageInput) {
   const { worldSize: width } = input, pitch = Math.trunc(width * 512 / 10);
-  const { pixels, seed = 0 } = input;
-  const map = { w: width, colorAt: (x: number, y: number) => (pixels?.[x + y * width] ?? 0) & 0xffffff };
-  const resolved = { cx: 0, cy: 0, color: 0 };
-  const noise = (color: number) => !!engineBiomeForColor(color)?.noiseBiomeEdges;
-  let phase: number | undefined;
   const chunks: { data: Uint8Array; base: number; width: number }[] = [];
   for (const layer of input.layers) {
     const base = (4 - Math.trunc(layer.minY * 512 / 10)) * layer.width - Math.trunc(layer.minX * 512 / 10);
@@ -63,15 +57,31 @@ export function trapCoverage(input?: TrapCoverageInput): (x: number, y: number, 
       chunks[+pair.slice(0, comma) + width * +pair.slice(comma + 1)] = region;
     }
   }
+  return (i: number, j: number) => {
+    const x = (i % pitch + pitch) % pitch, y = (j % 2457 + 2457) % 2457;
+    const r = chunks[((x * 10 + 9) >> 9) + width * ((y * 10 + 9) >> 9)];
+    return r ? cell(r.data, 3 * (r.base + y * r.width + x), r.width) : 0;
+  };
+}
+
+/** Query only the local cells used by the next 20px stamp, keeping the
+ * absolute pixel phase for warp noise when the lattice wraps. */
+export function trapCoverage(input?: TrapCoverageInput, read = input && trapLattice(input)): (x: number, y: number, biome: string) => boolean {
+  if (!input || !read) return () => false;
+  const sampleCell = read;
+  const { worldSize: width } = input;
+  const { pixels, seed = 0 } = input;
+  const map = { w: width, colorAt: (x: number, y: number) => (pixels?.[x + y * width] ?? 0) & 0xffffff };
+  const resolved = { cx: 0, cy: 0, color: 0 };
+  const noise = (color: number) => !!engineBiomeForColor(color)?.noiseBiomeEdges;
+  let phase: number | undefined;
   const cells = new Int32Array(64), sample = { u: 0, v: 0 };
   let left = Infinity, top = Infinity;
   function get(k: number) {
     const old = cells[k];
     if (old !== -1) return old;
     const i = left + (k & 7), j = top + (k >> 3);
-    const x = (i % pitch + pitch) % pitch, y = (j % 2457 + 2457) % 2457;
-    const r = chunks[((x * 10 + 9) >> 9) + width * ((y * 10 + 9) >> 9)];
-    return cells[k] = r ? cell(r.data, 3 * (r.base + y * r.width + x), r.width) : 0;
+    return cells[k] = sampleCell(i, j);
   }
   function full(k: number) {
     const v = get(k);

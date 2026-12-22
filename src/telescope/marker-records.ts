@@ -81,6 +81,9 @@ export class MarkerRecords {
       }
     };
   }
+  positionView(coordinates: Float64Array, references: Int32Array) {
+    return { coordinates, references, sprites: this.sprites.values, patches: this.patches.values };
+  }
   finish(groups: PackedMarkers['groups'], bounds: PackedMarkers['bounds']): PackedMarkers {
     return { groups, bounds, coordinates: this.stream?.coordinates() ?? new Float64Array(this.coordinates),
       references: this.stream?.references() ?? new Int32Array(this.references),

@@ -42,3 +42,11 @@ Each worker has its own instance. Callers acquire a new memory view after each
 call that can grow memory and copy any results they need to keep. The renderer
 can still use the JavaScript implementation when compilation is unavailable,
 an input is outside the supported range or the network is slow.
+
+The marker worker groups wall-trap frames by biome and active material bands.
+Each 256-byte input record contains the top-left world coordinates, accent
+pixel, exact 20×20 stencil and a 7×7 Wang window. The worker can prepare
+these while room masks are loading. It applies the result only after matching
+the world inventory. A biome boundary, room overlap or unavailable kernel
+keeps the original per-pixel resolver. Test both paths with
+`npm test -- tests/trap-batch.test.ts tests/trap-coverage.test.ts tests/trap-mounts.test.ts`.

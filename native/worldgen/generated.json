@@ -7,17 +7,18 @@
     "src/clipping.rs": "fa1493c4d4c0864179bb87e9dc051e43bb1425d36a2ad2b848dc7a86a2901534",
     "src/enemies.rs": "20732de81176260b40e0a4b4a828b62f3fe3e915a16a7cb9c67a1032f1a40f1e",
     "src/lattice.rs": "4bb15c9349fabac930f9ec2a3f339e8c6b8d9a1a1694df031554c818d060f521",
-    "src/lib.rs": "06970f96c6b9c8fac502430501ecc378b26f248bfeac5f0589fd8ab4af95e598",
+    "src/lib.rs": "bc1b4bc1189188c8311364403e1fd7ce9ac34eae5566a3dbbb37e8285ab8a786",
     "src/lukki.rs": "e26bb508628832c230b0eb13500e828c4584efeb73b57f097777de0a0e5cf067",
     "src/lukki_contact.rs": "22b065fd88a96fdd0d91e07c9dd6fbaef884f16733449e7069e7a0a0568b46f2",
     "src/material_grid.rs": "8a2f51c2b5babd82f69467cf761961be809d3b7ca9c2a4b53f1200a4d4430806",
     "src/nolla.rs": "081749f69bf6ccc600b3be7a00717ad74746183c9cbf7f648b4ae76fcd99e475",
     "src/pyramid.rs": "b69f31392862ad85d7b83a781b9bfc6c5d63e59b5be040212505e1b4d860d1ee",
-    "src/scene_bands.rs": "18ef23f2958cbbbef146c414c5bf267e9a790f67f9695e9525db3aaa3e46f178",
+    "src/scene_bands.rs": "f675695fa31129859e8e2260ab3d8a4e46a20fdeddc198144eb273d0782298f3",
     "src/spawn_projection.rs": "ad07dd67257d8fb885dbd315482b6440a1ca7ee817808323a9c4a508a9c7417a",
+    "src/trap_mounts.rs": "bebeaa277da8f806eceff0b606bc61b68eeeb4460c32e1e10057971e2bb6ba60",
     "src/wang.rs": "c8255bd7142745dc2252a46566f18261c62bd27f776117bdd61f660b974d19c0",
     "src/wang_finish.rs": "ecc0da52bd09227077ce87e8dcb8c09ff931349f023668d069b3b323c3709fe3",
     "src/wang_scan.rs": "969705c2360d3b2afaf66b6b5a972ecfe5bfbc7f85ec48299b547e473597fc45"
   },
-  "wasm": "b49d0c9b7c3212ca77866dc205f62b9f30d62af39d4442b35aa6e401ef66d571"
+  "wasm": "b53e0d485467ead29e166dfb577dc8215b3fe390515cca870fb65e8619e6ef70"
 }

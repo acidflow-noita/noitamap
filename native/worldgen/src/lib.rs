@@ -77,5 +77,6 @@ mod nolla;
 mod pyramid;
 mod scene_bands;
 mod spawn_projection;
+mod trap_mounts;
 mod wang;
 mod wang_scan;

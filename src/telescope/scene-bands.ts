@@ -7,15 +7,19 @@ const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 /** Keep VM coefficients as doubles. Some are rounded only after multiplying
  * by the absolute pixel coordinate. Reject unhandled band rules as a unit. */
-function bandTable(name: string, y: number, height: number) {
+export function bandTable(name: string, y: number, height: number) {
   if (!['the_sky', 'the_end', 'crypt', 'pyramid', 'wizardcave'].includes(name)) return;
   const biome = engineBiomeForColor(GENERATOR_CONFIG[name].color);
   if (!biome?.supported || biome.topo !== 2 || !biome.bands.length || biome.bands.length > 8) return;
   const fields = [biome.setMin, biome.setMax];
+  let first = -Infinity, last = Infinity;
   for (const { mat, min, max, limY, addP, rare: r } of biome.bands) {
     if (limY) {
-      if (y > limY[1] || y + height - 1 < limY[0]) continue;
+      if (y > limY[1]) { first = Math.max(first, Math.floor(limY[1]) + 1); continue; }
+      if (y + height - 1 < limY[0]) { last = Math.min(last, Math.ceil(limY[0]) - height); continue; }
       if (y < limY[0] || y + height - 1 > limY[1]) return;
+      first = Math.max(first, limY[0]);
+      last = Math.min(last, limY[1] - height + 1);
     }
     if (!Number.isInteger(mat) || mat < 1 || mat > 65535) return;
     const flags = (addP ? 1 : 0) | (r?.perlin ? 2 : 0) | (r?.polka ? 4 : 0) | (r?.boxed ? 8 : 0);
@@ -24,7 +28,7 @@ function bandTable(name: string, y: number, height: number) {
       r?.prob ?? 0, r?.rmin ?? 0, r?.rmax ?? 0);
   }
   if (!fields.every(Number.isFinite)) return;
-  return { bytes: new Uint8Array(Float64Array.from(fields).buffer), count: (fields.length - 2) / 15 };
+  return { bytes: new Uint8Array(Float64Array.from(fields).buffer), count: (fields.length - 2) / 15, first, last };
 }
 
 /** Only code 1 means full biome fill. Zero elsewhere lets the caller keep
