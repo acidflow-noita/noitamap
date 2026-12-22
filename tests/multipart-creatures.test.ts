@@ -6,6 +6,7 @@ import Flatbush from 'flatbush';
 import data from '../src/data/atlas.json';
 import { getSpriteKey, projectMarkerGroup, touchesMarker, prepareMarkerBounds, type AtlasEntry } from '../src/telescope/marker-projection';
 import { legacyBakedMarkerData } from '../src/telescope/legacy-baked-markers';
+import { oldBossCrop } from '../src/telescope/legacy-boss-crops';
 
 const require = createRequire(import.meta.url);
 const { PNG } = require('pngjs');
@@ -20,7 +21,7 @@ it('reproduces the composed native frames and their hit masks from the checked-i
   const frames = await multipartCreatures(await zip);
   const expected = Object.keys(atlas).filter(k => atlas[k].multipart);
   expect(frames.map((f: {key:string}) => f.key).sort()).toEqual(expected.sort());
-  expect(expected.filter(key => !key.includes('/'))).toHaveLength(22);
+  expect(expected.filter(key => !key.includes('/'))).toHaveLength(24);
   for (const frame of frames) {
     const a = atlas[frame.key];
     expect([a.w,a.h,a.ox,a.oy,a.multipart], frame.key).toEqual(
@@ -63,6 +64,48 @@ it('anchors the whole dragon to its head and ignores transparent corners', async
   expect(index.search(x,y,x,y)).toEqual([0]);
   expect(touchesMarker(dragon,atlas,poi.x,poi.y)).toBe(true);
   expect(touchesMarker(dragon,atlas,poi.x + a.w - a.ox! - 1,poi.y - 9)).toBe(false);
+});
+
+it.each(['boss_pit', 'parallel_tentacles'])('keeps the %s eye centered and the extended tentacles selectable', async entity => {
+  const x = 3872, y = 1024;
+  const poi = entity === 'boss_pit' ? { type: entity, x, y } : { type: 'entity', entity, x, y };
+  const [marker] = await projectMarkerGroup([poi], 0, 35, atlas, false);
+  const frame = atlas['enemy:' + entity];
+  expect([frame.ox, frame.oy, frame.w, frame.h]).toEqual([22.5, 24.5, 45, 85]);
+  for (let y = 43; y < 60; y++) for (let x = 16; x <= 28; x++) {
+    expect(sheet.data[((frame.y + y) * sheet.width + frame.x + x) * 4 + 3]).toBe(255);
+  }
+  expect(touchesMarker(marker, atlas, x, y + 53)).toBe(true);
+  expect(touchesMarker(marker, atlas, x + 20, y + 53)).toBe(false);
+  const bounds = await prepareMarkerBounds([marker], atlas);
+  const index = Flatbush.from(bounds.data);
+  const u = x - bounds.originX, v = y + 53 - bounds.originY;
+  expect(index.search(u,v,u,v)).toEqual([0]);
+});
+
+it('replaces the old Pit Boss and its drops on earlier bakes without erasing other markers', async () => {
+  const items = await projectMarkerGroup([
+    { type: 'item', item: 'heart', x: 3700, y: 1150 },
+    { type: 'item', item: 'heart', x: 3400, y: 900 },
+    { type: 'boss_pit', x: 3872, y: 1024, linkPosition: { x: 3750, y: 1100 }, items: [
+      { id: 'wand', type: 'wand', sprite: 'handgun', x: 3848, y: 1024 },
+      { id: 'reward', type: 'item', item: 'heart', x: 3872, y: 1084 },
+    ] },
+  ], 0, 35, atlas, false);
+  expect(items).toHaveLength(5);
+  expect(items[3].osdY - items[3].h / 2 - 20).toBeGreaterThan(items[2].osdY + 60);
+  const { data, ...bounds } = await prepareMarkerBounds(items, atlas);
+  const input = { ...bounds, items, atlas, index: Flatbush.from(data) };
+  const crop = oldBossCrop(items[2])!;
+  for (const [x, y] of [[3750,1100], [3799,1149], [3686,1145], [3790,1210]]) {
+    expect(Math.abs(x - crop.x)).toBeLessThanOrEqual(crop.w / 2);
+    expect(Math.abs(y - crop.y)).toBeLessThanOrEqual(crop.h / 2);
+  }
+  for (const rev of [0, 1]) {
+    const repair = legacyBakedMarkerData(input, undefined, undefined, { 0: rev });
+    expect(repair?.items).toEqual([items[0], ...items.slice(2)]);
+  }
+  expect(legacyBakedMarkerData(input, undefined, undefined, { 0: 2 })).toBeNull();
 });
 
 it('repairs a prior Daily once per world and keeps its drops visible above the boss',async()=>{

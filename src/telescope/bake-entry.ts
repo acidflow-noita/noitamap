@@ -26,7 +26,7 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
     unlocks: null,
     parallelWorlds: mode === "regular" || mode === "classic" ? [0, -1, 1] : captureWorlds(mode, mode === "ng-plus"),
   });
-  const { serializeGenerationForBake } = await import("./baked-generation");
+  const { serializeGenerationForBake, CREATURE_SPRITES_VERSION } = await import("./baked-generation");
   const planes: Record<string, any> = {};
   for (const plane of [0, -1, 1] as VerticalPlane[]) {
     const data = await prepareTerrainPlane(generation, plane);
@@ -54,7 +54,7 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
   // The revision describes newly exported decoration pixels, not merely POIs.
   metadata.mimicSpritesVersion = decor.mimicSpritesVersion;
   metadata.physicsSpritesVersion = decor.physicsSpritesVersion;
-  metadata.creatureSpritesVersion = 1;
+  metadata.creatureSpritesVersion = CREATURE_SPRITES_VERSION;
   metadata.lukkiPoses = decor.lukkiPoses;
   metadata.templeCrystalVersion = TEMPLE_CRYSTAL_VERSION;
   return {

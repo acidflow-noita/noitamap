@@ -66283,6 +66283,26 @@
     "oy": 10,
     "multipart": "gDgHAA=="
   },
+  "enemy:boss_pit": {
+    "x": 248,
+    "y": 1567,
+    "w": 45,
+    "h": 85,
+    "ox": 22.5,
+    "oy": 24.5,
+    "multipart": "AIAH/OEf/uN//uc//MMf/MEf+IEf+IEf+IEPcAAHMAAA",
+    "multipartVersion": 2
+  },
+  "enemy:parallel_tentacles": {
+    "x": 294,
+    "y": 1567,
+    "w": 45,
+    "h": 85,
+    "ox": 22.5,
+    "oy": 24.5,
+    "multipart": "AIAH/OEf/uN//uc//MMf/MEf+IEf+IEf+IEPcAAHMAAA",
+    "multipartVersion": 2
+  },
   "physics-source:items_gfx/normals_orb_40_noise": {
     "x": 1392,
     "y": 407,
@@ -68660,14 +68680,6 @@
       }
     ]
   },
-  "enemy:boss_pit": {
-    "x": 0,
-    "y": 308,
-    "w": 49,
-    "h": 49,
-    "ox": 0,
-    "oy": 0
-  },
   "enemy:tentacle": {
     "x": 124,
     "y": 713,
@@ -70577,30 +70589,6 @@
         "frame_count": 9,
         "frame_wait": 0.12,
         "frames_per_row": 12
-      }
-    ]
-  },
-  "enemy:parallel_tentacles": {
-    "x": 50,
-    "y": 308,
-    "w": 45,
-    "h": 49,
-    "fw": 45,
-    "fh": 49,
-    "fc": 4,
-    "fpr": 4,
-    "fwait": 0.12,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 45,
-        "frame_height": 49,
-        "frame_count": 4,
-        "frame_wait": 0.12,
-        "frames_per_row": 4
       }
     ]
   },

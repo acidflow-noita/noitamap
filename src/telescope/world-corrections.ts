@@ -194,6 +194,8 @@ export function correctWorldSpawns(combinedPois: POI[], pw: number, world: World
         // Meteorisade/Meteor Rain) and the first-kill Full Health Regeneration are
         // fixed drops, not RNG, so they're appended here. full_heal -> item:heart
         // (the plain, no-extra-HP heart sprite).
+        // These are the historical death coordinates used for wand rolls.
+        // completeBossPOIs places the group at the seed's orb room afterwards.
         const pitDrops = getPitBossDrops(seed, ngPlus, "orb_room_bridge", 3750, 1100, perks);
         combinedPois.push({
           type: "boss_pit",

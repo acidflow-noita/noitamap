@@ -18,7 +18,7 @@ import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
 import type { ImageJob, TiledImage, TileInvalidatedEvent, Viewer } from 'openseadragon';
 import { bakedPhysicsRegionReader, createPhysicsTileRepair, legacyChasmPatches } from './legacy-physics-tiles';
 import type { MarkerItem } from './poi-spatial-index';
-import { oldBossWidth } from './legacy-boss-crops';
+import { oldBossCrop } from './legacy-boss-crops';
 /**
  * baked-dzi-loader.ts
  *
@@ -47,7 +47,7 @@ type CroppableDzi = {
   setCroppingPolygons(polygons: PixelPoint[][]): void;
 };
 const bakedImagesByPlacement = new WeakMap<BakedDziPlacement, CroppableDzi>();
-const priorBodies = new WeakMap<BakedDziPlacement, MarkerItem[]>();
+const priorBodies = new WeakMap<BakedDziPlacement, Array<PixelPoint & { w: number; h: number }>>();
 
 /**
  * Per-PW DZI placement read out of a world's manifest. Coordinates match the
@@ -498,10 +498,10 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
 // layer. Before adding the posed boss, let the old body reveal that background.
 // Only markers selected for repair on the matching world reach this function.
 export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[]) {
-  const bosses = repairs.filter(oldBossWidth);
+  const bosses = repairs.map(oldBossCrop).filter(crop => crop !== undefined);
   if (!bosses.length) return;
   for (const p of placements) {
-    const here = bosses.filter(item => item.poi.x >= p.x && item.poi.x < p.x + p.width);
+    const here = bosses.filter(crop => crop.x >= p.x && crop.x < p.x + p.width);
     if (!here.length) continue;
     priorBodies.set(p, here);
     const image = bakedImagesByPlacement.get(p);
@@ -520,10 +520,7 @@ function cropLegacyDecorations(image: CroppableDzi, p: BakedDziPlacement): void 
       polygons.push([{ x: left, y: top }, { x: left, y: bottom }, { x: right, y: bottom }, { x: right, y: top }]);
   }
   for (const { x, y } of p.legacyCrystalGhosts ?? []) cut(x, y, 8, 14);
-  for (const item of priorBodies.get(p) ?? []) {
-    const width = oldBossWidth(item)!;
-    cut(item.poi.x, item.poi.y, width, width);
-  }
+  for (const { x, y, w, h } of priorBodies.get(p) ?? []) cut(x, y, w, h);
   if (polygons.length > 1) image.setCroppingPolygons(polygons);
 }
 

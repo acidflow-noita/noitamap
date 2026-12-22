@@ -5,7 +5,9 @@ import type { GenerationResult, POI } from './telescope-adapter';
 export function assignId(poi: POI, prefix: string, index: number) {
   if (!poi.id) {
     const type = poi.type || 'unknown';
-    const x = Math.round(poi.x || 0), y = Math.round(poi.y || 0);
+    // Corrected positions can still be addressed by pre-existing shared links.
+    const origin = poi.linkPosition ?? poi;
+    const x = Math.round(origin.x || 0), y = Math.round(origin.y || 0);
     poi.id = `d-${prefix}_${type}_${x}_${y}_${index}`;
   }
   const items = poi.items;

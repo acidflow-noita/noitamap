@@ -2,7 +2,7 @@ import Flatbush from 'flatbush';
 import type { MarkerIndex } from './poi-spatial-index';
 import { getMimicEntityId, MIMIC_SPRITES_VERSION } from './poi-mimics';
 import { PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from './scale-stones';
-import { oldBossWidth } from './legacy-boss-crops';
+import { oldBossCrop } from './legacy-boss-crops';
 
 const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_darksun_rock',
   ...['goldnugget', 'goldnugget_10', 'goldnugget_50', 'goldnugget_200', 'goldnugget_1000']
@@ -21,7 +21,7 @@ export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<
     const root = Array.isArray(spriteKey) ? spriteKey[0] : spriteKey;
     if (data.atlas[root]?.multipart) {
       const revision = creatureVersions?.[pw];
-      if (Number.isSafeInteger(revision) && revision! >= 1) return false;
+      if (Number.isSafeInteger(revision) && revision! >= (data.atlas[root].multipartVersion ?? 1)) return false;
       for (const child of poi.items ?? []) if (child.id) rewards.add(child.id);
       return true;
     }
@@ -44,11 +44,10 @@ export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<
   if (items.length < source.length) {
     const restore = new Set(items);
     for (const boss of items) {
-      const size = oldBossWidth(boss);
-      if (!size) continue;
-      const x = boss.poi.x - data.originX, y = boss.poi.y - data.originY;
-      const radius = size / 2;
-      for (const i of data.index.search(x - radius, y - radius, x + radius, y + radius)) {
+      const crop = oldBossCrop(boss);
+      if (!crop) continue;
+      const x = crop.x - data.originX, y = crop.y - data.originY;
+      for (const i of data.index.search(x - crop.w / 2, y - crop.h / 2, x + crop.w / 2, y + crop.h / 2)) {
         const item = source[i];
         if (item.spriteKey && item.pw === boss.pw) restore.add(item);
       }

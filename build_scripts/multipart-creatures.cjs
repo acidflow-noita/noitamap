@@ -9,7 +9,9 @@ const { roomPose, rooms } = require('./boss-rooms.cjs');
 // Coordinates are relative to the body or head, never the surrounding canvas.
 function compose(id, layers, room, radius = 0) {
   const placements = layers.map(({ part, x = 0, y = 0, angle = 0, scale = 1 }) => {
-    const c = Math.cos(angle), s = Math.sin(angle);
+    // Keep vertical links exact. A residual cosine at 90 degrees can
+    // floor an edge texel to -1 and leave holes between adjacent links.
+    const c = angle === Math.PI / 2 ? 0 : Math.cos(angle), s = Math.sin(angle);
     const xs = [], ys = [];
     for (const u of [-part.ox, part.width - part.ox]) {
       for (const v of [-part.oy, part.height - part.oy]) {
@@ -127,6 +129,33 @@ async function multipartCreatures(zip) {
     if (joint) layers.push({ part: joint, x: kx, y: ky });
   }
   const entity = name => xml('data/entities/animals/' + name + '.xml');
+  // In the bridge capture all six chains trail straight down as the
+  // boss rises. Use the native link order, attachment and rest spacing.
+  // Keep repeated roots (two tentacles share the same attachment).
+  async function tentacles(root) {
+    const layers = [];
+    for (const child of components(root, 'Entity')) {
+      const base = components(child, 'Base')[0];
+      if (!base?.attrs.file) continue;
+      const limb = await xml(base.attrs.file);
+      const chain = components(limb, 'VerletPhysicsComponent')[0];
+      if (!chain) continue;
+      const anchor = components(base, 'InheritTransformComponent')[0]?.children[0]?.attrs;
+      const x = Number(anchor?.['position.x'] ?? 0);
+      let y = Number(anchor?.['position.y'] ?? 0);
+      const links = components(limb, 'Base');
+      if (links.length + 1 !== Number(chain.attrs.num_points)) throw Error('Incomplete chain ' + base.attrs.file);
+      for (const link of links) {
+        const [sprite] = sprites(await xml(link.attrs.file));
+        const part = await frame(sprite);
+        part.ox = Number(sprite.offset_x ?? 0);
+        part.oy = Number(sprite.offset_y ?? part.height / 2);
+        layers.push({ part, x, y, angle: Math.PI / 2 });
+        y += Number(chain.attrs.resting_distance);
+      }
+    }
+    return layers.reverse();
+  }
   const read = async name => PNG.sync.read(await file(name).async('nodebuffer'));
   for (const id of [...Object.keys(rooms), ...Object.keys(poses)]) {
     const root = await entity((id.startsWith('lukki') ? 'lukki' : id) + '/' + id);
@@ -217,6 +246,22 @@ async function multipartCreatures(zip) {
       layers.push({ part, x, y, angle });
     }
     result.push(compose(id, layers.reverse()));
+  }
+  // Append new poses after the existing sheet to preserve stable crops.
+  for (const path of ['boss_pit/boss_pit', 'parallel/tentacles/parallel_tentacles']) {
+    const root = await entity(path);
+    const layers = await tentacles(root);
+    const body = await frame(sprites(root)[0]);
+    // Odd frame sizes have half-pixel hotspots. Draw on the native pixel
+    // grid and retain that hotspot when the result is anchored on the map.
+    const dx = body.ox % 1, dy = body.oy % 1;
+    layers.push({ part: body, x: 0, y: 0 });
+    for (const layer of layers) { layer.x += dx; layer.y += dy; }
+    const pose = compose(path.split('/').pop(), layers);
+    pose.xmlData.offset_x += dx;
+    pose.xmlData.offset_y += dy;
+    pose.multipartVersion = 2;
+    variants.push(pose);
   }
   return result.concat(variants);
 }

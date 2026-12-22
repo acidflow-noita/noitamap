@@ -18,6 +18,8 @@ export interface AtlasEntry {
   physics?: { source: string; material: string; normalMapped: boolean };
   /** Base64 occupancy mask for a complete creature, one bit per 4×4 pixels. */
   multipart?: string;
+  /** First baked decoration revision containing this complete sprite. */
+  multipartVersion?: number;
   /** Reach, limb count, walker count and guaranteed first-tick clearing radius. */
   lukki?: readonly number[];
   /** Offset from the original, link-stable room POI to the posed body. */
@@ -618,7 +620,9 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
           // click query (drop card opens on empty map clicks).
           const baseX = Number.isFinite(innerItem.x) ? innerItem.x : poi.x;
           const baseY = Number.isFinite(innerItem.y) ? innerItem.y : poi.y;
-          const pushDown = poi.type === "triangle_boss" ? 70 : 50;
+          // Pit tentacles reach 60 px below the eye. Allow for the wand's
+          // 5 px lift, 15 px half-height and the picker's 20 px hit padding.
+          const pushDown = poi.type === "boss_pit" ? 105 : poi.type === "triangle_boss" ? 70 : 50;
           const offsetPoi =
             count > 1
               ? { ...innerItem, x: baseX + (ci - (count - 1) / 2) * 20, y: baseY + pushDown }

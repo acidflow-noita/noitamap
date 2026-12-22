@@ -39,6 +39,7 @@ import { readMapAsset } from "../asset-transfer";
 import priorLukki from './legacy-lukki-poses.json';
 
 export const BAKED_GENERATION_VERSION = 1;
+export const CREATURE_SPRITES_VERSION = 2;
 
 export interface BakedGenerationFile {
   version: number;
@@ -109,6 +110,11 @@ export function serializeGenerationForBake(result: GenerationResult): BakedGener
     return Number.isSafeInteger(version) ? version! : 0;
   });
   const physicsVersion = Math.min(PHYSICS_SPRITES_VERSION, ...physicsVersions);
+  const creatureVersions = (result.parallelWorlds || [-1, 0, 1]).map(pw => {
+    const version = result.bakedCreatureSpritesVersionByPW?.[pw];
+    return Number.isSafeInteger(version) ? version! : 0;
+  });
+  const creatureVersion = Math.min(CREATURE_SPRITES_VERSION, ...creatureVersions);
   const pixelScenesByPW: Record<string, any[]> = {};
   for (const [pw, scenes] of Object.entries(result.pixelScenesByPW || {})) {
     pixelScenesByPW[pw] = (scenes as any[]).map((s) => ({
@@ -126,8 +132,7 @@ export function serializeGenerationForBake(result: GenerationResult): BakedGener
     version: BAKED_GENERATION_VERSION,
     mimicSpritesVersion: knownMimicSprites ? MIMIC_SPRITES_VERSION : undefined,
     lukkiPoses: result.lukkiPoses,
-    creatureSpritesVersion: (result.parallelWorlds || [-1, 0, 1]).every(pw =>
-      result.bakedCreatureSpritesVersionByPW?.[pw] === 1) ? 1 : undefined,
+    creatureSpritesVersion: creatureVersion > 0 ? creatureVersion : undefined,
     physicsSpritesVersion: physicsVersions.length && physicsVersion > 0 ? physicsVersion : undefined,
     reportInventory: createReportInventorySnapshot(result.seed,
       getAllPOIsFlat(completed), result.parallelWorlds),

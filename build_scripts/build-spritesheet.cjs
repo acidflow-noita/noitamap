@@ -821,6 +821,7 @@ async function main() {
 
     if (s.physics) atlasEntry.physics = s.physics;
     if (s.multipart) atlasEntry.multipart = s.multipart;
+    if (s.multipartVersion) atlasEntry.multipartVersion = s.multipartVersion;
     if (s.lukki) atlasEntry.lukki = s.lukki;
     if (s.room) atlasEntry.room = s.room;
     atlas[s.key] = atlasEntry;

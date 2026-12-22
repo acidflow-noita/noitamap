@@ -57,6 +57,21 @@ const availableInNightmare = (poi: POI) => {
 };
 const seededDragon = (p: POI) => bossType(p) === "dragon" && p.locationSource !== "static-nightmare";
 
+// orbroom_07.lua places pitcheck_b at (-64, 256) relative to its room.
+// The trigger spawns the boss another (-160, 256) from there. Keep the
+// historical coordinates for links and leave the rolled wands intact.
+function placePitBoss(boss: POI, roomX: number, roomY: number): POI {
+  if (boss.x !== 3750 || boss.y !== 1100) return boss;
+  const dx = roomX - 224 - boss.x, dy = roomY + 512 - boss.y;
+  const move = (poi: POI) => {
+    if (!Number.isFinite(poi.x) || !Number.isFinite(poi.y)) return poi;
+    return { ...poi, linkPosition: { x: poi.x, y: poi.y }, x: poi.x + dx, y: poi.y + dy };
+  };
+  const placed = move(boss);
+  if (Array.isArray(boss.items)) placed.items = boss.items.map(move);
+  return placed;
+}
+
 // These biome scripts EntityLoad their boss without a PW guard:
 // data/scripts/biomes/{mestari_secret,ghost_secret,roboroom,meatroom}.lua.
 // Keep the map's existing display offsets (not exact entity spawn pixels),
@@ -147,10 +162,16 @@ export function completeBossPOIs(pois: POI[], world: World): POI[] {
   if (!Number.isInteger(width) || width <= 0) return result;
   const offsetX = world.pw * world.worldSize * 512;
   for (let i = 0; i < pixels.length; i++) {
-    const room = ROOM_BOSSES.find((r) => r.color === (pixels[i] & 0xffffff));
-    if (!room) continue;
+    const color = pixels[i] & 0xffffff;
+    const room = ROOM_BOSSES.find((r) => r.color === color);
+    if (!room && color !== 0xffd107) continue;
     const x = ((i % width) - world.worldCenter) * 512 + offsetX;
     const y = (Math.floor(i / width) - 14) * 512;
+    if (!room) {
+      const pit = seen.get("boss_pit");
+      if (pit !== undefined) result[pit] = placePitBoss(result[pit], x, y);
+      continue;
+    }
     add({
       type: room.type, name: room.name, nameKey: room.nameKey, biome: room.biome,
       x: x + room.dx, y: y + room.dy,

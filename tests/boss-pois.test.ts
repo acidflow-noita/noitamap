@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { completeBossPOIs } from "../src/telescope/boss-pois";
 import { hydrateBakedGeneration, serializeGenerationForBake } from "../src/telescope/baked-generation";
+import { assignId } from "../src/telescope/poi-ids";
+import { correctWorldSpawns } from "../src/telescope/world-corrections";
 import type { POI } from "../src/telescope/telescope-adapter";
 import bosses from "../src/data/bosses.json";
 
@@ -15,6 +17,64 @@ function world(pw = 0, size = 70, center = 35) {
   };
 }
 const poi = (type: string, extra = {}): POI => ({ type, x: 10, y: 20, ...extra });
+
+describe("Pit Boss bridge trigger", () => {
+  it("keeps the wand rolls and the old parent and reward links when placing the boss", () => {
+    const w = world();
+    w.biomeData.pixels[15 * 70 + 43] = 0xffffd107;
+    const getPitBossDrops = vi.fn(() => ({ items: [
+      poi("wand", { x: 3726, y: 1100, cards: ["LIGHT_BULLET"] }),
+      poi("wand", { x: 3774, y: 1100, cards: ["BOMB"] }),
+    ] }));
+    const source = correctWorldSpawns([], 0, { ...w, seed: 491315506, gameMode: "normal", ngPlus: 0,
+      isNGP: false, dailySeed: true, parallelWorlds: [0], pixelScenesByPW: {}, poisByPW: {} }, {},
+      { miscGenMod: { getPitBossDrops }, wandConfigMod: {}, nollaPrngMod: {} });
+    expect(getPitBossDrops).toHaveBeenCalledWith(491315506, 0, "orb_room_bridge", 3750, 1100, {});
+    const original = source.find(p => p.type === "boss_pit")!;
+    const [boss] = completeBossPOIs([original], w);
+    expect(boss).toMatchObject({ x: 3872, y: 1024, linkPosition: { x: 3750, y: 1100 } });
+    expect(boss.items.map((p: POI) => [p.x, p.y])).toEqual([
+      [3848, 1024], [3896, 1024], [3848, 1064], [3896, 1064], [3872, 1084],
+    ]);
+    expect(boss.items.slice(0, 2).map((p: POI) => p.cards)).toEqual([["LIGHT_BULLET"], ["BOMB"]]);
+    const legacy = structuredClone(original);
+    assignId(legacy, "pw_0_0", 50);
+    assignId(boss, "pw_0_0", 50);
+    expect(boss.id).toBe("d-pw_0_0_boss_pit_3750_1100_50");
+    expect(boss.items.map((p: POI) => p.id)).toEqual(legacy.items.map((p: POI) => p.id));
+    expect(completeBossPOIs([boss], w)[0]).toBe(boss);
+    expect(original).toMatchObject({ x: 3750, y: 1100 });
+  });
+
+  it("repairs old Daily metadata without changing saved IDs or moving a second time", () => {
+    const w = world();
+    w.biomeData.pixels[15 * 70 + 43] = 0xffd107;
+    const baked = serializeGenerationForBake({ ...w, seed: 491315506, ngPlus: 0, isNGP: false,
+      gameMode: "normal", parallelWorlds: [0], dailySeed: true, tileLayers: [],
+      poisByPW: { "0,0": [] }, pixelScenesByPW: { "0,0": [] },
+    } as any)!;
+    const saved = poi("boss_pit", { id: "saved", x: 3750, y: 1100,
+      items: [poi("wand", { id: "reward", x: 3726, y: 1100 })] });
+    baked.poisByPW["0,0"] = [saved];
+    const restored = hydrateBakedGeneration([baked], true);
+    const boss = restored.poisByPW["0,0"][0];
+    expect(boss).toMatchObject({ id: "saved", x: 3872, y: 1024,
+      items: [{ id: "reward", x: 3848, y: 1024, linkPosition: { x: 3726, y: 1100 } }] });
+    expect(hydrateBakedGeneration([serializeGenerationForBake(restored)!], true).poisByPW["0,0"][0]).toEqual(boss);
+    expect(saved.items[0].x).toBe(3726);
+  });
+
+  it("follows the shuffled NG+ room and leaves absent rooms and unrelated placements alone", () => {
+    const w = world(0, 64, 32);
+    const old = poi("boss_pit", { x: 3750, y: 1100 });
+    expect(completeBossPOIs([old], w)[0]).toBe(old);
+    w.biomeData.pixels[25 * 64 + 5] = 0xffffd107;
+    expect(completeBossPOIs([old], w)[0]).toMatchObject({ x: -14048, y: 6144 });
+    const custom = poi("boss_pit");
+    expect(completeBossPOIs([custom], w)[0]).toBe(custom);
+    expect(completeBossPOIs([], w).some(p => p.type === "boss_pit")).toBe(false);
+  });
+});
 
 describe("boss availability shared by main-thread and PW generation", () => {
   it("uses the five boss types displayed by the production static Nightmare overlay", () => {
