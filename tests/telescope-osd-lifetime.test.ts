@@ -635,27 +635,26 @@ describe('same-seed marker request ownership', () => {
     expect(f.viewer.world.removeItem).toHaveBeenCalledWith(f.oldImage);
   });
 
-  it.each(['icons', 'collected sprite'])('ignores obsolete orb overlays after waiting for %s', async stage => {
+  it.each([false, true])('uses the bundled orb and ignores a superseded collected sprite (pending=%s)', async pending => {
     const ready = barrier(), started = barrier();
     const viewer = { world: { removeItem: vi.fn() }, removeOverlay: vi.fn(), addOverlay: vi.fn(),
       addTiledImage: vi.fn((options: any) => options.success({ item: {} })) };
-    const loadIcon = vi.fn(async () => {});
-    const emptySprite = vi.fn(async () => 'empty-orb');
-    if (stage === 'icons') loadIcon.mockImplementationOnce(async () => { started.resolve(); await ready.promise; });
-    else emptySprite.mockImplementationOnce(async () => { started.resolve(); await ready.promise; return 'obsolete-empty-orb'; });
+    const startupIcon = vi.fn(() => 'full-orb');
+    const emptySprite = vi.fn(async () => { started.resolve(); await ready.promise; return 'obsolete-empty-orb'; });
     const bridge = bridgeLifecycle({
       orbsData: [{ maps: ['dynamic-main-branch'], icon: 'orb_00.png', x: 10, y: 20 }],
-      ORB_OVERLAY_UNLOCK_KEYS: ['sea_lava'], _orbIconCache: new Map([['orb_00.png', 'full-orb']]),
-      loadOrbIconByPath: loadIcon, getPOISpriteFirstFrame: emptySprite,
+      ORB_OVERLAY_UNLOCK_KEYS: ['sea_lava'], startupIcon, getPOISpriteFirstFrame: emptySprite,
       document: { createElement: () => ({ style: {}, remove: vi.fn() }) },
       OpenSeadragon: { Rect: class {} }, window: { dispatchEvent: vi.fn() },
       buildMarkerData: async () => ({ originX: 0, originY: 0, bboxWidth: 100 }),
       createMarkerTileSource: () => ({}), installClickHandler: vi.fn(), rebuildHighValueOverlays: vi.fn(),
     });
-    const previous = bridge.rebuildAltLayers(viewer, {}, ['sea_lava'], false);
-    await started.promise;
+    const previous = pending ? bridge.rebuildAltLayers(viewer, {}, ['sea_lava'], false) : undefined;
+    if (pending) await started.promise;
     await bridge.rebuildAltLayers(viewer, {}, null, false);
     ready.resolve(); await previous;
+    expect(startupIcon).toHaveBeenCalledExactlyOnceWith('orb_00.png');
+    expect(emptySprite).toHaveBeenCalledTimes(pending ? 1 : 0);
     expect(viewer.addOverlay).toHaveBeenCalledOnce();
     expect(bridge.orbs()).toHaveLength(1);
     expect(bridge.orbs()[0].iconUrl).toBe('full-orb');
