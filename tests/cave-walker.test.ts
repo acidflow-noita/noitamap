@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ const source = resolve(root, 'engine_resolve/bitmap_caves.js');
 const texture = resolve(root, 'gl/engine_resources.js');
 const inputs = Promise.all([readFile(source, 'utf8'), readFile(texture, 'utf8'),
   readFile('src/telescope/worldgen.wasm').then(raw => instantiateWorldKernel(Uint8Array.from(raw).buffer))]);
-const seeds = [0, 1, 2, 3332, 195331, 1064400, 63343790, 786433191, 0x7ffffffe, 0x7fffffff,
+const seeds = [0, 1, 2, 3332, 195331, 1064400, 63343790, 491315506, 494368878, 786433191, 0x7ffffffe, 0x7fffffff,
   0x80000000, 0xfffffffd, 0xfffffffe, 0xffffffff];
 
 function compiler(caves: string, shader: string) {
@@ -28,11 +29,12 @@ afterEach(() => vi.unstubAllGlobals());
 it('produces every final modifier pixel with independent later passes for both pairs of biomes', async () => {
   const [raw, shader, kernel] = await inputs;
   const [caves, gpu] = await Promise.all([browserTelescopeSource(raw, source), browserTelescopeSource(shader, texture)]);
-  const old = compiler(raw, shader), current = compiler(caves!.code, gpu!.code);
+  // Use independent caches so the first caller cannot supply the other's grid.
+  const fallback = compiler(caves!.code, gpu!.code), current = compiler(caves!.code, gpu!.code);
   const run = vi.fn(kernel.cave_walk!);
   const native = { ...kernel, cave_walk: run };
   for (const seed of seeds) {
-    const expected = old.buildSinHashAndGrids(seed);
+    const expected = fallback.buildSinHashAndGrids(seed);
     const result = current.buildSinHashAndGrids(seed, caveWalker(native), sineTable());
     expect(run).toHaveBeenCalledTimes(2);
     run.mockClear();
@@ -44,7 +46,8 @@ it('produces every final modifier pixel with independent later passes for both p
 
 it('preserves the first pass state, including nonstandard MINSTD seeds and recursively shortened paths', async () => {
   const [raw, shader, kernel] = await inputs;
-  const reference = compiler(raw.replace("if (globalThis.PHASE_HOOK) globalThis.PHASE_HOOK('A', g);",
+  const caves = await browserTelescopeSource(raw, source);
+  const reference = compiler(caves!.code.replace("if (globalThis.PHASE_HOOK) globalThis.PHASE_HOOK('A', g);",
     'g.end = st.s; return;'), shader);
   for (const seed of seeds) {
     const begin = reference.minstdSeedAndStep(reference.gridSeedFromWorldSeed(seed));
@@ -56,6 +59,13 @@ it('preserves the first pass state, including nonstandard MINSTD seeds and recur
       expect(walk(reference.CAVES_SETUP[key], grid, state)).toBe(true);
       expect(state.s).toBe(expected.end);
       expect(Buffer.compare(Buffer.from(grid.data.buffer), Buffer.from(expected.data.buffer))).toBe(0);
+      // Noita 9dbd52c, emulated 0x868f70 through the end of phase A
+      // (0x869cf2). The first surface cave has 11 possible children.
+      if (seed === 491315506 && key === '$biome_winter') {
+        expect(state.s).toBe(1495607529);
+        expect(createHash('sha256').update(grid.data).digest('hex'))
+          .toBe('84741aa0c322d67416a4ba11a2e1ece49a50cc8855f696c525cc0a7a038c5274');
+      }
     }
   }
 });

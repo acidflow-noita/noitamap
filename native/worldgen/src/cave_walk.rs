@@ -203,7 +203,8 @@ fn generate(
             rng.next();
             children += rng.range(extra[0], extra[1]);
             if rng.roll(20.0) {
-                children += 2 - (rng.next() * 5.0) as i32;
+                // Noita subtracts a truncated negative draw, adding 2..6 children.
+                children += 2 + (rng.next() * 5.0) as i32;
             }
         }
         if rng.roll(50.0) {

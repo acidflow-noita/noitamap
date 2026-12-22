@@ -357,6 +357,10 @@ export function projectWorkerSpawns(packet, data, pw, short, elevators, seed, ng
     const hash = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
     if (hash !== '712888529fd4892039d1a0cde02a9df4e258b0dc4b1e78dad1bc5b756accc412')
       throw new Error(`Review changed Telescope cave caches: ${id}`);
+    // 0x869b67..0x869b7b multiplies by a negative unit before subtracting.
+    // This gives the same 2..6 extra branches as cave_walk.rs.
+    replaceExpected(/childs\.v \+= 2 - Math\.trunc\(u\(st\) \* 5\.0\)/,
+      'childs.v += 2 + Math.trunc(u(st) * 5.0)', 'surface cave branch count');
     // The Regular terrain worker may supply the exact first pass. Keep
     // the fork's later draws, structure lists and grid cache unchanged.
     replaceExpected(/function getModifierGrid\(worldSeed, key\)/,
