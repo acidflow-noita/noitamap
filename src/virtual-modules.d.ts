@@ -55,6 +55,7 @@ declare module "virtual:noitamap-eye-art" {
   export const messages: Record<string, string[]>;
 }
 declare module "virtual:noitamap-marker-atlas" {
+  export function startupIcon(path: string): string;
   export const filterIcons: Record<string, string>;
   export const collectedOrbIcon: string;
   export const sheetUrl: string;

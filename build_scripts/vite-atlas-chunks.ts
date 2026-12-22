@@ -74,6 +74,22 @@ const filters: Record<string, string> = {
   e: 'spell:exploding_deer', pi: 'pillar:pillar_part_secretall',
 };
 
+/** The search filters and orb pins request these tiny standalone files on
+ * every first visit. Keep the original encoded bytes, including alpha. */
+function startupIcons(root: string, watch: (file: string) => void) {
+  const files = [
+    'spatial_awareness/spatial_awareness_holy_mountain.png',
+    ...['bosses', 'orbs', 'alchemy-ap', 'alchemy-lc'].map(name => 'overlay-toggles/icon-' + name + '.webp'),
+    ...Array.from({ length: 11 }, (_, i) => 'orbs/orb_' + String(i).padStart(2, '0') + '.png'),
+  ];
+  return Object.fromEntries(files.map(file => {
+    const path = 'assets/icons/' + file, source = resolve(root, 'public', path);
+    watch(source);
+    const format = file.endsWith('.png') ? 'png' : 'webp';
+    return [path, 'data:image/' + format + ';base64,' + readFileSync(source).toString('base64')];
+  }));
+}
+
 /** Extract the exact first frames used by the filters and the collected
  * orb overlay. Reading the whole GPU sprite sheet back just for this icon
  * can stall the first map frame. */
@@ -155,6 +171,8 @@ export function atlasChunksPlugin(root: string) {
           export const revision = ${JSON.stringify(revision)};
           export const sheetRevision = ${JSON.stringify(sheetRevision)};
           export const collectedOrbIcon = ${JSON.stringify(collected)};
+          const embedded = ${JSON.stringify(startupIcons(root, file => this.addWatchFile(file)))};
+          export function startupIcon(path) { return Object.hasOwn(embedded, path) ? embedded[path] : path; }
           export const filterIcons = ${JSON.stringify(filters)};`;
       }
       if (id === ATLAS) {

@@ -3,6 +3,7 @@ import items from '../data/items.json';
 import bosses from '../data/bosses.json';
 import orbAreas from '../data/orb_areas.json';
 import orbs from '../data/orbs.json';
+import { startupIcon } from 'virtual:noitamap-marker-atlas';
 import spatialAwareness from '../data/spatial_awareness.json';
 import { assertElementById } from '../util';
 import spells from '../data/spells.json';
@@ -463,7 +464,7 @@ function createPOI(poi: PointOfInterest, overlayType?: OverlayKey): OSDOverlay {
     }
   } else if (icon) {
     const img = document.createElement('img');
-    img.src = icon;
+    img.src = startupIcon(icon);
     img.alt = name;
     img.className = 'pixelated-image';
     pin.appendChild(img);

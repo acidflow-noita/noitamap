@@ -4,7 +4,7 @@ import { WorldSearch } from "./world-search";
 import * as bootstrap from "../bootstrap";
 import { installSearchShortcut } from "./search-shortcut";
 import { getPoiPreviewItems } from "../telescope/poi-inventory";
-import { filterIcons } from "virtual:noitamap-marker-atlas";
+import { filterIcons, startupIcon } from "virtual:noitamap-marker-atlas";
 import { searchOverlays } from "../flexsearch";
 import { resetBiomeOverlays } from "../data_sources/overlays";
 import { isDynamicMap, type MapName } from "../data_sources/tile_data";
@@ -159,7 +159,7 @@ function appendAlchemyStubs(filterBox: HTMLElement): void {
     label.dataset.i18nProOnly = proOnlyKey;
 
     const img = document.createElement("img");
-    img.src = icons[kind];
+    img.src = startupIcon(icons[kind]);
     img.alt = kind.toUpperCase();
     img.classList.add("pixelated-image", "alchemy-filter-icon");
     img.draggable = false;
@@ -920,7 +920,7 @@ export class UnifiedSearch extends EventEmitter2 {
       filterCheckbox.dataset.filter = "true";
       filterLabel.appendChild(filterCheckbox);
       const filterIcon = document.createElement("img");
-      filterIcon.src = filter.iconSrc;
+      filterIcon.src = startupIcon(filter.iconSrc);
       filterIcon.alt = "";
       filterIcon.classList.add("pixelated-image");
       if (filter.type === "w") filterIcon.classList.add("filter-wand");
@@ -1932,7 +1932,7 @@ export class UnifiedSearch extends EventEmitter2 {
       filterCheckbox.dataset.filter = "true";
       filterLabel.appendChild(filterCheckbox);
       const filterIcon = document.createElement("img");
-      filterIcon.src = filter.iconSrc;
+      filterIcon.src = startupIcon(filter.iconSrc);
       filterIcon.alt = "";
       filterIcon.classList.add("pixelated-image");
       if (filter.type === "w") filterIcon.classList.add("filter-wand");

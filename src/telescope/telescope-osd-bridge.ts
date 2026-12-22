@@ -1,5 +1,5 @@
 import { wrapsCaveTexture } from "virtual:noitamap-telescope-asset-identity";
-import { collectedOrbIcon } from "virtual:noitamap-marker-atlas";
+import { collectedOrbIcon, startupIcon } from "virtual:noitamap-marker-atlas";
 import { eyeCanvas } from './eye-art';
 import { primeSearchText } from '../search/world-search';
 import { entranceBackdrops } from './entrance-backdrops';
@@ -5029,18 +5029,6 @@ function showOrbTooltip(
  */
 import orbsData from '../data/orbs.json';
 
-const _orbIconCache = new Map<string, string>(); // icon path → URL
-
-async function loadOrbIconByPath(iconPath: string): Promise<string | null> {
-  if (_orbIconCache.has(iconPath)) return _orbIconCache.get(iconPath)!;
-  // Don't fetch — that goes through CSP `connect-src` (which is `'none'` in
-  // production) and breaks orb rendering on FF/Debian. <img src> uses
-  // `img-src` instead and is always allowed. The browser caches it.
-  const url = `./${iconPath}`;
-  _orbIconCache.set(iconPath, url);
-  return url;
-}
-
 const ORB_OVERLAY_UNLOCK_KEYS = [
   'sea_lava',
   'crumbling_earth',
@@ -5082,10 +5070,6 @@ async function addOrbOverlays(
   const dynamicOrbs = orbsData.filter((orb: any) => orb.maps && orb.maps.includes('dynamic-main-branch'));
   if (dynamicOrbs.length === 0) return;
 
-  // Pre-load all spell orb icons
-  await Promise.all(dynamicOrbs.map((orb: any) => loadOrbIconByPath(orb.icon)));
-  if (!isCurrent()) return;
-
   // Build unlock set for collected detection
   const unlockSet = !isDaily && unlocks ? new Set(unlocks) : null;
 
@@ -5113,7 +5097,7 @@ async function addOrbOverlays(
     }
 
     // Use empty orb icon (item:orbs/orb) for collected, spell icon for uncollected
-    const iconUrl = isCollected && emptyOrbUrl ? emptyOrbUrl : _orbIconCache.get(orb.icon);
+    const iconUrl = isCollected && emptyOrbUrl ? emptyOrbUrl : startupIcon(orb.icon);
     if (!iconUrl) continue;
 
     const x = orb.x;

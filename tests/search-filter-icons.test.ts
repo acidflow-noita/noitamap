@@ -1,8 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { decode } from 'fast-png';
 import { expect, it } from 'vitest';
-import { collectedOrbIcon, filterIcons } from 'virtual:noitamap-marker-atlas';
+import { collectedOrbIcon, filterIcons, startupIcon } from 'virtual:noitamap-marker-atlas';
+import orbs from '../src/data/orbs.json';
 import { FIRST_FRAME_SIZE } from '../src/telescope/marker-projection';
+
+it('delivers the original files for dynamic orb pins and the remaining startup filters', () => {
+  const paths = [
+    ...orbs.filter(orb => orb.maps.includes('dynamic-main-branch')).map(orb => orb.icon),
+    'assets/icons/spatial_awareness/spatial_awareness_holy_mountain.png',
+    ...['bosses', 'orbs', 'alchemy-ap', 'alchemy-lc'].map(name => 'assets/icons/overlay-toggles/icon-' + name + '.webp'),
+  ];
+  expect(paths).toHaveLength(16);
+  for (const path of paths) {
+    const mime = path.endsWith('.png') ? 'png' : 'webp';
+    expect(startupIcon(path)).toBe('data:image/' + mime + ';base64,' + readFileSync('public/' + path).toString('base64'));
+  }
+  expect(startupIcon('assets/icons/spells/light_bullet.png')).toBe('assets/icons/spells/light_bullet.png');
+});
 
 it('preserves filter icons and the collected orb, including first-frame crops and transparent RGB', () => {
   const sheet = decode(readFileSync('public/assets/spritesheet.png'));
