@@ -24,6 +24,24 @@ it('shares only identical content-hashed helpers and isolates worker-specific so
     .not.toBe(scene.outputOptions({ sourcemap: true }).sourcemapFileNames);
 });
 
+it('reuses a worker shell only for a pure redirect without source maps', () => {
+  const plugin = worker('pw-worker');
+  const fileName = 'build/pw-worker-initial-unique.js';
+  function emit(extra = '', sourcemap = false) {
+    const entry = { type: 'chunk', fileName: 'build/pw-worker-entry.js', isEntry: true,
+      imports: [fileName], code: 'import"./pw-worker-initial-unique.js";' + extra };
+    const shell = { type: 'chunk', name: 'shell', fileName, imports: ['codec.js'],
+      dynamicImports: ['scanner.js'], modules: {}, code: 'self.onmessage = load;' };
+    const bundle = { [entry.fileName]: entry, [fileName]: shell };
+    plugin.generateBundle({ sourcemap }, bundle);
+    return Object.values(bundle);
+  }
+  expect(emit()).toEqual([expect.objectContaining({ isEntry: true, fileName,
+    imports: ['codec.js'], dynamicImports: ['scanner.js'], code: 'self.onmessage = load;' })]);
+  expect(emit('install();')).toHaveLength(2);
+  expect(emit('', true)).toHaveLength(2);
+});
+
 it('retains the dynamic loading boundaries for worker shims, templates and the two forks', () => {
   const plugin = worker('pw-worker');
   const template = "import('noita-telescope-full-pixels/generator_config.js')";

@@ -287,6 +287,12 @@ describe("browser build boundaries", () => {
     });
     expect(warnings).toEqual([]);
     const output = result.output as any[];
+    for (const role of ['pw-worker', 'scene-art-worker', 'instant-terrain-worker', 'cpu-terrain-worker']) {
+      const entries = output.filter(file => file.fileName.startsWith('build/' + role + '-'));
+      expect(entries, role).toHaveLength(1);
+      expect(entries[0].fileName, role).toMatch(/-initial-[\w-]+\.js$/);
+      expect(entries[0].source.length, role).toBeGreaterThan(1000);
+    }
     // Check the deployed stylesheet order, including unbundled public links.
     // Vite moves bundled CSS links to the end of <head>; that used to register
     // `custom` before Bootstrap's `components` and override badge sizing/theme.

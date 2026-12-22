@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { relative, resolve } from 'node:path';
+import { basename, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 const plans = {
@@ -132,6 +132,8 @@ export function workerChunks(root: string): Plugin {
       return { ...output,
         ...(group && { codeSplitting: workerGroups(role!) }),
         chunkFileNames(chunk) {
+          if (group && !output.sourcemap && chunk.name === 'shell')
+            return `${assetsDir}/${role}-initial-[hash].js`;
           // Different worker builds can produce identical chunks with distinct
           // sourceMappingURLs. Share immutable chunks only without source maps.
           const shared = group && !output.sourcemap && sharedNames.has(chunk.name);
@@ -139,6 +141,21 @@ export function workerChunks(root: string): Plugin {
         },
         sourcemapFileNames: `${assetsDir}/worker-${workerId}-[name]-[hash].js.map`,
       };
+    },
+    generateBundle(options, bundle) {
+      if (!role || options.sourcemap) return;
+      const entry = Object.values(bundle).find(file => file.type === 'chunk' && file.isEntry);
+      if (entry?.type !== 'chunk' || entry.imports.length !== 1) return;
+      const shell = bundle[entry.imports[0]];
+      if (shell?.type !== 'chunk' || shell.name !== 'shell' ||
+          !shell.fileName.startsWith(`${assetsDir}/${role}-initial-`) ||
+          entry.code.trim() !== `import"./${basename(shell.fileName)}";`) return;
+      // Rolldown can emit a worker entry containing only a side-effect
+      // import. Start the already hashed module directly. Keep its URL so
+      // later imports share the same module and never run the shim twice.
+      delete bundle[shell.fileName];
+      Object.assign(entry, { fileName: shell.fileName, code: shell.code,
+        imports: shell.imports, dynamicImports: shell.dynamicImports, modules: shell.modules });
     },
   };
 }
