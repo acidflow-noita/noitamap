@@ -168,18 +168,20 @@ describe('map navigation UI during camera movement', () => {
     const script = transpileModule(source.slice(start, end), { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
     let map = 'dynamic-main-branch', callback: (state: any) => void = () => {};
     const url = vi.fn(), search = vi.fn(), toolbar = vi.fn(), selector = vi.fn(), clear = vi.fn();
-    const runPriority = vi.fn(async () => {}), reportAvailable = vi.fn();
+    const runPriority = vi.fn(async () => {}), reportAvailable = vi.fn(), announcements = vi.fn();
     new Function('app', 'debouncedUpdateURL', 'debouncedViewportNotify', 'updateDynamicUIVisibility',
       'updateMapSelectorText', 'clearDynamicMap', 'unifiedSearch', 'pendingDynamicSeed', 'dynamicOpts',
-      'runDynamicMap', 'runDynamicMapWithPriority', 'spawnSharing', 'poiContextReady', 'drawingDailyRequest', 'isDynamicMap', 'setSeedReportAvailable', script)(
+      'runDynamicMap', 'runDynamicMapWithPriority', 'spawnSharing', 'poiContextReady', 'drawingDailyRequest', 'isDynamicMap', 'setSeedReportAvailable', 'allowAnnouncements', script)(
       { getMap: () => map, on: (_name: string, fn: typeof callback) => { callback = fn; }, osd: {} },
-      url, search, toolbar, selector, clear, { setDynamicPOIs: vi.fn(), setIndexingState: vi.fn() }, null, {}, vi.fn(), runPriority, undefined, true, undefined, isDynamicMap, reportAvailable);
+      url, search, toolbar, selector, clear, { setDynamicPOIs: vi.fn(), setIndexingState: vi.fn() }, null, {}, vi.fn(), runPriority, undefined, true, undefined, isDynamicMap, reportAvailable, announcements);
     for (let frame = 0; frame < 180; frame++) callback({ map, pos: { x: frame, y: 0, zoom: 0.001 }, seed: frame < 90 ? 1 : 2 });
     expect(url).toHaveBeenCalledTimes(180); expect(search).toHaveBeenCalledTimes(180);
     expect(toolbar).toHaveBeenCalledExactlyOnceWith(map); expect(selector).toHaveBeenCalledExactlyOnceWith(map);
     expect(clear).not.toHaveBeenCalled();
+    expect(announcements).not.toHaveBeenCalled();
     map = getAllMapDefinitions().find(([key]) => !isDynamicMap(key))![0];
     callback({ map, pos: { x: 0, y: 0, zoom: 1 } });
+    expect(announcements).toHaveBeenCalledExactlyOnceWith(true);
     expect(clear).toHaveBeenCalledOnce(); expect(toolbar).toHaveBeenCalledTimes(2); expect(selector).toHaveBeenLastCalledWith(map);
     map = 'dynamic-main-branch';
     callback({ map }); callback({ map, pos: { x: 1, y: 0, zoom: 1 } });
