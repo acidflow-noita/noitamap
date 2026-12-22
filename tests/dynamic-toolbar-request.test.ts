@@ -257,6 +257,26 @@ describe('toolbar state follows the current map request', () => {
     expect(requests.mock.calls).toEqual([[true], [false]]);
   });
 
+  it('only reports the active submitted seed failure to the document recovery handler', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const report = vi.fn(), watch = vi.fn((_signal: AbortSignal) => report);
+    vi.stubGlobal('__noitamapSeedRecovery', watch);
+    const failure = new TypeError('Failed to fetch dynamically imported module: /build/full-pixel-telescope-exports-test.js');
+    vi.mocked(engine.initTelescope).mockRejectedValueOnce(failure);
+    edit('42');
+    button(controls[0]).click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(watch).toHaveBeenCalledOnce();
+    const signal = watch.mock.calls[0][0];
+    expect(signal.aborted).toBe(false);
+    expect(report).toHaveBeenCalledWith(failure);
+    const next = map.runDynamicMap(43, true, opts);
+    expect(signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(0); await next;
+    expect(watch).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenCalledOnce();
+  });
+
   it('releases the current controls on a pipeline error and permits a retry', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(engine.initTelescope).mockRejectedValueOnce(new Error('controlled asset failure'));

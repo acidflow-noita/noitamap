@@ -18,8 +18,53 @@ function start(version: string, mime = 'application/javascript') {
   install(dom, dom, { origin, href: origin + '/?x=4869&y=10723', reload }, { onLine: true },
     { getItem: stored.get.bind(stored), setItem: stored.set.bind(stored) }, fetch, DOMParser);
   const fail = (message: string) => dom.dispatchEvent(Object.assign(new Event('vite:preloadError'), { payload: new TypeError(message) }));
-  return { dom, fetch, reload, fail };
+  const submit = (signal: AbortSignal) => {
+    dom.dispatchEvent(new Event('pointerdown'));
+    return (dom as unknown as Window).__noitamapSeedRecovery!(signal);
+  };
+  return { dom, fetch, reload, fail, submit };
 }
+
+it('recovers a submitted seed after a temporary missing generator module', async () => {
+  vi.useFakeTimers();
+  try {
+    const { fetch, reload, fail, submit } = start('previous');
+    const report = submit(new AbortController().signal);
+    const message = 'Failed to fetch dynamically imported module: ' + decoder;
+    fail(message); // Optional preloads after an interaction cannot trigger a reload.
+    report(new Error('generation error'));
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockResolvedValueOnce(new Response(entry('previous')))
+      .mockResolvedValueOnce(new Response('', { status: 404 }));
+    report(new TypeError(message));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(reload).not.toHaveBeenCalled();
+    await vi.runAllTimersAsync();
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual(['/', decoder, decoder]);
+    expect(reload).toHaveBeenCalledOnce();
+    submit(new AbortController().signal)(new TypeError(message));
+    await vi.runAllTimersAsync();
+    expect(reload).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(['input', 'wheel', 'abort'])('preserves newer work on %s during a seed retry', async action => {
+  vi.useFakeTimers();
+  try {
+    const { dom, fetch, reload, submit } = start('previous');
+    const request = new AbortController();
+    const report = submit(request.signal);
+    fetch.mockResolvedValueOnce(new Response(entry('previous')))
+      .mockResolvedValueOnce(new Response('', { status: 404 }));
+    report(new TypeError('error loading dynamically imported module: ' + decoder));
+    await vi.advanceTimersByTimeAsync(100);
+    if (action === 'abort') request.abort();
+    else dom.dispatchEvent(new Event(action));
+    await vi.runAllTimersAsync();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(reload).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
 
 it('recovers a missing startup module across releases with the map URL intact', async () => {
   const { dom, fetch, reload } = start('next');

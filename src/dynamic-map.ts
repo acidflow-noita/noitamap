@@ -70,6 +70,12 @@ import { gameTranslator } from "./game-translations/translator";
 
 // ─── Types & state ───────────────────────────────────────────────────────────
 
+declare global {
+  interface Window {
+    __noitamapSeedRecovery?: (signal: AbortSignal) => (error: unknown) => void;
+  }
+}
+
 export interface DynamicMapOptions {
   /** A submitted number, distinct from a URL, mod handoff or Daily button. */
   fromSeedInput?: boolean;
@@ -327,6 +333,7 @@ async function runDynamicMapRequest(
 ): Promise<GenerationResult | null> {
   const { viewer, onLoadingChange, onPOIsReady, onSeedResolved } = opts;
   const signal = dynamicRequestSignal();
+  const recoverImport = opts.fromSeedInput ? window.__noitamapSeedRecovery?.(signal) : undefined;
   const runStarted = performance.now();
   scenePrefetchLifetime?.abort();
   scenePrefetchLifetime = undefined;
@@ -896,8 +903,10 @@ async function runDynamicMapRequest(
     return result;
   } catch (err) {
     if (myToken === generationToken) clearOpeningCamera(viewer);
-    if (myToken === generationToken && (err as Error)?.name !== "AbortError")
+    if (myToken === generationToken && (err as Error)?.name !== "AbortError") {
       console.error("[DynamicMap] Pipeline failed:", err);
+      recoverImport?.(err);
+    }
     return null;
   } finally {
     finishInputSample?.();

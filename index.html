@@ -7,21 +7,25 @@
         // Keep this in the document so it also handles a missing entry module.
         const entrySelector = 'script[type="module"][src^="/build/map-entry-"]';
         const storageKey = 'noitamap:module-recovery';
-        let checking = false;
-        // A lazy import can fail after the visitor has already started
-        // using the map. Stop automatic reloads on the first interaction.
+        // Startup and each explicit Generate action own separate checks.
+        // Stop on any subsequent interaction, including edits during a probe.
         const actions = ['pointerdown', 'keydown', 'wheel', 'input', 'pagehide', 'popstate'];
-        let cancelled = false;
-        const cancel = () => {
-          cancelled = true;
-          for (const name of actions) window.removeEventListener(name, cancel, true);
-        };
-        for (const name of actions) window.addEventListener(name, cancel, { capture: true, passive: true });
+        function watch(signal) {
+          const state = { failures: new Set(), cancelled: false, checking: false };
+          const cancel = () => {
+            state.cancelled = true;
+            signal?.removeEventListener('abort', cancel);
+            for (const name of actions) window.removeEventListener(name, cancel, true);
+          };
+          signal?.addEventListener('abort', cancel, { once: true });
+          for (const name of actions) window.addEventListener(name, cancel, { capture: true, passive: true });
+          return state;
+        }
+        const startup = watch();
         // A missing dependency can also fail the entry script. Browsers
         // report these together, in either order, during the document check.
-        const failures = new Set();
         const localAsset = url => url.origin === location.origin && /^\/build\/[\w./-]+\.(js|css)$/.test(url.pathname);
-        function missingImports() {
+        function missingImports(failures) {
           // A rejected import can name a successful parent (main.js) when
           // the 404 was actually one of its dependencies.
           for (const resource of window.performance?.getEntriesByType?.('resource') ?? []) {
@@ -33,9 +37,10 @@
         // During a rollout a new HTML document can reach this edge before
         // one of its hashed files. Only a 404 on that same local asset
         // merits another probe. Never refresh over a user's new input.
-        async function available(current) {
+        async function available(current, failures) {
           const verified = new Set();
-          for (const delay of [0, 400, 1500, 4000, 8000]) {
+          // Keep the five-probe limit. Some files lag the document by 20s.
+          for (const delay of [0, 400, 1500, 5000, 14000]) {
             if (delay) await new Promise(resolve => setTimeout(resolve, delay));
             for (const failedURL of failures) {
               if (!current()) return false;
@@ -50,19 +55,20 @@
               await asset.arrayBuffer();
               verified.add(failedURL);
             }
-            missingImports();
+            missingImports(failures);
             if (verified.size === failures.size) return true;
           }
           return false;
         }
-        async function recover(failedURL) {
+        async function recover(failedURL, state = startup) {
           const entry = document.querySelector(entrySelector);
-          if (cancelled || !entry || !navigator.onLine) return;
+          if (state.cancelled || !entry || !navigator.onLine) return;
+          const { failures } = state;
           if (failedURL) failures.add(failedURL);
-          if (checking) return;
-          checking = true;
+          if (state.checking) return;
+          state.checking = true;
           const original = location.href;
-          const current = () => !cancelled && navigator.onLine && location.href === original;
+          const current = () => !state.cancelled && navigator.onLine && location.href === original;
           try {
             const page = await fetch('/', { cache: 'no-store' });
             if (!page.ok) return;
@@ -74,7 +80,7 @@
             if (previous === attempt) return;
             let receipt = attempt;
             if (next === entry.getAttribute('src')) {
-              missingImports();
+              missingImports(failures);
               // Loading the entry can reveal a second set of lazy imports.
               // Retry only a new failure, then close the recovery window
               // for this build even if more dependencies fail.
@@ -86,7 +92,7 @@
               }
               // The release is current. Replace a cached HTML response only if
               // the server can now supply the missing module or stylesheet.
-              if (!failures.size || !await available(current)) return;
+              if (!failures.size || !await available(current, failures)) return;
               if (!retried) receipt = prefix + [...failures].map(file => new URL(file, location.href).pathname).join('|');
             }
             if (!current()) return;
@@ -96,18 +102,25 @@
             // Keep the normal error and manual retry when offline or storage is unavailable.
           } finally {
             failures.clear();
-            checking = false;
+            state.checking = false;
           }
         }
         window.addEventListener('error', event => {
           const asset = event.target;
           if (asset?.matches?.('script[type="module"][src],link[rel="modulepreload"][href]')) void recover(asset.src || asset.href);
         }, true);
-        window.addEventListener('vite:preloadError', event => {
-          const message = event.payload?.message || '';
+        function failedImport(error, state) {
+          const message = error?.message || '';
           if (/dynamically imported module|importing a module script failed|unable to preload css/i.test(message))
-            void recover(message.match(/(?:https?:\/\/[^\s"'<>]+)?\/build\/[\w./-]+\.(?:js|css)\b/)?.[0]);
-        });
+            void recover(message.match(/(?:https?:\/\/[^\s"'<>]+)?\/build\/[\w./-]+\.(?:js|css)\b/)?.[0], state);
+        }
+        window.addEventListener('vite:preloadError', event => failedImport(event.payload, startup));
+        // Optional imports must never reload an active map. Only the
+        // submitted generation's terminal error can use this callback.
+        window.__noitamapSeedRecovery = signal => {
+          const state = watch(signal);
+          return error => failedImport(error, state);
+        };
       })();
     </script>
     <script data-cfasync="false" defer fetchpriority="high"
