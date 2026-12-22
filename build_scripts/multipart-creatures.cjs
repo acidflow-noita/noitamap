@@ -429,7 +429,12 @@ async function multipartCreatures(zip) {
     }
     const pose = compose(id, layers);
     pose.multipartVersion = 4;
-    if (id.startsWith('wraith')) alignFeet(pose, original, 0);
+    // The glowing and storm variants spawn with the anchor inside the
+    // ledge. Their collision box starts six pixels above that anchor.
+    if (id.startsWith('wraith')) {
+      const top = Number(components(base, 'CharacterDataComponent')[0].attrs.collision_aabb_min_y);
+      alignFeet(pose, original, id === 'wraith' ? 0 : top);
+    }
     variants.push(pose);
   }
   return result.concat(variants);

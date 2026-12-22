@@ -127,7 +127,12 @@ it('holds the old foot line for hanging tentacles and lifts the laser shooter cl
       if (alpha(x, y)) { newPixels++; last = y - frame.oy!; }
     }
     expect(newPixels, key).toBeGreaterThan(oldPixels);
-    expect(last, key).toBe(key === 'enemy:lasershooter' || key.startsWith('enemy:wraith') ? 0 : runs.at(-2)! - oy);
+    if (key === 'enemy:wraith_glowing' || key === 'enemy:wraith_storm') {
+      // Daily 491315506, (1214,11536). The engraved platform begins at 11531.
+      expect(11536 + last, key).toBe(11530);
+    } else {
+      expect(last, key).toBe(key === 'enemy:lasershooter' || key === 'enemy:wraith' ? 0 : runs.at(-2)! - oy);
+    }
   }
   expect(atlas['enemy:tentacles'].multipart).toBeUndefined();
   expect(atlas['enemy:tentacles_test'].multipart).toBeUndefined();
