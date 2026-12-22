@@ -145,8 +145,8 @@ it('keeps the filtered OSD painter during immediate movement and returns to the 
   const zoom = f.below.viewport.getZoom(true);
   f.below.viewport.getZoom = () => zoom;
   f.cost(20);
-  change(); f.draw(); change(); f.draw();
-  expect(f.pass.visible).toBe(false);
+  // A large filtered canvas splits on the first input, even if there
+  // was no stationary frame to measure before the wheel event.
   change(); f.draw();
   expect(f.pass.visible).toBe(true);
   expect(f.pass.combined).toBe(false);

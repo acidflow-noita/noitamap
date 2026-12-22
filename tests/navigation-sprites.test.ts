@@ -290,6 +290,18 @@ it('only batches a wide footprint, including at fractional zoom and on a larger 
   f.viewer.isAnimating = () => false;
   at(.1499);
   expect(reduced).toHaveBeenCalledTimes(5);
+  // At 4K this camera still contains more than 96 million world
+  // pixels. Keep both batches on the GPU during the wheel burst.
+  f.viewer.isAnimating = () => true;
+  regular.mockImplementation(() => {
+    for (const { source } of f.items) expect(drawNavigationSprites(f.ctx, source)).toBe(true);
+  });
+  at(.2);
+  expect(gl.surface.style.visibility).toBe('visible');
+  expect(reduced).toHaveBeenCalledTimes(5);
+  at(.3);
+  expect(gl.surface.style.visibility).toBe('hidden');
+  expect(reduced).toHaveBeenCalledTimes(6);
   f.overlay.destroy();
 });
 

@@ -1,11 +1,18 @@
 import { NearestTiles } from './nearest-tiles';
+import { FilteredTiles } from './filtered-tiles';
 import { filtersReducedImages } from './navigation-sprite-shaders';
+import { isLightMode } from '../light-mode';
 declare const OpenSeadragon: any;
 type Target = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 type Rect = { x: number; y: number; width: number; height: number };
 type Raster = (this: any, items: any[]) => void;
 
 const filtering = new WeakMap<object, boolean>();
+function allowTileCache() {
+  const nav = globalThis.navigator as Navigator & { deviceMemory?: number };
+  return typeof WebGL2RenderingContext !== 'undefined' && !isLightMode() && !!nav &&
+    !nav.maxTouchPoints && nav.hardwareConcurrency >= 4 && (nav.deviceMemory ?? 4) >= 4;
+}
 function filteredCanvas(viewer: object) {
   let reduced = filtering.get(viewer);
   if (reduced === undefined) {
@@ -26,6 +33,10 @@ export class NavigationUnderlay {
   private sky?: HTMLCanvasElement;
   private bounds?: Rect;
   private tiles?: NearestTiles;
+  private accelerated?: FilteredTiles;
+  private softwareOnly = false;
+  private transition = false;
+  private idle?: number;
   private filtered?: boolean;
   private cameraChanged = false;
   private change = () => { this.cameraChanged = true; };
@@ -60,6 +71,7 @@ export class NavigationUnderlay {
     if (!canvas.parentElement || canvas.width * canvas.height < 1500000 || !filteredCanvas(viewer)) return;
     const pass = new NavigationUnderlay(drawer, canvas);
     pass.filtered = true;
+    pass.transition = true;
     return pass;
   }
 
@@ -79,12 +91,17 @@ export class NavigationUnderlay {
         this.unsupported = true;
         return;
       }
-      // Firefox may filter reductions even with smoothing disabled. Keep
-      // its software tile sampler intact and let CSS add the GPU sky. A
-      // drawImage from the sketch into this surface would read it back.
+      // Keep the native tile samples and let CSS add the sky. Reading
+      // that sketch back into the software pass can stall each frame.
       if (!this.filtered) this.tiles = new NearestTiles(width, height);
-      const canvas = document.createElement('canvas');
-      const context = canvas.getContext('2d', this.filtered ? { willReadFrequently: true } : undefined);
+      if (this.filtered && !this.softwareOnly && width * height > 4 * 1024 * 1024 &&
+          this.below.context && allowTileCache()) {
+        try { this.accelerated = FilteredTiles.acquire(this.below.viewer, width, height, this.transition); }
+        catch { this.softwareOnly = true; }
+      }
+      const canvas = this.accelerated?.canvas ?? document.createElement('canvas');
+      const context = this.accelerated ? this.below.context :
+        canvas.getContext('2d', this.filtered ? { willReadFrequently: true } : undefined);
       if (!context) { this.unsupported = true; return; }
       // On nearest-sampling backends, avoid two transparent uploads at 4K.
       this.combine = !this.filtered && width * height > 4 * 1024 * 1024;
@@ -95,8 +112,26 @@ export class NavigationUnderlay {
       if (this.combine) stack.style.isolation = 'auto';
       canvas.style.cssText = this.background.style.cssText;
       canvas.addEventListener('contextrestored', this.reset);
+      if (this.accelerated) canvas.addEventListener('webglcontextlost', this.reset);
       stack.append(canvas);
       const map = this.map = Object.assign(Object.create(this.below), { _renderingTarget: canvas, context });
+      const tiles = this.accelerated;
+      if (tiles) {
+        map._prepareNewFrame = () => tiles.begin();
+        map._drawTile = (tile: any, item: any, sketch: boolean, ...rest: any[]) => {
+          if (sketch) return this.below._drawTile.call(map, tile, item, sketch, ...rest);
+          if (!tile.loaded || tile.opacity !== 1 || tile.hasTransparency || tile.flipped || rest[0] || rest[1])
+            throw Error('Unexpected tile transform');
+          const rendered = map.getDataToDraw(tile);
+          if (!rendered) return;
+          const image = rendered.canvas, ratio = OpenSeadragon.pixelDensityRatio || 1;
+          context.save();
+          try { map._raiseTileDrawingEvent(item, context, tile, rendered); }
+          finally { context.restore(); }
+          tiles.add(image, tile.position.x * ratio, tile.position.y * ratio, tile.size.x * ratio, tile.size.y * ratio,
+            Math.min(image.width, tile.sourceBounds?.width ?? Infinity), Math.min(image.height, tile.sourceBounds?.height ?? Infinity));
+        };
+      }
       if (!this.filtered) map._drawTile = (tile: any, item: any, sketch: boolean, ...rest: any[]) => {
         if (sketch || !tile.loaded || tile.opacity !== 1 || tile.hasTransparency || tile.flipped || rest[0] || rest[1])
           return this.below._drawTile.call(map, tile, item, sketch, ...rest);
@@ -133,6 +168,41 @@ export class NavigationUnderlay {
 
   get visible() { return !!this.stack?.parentElement; }
   get combined() { return this.priorVisibility !== undefined; }
+
+  private cancelWarmup() {
+    if (this.idle === undefined) return;
+    cancelIdleCallback(this.idle);
+    this.idle = undefined;
+  }
+
+  private warmup(items: any[], width: number, height: number) {
+    if (this.idle !== undefined || this.map || this.transition || this.softwareOnly || !allowTileCache() ||
+        typeof requestIdleCallback !== 'function' || typeof cancelIdleCallback !== 'function') return;
+    const step = (deadline: IdleDeadline) => {
+      this.idle = undefined;
+      if (document.hidden || this.cameraChanged || this.below.viewer.isAnimating?.() ||
+          width !== this.background.width || height !== this.background.height) return;
+      if (!this.accelerated) {
+        if (deadline.timeRemaining() < 4) { this.idle = requestIdleCallback(step); return; }
+        this.prepare(width, height);
+        if (!this.accelerated) return;
+      }
+      const tiles = this.accelerated;
+      const end = performance.now() + 3;
+      while (queue.length && deadline.timeRemaining() > 1 && performance.now() < end) {
+        const tile = queue.pop();
+        if (!tile.loaded || tile.processing) continue;
+        const image = this.below.getDataToDraw(tile)?.canvas;
+        if (image) {
+          try { tiles.upload(image); }
+          catch { return; }
+        }
+      }
+      if (queue.length) this.idle = requestIdleCallback(step);
+    };
+    const queue = items.flatMap(item => item.lastDrawn?.map(({ tile }: any) => tile) ?? []);
+    this.idle = requestIdleCallback(step);
+  }
 
   private hide() {
     if (this.priorVisibility !== undefined) {
@@ -171,8 +241,8 @@ export class NavigationUnderlay {
     this.starting = false;
     const { width, height } = this.background;
     const pixels = width * height, scale = vp.getZoom(true) * width;
-    // One extra screen canvas, bounded to 32 MiB of RGBA. The sketch
-    // already belongs to OSD. Skip smaller surfaces and close-ups.
+    // One extra screen canvas, bounded to 32 MiB of RGBA. The optional
+    // desktop tile cache has its own limit. The sky sketch belongs to OSD.
     const eligible = !this.unsupported && !document.hidden && pixels >= 1500000 && pixels <= 8 * 1024 * 1024
       && Math.max(width, height) <= 8192 && scale < .5 && !vp.getFlip() && !vp.getRotation(true);
     if (this.map && (!eligible || width !== this.map.canvas.width || height !== this.map.canvas.height)) this.clear();
@@ -184,7 +254,8 @@ export class NavigationUnderlay {
     }
     // Only the known neutral sky, opaque captures and additive sky in
     // that order can share the sky sketch. Keep custom layers on OSD.
-    if (this.filtered === undefined && (changed || this.slow >= 2)) this.filtered = filteredCanvas(this.below.viewer);
+    const large = pixels > 4 * 1024 * 1024;
+    if (this.filtered === undefined && (large || changed || this.slow >= 2)) this.filtered = filteredCanvas(this.below.viewer);
     // An incoming sky can coexist with its predecessor until its tiles
     // arrive. CanvasDrawer ignores these zero-opacity layers as well.
     const layers = this.filtered ? items.filter(item => item.opacity !== 0) : items;
@@ -199,7 +270,8 @@ export class NavigationUnderlay {
     const moving = this.filtered ? changed : (starting || this.below.viewer.isAnimating?.()) &&
       (vp.getZoom(true) !== vp.getZoom(false) || vp.getCenter(true).x !== vp.getCenter(false).x
         || vp.getCenter(true).y !== vp.getCenter(false).y);
-    if (ready && moving && this.slow >= 2) {
+    if (moving) this.cancelWarmup();
+    if (ready && moving && (this.slow >= 2 || (this.filtered && large))) {
       const map = this.prepare(width, height);
       if (map && !map.context.isContextLost?.() && !map.sketchContext?.isContextLost?.()) {
         if (!this.visible) {
@@ -211,7 +283,15 @@ export class NavigationUnderlay {
         }
         this.tiles?.reset();
         this.bounds = undefined;
-        original.call(map, layers.slice(0, split));
+        try {
+          original.call(map, layers.slice(0, split));
+          this.accelerated?.finish();
+        } catch (error) {
+          if (!this.accelerated) throw error;
+          this.softwareOnly = true;
+          this.clear();
+          return original.call(this.below, items);
+        }
         if (this.sky) this.sky.style.display = this.bounds ? 'block' : 'none';
         original.call(this.below, layers.slice(split));
         // Keep the original biome raster and submit both layers on the
@@ -229,6 +309,7 @@ export class NavigationUnderlay {
     if (ready) {
       const slow = performance.now() - t > (this.filtered ? 11 : Math.max(11, pixels / 210000));
       this.slow = Math.max(0, Math.min(3, this.slow + (slow ? 1 : -1)));
+      if (slow && this.filtered && large && !moving && !this.map) this.warmup(layers.slice(0, split - 1), width, height);
     }
   }
 
@@ -247,11 +328,17 @@ export class NavigationUnderlay {
 
   clear() {
     this.starting = this.cameraChanged = false;
+    this.cancelWarmup();
     this.hide();
     if (this.map) {
       this.map.canvas.removeEventListener('contextrestored', this.reset);
-      this.map.canvas.width = this.map.canvas.height = 0;
+      if (this.accelerated) {
+        this.map.canvas.removeEventListener('webglcontextlost', this.reset);
+        if (this.softwareOnly) this.accelerated.destroy();
+        else this.accelerated.retire(this.below.viewer);
+      } else this.map.canvas.width = this.map.canvas.height = 0;
     }
+    this.accelerated = undefined;
     this.releaseSky();
     this.stack = undefined;
     this.bounds = undefined;

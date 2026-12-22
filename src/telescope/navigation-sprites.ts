@@ -185,7 +185,8 @@ export class NavigationSprites {
     // The atlas has one transparent pixel between entries. Below half size
     // the sample at an antialiased edge can reach beyond that gutter.
     const native = scale <= .5 ? exact : draw;
-    if (scale > 0.15) {
+    const wide = canvas.width * canvas.height >= BATCH_AREA * scale * scale;
+    if (scale > 0.15 && (!wide || scale > .28)) {
       // A single wheel burst can cross this boundary repeatedly. Keep the
       // current pair of GPU atlases until OSD settles or the layers change.
       // Close views still draw their original Canvas artwork on every frame.
@@ -206,7 +207,6 @@ export class NavigationSprites {
       this.warmup(a, b);
     }
     const current = vp.getCenter(true), target = vp.getCenter(false);
-    const wide = canvas.width * canvas.height >= BATCH_AREA * scale * scale;
     const atTarget = vp.getZoom(true) === vp.getZoom(false) && current.x === target.x && current.y === target.y;
     // OSD also announces an animation when a layer opens. If the worker
     // already painted this exact camera, leave atlas uploads for idle time.
