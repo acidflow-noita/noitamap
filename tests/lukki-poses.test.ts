@@ -1,10 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import JSZip from 'jszip';
+import { decode } from 'fast-png';
+import { decodePngToRgba } from '../src/telescope/png-decode';
 import source from '../src/data/atlas.json';
 import { type AtlasEntry, projectMarkerGroup, touchesMarker } from '../src/telescope/marker-projection';
 import { MarkerStream } from '../src/telescope/marker-member';
 import { restoreMarkers } from '../src/telescope/marker-records';
-import { drawMarkerLayers } from '../src/telescope/marker-layers';
+import { drawMarkerLayers, markerLayerCapacity } from '../src/telescope/marker-layers';
+import { footholdMask } from '../src/telescope/lukki-scenes';
+import { encodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
+import type { StaticTerrainMask } from '../src/telescope/static-terrain-mask';
 import { lukkiInput, placeLukki, type LukkiInput } from '../src/telescope/lukki-poses';
 import { readLukkiPoses, saveLukkiPoses } from '../src/telescope/lukki-records';
 import { contactTable, directions, extensions, legShape, limbJoint } from '../src/telescope/lukki-shape.js';
@@ -17,7 +23,7 @@ const kernel = new WebAssembly.Instance(new WebAssembly.Module(readFileSync('src
 const species = Object.keys(atlas).filter(key => atlas[key].lukki);
 const x = 240, y = 240;
 const spawn = (key: string, pw = 0, size = 70) => ({ type: 'enemies', biome: 'rainforest', x, y,
-  items: [{ type: 'entity', x: x + pw * size * 512, y, entity: key.slice(6), id: 'unchanged' }] });
+  items: [{ type: 'entity', x: x + pw * Math.floor(size * 512 / 10) * 10, y, entity: key.slice(6), id: 'unchanged' }] });
 
 function field(solid: (x: number, y: number) => boolean, size = 70): LukkiInput {
   const buffer = new Uint8Array(52 * 56 * 3);
@@ -92,7 +98,7 @@ it('chooses the same poses in Wasm and the fallback against floors, walls and ce
         drawMarkerLayers(atlas, keys, false, false, marker.w, marker.h, marker.osdX, marker.osdY, 0, 0, 0, 0, 1, 0,
           (_sx, _sy, w, h, left, top) => {
             drawn.push(w);
-            const u = left - pw * size * 512;
+            const u = left - pw * Math.floor(size * 512 / 10) * 10;
             expect(solid(u + .5, top + .5) || solid(u + w - .5, top + h - .5),
               JSON.stringify([keys[drawn.length], size, pw, u, top, u + w - 1, top + h - 1])).toBe(false);
           });
@@ -147,4 +153,103 @@ it('keeps stable POI IDs and reuses already placed sprites for reload and baked 
   expect(readLukkiPoses({ 0: '!' }, 70)({ x, y, key: 'enemy:lukki_longleg', count: 8 })).toBeUndefined();
   expect(lukkiInput({} as GenerationResult, true)).toBeUndefined();
   expect(lukkiInput({} as GenerationResult, false)).toBeUndefined();
+});
+
+it('distinguishes solids, empty cells, spawn triggers, water and forced air in both source formats', () => {
+  const bytes = Uint8Array.from([0xffffff, 0x708040, 0x3abb30, 0xc88d1a, 0x2f554c, 66, 0, 0xffffff]
+    .flatMap((color, i) => [color >> 16, color >> 8, color, i === 7 ? 0 : 255]));
+  const mask = footholdMask({ bytes, encoding: 'rgba', width: 8, height: 1, clamped: false });
+  expect([...mask.bits]).toEqual([7]);
+  expect([...mask.airBits!]).toEqual([48]);
+  const long = new Uint8Array(72 * 4);
+  long.fill(255, 4, 65 * 4);
+  const encoded = encodeScenePixelRuns(long, 72, 1);
+  expect(encoded.encoding).toBe('runs');
+  expect([...footholdMask(encoded).bits]).toEqual([254,255,255,255,255,255,255,255,1]);
+});
+
+const sheet = decode(readFileSync('public/assets/spritesheet.png'));
+function inspectLegs(keys: string[], x: number, y: number, mask: StaticTerrainMask) {
+  const body = atlas[keys.at(-1)!];
+  let painted = 0, overlap = 0, commands = 0;
+  drawMarkerLayers(atlas, keys, false, false, 1, 1, x, y, 0, 0, 0, 0, 1, 0,
+    (sx, sy, w, h, left, top) => {
+      commands++;
+      if (sx === body.x && sy === body.y) return;
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        if (!sheet.data[((sy + j) * sheet.width + sx + i) * 4 + 3]) continue;
+        painted++;
+        const u = left + i - mask.x, v = top + j - mask.y;
+        if (u < 0 || v < 0 || u >= mask.width || v >= mask.height) continue;
+        const p = u + v * mask.width;
+        if (mask.bits[p >> 3] & (1 << (p & 7))) overlap++;
+      }
+    });
+  expect(commands).toBeLessThanOrEqual(markerLayerCapacity(keys));
+  expect(painted).toBeGreaterThan(0);
+  return overlap;
+}
+
+it('stops legs at the actual pit walls, including a spider across the divider outside the stamp', async () => {
+  const zip = await JSZip.loadAsync(readFileSync('public/data.zip'));
+  for (const [name, left, top, species, points] of [
+    ['pit03', 235, 7207, 'lukki_longleg', [[333, 7398]]], // Regular 4913152
+    ['pit02', -3925, 8297, 'lukki_dark', [[-3847, 8639], [-3781, 8642], [-3704, 8628]]], // Regular 34913152
+  ] as const) {
+    const image = decodePngToRgba(await zip.file('data/biome_impl/rainforest/' + name + '.png')!.async('arraybuffer'));
+    const mask = { x: left, y: top, ...footholdMask(encodeScenePixelRuns(image.data, image.width, image.height)) };
+    const check = (x: number, y: number) => {
+      const p = (y - top) * mask.width + x - left;
+      return !!(mask.bits[p >> 3] & (1 << (p & 7)));
+    };
+    // Native RaytraceSurfaces observations on the two supplied seeds.
+    if (name === 'pit03') expect([279, 280, 357, 358].map(x => check(x, 7398))).toEqual([true, false, false, true]);
+    else expect([-3873, -3872, -3752, -3751].map(x => check(x, 8639))).toEqual([true, false, false, true]);
+    for (const [px, py] of points) {
+      const minX = Math.floor((px + 17920) / 512) - 1, minY = Math.floor((py + 7168) / 512) - 1;
+      const validChunks = new Set<string>();
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) validChunks.add([minX + i, minY + j].join(','));
+      const config = { worldSize: 70, worldCenter: 35, scenes: [mask],
+        layers: [{ width: 156, minX, minY, validChunks, buffer: new Uint8Array(156 * 160 * 3) }] };
+      const roots = [{ type: 'enemies', x: px, y: py, items: [{ type: 'entity', x: px, y: py, entity: species }] }];
+      const markers = await projectMarkerGroup(roots, 0, 35, atlas, false);
+      const fallback = structuredClone(markers);
+      placeLukki(config, atlas, markers, kernel);
+      placeLukki(config, atlas, fallback);
+      expect(fallback).toStrictEqual(markers);
+      expect(inspectLegs(markers[0].spriteKey as string[], px, py, mask)).toBe(0);
+    }
+  }
+});
+
+it('preserves clipped legs in a later shelf, through worker transfer and a bake round trip', async () => {
+  const roots = [spawn('enemy:lukki_longleg')];
+  const strip = { x: x - 32, y: y - 2, width: 64, height: 4, bits: new Uint8Array(32).fill(255) };
+  const input = { ...field(() => false), scenes: [strip] };
+  const markers = await projectMarkerGroup(roots, 0, 35, atlas, false);
+  const restored = structuredClone(markers);
+  placeLukki(input, atlas, markers, kernel);
+  const saved = saveLukkiPoses(markers, 70);
+  placeLukki({ worldSize: 70, worldCenter: 35, layers: [], saved }, atlas, restored);
+  expect(restored).toStrictEqual(structuredClone(markers));
+  expect(inspectLegs(restored[0].spriteKey as string[], x, y, strip)).toBe(0);
+  const cleared = { ...strip, bits: new Uint8Array(32), airBits: strip.bits };
+  const fresh = await projectMarkerGroup(roots, 0, 35, atlas, false);
+  placeLukki({ ...input, scenes: [strip, cleared] }, atlas, fresh, kernel);
+  expect(inspectLegs(fresh[0].spriteKey as string[], x, y, strip)).toBeGreaterThan(0);
+});
+
+it('uses the adjacent jungle at a chunk seam and preserves species-specific clearing sizes', async () => {
+  expect(species.map(key => [key, atlas[key].lukki![3]])).toEqual([
+    ['enemy:lukki', 13], ['enemy:lukki_creepy', 0], ['enemy:lukki_creepy_long', 0],
+    ['enemy:lukki_dark', 19], ['enemy:lukki_longleg', 0], ['enemy:lukki_tiny', 5],
+  ]);
+  const marker = await projectMarkerGroup([spawn('enemy:lukki_dark')], 0, 32, atlas, false);
+  marker[0].osdX = 513;
+  const other = structuredClone(marker);
+  const input = field(() => false, 64);
+  placeLukki(input, atlas, marker, kernel);
+  placeLukki(input, atlas, other);
+  expect(other).toStrictEqual(marker);
+  expect(marker[0].spriteKey).toHaveLength(10);
 });

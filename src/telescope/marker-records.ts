@@ -2,6 +2,7 @@ import type { MarkerItem } from './marker-projection';
 import type { POI } from './telescope-adapter';
 import type { indexMarkerBounds } from './marker-bounds';
 import type { MarkerStream } from './marker-member';
+import { markerLayerCapacity } from './marker-layers';
 
 type Patch = Record<string, unknown>;
 type Groups = [string, POI[]][];
@@ -132,7 +133,7 @@ export async function restoreMarkers(packed: PackedMarkers, groups: Groups, chec
         !Number.isFinite(coordinates[i + 2]) || !Number.isFinite(coordinates[i + 3]))
       throw new Error('Invalid marker reference');
     maxDimension = Math.max(maxDimension, coordinates[i + 2], coordinates[i + 3]);
-    spriteCapacity += Array.isArray(key) ? Math.max(1, key.length) : 1;
+    spriteCapacity += markerLayerCapacity(key);
     const extra = patch >= 0 ? patches[patch] : undefined;
     if (extra && Object.hasOwn(extra, 'isTaikasauva') ? extra.isTaikasauva : poi.isTaikasauva) rotated[i / 6] = 1;
   }

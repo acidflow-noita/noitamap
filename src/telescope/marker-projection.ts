@@ -18,7 +18,7 @@ export interface AtlasEntry {
   physics?: { source: string; material: string; normalMapped: boolean };
   /** Base64 occupancy mask for a complete creature, one bit per 4×4 pixels. */
   multipart?: string;
-  /** Native maximum reach and number of independently placed limbs. */
+  /** Reach, limb count, walker count and guaranteed first-tick clearing radius. */
   lukki?: readonly number[];
   /** Offset from the original, link-stable room POI to the posed body. */
   room?: readonly number[];
@@ -28,10 +28,14 @@ export interface AtlasEntry {
   oy?: number;
 }
 
+/** Optional precomputed rectangles in layer, x, y, width, height order.
+ * Structured clone keeps the list with its sprite through worker and IDB. */
+export type MarkerLayers = string[] & { visibleRects?: Uint8Array };
+
 export interface MarkerItem {
   poi: POI;
   pw: number;
-  spriteKey: string | string[];
+  spriteKey: string | MarkerLayers;
   osdX: number;
   osdY: number;
   w: number;
@@ -703,6 +707,16 @@ export function touchesMarker(item: MarkerItem, atlas: Record<string, AtlasEntry
   }
   if (!entry?.multipart) return true;
   if (entry.lukki && Array.isArray(item.spriteKey)) {
+    const cuts = item.spriteKey.visibleRects;
+    if (cuts) {
+      for (let i = 0; i < cuts.length; i += 5) {
+        const part = atlas[item.spriteKey[cuts[i]]];
+        const dx = x - item.osdX, dy = y - item.osdY;
+        const u = dx + part.ox! - cuts[i + 1], v = dy + part.oy! - cuts[i + 2];
+        if (u >= -1 && v >= -1 && u < cuts[i + 3] + 1 && v < cuts[i + 4] + 1 && hitPart(part, dx, dy)) return true;
+      }
+      return false;
+    }
     for (let i = 1; i < item.spriteKey.length; i++) {
       const part = atlas[item.spriteKey[i]];
       if (part?.multipart && hitPart(part, x - item.osdX, y - item.osdY)) return true;

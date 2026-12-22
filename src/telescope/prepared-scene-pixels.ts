@@ -10,6 +10,11 @@ let pending: Promise<Record<string, ScenePixelRuns> | null> | undefined;
 type PreparedPixels = ScenePixelRuns & { bits?: Uint8Array; airBits?: Uint8Array; art?: SceneArt };
 let ready: Record<string, PreparedPixels> | undefined;
 
+/** Borrow the already decoded run table without expanding the scene to RGBA. */
+export function preparedSceneRuns(key: string) {
+  return ready?.[key];
+}
+
 /** Never wait for the optional download or substitute a different source.
  * The fallback reads the authoritative pixels when this scene isn't packed. */
 export function preparedSceneMask(key: string, scene: { width: number; height: number } | null) {

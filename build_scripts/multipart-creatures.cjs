@@ -184,7 +184,9 @@ async function multipartCreatures(zip) {
       // different leg never requires rebuilding the spatial index.
       const entry = compose(id, layers, null, length + 3);
       const walkers = children.filter(({ limb }) => components(limb, 'IKLimbWalkerComponent').length).length;
-      entry.lukki = [length, index, walkers];
+      const eater = components(root, 'CellEaterComponent')[0]?.attrs;
+      const clearance = Number(eater?.eat_probability) === 100 ? Number(eater.radius) : 0;
+      entry.lukki = [length, index, walkers, clearance];
       result.push(entry);
       variants.push(compose(id + '/body', layers.slice(body)));
     }

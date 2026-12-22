@@ -1,6 +1,6 @@
 import type { AtlasEntry } from './marker-projection';
 import type { PackedMarkers } from './marker-records';
-import { drawMarkerLayers, type DrawSprite } from './marker-layers';
+import { drawMarkerLayers, markerLayerCapacity, type DrawSprite } from './marker-layers';
 import { planFor, type Request } from './marker-plan';
 
 export type Camera = {
@@ -36,7 +36,7 @@ export function compileOverview(packed: PackedMarkers, atlas: Record<string, Atl
   let capacity = 0;
   for (let i = 4; i < refs.length; i += 6) {
     const key = sprites[refs[i]];
-    capacity += Array.isArray(key) ? key.length : 1;
+    capacity += markerLayerCapacity(key);
   }
   const data = new Float64Array(capacity * 7), offsets = new Uint32Array(count + 1);
   let used = 0;

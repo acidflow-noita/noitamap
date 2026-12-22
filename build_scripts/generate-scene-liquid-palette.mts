@@ -29,8 +29,17 @@ for (const [color, id] of WANG_COLOR_TO_ID) {
   }
   if (alpha < 255) flat.push([color, alpha]);
 }
-const output = resolve(root, 'src/telescope/scene-liquid-palette.json');
-const contents = JSON.stringify({ ids: [...ids], flat }) + '\n';
-if (process.argv.includes('--check')) {
-  if (await readFile(output, 'utf8') !== contents) throw Error('Regenerate the scene liquid palette');
-} else await writeFile(output, contents);
+// Marker placement needs the material colors without loading the entire
+// Telescope data bundle. Keep this table independent of scene artwork.
+const contacts = WANG_COLOR_TO_ID.filter(([, id]) => id > 0)
+  .map(([color, id]) => ids.has(id) ? -color : color);
+for (const [file, data] of [
+  ['scene-liquid-palette.json', { ids: [...ids], flat }],
+  ['scene-contact-materials.json', contacts],
+] as const) {
+  const output = resolve(root, 'src/telescope', file);
+  const contents = JSON.stringify(data) + '\n';
+  if (process.argv.includes('--check')) {
+    if (await readFile(output, 'utf8') !== contents) throw Error('Regenerate ' + file);
+  } else await writeFile(output, contents);
+}

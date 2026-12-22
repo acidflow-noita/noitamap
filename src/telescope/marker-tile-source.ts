@@ -13,7 +13,7 @@ import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
 import { createGenerationCheckpoint, yieldMapTask } from './generation-task';
 import { createMarkerArt } from './marker-art';
 import { markerSheetSource } from './marker-sheet';
-import { drawMarkerLayers, type DrawSprite } from './marker-layers';
+import { drawMarkerLayers, markerLayerCapacity, type DrawSprite } from './marker-layers';
 import { paintMarkerSprite } from './marker-paint';
 import { createPaintOrder } from './paint-order';
 import { drawViewportArt } from "./viewport-art";
@@ -117,7 +117,7 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     batch = undefined;
   }
   function spriteCapacity() {
-    return table?.spriteCapacity ?? items!.reduce((n, item) => n + (Array.isArray(item.spriteKey) ? Math.max(1, item.spriteKey.length) : 1), 0);
+    return table?.spriteCapacity ?? items!.reduce((n, item) => n + markerLayerCapacity(item.spriteKey), 0);
   }
   function compileBatch(): SpriteBatch {
     const values = new Float32Array(spriteCapacity() * 8);

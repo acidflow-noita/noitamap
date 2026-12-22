@@ -5,7 +5,7 @@ use crate::{with_input, with_output};
 
 const SLOTS: usize = 20;
 const SIDE: usize = 32;
-const BODY: usize = 20;
+const BODY: usize = 24;
 const WEIGHT: [u16; 256] = {
     let mut table = [0; 256];
     let mut i = 0;
@@ -22,13 +22,123 @@ fn word(data: &[u8], i: usize) -> i32 {
 
 // Local window around one spawn. The jungle palette uses gray for coverage.
 // Water and colored spawn triggers are not footholds.
-struct Window {
+struct Room<'a> {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    solid: &'a [u8],
+    clear: Option<&'a [u8]>,
+}
+
+fn pixel(value: i32) -> i32 {
+    (value * 10 + 128) >> 8
+}
+
+struct Window<'a> {
     grid: [u8; SIDE * SIDE],
     x: i32,
     y: i32,
+    rooms: Vec<Room<'a>>,
+    clearance_squared: i32,
 }
 
-impl Window {
+impl<'a> Window<'a> {
+    fn rooms(&mut self, data: &'a [u8], offset: usize) -> Option<()> {
+        self.rooms.clear();
+        if offset == 0 {
+            return Some(());
+        }
+        let raw = data.get(offset..)?;
+        let n = u32::from_le_bytes(*raw.first_chunk::<4>()?) as usize;
+        if n > (raw.len() - 4) / 24 {
+            return None;
+        }
+        for r in raw[4..].chunks_exact(24).take(n) {
+            let (x, y) = (word(r, 0), word(r, 4));
+            let (width, height) = (word(r, 8), word(r, 12));
+            if !(1..=16384).contains(&width)
+                || !(1..=16384).contains(&height)
+                || x.unsigned_abs() > 32768
+                || y.unsigned_abs() > 32768
+            {
+                return None;
+            }
+            let bytes = (width * height + 7) as usize / 8;
+            let mask = |at: usize| data.get(at..)?.get(..bytes);
+            let air = word(r, 20) as usize;
+            self.rooms.push(Room {
+                x,
+                y,
+                width,
+                height,
+                solid: mask(word(r, 16) as usize)?,
+                clear: if air == 0 { None } else { Some(mask(air)?) },
+            });
+        }
+        Some(())
+    }
+
+    #[inline]
+    fn cell(&self, x: i32, y: i32) -> Option<bool> {
+        for room in self.rooms.iter().rev() {
+            let (u, v) = (x - room.x, y - room.y);
+            if u < 0 || v < 0 || u >= room.width || v >= room.height {
+                continue;
+            }
+            let k = (u + v * room.width) as usize;
+            let bit = 1 << (k & 7);
+            if room.clear.is_some_and(|mask| mask[k >> 3] & bit != 0) {
+                return Some(false);
+            }
+            if room.solid[k >> 3] & bit != 0 {
+                // CellEaterComponent removes this pocket before the first
+                // contact. Exactly on the circle the material remains solid.
+                return Some(x * x + y * y >= self.clearance_squared);
+            }
+        }
+        None
+    }
+
+    // Integer line walk with half-pixel ties towards positive infinity,
+    // as in the fallback. Check between the knee, foot and reach samples.
+    fn crosses(&self, x: i32, y: i32, u: i32, v: i32) -> bool {
+        let (mut x, mut y, u, v) = (pixel(x), pixel(y), pixel(u), pixel(v));
+        if !self.rooms.iter().any(|m| {
+            x.max(u) >= m.x
+                && x.min(u) < m.x + m.width
+                && y.max(v) >= m.y
+                && y.min(v) < m.y + m.height
+        }) {
+            return false;
+        }
+        let (dx, dy) = (u - x, v - y);
+        let n = dx.abs().max(dy.abs());
+        let (mut ex, mut ey) = (n / 2, n / 2);
+        for _ in 0..n {
+            ex += dx;
+            ey += dy;
+            if ex >= n {
+                ex -= n;
+                x += 1;
+            } else if ex < 0 {
+                ex += n;
+                x -= 1;
+            }
+            if ey >= n {
+                ey -= n;
+                y += 1;
+            } else if ey < 0 {
+                ey += n;
+                y -= 1;
+            }
+            if self.cell(x, y) == Some(true) {
+                return true;
+            }
+        }
+        false
+    }
+
     fn read(&mut self, data: &[u8], width: usize, x: i32, y: i32, length: i32) -> bool {
         if !(160..width as i32 * 512 - 160).contains(&x)
             || !(160..48 * 512 - 160).contains(&y)
@@ -42,11 +152,9 @@ impl Window {
         // Include both samples for every interpolation, even when the
         // body lies on the edge of a neighbouring chunk.
         let r = (length as usize * 115).div_ceil(1000) + 1;
-        let chunk = |v: i32| ((v as usize + 5) / 10 * 10 + 9) >> 9;
-        let mid = chunk(y) * width + chunk(x);
-        if word(data, mid * 8 + 4) == 0 {
-            return false;
-        }
+        // A spawn near a seam can have its center across the chunk edge.
+        // Retain any covered part of its reach instead of losing the pose.
+        let mut covered = !self.rooms.is_empty();
         // A window overlaps at most four chunks. Resolve the owning layer
         // once per rectangle, including the alternating 51/52 cell edges.
         let mut y0 = 15 - r;
@@ -59,6 +167,7 @@ impl Window {
                 let x1 = (16 + r).min((col + 1) * 512 / 10 - left);
                 let chunk = (row * width + col) * 8;
                 let stride = word(data, chunk + 4);
+                covered |= (1..=8192).contains(&stride);
                 let base = word(data, chunk);
                 for j in y0..y1 {
                     let dst = &mut self.grid[j * SIDE + x0..j * SIDE + x1];
@@ -89,11 +198,16 @@ impl Window {
             }
             y0 = y1;
         }
-        true
+        covered
     }
 
     #[inline(always)]
     fn blocked(&self, dx: i32, dy: i32, threshold: u32) -> bool {
+        if !self.rooms.is_empty() {
+            if let Some(solid) = self.cell(pixel(dx), pixel(dy)) {
+                return solid;
+            }
+        }
         // 1/256 of a Wang cell, with the same smoothstep on both axes.
         let x = (self.x + dx) as usize;
         let y = (self.y + dy) as usize;
@@ -124,10 +238,17 @@ impl Window {
         let steps = poses.len() / SLOTS;
         for (slot, candidates) in poses.chunks_exact(steps).enumerate() {
             let mut tier = 0;
+            let (mut x0, mut y0, mut wall) = (0, 0, false);
             for leg in candidates {
+                if !self.rooms.is_empty() && self.crosses(x0, y0, leg[2], leg[3]) {
+                    wall = true;
+                    break;
+                }
                 if self.blocked(leg[2], leg[3], 128) {
                     break;
                 }
+                x0 = leg[2];
+                y0 = leg[3];
                 tier += 1;
             }
             let last = candidates[steps - 1];
@@ -135,7 +256,7 @@ impl Window {
             let mut fit = tier.saturating_sub(1);
             // For steps of up to 8 px choose the contact itself on soft
             // jungle soil (density 0.70..0.86). Stop short of hard solids.
-            if tier > 0 && tier < steps {
+            if !wall && tier > 0 && tier < steps {
                 let [_, _, ax, ay] = candidates[fit];
                 let [_, _, bx, by] = candidates[tier];
                 let k = ((self.x + bx) >> 8) as usize + ((self.y + by) >> 8) as usize * SIDE;
@@ -154,6 +275,8 @@ impl Window {
                 if !self.blocked(x + (x >> 3), y + (y >> 3), 70)
                     && !self.blocked(x >> 1, y >> 1, 70)
                     && !self.blocked((x + u) >> 1, (y + v) >> 1, 70)
+                    && (self.rooms.is_empty()
+                        || (!self.crosses(0, 0, x, y) && !self.crosses(x, y, u, v)))
                 {
                     ground[slot] = if hit && fit + 2 >= tier { 2 } else { 1 };
                     break;
@@ -239,7 +362,8 @@ impl Window {
 }
 
 // Chunk table [RGB origin, row stride], four joint tables in 1/256-cell
-// units, body rows [x,y,reach,limb and walker counts,RNG] and region bytes.
+// units, body rows [x,y,reach,limb and walker counts,RNG,room list],
+// room descriptors and bitsets, then shared Wang region bytes.
 #[no_mangle]
 pub extern "C" fn lukki_poses(width: usize, steps: usize, count: usize) -> u32 {
     if !(1..=128).contains(&width) || !(1..=10).contains(&steps) || !(1..=65536).contains(&count) {
@@ -269,6 +393,8 @@ pub extern "C" fn lukki_poses(width: usize, steps: usize, count: usize) -> u32 {
                 grid: [0; SIDE * SIDE],
                 x: 0,
                 y: 0,
+                rooms: Vec::new(),
+                clearance_squared: 0,
             };
             out.resize(count * 8, 255);
             for (body, ids) in data[start..end]
@@ -285,8 +411,12 @@ pub extern "C" fn lukki_poses(width: usize, steps: usize, count: usize) -> u32 {
                 };
                 let spec = word(body, 12) as usize;
                 let legs = spec & 255;
-                let walkers = spec >> 8;
+                let walkers = (spec >> 8) & 255;
+                window.clearance_squared = ((spec >> 16) as u8 as i32).pow(2);
                 if legs > 8 || walkers > legs {
+                    return 0;
+                }
+                if window.rooms(data, word(body, 20) as usize).is_none() {
                     return 0;
                 }
                 if window.read(data, width, word(body, 0), word(body, 4), length) {

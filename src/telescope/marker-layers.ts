@@ -2,6 +2,11 @@ import type { AtlasEntry, MarkerItem } from './marker-projection';
 
 export type DrawSprite = (sx: number, sy: number, w: number, h: number, x: number, y: number, dw: number, dh: number, rotated: boolean) => void;
 
+export function markerLayerCapacity(key: MarkerItem['spriteKey']) {
+  if (!Array.isArray(key)) return 1;
+  return key.visibleRects ? key.visibleRects.length / 5 : Math.max(1, key.length);
+}
+
 /** Keep precisely the same hotspot and scaling math on the projection
  * thread, the tile renderer, and the native viewport path. */
 export function drawMarkerLayers(atlas: Record<string, AtlasEntry>, sprite: MarkerItem['spriteKey'],
@@ -12,6 +17,16 @@ export function drawMarkerLayers(atlas: Record<string, AtlasEntry>, sprite: Mark
   // card. Each saved limb has its own hotspot relative to the same body.
   if (drawKeys.length > 1 && atlas[drawKeys[0]]?.lukki) {
     if (w * drawScale < minPixels || h * drawScale < minPixels) return;
+    const cuts = Array.isArray(sprite) && sprite.visibleRects;
+    if (cuts) {
+      for (let i = 0; i < cuts.length; i += 5) {
+        const a = atlas[drawKeys[cuts[i]]];
+        const x = cuts[i + 1], y = cuts[i + 2], width = cuts[i + 3], height = cuts[i + 4];
+        emit(a.x + x, a.y + y, width, height, (osdX - originX - bx - a.ox! + x) * drawScale,
+          (osdY - originY - by - a.oy! + y) * drawScale, width * drawScale, height * drawScale, false);
+      }
+      return;
+    }
     for (let i = 1; i < drawKeys.length; i++) {
       const a = atlas[drawKeys[i]];
       emit(a.x, a.y, a.w, a.h, (osdX - originX - bx - a.ox!) * drawScale,

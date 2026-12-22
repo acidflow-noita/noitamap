@@ -14,7 +14,7 @@ import { prepareWorldKernel, worldKernel } from './world-kernel';
 type Settings = { type: 'start'; streaming?: boolean; overview?: OverviewHint; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
   worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean; lukki?: LukkiInput };
 type Inputs = { type: 'inputs'; inputs: MessagePort[]; worlds: number[]; seed: number; center: number; skip: boolean; atlas?: Settings['atlas'] };
-type Request = Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[] };
+type Request = Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[]; scenes?: LukkiInput['scenes'] };
 let settings: Settings;
 const items: MarkerItem[] = [];
 let records = new MarkerRecords();
@@ -107,6 +107,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const bounds = stream?.index() ?? await prepareMarkerBounds(items, settings.atlas, settings.part ? undefined : settings.worldCacheKey);
       const packed = records.finish(settings.groups, bounds);
       if (settings.lukki) {
+        settings.lukki.scenes = data.scenes;
         const start = performance.now();
         const count = placeLukki(settings.lukki, settings.atlas, packed, worldKernel(), stream?.lukkiRows);
         if (count) performance.mark('noitamap.lukki', { detail: { count, ms: performance.now() - start,
