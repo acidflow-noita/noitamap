@@ -58,7 +58,7 @@ beforeEach(async () => {
   await i18next.changeLanguage('en');
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   vi.stubGlobal('fetch', vi.fn(() => { throw Error('Updates must not request game data'); }));
-  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(localNoon(2));
 });
 afterEach(async () => {
@@ -217,7 +217,7 @@ it.each([
   expect(localStorage.getItem(key)).toBe(saved);
 });
 
-it('leaves a fresh map interactive until the visitor chooses the unread release in More', async () => {
+it('allows a manual visit through More before the map is ready', async () => {
   const page = new DOMParser().parseFromString(readFileSync(resolve(__dirname, '../index.html'), 'utf8'), 'text/html');
   document.body.append(document.importNode(page.querySelector('#more-menu')!, true));
   const c = initializeMapChangelog()!; controllers.push(c);
@@ -235,6 +235,61 @@ it('leaves a fresh map interactive until the visitor chooses the unread release 
   expect(sprites?.querySelector('p')?.textContent).toBe(
     "Spiders, bosses, tanks and other creatures are no longer missing body parts. Spiders' legs don't phase through the terrain due to inverse kinematics (just like in game)");
   expect(badge.hidden).toBe(true);
+  c.setMapReady(true);
+  await flush();
+  expect(document.querySelectorAll('dialog.release-notes')).toHaveLength(1);
+});
+
+it('opens the same modal only after a successful map is idle and cancels a superseded opening', async () => {
+  const page = new DOMParser().parseFromString(readFileSync(resolve(__dirname, '../index.html'), 'utf8'), 'text/html');
+  document.body.append(document.importNode(page.querySelector('#more-menu')!, true));
+  const c = initializeMapChangelog()!; controllers.push(c);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(dialog()).toBeNull();
+  c.setMapReady(true);
+  c.setMapReady(false);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(dialog()).toBeNull();
+  expect(c.hasUnread()).toBe(true);
+  const input = document.createElement('input');
+  document.body.append(input);
+  input.focus();
+  c.setMapReady(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(document.activeElement).toBe(input);
+  expect(dialog()).toBeNull();
+  input.blur();
+  await vi.advanceTimersByTimeAsync(250);
+  document.dispatchEvent(new Event('wheel'));
+  await vi.advanceTimersByTimeAsync(250);
+  expect(dialog()).toBeNull();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(dialog()?.open).toBe(true);
+  expect(unread()).toEqual([MAP_RELEASES[0].id]);
+  expect(c.hasUnread()).toBe(false);
+  c.setMapReady(false);
+  c.setMapReady(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(dialog()).toBeNull();
+});
+
+it('defers the map release in a hidden tab and behind the mobile drawer', async () => {
+  const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  const page = new DOMParser().parseFromString(readFileSync(resolve(__dirname, '../index.html'), 'utf8'), 'text/html');
+  document.body.append(document.importNode(page.querySelector('.mapNavbar')!, true));
+  const c = initializeMapChangelog()!; controllers.push(c);
+  c.setMapReady(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(dialog()).toBeNull();
+  const drawer = document.querySelector<HTMLDialogElement>('dialog.drawer')!;
+  drawer.open = true;
+  hidden.mockReturnValue('visible'); document.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(dialog()).toBeNull();
+  drawer.open = false;
+  drawer.dispatchEvent(new Event('hidden.bs.drawer', { bubbles: true }));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(dialog()?.open).toBe(true);
 });
 
 it('opens from the map’s mobile overflow menu after the navbar closes and returns focus to its toggle', async () => {

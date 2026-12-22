@@ -35,11 +35,38 @@ export function initializeMapChangelog() {
   const changelog = createMapChangelog();
   const badge = entry.querySelector<HTMLElement>('[data-unread]');
   const refreshBadge = () => { if (badge) badge.hidden = !changelog.hasUnread(); };
-  // Opening the map must leave it interactive, including on a fresh private visit.
-  // Advertise unread releases in the menu. Only an explicit click opens the dialog.
+  // Keep the menu available during startup. Only automatic opening needs
+  // to wait for a usable map and a pause in navigation or editing.
+  let pending: AbortController | undefined;
+  function setMapReady(ready: boolean) {
+    pending?.abort();
+    if (!ready) { changelog.setSafe(false); return; }
+    if (!changelog.hasUnread()) return;
+    const wait = pending = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'hidden' || document.querySelector(
+          'dialog[open], .menu.show, input:focus, textarea:focus, [contenteditable]:focus, #osContainer :active',
+        )) return;
+        wait.abort();
+        changelog.setSafe(true);
+      }, 350);
+    };
+    for (const event of ['wheel', 'pointerup', 'pointercancel', 'keydown', 'focusout', 'hidden.bs.menu',
+      'hidden.bs.drawer', 'hidden.bs.dialog', 'close', 'visibilitychange']) {
+      document.addEventListener(event, schedule, { capture: true, passive: true, signal: wait.signal });
+    }
+    wait.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    schedule();
+  }
   refreshBadge();
   more.addEventListener('show.bs.menu', refreshBadge);
-  const show = (trigger: HTMLElement) => { void changelog.show(trigger).then(refreshBadge); };
+  const show = (trigger: HTMLElement) => {
+    pending?.abort();
+    void changelog.show(trigger).then(refreshBadge);
+  };
   entry.addEventListener('click', () => {
     void Menu.getInstance(more)?.hide();
     const drawer = entry.closest<HTMLDialogElement>('dialog.drawer[open]');
@@ -54,5 +81,5 @@ export function initializeMapChangelog() {
     }, { once: true });
     hideDrawer();
   });
-  return changelog;
+  return { ...changelog, setMapReady, destroy() { pending?.abort(); changelog.destroy(); } };
 }

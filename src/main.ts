@@ -251,11 +251,21 @@ export function reportMapStartupFailure(error: unknown): void {
 }
 
 export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState: URLState, initialDaily?: InitialDaily) {
+  // Locale loading and the first usable map can finish in either order.
+  // Never put release notes on the viewer or generation promise chain.
+  let changelog: ReturnType<typeof initializeMapChangelog>;
+  let mapReady = false;
+  function allowAnnouncements(ready: boolean) {
+    if (ready === mapReady) return;
+    mapReady = ready;
+    changelog?.setMapReady(ready);
+  }
   // Bundled English is usable immediately. A slow selected-language download
   // must not hold the viewer or the entire toolbar behind its placeholder.
   void initializeTranslations().then(() => {
     updateTranslations();
-    initializeMapChangelog();
+    changelog = initializeMapChangelog();
+    if (mapReady) changelog?.setMapReady(true);
   }).catch(error => {
     console.error("i18next initialization failed:", error);
   });
@@ -546,6 +556,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   let initialTargetSeedStarted = false;
   let spawnSharing: ReturnType<typeof createCreatureSpawnSharing> | undefined;
   app.osd.addHandler('map-change-start', (event: { mapName?: string }) => {
+    allowAnnouncements(false);
     if (isDynamicMap(app.getMap()) && event.mapName !== app.getMap()) {
       dynamicRequestPending = false;
       beginDynamicRequest();
@@ -575,6 +586,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     },
     onRequestStateChange: (pending: boolean) => {
       dynamicRequestPending = pending;
+      allowAnnouncements(!pending && poiContextReady && getCompletedDynamicSeed() !== null);
       setDynamicUIBusy(pending, true);
       if (pending) {
         bakedViewActive = false;
@@ -1192,6 +1204,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     // instances only need work when the selected map actually changes.
     if (renderedMap === state.map) return;
     renderedMap = state.map;
+    if (!isDynamicMap(state.map)) allowAnnouncements(true);
     setSeedReportAvailable?.(isDynamicMap(state.map));
     updateDynamicUIVisibility(state.map);
     updateMapSelectorText(state.map);
@@ -1701,4 +1714,5 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     void runDynamicMapFromURL(dynamicOpts, false, initialDaily).catch(reportMapStartupFailure);
   }
   finishNavbarStartup();
+  if (!isDynamicMap(app.getMap())) allowAnnouncements(true);
 }
