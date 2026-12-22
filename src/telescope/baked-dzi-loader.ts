@@ -18,7 +18,7 @@ import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
 import type { ImageJob, TiledImage, TileInvalidatedEvent, Viewer } from 'openseadragon';
 import { bakedPhysicsRegionReader, createPhysicsTileRepair, legacyChasmPatches } from './legacy-physics-tiles';
 import type { MarkerItem } from './poi-spatial-index';
-import { createCreatureTileRepair, creatureBodies } from './legacy-creature-tiles';
+import { decodeCreatureTiles, loadCreatureTiles } from './legacy-creature-tiles';
 import { oldBossCrop } from './legacy-boss-crops';
 /**
  * baked-dzi-loader.ts
@@ -48,7 +48,7 @@ type CroppableDzi = {
   setCroppingPolygons(polygons: PixelPoint[][]): void;
 };
 const bakedImagesByPlacement = new WeakMap<BakedDziPlacement, { item: TiledImage & CroppableDzi; osd: Viewer }>();
-const oldCreatures = new WeakMap<BakedDziPlacement, ReturnType<typeof creatureBodies>>();
+const oldCreatures = new WeakSet<BakedDziPlacement>();
 const priorBodies = new WeakMap<BakedDziPlacement, Array<PixelPoint & { w: number; h: number }>>();
 
 /**
@@ -443,7 +443,7 @@ async function readVersionedTile(src: string, query: string | undefined, read: t
 // The first Daily tiles can paint before the marker index is ready, or vice versa.
 const updateStatueTiles = new WeakMap<BakedDziPlacement, () => void>();
 const tileRepairs = new WeakMap<TiledImage, ReturnType<typeof createPhysicsTileRepair>>();
-const creatureRepairs = new WeakMap<TiledImage, ReturnType<typeof createCreatureTileRepair>>();
+const creatureRepairs = new WeakMap<TiledImage, ReturnType<typeof decodeCreatureTiles>>();
 const repairViewers = new WeakSet<Viewer>();
 
 function observeRepairs(osd: Viewer) {
@@ -453,14 +453,18 @@ function observeRepairs(osd: Viewer) {
 }
 
 function installCreatureRepair(p: BakedDziPlacement) {
-  const image = bakedImagesByPlacement.get(p), bodies = oldCreatures.get(p);
-  if (!image || !bodies?.length) return;
+  const image = bakedImagesByPlacement.get(p);
+  if (!image || !oldCreatures.has(p)) return;
   const { item, osd } = image;
-  const repair = createCreatureTileRepair(item.source, p, bodies);
-  creatureRepairs.set(item, repair);
-  observeRepairs(osd);
-  const tiles = osd.tileCache.getLoadedTilesFor(item).filter(t => repair.affected(t.level, t.x, t.y));
-  if (tiles.length) void osd.world.requestTileInvalidateEvent(tiles, Date.now(), true);
+  const task = loadCreatureTiles(item.source, p);
+  if (!task) return;
+  void task.then(repair => {
+    if (bakedImagesByPlacement.get(p) !== image || creatureRepairs.has(item)) return;
+    creatureRepairs.set(item, repair);
+    observeRepairs(osd);
+    const tiles = osd.tileCache.getLoadedTilesFor(item).filter(t => repair.affected(t.level, t.x, t.y));
+    if (tiles.length) return osd.world.requestTileInvalidateEvent(tiles, Date.now(), true);
+  }).catch(error => console.warn('[Daily] Creature restoration unavailable', error));
 }
 
 async function repairLoadedTile(event: TileInvalidatedEvent) {
@@ -520,9 +524,8 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
 export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[]) {
   const bosses = repairs.map(oldBossCrop).filter(crop => crop !== undefined);
   for (const p of placements) {
-    const bodies = creatureBodies(repairs, p.pw);
-    if (bodies.length) {
-      oldCreatures.set(p, bodies);
+    if (repairs.length) {
+      oldCreatures.add(p);
       installCreatureRepair(p);
     }
     const here = bosses.filter(crop => crop.x >= p.x && crop.x < p.x + p.width);

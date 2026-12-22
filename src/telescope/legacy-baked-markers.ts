@@ -2,7 +2,6 @@ import Flatbush from 'flatbush';
 import type { MarkerIndex } from './poi-spatial-index';
 import { getMimicEntityId, MIMIC_SPRITES_VERSION } from './poi-mimics';
 import { PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from './scale-stones';
-import { priorCreatureBodies } from './legacy-creature-tiles';
 import { oldBossCrop } from './legacy-boss-crops';
 
 const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_darksun_rock',
@@ -25,7 +24,6 @@ export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<
     if (frame?.multipart) {
       const revision = creatureVersions?.[pw];
       if (Number.isSafeInteger(revision) && revision! >= (frame.multipartVersion ?? 1)) return false;
-      if (frame.priorBody) priorCreatureBodies.set(item, frame.priorBody);
       for (const child of poi.items ?? []) if (child.id) rewards.add(child.id);
       return true;
     }
