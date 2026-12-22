@@ -15,6 +15,7 @@ export class MarkerStream {
   readonly records = new MarkerRecords(this);
   readonly known: Pick<MarkerItem, 'osdX' | 'osdY'>[] = [];
   readonly rotated: number[] = [];
+  readonly trapRows: number[] = [];
   readonly lukkiRows: number[] = [];
   private species = new Map<string, Species>();
   private count = 0;
@@ -91,6 +92,7 @@ export class MarkerStream {
     r[i] = pw; r[i + 1] = group; r[i + 2] = root; r[i + 3] = child; r[i + 4] = sprite; r[i + 5] = patch;
     c[i] = osdX; c[i + 1] = osdY; c[i + 2] = w; c[i + 3] = h; c[i + 4] = x; c[i + 5] = y;
     const anchor = markerAnchor(Array.isArray(key) ? key[0] : key, this.atlas);
+    if (anchor?.trap) this.trapRows.push(i);
     if (anchor?.lukki) this.lukkiRows.push(i);
     const left = osdX - (anchor?.ox ?? w / 2), top = osdY - (anchor?.oy ?? h / 2);
     b[j] = left; b[j + 1] = top; b[j + 2] = left + w; b[j + 3] = top + h;

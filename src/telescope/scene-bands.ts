@@ -7,20 +7,24 @@ const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 /** Keep VM coefficients as doubles. Some are rounded only after multiplying
  * by the absolute pixel coordinate. Reject unhandled band rules as a unit. */
-function bandTable(name: string) {
-  if (name !== 'the_sky' && name !== 'the_end') return;
+function bandTable(name: string, y: number, height: number) {
+  if (!['the_sky', 'the_end', 'crypt', 'pyramid', 'wizardcave'].includes(name)) return;
   const biome = engineBiomeForColor(GENERATOR_CONFIG[name].color);
   if (!biome?.supported || biome.topo !== 2 || !biome.bands.length || biome.bands.length > 8) return;
   const fields = [biome.setMin, biome.setMax];
   for (const { mat, min, max, limY, addP, rare: r } of biome.bands) {
-    if (limY || !Number.isInteger(mat) || mat < 1 || mat > 65535) return;
+    if (limY) {
+      if (y > limY[1] || y + height - 1 < limY[0]) continue;
+      if (y < limY[0] || y + height - 1 > limY[1]) return;
+    }
+    if (!Number.isInteger(mat) || mat < 1 || mat > 65535) return;
     const flags = (addP ? 1 : 0) | (r?.perlin ? 2 : 0) | (r?.polka ? 4 : 0) | (r?.boxed ? 8 : 0);
     fields.push(mat, min, max, flags, addP?.[0] ?? 0, addP?.[1] ?? 0,
       r?.sx ?? 0, r?.sy ?? 0, r?.ox ?? 0, r?.oy ?? 0, r?.plo ?? 0, r?.phi ?? 0,
       r?.prob ?? 0, r?.rmin ?? 0, r?.rmax ?? 0);
   }
   if (!fields.every(Number.isFinite)) return;
-  return { bytes: new Uint8Array(Float64Array.from(fields).buffer), count: biome.bands.length };
+  return { bytes: new Uint8Array(Float64Array.from(fields).buffer), count: (fields.length - 2) / 15 };
 }
 
 /** Only code 1 means full biome fill. Zero elsewhere lets the caller keep
@@ -33,7 +37,7 @@ export function sceneBands(biome: string, x: number, y: number, width: number, h
       !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
       width > 1024 || height > 1024 || !(cells instanceof Uint8Array) || cells.length !== width * height) return;
   try {
-    const table = bandTable(biome);
+    const table = bandTable(biome, y, height);
     if (!table) return;
     const end = 512 + table.bytes.length + cells.length;
     const length = end + (grid?.mat.byteLength ?? 0);

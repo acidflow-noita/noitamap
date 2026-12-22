@@ -39,7 +39,7 @@ import { readMapAsset } from "../asset-transfer";
 import priorLukki from './legacy-lukki-poses.json';
 
 export const BAKED_GENERATION_VERSION = 1;
-export const CREATURE_SPRITES_VERSION = 4;
+export const CREATURE_SPRITES_VERSION = 5;
 
 export interface BakedGenerationFile {
   version: number;
@@ -236,6 +236,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
     reportInventory: inventoryComplete ? reportInventory : undefined,
     bakedMimicSpritesVersionByPW,
     bakedCreatureSpritesVersionByPW,
+    bakedTrapRenderIds: [...new Set(files.flatMap(f => f.renderId && (f.creatureSpritesVersion ?? 0) < 5 ? [f.renderId] : []))],
     lukkiPoses: Object.keys(lukkiPoses).length ? lukkiPoses : undefined,
     bakedPhysicsSpritesVersionByPW,
     ngPlus: base.ngPlus,

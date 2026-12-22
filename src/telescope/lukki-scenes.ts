@@ -72,6 +72,10 @@ export function lukkiScenes(result: GenerationResult, input?: LukkiInput) {
       }
     }
   }
+  return placementMasks(nearby, keys);
+}
+
+export function placementMasks(nearby: PixelScene[], keys: Set<string>) {
   if (!nearby.length) return;
   return (async () => {
     const { joinScenePixelInputs, preparedSceneRuns } = await import('./prepared-scene-pixels');

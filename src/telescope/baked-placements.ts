@@ -23,3 +23,19 @@ export function obsoleteBakedSnapshot(publication?: string) {
   for (const renderId of obsolete) if (publication.includes(renderId)) return true;
   return false;
 }
+
+/** Snapshots saved before trap mounts store render IDs only in the
+ * serialized world tuples. A seed alone cannot identify the artwork. */
+export function snapshotRenderIds(publication?: string): string[] | undefined {
+  if (!publication) return;
+  try {
+    const regions = JSON.parse(publication);
+    if (!Array.isArray(regions)) return;
+    const ids = new Set<string>();
+    for (const region of regions) {
+      const tuple = JSON.parse(region);
+      if (Array.isArray(tuple) && typeof tuple[5] === 'string' && tuple[5]) ids.add(tuple[5]);
+    }
+    if (ids.size) return [...ids];
+  } catch { /* Unrecognized snapshot. */ }
+}

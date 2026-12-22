@@ -19,7 +19,7 @@ async function image(path: string) { return PNG.sync.read(await (await zip).file
 
 it('reproduces the composed native frames and their hit masks from the checked-in game archive', async () => {
   const frames = await multipartCreatures(await zip);
-  const expected = Object.keys(atlas).filter(k => atlas[k].multipart);
+  const expected = Object.keys(atlas).filter(k => atlas[k].multipart && !atlas[k].trap);
   expect(frames.map((f: {key:string}) => f.key).sort()).toEqual(expected.sort());
   expect(expected.filter(key => !key.includes('/'))).toHaveLength(45);
   for (const frame of frames) {

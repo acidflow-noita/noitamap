@@ -10,7 +10,7 @@ import { instantiateWorldKernel } from '../src/telescope/world-kernel';
 const bytes = (path: string) => Uint8Array.from(readFileSync(path)).buffer;
 const kernel = instantiateWorldKernel(bytes('src/telescope/worldgen.wasm'));
 
-function check(engine: Awaited<typeof kernel>, biome: 'the_sky' | 'the_end',
+function check(engine: Awaited<typeof kernel>, biome: 'the_sky' | 'the_end' | 'crypt' | 'wizardcave' | 'pyramid',
   x: number, y: number, width: number, height: number, cells: Uint8Array) {
   const table = engineBiomeForColor(GENERATOR_CONFIG[biome].color);
   const ids = sceneBands(biome, x, y, width, height, cells, engine);
@@ -51,10 +51,20 @@ it('keeps odd-sized results independent of reused memory and handles negative gr
   expect(first).toEqual(copy);
 });
 
+it('matches the wall mount materials and respects the vertical limits on sand', async () => {
+  const cells = new Uint8Array(400).fill(1);
+  const wasm = await kernel;
+  check(wasm, 'crypt', 1406, 11772, 20, 20, cells);
+  check(wasm, 'crypt', 1406, 11822, 20, 20, cells);
+  check(wasm, 'wizardcave', -4624, 6302, 20, 20, cells);
+  check(wasm, 'pyramid', 9785, -928, 20, 20, cells);
+  expect(sceneBands('crypt', 0, 420, 20, 20, cells, wasm)).toBeUndefined();
+});
+
 it('declines unsupported stencils and obsolete, failed or incomplete kernels', async () => {
   const engine = await kernel;
   const cells = new Uint8Array(9).fill(1);
-  expect(sceneBands('crypt', 0, 0, 3, 3, cells, engine)).toBeUndefined();
+  expect(sceneBands('coalmine', 0, 0, 3, 3, cells, engine)).toBeUndefined();
   expect(sceneBands('the_sky', 0.5, 0, 3, 3, cells, engine)).toBeUndefined();
   expect(sceneBands('the_sky', 2 ** 32, 0, 3, 3, cells, engine)).toBeUndefined();
   expect(sceneBands('the_end', 0, 0, 2, 3, cells, engine)).toBeUndefined();

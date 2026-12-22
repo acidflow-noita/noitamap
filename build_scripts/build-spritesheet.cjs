@@ -793,6 +793,7 @@ async function main() {
   const physicsAliases = await appendPhysicsMaterialSprites(zip, sprites, getAtlasKey);
   // Append the complete poses without moving any existing component frames.
   sprites.push(...await multipartCreatures(zip));
+  sprites.push(...await require('./trap-frames.cjs').trapFrames(zip));
   console.log(`[build-spritesheet] Total sprites: ${sprites.length}`);
 
   let curX = 0;
@@ -823,6 +824,7 @@ async function main() {
     if (s.physics) atlasEntry.physics = s.physics;
     if (s.multipart) atlasEntry.multipart = s.multipart;
     if (s.multipartVersion) atlasEntry.multipartVersion = s.multipartVersion;
+    if (s.trap) atlasEntry.trap = s.trap;
     if (s.priorBody) atlasEntry.priorBody = s.priorBody;
     if (s.lukki) atlasEntry.lukki = s.lukki;
     if (s.room) atlasEntry.room = s.room;

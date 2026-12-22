@@ -4,6 +4,7 @@ export type DrawSprite = (sx: number, sy: number, w: number, h: number, x: numbe
 
 export function markerLayerCapacity(key: MarkerItem['spriteKey']) {
   if (!Array.isArray(key)) return 1;
+  if (key.mount) return key.mount.length / 6 + 1;
   return key.visibleRects ? key.visibleRects.length / 5 : Math.max(1, key.length);
 }
 
@@ -13,6 +14,18 @@ export function drawMarkerLayers(atlas: Record<string, AtlasEntry>, sprite: Mark
   replaced: boolean, isTaikasauva: boolean, w: number, h: number, osdX: number, osdY: number,
   originX: number, originY: number, bx: number, by: number, drawScale: number, minPixels: number, emit: DrawSprite) {
   const drawKeys = Array.isArray(sprite) ? sprite : [sprite];
+  if (!replaced && Array.isArray(sprite) && sprite.mount) {
+    if (w * drawScale < minPixels || h * drawScale < minPixels) return;
+    const face = atlas[sprite[0]], rects = sprite.mount;
+    const left = osdX - originX - bx - face.ox!, top = osdY - originY - by - face.oy!;
+    for (let i = 0; i < rects.length; i += 6) {
+      const width = rects[i + 4], height = rects[i + 5];
+      emit(rects[i], rects[i + 1], width, height, (left + rects[i + 2]) * drawScale,
+        (top + rects[i + 3]) * drawScale, width * drawScale, height * drawScale, false);
+    }
+    emit(face.x, face.y, w, h, left * drawScale, top * drawScale, w * drawScale, h * drawScale, false);
+    return;
+  }
   // The canonical key supplies the broad bounds, spoiler replacement and
   // card. Each saved limb has its own hotspot relative to the same body.
   if (drawKeys.length > 1 && atlas[drawKeys[0]]?.lukki) {

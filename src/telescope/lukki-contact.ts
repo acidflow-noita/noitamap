@@ -134,6 +134,29 @@ function waterPatch(x: number, y: number) {
 const smooth = (t: number) => f(f(3 - 2 * t) * f(t * t));
 const cov = (c: number) => c < material ? coverage[c] : +(c < inherited || c === outside);
 
+// Shared by the point-contact and trap tests. The warp takes shifted
+// grid pixels while the density term uses the absolute world position.
+export function wangLookup(sx: number, sy: number, scale: number, out: { u: number; v: number }) {
+  const gx = f((sx + 0.5) * 0.1), gy = f((sy + 0.5) * 0.1);
+  const amp = f(f(simplex(f(sx * 0.13715), f(sy * 0.13717)) * f(0.45)) + f(0.1));
+  const px = f(sx * f(1 / 9)), py = f(sy * f(1 / 9));
+  const dx = f(perlin(px, py) * f(amp * scale));
+  const dy = f(perlin(py, px, true) * f(f(f(f(1 - amp) * f(0.33)) + f(0.111)) * scale));
+  const u = f(f(dx + fraction(gx)) + Math.floor(gx)), v = f(f(dy + fraction(gy)) + Math.floor(gy));
+  out.u = u;
+  out.v = v;
+}
+
+export function wangDensity(x: number, y: number, c: number) {
+  const warp = f(perlin(f(x * 0.035), f(y * 0.07)) * 15.5);
+  const n = simplex(f(f(x + warp) * f(0.0489275)), f(f(y + warp) * f(0.0489275)));
+  const t = f(c - 0.5) * 0.5;
+  const d = f(f(n * f(f(f(t * t) * f(5.35)) * f(0.95))) + c);
+  return Math.max(0.5, d);
+}
+
+const lookup = { u: 0, v: 0 };
+
 /** Point test in world pixels. The origin of the 32x32 sample window is
  * unwrapped so parallel worlds keep their own noise phase. */
 export function lukkiSolid(grid: Uint16Array, left: number, top: number, x: number, y: number, center: number) {
@@ -141,12 +164,8 @@ export function lukkiSolid(grid: Uint16Array, left: number, top: number, x: numb
   const base = sample(grid, Math.floor((sx + 5) / 10) - left, Math.floor((sy + 5) / 10) - top);
   if (base === outside) return true;
   const scale = base === wood ? f(0.01) : 1;
-  const gx = f((sx + 0.5) * 0.1), gy = f((sy + 0.5) * 0.1);
-  const amp = f(f(simplex(f(sx * 0.13715), f(sy * 0.13717)) * f(0.45)) + f(0.1));
-  const px = f(sx * f(1 / 9)), py = f(sy * f(1 / 9));
-  const dx = f(perlin(px, py) * f(amp * scale));
-  const dy = f(perlin(py, px, true) * f(f(f(f(1 - amp) * f(0.33)) + f(0.111)) * scale));
-  const u = f(f(dx + fraction(gx)) + Math.floor(gx)), v = f(f(dy + fraction(gy)) + Math.floor(gy));
+  wangLookup(sx, sy, scale, lookup);
+  const { u, v } = lookup;
   const i = Math.floor(u) - left, j = Math.floor(v) - top;
   if ((i | j) < 0 || i >= 31 || j >= 31) return true;
   const k = i + j * 32, fx = smooth(fraction(u)), fy = smooth(fraction(v));
@@ -154,9 +173,6 @@ export function lukkiSolid(grid: Uint16Array, left: number, top: number, x: numb
   if (c < (base === wood ? 0.25 : 0.5)) return false;
   const m = sample(grid, i + (fx >= 0.5 ? 1 : 0), j + (fy >= 0.5 ? 1 : 0));
   if (m >= material) return m !== water && m !== darkness;
-  const warp = f(perlin(f(x * 0.035), f(y * 0.07)) * 15.5);
-  const n = simplex(f(f(x + warp) * f(0.0489275)), f(f(y + warp) * f(0.0489275)));
-  const t = f(c - 0.5) * 0.5;
-  const d = f(f(n * f(f(f(t * t) * f(5.35)) * f(0.95))) + c);
+  const d = wangDensity(x, y, c);
   return d >= 0.7 && d < 1.65 && (d < 0.86 || d >= 1.2 || !waterPatch(x, y));
 }

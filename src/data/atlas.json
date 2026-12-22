@@ -65281,6 +65281,214 @@
     "multipart": "+OE//vf//////////+9//uMffIAf+IEf",
     "multipartVersion": 4
   },
+  "enemy:arrowtrap_left": {
+    "x": 851,
+    "y": 1567,
+    "w": 20,
+    "h": 20,
+    "ox": 5,
+    "oy": 10,
+    "multipart": "zHvOAA==",
+    "multipartVersion": 5,
+    "trap": [
+      "AAAAwAIAfADADwD8AMAfAPwBwB8A/APAPwD8A8A/APwBwB8A/AHADwD8AMAHAGwAAAA=",
+      374
+    ]
+  },
+  "enemy:arrowtrap_right": {
+    "x": 872,
+    "y": 1567,
+    "w": 20,
+    "h": 20,
+    "ox": 15,
+    "oy": 10,
+    "multipart": "5r1jAA==",
+    "multipartVersion": 5,
+    "trap": [
+      "AAAANADgAwA/APADgD8A+AOAPwD8A8A/APwDwD8A+AOAPwD4AwA/APADAD4AYAMAAAA=",
+      365
+    ]
+  },
+  "enemy:spittrap_left": {
+    "x": 893,
+    "y": 1567,
+    "w": 20,
+    "h": 20,
+    "ox": 4,
+    "oy": 10,
+    "multipart": "7P/PAA==",
+    "multipartVersion": 5,
+    "trap": [
+      "AAAAwAIAfADADwD8AMAfAPwBwB8A/APAPwD8A8A/APwBwB8A/AHADwD8AMAHAGwAAAA=",
+      374
+    ]
+  },
+  "enemy:spittrap_right": {
+    "x": 914,
+    "y": 1567,
+    "w": 20,
+    "h": 20,
+    "ox": 15,
+    "oy": 10,
+    "multipart": "5v9vAA==",
+    "multipartVersion": 5,
+    "trap": [
+      "AAAANADgAwA/APADgD8A+AOAPwD8A8A/APwDwD8A+AOAPwD4AwA/APADAD4AYAMAAAA=",
+      365
+    ]
+  },
+  "enemy:firetrap_left": {
+    "x": 935,
+    "y": 1567,
+    "w": 20,
+    "h": 20,
+    "ox": 4,
+    "oy": 10,
+    "multipart": "zHvPAA==",
+    "multipartVersion": 5,
+    "trap": [
+      "AAAAwAIAfADADwD8AMAfAPwBwB8A/APAPwD8A8A/APwBwB8A/AHADwD8AMAHAGwAAAA=",
+      374
+    ]
+  },
+  "enemy:firetrap_right": {
+    "x": 956,
+    "y": 1567,
+    "w": 20,
+    "h": 20,
+    "ox": 15,
+    "oy": 10,
+    "multipart": "5r1nAA==",
+    "multipartVersion": 5,
+    "trap": [
+      "AAAANADgAwA/APADgD8A+AOAPwD8A8A/APwDwD8A+AOAPwD4AwA/APADAD4AYAMAAAA=",
+      365
+    ]
+  },
+  "enemy:thundertrap_left": {
+    "x": 977,
+    "y": 1567,
+    "w": 20,
+    "h": 20,
+    "ox": 5,
+    "oy": 10,
+    "multipart": "zHvPAA==",
+    "multipartVersion": 5,
+    "trap": [
+      "AAAAwAIAfADADwD8AMAfAPwBwB8A/APAPwD8A8A/APwBwB8A/AHADwD8AMAHAGwAAAA=",
+      374
+    ]
+  },
+  "enemy:thundertrap_right": {
+    "x": 998,
+    "y": 1567,
+    "w": 20,
+    "h": 20,
+    "ox": 15,
+    "oy": 10,
+    "multipart": "5r1nAA==",
+    "multipartVersion": 5,
+    "trap": [
+      "AAAANADgAwA/APADgD8A+AOAPwD8A8A/APwDwD8A+AOAPwD4AwA/APADAD4AYAMAAAA=",
+      365
+    ]
+  },
+  "mount:5": {
+    "x": 1019,
+    "y": 1567,
+    "w": 48,
+    "h": 45
+  },
+  "mount:37": {
+    "x": 1068,
+    "y": 1567,
+    "w": 20,
+    "h": 20
+  },
+  "mount:38": {
+    "x": 1089,
+    "y": 1567,
+    "w": 20,
+    "h": 20
+  },
+  "mount:116": {
+    "x": 1110,
+    "y": 1567,
+    "w": 32,
+    "h": 32
+  },
+  "mount:127": {
+    "x": 1143,
+    "y": 1567,
+    "w": 96,
+    "h": 96
+  },
+  "mount:135": {
+    "x": 1240,
+    "y": 1567,
+    "w": 48,
+    "h": 48
+  },
+  "mount:137": {
+    "x": 1289,
+    "y": 1567,
+    "w": 8,
+    "h": 8
+  },
+  "mount:139": {
+    "x": 1298,
+    "y": 1567,
+    "w": 16,
+    "h": 16
+  },
+  "mount:140": {
+    "x": 1315,
+    "y": 1567,
+    "w": 32,
+    "h": 32
+  },
+  "mount:178": {
+    "x": 1348,
+    "y": 1567,
+    "w": 20,
+    "h": 20
+  },
+  "mount:403": {
+    "x": 1369,
+    "y": 1567,
+    "w": 96,
+    "h": 96
+  },
+  "mount:405": {
+    "x": 1466,
+    "y": 1567,
+    "w": 48,
+    "h": 45
+  },
+  "mount:416": {
+    "x": 1515,
+    "y": 1567,
+    "w": 32,
+    "h": 32
+  },
+  "mount:441": {
+    "x": 1548,
+    "y": 1567,
+    "w": 32,
+    "h": 32
+  },
+  "mount:465": {
+    "x": 1581,
+    "y": 1567,
+    "w": 64,
+    "h": 64
+  },
+  "mount:512": {
+    "x": 1646,
+    "y": 1567,
+    "w": 20,
+    "h": 20
+  },
   "physics-source:items_gfx/normals_orb_40_noise": {
     "x": 1392,
     "y": 407,
@@ -72007,22 +72215,6 @@
       }
     ]
   },
-  "enemy:arrowtrap_left": {
-    "x": 742,
-    "y": 713,
-    "w": 10,
-    "h": 10,
-    "ox": 5,
-    "oy": 5
-  },
-  "enemy:arrowtrap_right": {
-    "x": 753,
-    "y": 713,
-    "w": 10,
-    "h": 10,
-    "ox": 5,
-    "oy": 5
-  },
   "enemy:drain_pipe": {
     "x": 311,
     "y": 595,
@@ -72243,22 +72435,6 @@
         "frames_per_row": 4
       }
     ]
-  },
-  "enemy:firetrap_left": {
-    "x": 764,
-    "y": 713,
-    "w": 10,
-    "h": 10,
-    "ox": 5,
-    "oy": 5
-  },
-  "enemy:firetrap_right": {
-    "x": 775,
-    "y": 713,
-    "w": 10,
-    "h": 10,
-    "ox": 5,
-    "oy": 5
   },
   "enemy:flynest": {
     "x": 88,
@@ -72610,22 +72786,6 @@
         "frames_per_row": 1
       }
     ]
-  },
-  "enemy:spittrap_left": {
-    "x": 786,
-    "y": 713,
-    "w": 10,
-    "h": 10,
-    "ox": 5,
-    "oy": 5
-  },
-  "enemy:spittrap_right": {
-    "x": 797,
-    "y": 713,
-    "w": 10,
-    "h": 10,
-    "ox": 5,
-    "oy": 5
   },
   "enemy:statue_hand_1": {
     "x": 2305,
@@ -73066,22 +73226,6 @@
     "y": 681,
     "w": 65,
     "h": 15
-  },
-  "enemy:thundertrap_left": {
-    "x": 808,
-    "y": 713,
-    "w": 10,
-    "h": 10,
-    "ox": 5,
-    "oy": 5
-  },
-  "enemy:thundertrap_right": {
-    "x": 819,
-    "y": 713,
-    "w": 10,
-    "h": 10,
-    "ox": 5,
-    "oy": 5
   },
   "enemy:walleye": {
     "x": 350,

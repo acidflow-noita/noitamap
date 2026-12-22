@@ -20,6 +20,8 @@ export interface AtlasEntry {
   multipart?: string;
   /** First baked decoration revision containing this complete sprite. */
   multipartVersion?: number;
+  /** Opaque 20×20 trap-frame stencil and its one fixed pigment cell. */
+  trap?: readonly (string | number)[];
   /** Old hotspot followed by opaque x,y,width spans for earlier Daily tiles. */
   priorBody?: string;
   /** Reach, limb count, walker count and guaranteed first-tick clearing radius. */
@@ -34,7 +36,7 @@ export interface AtlasEntry {
 
 /** Optional rectangles in layer, x, y, width, height order and signed x,y
  * shifts for each limb. Structured clone retains both in workers and IDB. */
-export type MarkerLayers = string[] & { visibleRects?: Uint8Array; legOffsets?: Int8Array };
+export type MarkerLayers = string[] & { visibleRects?: Uint8Array; legOffsets?: Int8Array; mount?: Uint16Array };
 
 export interface MarkerItem {
   poi: POI;

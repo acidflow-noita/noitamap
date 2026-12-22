@@ -21,6 +21,7 @@ import { url as markerAtlasUrl, revision as markerAtlasRevision, sheetUrl, sheet
 
 import { primeWorldPart, readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type MarkerTable, type PackedMarkers } from './marker-records';
+import { trapInput, trapRooms } from './trap-input';
 import { lukkiInput } from './lukki-input';
 import { lukkiScenes } from './lukki-scenes';
 import { worldKernel } from './world-kernel';
@@ -196,12 +197,14 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
         try { painting = startOverview(viewer, cachedSpritesheet, signal); } catch { /* Optional overview. */ }
       }
       const lukki = lukkiInput(result, skipCreatures);
-      const rooms = lukkiScenes(result, lukki);
+      const traps = trapInput(result, skipCreatures);
+      const spiders = lukkiScenes(result, lukki), mounts = trapRooms(result, traps);
+      const rooms = spiders || mounts ? Promise.all([spiders, mounts]) : undefined;
       void rooms?.catch(abort);
       worker.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed,
         worldCenter: result.worldCenter, worldSize: result.worldSize, worldCacheKey: result.worldCacheKey,
         part, persistent: mayRetainMarkerWorker(), skipCreatures, groups: sizes, streaming: true,
-        lukki, overview: painting?.hint }, painting ? [painting.hint.port] : []);
+        lukki, traps, overview: painting?.hint }, painting ? [painting.hint.port] : []);
       const finished = new Promise<{ packed: PackedMarkers; overview?: Overview }>((resolve, reject) => {
         controller.signal.onabort = () => reject(controller.signal.reason);
         worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);
@@ -231,8 +234,8 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
           if (group === sizes.length) {
             feed.send = undefined;
             const portals = preparePortalPlacements(result, entrances);
-            if (rooms) void rooms.then(scenes => {
-              if (!controller.signal.aborted) worker.postMessage({ type: 'finish', portals, scenes });
+            if (rooms) void rooms.then(([scenes, trapScenes]) => {
+              if (!controller.signal.aborted) worker.postMessage({ type: 'finish', portals, scenes, trapScenes });
             }).catch(abort);
             else worker.postMessage({ type: 'finish', portals });
             feed.ready = true;
@@ -289,8 +292,9 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
   }
   const portals = collectPortals(result);
   const lukki = lukkiInput(result, skipCreatures);
-  const rooms = lukkiScenes(result, lukki);
-  void rooms?.catch(() => {}); // Joined below after sending the marker batches.
+  const traps = trapInput(result, skipCreatures);
+  const rooms = Promise.all([lukkiScenes(result, lukki), trapRooms(result, traps)]);
+  void rooms.catch(() => {}); // Joined below after sending the marker batches.
   const items: MarkerItem[] = [];
   if (canPrepareMarkersInWorker(result)) {
     let worker: Worker | undefined;
@@ -309,7 +313,7 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
       void finished.catch(() => {});
       active.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed, worldCenter, worldSize, worldCacheKey,
         part: cacheWorld ? part : undefined, persistent: mayRetainMarkerWorker(), skipCreatures, groups: groupSizes,
-        lukki });
+        lukki, traps });
       for (const [group, [key, pois]] of groups.entries()) {
         const pw = parseInt(key);
         for (let offset = 0; offset < pois.length;) {
@@ -329,9 +333,9 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
           offset += 256;
         }
       }
-      const scenes = await rooms;
+      const [scenes, trapScenes] = await rooms;
       signal?.throwIfAborted();
-      active.postMessage({ type: 'finish', portals, scenes });
+      active.postMessage({ type: 'finish', portals, scenes, trapScenes });
       const packed = await finished;
       slot.atlas = atlas;
       releaseMarkerWorker(slot);
@@ -353,10 +357,15 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
   // The worker owns placement. Load its solver on the main thread only
   // for the local fallback, keeping the terrain code out of menu startup.
   if (lukki) {
-    const [{ placeLukki }, scenes] = await Promise.all([import('./lukki-poses'), rooms]);
+    const [{ placeLukki }, [scenes]] = await Promise.all([import('./lukki-poses'), rooms]);
     signal?.throwIfAborted();
     lukki.scenes = scenes;
     placeLukki(lukki, atlas, items, worldKernel());
+  }
+  if (traps) {
+    const [{ placeTrapMounts }, [, trapScenes]] = await Promise.all([import('./trap-mounts'), rooms]);
+    signal?.throwIfAborted();
+    await placeTrapMounts(traps, trapScenes, atlas, items);
   }
   return { items, table: undefined, bounds: await prepareMarkerBounds(items, atlas, worldCacheKey, checkpoint) };
 }
