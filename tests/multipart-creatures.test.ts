@@ -74,3 +74,24 @@ it('repairs a prior Daily once per world and keeps its drops visible above the b
   expect(legacyBakedMarkerData(input,undefined,undefined,{0:0})?.items).toEqual(items);
   expect(legacyBakedMarkerData(input,undefined,undefined,{0:1})).toBeNull();
 });
+
+it('keeps the native Daily Heart Mage visible when the old pyramid body is cut out', async () => {
+  // Seed 491315506. The director gives Telescope the group coordinate, then
+  // selects the individual creature position. A separate game run verified both.
+  const mage = {type: 'entity', entity: 'wizard_hearty', x: 9969.00145459, y: -778.99854541,
+    id: 'd-d-pw_0_0_enemies_9965_-783_4363_item_entity_9969_-779_0'};
+  const items = await projectMarkerGroup([
+    {type:'enemies', x:9965, y:-783, biome:'pyramid', items:[mage]},
+    {type:'item', item:'heart', x:9700, y:-800},
+    {type:'pyramid_boss', x:9984, y:-768},
+  ], 0, 35, atlas, false);
+  const { data, ...bounds } = await prepareMarkerBounds(items, atlas);
+  const input = { ...bounds, items, atlas, index: Flatbush.from(data) };
+  const old = legacyBakedMarkerData(input);
+  expect(old?.items).toEqual([items[0], items[2]]);
+  expect(old?.items[0].poi.id).toBe(mage.id);
+  expect(touchesMarker(items[0], atlas, 9969, -783, 1)).toBe(true);
+  expect(touchesMarker(items[0], atlas, 9985, -765, 1)).toBe(false);
+  expect(legacyBakedMarkerData(input, undefined, undefined, {0:1})).toBeNull();
+  expect(input.items).toHaveLength(3);
+});

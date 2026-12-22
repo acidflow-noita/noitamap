@@ -2,6 +2,7 @@ import Flatbush from 'flatbush';
 import type { MarkerIndex } from './poi-spatial-index';
 import { getMimicEntityId, MIMIC_SPRITES_VERSION } from './poi-mimics';
 import { PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from './scale-stones';
+import { oldBossWidth } from './legacy-boss-crops';
 
 const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_darksun_rock',
   ...['goldnugget', 'goldnugget_10', 'goldnugget_50', 'goldnugget_200', 'goldnugget_1000']
@@ -12,7 +13,8 @@ const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_da
 export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<number, number>,
   physicsVersions?: Record<number, number>, creatureVersions?: Record<number, number>): MarkerIndex | null {
   const rewards = new Set<string>();
-  const items = data.items.filter(({ poi, pw, spriteKey }) => {
+  const source = data.items;
+  let items = source.filter(({ poi, pw, spriteKey }) => {
     // The projector writes a boss before its drops. Keep those drops above
     // a repaired tail or pedestal, as they would be in a new bake.
     if (poi.id && rewards.has(poi.id)) return true;
@@ -36,6 +38,23 @@ export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<
     return false;
   });
   if (!items.length) return null;
+  // The baked boss and nearby entities share a raster. Cutting out the old
+  // body also removes their pixels. Restore intersecting markers once, in
+  // original paint order, without changing the interactive index or POI IDs.
+  if (items.length < source.length) {
+    const restore = new Set(items);
+    for (const boss of items) {
+      const size = oldBossWidth(boss);
+      if (!size) continue;
+      const x = boss.poi.x - data.originX, y = boss.poi.y - data.originY;
+      const radius = size / 2;
+      for (const i of data.index.search(x - radius, y - radius, x + radius, y + radius)) {
+        const item = source[i];
+        if (item.spriteKey && item.pw === boss.pw) restore.add(item);
+      }
+    }
+    if (restore.size > items.length) items = source.filter(item => restore.has(item));
+  }
   // Retain the existing layer coordinates, but index only the repaired
   // sprites so the tile source does no work for already-baked map contents.
   const index = new Flatbush(items.length);

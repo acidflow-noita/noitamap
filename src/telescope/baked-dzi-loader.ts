@@ -18,6 +18,7 @@ import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
 import type { ImageJob, TiledImage, TileInvalidatedEvent, Viewer } from 'openseadragon';
 import { bakedPhysicsRegionReader, createPhysicsTileRepair, legacyChasmPatches } from './legacy-physics-tiles';
 import type { MarkerItem } from './poi-spatial-index';
+import { oldBossWidth } from './legacy-boss-crops';
 /**
  * baked-dzi-loader.ts
  *
@@ -496,10 +497,8 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
 // These rooms use the captured background under a transparent decoration
 // layer. Before adding the posed boss, let the old body reveal that background.
 // Only markers selected for repair on the matching world reach this function.
-const oldBodyWidths = new Map([['enemy:boss_centipede', 96], ['enemy:boss_robot', 44],
-  ['enemy:boss_meat', 48], ['enemy:boss_limbs', 48]]);
 export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[]) {
-  const bosses = repairs.filter(item => typeof item.spriteKey === 'string' && oldBodyWidths.has(item.spriteKey));
+  const bosses = repairs.filter(oldBossWidth);
   if (!bosses.length) return;
   for (const p of placements) {
     const here = bosses.filter(item => item.poi.x >= p.x && item.poi.x < p.x + p.width);
@@ -521,9 +520,9 @@ function cropLegacyDecorations(image: CroppableDzi, p: BakedDziPlacement): void 
       polygons.push([{ x: left, y: top }, { x: left, y: bottom }, { x: right, y: bottom }, { x: right, y: top }]);
   }
   for (const { x, y } of p.legacyCrystalGhosts ?? []) cut(x, y, 8, 14);
-  for (const { poi, spriteKey } of priorBodies.get(p) ?? []) {
-    const width = oldBodyWidths.get(String(spriteKey))!;
-    cut(poi.x, poi.y, width, width);
+  for (const item of priorBodies.get(p) ?? []) {
+    const width = oldBossWidth(item)!;
+    cut(item.poi.x, item.poi.y, width, width);
   }
   if (polygons.length > 1) image.setCroppingPolygons(polygons);
 }

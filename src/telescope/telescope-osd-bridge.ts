@@ -4749,6 +4749,13 @@ function installClickHandler(viewer: OSDViewer, data: MarkerIndex): void {
   suspendedMarkerContext = null;
   globalMarkerData = data;
 
+  // Keep small targets easy to tap at overview zoom. At detail zoom the
+  // old 20-world-pixel halo could reach right through an adjacent platform.
+  function creaturePadding(touch: boolean) {
+    const pixels = viewer.viewport.getContainerSize().x * viewer.viewport.getZoom(true);
+    return pixels > 0 ? Math.min(20, (touch ? 18 : 5) / pixels) : 20;
+  }
+
   // Remove previous handlers
   if (canvasClickHandler) {
     viewer.removeHandler('canvas-click', canvasClickHandler);
@@ -4776,10 +4783,11 @@ function installClickHandler(viewer: OSDViewer, data: MarkerIndex): void {
     if (results.length === 0) return null;
 
     let nearest: MarkerItem | null = null;
+    const padding = creaturePadding((event.pointerType ?? event.originalEvent?.pointerType) === 'touch');
     let bestDist = Infinity;
     for (const idx of results) {
       const item = data.table ? data.table.at(idx) : data.items[idx];
-      if (!item || !touchesMarker(item, data.atlas, vpX, vpY)) continue;
+      if (!item || !touchesMarker(item, data.atlas, vpX, vpY, padding)) continue;
       const dx = item.osdX - vpX;
       const dy = item.osdY - vpY;
       const dist = dx * dx + dy * dy;
@@ -4854,9 +4862,10 @@ function installClickHandler(viewer: OSDViewer, data: MarkerIndex): void {
       localX + searchRadius,
       localY + searchRadius
     );
+    const padding = creaturePadding(false);
     osdCanvas.classList.toggle('poi-hover', results.some(idx => {
       const item = data.table ? data.table.at(idx) : data.items[idx];
-      return !!item && touchesMarker(item, data.atlas, vpX, vpY);
+      return !!item && touchesMarker(item, data.atlas, vpX, vpY, padding);
     }));
   };
   osdCanvas.addEventListener('mousemove', onMouseMove);

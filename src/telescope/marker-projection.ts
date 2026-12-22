@@ -693,8 +693,12 @@ const masks = new WeakMap<AtlasEntry, string>();
 
 /** A leg can reach over a hundred pixels away from the spawn. Restrict
  * hits to occupied cells and their immediate neighbours, including thin tips. */
-export function touchesMarker(item: MarkerItem, atlas: Record<string, AtlasEntry>, x: number, y: number) {
+export function touchesMarker(item: MarkerItem, atlas: Record<string, AtlasEntry>, x: number, y: number, padding = 20) {
   const entry = atlas[Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey];
+  if (entry && !entry.multipart && item.poi.isHorde) {
+    const u = x - item.osdX + (entry.ox ?? item.w / 2), v = y - item.osdY + (entry.oy ?? item.h / 2);
+    return u >= -padding && u < item.w + padding && v >= -padding && v < item.h + padding;
+  }
   if (!entry?.multipart) return true;
   const u = Math.floor((x - item.osdX + (entry.ox ?? item.w / 2)) / 4);
   const v = Math.floor((y - item.osdY + (entry.oy ?? item.h / 2)) / 4);
