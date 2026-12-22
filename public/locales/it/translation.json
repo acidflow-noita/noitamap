@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Sprite delle creature",
+    "creatureSprites": "A ragni, boss, carri armati e altre creature non mancano più parti del corpo. Grazie alla cinematica inversa, le zampe dei ragni non attraversano più il terreno, proprio come nel gioco.",
     "weatherBuildupTitle": "Accumuli di neve e pozzanghere",
     "weatherBuildup": "La neve ora si accumula al suolo. La pioggia bagna il terreno e forma pozzanghere.",
     "weatherTitle": "Pioggia e neve",

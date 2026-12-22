@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "生物贴图",
+    "creatureSprites": "蜘蛛、首领、坦克和其他生物的身体部位不再缺失。地图采用了与游戏中相同的逆向运动学技术，蜘蛛的腿不会再穿过地形。",
     "weatherBuildupTitle": "积雪和水洼",
     "weatherBuildup": "新增地面积雪。雨水会打湿地面，形成水洼。",
     "weatherTitle": "雨和雪",

@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Weergave van wezens",
+    "creatureSprites": "Bij spinnen, bazen, tanks en andere wezens ontbreken geen lichaamsdelen meer. Dankzij inverse kinematica steken de poten van spinnen niet meer door het terrein heen, net als in het spel.",
     "weatherBuildupTitle": "Sneeuw op de grond en regenplassen",
     "weatherBuildup": "Sneeuw blijft nu op de grond liggen. Regen maakt de grond nat en vormt plassen.",
     "weatherTitle": "Regen en sneeuw",

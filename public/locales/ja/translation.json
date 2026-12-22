@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "生き物のスプライト",
+    "creatureSprites": "クモやボス、戦車などの体の一部が欠けて表示される問題を修正しました。ゲーム内と同じように逆運動学を使うことで、クモの脚が地形をすり抜けなくなりました。",
     "weatherBuildupTitle": "積雪と水たまり",
     "weatherBuildup": "雪が地面に積もるようになりました。雨が降ると地面が濡れ、水たまりができます。",
     "weatherTitle": "雨と雪",

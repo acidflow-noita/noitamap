@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Creature sprites",
+    "creatureSprites": "Spiders, bosses, tanks and other creatures are no longer missing body parts. Spiders' legs don't phase through the terrain due to inverse kinematics (just like in game)",
     "weatherBuildupTitle": "Snow buildup and rain puddles",
     "weatherBuildup": "Added snow that settles on the ground. Rain wets the terrain and forms puddles.",
     "weatherTitle": "Rain and snow",

@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Darstellung der Kreaturen",
+    "creatureSprites": "Bei Spinnen, Bossen, Panzern und anderen Kreaturen fehlen keine Körperteile mehr. Dank inverser Kinematik ragen die Beine der Spinnen wie im Spiel nicht mehr ins Gelände hinein.",
     "weatherBuildupTitle": "Schneedecke und Regenpfützen",
     "weatherBuildup": "Schnee bleibt jetzt am Boden liegen. Regen durchnässt den Boden und bildet Pfützen.",
     "weatherTitle": "Regen und Schnee",

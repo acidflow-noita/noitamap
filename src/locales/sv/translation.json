@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Varelsernas utseende",
+    "creatureSprites": "Spindlar, bossar, stridsvagnar och andra varelser saknar inte längre kroppsdelar. Tack vare invers kinematik går spindlarnas ben inte längre genom terrängen, precis som i spelet.",
     "weatherBuildupTitle": "Snötäcke och regnpölar",
     "weatherBuildup": "Snön lägger sig nu på marken. Regnet blöter ner marken och bildar pölar.",
     "weatherTitle": "Regn och snö",

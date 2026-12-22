@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Olentojen grafiikka",
+    "creatureSprites": "Hämähäkit, pomot, tankit ja muut olennot näkyvät nyt kokonaisina. Käänteisen kinematiikan ansiosta hämähäkkien jalat eivät enää mene maaston läpi, aivan kuten pelissäkin.",
     "weatherBuildupTitle": "Lumikertymät ja sadevesilätäköt",
     "weatherBuildup": "Lumi kertyy nyt maahan. Sade kastelee maan ja muodostaa lätäköitä.",
     "weatherTitle": "Vesi- ja lumisade",

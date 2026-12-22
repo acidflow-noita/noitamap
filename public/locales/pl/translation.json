@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Wygląd stworzeń",
+    "creatureSprites": "Pająkom, bossom, czołgom i innym stworzeniom nie brakuje już części ciała. Dzięki kinematyce odwrotnej odnóża pająków nie przenikają już przez podłoże, tak jak w grze.",
     "weatherBuildupTitle": "Pokrywa śnieżna i kałuże",
     "weatherBuildup": "Śnieg gromadzi się teraz na ziemi. Deszcz moczy podłoże i tworzy kałuże.",
     "weatherTitle": "Deszcz i śnieg",

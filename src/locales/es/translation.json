@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Sprites de las criaturas",
+    "creatureSprites": "A las arañas, los jefes, los tanques y otras criaturas ya no les faltan partes del cuerpo. Gracias a la cinemática inversa, las patas de las arañas ya no atraviesan el terreno, igual que en el juego.",
     "weatherBuildupTitle": "Nieve acumulada y charcos de lluvia",
     "weatherBuildup": "La nieve ahora se acumula en el suelo. La lluvia moja el terreno y forma charcos.",
     "weatherTitle": "Lluvia y nieve",

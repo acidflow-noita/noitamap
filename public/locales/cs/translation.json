@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Vzhled tvorů",
+    "creatureSprites": "Pavoukům, bossům, tankům a dalším tvorům už nechybí žádná část těla. Díky inverzní kinematice už pavoukům neprocházejí nohy terénem, stejně jako ve hře.",
     "weatherBuildupTitle": "Sníh a dešťové kaluže",
     "weatherBuildup": "Sníh se nově hromadí na zemi. Déšť smáčí terén a tvoří kaluže.",
     "weatherTitle": "Déšť a sníh",

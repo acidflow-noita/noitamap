@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Tampilan makhluk",
+    "creatureSprites": "Laba-laba, bos, tank, dan makhluk lain kini tampil dengan semua bagian tubuhnya. Berkat kinematika invers, kaki laba-laba tidak lagi menembus permukaan tanah, sama seperti di dalam gim.",
     "weatherBuildupTitle": "Tumpukan salju dan genangan hujan",
     "weatherBuildup": "Salju kini menumpuk di tanah. Hujan membasahi tanah dan membentuk genangan.",
     "weatherTitle": "Hujan dan salju",

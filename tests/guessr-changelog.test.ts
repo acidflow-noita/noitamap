@@ -195,11 +195,12 @@ it('keeps separate read histories and applies the same grouping to map releases'
   await i18next.changeLanguage('de');
   expect(dialog()?.textContent).toContain(german.changelog.modeSkies);
   expect(dialog()?.textContent).toContain(german.changelog.weatherBuildup);
+  expect(dialog()?.textContent).toContain(german.changelog.creatureSprites);
   expect(archive().textContent).toContain(german.changelog.sky);
 });
 
 it.each([
-  ['map', '2026-12-05.01', createMapChangelog, 'Snow buildup and rain puddles'],
+  ['map', '2026-12-05.01', () => createMapChangelog(MAP_RELEASES.filter(r => r.id < '2026-12-05.01')), 'Snow buildup and rain puddles'],
   ['guessr', '2026-12-03', () => createGuessrChangelog(GUESSR_RELEASES.filter(r => r.id < '2026-12-03')), 'Leaderboards'],
 ] as const)('preserves the %s read history when a minor update is removed', async (name, through, make, feature) => {
   const key = 'noitamap-' + name + '-changelog-history';
@@ -228,6 +229,11 @@ it('leaves a fresh map interactive until the visitor chooses the unread release 
   expect(badge.hidden).toBe(false);
   document.getElementById('map-changelog-button')!.click(); await flush();
   expect(dialog()?.open).toBe(true);
+  expect(unread()).toEqual(['2026-12-22']);
+  const sprites = dialog()!.querySelector('[data-new-feature="creatureSprites"]')?.closest('.release-feature');
+  expect(sprites?.querySelector('h3 span')?.textContent).toBe('Creature sprites');
+  expect(sprites?.querySelector('p')?.textContent).toBe(
+    "Spiders, bosses, tanks and other creatures are no longer missing body parts. Spiders' legs don't phase through the terrain due to inverse kinematics (just like in game)");
   expect(badge.hidden).toBe(true);
 });
 

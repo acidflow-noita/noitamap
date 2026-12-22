@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Sprites das criaturas",
+    "creatureSprites": "Aranhas, chefes, tanques e outras criaturas agora aparecem com todas as partes do corpo. Graças à cinemática inversa, as patas das aranhas não atravessam mais o terreno, assim como no jogo.",
     "weatherBuildupTitle": "Neve acumulada e poças de chuva",
     "weatherBuildup": "Adicionado acúmulo de neve no chão. A chuva molha o terreno e forma poças.",
     "weatherTitle": "Chuva e neve",

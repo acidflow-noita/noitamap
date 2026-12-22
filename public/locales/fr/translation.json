@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "creatureSpritesTitle": "Sprites des créatures",
+    "creatureSprites": "Les araignées, les boss, les chars et les autres créatures s’affichent désormais en entier. Grâce à la cinématique inverse, les pattes des araignées ne traversent plus le terrain, comme dans le jeu.",
     "weatherBuildupTitle": "Neige au sol et flaques de pluie",
     "weatherBuildup": "La neige s’accumule désormais au sol. La pluie mouille le terrain et forme des flaques.",
     "weatherTitle": "Pluie et neige",

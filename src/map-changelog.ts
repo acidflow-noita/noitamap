@@ -3,6 +3,7 @@ import i18next from './i18n';
 import { createReleaseNotes, type Release } from './release-notes';
 
 const features = {
+  creatureSprites: { title: 'changelog.creatureSpritesTitle', note: 'changelog.creatureSprites' },
   weatherBuildup: { title: 'changelog.weatherBuildupTitle', note: 'changelog.weatherBuildup' },
   weather: { title: 'changelog.weatherTitle', note: 'changelog.weather' },
   modeSkies: { title: 'changelog.modeSkiesTitle', note: 'changelog.modeSkies' },
@@ -11,6 +12,7 @@ const features = {
 };
 
 export const MAP_RELEASES: readonly Release<keyof typeof features>[] = [
+  { id: '2026-12-22', features: ['creatureSprites'] },
   { id: '2026-12-05', features: ['weatherBuildup'] },
   { id: '2026-12-03', features: ['weather'] },
   { id: '2026-12-02.02', features: ['modeSkies'] },
