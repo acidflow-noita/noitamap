@@ -120,10 +120,10 @@ it('never reuses a stale preview across loading, mixed layers, lost contexts or 
   expect(f.sky.parentElement).toBeNull();
 });
 
-it.each(['small', 'filtered', 'unsupported', 'dense ties', 'flipped', 'clipped'])('keeps ordinary drawing for a %s view', mode => {
+it.each(['small', 'filtered at rest', 'unsupported', 'dense ties', 'flipped', 'clipped'])('keeps ordinary drawing for a %s view', mode => {
   const f = fixture();
   if (mode === 'small') f.background.width = 780;
-  if (mode === 'filtered') filtered.mockReturnValue(true);
+  if (mode === 'filtered at rest') filtered.mockReturnValue(true);
   if (mode === 'unsupported') vi.stubGlobal('CSS', undefined);
   if (mode === 'dense ties') f.capture.source.getLevelScale = () => f.below.viewport.getZoom(true) * f.background.width;
   if (mode === 'flipped') f.below.viewport.getFlip = () => true;
@@ -132,6 +132,51 @@ it.each(['small', 'filtered', 'unsupported', 'dense ties', 'flipped', 'clipped']
   expect(f.pass.visible).toBe(false);
   expect(f.render.mock.calls.every(([items]) => items === f.items)).toBe(true);
   expect(f.ctx.drawImage).not.toHaveBeenCalled();
+});
+
+it('keeps the filtered OSD painter during immediate movement and returns to the stationary surface', () => {
+  const f = fixture();
+  filtered.mockReturnValue(true);
+  const change = f.viewer.addHandler.mock.calls.find(([event]) => event === 'viewport-change')![1];
+  f.background.width = f.sky.width = 3840;
+  f.background.height = f.sky.height = 2082;
+  f.viewer.isAnimating = () => false;
+  f.capture.getFullyLoaded = () => false;
+  const zoom = f.below.viewport.getZoom(true);
+  f.below.viewport.getZoom = () => zoom;
+  f.cost(20);
+  change(); f.draw(); change(); f.draw();
+  expect(f.pass.visible).toBe(false);
+  change(); f.draw();
+  expect(f.pass.visible).toBe(true);
+  expect(f.pass.combined).toBe(false);
+  expect(f.originalTile).toHaveBeenCalledTimes(2);
+  expect(f.ctx.drawImage).not.toHaveBeenCalled();
+  expect(f.sky.style.mixBlendMode).toBe('plus-lighter');
+  f.draw();
+  expect(f.pass.visible).toBe(false);
+  expect(f.render.mock.calls.at(-1)?.[0]).toBe(f.items);
+  f.pass.destroy();
+  expect(f.viewer.removeHandler).toHaveBeenCalledWith('viewport-change', change);
+});
+
+it('keeps incoming sky and waiting terrain in draw order, and avoids the split underground', () => {
+  const f = fixture();
+  filtered.mockReturnValue(true);
+  const change = f.viewer.addHandler.mock.calls.find(([event]) => event === 'viewport-change')![1];
+  const sky = f.items[2];
+  const waiting = { source: { waitingForTerrain: () => true } };
+  f.items.splice(2, 0, { ...sky, opacity: 0 });
+  f.items.push(waiting as any);
+  for (let n = 0; n < 3; n++) { change(); f.draw(); }
+  expect(f.pass.visible).toBe(true);
+  expect(f.render.mock.calls.at(-2)?.[0]).toEqual([f.items[0], f.items[1], sky]);
+  expect(f.render.mock.calls.at(-1)?.[0]).toEqual([f.items[4], waiting]);
+  Object.assign(sky, { getDrawArea: () => undefined });
+  change(); f.draw();
+  expect(f.pass.visible).toBe(false);
+  expect(f.render.mock.calls.at(-1)?.[0]).toBe(f.items);
+  f.pass.destroy();
 });
 
 it('resolves fractional nearest samples even when a selected row and column intersect', () => {

@@ -46,6 +46,7 @@ import { connectMarkerScans, loadSpritesheetAndAtlas, startMarkerFeed } from './
 import { warmMarkerPainter } from './telescope/marker-art';
 import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
 import { beginTransitionBackdrop } from './telescope/transition-backdrop';
+import { NavigationUnderlay } from './telescope/navigation-underlay';
 import { applyOrbCollection } from './telescope/orb-collection';
 import { sendInventoryPages, type WorldInventory } from './telescope/world-inventory';
 import { sharePOIPages, type SharedPOIPages } from './telescope/generation-page';
@@ -307,7 +308,7 @@ export async function runDynamicMap(
     if (myToken !== generationToken) return null;
     if (!isDailyParam && currentSeed !== null && currentSeed !== seed && !opts.ngPlus &&
         (opts.gameMode ?? 'normal') === 'normal' && !isLightMode() && useParallelPipeline())
-      releaseBackdrop = beginTransitionBackdrop(opts.viewer, dynamicRequestSignal());
+      releaseBackdrop = beginTransitionBackdrop(opts.viewer, dynamicRequestSignal(), NavigationUnderlay.forTransition);
     return await runDynamicMapRequest(seed, isDailyParam, opts, myToken);
   } finally {
     releaseBackdrop?.();

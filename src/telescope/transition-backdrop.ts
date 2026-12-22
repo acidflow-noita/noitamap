@@ -1,8 +1,13 @@
+import type { NavigationUnderlay } from './navigation-underlay';
+
+type Underlay = Pick<NavigationUnderlay, 'draw' | 'visible' | 'destroy'>;
+type CreateUnderlay = (drawer: any) => Underlay | undefined;
+
 /** During a seed switch OSD updates the same raster layers repeatedly
  * while invisible scene and terrain layers join the world. Reuse only the
- * pixels already on the drawer's own canvas. No snapshot or extra surface. */
+ * pixels already on the drawer's own canvas for stationary frames. */
 type Pass = {
-  enable: (signal: AbortSignal) => () => void;
+  enable: (signal: AbortSignal, create?: CreateUnderlay) => () => void;
   defer: (publish: () => void) => boolean;
 };
 const installed = new WeakMap<object, Pass>();
@@ -50,10 +55,16 @@ export function installTransitionBackdrop(viewer: any) {
       !drawer.canvas || !drawer.context || !drawer._calculateCanvasSize || !drawer.getDataToDraw) return;
   const draw = drawer.draw;
   let owner: { cancel: () => void; defer: Pass['defer'] } | undefined;
+  let underlay: Underlay | undefined;
+  const releaseUnderlay = () => {
+    underlay?.destroy();
+    underlay = undefined;
+  };
   let previous: ReturnType<typeof rasterState>;
   const reset = () => { previous = undefined; };
-  const enable = (signal: AbortSignal) => {
+  const enable = (signal: AbortSignal, create?: CreateUnderlay) => {
     owner?.cancel();
+    underlay ??= create?.(drawer);
     let waiting = true;
     let sky: (() => void) | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -78,6 +89,9 @@ export function installTransitionBackdrop(viewer: any) {
     const finish = () => {
       if (owner?.cancel !== cancel) return;
       owner = undefined;
+      // Keep the last moving frame visible until the replacement draw.
+      if (underlay?.visible) viewer.forceRedraw();
+      else releaseUnderlay();
       reset();
       signal.removeEventListener('abort', cancel);
       present();
@@ -96,8 +110,12 @@ export function installTransitionBackdrop(viewer: any) {
     return !!state && state.length === prior.length && state.every((value, i) => value === prior[i]);
   };
   drawer.draw = function(this: any, items: any[]) {
-    if (!owner) return draw.call(this, items);
-    if (this !== drawer) { reset(); return draw.call(this, items); }
+    if (!owner || this !== drawer) {
+      // The newly attached terrain display owns its own lower surface.
+      if (underlay) releaseUnderlay();
+      if (owner) reset();
+      return draw.call(this, items);
+    }
     if (reuse(items)) {
       // A pending viewport can still need a refresh to schedule its
       // first frame. OSD also retains the normal setDrawn lifecycle.
@@ -107,17 +125,22 @@ export function installTransitionBackdrop(viewer: any) {
     }
     reset();
     const start = performance.now();
-    draw.call(this, items);
+    if (underlay) {
+      underlay.draw(items, draw);
+      // Split motion frames cannot satisfy a single-canvas cache hit.
+      if (underlay.visible) return;
+    } else draw.call(this, items);
     // Keep the ordinary fast path when the browser already composites
     // these layers cheaply. A quarter of a 60 Hz frame is about 4 ms.
     if (owner && performance.now() - start >= 4) previous = rasterState(drawer, items, false);
   };
   drawer.canvas.addEventListener('contextrestored', reset);
+  viewer.addHandler?.('before-destroy', releaseUnderlay);
   installed.set(drawer, { enable, defer: publish => owner?.defer(publish) ?? false });
 }
 
-export function beginTransitionBackdrop(viewer: any, signal: AbortSignal) {
-  if (!signal.aborted) return installed.get((viewer?.viewer ?? viewer)?.drawer)?.enable(signal);
+export function beginTransitionBackdrop(viewer: any, signal: AbortSignal, create?: CreateUnderlay) {
+  if (!signal.aborted) return installed.get((viewer?.viewer ?? viewer)?.drawer)?.enable(signal, create);
 }
 
 export function synchronizeSky(viewer: any, publish: () => void) {

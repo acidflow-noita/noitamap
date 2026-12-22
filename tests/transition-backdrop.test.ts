@@ -145,3 +145,33 @@ it.each(['abort', 'supersede'])('discards a pending sky on %s', reason => {
   expect(latest).toHaveBeenCalledOnce();
   expect(publish).not.toHaveBeenCalled();
 });
+
+it('keeps split motion frames out of the static cache and retires them on the next paint', () => {
+  const { viewer, drawer, item, draw } = fixture();
+  const forceRedraw = vi.fn();
+  Object.assign(viewer, { forceRedraw });
+  const underlay = { draw: vi.fn(), visible: true, destroy: vi.fn() };
+  const stop = beginTransitionBackdrop(viewer, new AbortController().signal, () => underlay)!;
+  drawer.draw([item]);
+  drawer.draw([item]);
+  expect(underlay.draw).toHaveBeenCalledTimes(2);
+  expect(item.getTilesToDraw).not.toHaveBeenCalled();
+  stop();
+  expect(forceRedraw).toHaveBeenCalledOnce();
+  expect(underlay.destroy).not.toHaveBeenCalled();
+  drawer.draw([item]);
+  expect(draw).toHaveBeenCalledOnce();
+  expect(underlay.destroy).toHaveBeenCalledOnce();
+});
+
+it('disposes the transition once when the live terrain drawer takes over', () => {
+  const { viewer, drawer, item, events } = fixture();
+  const underlay = { draw: vi.fn(), visible: true, destroy: vi.fn() };
+  const stop = beginTransitionBackdrop(viewer, new AbortController().signal, () => underlay)!;
+  drawer.draw([item]);
+  drawer.draw.call(Object.create(drawer), [item]);
+  stop();
+  events.dispatchEvent(new Event('before-destroy'));
+  expect(underlay.draw).toHaveBeenCalledOnce();
+  expect(underlay.destroy).toHaveBeenCalledOnce();
+});

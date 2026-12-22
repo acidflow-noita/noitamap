@@ -5,6 +5,16 @@ type Target = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 type Rect = { x: number; y: number; width: number; height: number };
 type Raster = (this: any, items: any[]) => void;
 
+const filtering = new WeakMap<object, boolean>();
+function filteredCanvas(viewer: object) {
+  let reduced = filtering.get(viewer);
+  if (reduced === undefined) {
+    reduced = filtersReducedImages();
+    filtering.set(viewer, reduced);
+  }
+  return reduced;
+}
+
 /** Dense, zoomed-out views can move whole canvases between the CPU and GPU
  * when a GPU sky and software biome patterns share a target. Keep OSD's tile
  * order and sky sketch, but let the browser composite their native surfaces
@@ -16,6 +26,9 @@ export class NavigationUnderlay {
   private sky?: HTMLCanvasElement;
   private bounds?: Rect;
   private tiles?: NearestTiles;
+  private filtered?: boolean;
+  private cameraChanged = false;
+  private change = () => { this.cameraChanged = true; };
   private unsupported = false;
   private priorVisibility?: string;
   private combine = false;
@@ -37,10 +50,22 @@ export class NavigationUnderlay {
 
   constructor(private below: any, private background: HTMLCanvasElement) {
     below.viewer.addHandler?.('animation-start', this.start);
+    below.viewer.addHandler?.('viewport-change', this.change);
+  }
+
+  /** Generation temporarily leaves only OSD's own canvas and the sky.
+   * Keep the underlay out of startup until the terrain code has loaded. */
+  static forTransition(drawer: any) {
+    const { canvas, viewer } = drawer;
+    if (!canvas.parentElement || canvas.width * canvas.height < 1500000 || !filteredCanvas(viewer)) return;
+    const pass = new NavigationUnderlay(drawer, canvas);
+    pass.filtered = true;
+    return pass;
   }
 
   destroy() {
     this.below.viewer.removeHandler?.('animation-start', this.start);
+    this.below.viewer.removeHandler?.('viewport-change', this.change);
     this.clear();
   }
 
@@ -50,17 +75,19 @@ export class NavigationUnderlay {
     try {
       if (!this.below.sketchCanvas) return;
       if (typeof OffscreenCanvas === 'undefined' || typeof CSS === 'undefined' ||
-        !CSS.supports('mix-blend-mode', 'plus-lighter') || filtersReducedImages()) {
+        !CSS.supports('mix-blend-mode', 'plus-lighter')) {
         this.unsupported = true;
         return;
       }
-      this.tiles = new NearestTiles(width, height);
+      // Firefox may filter reductions even with smoothing disabled. Keep
+      // its software tile sampler intact and let CSS add the GPU sky. A
+      // drawImage from the sketch into this surface would read it back.
+      if (!this.filtered) this.tiles = new NearestTiles(width, height);
       const canvas = document.createElement('canvas');
-      const context = canvas.getContext('2d');
+      const context = canvas.getContext('2d', this.filtered ? { willReadFrequently: true } : undefined);
       if (!context) { this.unsupported = true; return; }
-      // Above four megapixels two extra transparent canvas uploads can
-      // dominate a frame. Paint into the map directly on those wide views.
-      this.combine = width * height > 4 * 1024 * 1024;
+      // On nearest-sampling backends, avoid two transparent uploads at 4K.
+      this.combine = !this.filtered && width * height > 4 * 1024 * 1024;
       const stack = this.stack = document.createElement('div');
       stack.className = 'map-tile-layers';
       stack.setAttribute('aria-hidden', 'true');
@@ -70,7 +97,7 @@ export class NavigationUnderlay {
       canvas.addEventListener('contextrestored', this.reset);
       stack.append(canvas);
       const map = this.map = Object.assign(Object.create(this.below), { _renderingTarget: canvas, context });
-      map._drawTile = (tile: any, item: any, sketch: boolean, ...rest: any[]) => {
+      if (!this.filtered) map._drawTile = (tile: any, item: any, sketch: boolean, ...rest: any[]) => {
         if (sketch || !tile.loaded || tile.opacity !== 1 || tile.hasTransparency || tile.flipped || rest[0] || rest[1])
           return this.below._drawTile.call(map, tile, item, sketch, ...rest);
         const rendered = map.getDataToDraw(tile);
@@ -121,6 +148,9 @@ export class NavigationUnderlay {
     if (item.source.__seededSkyDetail && item.compositeOperation !== 'lighter') return false;
     if (!item.source.__seededSkyDetail && item.compositeOperation && item.compositeOperation !== 'source-over') return false;
     if (typeof item.getDrawArea !== 'function' || typeof item.getFullyLoaded !== 'function') return false;
+    // The filtered path uses OSD's native tile painter, which already
+    // handles missing tiles, mixed levels and all sampling ratios.
+    if (this.filtered) return !item.source.__seededSkyDetail || !!item.getDrawArea();
     if (!item.getDrawArea()) return true;
     if (!item.getFullyLoaded() || !item.lastDrawn?.length) return false;
     if (item.source.__seededSkyDetail) return true;
@@ -136,7 +166,8 @@ export class NavigationUnderlay {
   }
 
   draw(items: any[], original: Raster) {
-    const vp = this.below.viewport, starting = this.starting;
+    const vp = this.below.viewport, starting = this.starting, changed = this.cameraChanged;
+    this.cameraChanged = false;
     this.starting = false;
     const { width, height } = this.background;
     const pixels = width * height, scale = vp.getZoom(true) * width;
@@ -153,16 +184,22 @@ export class NavigationUnderlay {
     }
     // Only the known neutral sky, opaque captures and additive sky in
     // that order can share the sky sketch. Keep custom layers on OSD.
-    const split = items.findIndex(i => i.source?.__seededSkyDetail) + 1;
-    const ready = split >= 3 && items[0].source?.__seededSkyOverview &&
-      items.slice(1, split - 1).every(i => i.source?.__staticBackground) &&
-      items.slice(0, split).every(i => this.supports(i, scale)) &&
-      items.slice(split).every(i => (i.source?.__biomeBg || i.source?.__pixelScenes)
-        && typeof i.source.__drawViewport === 'function');
-    const moving = ready && (starting || this.below.viewer.isAnimating?.()) &&
+    if (this.filtered === undefined && (changed || this.slow >= 2)) this.filtered = filteredCanvas(this.below.viewer);
+    // An incoming sky can coexist with its predecessor until its tiles
+    // arrive. CanvasDrawer ignores these zero-opacity layers as well.
+    const layers = this.filtered ? items.filter(item => item.opacity !== 0) : items;
+    const split = layers.findIndex(i => i.source?.__seededSkyDetail) + 1;
+    const ready = split >= 3 && layers[0].source?.__seededSkyOverview &&
+      layers.slice(1, split - 1).every(i => i.source?.__staticBackground) &&
+      layers.slice(0, split).every(i => this.supports(i, scale)) &&
+      layers.slice(split).every(i => (this.filtered && i.source?.waitingForTerrain?.()) ||
+        ((i.source?.__biomeBg || i.source?.__pixelScenes) && typeof i.source.__drawViewport === 'function'));
+    // Immediate pan and touch updates can reach their target within one
+    // tick. OSD emits viewport-change before drawing, including those ticks.
+    const moving = this.filtered ? changed : (starting || this.below.viewer.isAnimating?.()) &&
       (vp.getZoom(true) !== vp.getZoom(false) || vp.getCenter(true).x !== vp.getCenter(false).x
         || vp.getCenter(true).y !== vp.getCenter(false).y);
-    if (moving && this.slow >= 2) {
+    if (ready && moving && this.slow >= 2) {
       const map = this.prepare(width, height);
       if (map && !map.context.isContextLost?.() && !map.sketchContext?.isContextLost?.()) {
         if (!this.visible) {
@@ -172,11 +209,11 @@ export class NavigationUnderlay {
             this.background.style.visibility = 'hidden';
           }
         }
-        this.tiles!.reset();
+        this.tiles?.reset();
         this.bounds = undefined;
-        original.call(map, items.slice(0, split));
+        original.call(map, layers.slice(0, split));
         if (this.sky) this.sky.style.display = this.bounds ? 'block' : 'none';
-        original.call(this.below, items.slice(split));
+        original.call(this.below, layers.slice(split));
         // Keep the original biome raster and submit both layers on the
         // same animation tick. A transferred canvas can trail the camera.
         if (this.combine) map.context.drawImage(this.background, 0, 0);
@@ -190,7 +227,7 @@ export class NavigationUnderlay {
     // left room for the foreground. On very large surfaces the extra
     // browser composition only paid off above about 5 ms per megapixel.
     if (ready) {
-      const slow = performance.now() - t > Math.max(11, pixels / 210000);
+      const slow = performance.now() - t > (this.filtered ? 11 : Math.max(11, pixels / 210000));
       this.slow = Math.max(0, Math.min(3, this.slow + (slow ? 1 : -1)));
     }
   }
@@ -209,7 +246,7 @@ export class NavigationUnderlay {
   }
 
   clear() {
-    this.starting = false;
+    this.starting = this.cameraChanged = false;
     this.hide();
     if (this.map) {
       this.map.canvas.removeEventListener('contextrestored', this.reset);
