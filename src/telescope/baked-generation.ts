@@ -39,7 +39,7 @@ import { readMapAsset } from "../asset-transfer";
 import priorLukki from './legacy-lukki-poses.json';
 
 export const BAKED_GENERATION_VERSION = 1;
-export const CREATURE_SPRITES_VERSION = 3;
+export const CREATURE_SPRITES_VERSION = 4;
 
 export interface BakedGenerationFile {
   version: number;

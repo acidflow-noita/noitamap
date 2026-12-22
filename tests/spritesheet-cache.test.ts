@@ -10,6 +10,7 @@ const inputs = [
   "public/data.zip",
   "build_scripts/build-spritesheet.cjs",
   "build_scripts/multipart-creatures.cjs",
+  "lib/noita-telescope-vm/js/nolla_prng.js",
   "src/telescope/lukki-shape.js",
   "build_scripts/boss-rooms.cjs",
   "build_data/creature-poses.json",

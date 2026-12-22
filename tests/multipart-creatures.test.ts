@@ -10,7 +10,7 @@ import { oldBossCrop } from '../src/telescope/legacy-boss-crops';
 
 const require = createRequire(import.meta.url);
 const { PNG } = require('pngjs');
-const { multipartCreatures } = require('../build_scripts/multipart-creatures.cjs');
+const { multipartCreatures, monkArmEmitters } = require('../build_scripts/multipart-creatures.cjs');
 const { roomPose } = require('../build_scripts/boss-rooms.cjs');
 const atlas: Record<string, AtlasEntry> = data;
 const sheet = PNG.sync.read(readFileSync('public/assets/spritesheet.png'));
@@ -21,7 +21,7 @@ it('reproduces the composed native frames and their hit masks from the checked-i
   const frames = await multipartCreatures(await zip);
   const expected = Object.keys(atlas).filter(k => atlas[k].multipart);
   expect(frames.map((f: {key:string}) => f.key).sort()).toEqual(expected.sort());
-  expect(expected.filter(key => !key.includes('/'))).toHaveLength(37);
+  expect(expected.filter(key => !key.includes('/'))).toHaveLength(45);
   for (const frame of frames) {
     const a = atlas[frame.key];
     expect([a.w,a.h,a.ox,a.oy,a.multipart], frame.key).toEqual(
@@ -110,7 +110,7 @@ it('replaces the old Pit Boss and its drops on earlier bakes without erasing oth
 
 it('holds the old foot line for hanging tentacles and lifts the laser shooter clear of shelves', () => {
   const lifted = Object.entries(atlas).filter(([, frame]) => frame.priorBody);
-  expect(lifted).toHaveLength(11);
+  expect(lifted).toHaveLength(14);
   for (const [key, frame] of lifted) {
     const [ox, oy, ...runs] = Buffer.from(frame.priorBody!, 'base64');
     expect(runs.length % 3).toBe(0);
@@ -127,10 +127,59 @@ it('holds the old foot line for hanging tentacles and lifts the laser shooter cl
       if (alpha(x, y)) { newPixels++; last = y - frame.oy!; }
     }
     expect(newPixels, key).toBeGreaterThan(oldPixels);
-    expect(last, key).toBe(key === 'enemy:lasershooter' ? 0 : runs.at(-2)! - oy);
+    expect(last, key).toBe(key === 'enemy:lasershooter' || key.startsWith('enemy:wraith') ? 0 : runs.at(-2)! - oy);
   }
   expect(atlas['enemy:tentacles'].multipart).toBeUndefined();
   expect(atlas['enemy:tentacles_test'].multipart).toBeUndefined();
+});
+
+it('reproduces the three native monk_arm_fx emitters on both hands', async () => {
+  // OnWorldPostUpdate frame 184 in the Vault. These coordinates are
+  // relative to the body, including the live hand bob and rotation.
+  const { NollaPrng } = await import('../lib/noita-telescope-vm/js/nolla_prng.js');
+  const rng = new NollaPrng(0);
+  for (const [id, side, x, y, expected] of [
+    [547, 1, 19.129150390625, -17.4619140625, [[10.90259, -14.64258], [7.05029, -12.24121], [8.91821, -13.55371]]],
+    [551, -1, -24.680419921875, -14.8525390625, [[-4.42798, -9.95215], [-1.32544, -8.78711], [2.06787, -7.20996]]],
+  ] as const) {
+    const points = monkArmEmitters(rng, 491315506, 184, id, side, -2559.4992675781, 9193, x, y);
+    expect(points).toHaveLength(3);
+    for (const [i, [u, v]] of expected.entries()) {
+      expect(Math.hypot(points[i][0] - u, points[i][1] - v)).toBeLessThan(.002);
+    }
+  }
+});
+
+it('anchors both floating hands above Munkki and restores his card through either hand', async () => {
+  const [marker] = await projectMarkerGroup([{ type: 'entity', entity: 'monk', x: 1931, y: 4513 }], 0, 35, atlas, false);
+  const hand = await image('data/enemies_gfx/monk_hand.png');
+  const frame = atlas['enemy:monk'];
+  for (const side of [-1, 1]) {
+    const left = frame.ox! + 15 * side - (side > 0 ? 6 : 8);
+    const top = frame.oy! - 20 - 14;
+    let painted = 0;
+    for (let y = 0; y < 18; y++) for (let x = 0; x < 14; x++) {
+      const src = 4 * (y * hand.width + (side > 0 ? x : 13 - x));
+      if (!hand.data[src + 3]) continue;
+      const dst = 4 * ((frame.y + top + y) * sheet.width + frame.x + left + x);
+      expect(sheet.data.readUInt32BE(dst)).toBe(hand.data.readUInt32BE(src));
+      painted++;
+    }
+    expect(painted).toBeGreaterThan(0);
+    let sparks = 0;
+    for (let y = -19; y <= -10; y++) for (let x = 4; x < 15; x++) {
+      const offset = 4 * ((frame.y + frame.oy! + y) * sheet.width + frame.x + frame.ox! + x * side);
+      if (sheet.data.readUInt32BE(offset) >>> 8 === 0x96ff46) sparks++;
+    }
+    expect(sparks).toBeGreaterThanOrEqual(5);
+    expect(touchesMarker(marker, atlas, marker.osdX + side * 15, marker.osdY - 26)).toBe(true);
+  }
+  expect(touchesMarker(marker, atlas, marker.osdX, marker.osdY - 31)).toBe(false);
+  const { data, ...bounds } = await prepareMarkerBounds([marker], atlas);
+  const input = { ...bounds, items: [marker], atlas, index: Flatbush.from(data) };
+  expect(legacyBakedMarkerData(input, undefined, undefined, { 0: 3 })?.items).toEqual([marker]);
+  expect(legacyBakedMarkerData(input, undefined, undefined, { 0: 4 })).toBeNull();
+  expect(getSpriteKey({ type: 'boss_ghost', x: 0, y: 0 }, atlas)).toBe('enemy:boss_ghost');
 });
 
 it('adds tentacles to older bakes without repeating the Pit Boss repair on revision 2', async () => {

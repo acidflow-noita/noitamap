@@ -321,7 +321,7 @@ export function getSpriteKey(poi: POI, atlas?: Record<string, AtlasEntry>): stri
       "enemy:boss_wizard_wizard_head",
       "enemy:boss_wizard_wizard_helmet",
     ],
-    boss_ghost: "enemy:boss_ghost_body",
+    boss_ghost: "enemy:boss_ghost",
     friend: "enemy:friend",
     boss_sky: "enemy:boss_sky_boss_sky",
     islandspirit: "enemy:boss_spirit_boss_spirit",

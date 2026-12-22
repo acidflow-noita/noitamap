@@ -2977,40 +2977,14 @@
     "h": 48
   },
   "enemy:darkghost": {
-    "x": 196,
-    "y": 358,
+    "x": 734,
+    "y": 1567,
     "w": 48,
     "h": 48,
     "ox": 24,
     "oy": 24,
-    "fw": 48,
-    "fh": 48,
-    "fc": 4,
-    "fpr": 4,
-    "fwait": 0.08,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 4,
-        "frame_wait": 0.08,
-        "frames_per_row": 4
-      },
-      {
-        "name": "blink",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 48,
-        "frame_height": 48,
-        "frame_count": 11,
-        "frame_wait": 0.08,
-        "frames_per_row": 11
-      }
-    ]
+    "multipart": "AAAP/ME//MM//MM//IM/8AAP",
+    "multipartVersion": 4
   },
   "enemy:darkghost_skull": {
     "x": 245,
@@ -7685,80 +7659,15 @@
     "priorBody": "DhkNBQUKBgoIBw0HCA8GCRAGChEFCxIFDBIFDRIFDhIFDxEGEBAGEQ8HEg4IEwwIFAsJFQoJFgkDFwIJFwkFGAEJGAkVGAIFGQIIGQsUGQEGGg4JGwk="
   },
   "enemy:wraith": {
-    "x": 147,
-    "y": 456,
+    "x": 637,
+    "y": 1567,
     "w": 24,
-    "h": 28,
+    "h": 36,
     "ox": 12,
-    "oy": 12,
-    "fw": 24,
-    "fh": 28,
-    "fc": 6,
-    "fpr": 6,
-    "fwait": 0.23,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 28,
-        "frame_count": 6,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "walk",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 28,
-        "frame_count": 6,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "run",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 28,
-        "frame_count": 6,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "burn",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 28,
-        "frame_count": 6,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "fly_idle",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 28,
-        "frame_count": 6,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "fly_move",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 28,
-        "frame_count": 6,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      }
-    ]
+    "oy": 35,
+    "multipart": "AON4398xDA==",
+    "multipartVersion": 4,
+    "priorBody": "DAwJBwUICAcHCQkHCgkGCwoGDAoGDQoGDgoFDwsEEAIHEAkDEQMIEQcCEgMJEgQCEwIBFAMBFQMBFgEDFgIBFwEEFwECGAE="
   },
   "enemy:wraith_arm": {
     "x": 172,
@@ -11096,156 +11005,26 @@
     ]
   },
   "enemy:wraith_glowing": {
-    "x": 2715,
-    "y": 456,
+    "x": 662,
+    "y": 1567,
     "w": 24,
-    "h": 24,
+    "h": 36,
     "ox": 12,
-    "oy": 12,
-    "fw": 24,
-    "fh": 24,
-    "fc": 1,
-    "fpr": 6,
-    "fwait": 0.23,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "walk",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "run",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "burn",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "fly_idle",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "fly_move",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      }
-    ]
+    "oy": 35,
+    "multipart": "AON4nscxDA==",
+    "multipartVersion": 4,
+    "priorBody": "DAwKBwQJCAYICQgHCgkGCwoGDAoGDQoGDgoGDwkHEAkIEQcJEgQ="
   },
   "enemy:wraith_storm": {
-    "x": 2740,
-    "y": 456,
+    "x": 687,
+    "y": 1567,
     "w": 24,
-    "h": 24,
+    "h": 36,
     "ox": 12,
-    "oy": 12,
-    "fw": 24,
-    "fh": 24,
-    "fc": 1,
-    "fpr": 6,
-    "fwait": 0.23,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "walk",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "run",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "burn",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "fly_idle",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      },
-      {
-        "name": "fly_move",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 24,
-        "frame_height": 24,
-        "frame_count": 1,
-        "frame_wait": 0.23,
-        "frames_per_row": 6
-      }
-    ]
+    "oy": 35,
+    "multipart": "AON4nscxDA==",
+    "multipartVersion": 4,
+    "priorBody": "DAwKBwQJCAYICQgHCgkGCwoGDAoGDQoGDgoGDwkHEAkIEQcJEgQ="
   },
   "enemy:boss_centipede_body_chunk_03": {
     "x": 2765,
@@ -13317,90 +13096,14 @@
     ]
   },
   "enemy:monk": {
-    "x": 1188,
-    "y": 486,
-    "w": 18,
-    "h": 22,
-    "ox": 10,
-    "oy": 19,
-    "fw": 18,
-    "fh": 22,
-    "fc": 7,
-    "fpr": 20,
-    "fwait": 0.09,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 18,
-        "frame_height": 22,
-        "frame_count": 7,
-        "frame_wait": 0.09,
-        "frames_per_row": 20
-      },
-      {
-        "name": "walk",
-        "pos_x": 0,
-        "pos_y": 22,
-        "frame_width": 18,
-        "frame_height": 22,
-        "frame_count": 7,
-        "frame_wait": 0.06,
-        "frames_per_row": 20
-      },
-      {
-        "name": "run",
-        "pos_x": 0,
-        "pos_y": 22,
-        "frame_width": 18,
-        "frame_height": 22,
-        "frame_count": 7,
-        "frame_wait": 0.04,
-        "frames_per_row": 20
-      },
-      {
-        "name": "jump_prepare",
-        "pos_x": 0,
-        "pos_y": 44,
-        "frame_width": 18,
-        "frame_height": 22,
-        "frame_count": 3,
-        "frame_wait": 0.09,
-        "frames_per_row": 20
-      },
-      {
-        "name": "jump_up",
-        "pos_x": 0,
-        "pos_y": 66,
-        "frame_width": 18,
-        "frame_height": 22,
-        "frame_count": 3,
-        "frame_wait": 0.12,
-        "frames_per_row": 20
-      },
-      {
-        "name": "jump_fall",
-        "pos_x": 0,
-        "pos_y": 88,
-        "frame_width": 18,
-        "frame_height": 22,
-        "frame_count": 3,
-        "frame_wait": 0.12,
-        "frames_per_row": 20
-      },
-      {
-        "name": "land",
-        "pos_x": 0,
-        "pos_y": 44,
-        "frame_width": 18,
-        "frame_height": 22,
-        "frame_count": 3,
-        "frame_wait": 0.06,
-        "frames_per_row": 20
-      }
-    ]
+    "x": 590,
+    "y": 1567,
+    "w": 46,
+    "h": 41,
+    "ox": 23,
+    "oy": 34,
+    "multipart": "AmZgB3dwfMM/8AAPcAAGIAA=",
+    "multipartVersion": 4
   },
   "wand:wand_0001": {
     "x": 1207,
@@ -29415,110 +29118,14 @@
     ]
   },
   "enemy:shaman": {
-    "x": 1428,
-    "y": 574,
-    "w": 19,
+    "x": 712,
+    "y": 1567,
+    "w": 21,
     "h": 19,
     "ox": 8,
     "oy": 17,
-    "fw": 19,
-    "fh": 19,
-    "fc": 7,
-    "fpr": 8,
-    "fwait": 0.12,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 19,
-        "frame_height": 19,
-        "frame_count": 7,
-        "frame_wait": 0.12,
-        "frames_per_row": 8
-      },
-      {
-        "name": "walk",
-        "pos_x": 0,
-        "pos_y": 19,
-        "frame_width": 19,
-        "frame_height": 19,
-        "frame_count": 7,
-        "frame_wait": 0.09,
-        "frames_per_row": 8
-      },
-      {
-        "name": "run",
-        "pos_x": 0,
-        "pos_y": 19,
-        "frame_width": 19,
-        "frame_height": 19,
-        "frame_count": 7,
-        "frame_wait": 0.06,
-        "frames_per_row": 8
-      },
-      {
-        "name": "burn",
-        "pos_x": 0,
-        "pos_y": 19,
-        "frame_width": 19,
-        "frame_height": 19,
-        "frame_count": 7,
-        "frame_wait": 0.06,
-        "frames_per_row": 8
-      },
-      {
-        "name": "attack_ranged",
-        "pos_x": 0,
-        "pos_y": 38,
-        "frame_width": 19,
-        "frame_height": 19,
-        "frame_count": 15,
-        "frame_wait": 0.09,
-        "frames_per_row": 15
-      },
-      {
-        "name": "attack",
-        "pos_x": 0,
-        "pos_y": 38,
-        "frame_width": 19,
-        "frame_height": 19,
-        "frame_count": 15,
-        "frame_wait": 0.09,
-        "frames_per_row": 15
-      },
-      {
-        "name": "jump_prepare",
-        "pos_x": 0,
-        "pos_y": 57,
-        "frame_width": 19,
-        "frame_height": 19,
-        "frame_count": 3,
-        "frame_wait": 0.12,
-        "frames_per_row": 8
-      },
-      {
-        "name": "jump_up",
-        "pos_x": 0,
-        "pos_y": 76,
-        "frame_width": 19,
-        "frame_height": 19,
-        "frame_count": 3,
-        "frame_wait": 0.12,
-        "frames_per_row": 8
-      },
-      {
-        "name": "jump_fall",
-        "pos_x": 0,
-        "pos_y": 95,
-        "frame_width": 19,
-        "frame_height": 19,
-        "frame_count": 3,
-        "frame_wait": 0.12,
-        "frames_per_row": 8
-      }
-    ]
+    "multipart": "wPd9Bg==",
+    "multipartVersion": 4
   },
   "enemy:wizard_dark": {
     "x": 1448,
@@ -32891,30 +32498,14 @@
     ]
   },
   "enemy:boss_ghost_polyp": {
-    "x": 3258,
-    "y": 574,
+    "x": 832,
+    "y": 1567,
     "w": 18,
     "h": 18,
     "ox": 9,
     "oy": 9,
-    "fw": 18,
-    "fh": 18,
-    "fc": 5,
-    "fpr": 5,
-    "fwait": 0.12,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 18,
-        "frame_height": 18,
-        "frame_count": 5,
-        "frame_wait": 0.12,
-        "frames_per_row": 5
-      }
-    ]
+    "multipart": "7/1HAA==",
+    "multipartVersion": 4
   },
   "enemy:boss_ghost_polyp_eye": {
     "x": 3277,
@@ -65680,6 +65271,16 @@
     "multipart": "/////+7uZg==",
     "multipartVersion": 3
   },
+  "enemy:boss_ghost": {
+    "x": 783,
+    "y": 1567,
+    "w": 48,
+    "h": 64,
+    "ox": 24,
+    "oy": 31,
+    "multipart": "+OE//vf//////////+9//uMffIAf+IEf",
+    "multipartVersion": 4
+  },
   "physics-source:items_gfx/normals_orb_40_noise": {
     "x": 1392,
     "y": 407,
@@ -67345,32 +66946,6 @@
         "frame_count": 1,
         "frame_wait": 0.14,
         "frames_per_row": 1
-      }
-    ]
-  },
-  "enemy:boss_ghost": {
-    "x": 2286,
-    "y": 211,
-    "w": 48,
-    "h": 64,
-    "ox": 24,
-    "oy": 31,
-    "fw": 48,
-    "fh": 64,
-    "fc": 3,
-    "fpr": 4,
-    "fwait": 0.09,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 48,
-        "frame_height": 64,
-        "frame_count": 3,
-        "frame_wait": 0.09,
-        "frames_per_row": 4
       }
     ]
   },

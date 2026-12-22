@@ -5,6 +5,24 @@ const { parseGameXml } = require('./game-xml.cjs');
 const poses = require('../build_data/creature-poses.json');
 const { roomPose, rooms } = require('./boss-rooms.cjs');
 
+// monk_hand_move.lua. Each of the three emitters starts at the previous
+// one's position. Noita's vec_lerp gives its first argument the weight.
+function monkArmEmitters(rng, seed, frame, hand, side, bodyX, bodyY, x, y) {
+  const phase = Math.fround(rng.ProceduralRandom(seed, hand, 0)) * 2 - 1;
+  const time = frame + phase * 10000;
+  const points = [];
+  for (let i = 1; i <= 3; i++) {
+    const p = rng.ProceduralRandom(seed, time, hand + i);
+    const amount = 1 - Math.abs(p * 2 - 1);
+    const dx = Math.sin((bodyX + x + time) * .03) * 8 * amount;
+    const dy = Math.sin((bodyY + y + time) * .05734 + 40) * 4 * amount;
+    x = side * 4 * p + x * (1 - p) + dx;
+    y = -10 * p + y * (1 - p) + dy;
+    points.push([x, y]);
+  }
+  return points;
+}
+
 // Nearest-neighbour inverse mapping preserves the original pixel palette.
 // Coordinates are relative to the body or head, never the surrounding canvas.
 function compose(id, layers, room, radius = 0) {
@@ -270,7 +288,7 @@ async function multipartCreatures(zip) {
   }
   // Lift a hovering creature by the extra painted length. Transparent
   // padding does not count. Keep the spawn point and shared link intact.
-  function alignFeet(pose, body) {
+  function alignFeet(pose, body, limit = Infinity) {
     const runs = [body.ox, body.oy];
     for (let y = 0; y < body.height; y++) {
       const ink = x => body.data[4 * (y * body.width + x) + 3];
@@ -281,10 +299,9 @@ async function multipartCreatures(zip) {
         runs.push(start, y, x - start);
       }
     }
-    // The laser shooter's original fringe already enters low shelves.
-    // Stop it at the spawn. Preserve the old foot line on the other
-    // frames, which can have a low ceiling just above their heads.
-    const last = pose.key === 'enemy:lasershooter' ? 0 : runs.at(-2) - body.oy;
+    // Preserve the original foot line unless even the old body
+    // extended below its perch. Low ceilings limit how high it can go.
+    const last = Math.min(limit, runs.at(-2) - body.oy);
     for (let i = pose.width * pose.height - 1; i >= 0; i--) {
       if (!pose.data[i * 4 + 3]) continue;
       const oy = Math.floor(i / pose.width) - last;
@@ -328,9 +345,74 @@ async function multipartCreatures(zip) {
     pose.xmlData.offset_x += dx;
     pose.xmlData.offset_y += dy;
     pose.multipartVersion = id === 'boss_pit' || id === 'parallel_tentacles' ? 2 : 3;
-    if (id.startsWith('tentacler') || id.includes('shooter')) alignFeet(pose, body);
+    if (id.startsWith('tentacler') || id.includes('shooter'))
+      alignFeet(pose, body, id === 'lasershooter' ? 0 : Infinity);
+    variants.push(pose);
+  }
+  // Keep the body's existing anchor. These attachments are stationary
+  // frames of independent entities, with no marker or click box of their own.
+  for (const path of ['monk', 'wraith', 'wraith_glowing', 'wraith_storm', 'shaman',
+    'darkghost', 'boss_ghost/boss_ghost', 'boss_ghost/boss_ghost_polyp']) {
+    const root = await entity(path), id = path.split('/').pop();
+    const layers = await hangingParts(root);
+    const direct = sprites(root);
+    const base = components(root, 'Base')[0];
+    const body = (base && sprites(base)[0]) ?? direct[0];
+    if (!body) throw Error('No body for ' + id);
+    const original = await frame(body);
+    layers.push({ part: original });
+    if (id === 'monk') {
+      // monk_hand_move.lua starts each floating hand 15 px to one side
+      // and 20 px above the body. Keep the idle position without the bob.
+      const arms = components(root, 'Entity').flatMap(child => components(child, 'Base'))
+        .filter(c => c.attrs.file === 'data/entities/misc/monk_arm.xml');
+      if (arms.length !== 2) throw Error('Munkki hand count changed');
+      // Freeze one grounded reference phase for the entire atlas. Use the
+      // default wrist position and mirror the right trail on the left.
+      const { NollaPrng } = await import('../lib/noita-telescope-vm/js/nolla_prng.js');
+      const rng = new NollaPrng(0);
+      const fx = components(await xml('data/entities/misc/monk_arm_fx.xml'), 'ParticleEmitterComponent')[0].attrs;
+      const lifetime = Math.round(Number(fx.lifetime_max) * 60);
+      const spark = { width: 1, height: 1, ox: 0, oy: 0, data: Buffer.from([0x96, 0xff, 0x46, 0x7f]) };
+      for (let age = 0; age < lifetime; age++) {
+        const points = monkArmEmitters(rng, 491315506, 184 - age, 547, 1, -2559.5, 9193, 15, -20);
+        for (const [x, y] of points) for (const side of [-1, 1]) {
+          layers.push({ part: spark, x: side * Math.round(x) - (side < 0 ? 1 : 0), y: Math.round(y) });
+        }
+      }
+      for (const arm of arms) {
+        const hand = await frame(sprites(await xml(arm.attrs.file))[0]);
+        const left = components(arm, 'SpriteComponent')[0]?.attrs.special_scale_x === '-1';
+        if (left) {
+          const pixels = Buffer.alloc(hand.data.length);
+          for (let y = 0; y < hand.height; y++) for (let x = 0; x < hand.width; x++) {
+            const src = (y * hand.width + x) * 4;
+            hand.data.copy(pixels, (y * hand.width + hand.width - 1 - x) * 4, src, src + 4);
+          }
+          hand.data = pixels;
+          hand.ox = hand.width - hand.ox;
+        }
+        layers.push({ part: hand, x: left ? -15 : 15, y: -20 });
+      }
+    } else if (id === 'shaman') {
+      const anchor = components(root, 'HotspotComponent').find(c => c.attrs.sprite_hotspot_name === 'hand').attrs;
+      const lantern = components(root, 'Entity').flatMap(sprites).find(s => s.image_file.endsWith('/shaman_lantern.png'));
+      layers.push({ part: await frame(lantern), x: Number(anchor['offset.x']), y: Number(anchor['offset.y']) });
+    } else {
+      // Separate skull, arm or eye sprites draw above the body.
+      for (const component of direct) {
+        if (component !== body) layers.push({ part: await frame(component) });
+      }
+      if (id === 'boss_ghost') {
+        const pupil = components(root, 'Entity').flatMap(sprites).find(s => s.image_file.endsWith('/pupil.xml'));
+        layers.push({ part: await frame(pupil) });
+      }
+    }
+    const pose = compose(id, layers);
+    pose.multipartVersion = 4;
+    if (id.startsWith('wraith')) alignFeet(pose, original, 0);
     variants.push(pose);
   }
   return result.concat(variants);
 }
-module.exports = { multipartCreatures };
+module.exports = { multipartCreatures, monkArmEmitters };
