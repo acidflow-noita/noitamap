@@ -21,7 +21,7 @@ it('reproduces the composed native frames and their hit masks from the checked-i
   const frames = await multipartCreatures(await zip);
   const expected = Object.keys(atlas).filter(k => atlas[k].multipart);
   expect(frames.map((f: {key:string}) => f.key).sort()).toEqual(expected.sort());
-  expect(expected.filter(key => !key.includes('/'))).toHaveLength(24);
+  expect(expected.filter(key => !key.includes('/'))).toHaveLength(37);
   for (const frame of frames) {
     const a = atlas[frame.key];
     expect([a.w,a.h,a.ox,a.oy,a.multipart], frame.key).toEqual(
@@ -106,6 +106,43 @@ it('replaces the old Pit Boss and its drops on earlier bakes without erasing oth
     expect(repair?.items).toEqual([items[0], ...items.slice(2)]);
   }
   expect(legacyBakedMarkerData(input, undefined, undefined, { 0: 2 })).toBeNull();
+});
+
+it('holds the old foot line for hanging tentacles and lifts the laser shooter clear of shelves', () => {
+  const lifted = Object.entries(atlas).filter(([, frame]) => frame.priorBody);
+  expect(lifted).toHaveLength(11);
+  for (const [key, frame] of lifted) {
+    const [ox, oy, ...runs] = Buffer.from(frame.priorBody!, 'base64');
+    expect(runs.length % 3).toBe(0);
+    const alpha = (x: number, y: number) =>
+      sheet.data[4 * ((y + frame.y) * sheet.width + x + frame.x) + 3];
+    let oldPixels = 0, newPixels = 0, last = -Infinity;
+    for (let i = 0; i < runs.length; i += 3) {
+      const [x, y, width] = runs.slice(i, i + 3);
+      for (let u = x; u < x + width; u++)
+        if (!alpha(u - ox + frame.ox!, y)) throw Error('lost original pixel on ' + key);
+      oldPixels += width;
+    }
+    for (let y = 0; y < frame.h; y++) for (let x = 0; x < frame.w; x++) {
+      if (alpha(x, y)) { newPixels++; last = y - frame.oy!; }
+    }
+    expect(newPixels, key).toBeGreaterThan(oldPixels);
+    expect(last, key).toBe(key === 'enemy:lasershooter' ? 0 : runs.at(-2)! - oy);
+  }
+  expect(atlas['enemy:tentacles'].multipart).toBeUndefined();
+  expect(atlas['enemy:tentacles_test'].multipart).toBeUndefined();
+});
+
+it('adds tentacles to older bakes without repeating the Pit Boss repair on revision 2', async () => {
+  const items = await projectMarkerGroup([
+    { type: 'boss_pit', x: 3872, y: 1024 },
+    ...['tentacler', 'tentacler_small', 'lasershooter', 'minipit', 'boss_centipede_minion'].map((entity, i) =>
+      ({ type: 'entity', entity, x: i * 80, y: 300 })),
+  ], 0, 35, atlas, false);
+  const { data, ...bounds } = await prepareMarkerBounds(items, atlas);
+  const input = { ...bounds, items, atlas, index: Flatbush.from(data) };
+  expect(legacyBakedMarkerData(input, undefined, undefined, { 0: 2 })?.items).toEqual(items.slice(1));
+  expect(legacyBakedMarkerData(input, undefined, undefined, { 0: 3 })).toBeNull();
 });
 
 it('repairs a prior Daily once per world and keeps its drops visible above the boss',async()=>{

@@ -2,6 +2,7 @@ import Flatbush from 'flatbush';
 import type { MarkerIndex } from './poi-spatial-index';
 import { getMimicEntityId, MIMIC_SPRITES_VERSION } from './poi-mimics';
 import { PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from './scale-stones';
+import { priorCreatureBodies } from './legacy-creature-tiles';
 import { oldBossCrop } from './legacy-boss-crops';
 
 const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_darksun_rock',
@@ -14,14 +15,17 @@ export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<
   physicsVersions?: Record<number, number>, creatureVersions?: Record<number, number>): MarkerIndex | null {
   const rewards = new Set<string>();
   const source = data.items;
-  let items = source.filter(({ poi, pw, spriteKey }) => {
+  let items = source.filter(item => {
+    const { poi, pw, spriteKey } = item;
     // The projector writes a boss before its drops. Keep those drops above
     // a repaired tail or pedestal, as they would be in a new bake.
     if (poi.id && rewards.has(poi.id)) return true;
     const root = Array.isArray(spriteKey) ? spriteKey[0] : spriteKey;
-    if (data.atlas[root]?.multipart) {
+    const frame = data.atlas[root];
+    if (frame?.multipart) {
       const revision = creatureVersions?.[pw];
-      if (Number.isSafeInteger(revision) && revision! >= (data.atlas[root].multipartVersion ?? 1)) return false;
+      if (Number.isSafeInteger(revision) && revision! >= (frame.multipartVersion ?? 1)) return false;
+      if (frame.priorBody) priorCreatureBodies.set(item, frame.priorBody);
       for (const child of poi.items ?? []) if (child.id) rewards.add(child.id);
       return true;
     }

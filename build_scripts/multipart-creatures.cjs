@@ -129,11 +129,22 @@ async function multipartCreatures(zip) {
     if (joint) layers.push({ part: joint, x: kx, y: ky });
   }
   const entity = name => xml('data/entities/animals/' + name + '.xml');
-  // In the bridge capture all six chains trail straight down as the
-  // boss rises. Use the native link order, attachment and rest spacing.
-  // Keep repeated roots (two tentacles share the same attachment).
-  async function tentacles(root) {
+  // Relative link endpoints sampled from a hovering Turso and Pikkuturso
+  // in the game (frame 84). Only the purple tendrils curl at rest. The
+  // attack projectile is separate and does not belong on a spawn marker.
+  const curls = {
+    tentacler: [
+      [[-4,0],[-3,2],[-4,4],[-4,5],[-3,6],[-2,7],[-1,9],[1,10]],
+      [[4,3],[3,5],[3,6],[4,8],[4,9],[3,11],[2,12],[0,14]],
+      [[0,1],[1,3],[0,5],[-1,6],[-2,8],[-3,10]],
+    ],
+    tentacler_small: [[[0,-6],[1,-4],[0,-3],[-1,-1],[-2,1],[-3,3]]],
+  };
+  // Preserve native link order, attachment and rest spacing. Keep
+  // repeated roots (two Pit Boss tentacles share the same attachment).
+  async function hangingParts(root, paths) {
     const layers = [];
+    let count = 0;
     for (const child of components(root, 'Entity')) {
       const base = components(child, 'Base')[0];
       if (!base?.attrs.file) continue;
@@ -141,17 +152,27 @@ async function multipartCreatures(zip) {
       const chain = components(limb, 'VerletPhysicsComponent')[0];
       if (!chain) continue;
       const anchor = components(base, 'InheritTransformComponent')[0]?.children[0]?.attrs;
-      const x = Number(anchor?.['position.x'] ?? 0);
+      let x = Number(anchor?.['position.x'] ?? 0);
       let y = Number(anchor?.['position.y'] ?? 0);
       const links = components(limb, 'Base');
       if (links.length + 1 !== Number(chain.attrs.num_points)) throw Error('Incomplete chain ' + base.attrs.file);
-      for (const link of links) {
+      const path = paths?.[count];
+      count++;
+      if (paths && path?.length !== links.length) throw Error('Missing tentacle pose ' + base.attrs.file);
+      for (const [i, link] of links.entries()) {
         const [sprite] = sprites(await xml(link.attrs.file));
         const part = await frame(sprite);
         part.ox = Number(sprite.offset_x ?? 0);
         part.oy = Number(sprite.offset_y ?? part.height / 2);
-        layers.push({ part, x, y, angle: Math.PI / 2 });
-        y += Number(chain.attrs.resting_distance);
+        if (path) {
+          const [u, v] = path[i];
+          layers.push({ part, x, y, angle: Math.atan2(v - y, u - x),
+            scale: (Math.hypot(u - x, v - y) + 1) / part.width });
+          x = u; y = v;
+        } else {
+          layers.push({ part, x, y, angle: Math.PI / 2 });
+          y += Number(chain.attrs.resting_distance);
+        }
       }
     }
     return layers.reverse();
@@ -247,20 +268,67 @@ async function multipartCreatures(zip) {
     }
     result.push(compose(id, layers.reverse()));
   }
+  // Lift a hovering creature by the extra painted length. Transparent
+  // padding does not count. Keep the spawn point and shared link intact.
+  function alignFeet(pose, body) {
+    const runs = [body.ox, body.oy];
+    for (let y = 0; y < body.height; y++) {
+      const ink = x => body.data[4 * (y * body.width + x) + 3];
+      for (let x = 0; x < body.width;) {
+        if (!ink(x)) { x++; continue; }
+        const start = x++;
+        while (x < body.width && ink(x)) x++;
+        runs.push(start, y, x - start);
+      }
+    }
+    // The laser shooter's original fringe already enters low shelves.
+    // Stop it at the spawn. Preserve the old foot line on the other
+    // frames, which can have a low ceiling just above their heads.
+    const last = pose.key === 'enemy:lasershooter' ? 0 : runs.at(-2) - body.oy;
+    for (let i = pose.width * pose.height - 1; i >= 0; i--) {
+      if (!pose.data[i * 4 + 3]) continue;
+      const oy = Math.floor(i / pose.width) - last;
+      if (oy > pose.xmlData.offset_y) {
+        pose.xmlData.offset_y = oy;
+        // Old Daily tiles contain the original body. Erase only its
+        // painted pixels before drawing the lifted version.
+        pose.priorBody = Buffer.from(runs).toString('base64');
+      }
+      break;
+    }
+  }
   // Append new poses after the existing sheet to preserve stable crops.
-  for (const path of ['boss_pit/boss_pit', 'parallel/tentacles/parallel_tentacles']) {
+  for (const path of [
+    'boss_pit/boss_pit', 'parallel/tentacles/parallel_tentacles',
+    'tentacler', 'tentacler_small', 'acidshooter', 'acidshooter_weak',
+    'giantshooter', 'giantshooter_weak', 'lasershooter', 'slimeshooter',
+    'slimeshooter_weak', 'slimeshooter_nontoxic', 'boss_limbs/slimeshooter_boss_limbs',
+    'special/minipit', 'boss_centipede/boss_centipede_minion',
+  ]) {
     const root = await entity(path);
-    const layers = await tentacles(root);
-    const body = await frame(sprites(root)[0]);
+    const id = path.split('/').pop();
+    const layers = await hangingParts(root, curls[id]);
+    if (!layers.length) throw Error('No tentacles for ' + id);
+    // Each variant supplies its own children. Only the body sprite can
+    // be inherited. The nontoxic slime uses the ordinary slime artwork.
+    const base = components(root, 'Base')[0];
+    const sprite = (base && sprites(base)[0]) ?? sprites(root).find(s => s.additive !== '1')
+      ?? sprites(components(await xml(base.attrs.file), 'Base')[0])[0];
+    const body = await frame(sprite);
+    if (id === 'boss_centipede_minion') {
+      const shell = components(root, 'PhysicsImageShapeComponent')[0].attrs;
+      layers.push({ part: await frame(shell), x: 0, y: 0 });
+    }
     // Odd frame sizes have half-pixel hotspots. Draw on the native pixel
     // grid and retain that hotspot when the result is anchored on the map.
     const dx = body.ox % 1, dy = body.oy % 1;
     layers.push({ part: body, x: 0, y: 0 });
     for (const layer of layers) { layer.x += dx; layer.y += dy; }
-    const pose = compose(path.split('/').pop(), layers);
+    const pose = compose(id, layers);
     pose.xmlData.offset_x += dx;
     pose.xmlData.offset_y += dy;
-    pose.multipartVersion = 2;
+    pose.multipartVersion = id === 'boss_pit' || id === 'parallel_tentacles' ? 2 : 3;
+    if (id.startsWith('tentacler') || id.includes('shooter')) alignFeet(pose, body);
     variants.push(pose);
   }
   return result.concat(variants);

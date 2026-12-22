@@ -783,6 +783,7 @@ async function main() {
 
   // ─── Pack sprites into rows ────────────────────────────────────────────────
   const atlas = {};
+  const originalFrames = new Map();
 
   // Sort by height descending for better packing
   sprites.sort((a, b) => b.height - a.height);
@@ -822,8 +823,12 @@ async function main() {
     if (s.physics) atlasEntry.physics = s.physics;
     if (s.multipart) atlasEntry.multipart = s.multipart;
     if (s.multipartVersion) atlasEntry.multipartVersion = s.multipartVersion;
+    if (s.priorBody) atlasEntry.priorBody = s.priorBody;
     if (s.lukki) atlasEntry.lukki = s.lukki;
     if (s.room) atlasEntry.room = s.room;
+    // Other XMLs can refer to the same PNG without having this animal's
+    // children. An image alias must keep the original standalone frame.
+    if (s.multipart && atlas[s.key]) originalFrames.set(s.key, atlas[s.key]);
     atlas[s.key] = atlasEntry;
     s._px = curX;
     s._py = curY;
@@ -900,7 +905,7 @@ async function main() {
     if (!spritePng) continue;
     const targetKey = getAtlasKey(spritePng, false);
     if (targetKey && atlas[targetKey]) {
-      atlas[aliasKey] = { ...atlas[targetKey] };
+      atlas[aliasKey] = { ...(originalFrames.get(targetKey) ?? atlas[targetKey]) };
       entityAliasCount++;
     }
   }

@@ -18,6 +18,7 @@ import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
 import type { ImageJob, TiledImage, TileInvalidatedEvent, Viewer } from 'openseadragon';
 import { bakedPhysicsRegionReader, createPhysicsTileRepair, legacyChasmPatches } from './legacy-physics-tiles';
 import type { MarkerItem } from './poi-spatial-index';
+import { createCreatureTileRepair, creatureBodies } from './legacy-creature-tiles';
 import { oldBossCrop } from './legacy-boss-crops';
 /**
  * baked-dzi-loader.ts
@@ -46,7 +47,8 @@ type CroppableDzi = {
   getContentSize(): PixelPoint;
   setCroppingPolygons(polygons: PixelPoint[][]): void;
 };
-const bakedImagesByPlacement = new WeakMap<BakedDziPlacement, CroppableDzi>();
+const bakedImagesByPlacement = new WeakMap<BakedDziPlacement, { item: TiledImage & CroppableDzi; osd: Viewer }>();
+const oldCreatures = new WeakMap<BakedDziPlacement, ReturnType<typeof creatureBodies>>();
 const priorBodies = new WeakMap<BakedDziPlacement, Array<PixelPoint & { w: number; h: number }>>();
 
 /**
@@ -441,20 +443,41 @@ async function readVersionedTile(src: string, query: string | undefined, read: t
 // The first Daily tiles can paint before the marker index is ready, or vice versa.
 const updateStatueTiles = new WeakMap<BakedDziPlacement, () => void>();
 const tileRepairs = new WeakMap<TiledImage, ReturnType<typeof createPhysicsTileRepair>>();
+const creatureRepairs = new WeakMap<TiledImage, ReturnType<typeof createCreatureTileRepair>>();
 const repairViewers = new WeakSet<Viewer>();
+
+function observeRepairs(osd: Viewer) {
+  if (repairViewers.has(osd)) return;
+  osd.addHandler('tile-invalidated', repairLoadedTile);
+  repairViewers.add(osd);
+}
+
+function installCreatureRepair(p: BakedDziPlacement) {
+  const image = bakedImagesByPlacement.get(p), bodies = oldCreatures.get(p);
+  if (!image || !bodies?.length) return;
+  const { item, osd } = image;
+  const repair = createCreatureTileRepair(item.source, p, bodies);
+  creatureRepairs.set(item, repair);
+  observeRepairs(osd);
+  const tiles = osd.tileCache.getLoadedTilesFor(item).filter(t => repair.affected(t.level, t.x, t.y));
+  if (tiles.length) void osd.world.requestTileInvalidateEvent(tiles, Date.now(), true);
+}
 
 async function repairLoadedTile(event: TileInvalidatedEvent) {
   const { tile, tiledImage } = event;
   let repair = tileRepairs.get(tiledImage);
-  if (!repair?.affected(tile.level, tile.x, tile.y)) return;
+  const { level, x, y } = tile;
+  if (!repair?.affected(level, x, y) && !creatureRepairs.get(tiledImage)?.affected(level, x, y)) return;
   const ctx = await event.getData('context2d');
-  do {
-    await repair.apply(tile.level, tile.x, tile.y, ctx);
+  while (repair?.affected(level, x, y)) {
+    await repair.apply(level, x, y, ctx);
     if (await event.outdated()) return;
     const latest = tileRepairs.get(tiledImage);
     if (latest === repair) break;
     repair = latest;
-  } while (repair);
+  }
+  if (await event.outdated()) return;
+  creatureRepairs.get(tiledImage)?.apply(level, x, y, ctx);
   await event.setData(ctx, 'context2d');
 }
 
@@ -467,10 +490,7 @@ function installPhysicsRepair(osd: Viewer, item: TiledImage, p: BakedDziPlacemen
     if (!shapes.length && !colors) return;
     const repair = createPhysicsTileRepair(item.source, p, shapes, reader, colors);
     tileRepairs.set(item, repair);
-    if (!repairViewers.has(osd)) {
-      osd.addHandler('tile-invalidated', repairLoadedTile);
-      repairViewers.add(osd);
-    }
+    observeRepairs(osd);
     if (invalidate) {
       const tiles = osd.tileCache.getLoadedTilesFor(item).filter(t => repair.affected(t.level, t.x, t.y));
       if (tiles.length) void osd.world.requestTileInvalidateEvent(tiles, Date.now(), true);
@@ -499,13 +519,17 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
 // Only markers selected for repair on the matching world reach this function.
 export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[]) {
   const bosses = repairs.map(oldBossCrop).filter(crop => crop !== undefined);
-  if (!bosses.length) return;
   for (const p of placements) {
+    const bodies = creatureBodies(repairs, p.pw);
+    if (bodies.length) {
+      oldCreatures.set(p, bodies);
+      installCreatureRepair(p);
+    }
     const here = bosses.filter(crop => crop.x >= p.x && crop.x < p.x + p.width);
     if (!here.length) continue;
     priorBodies.set(p, here);
     const image = bakedImagesByPlacement.get(p);
-    if (image) cropLegacyDecorations(image, p);
+    if (image) cropLegacyDecorations(image.item, p);
   }
 }
 
@@ -618,7 +642,8 @@ export function addBakedDZIsToOSD(
             return !!area && !!area.intersection(item.source.getTileBounds(level, x, y));
           }) : undefined;
         installPhysicsRepair(viewer.viewer ?? viewer, event.item, p, exactBake ? versionQuery : undefined, reader);
-        bakedImagesByPlacement.set(p, event.item);
+        bakedImagesByPlacement.set(p, { item: event.item, osd: viewer.viewer ?? viewer });
+        installCreatureRepair(p);
         cropLegacyDecorations(event.item, p);
         // The clear above happens at the tile's exact (fractional) screen
         // position. Chrome anti-aliases both the clearRect and the drawImage

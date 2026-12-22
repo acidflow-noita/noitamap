@@ -20,6 +20,8 @@ export interface AtlasEntry {
   multipart?: string;
   /** First baked decoration revision containing this complete sprite. */
   multipartVersion?: number;
+  /** Old hotspot followed by opaque x,y,width spans for earlier Daily tiles. */
+  priorBody?: string;
   /** Reach, limb count, walker count and guaranteed first-tick clearing radius. */
   lukki?: readonly number[];
   /** Offset from the original, link-stable room POI to the posed body. */

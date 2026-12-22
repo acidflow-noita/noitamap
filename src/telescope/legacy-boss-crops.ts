@@ -7,6 +7,11 @@ const widths = new Map([['enemy:boss_centipede', 96], ['enemy:boss_robot', 44],
 
 export function oldBossCrop(item: MarkerItem) {
   if (typeof item.spriteKey !== 'string') return;
+  // The old aliases pointed at the shell without the eye. Minipit also
+  // inherited the physics component's -10 hotspot instead of the sprite's 8.
+  if (item.spriteKey === 'enemy:minipit' || item.spriteKey === 'enemy:boss_centipede_minion') {
+    return { x: item.osdX, y: item.osdY + (item.spriteKey === 'enemy:minipit' ? 20 : 0), w: 16, h: 20 };
+  }
   if (item.spriteKey === 'enemy:boss_pit' && item.poi.type === 'boss_pit') {
     // Old bakes used a top-left 49×49 frame at the original POI. Its two
     // wands, spells and heart shared this decoration layer. Include the
