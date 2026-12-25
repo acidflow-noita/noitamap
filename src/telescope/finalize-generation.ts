@@ -1,5 +1,6 @@
 import { withEyeMessages } from "./eye-messages";
 import { reconcileTempleCrystals } from "./temple-crystals";
+import { withTempleObjects } from "./temple-objects";
 import { reconcileScaleStones } from "./scale-stones";
 import type { GenerationResult } from "./telescope-adapter";
 import { completeGenerationBossPOIs } from "./boss-pois";
@@ -13,7 +14,7 @@ type WorldRecords = Pick<GenerationResult, "gameMode" | "worldSize" | "worldCent
  * capture boundary afterwards so a reload cannot reintroduce an off-map POI. */
 export function finalizeGeneration<T extends WorldRecords>(input: T): T {
   const repaired = reconcileScaleStones(reconcileTempleCrystals(normalizeScenePOIs(completeGenerationBossPOIs(input))));
-  const result = withEyeMessages(repaired);
+  const result = withTempleObjects(withEyeMessages(repaired));
   if (!result.isNGP && result.gameMode !== "nightmare") return result;
   const poisByPW = { ...result.poisByPW };
   const pixelScenesByPW = { ...result.pixelScenesByPW };

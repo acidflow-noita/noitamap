@@ -7,7 +7,8 @@ import { generateHolyMountainShops } from '../lib/noita-telescope-vm/js/temple_g
 import { updateSettings } from '../lib/noita-telescope-vm/js/settings.js';
 import { decodePngToRgba } from '../src/telescope/png-decode';
 import { legacyBakedMarkerData } from '../src/telescope/legacy-baked-markers';
-import { oldPacifistChestCrop } from '../src/telescope/temple-objects';
+import { oldPacifistChestCrop, withTempleObjects } from '../src/telescope/temple-objects';
+import { hydrateBakedGeneration, serializeGenerationForBake } from '../src/telescope/baked-generation';
 import { assignId } from '../src/telescope/poi-ids';
 import { projectMarkerGroup, prepareMarkerBounds } from '../src/telescope/marker-projection';
 import type { POI } from '../src/telescope/telescope-adapter';
@@ -55,4 +56,56 @@ it('keeps the original reward link and roll, and clears only the floating chest 
   const data = { ...bounds, items, atlas, index: Flatbush.from(bounds.data) };
   expect(legacyBakedMarkerData(data)?.items).toEqual([chest]);
   expect(legacyBakedMarkerData(data, {}, {}, {}, [], {}, { 0: 1 })).toBeNull();
+});
+
+it('restores each occupied altar once, including parallel worlds and the different final room', () => {
+  for (const [mode, ng, count] of [['normal', 0, 6], ['nightmare', 0, 4], ['normal', 1, 4]] as const) {
+    const groups = { '-1,0': rooms(-1, mode, ng), '0,0': rooms(0, mode, ng),
+      '1,0': rooms(1, mode, ng), '0,1': rooms(0, mode, ng) };
+    const original = structuredClone(groups);
+    const once = withTempleObjects({ poisByPW: groups });
+    expect(groups).toEqual(original);
+    expect(withTempleObjects(once)).toEqual(once);
+    for (const key of Object.keys(groups) as (keyof typeof groups)[]) {
+      const fixed = once.poisByPW[key];
+      expect(fixed.slice(0, groups[key].length)).toEqual(groups[key]);
+      const additions = fixed.slice(groups[key].length);
+      if (key === '0,1') {
+        expect(additions).toHaveLength(0);
+        continue;
+      }
+      for (const item of ['full_heal', 'spell_refresh', 'perk_reroll'])
+        expect(additions.filter(p => p.item === item)).toHaveLength(count + Number(key === '0,0'));
+      for (const item of ['temple_statue_01', 'temple_statue_02'])
+        expect(additions.filter(p => p.item === item)).toHaveLength(count);
+    }
+  }
+});
+
+it('projects the five missing objects at their supports and skips already baked worlds', async () => {
+  const room = rooms().filter(p => p.y === 6491 || p.y === 6515);
+  const world = (templeObjectVersion?: number) => hydrateBakedGeneration([{
+    seed, version: 1, ngPlus: 0, isNGP: false, worldCenter: 35, worldSize: 70,
+    biomeDataW: 70, biomeDataH: 48, biomeDataPixels: Buffer.alloc(70 * 48 * 4).toString('base64'),
+    parallelWorlds: [0], templeObjectVersion, poisByPW: { '0,0': room }, pixelScenesByPW: {},
+  }]);
+  const old = world();
+  const objects = old.poisByPW['0,0'].filter(p => p.templeObject);
+  const items = await projectMarkerGroup(objects, 0, 35, atlas, true);
+  expect(items.map(m => {
+    const sprite = atlas[m.spriteKey as keyof typeof atlas] as { ox?: number; oy?: number };
+    return [m.spriteKey, m.osdX - (sprite.ox ?? m.w / 2), m.osdY - (sprite.oy ?? m.h / 2)];
+  })).toEqual([
+    ['item:heart', -506, 6476], ['item:spell_refresh', -474, 6476],
+    ['building:perk_reroll', 63, 6464], ['prop:temple_statue_01', -771, 6489],
+    ['prop:temple_statue_02', 132, 6528],
+  ]);
+  const bounds = await prepareMarkerBounds(items, atlas);
+  const data = { ...bounds, items, atlas, index: Flatbush.from(bounds.data) };
+  const repair = (version?: number) => legacyBakedMarkerData(data, {}, {}, {}, [], {}, world(version).bakedTempleObjectVersionByPW);
+  expect(repair()?.items).toEqual(items);
+  expect(repair(1)?.items).toEqual(items);
+  expect(repair(2)).toBeNull();
+  expect(serializeGenerationForBake(old)!.templeObjectVersion).toBeUndefined();
+  expect(serializeGenerationForBake(world(2))!.templeObjectVersion).toBe(2);
 });

@@ -183,6 +183,8 @@ export function getSpriteKey(poi: POI, atlas?: Record<string, AtlasEntry>): stri
     if (item === "great_chest") return "item:chest_random_super";
     if (item === "chest_present") return "item:chest_present";
     if (item === "spell_refresh") return "item:spell_refresh";
+    if (item === "perk_reroll") return "building:perk_reroll";
+    if (item === "temple_statue_01" || item === "temple_statue_02") return "prop:" + item;
     if (item === "broken_wand") return "item:broken_wand";
     if (item === "jar") return "item:jar";
     // The raw items_gfx bomb icon (item:bomb) is an 8x8 sprite that reads as a
@@ -426,9 +428,16 @@ function addMarkerItem(
 
   const entry = atlas[rootKey];
   const frame = FIRST_FRAME_SIZE[rootKey];
+  let xOffset = 0;
   let yOffset = resolveMarkerYOffset(rootKey);
   if (poi.type === 'pacifist_chest') {
     yOffset = PACIFIST_SHELF - entry.h + (entry.oy ?? entry.h / 2);
+  } else if (poi.templeObject) {
+    // Entity offsets in the room differ from their inventory atlas anchors.
+    const statue = poi.item === 'temple_statue_01' || poi.item === 'temple_statue_02';
+    const machine = poi.item === 'perk_reroll';
+    xOffset = (entry.ox ?? entry.w / 2) - (statue ? 11 : machine ? 10 : 9);
+    yOffset = (entry.oy ?? entry.h / 2) - (statue ? 29 : machine ? 39 : 18);
   }
   if (wandSource) {
     const offset = wandGripOffset(poi, rootKey, entry.h);
@@ -445,7 +454,7 @@ function addMarkerItem(
     poi,
     pw,
     spriteKey: keyRaw,
-    osdX: poi.x + (entry.room?.[0] ?? 0),
+    osdX: poi.x + xOffset + (entry.room?.[0] ?? 0),
     osdY: poi.y + yOffset + (entry.room?.[1] ?? 0),
     w: frame ? frame.w : entry.w,
     h: frame ? frame.h : entry.h,
@@ -721,7 +730,8 @@ export function fixedMarkers(seed: PortalSeed, portals: PortalPlacement[], exist
  * centered hit boxes for ordinary inventory icons. */
 export function markerAnchor(key: string, atlas: Record<string, AtlasEntry>) {
   const entry = atlas[key];
-  return entry?.multipart || key?.startsWith('spell:card/') ? entry : undefined;
+  return entry?.multipart || key?.startsWith('spell:card/') ||
+    key === 'item:heart' || key === 'item:spell_refresh' ? entry : undefined;
 }
 
 const masks = new WeakMap<AtlasEntry, string>();

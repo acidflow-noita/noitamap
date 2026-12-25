@@ -25,8 +25,8 @@ export const pixelSceneConfig = {
     'altar_top_blood',
     'altar_top_oil',
     'altar_top_radioactive',
-    // Holy-mountain altars are fully rendered into the prebaked background map;
-    // the pixel scene would repaint slab + art on top. Same names cover both the
+    // The capture contains the altar walls, not the spawned objects. Add
+    // those separately in temple-objects.ts. Same names cover both the
     // spawn-function ("temple/altar*") and biome-color ("temple_altar*/altar*")
     // sources. No collision: coalmine/snowcave altars use distinct *_capsule names.
     'altar',
