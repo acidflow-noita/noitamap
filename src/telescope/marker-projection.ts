@@ -451,12 +451,16 @@ function addMarkerItem(
       yOffset = offset;
     }
   }
+  // A group spawn may have a fractional offset. Lukki contact and clipping
+  // use whole world pixels, so index and draw the pose on that same grid.
+  const x = poi.x + xOffset + (entry.room?.[0] ?? 0);
+  const y = poi.y + yOffset + (entry.room?.[1] ?? 0);
   items.push({
     poi,
     pw,
     spriteKey: keyRaw,
-    osdX: poi.x + xOffset + (entry.room?.[0] ?? 0),
-    osdY: poi.y + yOffset + (entry.room?.[1] ?? 0),
+    osdX: entry.lukki ? Math.round(x) : x,
+    osdY: entry.lukki ? Math.round(y) : y,
     w: frame ? frame.w : entry.w,
     h: frame ? frame.h : entry.h,
   });

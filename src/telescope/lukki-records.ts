@@ -1,5 +1,19 @@
 import type { MarkerItem } from './marker-projection';
 import { directions, extensions } from './lukki-shape.js';
+import repairedWalls from './legacy-lukki-walls.json';
+
+/** Older Daily tiles have their own pixel repairs. The last record for an
+ * anchor wins, so replace just those hit shapes on the matching publication.
+ * A cached snapshot may already contain the repair. */
+export function restoreWallPoses(encoded: string, renderId: string | undefined, pw: number) {
+  if (!renderId || !Object.hasOwn(repairedWalls, renderId) || encoded.length > 1_000_000) return encoded;
+  const patches: Record<number, string> = repairedWalls[renderId as keyof typeof repairedWalls];
+  if (!patches[pw]) return encoded;
+  let raw: string;
+  try { raw = atob(encoded); } catch { return encoded; }
+  const delta = atob(patches[pw]);
+  return raw.endsWith(delta) ? encoded : btoa(raw + delta);
+}
 
 // The two high bits identify signed foot offsets and clipped rectangles.
 // Old bakes have neither or only rectangles. Match by world, pixel and species so a

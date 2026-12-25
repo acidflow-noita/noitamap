@@ -1,4 +1,5 @@
 import { finalizeGeneration } from "./finalize-generation";
+import { restoreWallPoses } from './lukki-records';
 import { packScenePages, type SharedPOIPages } from './generation-page';
 import { storage, STORE_NAME, RENDER_STORE_NAME, SCENE_BITMAP_STORE_NAME, MAX_AGE_MS } from "./snapshot-storage";
 import { warnCacheFailure } from "./cache-storage";
@@ -394,6 +395,11 @@ export async function getCachedGeneration(cacheKey: string,
       }));
     }
 
+    const renderIds = snapshotWorldRenderIds(entry.bakedPublication);
+    if (entry.lukkiPoses && renderIds) {
+      for (const [pw, encoded] of Object.entries(entry.lukkiPoses))
+        entry.lukkiPoses[+pw] = restoreWallPoses(encoded, renderIds[+pw], +pw);
+    }
     console.log(`[TileCache] Cache hit for key ${cacheKey}`);
     return finalizeGeneration({
       cacheKey: entry.cacheKey,
@@ -416,7 +422,7 @@ export async function getCachedGeneration(cacheKey: string,
       bakedWandPositionVersionByPW: entry.bakedWandPositionVersionByPW,
       bakedTempleObjectVersionByPW: entry.bakedTempleObjectVersionByPW,
       bakedTrapRenderIds: entry.bakedTrapRenderIds ?? snapshotRenderIds(entry.bakedPublication),
-      bakedSpellRenderIds: entry.bakedSpellRenderIds ?? (entry.spellLandings ? undefined : snapshotWorldRenderIds(entry.bakedPublication)),
+      bakedSpellRenderIds: entry.bakedSpellRenderIds ?? (entry.spellLandings ? undefined : renderIds),
       spellLandings: entry.spellLandings,
       lukkiPoses: entry.lukkiPoses,
       reportInventory: readReportInventorySnapshot(entry.reportInventory, entry.seed, entry.parallelWorlds || [-1, 0, 1]) ?? undefined,

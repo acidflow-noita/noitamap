@@ -39,6 +39,7 @@ import { originFor, type World, type WorldRenderIds, type BakedMapPrefix, type B
 import { incompatiblePlacements } from "./baked-placements";
 import { readMapAsset } from "../asset-transfer";
 import priorLukki from './legacy-lukki-poses.json';
+import { restoreWallPoses } from './lukki-records';
 
 export const BAKED_GENERATION_VERSION = 1;
 export const CREATURE_SPRITES_VERSION = 6;
@@ -233,7 +234,7 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
       const archived = !bakedCreatureSpritesVersionByPW[pw] && f.renderId && Object.hasOwn(priorLukki, f.renderId)
         ? priorLukki[f.renderId as keyof typeof priorLukki] as Record<number, string> : undefined;
       const poses = f.lukkiPoses?.[pw] ?? archived?.[pw];
-      if (typeof poses === 'string') lukkiPoses[pw] = poses;
+      if (typeof poses === 'string') lukkiPoses[pw] = restoreWallPoses(poses, f.renderId, pw);
       if (typeof f.spellLandings?.[pw] === 'string') spellLandings[pw] = f.spellLandings[pw];
       else if (f.renderId && !f.spellLandings) bakedSpellRenderIds[pw] = f.renderId;
     }

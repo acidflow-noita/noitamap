@@ -23,3 +23,9 @@ The same twelve publications contain 9,456 loose Sky and Hell cards. The landing
 Each gzip stream in `spells/` contains little-endian 32-bit words. The shared `cards.bin` holds 111 visible 16×16 RGBA card faces. A plane record begins with its 64-pixel block coordinates (row in the upper half), record length in words and stamp count. Each stamp stores local X and Y biased by 16, a 15-bit face index and a high bit indicating the new position. The stamps follow paint order.
 
 The rest of the record is a quadtree in row-major child order. A colour at a leaf supplies the terrain under the card. An unchanged quadrant stores its premultiplied box-filter result once. Word 1 splits a quadrant and word 2 introduces the explicit old and new pixels for an overlap. Both reserved words have zero alpha with nonzero RGB. Reducing both passes independently preserves neighbouring terrain at each level, including shared tile borders.
+
+## Lukki at solid rock boundaries
+
+The December 24 and 25 files also correct 45 spider poses in the same twelve regions. The CPU baker used the archived seed, calendar and draw order. It replayed the original fractional positions in the original 2,048-pixel decoration cells and drew each corrected pose at its whole-pixel collision anchor. Both passes used identical terrain. The separate rock backdrop shows through where a leg previously crossed into an empty part of the terrain layer.
+
+The 45,619 changed samples span levels 11 through 17, including duplicate pixels at tile boundaries. None touched the 540,179 earlier correction entries. The existing publication check selects these files, so new bakes use their own sprites directly.

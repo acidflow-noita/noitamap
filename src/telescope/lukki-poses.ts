@@ -12,6 +12,26 @@ import type { StaticTerrainMask } from './static-terrain-mask';
 type Body = { key: string; x: number; y: number; pw: number; row: number; length: number; count: number; walkers: number;
   radius: number; rooms?: StaticTerrainMask[] };
 
+// The material field wobbles at biome boundaries. The captured rock under
+// it occupies the whole 512 px chunk, even where that field returns air.
+// Pass the same physical boundary to the contact solver and sprite clipper.
+// Later room stamps can still carve openings through it.
+let rockBits: Uint8Array | undefined;
+function linkRockWalls(bodies: Body[], { walls, worldCenter, worldSize }: LukkiInput) {
+  if (!walls) return;
+  for (const body of bodies) {
+    const r = Math.ceil(body.length * 1.15) + 2;
+    for (let y = (body.y - r) >> 9; y <= (body.y + r) >> 9; y++) {
+      for (let x = (body.x - r) >> 9; x <= (body.x + r) >> 9; x++) {
+        const column = ((x + worldCenter) % worldSize + worldSize) % worldSize;
+        if (!walls[(y + 14) * worldSize + column]) continue;
+        (body.rooms ??= []).push({ x: x * 512, y: y * 512, width: 512, height: 512,
+          bits: rockBits ??= new Uint8Array(512 * 512 / 8).fill(255) });
+      }
+    }
+  }
+}
+
 // Index the short list of bodies, not thousands of repeated room placements.
 // A limb can reach a stamp from outside it. Bodies and stamps are in absolute
 // world pixels, unlike the procedural grid which wraps between worlds.
@@ -527,6 +547,7 @@ export function placeLukki(input: LukkiInput | undefined, atlas: Record<string, 
     }
   }
   if (!bodies.length) return;
+  if (!input.saved) linkRockWalls(bodies, input);
   if (input.scenes?.length) linkRooms(bodies, input.scenes);
   const native = input.layers.length ? nativePoses(input, bodies, kernel) : undefined;
   const choose = input.saved ? readLukkiPoses(input.saved, input.worldSize) :

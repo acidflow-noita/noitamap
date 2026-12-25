@@ -14,7 +14,7 @@ import { encodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
 import type { StaticTerrainMask } from '../src/telescope/static-terrain-mask';
 import { placeLukki } from '../src/telescope/lukki-poses';
 import { lukkiInput, type LukkiInput } from '../src/telescope/lukki-input';
-import { readLukkiPoses, saveLukkiPoses } from '../src/telescope/lukki-records';
+import { readLukkiPoses, restoreWallPoses, saveLukkiPoses } from '../src/telescope/lukki-records';
 import { contactTable, directions, extensions, legShape, limbJoint } from '../src/telescope/lukki-shape.js';
 import { poses, reaches, rays, tips } from '../src/data/lukki-contacts.json';
 import { generateBiomeData } from '../lib/noita-telescope-vm/js/biome_generator.js';
@@ -228,8 +228,7 @@ it('keeps every tip on the sprite sheet and every allowed leg offset attached to
   }
 });
 
-it('braces the Daily lair spiders against the arch, left wall and right wall at the painted tips', async () => {
-  const seed = 491315506;
+async function lair(seed: number) {
   const png = (path: string) => decodePngToRgba(Uint8Array.from(readFileSync('lib/noita-telescope-vm/data/' + path + '.png')).buffer);
   const base = png('biome_maps/biome_map');
   const biomeData = generateBiomeData(seed, 0, 'normal', Uint32Array.from(base.data), base.width, base.height) as { pixels: Uint32Array };
@@ -238,6 +237,12 @@ it('braces the Daily lair spiders against the arch, left wall and right wall at 
   const tileLayers = await generateBiomeTiles(biomeData.pixels, base.width, base.height, config, seed, 0, 0, 'normal')
     .finally(() => vi.unstubAllGlobals());
   const input = lukkiInput({ tileLayers, biomeData, worldSize: 70, worldCenter: 35 } as unknown as GenerationResult, false)!;
+  return { input, tileLayers, biomeData };
+}
+
+it('braces the Daily lair spiders against the arch, left wall and right wall at the painted tips', async () => {
+  const seed = 491315506;
+  const { input, tileLayers, biomeData } = await lair(seed);
   const { materialAt } = createMaterialField(tileLayers, biomeData, GENERATOR_CONFIG, 70, seed);
   const solid = (x: number, y: number) => {
     const id = materialAt(x, y);
@@ -297,6 +302,60 @@ function inspectLegs(keys: string[], x: number, y: number, mask: StaticTerrainMa
   expect(painted).toBeGreaterThan(0);
   return overlap;
 }
+
+it('keeps the Daily Hämähäkki below the captured ceiling at Y 7168 in the live and saved views', async () => {
+  const { input } = await lair(1783089203);
+  const id = 'd-d-pw_0_0_enemies_-2685_7177_2197_item_entity_-2680_7182_0';
+  const roots = [{ type: 'enemies', biome: 'rainforest_dark', x: -2685, y: 7177,
+    items: [{ type: 'entity', entity: 'lukki', x: -2679.977569103241, y: 7182.022430896759, id }] }];
+  const mask = { x: -3072, y: 6656, width: 512, height: 512, bits: new Uint8Array(32768).fill(255) };
+  expect(input.walls![27 * 70 + 29]).toBe(1);
+  const markers = await projectMarkerGroup(roots, 0, 35, atlas, false);
+  const fallback = structuredClone(markers), baked = structuredClone(markers), prior = structuredClone(markers);
+  placeLukki(input, atlas, markers, kernel);
+  placeLukki(input, atlas, fallback);
+  expect(fallback).toStrictEqual(markers);
+  expect(markers[0]).toMatchObject({ osdX: -2680, osdY: 7182, poi: { id } });
+  const render = 'regular-1783089203-full-pixel-v21-instant-gold-cavern-74edfb62a71064da-cpu';
+  const old = 'iPUOHEBJQIUjHF0VffoB+gMD+gABAgT+/wAFAfk=';
+  const updated = restoreWallPoses(old, render, 0);
+  expect(restoreWallPoses(old, render + '-other', 0)).toBe(old);
+  expect(restoreWallPoses(updated, render, 0)).toBe(updated);
+  placeLukki({ ...input, layers: [], saved: { 0: old } }, atlas, prior);
+  placeLukki({ ...input, layers: [], saved: { 0: updated } }, atlas, baked);
+  expect(baked).toStrictEqual(markers);
+  expect(inspectLegs(prior[0].spriteKey as string[], -2680, 7182, mask)).toBeGreaterThan(0);
+  expect(inspectLegs(markers[0].spriteKey as string[], -2680, 7182, mask)).toBe(0);
+  const keys = markers[0].spriteKey as MarkerLayers;
+  const ends = tips['enemy:lukki'];
+  const feet = keys.slice(1, -1).map((key, i) =>
+    7182 + ends[Number(key.split('/')[1]) * 8 + 1] + (keys.legOffsets?.[i * 2 + 1] ?? 0));
+  expect(feet).toContain(7168);
+});
+
+it('checks every side of solid rock in physical chunks across parallel worlds', async () => {
+  for (const size of [64, 70]) for (const pw of [-1, 0, 1]) {
+    for (const [cx, cy] of [[0,-1],[0,1],[-1,0],[1,0]]) {
+      const input = field(() => false, size);
+      input.walls = new Uint8Array(48 * size);
+      input.walls[(14 + cy) * size + size / 2 + cx] = 1;
+      const left = pw * size * 512;
+      const mask = { x: left + cx * 512, y: cy * 512, width: 512, height: 512, bits: new Uint8Array(32768).fill(255) };
+      const px = left + 256 + 244 * cx, py = 256 + 244 * cy;
+      const roots = species.map(name => ({ type: 'enemies', x: px, y: py,
+        items: [{ type: 'entity', entity: name.slice(6), x: px - .32, y: py + .26 }] }));
+      const markers = await projectMarkerGroup(roots, pw, size / 2, atlas, false);
+      const js = structuredClone(markers);
+      placeLukki(input, atlas, markers, kernel);
+      placeLukki(input, atlas, js);
+      expect(js).toStrictEqual(markers);
+      for (const item of markers) {
+        expect([item.osdX, item.osdY]).toEqual([px, py]);
+        expect(inspectLegs(item.spriteKey as string[], px, py, mask)).toBe(0);
+      }
+    }
+  }
+});
 
 it('stops legs at the actual pit walls, including a spider across the divider outside the stamp', async () => {
   const zip = await JSZip.loadAsync(readFileSync('public/data.zip'));
