@@ -126,6 +126,8 @@ export interface GenerationResult {
   bakedCreatureSpritesVersionByPW?: Record<number, number>;
   /** Horizontal worlds whose decoration pixels already contain spell shelves. */
   bakedTempleShelves?: number[];
+  /** Horizontal worlds baked with Holy Mountain cards at rest. */
+  bakedSettledCards?: number[];
   bakedTrapRenderIds?: string[];
   lukkiPoses?: Record<number, string>;
   seed: number;

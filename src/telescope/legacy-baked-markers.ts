@@ -11,11 +11,13 @@ const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_da
 /** Old bakes omitted some mimics and drew the RGB normal maps of physics
  * pickups. Later bakes also include the idols and ending rewards. */
 export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<number, number>,
-  physicsVersions?: Record<number, number>, creatureVersions?: Record<number, number>): MarkerIndex | null {
+  physicsVersions?: Record<number, number>, creatureVersions?: Record<number, number>,
+  settledCards?: readonly number[]): MarkerIndex | null {
   const rewards = new Set<string>();
   const source = data.items;
   let items = source.filter(item => {
     const { poi, pw, spriteKey } = item;
+    if (poi.templeSpellSpawn) return !settledCards?.includes(pw);
     // The projector writes a boss before its drops. Keep those drops above
     // a repaired tail or pedestal, as they would be in a new bake.
     if (poi.id && rewards.has(poi.id)) return true;

@@ -1047,7 +1047,7 @@ export async function prepareDecorationExport(
   result: GenerationResult,
   includeScenes = true
 ): Promise<{ cellSize: number; cells: { cx: number; cy: number }[]; mimicSpritesVersion: number; physicsSpritesVersion: number;
-  templeShelvesBaked: boolean; lukkiPoses: Record<number, string> } | null> {
+  templeShelvesBaked: boolean; templeCardsSettled: boolean; lukkiPoses: Record<number, string> } | null> {
   const draws: DecorDraw[] = [];
 
   // 1. Pixel scenes (z-order below markers, so pushed first).
@@ -1098,7 +1098,7 @@ export async function prepareDecorationExport(
     `[OSD Bridge] Decor export prepared: ${sceneCount} scenes + ${draws.length - sceneCount} sprite layers, ${cells.length} cells`
   );
   return { cellSize: DECOR_CELL, cells, mimicSpritesVersion: MIMIC_SPRITES_VERSION, physicsSpritesVersion: PHYSICS_SPRITES_VERSION,
-    templeShelvesBaked: showTempleShelves(), lukkiPoses: saveLukkiPoses(md.items, result.worldSize) };
+    templeShelvesBaked: showTempleShelves(), templeCardsSettled: true, lukkiPoses: saveLukkiPoses(md.items, result.worldSize) };
 }
 
 /** Render one decor grid cell; returns a PNG data URL or null when empty. */
@@ -4768,7 +4768,10 @@ function installClickHandler(viewer: OSDViewer, data: MarkerIndex): void {
       const item = data.table ? data.table.at(idx) : data.items[idx];
       if (!item || !touchesMarker(item, data.atlas, vpX, vpY, padding)) continue;
       const dx = item.osdX - vpX;
-      const dy = item.osdY - vpY;
+      // The pickup rests at the bottom of its card. Compare the visible
+      // centres so the top edge of a lower card cannot select the row above.
+      const card = item.poi.templeSpellSpawn && typeof item.spriteKey === 'string' ? data.atlas[item.spriteKey] : undefined;
+      const dy = item.osdY + (card?.oy !== undefined ? item.h / 2 - card.oy : 0) - vpY;
       const dist = dx * dx + dy * dy;
       if (dist < bestDist) {
         bestDist = dist;
@@ -5208,7 +5211,7 @@ export async function renderGenerationResult(
         value = await buildMarkerIndex(result, markerRequest.signal, true);
         markerRequest.signal.throwIfAborted();
         const repairs = legacyBakedMarkerData(value, result.bakedMimicSpritesVersionByPW,
-          result.bakedPhysicsSpritesVersionByPW, result.bakedCreatureSpritesVersionByPW);
+          result.bakedPhysicsSpritesVersionByPW, result.bakedCreatureSpritesVersionByPW, result.bakedSettledCards);
         if (!repairs) return { value };
         const { spritesheet } = await loadSpritesheetAndAtlas();
         visible = Object.assign(repairs, { spritesheet });
@@ -5467,8 +5470,8 @@ export async function renderGenerationResult(
     if (currentGenerationId !== generationId) return;
   }
 
-    // Older Daily tiles already carry the rooms and cards. Only add the
-    // omitted platforms, without loading terrain or repainting the rooms.
+    // Older Daily tiles carry cards at their spawn positions. Repair the
+    // shelves here and the pickups in the ordinary marker layer above them.
     if (bakedDecorations) {
       const shelves = showTempleShelves() ? templeShopShelves(result, true) : [];
       if (shelves.length) {

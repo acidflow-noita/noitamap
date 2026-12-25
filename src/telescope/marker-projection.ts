@@ -8,6 +8,7 @@ import { createPortalCardMarkers, portalTargets } from '../portals/card-data';
 import type { PortalPlacement, PortalSeed } from '../portals/placements';
 import { indexMarkerBounds } from './marker-bounds';
 import { preparedWorldPart } from './prepared-world-cache';
+import { settledTempleSpell } from './temple-shop-shelves';
 
 export interface AtlasEntry {
   x: number;
@@ -626,6 +627,10 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
               : { ...innerItem, x: baseX, y: baseY + pushDown };
           origins?.set(offsetPoi, innerItem);
           addMarkerItem(items, offsetPoi, pw, worldCenter, atlas);
+        } else if (poi.type === 'holy_mountain_shop' && innerItem.item === 'spell') {
+          const settled = settledTempleSpell(poi, innerItem);
+          origins?.set(settled, innerItem);
+          addMarkerItem(items, settled, pw, worldCenter, atlas);
         } else if (poi.type === "starting_loadout") {
           // Mina's loadout: spread horizontally, lifted above the player
           // sprite and nudged right so all three items stay clear of Mina.

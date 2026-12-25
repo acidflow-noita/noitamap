@@ -41,6 +41,7 @@ export interface CachedGeneration {
   bakedPhysicsSpritesVersionByPW?: Record<number, number>;
   bakedCreatureSpritesVersionByPW?: Record<number, number>;
   bakedTempleShelves?: number[];
+  bakedSettledCards?: number[];
   bakedTrapRenderIds?: string[];
   lukkiPoses?: Record<number, string>;
   cacheKey: string;
@@ -231,6 +232,7 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       bakedPhysicsSpritesVersionByPW: result.bakedPhysicsSpritesVersionByPW,
       bakedCreatureSpritesVersionByPW: result.bakedCreatureSpritesVersionByPW,
       bakedTempleShelves: result.bakedTempleShelves,
+      bakedSettledCards: result.bakedSettledCards,
       bakedTrapRenderIds: result.bakedTrapRenderIds,
       lukkiPoses: result.lukkiPoses,
       reportInventory: readReportInventorySnapshot(result.reportInventory, seed, result.parallelWorlds || [-1, 0, 1]) ?? undefined,
@@ -402,6 +404,7 @@ export async function getCachedGeneration(cacheKey: string,
       bakedPhysicsSpritesVersionByPW: entry.bakedPhysicsSpritesVersionByPW,
       bakedCreatureSpritesVersionByPW: entry.bakedCreatureSpritesVersionByPW,
       bakedTempleShelves: entry.bakedTempleShelves,
+      bakedSettledCards: entry.bakedSettledCards,
       bakedTrapRenderIds: entry.bakedTrapRenderIds ?? snapshotRenderIds(entry.bakedPublication),
       lukkiPoses: entry.lukkiPoses,
       reportInventory: readReportInventorySnapshot(entry.reportInventory, entry.seed, entry.parallelWorlds || [-1, 0, 1]) ?? undefined,

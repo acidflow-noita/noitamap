@@ -21,6 +21,7 @@ import type { MarkerItem } from './poi-spatial-index';
 import type { GenerationResult } from './telescope-adapter';
 import { decodeCreatureTiles, loadCreatureTiles } from './legacy-creature-tiles';
 import { oldBossCrop } from './legacy-boss-crops';
+import { oldTempleSpellCrop } from './temple-shop-shelves';
 import { setBakedCutouts } from './baked-cutouts';
 /**
  * baked-dzi-loader.ts
@@ -524,13 +525,13 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
 // layer. Before adding the posed boss, let the old body reveal that background.
 // Only markers selected for repair on the matching world reach this function.
 export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[], groups?: GenerationResult['poisByPW']) {
-  const bosses = repairs.map(oldBossCrop).filter(crop => crop !== undefined);
+  const crops = repairs.map(item => oldBossCrop(item) ?? oldTempleSpellCrop(item.poi)).filter(crop => crop !== undefined);
   for (const p of placements) {
     if (repairs.length) {
       oldCreatures.add(p);
       installCreatureRepair(p);
     }
-    const here = bosses.filter(crop => crop.x >= p.x && crop.x < p.x + p.width);
+    const here = crops.filter(crop => crop.x >= p.x && crop.x < p.x + p.width);
     // Old Daily decorations include a loose Saha as well as the boss
     // reward. Clear only the loose copy, leaving the good pixels in place.
     // The 6×14 sprite had a (6,3) hotspot and a 5px lift. Pad for lower levels.
