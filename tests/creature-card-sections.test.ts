@@ -59,6 +59,27 @@ it.each([false, true])('keeps the Shapechanger stats, optional biome and positio
   } finally { closePOICard(); }
 });
 
+it('uses ordinary card text for Something and keeps the creature identity hidden', async () => {
+  const { setSpoilerFree } = await import('../src/spoiler-free');
+  const { openTooltipForPOI, closePOICard } = await import('../src/telescope/telescope-osd-bridge');
+  const viewer = { canvas: document.createElement('div'), panToTarget: async () => true };
+  const marker = { id: 'hidden', type: 'entity', entity: 'necromancer', x: -4853, y: 4473 };
+  setSpoilerFree(true);
+  try {
+    openTooltipForPOI(marker.id, viewer, { fallbackPoi: marker });
+    await vi.waitFor(() => expect(document.querySelector('.poi-card-header')?.textContent).toBe('Something'));
+    const body = document.querySelector<HTMLElement>('.poi-card-body')!;
+    const title = body.querySelector<HTMLElement>('.poi-card-header')!;
+    expect(getComputedStyle(title).color).toBe(getComputedStyle(body).color);
+    expect(getComputedStyle(title).fontWeight).toBe(getComputedStyle(body).fontWeight);
+    expect(body.querySelector('.extended-info-section')).toBeNull();
+    expect(body.querySelector('.poi-card-footer')?.textContent).toContain('(-4853, 4473)');
+  } finally {
+    closePOICard();
+    setSpoilerFree(false);
+  }
+});
+
 it('puts the section gap on the shared card body so optional and hidden rows do not leave margins', () => {
   const style = document.createElement('style');
   style.textContent = readFileSync('public/css/poi-cards.css', 'utf8');

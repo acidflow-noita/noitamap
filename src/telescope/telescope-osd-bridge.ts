@@ -3341,14 +3341,14 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
 
   // ─── Spoiler-free mode: generic popup with no details ──────────────────
   if (isSpoilerFree()) {
-    const rootKey = Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey;
     const category = getSpoilerCategory(rootKey);
-    const label = getSpoilerLabel(category);
-    const colorMap = { wand: '#c8a2ff', spell: '#66ccff', something: 'var(--warning-fg)' };
-
     const title = document.createElement('div');
-    title.style.cssText = `font-weight:bold;color:${colorMap[category]};font-size:var(--panel-heading-size)`;
-    title.textContent = label;
+    title.className = 'poi-card-header';
+    title.textContent = getSpoilerLabel(category);
+    if (category !== 'something') {
+      const color = category === 'wand' ? '#c8a2ff' : '#66ccff';
+      title.style.cssText = `font-weight:bold;color:${color};font-size:var(--panel-heading-size)`;
+    }
     tooltipEl.appendChild(title);
 
     // Footer with position and optional particle attribution
