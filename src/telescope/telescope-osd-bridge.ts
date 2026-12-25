@@ -3344,7 +3344,11 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
     const category = getSpoilerCategory(rootKey);
     const title = document.createElement('div');
     title.className = 'poi-card-header';
-    title.textContent = getSpoilerLabel(category);
+    const icon = document.createElement('img');
+    icon.src = './assets/icons/no_image_available.png';
+    icon.alt = '';
+    icon.style.cssText = 'width:2.4em;height:2.4em;object-fit:contain';
+    title.append(icon, getSpoilerLabel(category));
     if (category !== 'something') {
       const color = category === 'wand' ? '#c8a2ff' : '#66ccff';
       title.style.cssText = `font-weight:bold;color:${color};font-size:var(--panel-heading-size)`;

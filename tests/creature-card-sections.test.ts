@@ -70,6 +70,10 @@ it('uses ordinary card text for Something and keeps the creature identity hidden
     await vi.waitFor(() => expect(document.querySelector('.poi-card-header')?.textContent).toBe('Something'));
     const body = document.querySelector<HTMLElement>('.poi-card-body')!;
     const title = body.querySelector<HTMLElement>('.poi-card-header')!;
+    const icon = title.querySelector('img')!;
+    expect(icon.getAttribute('src')).toBe('./assets/icons/no_image_available.png');
+    expect(icon.alt).toBe('');
+    expect(body.querySelectorAll('img')).toHaveLength(1);
     expect(getComputedStyle(title).color).toBe(getComputedStyle(body).color);
     expect(getComputedStyle(title).fontWeight).toBe(getComputedStyle(body).fontWeight);
     expect(body.querySelector('.extended-info-section')).toBeNull();
