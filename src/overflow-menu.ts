@@ -134,13 +134,12 @@ export function placeBiomeBoundariesButton(): void {
   if (report && boundaries.parentElement) boundaries.after(report);
 }
 
-/**
- * Move the "..." button to the end of the navbar row so it sits after the
- * last-injected control (Get Pro / auth container). Call once, after all
- * runtime-injected navbar buttons (auth, drawing, seed report) exist.
- */
-export function placeMoreMenuLast(): void {
-  const menu = document.getElementById("more-menu");
-  const container = menu?.parentElement;
-  if (menu && container) container.appendChild(menu);
+/** Keep visual and keyboard order the same in the toolbar and mobile drawer. */
+export function placeToolbarMenusLast(): void {
+  const row = document.getElementById("map-menu-controls");
+  if (!row) return;
+  for (const id of ["more-menu", "mapSettingsDropdown"]) {
+    const menu = document.getElementById(id);
+    if (menu) row.append(menu);
+  }
 }

@@ -212,7 +212,7 @@ import { setDrawingMapOwnership } from './drawing/poi-interaction';
 import { createSeedReportButton } from "./seed-report-button";
 import { createGuessrButton } from "./guessr-button";
 import { installProNavbarDismissal } from './pro-sidebar-navbar';
-import { placeBiomeBoundariesButton, placeMoreMenuLast } from "./overflow-menu";
+import { placeBiomeBoundariesButton, placeToolbarMenusLast } from "./overflow-menu";
 import { initChunkGrid, showChunkGrid, isChunkGridVisible } from "./drawing/chunk-grid";
 import { initSideworld, toggleSideworld, mapHasSideworld, resetSideworld } from "./sideworld";
 import { roundVisibleOverlayGroupEdges } from "./dynamic_ui";
@@ -1082,10 +1082,9 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     }
   }
 
-  // Now that all runtime-injected navbar buttons exist (auth/Get Pro, drawing,
-  // seed report, Guessr), park the "..." overflow button at the very end of the row.
+  // Finalize the toolbar order after all runtime controls have been inserted.
   placeBiomeBoundariesButton();
-  placeMoreMenuLast();
+  placeToolbarMenusLast();
 
   // Initialize Drop Overlay
   setupDropOverlay(i18next, () => loadProBundle("drawing"));

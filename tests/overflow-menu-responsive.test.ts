@@ -42,6 +42,24 @@ afterEach(() => {
 });
 
 describe('responsive overflow controls', () => {
+  it('ends the toolbar and mobile drawer with More followed by Settings', async () => {
+    const { placeToolbarMenusLast } = await import('../src/overflow-menu');
+    const auth = document.createElement('div');
+    row.append(auth);
+    const more = document.getElementById('more-menu')!;
+    const settings = document.getElementById('mapSettingsDropdown')!;
+    placeToolbarMenusLast();
+    for (const map of ['dynamic-main-branch', 'regular-main-branch', 'dynamic-main-branch']) {
+      updateOverflowMenu(map);
+      for (const narrow of [true, false]) {
+        resize(narrow);
+        expect(auth.nextElementSibling).toBe(more);
+        expect(more.nextElementSibling).toBe(settings);
+        expect(row.lastElementChild).toBe(settings);
+      }
+    }
+  });
+
   it('permits explanations for locked actions on touch and leaves Share free to copy', async () => {
     media.matches = true;
     const { installPopoverTouchDismiss } = await import('../src/popover-util');
