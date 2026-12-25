@@ -319,6 +319,26 @@ describe("boss hearts, spell drops and container contents", () => {
     },
   );
 
+  it("finds the Daily Gate Guardian by its map aliases without matching its rewards", async () => {
+    // Daily 1783089203 carries the boss type and drops but no name or aliases.
+    const id = "d-pw_0_0_triangle_boss_2831_11561_7713";
+    const spells = ["VACUUM_POWDER", "HITFX_CRITICAL_OIL", "VACUUM_POWDER", "TOUCH_SMOKE"];
+    const query = searchInventory({ "0,0": [{
+      id, type: "triangle_boss", biome: "wizardcave_entrance", x: 2831, y: 11561,
+      items: spells.map((spell, i) => ({
+        id: `d-${id}_item_item_2831_11561_${i}`, type: "item", item: "spell", spell, x: 2831, y: 11561,
+      })),
+    }] });
+    for (const text of ["door", "Door Boss", "Gate Guardian", "Triangle boss", "Veska"]) {
+      expect(query(text)).toMatchObject([{ id, type: "triangle_boss", x: 2831, y: 11561 }]);
+    }
+    expect(query("door", ["b"])[0].items.map((item: any) => item.spell)).toEqual(spells);
+    expect(query("door", ["s"])).toEqual([]);
+    await i18next.changeLanguage("fr");
+    query.refreshTranslations();
+    expect(query("door", ["b"])).toMatchObject([{ id }]);
+  });
+
   it("indexes door-boss spell records by ID and name, retaining distinct copies", async () => {
     const records = {
       "0,0": [

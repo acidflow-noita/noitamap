@@ -13,6 +13,7 @@ import { UnifiedSearchResults, UnifiedSearchResult } from "./unifiedsearchresult
 import { TargetOfInterest, Spell } from "../data_sources/overlays";
 import { gameTranslator } from "../game-translations/translator";
 import i18next from "../i18n";
+import bosses from "../data/bosses.json";
 import spells from "../data/spells.json";
 import { EventEmitter2 } from "eventemitter2";
 import FlexSearch from 'flexsearch';
@@ -467,23 +468,9 @@ function appendHighValueStub(filterBox: HTMLElement, search?: UnifiedSearch): vo
   });
 }
 
-const BOSS_TYPES = new Set([
-  "triangle_boss",
-  "alchemist_boss",
-  "pyramid_boss",
-  "dragon",
-  "boss_wizard",
-  "boss_ghost",
-  "friend",
-  "boss_sky",
-  "islandspirit",
-  "boss_centipede",
-  "boss_robot",
-  "boss_meat",
-  "boss_pit",
-  "boss_fish",
-  "tiny",
-]);
+// Seed records supply the actual placements and drops. Reuse the static
+// map's community names (e.g. “Door boss” for the Gate Guardian) by type.
+const BOSS_ALIASES = new Map(bosses.map(({ bossType, aliases }) => [bossType, aliases]));
 
 // Pillar requirement targetType -> CREATURE_DATA id, so boss segments index the
 // same English aliases as the boss POIs (mirrors entityNameForSearch below).
@@ -553,7 +540,7 @@ function matchesFilters(p: DynamicPOI, activeFilters: Set<string>): boolean {
     (p.item === "heart" || p.item === "heart_bigger" || p.item === "full_heal")
   )
     return true;
-  if (activeFilters.has("b") && BOSS_TYPES.has(p.type)) return true;
+  if (activeFilters.has("b") && BOSS_ALIASES.has(p.type)) return true;
   if (activeFilters.has("e") && p.type === "entity") return true;
   if (activeFilters.has("or") && p.type === "item" && p.item === "orb") return true;
   return false;
@@ -1210,6 +1197,8 @@ export class UnifiedSearch extends EventEmitter2 {
 
       // Concatenate all searchable fields into one text blob
       const parts: string[] = [p.name ?? "", p.type ?? "", p.item ?? "", p.enemy ?? "", p.material ?? ""];
+      const bossAliases = BOSS_ALIASES.get(p.type);
+      if (bossAliases) parts.push(...bossAliases);
       // Index the same localized item/type label that the result row displays.
       // Raw generator records often have only `great_chest`, not a nameKey.
       const itemLabel = translator.translateItem(p.item ?? p.type);
@@ -1301,7 +1290,6 @@ export class UnifiedSearch extends EventEmitter2 {
         entityNameForSearch = "boss_pit";
       } else if (p.type === "boss_fish") {
         entityNameForSearch = "fish_giga";
-        parts.push("Leviathan"); // Community name alongside Creature of the Deep / Syväolento.
       } else if (p.type === "tiny") {
         entityNameForSearch = "maggot_tiny";
       } else if (p.type === "islandspirit") {
@@ -1718,6 +1706,7 @@ export class UnifiedSearch extends EventEmitter2 {
             (searchLower) =>
               (p.name ?? p.type ?? "").toLowerCase().includes(searchLower) ||
               (p.item ?? "").toLowerCase().includes(searchLower) ||
+              BOSS_ALIASES.get(p.type)?.some(alias => alias.toLowerCase().includes(searchLower)) ||
               p.type.toLowerCase().includes(searchLower),
           ),
         );

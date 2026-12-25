@@ -273,6 +273,27 @@ describe("dynamic POI preparation and proximity", () => {
     expect(indexes[1].add.mock.calls[0][0].searchText).toContain("Araignée");
   });
 
+  it("includes boss aliases in the worker dictionary at each generated world position", () => {
+    vi.useFakeTimers();
+    const messages: any[] = [];
+    vi.stubGlobal("Worker", class {
+      postMessage(msg: any) { messages.push(msg); }
+      terminate() {}
+    });
+    const { search } = fixture();
+    const gates = [-1, 0, 1].map(pw => ({
+      id: `gate-${pw}`, type: "triangle_boss", name: "Triangle boss", pw,
+      worldX: 2831 + pw * 35840, worldY: 11561,
+    }));
+    const pois = [...records(128), ...gates, ...records(160, "after")];
+    search.setDynamicPOIs(pois);
+    vi.runAllTimers();
+    const index = new POITextIndex(messages.find(m => m.type === "build").table);
+    expect(index.search(["door"])).toEqual(Uint32Array.of(128, 129, 130));
+    expect(index.search(["door boss", "gate guardian"])).toEqual(Uint32Array.of(128, 129, 130));
+    search.setDynamicPOIs([]);
+  });
+
   it("uses worker slots in match order, including ties, filters and the nearest-results cap", () => {
     vi.useFakeTimers();
     const workers: any[] = [];
