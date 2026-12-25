@@ -70,5 +70,89 @@
     "renderId": "ng-plus-494368878-full-pixel-v21-instant-gold-cavern-c24fd5cb3e46f908-cpu",
     "x": 16384,
     "width": 37376
+  },
+  "d5fddd66bdf09e0704d222db0fcc30042b113bca3b18a9f588f2bf3bf11a0e74": {
+    "file": "d5fddd66bdf0.bin",
+    "renderId": "regular-1783089203-full-pixel-v21-instant-gold-cavern-74edfb62a71064da-cpu",
+    "x": -53760,
+    "width": 35840,
+    "wand": true
+  },
+  "21fc13f0e58cb69800ce124e40e01b4676f095e0e04fe06ef3031cb49c3f0c21": {
+    "file": "21fc13f0e58c.bin",
+    "renderId": "regular-1783089203-full-pixel-v21-instant-gold-cavern-74edfb62a71064da-cpu",
+    "x": -17920,
+    "width": 35840,
+    "wand": true
+  },
+  "86fa073a88cf02f53c09f47bf297fab0516f7e1480d948d54e2a6091f8cbc24b": {
+    "file": "86fa073a88cf.bin",
+    "renderId": "regular-1783089203-full-pixel-v21-instant-gold-cavern-74edfb62a71064da-cpu",
+    "x": 17920,
+    "width": 35840,
+    "wand": true
+  },
+  "076e46c3e1fdd2b3a05ccc9a9ca102e404c4641b73dfcf4298f0801c8ce1633b": {
+    "file": "076e46c3e1fd.bin",
+    "renderId": "ng-plus-1783089203-full-pixel-v21-instant-gold-cavern-21aedf05007ba3b0-cpu",
+    "x": -53760,
+    "width": 37376,
+    "wand": true
+  },
+  "948720476a41c7dfdd5f32e21e34fd868be5685093e24ce19b814311836a33cd": {
+    "file": "948720476a41.bin",
+    "renderId": "ng-plus-1783089203-full-pixel-v21-instant-gold-cavern-21aedf05007ba3b0-cpu",
+    "x": -16384,
+    "width": 32768,
+    "wand": true
+  },
+  "fb6a346d5e2730301eed8bedc1cb730e5861640e4a97d68a681abf2c5017beaa": {
+    "file": "fb6a346d5e27.bin",
+    "renderId": "ng-plus-1783089203-full-pixel-v21-instant-gold-cavern-21aedf05007ba3b0-cpu",
+    "x": 16384,
+    "width": 37376,
+    "wand": true
+  },
+  "a4e2132a08427f797aebbe01d5898e9948255dd2e6d5481079b06bce7d996ee5": {
+    "file": "a4e2132a0842.bin",
+    "renderId": "ng-plus-1117888533-full-pixel-v21-instant-gold-cavern-21aedf05007ba3b0-cpu",
+    "x": -53760,
+    "width": 37376,
+    "wand": true
+  },
+  "a123d3895b1d12cd7c7e97d243ac88ca4543cc27f9e65c03414c317dc0be4b27": {
+    "file": "a123d3895b1d.bin",
+    "renderId": "ng-plus-1117888533-full-pixel-v21-instant-gold-cavern-21aedf05007ba3b0-cpu",
+    "x": -16384,
+    "width": 32768,
+    "wand": true
+  },
+  "f0a53be26dca56a361776c3f966f364dac28c855bbb26a16384058d0210087ad": {
+    "file": "f0a53be26dca.bin",
+    "renderId": "ng-plus-1117888533-full-pixel-v21-instant-gold-cavern-21aedf05007ba3b0-cpu",
+    "x": 16384,
+    "width": 37376,
+    "wand": true
+  },
+  "3ee161c71c6840aa73af79e92886940a5a39daec5e79fbd89b7b7b165722c4a1": {
+    "file": "3ee161c71c68.bin",
+    "renderId": "regular-1117888533-full-pixel-v21-instant-gold-cavern-74edfb62a71064da-cpu",
+    "x": -53760,
+    "width": 35840,
+    "wand": true
+  },
+  "ae66001677bc0d4e08505ac6aaf772f0855c608eb959eb0e71a9acaa21347984": {
+    "file": "ae66001677bc.bin",
+    "renderId": "regular-1117888533-full-pixel-v21-instant-gold-cavern-74edfb62a71064da-cpu",
+    "x": -17920,
+    "width": 35840,
+    "wand": true
+  },
+  "62a6f7974f6aadfdf660af0e90502fe8fced93ed658044155b8976df126395b3": {
+    "file": "62a6f7974f6a.bin",
+    "renderId": "regular-1117888533-full-pixel-v21-instant-gold-cavern-74edfb62a71064da-cpu",
+    "x": 17920,
+    "width": 35840,
+    "wand": true
   }
 }

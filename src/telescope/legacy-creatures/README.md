@@ -7,3 +7,9 @@ Each entry in index.json matches one published tile index, render ID and world e
 The gzip files contain little-endian 32-bit words. The first word is the tile count. Each record has a tile key (level, column, row), payload length in words, then horizontal runs. Each run stores its tile-local start (y in the upper 16 bits, x in the lower 16), pixel count and pairs of previous and restored RGBA values. Both tiles sharing a two-pixel overlap carry those corrections. Levels 17 through 11 are included.
 
 These are temporary compatibility assets. They can be removed with the corresponding catalog rows and tests as those publications retire. New bakes include the complete sprites directly.
+
+## World wands
+
+The `wand` entries cover the December 24 and 25 Regular and NG+ publications for seeds 1117888533 and 1783089203. They use the same format and identify each world by its exact tile index, render ID and extent. The CPU baker replayed each publication's seed, clock and calendar on the original 64-pixel grid. All 4,587 procedural pickups matched the archived positions and sprites. The two passes used identical terrain and marker order. The reference pass centered each wand five pixels above its spawn. The corrected pass places the grip at the neutral hover height.
+
+The paired pixels include nearby items and the pedestal beneath the wand. Only exact matches are replaced, including in the reduced levels. The revised wand is part of the replacement raster, so no extra foreground sprite is needed. Maps baked with the updated positions require no archive.

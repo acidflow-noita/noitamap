@@ -18,7 +18,10 @@ export function creatureArchive(at: BakedDziPlacement) {
     || index.width !== at.width || index.height !== 73728) return;
   const entry = catalog[index.sha256 as keyof typeof catalog];
   if (!entry || entry.x !== at.x || entry.width !== at.width || !at.publication.includes('"' + entry.renderId + '"')) return;
-  return urls['./legacy-creatures/' + entry.file];
+  const url = urls['./legacy-creatures/' + entry.file];
+  // Unlike old creature silhouettes, both the source and destination for
+  // a wand include the surrounding terrain and overlapping markers.
+  if (url) return { url, exact: 'wand' in entry };
 }
 
 // The old canvas baker sometimes covered only part of an edge pixel.
@@ -45,7 +48,7 @@ function blendedEdge(pixel: number, ink: number, ground: number) {
 // Little-endian words. Each tile contains row runs of pairs of original
 // and restored RGBA values. Lower levels were reduced separately with
 // the same box filter as the baker, including neighbouring terrain.
-export function decodeCreatureTiles(bytes: ArrayBuffer) {
+export function decodeCreatureTiles(bytes: ArrayBuffer, exact = false) {
   const data = new Uint32Array(bytes);
   const tiles = new Map<number, Uint32Array>();
   let i = 1;
@@ -85,7 +88,7 @@ export function decodeCreatureTiles(bytes: ArrayBuffer) {
           const original = runs[p++], replacement = runs[p++];
           // A marker drawn over the old body must survive the repair.
           const pixel = rgba[offset];
-          if (pixel === replacement || (pixel !== original && !blendedEdge(pixel, original, replacement))) continue;
+          if (pixel === replacement || (pixel !== original && (exact || !blendedEdge(pixel, original, replacement)))) continue;
           rgba[offset] = replacement;
           changed = true;
         }
@@ -97,15 +100,16 @@ export function decodeCreatureTiles(bytes: ArrayBuffer) {
 
 const pending = new Map<string, Promise<ReturnType<typeof decodeCreatureTiles>>>();
 export function loadCreatureTiles(source: Source, at: BakedDziPlacement) {
-  const url = creatureArchive(at);
-  if (!url || source.maxLevel !== 17 || source.tileOverlap !== 2 || source.dimensions.x !== at.width
+  const archive = creatureArchive(at);
+  if (!archive || source.maxLevel !== 17 || source.tileOverlap !== 2 || source.dimensions.x !== at.width
     || source.dimensions.y !== 73728 || source.getTileWidth(17) !== 512 || source.getTileHeight(17) !== 512) return;
+  const { url, exact } = archive;
   let task = pending.get(url);
   if (!task) {
     task = readMapAsset(signal => fetch(url, { signal, cache: 'force-cache' }), async response => {
       if (!response.ok || !response.body) throw Error('Missing creature tile data');
       const raw = response.body.pipeThrough(new DecompressionStream('gzip'));
-      return decodeCreatureTiles(await new Response(raw).arrayBuffer());
+      return decodeCreatureTiles(await new Response(raw).arrayBuffer(), exact);
     });
     pending.set(url, task);
     task.catch(() => pending.delete(url));

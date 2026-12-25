@@ -19,7 +19,7 @@ import type { ImageJob, TiledImage, TileInvalidatedEvent, Viewer } from 'opensea
 import { bakedPhysicsRegionReader, createPhysicsTileRepair, legacyChasmPatches } from './legacy-physics-tiles';
 import type { MarkerItem } from './poi-spatial-index';
 import type { GenerationResult } from './telescope-adapter';
-import { decodeCreatureTiles, loadCreatureTiles } from './legacy-creature-tiles';
+import { creatureArchive, decodeCreatureTiles, loadCreatureTiles } from './legacy-creature-tiles';
 import { oldBossCrop } from './legacy-boss-crops';
 import { oldTempleSpellCrop } from './temple-shop-shelves';
 import { oldShopWandCrop } from './wand-position';
@@ -529,7 +529,9 @@ export function clipPriorBosses(placements: BakedDziPlacement[], repairs: Marker
   const crops = repairs.map(item => oldBossCrop(item) ?? oldTempleSpellCrop(item.poi) ?? oldShopWandCrop(item))
     .filter(crop => crop !== undefined);
   for (const p of placements) {
-    if (repairs.length) {
+    // A world wand moves entirely inside the raster, even if the viewer
+    // has no foreground markers to repaint in this publication.
+    if (repairs.length || creatureArchive(p)?.exact) {
       oldCreatures.add(p);
       installCreatureRepair(p);
     }
