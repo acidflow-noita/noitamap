@@ -1,4 +1,5 @@
 import type { NavigationUnderlay } from './navigation-underlay';
+import { drawBakedFlight } from '../poi-flight';
 
 type Underlay = Pick<NavigationUnderlay, 'draw' | 'visible' | 'destroy'>;
 type CreateUnderlay = (drawer: any) => Underlay | undefined;
@@ -110,6 +111,7 @@ export function installTransitionBackdrop(viewer: any) {
     return !!state && state.length === prior.length && state.every((value, i) => value === prior[i]);
   };
   drawer.draw = function(this: any, items: any[]) {
+    if (!owner && this === drawer && drawBakedFlight(drawer, items, draw)) return;
     if (!owner || this !== drawer) {
       // The newly attached terrain display owns its own lower surface.
       if (underlay) releaseUnderlay();

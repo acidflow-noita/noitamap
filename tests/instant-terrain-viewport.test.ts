@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TerrainFrameCache } from '../src/telescope/terrain-frame-cache';
+import { beginPOIFlight } from '../src/poi-flight';
 import { mapSurfaceSnapshot, restingSurfaces } from '../src/telescope/terrain-display';
 import { createCanvas } from '@napi-rs/canvas';
 import {
@@ -259,6 +260,34 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     f.layer.source.destroy();
     expect(gpu.parentElement).toBeNull();
     expect(f.drawer.canvas.previousSibling).toBeNull();
+  });
+
+  it('looks ahead along the POI route without making its transient grid the final camera', async () => {
+    const canvas = document.createElement('canvas');
+    const liveFrame = vi.fn((plan: InstantTerrainViewportPlan) => {
+      canvas.width = plan.pixelWidth;
+      canvas.height = plan.pixelHeight;
+      return canvas;
+    });
+    const f = fixture(undefined, undefined, { display: true, liveReady: () => true, liveFrame });
+    await drain(); f.image(); await drain(); f.draw(); await drain();
+    const flight = beginPOIFlight(f.viewer, { x: 0, y: 0, zoom: 1 / 32 });
+    flight.lookAhead({ x: 0, y: 0, zoom: 1 / 64 });
+    f.navigate(-480, 960, 0, 'zoom', -360);
+    f.draw();
+    const moving = f.layer.getLivePlan()!;
+    expect(moving.inFlight).toBe(true);
+    expect(moving.scale).toBeLessThan(30);
+    expect(moving.x).toBeLessThanOrEqual(-480);
+    expect(moving.x + moving.width).toBeGreaterThanOrEqual(480);
+    const draws = liveFrame.mock.calls.length;
+    f.navigate(-464, 928, 0, 'zoom', -348);
+    f.draw();
+    expect(liveFrame).toHaveBeenCalledTimes(draws);
+    flight.end();
+    f.draw();
+    expect(f.layer.getLivePlan()?.scale).toBe(29);
+    expect(f.layer.getLivePlan()?.inFlight).toBeUndefined();
   });
 
   it('returns to the same sampling grid after a small zoom even with a denser live and cached frame', async () => {

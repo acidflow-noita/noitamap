@@ -3,6 +3,7 @@ import { installTerrainDisplay } from './terrain-display';
 import { releaseTerrainImage } from "./terrain-frame";
 import type { WorldEdgeDetail } from "./world-edge-detail";
 import { terrainTransitionScale, terrainViewportScale } from '../osd-pixel-rendering';
+import { flightCamera, flyingToPOI } from '../poi-flight';
 
 declare const OpenSeadragon: any;
 
@@ -18,6 +19,7 @@ export interface InstantTerrainViewportPlan extends ViewportTerrainBounds {
   scale: number;
   pixelWidth: number;
   pixelHeight: number;
+  inFlight?: boolean;
 }
 
 type DirectLayerHook = {
@@ -394,7 +396,7 @@ export function createInstantTerrainViewport(options: {
     }, 40);
   }
   function prepareArt() {
-    osd.staticBackgroundResidency?.prepareCamera();
+    if (!flyingToPOI(vp)) osd.staticBackgroundResidency?.prepareCamera();
     if (!edges || artScheduled) return;
     artScheduled = true;
     queueMicrotask(() => {
@@ -838,12 +840,18 @@ export function createInstantTerrainViewport(options: {
       paddingUnavailable = false;
     }
     const box = (current: boolean) => { const r = view.getBounds(current); return r.getBoundingBox?.() ?? r; };
-    const visible = box(true), destination = box(false);
+    const visible = box(true);
+    const next = flightCamera(view);
+    const ratio = next && !view.getRotation?.(true) && !view.getFlip?.() ? view.getZoom(true) / next.zoom : 0;
+    const destination = ratio && next ? {
+      x: next.x - visible.width * ratio / 2, y: next.y - visible.height * ratio / 2,
+      width: visible.width * ratio, height: visible.height * ratio,
+    } : box(false);
     const screen = view.getContainerSize(), pixels = Math.max(1, screen.x * density());
     const pitch = view.getBoundsNoRotate(true).width / pixels;
     // Sample the current display at device resolution. On a wheel zoom include
     // the next step's density so its intermediate frames can reuse the pixels.
-    const destinationPitch = view.getBoundsNoRotate(false).width / pixels;
+    const destinationPitch = ratio ? destination.width / pixels : view.getBoundsNoRotate(false).width / pixels;
     const scale = Math.max(1, Math.floor(Math.min(pitch, Math.max(pitch / 1.25, destinationPitch))));
     const coverage = planArea(visible, bounds, scale);
     if (!coverage) { livePlan = nominal = undefined; return; }
@@ -852,7 +860,7 @@ export function createInstantTerrainViewport(options: {
     // world positions. At the destination the same camera must select the
     // same world-aligned grid regardless of the preceding zoom direction.
     const usable = (plan: InstantTerrainViewportPlan) =>
-      pitch === destinationPitch ? plan.scale === scale : plan.scale <= maxScale;
+      !next && pitch === destinationPitch ? plan.scale === scale : plan.scale <= maxScale;
     const prior = nominal ?? livePlan;
     const hold = prior && usable(prior) && covers(prior, coverage) && liveCanvas;
     if (!nominal && hold && livePlan && liveCanvas) {
@@ -861,16 +869,22 @@ export function createInstantTerrainViewport(options: {
     }
     // Cover one native spring step in a single render. OSD still moves its
     // own camera on every animation frame, including over the padding.
-    const dx = Math.min(visible.width * .18, Math.max(0, visible.x - destination.x));
-    const dy = Math.min(visible.height * .18, Math.max(0, visible.y - destination.y));
-    const right = Math.min(visible.width * .18, Math.max(0, destination.x + destination.width - visible.x - visible.width));
-    const bottom = Math.min(visible.height * .18, Math.max(0, destination.y + destination.height - visible.y - visible.height));
+    const ahead = next && pitch === destinationPitch ? .4 : .18;
+    const dx = Math.min(visible.width * ahead, Math.max(0, visible.x - destination.x));
+    const dy = Math.min(visible.height * ahead, Math.max(0, visible.y - destination.y));
+    const right = Math.min(visible.width * ahead, Math.max(0, destination.x + destination.width - visible.x - visible.width));
+    const bottom = Math.min(visible.height * ahead, Math.max(0, destination.y + destination.height - visible.y - visible.height));
     const margin = 32 * scale;
     const cached = hold ? prior : options.cachedLiveFrame?.(coverage, maxScale);
-    const region = cached && usable(cached) ? cached : fitLiveTerrainBuffer(
+    let region = cached && usable(cached) ? cached : fitLiveTerrainBuffer(
       planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
         width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!,
       prior, bounds);
+    if (next && region !== cached) {
+      if (pixelsOf(region) > 14 * 1024 * 1024 || Math.max(region.pixelWidth, region.pixelHeight) > 8192)
+        region = planArea(visible, bounds, Math.max(1, Math.floor(pitch)))!;
+      region = { ...region, inFlight: true };
+    }
     if (nominal && livePlan && liveCanvas && pitch < destinationPitch && livePlan.scale <= region.scale &&
         livePlan.x <= Math.max(bounds.x, coverage.x) && livePlan.y <= Math.max(bounds.y, coverage.y) &&
         livePlan.x + livePlan.width >= Math.min(bounds.x + bounds.width, coverage.x + coverage.width) &&

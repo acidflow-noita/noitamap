@@ -1,6 +1,8 @@
 import { SpriteRenderer, type SpriteBatch } from './sprite-batch';
+import { flyingToPOI } from '../poi-flight';
 
 type Pass = {
+  flight: boolean;
   renderer: SpriteRenderer;
   layers: Map<object, SpriteBatch>;
   scratch?: OffscreenCanvasRenderingContext2D;
@@ -30,6 +32,7 @@ export function drawNavigationSprites(ctx: CanvasRenderingContext2D, source: obj
   const pass = active.get(ctx);
   const batch = pass?.layers.get(source);
   if (!pass || !batch || pass.failed) return false;
+  if (copy && pass.flight) { pass.direct = false; return false; }
   if (ctx.globalAlpha !== 1 || !pass.renderer.draw(ctx, batch, copy ? 'copy' : pass.painted ? 'over' : 'first')) {
     pass.failed = true;
     return false;
@@ -228,7 +231,7 @@ export class NavigationSprites {
       return native();
     }
     const renderer = this.renderer!;
-    const pass: Pass = { renderer, scratch, direct, projected: 0, layers: this.layers, painted: false, failed: false };
+    const pass: Pass = { renderer, scratch, direct, projected: 0, layers: this.layers, painted: false, failed: false, flight: flyingToPOI(vp) };
     active.set(ctx, pass);
     try { draw(); } finally { active.delete(ctx); }
     if (pass.failed || !pass.painted) {

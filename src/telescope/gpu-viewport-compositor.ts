@@ -456,7 +456,7 @@ export async function createGPUViewportCompositor(
           return composite(plan, cached.texture);
         }
         const frame = render(resources, plan);
-        if (plan.temporaryView || gl.drawingBufferWidth < frameWidth || gl.drawingBufferHeight < frameHeight ||
+        if (plan.inFlight || plan.temporaryView || gl.drawingBufferWidth < frameWidth || gl.drawingBufferHeight < frameHeight ||
             (gl.READ_FRAMEBUFFER_BINDING !== undefined && gl.getParameter(gl.READ_FRAMEBUFFER_BINDING))) return frame;
         const view = views.reserve(plan);
         if (!view) return frame;

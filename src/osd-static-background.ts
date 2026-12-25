@@ -1,4 +1,5 @@
 declare const OpenSeadragon: any;
+import type { FlightCamera } from './poi-flight';
 
 type Entry = { item: any; tile: any; bytes: number; recent?: boolean; secondary?: boolean };
 type Detail = [level: number, x: number, y: number];
@@ -124,6 +125,35 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     const tile = item._getTile(x, y, level, OpenSeadragon.now(), item.source.getNumTiles(level));
     if (tile.exists && !tile.loaded && !tile.loading) destination.set(tile, item);
     return true;
+  }
+  // A POI flight already knows its final camera. Use the ordinary tile
+  // loader and its cache, including the exact baked publication and mask.
+  function prepareFlight(target: FlightCamera) {
+    const vp = viewer.viewport;
+    if (!vp.getContainerSize || vp.getFlip?.() || vp.getRotation?.(true) || !OpenSeadragon.Rect) return;
+    const size = vp.getContainerSize(), width = 1 / target.zoom, height = width * size.y / size.x;
+    if (!(width > 0 && height > 0 && Number.isFinite(width + height))) return;
+    const bounds = new OpenSeadragon.Rect(target.x - width / 2, target.y - height / 2, width, height);
+    const queued = new Set<any>();
+    for (const item of new Set([...images.keys(), ...cameraImages])) {
+      if (!item.opacity || !item._viewportToTiledImageRectangle || !item.getClippedBounds) continue;
+      const area = item._viewportToTiledImageRectangle(bounds).intersection(
+        item._viewportToTiledImageRectangle(item.getClippedBounds(true)));
+      if (!area) continue;
+      const source = item.source;
+      const pitch = vp.deltaPixelsFromPointsNoRotate(source.getPixelRatio(source.maxLevel), true).x *
+        item.getBoundsNoRotate(true).width * target.zoom / vp.getZoom(true);
+      const level = Math.max(item.savedCutOffLevel, source.minLevel,
+        source.maxLevel - Math.max(0, Math.ceil(Math.log2(item.minPixelRatio / pitch))));
+      item._visitTiles(level, area, (x: number, y: number) => {
+        queueVisible(item, level, x, y);
+        const tile = item.tilesMatrix[level]?.[x]?.[y];
+        if (destination.has(tile)) queued.add(tile);
+        return true;
+      });
+    }
+    if (queued.size) schedule();
+    return () => { for (const tile of queued) destination.delete(tile); };
   }
   let cameraScheduled = false;
   function prepareCamera() {
@@ -314,7 +344,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     add(event);
   }
   const stats = {
-    prepareCamera, cameraReady,
+    prepareCamera, prepareFlight, cameraReady,
     // The saved view already covers the opening camera. Keep the extra
     // overview queue behind live terrain until input or the first draw.
     // Visible tiles always go through the independent camera queue above.

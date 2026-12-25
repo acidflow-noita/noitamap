@@ -237,6 +237,24 @@ it('reports current tile loading to late subscribers, including an already paint
   } finally { f.close(); }
 });
 
+it('loads the POI destination at native resolution before the camera leaves the overview', async () => {
+  const f = await appFixture(), { viewer } = f;
+  try {
+    const vp = viewer.viewport, residency = viewer.staticBackgroundResidency;
+    vp.fitBounds(new OSD.Rect(-25000, -20000, 50000, 50000), true);
+    await vi.waitFor(() => { draw(viewer); expect(residency.readyTiles).toBe(21); });
+    const native: any[] = [];
+    for (const source of f.sources) source.downloadTileStart = (job: any) => {
+      if (job.tile.level === source.maxLevel) native.push(job.tile);
+      paint(job);
+    };
+    const release = residency.prepareFlight({ x: 14656, y: 7056, zoom: 1 / 512 });
+    await vi.waitFor(() => expect(native.length).toBeGreaterThan(0));
+    expect(vp.getBounds(true).width).toBeGreaterThan(40000);
+    release();
+  } finally { f.close(); }
+});
+
 it('loads native destination tiles while displaying a wide view and releases navigation after a missing tile', async () => {
   const f = await appFixture(), { viewer } = f;
   const pending: any[] = [];

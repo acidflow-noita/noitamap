@@ -11,6 +11,7 @@ import { installMapTouch } from './osd-touch';
 import { installTileContinuity } from './osd-tile-continuity';
 import { installTerrainAdmission } from './osd-terrain-admission';
 import { installTransitionBackdrop } from './telescope/transition-backdrop';
+import { beginPOIFlight, installSearchWarmup } from './poi-flight';
 import { installStaticBackgroundResidency } from './osd-static-background';
 import { installOffscreenRedrawGuard } from './osd-offscreen-redraw';
 import { skyMode } from './sky/modes';
@@ -118,6 +119,7 @@ export class AppOSD {
     installStaticBackgroundResidency(this.viewer);
     installOffscreenRedrawGuard(this.viewer, () => isDynamicMap(this.mapName));
     installTransitionBackdrop(this.viewer);
+    installSearchWarmup(this.viewer);
 
     // Mobile layout can give OSD a one-pixel container on the opening frame.
     // Its resize scales that old camera by the screen diagonals. Reframe
@@ -589,9 +591,11 @@ export class AppOSD {
     const duration = hasOverview ? Math.max(1400, Math.min(2600, 1100 + distance * .08)) : 650;
     // Skip a zoom leg if the current view already has the required scale.
     const travelStart = startZoom > overviewZoom * (1 + 1e-9) ? .25 : 0;
-    const travelEnd = endZoom > overviewZoom * (1 + 1e-9) ? .75 : 1;
+    // When the route is already in sight, reserve the unused departure
+    // time for the much larger zoom into the result.
+    const travelEnd = endZoom > overviewZoom * (1 + 1e-9) ? travelStart + .5 : 1;
     const ease = (t: number) => t * t * (3 - 2 * t);
-    const apply = (t: number) => {
+    const camera = (t: number) => {
       const travel = hasOverview ? Math.max(0, Math.min(1, (t - travelStart) / (travelEnd - travelStart))) : t;
       const u = ease(travel);
       // Three non-overlapping phases. Keep the origin anchored while zooming
@@ -602,13 +606,17 @@ export class AppOSD {
         : t > travelEnd ? overviewLog + (endLog - overviewLog) * ease((t - travelEnd) / (1 - travelEnd))
         : overviewLog;
       const zoom = t === 1 ? endZoom : Math.exp(logZoom);
-      viewport.zoomTo(zoom, null, true);
       const v = 1 - u;
       // Follow the arrow, with the visible (sidebar-free) center on the curve.
-      viewport.panTo(new OpenSeadragon.Point(
-        v * v * curve.x1 + 2 * v * u * curve.cxW + u * u * curve.x2 + shift.x * startZoom / zoom,
-        v * v * curve.y1 + 2 * v * u * curve.cyW + u * u * curve.y2 + shift.y * startZoom / zoom,
-      ), true);
+      return { zoom,
+        x: v * v * curve.x1 + 2 * v * u * curve.cxW + u * u * curve.x2 + shift.x * startZoom / zoom,
+        y: v * v * curve.y1 + 2 * v * u * curve.cyW + u * u * curve.y2 + shift.y * startZoom / zoom,
+      };
+    };
+    const apply = (t: number) => {
+      const { x, y, zoom } = camera(t);
+      if (zoom !== viewport.getZoom(true) || zoom !== viewport.getZoom(false)) viewport.zoomTo(zoom, null, true);
+      viewport.panTo(new OpenSeadragon.Point(x, y), true);
     };
     if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       apply(1);
@@ -617,9 +625,11 @@ export class AppOSD {
     }
     if (hasOverview) this.addPanTrail(curve, !report);
     return new Promise<boolean>(resolve => {
+      const flight = beginPOIFlight(this.viewer, camera(1));
       const start = performance.now();
       const events = ['canvas-drag', 'canvas-scroll', 'canvas-press', 'canvas-key', 'close', 'rotate', 'flip'];
       const cleanup = () => {
+        flight.end();
         for (const event of events) this.viewer.removeHandler(event, interrupt);
         this.activePanCancel = null;
       };
@@ -627,6 +637,8 @@ export class AppOSD {
       this.activePanCancel = () => { cleanup(); finishReport(false); resolve(false); };
       const tick = (now: number) => {
         const t = Math.min(1, Math.max(0, (now - start) / duration));
+        const stop = t < travelStart ? travelStart : t < travelEnd ? travelEnd : 1;
+        flight.lookAhead(camera(Math.min(stop, t + 200 / duration)));
         apply(t);
         if (t < 1) this.activePanRaf = requestAnimationFrame(tick);
         else {

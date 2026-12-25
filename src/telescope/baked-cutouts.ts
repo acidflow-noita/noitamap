@@ -4,6 +4,10 @@ type Image = { getContentSize(): Point; setCroppingPolygons(polygons: Point[][])
 // Only our own axis-aligned, empty decoration areas are eligible. Rotation,
 // custom clip paths, and other drawers keep OSD's original polygon operation.
 const masks = new WeakMap<Image, Point[][]>();
+export function bakedCutouts(item: Image & { _croppingPolygons?: Point[][] }) {
+  const polygons = masks.get(item);
+  return polygons === item._croppingPolygons ? polygons : undefined;
+}
 export function setBakedCutouts(image: Image, polygons: Point[][]) {
   image.setCroppingPolygons(polygons);
   const stored = (image as Image & { _croppingPolygons?: Point[][] })._croppingPolygons;
@@ -19,8 +23,8 @@ export function installBakedCutouts(drawer: any) {
       !drawer.viewportCoordToDrawerCoord) return;
   const draw = drawer._drawTiles;
   drawer._drawTiles = function (item: any, ...args: any[]) {
-    const polygons = item.source?.__bakedDzi && masks.get(item);
-    if (!polygons || polygons !== item._croppingPolygons || this.viewport.getFlip() ||
+    const polygons = item.source?.__bakedDzi && bakedCutouts(item);
+    if (!polygons || this.viewport.getFlip() ||
         this.viewport.getRotation(true) || item.getRotation(true) || item.getFlip?.() ||
         item.getClip?.() || !item.source.hasTransparency()) return draw.call(this, item, ...args);
     const blend = this.blendSketch, own = Object.hasOwn(this, 'blendSketch');

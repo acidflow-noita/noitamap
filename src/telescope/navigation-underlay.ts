@@ -2,6 +2,7 @@ import { NearestTiles } from './nearest-tiles';
 import { FilteredTiles } from './filtered-tiles';
 import { filtersReducedImages } from './navigation-sprite-shaders';
 import { isLightMode } from '../light-mode';
+import { flyingToPOI } from '../poi-flight';
 declare const OpenSeadragon: any;
 type Target = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 type Rect = { x: number; y: number; width: number; height: number };
@@ -220,7 +221,7 @@ export class NavigationUnderlay {
     if (typeof item.getDrawArea !== 'function' || typeof item.getFullyLoaded !== 'function') return false;
     // The filtered path uses OSD's native tile painter, which already
     // handles missing tiles, mixed levels and all sampling ratios.
-    if (this.filtered) return !item.source.__seededSkyDetail || !!item.getDrawArea();
+    if (this.filtered) return !item.source.__seededSkyDetail || !!item.getDrawArea() || flyingToPOI(this.below.viewport);
     if (!item.getDrawArea()) return true;
     if (!item.getFullyLoaded() || !item.lastDrawn?.length) return false;
     if (item.source.__seededSkyDetail) return true;
