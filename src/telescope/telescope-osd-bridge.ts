@@ -89,6 +89,7 @@ import { readTelescopeAsset } from './telescope-assets';
 import { installTelescopeShim } from './telescope-dom-shim';
 import { installFetchInterceptor, installImageSrcInterceptor } from './telescope-data-bridge';
 import { decodePngToRgba, rgbaToPngBlobUrl, rgbaToPngBlob } from './png-decode';
+import { readWandFrame } from './wand-frame';
 import { decodeSceneBitmap } from './scene-bitmap-storage';
 import {
   getCachedBiomeRender,
@@ -258,32 +259,11 @@ const BIOME_RENDER_ORDER: string[] = [
 const spriteUrlCache: Map<string, string> = new Map();
 const rotatedSpriteUrlCache: Map<string, { url: string; w: number; h: number }> = new Map();
 
-/** Try the original path first. Custom and starting loadouts also use bare
- * names directly under items_gfx. All aliases must see the same catalog. */
-async function wandSpriteFile(spriteName: string) {
-  const paths = [
-    `data/items_gfx/wands/${spriteName}.png`, `data/items_gfx/wands/${spriteName}`,
-    `data/items_gfx/${spriteName}.png`, `data/items_gfx/${spriteName}`,
-  ];
-  if (spriteName.startsWith('data/')) paths.push(spriteName);
-  const lastSlash = spriteName.lastIndexOf('/');
-  if (lastSlash >= 0) {
-    const base = spriteName.slice(lastSlash + 1);
-    paths.push(`data/items_gfx/wands/${base}.png`, `data/items_gfx/${base}.png`);
-  }
-  const zip = await getZip('main', true, paths);
-  if (zip) for (const path of paths) {
-    const file = zip.file(path);
-    if (file) return file;
-  }
-  return null;
-}
-
 export async function getWandSprite(spriteName: string): Promise<string | null> {
   if (spriteUrlCache.has(spriteName)) return spriteUrlCache.get(spriteName)!;
-  const file = await wandSpriteFile(spriteName);
-  if (!file) return null;
-  const url = URL.createObjectURL(await file.async('blob'));
+  const frame = await readWandFrame(spriteName);
+  if (!frame) return null;
+  const url = await rgbaToPngBlobUrl(frame.data, frame.width, frame.height);
   spriteUrlCache.set(spriteName, url);
   return url;
 }
@@ -316,10 +296,8 @@ export async function getTaikasauvaIcon(): Promise<string | null> {
 export async function getRotatedWandSprite(spriteName: string): Promise<{ url: string; w: number; h: number } | null> {
   if (rotatedSpriteUrlCache.has(spriteName)) return rotatedSpriteUrlCache.get(spriteName)!;
 
-  // Numbered wands are already rotated in the exact same way in the live
-  // marker sheet. Some custom icons are trimmed or remapped, so retain the
-  // original PNG path for them and for baked maps without a loaded sheet.
-  const frame = /^wand_\d{4}$/.test(spriteName) && getSpritesheet() && getAtlas()?.[`wand:${spriteName}`];
+  // The live sheet already holds the first frame, cropped before rotation.
+  const frame = getSpritesheet() && getAtlas()?.[`wand:${spriteName}`];
   if (frame && !isSpoilerFree()) {
     const url = await getPOISpriteFirstFrame({ type: 'wand', sprite: spriteName });
     if (url) {
@@ -328,10 +306,8 @@ export async function getRotatedWandSprite(spriteName: string): Promise<{ url: s
       return result;
     }
   }
-  const file = await wandSpriteFile(spriteName);
-  if (!file) return null;
-  const buf = await file.async('arraybuffer');
-  const srcImg = decodePngToRgba(buf);
+  const srcImg = await readWandFrame(spriteName);
+  if (!srcImg) return null;
   const sw = srcImg.width;
   const sh = srcImg.height;
 
@@ -3381,9 +3357,8 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
       spriteImg.style.cssText =
         'width:2.4em;height:2.4em;image-rendering:pixelated;object-fit:contain;transform:rotate(90deg)';
       if (poi.sprite) {
-        const parts = String(poi.sprite).split('/');
-        const filename = parts[parts.length - 1].replace(/\.png$/, '');
-        getRotatedWandSprite(filename).then(res => {
+        const sprite = String(poi.sprite).replace(/\.png$/, '');
+        getRotatedWandSprite(sprite).then(res => {
           if (res) spriteImg.src = res.url;
           else
             getPOISpriteFirstFrame({ type: 'wand', sprite: poi.sprite }).then(url => {
@@ -3450,9 +3425,11 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
     const rt = s.rechargeTime ?? s.recharge_time ?? s.reload_time;
     if (rt != null) addStat(`${i18next.t('wand.recharge', 'Recharge')}:`, String(Math.floor(Number(rt))));
     const mm = s.manaMax ?? s.mana_max;
-    if (mm != null) addStat(`${i18next.t('wand.mana', 'Mana')}:`, String(Math.floor(Number(mm))));
+    // Experimental wands roll mana on pickup. Telescope supplies ranges.
+    const manaValue = (n: unknown) => Number.isFinite(Number(n)) ? String(Math.floor(Number(n))) : String(n);
+    if (mm != null) addStat(`${i18next.t('wand.mana', 'Mana')}:`, manaValue(mm));
     const mc = s.manaChargeSpeed ?? s.mana_charge_speed;
-    if (mc != null) addStat(`${i18next.t('wand.regen', 'Regen')}:`, String(Math.floor(Number(mc))));
+    if (mc != null) addStat(`${i18next.t('wand.regen', 'Regen')}:`, manaValue(mc));
     const cap = s.capacity ?? s.deck_capacity;
     if (cap != null) addStat(`${i18next.t('wand.capacity', 'Capacity')}:`, String(Math.floor(Number(cap))));
     const spread = s.spread ?? s.spread_degrees;
@@ -5572,6 +5549,8 @@ export async function renderGenerationResult(
       const emitItemsDone = markerRequest.completeProgress;
 
       const { visible: visibleMarkerData, source: markerTileSource } = markerOutcome;
+      // Some legacy decorations only need a cutout, with no new paint.
+      if (bakedDecorations && bakedDZIs) clipPriorBosses(bakedDZIs, visibleMarkerData?.items ?? [], result.poisByPW);
       if (stageMarkers || !visibleMarkerData) {
         // Already attached with terrain, or the DZI contains the sprites.
         emitItemsDone();
@@ -5579,7 +5558,6 @@ export async function renderGenerationResult(
         // 2. Add as a custom OSD tiled layer
         if (bakedDecorations && bakedDZIs) {
           clipLegacyStatueNuggets(bakedDZIs, visibleMarkerData.items);
-          clipPriorBosses(bakedDZIs, visibleMarkerData.items);
         }
         const drawer = (viewer.viewer ?? viewer).drawer;
         if (drawer?.setMarkers) {

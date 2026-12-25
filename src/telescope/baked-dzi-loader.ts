@@ -18,6 +18,7 @@ import { bakedSkyOverviewName, skyOverviewVersion } from '../sky/overview';
 import type { ImageJob, TiledImage, TileInvalidatedEvent, Viewer } from 'openseadragon';
 import { bakedPhysicsRegionReader, createPhysicsTileRepair, legacyChasmPatches } from './legacy-physics-tiles';
 import type { MarkerItem } from './poi-spatial-index';
+import type { GenerationResult } from './telescope-adapter';
 import { decodeCreatureTiles, loadCreatureTiles } from './legacy-creature-tiles';
 import { oldBossCrop } from './legacy-boss-crops';
 /**
@@ -521,7 +522,7 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
 // These rooms use the captured background under a transparent decoration
 // layer. Before adding the posed boss, let the old body reveal that background.
 // Only markers selected for repair on the matching world reach this function.
-export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[]) {
+export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[], groups?: GenerationResult['poisByPW']) {
   const bosses = repairs.map(oldBossCrop).filter(crop => crop !== undefined);
   for (const p of placements) {
     if (repairs.length) {
@@ -529,6 +530,11 @@ export function clipPriorBosses(placements: BakedDziPlacement[], repairs: Marker
       installCreatureRepair(p);
     }
     const here = bosses.filter(crop => crop.x >= p.x && crop.x < p.x + p.width);
+    // Old Daily decorations include a loose Saha as well as the boss
+    // reward. Clear only the loose copy, leaving the good pixels in place.
+    // The 6×14 sprite had a (6,3) hotspot and a 5px lift. Pad for lower levels.
+    const loose = groups?.[`${p.pw},0`]?.find(poi => poi.bakedLooseWand);
+    if (loose) here.push({ x: loose.x - 3, y: loose.y - 1, w: 12, h: 20 });
     if (!here.length) continue;
     priorBodies.set(p, here);
     const image = bakedImagesByPlacement.get(p);

@@ -93,6 +93,7 @@ export function getAllPOIsFlat(
 /** Also used between packed creature runs, where the order of the
  * original world, its container and its children must stay intact. */
 export function appendWorldPOI(flat: WorldPOI[], pw: number, poi: POI) {
+  if (poi.type === "wand_alias") return;
   if (poi.item === "pillar_segment" && !isAchievementPillarSegment(poi))
     return;
   if (poi.type === "enemies" && standardEntities(poi.items)) {

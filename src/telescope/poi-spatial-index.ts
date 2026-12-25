@@ -108,10 +108,10 @@ export function canPrepareMarkersInWorker(result: GenerationResult): boolean {
 }
 
 // Bump the format when world-to-marker projection or record layout changes.
-// The projection also stores signed Lukki leg offsets. Group sizes and
-// the marker sheet can stay identical across changes to foothold placement.
+// Group sizes and the marker sheet can stay identical after a footprint
+// changes or a duplicate wand becomes a non-rendered link alias.
 const markerPart = (sizes: PackedMarkers['groups'], skipCreatures: boolean) =>
-  ['marker-records-v4', markerAtlasRevision, Number(skipCreatures), JSON.stringify(sizes)].join('/');
+  ['marker-records-v5', markerAtlasRevision, Number(skipCreatures), JSON.stringify(sizes)].join('/');
 
 export function primeMarkerRecords(world: string, sizes: PackedMarkers['groups'], signal: AbortSignal) {
   return primeWorldPart(world, markerPart(sizes, isSkipCreatures()), signal);

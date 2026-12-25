@@ -5,6 +5,7 @@ type Scene = { name: string; key?: string; x: number; y: number };
 type World = {
   pw: number;
   gameMode?: string;
+  bakedCreatureVersion?: number;
   worldSize: number;
   worldCenter: number;
   biomeData: { pixels: ArrayLike<number>; w?: number };
@@ -108,6 +109,32 @@ const ROOM_BOSSES = [
   },
 ];
 
+// static_spawns.js models the Meat Realm boss's death.lua reward as a
+// loose wand with the full deck and stats. Keep its old links, but give
+// only the boss drop a marker, a search entry and an inventory record.
+function mergeSaha(pois: POI[], bossIndex: number, world: World) {
+  const boss = pois[bossIndex];
+  const isSaha = (poi: POI) => poi.type === "wand" && poi.sprite === "custom/chainsaw";
+  const drop = boss.items?.find(isSaha);
+  if (!drop) return;
+  const index = pois.findIndex(p => isSaha(p) && p.biome === "meatroom"
+    && p.x === boss.x - 3 && p.y === boss.y);
+  if (index < 0) return;
+
+  const { x, y, id, ...details } = pois[index];
+  const previousId = id ?? `d-pw_${world.pw}_0_wand_${x}_${y}_${index}`;
+  // Generated URLs include the root's array index. Reserve the old slot
+  // without a sprite or inventory item so subsequent URLs stay unchanged.
+  pois[index] = {
+    type: "wand_alias", id: previousId, x, y,
+    // Only a publication that still contains both records has the extra
+    // sprite. Earlier single-body bakes already clear this area with the boss.
+    ...(world.bakedCreatureVersion ? { bakedLooseWand: true } : {}),
+  };
+  const reward = { ...details, ...drop, previousId };
+  pois[bossIndex] = { ...boss, items: boss.items.map((p: POI) => p === drop ? reward : p) };
+}
+
 /** One policy after BOTH main-thread and PW-worker generation. Also used by
  * the baker through generateDynamicMap; never duplicate native RNG boss loot.
  * Missing room biomes (e.g. NG+/Nightmare) do not get invented fixed bosses.
@@ -209,11 +236,13 @@ export function completeBossPOIs(pois: POI[], world: World): POI[] {
       }
     }
   }
+  const meatBoss = seen.get("boss_meat");
+  if (meatBoss !== undefined) mergeSaha(result, meatBoss, world);
   return result;
 }
 
 /** Repair previously baked POIs too; terrain pixels themselves have not changed. */
-export function completeGenerationBossPOIs<T extends Pick<GenerationResult, "gameMode" | "reportInventory" | "poisByPW" | "pixelScenesByPW" | "worldSize" | "worldCenter" | "biomeData">>(result: T): T {
+export function completeGenerationBossPOIs<T extends Pick<GenerationResult, "gameMode" | "reportInventory" | "poisByPW" | "pixelScenesByPW" | "worldSize" | "worldCenter" | "biomeData" | "bakedCreatureSpritesVersionByPW">>(result: T): T {
   const poisByPW = { ...result.poisByPW };
   let staleInventory = false;
   for (const [key, pois] of Object.entries(poisByPW)) {
@@ -222,6 +251,7 @@ export function completeGenerationBossPOIs<T extends Pick<GenerationResult, "gam
     if (vertical !== 0 && !nightmare) continue;
     const repaired = vertical === 0 ? completeBossPOIs(pois, {
       pw, gameMode: result.gameMode, worldSize: result.worldSize, worldCenter: result.worldCenter,
+      bakedCreatureVersion: result.bakedCreatureSpritesVersionByPW?.[pw],
       biomeData: result.biomeData, scenes: result.pixelScenesByPW?.[key] ?? [],
     }) : pois.filter(availableInNightmare);
     poisByPW[key] = repaired;

@@ -85,7 +85,7 @@ if (isDev) {
         worldSize: result.worldSize,
         worldCenter: result.worldCenter,
         poisByPW: Object.entries(result.poisByPW).reduce((acc, [pw, pois]) => {
-          acc[pw] = pois.map((p) => {
+          acc[pw] = pois.filter(p => p.type !== "wand_alias").map((p) => {
             const { x, y, type, ...rest } = p;
             return { x, y, type, data: rest };
           });
