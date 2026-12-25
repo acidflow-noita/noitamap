@@ -49,6 +49,7 @@ import { loadTempleMaskPixels, templeExitMask, templeMaskPlacements } from './te
 import { TEMPLE_SHELF, templeShelfImage, templeShopShelves } from './temple-shop-shelves';
 import { WAND_POSITION_VERSION } from './wand-position';
 import { TEMPLE_OBJECTS_VERSION } from './temple-objects';
+import { saveSpellLandings } from './spell-records';
 import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
 import { roomArtwork, roomMaterials } from './room-inputs';
@@ -1050,7 +1051,7 @@ export async function prepareDecorationExport(
   includeScenes = true
 ): Promise<{ cellSize: number; cells: { cx: number; cy: number }[]; mimicSpritesVersion: number; physicsSpritesVersion: number;
   templeShelvesBaked: boolean; templeCardsSettled: boolean; wandPositionVersion: number;
-  templeObjectVersion: number; lukkiPoses: Record<number, string> } | null> {
+  templeObjectVersion: number; lukkiPoses: Record<number, string>; spellLandings: Record<number, string> } | null> {
   const draws: DecorDraw[] = [];
 
   // 1. Pixel scenes (z-order below markers, so pushed first).
@@ -1103,6 +1104,7 @@ export async function prepareDecorationExport(
   return { cellSize: DECOR_CELL, cells, mimicSpritesVersion: MIMIC_SPRITES_VERSION, physicsSpritesVersion: PHYSICS_SPRITES_VERSION,
     templeShelvesBaked: showTempleShelves(), templeCardsSettled: true, wandPositionVersion: WAND_POSITION_VERSION,
     templeObjectVersion: TEMPLE_OBJECTS_VERSION,
+    spellLandings: saveSpellLandings(md.items, result.worldSize),
     lukkiPoses: saveLukkiPoses(md.items, result.worldSize) };
 }
 

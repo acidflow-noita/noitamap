@@ -33,9 +33,19 @@ for (const [color, id] of WANG_COLOR_TO_ID) {
 // Telescope data bundle. Keep this table independent of scene artwork.
 const contacts = WANG_COLOR_TO_ID.filter(([, id]) => id > 0)
   .map(([color, id]) => ids.has(id) ? -color : color);
+// The game classifies both cloud platforms as gases and many walls as
+// static liquids. Keep only the collision flags needed by loose cards.
+const cells = JSON.parse(await readFile(resolve(root, 'public/assets/full_materials.json'), 'utf8'));
+const spellSupports: number[] = [];
+for (const [id, name] of MATERIAL_NAMES_BY_ID.entries()) {
+  const cell = cells[id];
+  if (cell?.id !== name) throw Error('Material order changed at ' + name);
+  if (cell.platform_type > 0 || cell.cell_type === 'solid' || cell.liquid_sand) spellSupports.push(id);
+}
 for (const [file, data] of [
   ['scene-liquid-palette.json', { ids: [...ids], flat }],
   ['scene-contact-materials.json', contacts],
+  ['spell-supports.json', spellSupports],
 ] as const) {
   const output = resolve(root, 'src/telescope', file);
   const contents = JSON.stringify(data) + '\n';

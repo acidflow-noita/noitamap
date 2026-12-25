@@ -3,6 +3,7 @@ import type { POI } from './telescope-adapter';
 import type { indexMarkerBounds } from './marker-bounds';
 import type { MarkerStream } from './marker-member';
 import { markerLayerCapacity } from './marker-layers';
+import { settleCard, type Floor } from './spell-input';
 
 type Patch = Record<string, unknown>;
 type Groups = [string, POI[]][];
@@ -37,6 +38,7 @@ export class MarkerRecords {
   private patches = dictionary<Patch>();
   private hordePatches = new Map<string, number>();
   private synthetic: POI[] = [];
+  private loose: { item: MarkerItem; row: number }[] = [];
   constructor(private stream?: MarkerStream) {}
 
   member(pw: number, group: number, root: number, child: number, biome: string,
@@ -73,6 +75,8 @@ export class MarkerRecords {
         }
         const root = ref ? ref[0] : this.synthetic.push(poi) - 1;
         const sprite = this.sprites.index(spriteKey);
+        if (poi.spellSpawnY !== undefined)
+          this.loose.push({ item, row: this.stream?.length ?? this.coordinates.length / 6 });
         if (this.stream) this.stream.ordinary(item, ref ? group : -1, root, ref?.[1] ?? -1, sprite, patch);
         else {
           this.references.push(pw, ref ? group : -1, root, ref?.[1] ?? -1, sprite, patch);
@@ -80,6 +84,20 @@ export class MarkerRecords {
         }
       }
     };
+  }
+  settleCards(floor: Floor) {
+    for (const { item, row } of this.loose) {
+      const dy = settleCard(item, floor);
+      if (!dy) continue;
+      if (this.stream) this.stream.shiftCard(row, dy);
+      else {
+        this.coordinates[row * 6 + 1] += dy;
+        this.coordinates[row * 6 + 5] += dy;
+      }
+    }
+    const count = this.loose.length;
+    this.loose.length = 0;
+    return count;
   }
   positionView(coordinates: Float64Array, references: Int32Array) {
     return { coordinates, references, sprites: this.sprites.values, patches: this.patches.values };

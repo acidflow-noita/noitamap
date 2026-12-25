@@ -60,6 +60,7 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
   metadata.templeObjectVersion = decor.templeObjectVersion;
   metadata.creatureSpritesVersion = CREATURE_SPRITES_VERSION;
   metadata.lukkiPoses = decor.lukkiPoses;
+  metadata.spellLandings = decor.spellLandings;
   metadata.templeCrystalVersion = TEMPLE_CRYSTAL_VERSION;
   return {
     seed,

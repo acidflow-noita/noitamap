@@ -55,6 +55,7 @@ export interface BakedGenerationFile {
   wandPositionVersion?: number;
   templeObjectVersion?: number;
   lukkiPoses?: Record<number, string>;
+  spellLandings?: Record<number, string>;
   templeCrystalVersion?: number;
   /** Optional validated-by-consumer report snapshot; older bakes omit it. */
   sage?: unknown;
@@ -142,6 +143,7 @@ export function serializeGenerationForBake(result: GenerationResult): BakedGener
     version: BAKED_GENERATION_VERSION,
     mimicSpritesVersion: knownMimicSprites ? MIMIC_SPRITES_VERSION : undefined,
     lukkiPoses: result.lukkiPoses,
+    spellLandings: result.spellLandings,
     creatureSpritesVersion: creatureVersion > 0 ? creatureVersion : undefined,
     templeShelvesBaked: result.parallelWorlds?.every(pw => result.bakedTempleShelves?.includes(pw)) || undefined,
     templeCardsSettled: result.parallelWorlds?.every(pw => result.bakedSettledCards?.includes(pw)) || undefined,
@@ -183,6 +185,8 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
   const bakedWandPositionVersionByPW: Record<number, number> = {};
   const bakedTempleObjectVersionByPW: Record<number, number> = {};
   const lukkiPoses: Record<number, string> = {};
+  const spellLandings: Record<number, string> = {};
+  const bakedSpellRenderIds: Record<number, string> = {};
   const bakedPhysicsSpritesVersionByPW: Record<number, number> = {};
   const reportInventory: ReportInventorySnapshot = { version: 3, seed: base.seed, worlds: {} };
   let inventoryComplete = true;
@@ -230,6 +234,8 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
         ? priorLukki[f.renderId as keyof typeof priorLukki] as Record<number, string> : undefined;
       const poses = f.lukkiPoses?.[pw] ?? archived?.[pw];
       if (typeof poses === 'string') lukkiPoses[pw] = poses;
+      if (typeof f.spellLandings?.[pw] === 'string') spellLandings[pw] = f.spellLandings[pw];
+      else if (f.renderId && !f.spellLandings) bakedSpellRenderIds[pw] = f.renderId;
     }
     const inventory = readReportInventorySnapshot(f.reportInventory, base.seed, f.parallelWorlds || []);
     if (inventory) Object.assign(reportInventory.worlds, sliceReportInventorySnapshot(inventory, f.parallelWorlds || []).worlds);
@@ -265,6 +271,8 @@ export function hydrateBakedGeneration(files: BakedGenerationFile[], daily = fal
     bakedTempleObjectVersionByPW,
     bakedTrapRenderIds: [...new Set(files.flatMap(f => f.renderId && (f.creatureSpritesVersion ?? 0) < 5 ? [f.renderId] : []))],
     lukkiPoses: Object.keys(lukkiPoses).length ? lukkiPoses : undefined,
+    spellLandings: Object.keys(spellLandings).length ? spellLandings : undefined,
+    bakedSpellRenderIds: Object.keys(bakedSpellRenderIds).length ? bakedSpellRenderIds : undefined,
     bakedPhysicsSpritesVersionByPW,
     ngPlus: base.ngPlus,
     gameMode: base.gameMode ?? "normal",

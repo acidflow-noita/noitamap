@@ -21,6 +21,7 @@ import { url as markerAtlasUrl, revision as markerAtlasRevision, sheetUrl, sheet
 
 import { primeWorldPart, readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type MarkerTable, type PackedMarkers } from './marker-records';
+import { prepareSpellFloor, settleCard, spellInput, spellRooms } from './spell-input';
 import { trapInput, trapRooms } from './trap-input';
 import { lukkiInput } from './lukki-input';
 import { lukkiScenes } from './lukki-scenes';
@@ -111,7 +112,7 @@ export function canPrepareMarkersInWorker(result: GenerationResult): boolean {
 // Group sizes and the marker sheet can stay identical after a footprint
 // changes or a duplicate wand becomes a non-rendered link alias.
 const markerPart = (sizes: PackedMarkers['groups'], skipCreatures: boolean) =>
-  ['marker-records-v10', markerAtlasRevision, Number(skipCreatures), JSON.stringify(sizes)].join('/');
+  ['marker-records-v11', markerAtlasRevision, Number(skipCreatures), JSON.stringify(sizes)].join('/');
 
 export function primeMarkerRecords(world: string, sizes: PackedMarkers['groups'], signal: AbortSignal) {
   return primeWorldPart(world, markerPart(sizes, isSkipCreatures()), signal);
@@ -197,14 +198,15 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
         try { painting = startOverview(viewer, cachedSpritesheet, signal); } catch { /* Optional overview. */ }
       }
       const lukki = lukkiInput(result, skipCreatures);
-      const traps = trapInput(result, skipCreatures);
+      const traps = trapInput(result, skipCreatures), spells = spellInput(result);
       const spiders = lukkiScenes(result, lukki), mounts = trapRooms(result, traps);
-      const rooms = spiders || mounts ? Promise.all([spiders, mounts]) : undefined;
+      const cards = spellRooms(result, spells);
+      const rooms = spiders || mounts || cards ? Promise.all([spiders, mounts, cards]) : undefined;
       void rooms?.catch(abort);
       worker.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed,
         worldCenter: result.worldCenter, worldSize: result.worldSize, worldCacheKey: result.worldCacheKey,
         part, persistent: mayRetainMarkerWorker(), skipCreatures, groups: sizes, streaming: true,
-        lukki, traps, overview: painting?.hint }, painting ? [painting.hint.port] : []);
+        lukki, traps, spells, overview: painting?.hint }, painting ? [painting.hint.port] : []);
       const finished = new Promise<{ packed: PackedMarkers; overview?: Overview }>((resolve, reject) => {
         controller.signal.onabort = () => reject(controller.signal.reason);
         worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);
@@ -234,8 +236,8 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
           if (group === sizes.length) {
             feed.send = undefined;
             const portals = preparePortalPlacements(result, entrances);
-            if (rooms) void rooms.then(([scenes, trapScenes]) => {
-              if (!controller.signal.aborted) worker.postMessage({ type: 'finish', portals, scenes, trapScenes });
+            if (rooms) void rooms.then(([scenes, trapScenes, spellScenes]) => {
+              if (!controller.signal.aborted) worker.postMessage({ type: 'finish', portals, scenes, trapScenes, spellScenes });
             }).catch(abort);
             else worker.postMessage({ type: 'finish', portals });
             feed.ready = true;
@@ -292,8 +294,8 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
   }
   const portals = collectPortals(result);
   const lukki = lukkiInput(result, skipCreatures);
-  const traps = trapInput(result, skipCreatures);
-  const rooms = Promise.all([lukkiScenes(result, lukki), trapRooms(result, traps)]);
+  const traps = trapInput(result, skipCreatures), spells = spellInput(result);
+  const rooms = Promise.all([lukkiScenes(result, lukki), trapRooms(result, traps), spellRooms(result, spells)]);
   void rooms.catch(() => {}); // Joined below after sending the marker batches.
   const items: MarkerItem[] = [];
   if (canPrepareMarkersInWorker(result)) {
@@ -313,7 +315,7 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
       void finished.catch(() => {});
       active.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed, worldCenter, worldSize, worldCacheKey,
         part: cacheWorld ? part : undefined, persistent: mayRetainMarkerWorker(), skipCreatures, groups: groupSizes,
-        lukki, traps });
+        lukki, traps, spells });
       for (const [group, [key, pois]] of groups.entries()) {
         const pw = parseInt(key);
         for (let offset = 0; offset < pois.length;) {
@@ -333,9 +335,9 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
           offset += 256;
         }
       }
-      const [scenes, trapScenes] = await rooms;
+      const [scenes, trapScenes, spellScenes] = await rooms;
       signal?.throwIfAborted();
-      active.postMessage({ type: 'finish', portals, scenes, trapScenes });
+      active.postMessage({ type: 'finish', portals, scenes, trapScenes, spellScenes });
       const packed = await finished;
       slot.atlas = atlas;
       releaseMarkerWorker(slot);
@@ -352,6 +354,15 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
   for (const [key, pois] of groups) {
     const group = await projectMarkerGroup(pois, parseInt(key), worldCenter, atlas, skipCreatures, checkpoint);
     for (const item of group) items.push(item);
+  }
+  if (spells) {
+    const [prepare, [, , masks]] = await Promise.all([prepareSpellFloor(spells), rooms]);
+    const floor = prepare(masks);
+    for (const item of items) {
+      if (item.poi.spellSpawnY === undefined) continue;
+      const pause = checkpoint(); if (pause) await pause;
+      settleCard(item, floor);
+    }
   }
   items.push(...fixedMarkers(result, portals, items));
   // The worker owns placement. Load its solver on the main thread only

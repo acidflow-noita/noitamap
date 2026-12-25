@@ -2,6 +2,7 @@ import type { BakedDziPlacement } from './baked-dzi-loader';
 import type { TileSource } from 'openseadragon';
 import { readMapAsset } from '../asset-transfer';
 import catalog from './legacy-creatures/index.json';
+import { archivedSpellTiles } from './legacy-spell-tiles';
 
 // These Daily tiles already contain both the room and the old sprite.
 // Clearing a silhouette would punch a hole through solid terrain. Replay
@@ -21,7 +22,7 @@ export function creatureArchive(at: BakedDziPlacement) {
   const url = urls['./legacy-creatures/' + entry.file];
   // Unlike old creature silhouettes, both the source and destination for
   // a wand or spell include the surrounding terrain and overlapping markers.
-  if (url) return { url, exact: 'wand' in entry };
+  if (url) return { url, exact: 'wand' in entry, id: entry.file.slice(0, -4) };
 }
 
 // getImageData returns unpremultiplied RGB. A translucent edge can lose
@@ -119,13 +120,23 @@ export function loadCreatureTiles(source: Source, at: BakedDziPlacement) {
   const archive = creatureArchive(at);
   if (!archive || source.maxLevel !== 17 || source.tileOverlap !== 2 || source.dimensions.x !== at.width
     || source.dimensions.y !== 73728 || source.getTileWidth(17) !== 512 || source.getTileHeight(17) !== 512) return;
-  const { url, exact } = archive;
+  const { url, exact, id } = archive;
   let task = pending.get(url);
   if (!task) {
     task = readMapAsset(signal => fetch(url, { signal, cache: 'force-cache' }), async response => {
       if (!response.ok || !response.body) throw Error('Missing creature tile data');
       const raw = response.body.pipeThrough(new DecompressionStream('gzip'));
-      return decodeCreatureTiles(await new Response(raw).arrayBuffer(), exact);
+      const base = decodeCreatureTiles(await new Response(raw).arrayBuffer(), exact);
+      if (!exact) return base;
+      const spells = archivedSpellTiles(id, sameCanvasEdge);
+      return {
+        affected: (level, x, y) => base.affected(level, x, y) || spells.affected(level, x, y),
+        apply(level, x, y, ctx) {
+          base.apply(level, x, y, ctx);
+          if (spells.affected(level, x, y)) return spells.apply(level, x, y, ctx)
+            .catch(error => console.warn('[Daily] Spell restoration unavailable', error));
+        },
+      } satisfies ReturnType<typeof decodeCreatureTiles>;
     });
     pending.set(url, task);
     task.catch(() => pending.delete(url));

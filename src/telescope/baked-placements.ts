@@ -27,15 +27,25 @@ export function obsoleteBakedSnapshot(publication?: string) {
 /** Snapshots saved before trap mounts store render IDs only in the
  * serialized world tuples. A seed alone cannot identify the artwork. */
 export function snapshotRenderIds(publication?: string): string[] | undefined {
+  const worlds = snapshotWorldRenderIds(publication);
+  if (worlds) return [...new Set(Object.values(worlds))];
+}
+
+/** A publisher can replace one slice before the next. Keep each cached
+ * world's marker positions tied to the tiles from that same publication. */
+export function snapshotWorldRenderIds(publication?: string): Record<number, string> | undefined {
   if (!publication) return;
   try {
     const regions = JSON.parse(publication);
     if (!Array.isArray(regions)) return;
-    const ids = new Set<string>();
+    const ids: Record<number, string> = {};
     for (const region of regions) {
       const tuple = JSON.parse(region);
-      if (Array.isArray(tuple) && typeof tuple[5] === 'string' && tuple[5]) ids.add(tuple[5]);
+      if (!Array.isArray(tuple) || typeof tuple[5] !== 'string' || !tuple[5]) continue;
+      const world = tuple[3];
+      const pw = world === 'left' ? -1 : world === 'middle' ? 0 : world === 'right' ? 1 : world;
+      if (Number.isSafeInteger(pw)) ids[pw] = tuple[5];
     }
-    if (ids.size) return [...ids];
+    if (Object.keys(ids).length) return ids;
   } catch { /* Unrecognized snapshot. */ }
 }

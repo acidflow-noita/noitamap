@@ -486,7 +486,8 @@ async function repairLoadedTile(event: TileInvalidatedEvent) {
     repair = latest;
   }
   if (await event.outdated()) return;
-  creatureRepairs.get(tiledImage)?.apply(level, x, y, ctx);
+  await creatureRepairs.get(tiledImage)?.apply(level, x, y, ctx);
+  if (await event.outdated()) return;
   await event.setData(ctx, 'context2d');
 }
 

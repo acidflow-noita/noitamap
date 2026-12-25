@@ -131,6 +131,8 @@ export interface GenerationResult {
   bakedWandPositionVersionByPW?: Record<number, number>;
   bakedTempleObjectVersionByPW?: Record<number, number>;
   bakedTrapRenderIds?: string[];
+  bakedSpellRenderIds?: Record<number, string>;
+  spellLandings?: Record<number, string>;
   lukkiPoses?: Record<number, string>;
   seed: number;
   dailySeed?: boolean;

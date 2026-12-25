@@ -102,6 +102,13 @@ export class MarkerStream {
   // Borrow the current buffers only while preparing the completed scan.
   // The final index still trims the arrays after all fixed markers arrive.
   positionView() { return this.records.positionView(this.coords, this.refs); }
+  get length() { return this.count; }
+  shiftCard(row: number, dy: number) {
+    this.coords[row * 6 + 1] += dy;
+    this.coords[row * 6 + 5] += dy;
+    this.bounds[row * 4 + 1] += dy;
+    this.bounds[row * 4 + 3] += dy;
+  }
   coordinates() { return this.coords.slice(0, this.count * 6); }
   references() { return this.refs.slice(0, this.count * 6); }
   index() { return indexMarkerBounds(this.bounds.subarray(0, this.count * 4)); }

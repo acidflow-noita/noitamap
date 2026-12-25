@@ -41,6 +41,9 @@ function roomFloor(room: POI, card: POI): number | undefined {
 /** The cloud's single card is a standalone item. The first platform in
  * rainbow_cloud.png is at (58,44), directly under the marker at (58,0). */
 export function settledLooseSpell(card: POI): POI {
+  if ((card.biome === 'the_sky' || card.biome === 'the_end') &&
+    (card.y < -7168 || card.y >= 17408) && Number.isInteger(card.x) && Number.isInteger(card.y))
+    return { ...card, spellSpawnY: card.y };
   return card.biome === 'lake' && card.spell === 'RAINBOW_TRAIL'
     ? { ...card, y: card.y + 43 } : card;
 }

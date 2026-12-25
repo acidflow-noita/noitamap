@@ -10,13 +10,15 @@ import { fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry,
 import type { PortalPlacement } from '../portals/placements';
 import { placeLukki } from './lukki-poses';
 import type { TrapInput } from './trap-input';
+import { prepareSpellFloor, type SpellInput } from './spell-input';
 import type { LukkiInput } from './lukki-input';
 import { prepareWorldKernel, worldKernel } from './world-kernel';
 
 type Settings = { type: 'start'; streaming?: boolean; overview?: OverviewHint; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
-  worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean; lukki?: LukkiInput; traps?: TrapInput };
+  worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean;
+  lukki?: LukkiInput; traps?: TrapInput; spells?: SpellInput };
 type Inputs = { type: 'inputs'; inputs: MessagePort[]; worlds: number[]; seed: number; center: number; skip: boolean; atlas?: Settings['atlas'] };
-type Request = Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[]; scenes?: LukkiInput['scenes']; trapScenes?: LukkiInput['scenes'] };
+type Request = Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[]; scenes?: LukkiInput['scenes']; trapScenes?: LukkiInput['scenes']; spellScenes?: LukkiInput['scenes'] };
 let settings: Settings;
 const items: MarkerItem[] = [];
 let records = new MarkerRecords();
@@ -24,6 +26,7 @@ let stream: MarkerStream | undefined;
 let failed = false;
 type PreparedTraps = ReturnType<typeof import('./trap-mounts').prepareTrapMounts>;
 let preparedTraps: Promise<PreparedTraps | undefined> | undefined;
+let spellFloor: ReturnType<typeof prepareSpellFloor> | undefined;
 let incoming: { request: Inputs; atlas: Settings['atlas']; work: ReturnType<typeof readScans> } | undefined;
 
 async function readScans(source: Inputs, atlas: Settings['atlas']) {
@@ -87,6 +90,8 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const atlas = data.atlas ?? incoming?.atlas ?? settings?.atlas;
       if (!atlas) throw new Error('Missing marker atlas');
       settings = { ...data, atlas };
+      spellFloor = settings.spells && prepareSpellFloor(settings.spells);
+      void spellFloor?.catch(() => {}); // Joined at finish after scene masks arrive.
       if (settings.lukki?.layers.length || settings.traps) void prepareWorldKernel();
       // Fetch these while projecting the groups. The finish step awaits
       // the same modules only if it actually encounters a trap.
@@ -124,6 +129,14 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const fixed = fixedMarkers(settings, data.portals, items, stream?.known);
       if (!stream) items.push(...fixed);
       records.append(fixed, -1, 0, []);
+      if (spellFloor) {
+        const prepare = await spellFloor;
+        const start = performance.now();
+        const count = records.settleCards(prepare(data.spellScenes));
+        if (count) performance.mark('noitamap.spellLandings', { detail: { count, ms: performance.now() - start } });
+        spellFloor = undefined;
+        settings.spells = undefined;
+      }
       const bounds = stream?.index() ?? await prepareMarkerBounds(items, settings.atlas, settings.part ? undefined : settings.worldCacheKey);
       const packed = records.finish(settings.groups, bounds);
       if (settings.lukki) {

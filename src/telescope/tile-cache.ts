@@ -4,7 +4,7 @@ import { storage, STORE_NAME, RENDER_STORE_NAME, SCENE_BITMAP_STORE_NAME, MAX_AG
 import { warnCacheFailure } from "./cache-storage";
 import { serializeTileLayer, restoreTileLayer, type CachedTileLayer } from "./tile-layer-cache";
 import { telescopeCacheKey } from "./cache-identity";
-import { obsoleteBakedSnapshot, snapshotRenderIds } from "./baked-placements";
+import { obsoleteBakedSnapshot, snapshotRenderIds, snapshotWorldRenderIds } from "./baked-placements";
 import { readReportInventorySnapshot, type ReportInventorySnapshot } from "../report-inventory";
 import { expireGenerationCache, GENERATION_READ_WAIT_MS, matchesGenerationProof, readGenerationCache,
   writeGenerationCache, type GenerationProof, type PackedSnapshot } from './generation-cache-records';
@@ -45,6 +45,8 @@ export interface CachedGeneration {
   bakedWandPositionVersionByPW?: Record<number, number>;
   bakedTempleObjectVersionByPW?: Record<number, number>;
   bakedTrapRenderIds?: string[];
+  bakedSpellRenderIds?: Record<number, string>;
+  spellLandings?: Record<number, string>;
   lukkiPoses?: Record<number, string>;
   cacheKey: string;
   seed: number;
@@ -238,6 +240,8 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       bakedWandPositionVersionByPW: result.bakedWandPositionVersionByPW,
       bakedTempleObjectVersionByPW: result.bakedTempleObjectVersionByPW,
       bakedTrapRenderIds: result.bakedTrapRenderIds,
+      bakedSpellRenderIds: result.bakedSpellRenderIds,
+      spellLandings: result.spellLandings,
       lukkiPoses: result.lukkiPoses,
       reportInventory: readReportInventorySnapshot(result.reportInventory, seed, result.parallelWorlds || [-1, 0, 1]) ?? undefined,
       parallelWorlds: result.parallelWorlds || [-1, 0, 1],
@@ -412,6 +416,8 @@ export async function getCachedGeneration(cacheKey: string,
       bakedWandPositionVersionByPW: entry.bakedWandPositionVersionByPW,
       bakedTempleObjectVersionByPW: entry.bakedTempleObjectVersionByPW,
       bakedTrapRenderIds: entry.bakedTrapRenderIds ?? snapshotRenderIds(entry.bakedPublication),
+      bakedSpellRenderIds: entry.bakedSpellRenderIds ?? (entry.spellLandings ? undefined : snapshotWorldRenderIds(entry.bakedPublication)),
+      spellLandings: entry.spellLandings,
       lukkiPoses: entry.lukkiPoses,
       reportInventory: readReportInventorySnapshot(entry.reportInventory, entry.seed, entry.parallelWorlds || [-1, 0, 1]) ?? undefined,
       parallelWorlds: entry.parallelWorlds,

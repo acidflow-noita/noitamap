@@ -83,6 +83,7 @@ export function createBakedWorldMetadata(metadata, world, seed) {
     reportInventory: { ...metadata.reportInventory, worlds: slice(metadata.reportInventory.worlds) },
     poisByPW: slice(metadata.poisByPW),
     ...(metadata.lukkiPoses && { lukkiPoses: slice(metadata.lukkiPoses) }),
+    ...(metadata.spellLandings && { spellLandings: slice(metadata.spellLandings) }),
     pixelScenesByPW: slice(metadata.pixelScenesByPW),
   }, world, seed);
 }

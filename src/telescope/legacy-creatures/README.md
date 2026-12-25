@@ -15,3 +15,11 @@ The `wand` entries cover the December 24 and 25 Regular and NG+ publications for
 The same entries also place 533 cards at their resting heights in the Eye Room, biome shops, both instrument rooms, the hourglass side cavern, the special sky and end shops, and the rainbow cloud. The two passes use the same roll, marker order and 20×20 card with its (10,19) hotspot. No loose sky or end spawns, chest contents or boss drops are moved by this repair.
 
 The paired pixels include nearby items and the pedestal beneath a wand. Opaque colours must match exactly. Translucent edges allow for canvas premultiplication at the same alpha. The revised sprites are part of the replacement raster, so no extra foreground sprite is needed. Maps baked with the updated positions require no archive.
+
+## Sky and Hell
+
+The same twelve publications contain 9,456 loose Sky and Hell cards. The landing calculation moves 9,221 of them. Levels 11 and 12 share the existing overview files. Levels 13 through 17 load one plane of one world when a tile intersects its coverage mask. The mask has one bit per 512-pixel tile, with rows of 16 bits beginning at the listed column and row. The lookup uses the original publication check before selecting the short filename.
+
+Each gzip stream in `spells/` contains little-endian 32-bit words. The shared `cards.bin` holds 111 visible 16×16 RGBA card faces. A plane record begins with its 64-pixel block coordinates (row in the upper half), record length in words and stamp count. Each stamp stores local X and Y biased by 16, a 15-bit face index and a high bit indicating the new position. The stamps follow paint order.
+
+The rest of the record is a quadtree in row-major child order. A colour at a leaf supplies the terrain under the card. An unchanged quadrant stores its premultiplied box-filter result once. Word 1 splits a quadrant and word 2 introduces the explicit old and new pixels for an overlap. Both reserved words have zero alpha with nonzero RGB. Reducing both passes independently preserves neighbouring terrain at each level, including shared tile borders.
