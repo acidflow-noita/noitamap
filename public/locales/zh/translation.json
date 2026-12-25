@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "法术位置与神圣之山",
+    "spellPlacement": "法术卡现在会落在架子或地面上，天空和地狱也不例外。神圣之山又能看到雕像、天赋刷新机、完全恢复生命的红心和法术刷新器了。和平主义者宝箱也放在了架子上。现在还可以用“Door Boss”等别名搜索首领。",
     "creatureSpritesTitle": "生物贴图",
     "creatureSprites": "蜘蛛、首领、坦克和其他生物的身体部位不再缺失。地图采用了与游戏中相同的逆向运动学技术，蜘蛛的腿不会再穿过地形。",
     "weatherBuildupTitle": "积雪和水洼",

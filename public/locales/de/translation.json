@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "Zauberpositionen und Heilige Berge",
+    "spellPlacement": "Zauberkarten liegen jetzt auf Regalen und auf dem Boden, auch im Himmel und in der Hölle. In den Heiligen Bergen sind Statuen, Automaten zum Neuwürfeln von Vorteilen, volle Heilungen und Zauberauffrischungen wieder zu sehen. Pazifistentruhen stehen auf ihren Regalen. Die Suche findet Bosse auch unter Spitznamen wie „Door Boss“.",
     "creatureSpritesTitle": "Darstellung der Kreaturen",
     "creatureSprites": "Bei Spinnen, Bossen, Panzern und anderen Kreaturen fehlen keine Körperteile mehr. Dank inverser Kinematik ragen die Beine der Spinnen wie im Spiel nicht mehr ins Gelände hinein.",
     "weatherBuildupTitle": "Schneedecke und Regenpfützen",

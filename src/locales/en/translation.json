@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "Spell placement and Holy Mountains",
+    "spellPlacement": "Spell cards now rest on shelves and terrain, including in the Sky and Hell. Holy Mountains have their statues, reroll machines, full heals and spell refreshes back. Pacifist chests sit on their shelves. You can also find bosses by nicknames like “Door Boss”.",
     "creatureSpritesTitle": "Creature sprites",
     "creatureSprites": "Spiders, bosses, tanks and other creatures are no longer missing body parts. Spiders' legs don't phase through the terrain due to inverse kinematics (just like in game)",
     "weatherBuildupTitle": "Snow buildup and rain puddles",

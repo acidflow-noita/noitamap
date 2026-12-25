@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "Posición de los hechizos y Montañas Sagradas",
+    "spellPlacement": "Las cartas de hechizo ahora descansan en los estantes y en el suelo, incluso en el Cielo y el Infierno. Las estatuas, las máquinas para cambiar ventajas, las curaciones completas y las recargas de hechizos vuelven a las Montañas Sagradas. Los cofres de pacifista están sobre sus estantes. También puedes buscar jefes por apodos como «Door Boss».",
     "creatureSpritesTitle": "Sprites de las criaturas",
     "creatureSprites": "A las arañas, los jefes, los tanques y otras criaturas ya no les faltan partes del cuerpo. Gracias a la cinemática inversa, las patas de las arañas ya no atraviesan el terreno, igual que en el juego.",
     "weatherBuildupTitle": "Nieve acumulada y charcos de lluvia",

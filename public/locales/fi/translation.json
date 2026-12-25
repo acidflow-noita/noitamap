@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "Loitsujen sijainti ja Pyhät vuoret",
+    "spellPlacement": "Loitsukortit ovat nyt hyllyillä ja maassa myös taivaassa ja helvetissä. Pyhillä vuorilla näkyvät taas patsaat, etujen vaihtokoneet, täysparannukset ja loitsujen lataukset. Pasifistiarkut ovat hyllyillään. Pomoja voi hakea myös lempinimillä, kuten ”Door Boss”.",
     "creatureSpritesTitle": "Olentojen grafiikka",
     "creatureSprites": "Hämähäkit, pomot, tankit ja muut olennot näkyvät nyt kokonaisina. Käänteisen kinematiikan ansiosta hämähäkkien jalat eivät enää mene maaston läpi, aivan kuten pelissäkin.",
     "weatherBuildupTitle": "Lumikertymät ja sadevesilätäköt",

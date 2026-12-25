@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "Position des sorts et Montagnes sacrées",
+    "spellPlacement": "Les cartes de sort reposent désormais sur les étagères et au sol, y compris au ciel et en enfer. Les statues, les machines de relance des atouts, les soins complets et les recharges de sorts sont de retour dans les Montagnes sacrées. Les coffres de pacifiste sont posés sur leurs étagères. Vous pouvez aussi chercher un boss par son surnom, par exemple « Door Boss ».",
     "creatureSpritesTitle": "Sprites des créatures",
     "creatureSprites": "Les araignées, les boss, les chars et les autres créatures s’affichent désormais en entier. Grâce à la cinématique inverse, les pattes des araignées ne traversent plus le terrain, comme dans le jeu.",
     "weatherBuildupTitle": "Neige au sol et flaques de pluie",

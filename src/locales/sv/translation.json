@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "Trollkortens placering och Heliga berg",
+    "spellPlacement": "Trollkorten ligger nu på hyllor och på marken, även i himlen och helvetet. Statyer, maskiner för att slumpa fram nya förmåner, full läkning och påfyllning av trollformler syns åter i de Heliga bergen. Pacifistkistorna står på sina hyllor. Det går också att hitta bossar via smeknamn som ”Door Boss”.",
     "creatureSpritesTitle": "Varelsernas utseende",
     "creatureSprites": "Spindlar, bossar, stridsvagnar och andra varelser saknar inte längre kroppsdelar. Tack vare invers kinematik går spindlarnas ben inte längre genom terrängen, precis som i spelet.",
     "weatherBuildupTitle": "Snötäcke och regnpölar",

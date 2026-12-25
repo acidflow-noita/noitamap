@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "Posição dos feitiços e Montanhas Sagradas",
+    "spellPlacement": "As cartas de feitiço agora ficam sobre as prateleiras e o terreno, inclusive no Céu e no Inferno. As estátuas, as máquinas de trocar vantagens, as curas completas e os reabastecedores de feitiços voltaram às Montanhas Sagradas. Os baús pacifistas ficam sobre as prateleiras. Também é possível buscar chefes por apelidos como “Door Boss”.",
     "creatureSpritesTitle": "Sprites das criaturas",
     "creatureSprites": "Aranhas, chefes, tanques e outras criaturas agora aparecem com todas as partes do corpo. Graças à cinemática inversa, as patas das aranhas não atravessam mais o terreno, assim como no jogo.",
     "weatherBuildupTitle": "Neve acumulada e poças de chuva",

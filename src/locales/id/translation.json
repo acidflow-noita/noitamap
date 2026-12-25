@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "Posisi mantra dan Gunung Suci",
+    "spellPlacement": "Kartu mantra kini berada di atas rak dan permukaan tanah, termasuk di Langit dan Neraka. Patung, mesin pengacak ulang perk, pemulih kesehatan penuh, dan pengisi ulang mantra kembali terlihat di Gunung Suci. Peti pasifis berada di atas raknya. Bos juga bisa dicari dengan julukan seperti “Door Boss”.",
     "creatureSpritesTitle": "Tampilan makhluk",
     "creatureSprites": "Laba-laba, bos, tank, dan makhluk lain kini tampil dengan semua bagian tubuhnya. Berkat kinematika invers, kaki laba-laba tidak lagi menembus permukaan tanah, sama seperti di dalam gim.",
     "weatherBuildupTitle": "Tumpukan salju dan genangan hujan",

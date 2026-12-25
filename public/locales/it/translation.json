@@ -1,5 +1,7 @@
 {
   "changelog": {
+    "spellPlacementTitle": "Posizione degli incantesimi e Montagne Sacre",
+    "spellPlacement": "Le carte degli incantesimi ora poggiano sugli scaffali e sul terreno, anche in cielo e all’inferno. Nelle Montagne Sacre sono tornate le statue, le macchine per cambiare i vantaggi, le guarigioni complete e le ricariche degli incantesimi. I forzieri dei pacifisti sono sui loro scaffali. Puoi anche cercare i boss per soprannome, ad esempio “Door Boss”.",
     "creatureSpritesTitle": "Sprite delle creature",
     "creatureSprites": "A ragni, boss, carri armati e altre creature non mancano più parti del corpo. Grazie alla cinematica inversa, le zampe dei ragni non attraversano più il terreno, proprio come nel gioco.",
     "weatherBuildupTitle": "Accumuli di neve e pozzanghere",
