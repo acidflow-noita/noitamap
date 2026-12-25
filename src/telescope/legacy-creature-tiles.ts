@@ -20,8 +20,22 @@ export function creatureArchive(at: BakedDziPlacement) {
   if (!entry || entry.x !== at.x || entry.width !== at.width || !at.publication.includes('"' + entry.renderId + '"')) return;
   const url = urls['./legacy-creatures/' + entry.file];
   // Unlike old creature silhouettes, both the source and destination for
-  // a wand include the surrounding terrain and overlapping markers.
+  // a wand or spell include the surrounding terrain and overlapping markers.
   if (url) return { url, exact: 'wand' in entry };
+}
+
+// getImageData returns unpremultiplied RGB. A translucent edge can lose
+// one unit per channel during conversion through canvas's premultiplied
+// backing store. Never relax the alpha check or change opaque terrain.
+function sameCanvasEdge(pixel: number, source: number) {
+  const alpha = source >>> 24;
+  if (!alpha || alpha === 255 || (pixel >>> 24) !== alpha) return false;
+  for (let shift = 0; shift < 24; shift += 8) {
+    const a = Math.round(((pixel >>> shift) & 255) * alpha / 255);
+    const b = Math.round(((source >>> shift) & 255) * alpha / 255);
+    if (Math.abs(a - b) > 1) return false;
+  }
+  return true;
 }
 
 // The old canvas baker sometimes covered only part of an edge pixel.
@@ -88,7 +102,9 @@ export function decodeCreatureTiles(bytes: ArrayBuffer, exact = false) {
           const original = runs[p++], replacement = runs[p++];
           // A marker drawn over the old body must survive the repair.
           const pixel = rgba[offset];
-          if (pixel === replacement || (pixel !== original && (exact || !blendedEdge(pixel, original, replacement)))) continue;
+          if (pixel === replacement) continue;
+          if (pixel !== original && !(exact ? sameCanvasEdge(pixel, original)
+            : blendedEdge(pixel, original, replacement))) continue;
           rgba[offset] = replacement;
           changed = true;
         }

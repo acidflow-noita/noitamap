@@ -9,6 +9,7 @@ import type { PortalPlacement, PortalSeed } from '../portals/placements';
 import { indexMarkerBounds } from './marker-bounds';
 import { preparedWorldPart } from './prepared-world-cache';
 import { settledTempleSpell } from './temple-shop-shelves';
+import { settledLooseSpell, settledRoomSpell } from './settled-spells';
 import { PACIFIST_SHELF } from './temple-objects';
 import { LEGACY_WAND_OFFSET, wandGripOffset, type WandPositionSource } from './wand-position';
 
@@ -615,6 +616,10 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
       else addClickOnlyMarker(items, poi, pw);
     } else if (poi.type === 'wand') {
       addMarkerItem(items, poi, pw, worldCenter, atlas, undefined, 'world', origins);
+    } else if (poi.type === 'item' && poi.item === 'spell') {
+      const placed = settledLooseSpell(poi);
+      if (placed !== poi) origins?.set(placed, poi);
+      addMarkerItem(items, placed, pw, worldCenter, atlas);
     } else if (!ENEMY_SPAWN_TYPES.has(poi.type)) {
       addMarkerItem(items, poi, pw, worldCenter, atlas);
       if (!skipCreatures && entity(poi)?.id === 'ghost_crystal')
@@ -659,8 +664,10 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
         } else if (innerItem.type === 'wand' && (poi.type === 'holy_mountain_shop' || poi.type === 'wand_altar')) {
           const source = poi.type === 'holy_mountain_shop' ? 'shop' : 'world';
           addMarkerItem(items, innerItem, pw, worldCenter, atlas, undefined, source, origins);
-        } else if (poi.type === 'holy_mountain_shop' && innerItem.item === 'spell') {
-          const settled = settledTempleSpell(poi, innerItem);
+        } else if (innerItem.item === 'spell' && (poi.type === 'holy_mountain_shop' ||
+          poi.type === 'shop' || poi.type === 'eye_room')) {
+          const settled = poi.type === 'holy_mountain_shop'
+            ? settledTempleSpell(poi, innerItem) : settledRoomSpell(poi, innerItem);
           origins?.set(settled, innerItem);
           addMarkerItem(items, settled, pw, worldCenter, atlas);
         } else if (poi.type === "starting_loadout") {

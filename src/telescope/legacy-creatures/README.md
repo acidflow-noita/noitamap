@@ -8,8 +8,10 @@ The gzip files contain little-endian 32-bit words. The first word is the tile co
 
 These are temporary compatibility assets. They can be removed with the corresponding catalog rows and tests as those publications retire. New bakes include the complete sprites directly.
 
-## World wands
+## World wands and placed spell cards
 
 The `wand` entries cover the December 24 and 25 Regular and NG+ publications for seeds 1117888533 and 1783089203. They use the same format and identify each world by its exact tile index, render ID and extent. The CPU baker replayed each publication's seed, clock and calendar on the original 64-pixel grid. All 4,587 procedural pickups matched the archived positions and sprites. The two passes used identical terrain and marker order. The reference pass centered each wand five pixels above its spawn. The corrected pass places the grip at the neutral hover height.
 
-The paired pixels include nearby items and the pedestal beneath the wand. Only exact matches are replaced, including in the reduced levels. The revised wand is part of the replacement raster, so no extra foreground sprite is needed. Maps baked with the updated positions require no archive.
+The same entries also place 533 cards at their resting heights in the Eye Room, biome shops, both instrument rooms, the hourglass side cavern, the special sky and end shops, and the rainbow cloud. The two passes use the same roll, marker order and 20×20 card with its (10,19) hotspot. No loose sky or end spawns, chest contents or boss drops are moved by this repair.
+
+The paired pixels include nearby items and the pedestal beneath a wand. Opaque colours must match exactly. Translucent edges allow for canvas premultiplication at the same alpha. The revised sprites are part of the replacement raster, so no extra foreground sprite is needed. Maps baked with the updated positions require no archive.

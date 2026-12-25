@@ -1,13 +1,41 @@
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { createCanvas } from '@napi-rs/canvas';
 import { afterEach, expect, it, vi } from 'vitest';
 import { addBakedDZIsToOSD, clipPriorBosses, type BakedDziPlacement } from '../src/telescope/baked-dzi-loader';
-import { creatureArchive } from '../src/telescope/legacy-creature-tiles';
+import { creatureArchive, decodeCreatureTiles } from '../src/telescope/legacy-creature-tiles';
 import catalog from '../src/telescope/legacy-creatures/index.json';
 import { projectMarkerGroup } from '../src/telescope/marker-projection';
 import atlas from '../src/data/atlas.json';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('moves the Eye Room and Rainbow Cloud cards without replacing unrelated artwork on Daily 1783089203', () => {
+  const bytes = gunzipSync(readFileSync('src/telescope/legacy-creatures/21fc13f0e58c.bin'));
+  const repair = decodeCreatureTiles(Uint8Array.from(bytes).buffer, true);
+  const ctx = createCanvas(516, 516).getContext('2d') as unknown as CanvasRenderingContext2D;
+  const at = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data];
+  // First Eye Room spawn (-3992,5380) drops 14 pixels. The second
+  // sample is a translucent card edge after a WebP-to-canvas round trip.
+  ctx.fillStyle = '#5a2323';
+  ctx.fillRect(106, 245, 1, 1);
+  ctx.fillStyle = '#40a1f357';
+  ctx.fillRect(360, 277, 1, 1);
+  ctx.fillStyle = '#00ffff';
+  ctx.fillRect(106, 246, 1, 1);
+  repair.apply(17, 27, 72, ctx);
+  expect(at(106, 245)).toEqual([0, 0, 0, 0]);
+  expect(at(360, 277)).toEqual([0, 0, 0, 0]);
+  expect(at(106, 246)).toEqual([0, 255, 255, 255]);
+  expect(at(106, 274)).toEqual([90, 35, 35, 255]);
+  // The cloud's card moves from y=-2851 to -2808.
+  ctx.clearRect(0, 0, 516, 516);
+  ctx.fillStyle = '#2d3a72';
+  ctx.fillRect(337, 206, 1, 1);
+  repair.apply(17, 7, 56, ctx);
+  expect(at(337, 206)).toEqual([0, 0, 0, 0]);
+  expect(at(337, 264)).toEqual([45, 58, 114, 255]);
+});
 
 it('aligns short, long and Vault pedestal wands with the measured neutral hover on seed 1783089203', async () => {
   // Developer build. These pickups rotate -pi/2 around their grip, with
