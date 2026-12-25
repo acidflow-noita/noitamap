@@ -23,6 +23,7 @@ import { creatureArchive, decodeCreatureTiles, loadCreatureTiles } from './legac
 import { oldBossCrop } from './legacy-boss-crops';
 import { oldTempleSpellCrop } from './temple-shop-shelves';
 import { oldShopWandCrop } from './wand-position';
+import { oldPacifistChestCrop } from './temple-objects';
 import { setBakedCutouts } from './baked-cutouts';
 /**
  * baked-dzi-loader.ts
@@ -526,7 +527,8 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
 // layer. Before adding the posed boss, let the old body reveal that background.
 // Only markers selected for repair on the matching world reach this function.
 export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[], groups?: GenerationResult['poisByPW']) {
-  const crops = repairs.map(item => oldBossCrop(item) ?? oldTempleSpellCrop(item.poi) ?? oldShopWandCrop(item))
+  const crops = repairs.map(item => oldBossCrop(item) ?? oldTempleSpellCrop(item.poi) ??
+    oldShopWandCrop(item) ?? oldPacifistChestCrop(item))
     .filter(crop => crop !== undefined);
   for (const p of placements) {
     // A world wand moves entirely inside the raster, even if the viewer

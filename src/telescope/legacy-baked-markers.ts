@@ -4,6 +4,7 @@ import { getMimicEntityId, MIMIC_SPRITES_VERSION } from './poi-mimics';
 import { PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from './scale-stones';
 import { oldBossCrop } from './legacy-boss-crops';
 import { WAND_POSITION_VERSION } from './wand-position';
+import { PACIFIST_CHEST_VERSION } from './temple-objects';
 
 const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_darksun_rock',
   ...['goldnugget', 'goldnugget_10', 'goldnugget_50', 'goldnugget_200', 'goldnugget_1000']
@@ -13,11 +14,13 @@ const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_da
  * pickups. Later bakes also include the idols and ending rewards. */
 export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<number, number>,
   physicsVersions?: Record<number, number>, creatureVersions?: Record<number, number>,
-  settledCards?: readonly number[], wandVersions?: Record<number, number>): MarkerIndex | null {
+  settledCards?: readonly number[], wandVersions?: Record<number, number>,
+  templeVersions?: Record<number, number>): MarkerIndex | null {
   const rewards = new Set<string>();
   const source = data.items;
   let items = source.filter(item => {
     const { poi, pw, spriteKey } = item;
+    if (poi.type === 'pacifist_chest') return (templeVersions?.[pw] ?? 0) < PACIFIST_CHEST_VERSION;
     if (poi.templeSpellSpawn) return !settledCards?.includes(pw);
     // The captured Holy Mountain sits behind a transparent decoration
     // layer. World pedestal wands instead share the terrain's raster.

@@ -9,6 +9,7 @@ import type { PortalPlacement, PortalSeed } from '../portals/placements';
 import { indexMarkerBounds } from './marker-bounds';
 import { preparedWorldPart } from './prepared-world-cache';
 import { settledTempleSpell } from './temple-shop-shelves';
+import { PACIFIST_SHELF } from './temple-objects';
 import { LEGACY_WAND_OFFSET, wandGripOffset, type WandPositionSource } from './wand-position';
 
 export interface AtlasEntry {
@@ -426,6 +427,9 @@ function addMarkerItem(
   const entry = atlas[rootKey];
   const frame = FIRST_FRAME_SIZE[rootKey];
   let yOffset = resolveMarkerYOffset(rootKey);
+  if (poi.type === 'pacifist_chest') {
+    yOffset = PACIFIST_SHELF - entry.h + (entry.oy ?? entry.h / 2);
+  }
   if (wandSource) {
     const offset = wandGripOffset(poi, rootKey, entry.h);
     if (offset !== undefined && offset !== yOffset) {
