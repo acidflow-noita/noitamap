@@ -3,6 +3,7 @@ import { createSourceFile, isFunctionDeclaration, ScriptTarget, transpileModule 
 import { describe, expect, it, vi } from 'vitest';
 import Flatbush from 'flatbush';
 import { isRepeatedTempleTemplate } from '../src/telescope/terrain-policy';
+import { templeShopShelves } from '../src/telescope/temple-shop-shelves';
 
 function barrier() {
   let resolve!: () => void;
@@ -13,12 +14,13 @@ function barrier() {
 /** Run the bridge's actual orchestration without booting its browser UI imports. */
 function bridgeLifecycle(dependencies: Record<string, unknown>) {
   dependencies = {
-    pixelSceneConfig: { enabled: true, layers: { background: true } }, addMinesEntranceBackdrops: async () => {},
+    pixelSceneConfig: { enabled: true, categories: { temple: true }, layers: { background: true, visual: true } },
+    templeShopShelves, addMinesEntranceBackdrops: async () => {},
     prepareVisibleSuns: () => undefined, getActiveSunUnlocks: () => [],
     minesEntranceTiles: () => [], buildSceneBitmaps: async () => null, clearLiquidWobble: vi.fn(), ...dependencies,
   };
   const source = createSourceFile('bridge.ts', readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8'), ScriptTarget.Latest);
-  const names = ['sceneFilterConfig', 'releaseScenePreparation', 'clearInstantTerrain', 'beginMarkerRequest', 'cancelPendingDynamicTerrain', 'clearDynamicOverlays', 'renderGenerationResult', 'rebuildAltLayers'];
+  const names = ['sceneFilterConfig', 'showTempleShelves', 'sceneDecorations', 'releaseScenePreparation', 'clearInstantTerrain', 'beginMarkerRequest', 'cancelPendingDynamicTerrain', 'clearDynamicOverlays', 'renderGenerationResult', 'rebuildAltLayers'];
   if (!dependencies.isDynamicSeedItem) names.push('isDynamicSeedItem');
   if (!dependencies.addOrbOverlays) names.push('addOrbOverlays');
   const functions = source.statements.filter(statement =>
@@ -119,7 +121,7 @@ describe('terrain presentation lifetime', () => {
     });
     const viewer = { world: { getItemCount: () => 0 } };
     const scenes = ['static_tile/temples-assets/potion_mimics', 'static_tile/temples-assets/darkness', 'coalmine/room', 'static_tile/other'].map(key => ({ key }));
-    const result = { worldSize: 70, isNGP: false, tileLayers: [], pixelScenesByPW: { '0,-1': scenes, '1,1': scenes } };
+    const result = { worldSize: 70, isNGP: false, tileLayers: [], poisByPW: {}, pixelScenesByPW: { '0,-1': scenes, '1,1': scenes } };
     await expect(bridge.renderGenerationResult(viewer, result,
       undefined, false, undefined, undefined, undefined, false, false, forceApproximate)).rejects.toBe(stopAfterScenes);
     const rendered = (addPixelScenes.mock.calls[0] as any)[1];
@@ -199,7 +201,7 @@ function presentationFixture(instant = true) {
     }),
   };
   const bridge = bridgeLifecycle(deps);
-  const result = { worldSize: 70, isNGP: false, tileLayers: [], pixelScenesByPW: {} };
+  const result = { worldSize: 70, isNGP: false, tileLayers: [], poisByPW: {}, pixelScenesByPW: {} };
   const firstPaint = vi.fn();
   const start = () => bridge.renderGenerationResult(viewer, result, null, false, firstPaint);
   return { ...deps, bridge, viewer, result, artwork, calls, module, firstPaint, start, oldImage };
@@ -366,6 +368,23 @@ describe('terrain before live POIs', () => {
     await pending;
     expect(f.firstPaint).toHaveBeenCalledOnce();
     expect(f.module.clearInstantTerrain).toHaveBeenCalledOnce(); // initial setup only
+  });
+
+  it('adds just the missing shelves to old Daily tiles without repainting the altar or its cards', async () => {
+    const f = presentationFixture();
+    const shop = { type: 'holy_mountain_shop', x: -331, y: 1395,
+      items: [1365, 1395].map(y => ({ type: 'item', item: 'spell', x: -331, y })) };
+    const result = { ...f.result, poisByPW: { '0,0': [shop] }, pixelScenesByPW: { '0,0': [{ key: 'temple/altar' }] } };
+    f.artwork.resolve();
+    await f.bridge.renderGenerationResult(f.viewer, result, null, true, f.firstPaint, 'legacy',
+      [{ dziUrl: 'https://daily-middle.acidflow.stream/map.dzi' }], false, true);
+    expect(f.addPixelScenes).toHaveBeenCalledOnce();
+    const patch = (f.addPixelScenes.mock.calls[0] as any)[1];
+    expect(Object.values(patch.pixelScenesByPW).flat()).toEqual([
+      expect.objectContaining({ key: 'temple/shop_second_row', x: -339, y: 1373 }),
+    ]);
+    expect(f.buildMarkerData).not.toHaveBeenCalled();
+    expect(f.installClickHandler).toHaveBeenCalledOnce();
   });
 
   it('loads exactly one sprite sheet for a marker repair on an older bake', async () => {

@@ -69,7 +69,11 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
         if (config?.command === 'serve') devAssets = prepared.assets;
         const index = (group: string): RuntimeAssetIndex =>
           JSON.parse(prepared.assets.get(prepared.manifests[group].file)!.toString());
-        const art = openingArt(index('main')), backgrounds = index('biome_backgrounds');
+        const main = index('main'), art = openingArt(main), backgrounds = index('biome_backgrounds');
+        // Older Daily tiles need just this tiny PNG. Keep the bytes from
+        // data.zip inline so the repair can skip both the index and its page.
+        const [page, start, length] = main.entries['data/biome_impl/temple/shop_second_row_visual.png'] ?? [];
+        const shelf = length ? prepared.assets.get(main.pages[page].file)!.toString('base64', start, start + length) : '';
         const manifests = Object.values(prepared.manifests).filter(page =>
           page !== prepared.manifests.cards && (!prepared.manifests.render || page !== prepared.manifests.main));
         const ordered = new Map([...manifests, ...prepared.warmPages].map(page => [page.file, page]));
@@ -83,7 +87,7 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
           pages.splice(at < 0 ? pages.length : at, 0,
             `...(typeof DecompressionStream === 'function' ? ${JSON.stringify(packed.index.pages)} : ${JSON.stringify(original)})`);
         }
-        return `export const openingAssets = ${JSON.stringify({ ...art, backgrounds })};\nexport const assetManifests = ${JSON.stringify(prepared.manifests)};\nexport const warmPages = /* @__PURE__ */ (() => [${pages.join(',')}])();`;
+        return `export const templeShelfPng = ${JSON.stringify(shelf)};\nexport const openingAssets = ${JSON.stringify({ ...art, backgrounds })};\nexport const assetManifests = ${JSON.stringify(prepared.manifests)};\nexport const warmPages = /* @__PURE__ */ (() => [${pages.join(',')}])();`;
       }
       if (source !== id) return;
       // Hash these small standalone downloads independently of data.zip. The

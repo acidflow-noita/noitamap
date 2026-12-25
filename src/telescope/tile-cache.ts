@@ -40,6 +40,7 @@ export interface CachedGeneration {
   bakedMimicSpritesVersionByPW?: Record<number, number>;
   bakedPhysicsSpritesVersionByPW?: Record<number, number>;
   bakedCreatureSpritesVersionByPW?: Record<number, number>;
+  bakedTempleShelves?: number[];
   bakedTrapRenderIds?: string[];
   lukkiPoses?: Record<number, string>;
   cacheKey: string;
@@ -229,6 +230,7 @@ export async function cacheGeneration(cacheKey: string, seed: number, result: an
       bakedMimicSpritesVersionByPW: result.bakedMimicSpritesVersionByPW,
       bakedPhysicsSpritesVersionByPW: result.bakedPhysicsSpritesVersionByPW,
       bakedCreatureSpritesVersionByPW: result.bakedCreatureSpritesVersionByPW,
+      bakedTempleShelves: result.bakedTempleShelves,
       bakedTrapRenderIds: result.bakedTrapRenderIds,
       lukkiPoses: result.lukkiPoses,
       reportInventory: readReportInventorySnapshot(result.reportInventory, seed, result.parallelWorlds || [-1, 0, 1]) ?? undefined,
@@ -399,6 +401,7 @@ export async function getCachedGeneration(cacheKey: string,
       bakedMimicSpritesVersionByPW: entry.bakedMimicSpritesVersionByPW,
       bakedPhysicsSpritesVersionByPW: entry.bakedPhysicsSpritesVersionByPW,
       bakedCreatureSpritesVersionByPW: entry.bakedCreatureSpritesVersionByPW,
+      bakedTempleShelves: entry.bakedTempleShelves,
       bakedTrapRenderIds: entry.bakedTrapRenderIds ?? snapshotRenderIds(entry.bakedPublication),
       lukkiPoses: entry.lukkiPoses,
       reportInventory: readReportInventorySnapshot(entry.reportInventory, entry.seed, entry.parallelWorlds || [-1, 0, 1]) ?? undefined,

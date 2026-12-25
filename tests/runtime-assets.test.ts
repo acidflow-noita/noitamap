@@ -326,6 +326,7 @@ it('shares every terrain and scene range with the ordinary game index without dr
   const wanted = [
     'data/biome_impl/mountain/left_entrance_bottom.png',
     'data/biome_impl/temple/altar_right_extra.png',
+    'data/biome_impl/temple/shop_second_row_visual.png',
     'data/biome_impl/overworld/essence_altar_visual.png',
     'data/biome_impl/spliced/lavalake_pit_bottom.png',
     'data/biome_impl/coalmine/other.lua',
@@ -348,6 +349,8 @@ it('shares every terrain and scene range with the ordinary game index without dr
   const plugin = dataArchivesPlugin(root);
   const code = await (plugin.load as Function).call({ addWatchFile() {} }, '\0virtual:noitamap-asset-pages');
   const warm = new Function(code.replaceAll('export const', 'const') + '\nreturn warmPages.map(p => p.file)')();
+  const shelf = new Function(code.replaceAll('export const', 'const') + '\nreturn templeShelfPng')();
+  expect(Buffer.from(shelf, 'base64').toString()).toBe('data/biome_impl/temple/shop_second_row_visual.png');
   expect(warm).toContain(built.manifests.render.file);
   expect(warm).not.toContain(built.manifests.main.file);
 });

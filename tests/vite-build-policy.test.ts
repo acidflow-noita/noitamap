@@ -376,6 +376,11 @@ describe("browser build boundaries", () => {
     const menu = output.find(file => file.facadeModuleId === resolve(root, 'src/main.ts'));
     expect(menu).toBeTruthy();
     visit(menu.fileName);
+    // Older Daily tiles use the pixel-scene layer for Holy Mountain shelves.
+    // Including its material-grid neighbours would load the generator on open.
+    const scenes = output.find(file => file.modules?.[resolve(root, 'src/telescope/pixel-scene-tile-source.ts')]);
+    expect(scenes).toBeTruthy();
+    visit(scenes.fileName);
     for (const name of eager) {
       const modules = Object.keys(chunks.get(name)?.modules ?? {});
       expect(modules.filter(id => /\/lib\/noita-telescope[^/]*\/js\//.test(id)

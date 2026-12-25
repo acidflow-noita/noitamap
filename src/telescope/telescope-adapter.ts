@@ -124,6 +124,8 @@ export interface GenerationResult {
   bakedMimicSpritesVersionByPW?: Record<number, number>;
   bakedPhysicsSpritesVersionByPW?: Record<number, number>;
   bakedCreatureSpritesVersionByPW?: Record<number, number>;
+  /** Horizontal worlds whose decoration pixels already contain spell shelves. */
+  bakedTempleShelves?: number[];
   bakedTrapRenderIds?: string[];
   lukkiPoses?: Record<number, string>;
   seed: number;

@@ -9,6 +9,7 @@ import { applyFlatLiquidArt } from '../src/telescope/scene-liquid-art';
 import { questMoonEffect } from '../src/telescope/quest-moon';
 import * as backgrounds from '../src/telescope/terrain-backgrounds';
 import * as goldRoom from '../src/telescope/captured-gold-room';
+import { TEMPLE_SHELF } from '../src/telescope/temple-shop-shelves';
 import { pitPart, pitBackground } from '../src/telescope/nightmare-lava-pit';
 import type { PixelScene } from '../src/telescope/telescope-adapter';
 import { prepareAssetJobs } from '../src/telescope/background-idle';
@@ -92,7 +93,7 @@ beforeAll(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 function bitmapScenePolicy() {
-  return { pixelSceneConfig: { enabled: true }, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
+  return { pixelSceneConfig: { enabled: true }, TEMPLE_SHELF, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
     positionedRooms: bridge.positionedRooms, hasSceneEdges: bridge.hasSceneEdges,
     isSkyOrHellRoom: policy.isSkyOrHellRoom,
     isWaterCaveLayout: policy.isWaterCaveLayout, biomeShopVisualPath: policy.biomeShopVisualPath };
@@ -397,7 +398,7 @@ it('releases late scene ownership when the layer module fails to load', async ()
   let finish!: (value: any) => void;
   const work = new Promise(resolve => { finish = resolve; }), release = vi.fn();
   const { addPixelScenes } = functions('src/telescope/telescope-osd-bridge.ts', ['addPixelScenes'], {
-    pixelSceneConfig: { enabled: true }, isGLTerrainEnabled: () => true, buildSceneBitmaps: () => work,
+    pixelSceneConfig: { enabled: true }, isGLTerrainEnabled: () => true, sceneDecorations: () => [], buildSceneBitmaps: () => work,
     sceneTiles: async () => { throw new Error('Scene layer module unavailable'); },
   });
   await expect(addPixelScenes({}, { pixelScenesByPW: {}, tileLayers: [] }, 1)).rejects.toThrow('Scene layer module unavailable');

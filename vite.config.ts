@@ -276,7 +276,9 @@ export default defineConfig({
             { name: "ui-common", test: /\/src\/(?:bootstrap-combobox|bootstrap|poll-contract|shared-ui-translations|language-selector-core|guessr-availability|release-notes)\.ts$/, priority: 132, includeDependenciesRecursively: false },
             { name: "marker-ui", test: /\/src\/telescope\/(?:poi-biome|poi-inventory|poi-containers|entity-canonical|poi-mimics|static-terrain-mask|viewport-art|edge-patch-cache)\.ts$/, priority: 140, includeDependenciesRecursively: false },
             { name: "viewport-layers", test: /\/src\/telescope\/(?:terrain-viewport-compositor|gpu-viewport-compositor|instant-terrain-clip|terrain-gpu-ready)\.ts$/, priority: 138, includeDependenciesRecursively: false },
-            { name: "scene-details", test: /\/src\/telescope\/(?:scene-material-edges|scene-material-grid|mountain-terrain-ownership|pixel-scene-tile-source)\.ts$/, priority: 137, includeDependenciesRecursively: false },
+            // A baked Daily can draw missing shop shelves without loading
+            // the material grids and their full world-generation tables.
+            { name: "scene-details", test: /\/src\/telescope\/(?:scene-material-edges|scene-material-grid|mountain-terrain-ownership)\.ts$/, priority: 137, includeDependenciesRecursively: false },
             // Open the seed cache while the UI downloads. Keep the static
             // dependency trees together, below the separate Telescope forks,
             // so their loaders still install the shims before evaluation.

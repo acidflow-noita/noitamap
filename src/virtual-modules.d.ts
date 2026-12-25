@@ -42,6 +42,7 @@ declare module "virtual:noitamap-telescope-templates" {
   export default templates;
 }
 declare module "virtual:noitamap-asset-pages" {
+  export const templeShelfPng: string;
   export const openingAssets: {
     main: import('../build_scripts/runtime-assets').RuntimeAssetIndex;
     missing: string[];

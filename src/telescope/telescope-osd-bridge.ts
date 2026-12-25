@@ -1,4 +1,5 @@
 import { wrapsCaveTexture } from "virtual:noitamap-telescope-asset-identity";
+import { templeShelfPng } from 'virtual:noitamap-asset-pages';
 import { collectedOrbIcon, startupIcon } from "virtual:noitamap-marker-atlas";
 import { eyeCanvas } from './eye-art';
 import { primeSearchText } from '../search/world-search';
@@ -43,7 +44,9 @@ import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBotto
 import { loadTelescopeModules } from "./load-telescope";
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
 import { getWorldMaterialGrid, hasEarlyMaterialGrid, prepareInstantTerrain, primeSavedClip } from './instant-terrain-backend';
+import { installViewportLayerDrawing } from './instant-terrain-viewport';
 import { loadTempleMaskPixels, templeExitMask, templeMaskPlacements } from './temple-mask-placements';
+import { TEMPLE_SHELF, templeShelfImage, templeShopShelves } from './temple-shop-shelves';
 import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
 import { roomArtwork, roomMaterials } from './room-inputs';
@@ -1028,11 +1031,23 @@ interface DecorDraw {
 const DECOR_CELL = 2048;
 let _decorDraws: DecorDraw[] | null = null;
 
+function showTempleShelves() {
+  return pixelSceneConfig.enabled && pixelSceneConfig.categories.temple && pixelSceneConfig.layers.visual;
+}
+
+// The altar itself is in the captured background. The seed-dependent
+// platforms remain a separate decoration, including on native terrain.
+function sceneDecorations(result: GenerationResult, entrance: boolean) {
+  const scenes = entrance ? minesEntranceTiles(result) : [];
+  if (showTempleShelves()) scenes.push(...templeShopShelves(result));
+  return scenes;
+}
+
 export async function prepareDecorationExport(
   result: GenerationResult,
   includeScenes = true
 ): Promise<{ cellSize: number; cells: { cx: number; cy: number }[]; mimicSpritesVersion: number; physicsSpritesVersion: number;
-  lukkiPoses: Record<number, string> } | null> {
+  templeShelvesBaked: boolean; lukkiPoses: Record<number, string> } | null> {
   const draws: DecorDraw[] = [];
 
   // 1. Pixel scenes (z-order below markers, so pushed first).
@@ -1041,12 +1056,14 @@ export async function prepareDecorationExport(
     pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW).map(([key, scenes]) =>
       [key, scenes.filter(scene => scene.key.startsWith('static_tile/') && !isRepeatedTempleTemplate(scene))])),
   };
-  const built = await buildSceneBitmaps(decorationResult, null, includeScenes ? minesEntranceTiles(result) : [], false, result);
+  const built = await buildSceneBitmaps(decorationResult, null, sceneDecorations(result, includeScenes), false, result);
   if (!built) return null;
   for (const scene of built.validScenes) {
     const bmp = built.bitmapByKey.get(built.renderKey(scene));
     if (scene.entranceParts && (!bmp || bmp.width !== scene.width || bmp.height !== scene.height))
       throw new Error(`Missing baked Mines entrance at ${scene.x},${scene.y}: ${scene.key}`);
+    if (scene.key === TEMPLE_SHELF && (!bmp || bmp.width !== scene.width || bmp.height !== scene.height))
+      throw new Error(`Missing baked Holy Mountain shelf at ${scene.x},${scene.y}`);
     if (!bmp) continue;
     draws.push({ img: bmp, x: scene.x, y: scene.y, w: scene.width, h: scene.height });
   }
@@ -1081,7 +1098,7 @@ export async function prepareDecorationExport(
     `[OSD Bridge] Decor export prepared: ${sceneCount} scenes + ${draws.length - sceneCount} sprite layers, ${cells.length} cells`
   );
   return { cellSize: DECOR_CELL, cells, mimicSpritesVersion: MIMIC_SPRITES_VERSION, physicsSpritesVersion: PHYSICS_SPRITES_VERSION,
-    lukkiPoses: saveLukkiPoses(md.items, result.worldSize) };
+    templeShelvesBaked: showTempleShelves(), lukkiPoses: saveLukkiPoses(md.items, result.worldSize) };
 }
 
 /** Render one decor grid cell; returns a PNG data URL or null when empty. */
@@ -2164,7 +2181,7 @@ async function instantSceneMasks(result: GenerationResult, selection?: SceneSele
 async function buildSceneBitmaps(
   result: GenerationResult,
   generationId: number | null,
-  entrance: PixelScene[] = [],
+  decorations: PixelScene[] = [],
   detailOnTop = false,
   worldResult = result,
   recent?: ReturnType<typeof restoreRecentSceneBitmaps>,
@@ -2193,8 +2210,8 @@ async function buildSceneBitmaps(
   // Every placement still draws and clips in its original order. Only the
   // bitmap lookup can use the first representative of each key per world.
   let artwork = separateEdges && selection?.artwork ? selection.artwork.slice() : undefined;
-  if (pixelSceneConfig.enabled) validScenes.push(...entrance);
-  if (pixelSceneConfig.enabled && artwork) artwork.push(...entrance);
+  if (pixelSceneConfig.enabled) validScenes.push(...decorations);
+  if (pixelSceneConfig.enabled && artwork) artwork.push(...decorations);
   if (validScenes.some(scene => scene.key === 'general/orbroom')) {
     const { splitOrbRoomArt } = await import('./orb-room-art');
     validScenes = await splitOrbRoomArt(validScenes);
@@ -2275,6 +2292,8 @@ async function buildSceneBitmaps(
         bitmapByKey.set(key, hit.bitmap);
         releases.push(hit.release);
         memoryHitCount++;
+      } else if (scene.key === TEMPLE_SHELF) {
+        remember(key, await templeShelfImage(templeShelfPng, scene));
       } else keyArr.push([key, scene]);
     }
     let compositeCount = 0;
@@ -2578,7 +2597,7 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
   }
 
   const detailOnTop = !!worldResult.tileLayers.length && !isGLTerrainEnabled();
-  const bitmapWork = prepared?.work ?? buildSceneBitmaps(result, generationId, isGLTerrainEnabled() ? [] : minesEntranceTiles(result), detailOnTop, worldResult);
+  const bitmapWork = prepared?.work ?? buildSceneBitmaps(result, generationId, sceneDecorations(result, !isGLTerrainEnabled()), detailOnTop, worldResult);
   const current = () => currentGenerationId === generationId;
   const osd = viewer.viewer ?? viewer;
   const redraw = () => osd.forceRedraw?.();
@@ -2629,6 +2648,9 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
       renderer: osd.drawer?.getSpriteRenderer?.(),
     });
 
+    // A Daily can open without a live terrain layer to install the direct
+    // drawing hook. A sparse repair needs the same canvas pass as live art.
+    installViewportLayerDrawing(viewer, tiles.source);
     // Complete attachment before the first atomic terrain/art frame is released.
     await attachSceneTiles(viewer, generationId, tiles);
 
@@ -5267,7 +5289,7 @@ export async function renderGenerationResult(
       };
       // Decoding authored artwork is independent of building terrain cutouts.
       // Keep attachment in OSD paint order below.
-      const work = buildSceneBitmaps(sceneResult, generationId, minesEntranceTiles(result), !!result.tileLayers.length, result, recentScenes, undefined, selection);
+      const work = buildSceneBitmaps(sceneResult, generationId, sceneDecorations(result, true), !!result.tileLayers.length, result, recentScenes, undefined, selection);
       void work.catch(() => {}); // Terrain may fail or retire before joining.
       // An exact native edge patch depends on the generated world, not on
       // OSD attaching the backdrops. Recheck the current camera on attachment.
@@ -5445,9 +5467,17 @@ export async function renderGenerationResult(
     if (currentGenerationId !== generationId) return;
   }
 
-    // Pixel scenes render on top of biome overlays, below POI markers. When the
-    // baked DZIs already carry scenes in their pixels, skip the live layer.
-    if (!bakedDecorations) {
+    // Older Daily tiles already carry the rooms and cards. Only add the
+    // omitted platforms, without loading terrain or repainting the rooms.
+    if (bakedDecorations) {
+      const shelves = showTempleShelves() ? templeShopShelves(result, true) : [];
+      if (shelves.length) {
+        const patch = { ...result, pixelScenesByPW: { shelves }, tileLayers: [] };
+        const work = buildSceneBitmaps(patch, generationId);
+        await addPixelScenes(viewer, patch, generationId, { work });
+        if (currentGenerationId !== generationId) return fallbackRender;
+      }
+    } else {
       // Native terrain paints repeated temples. Keep their coarse template
       // overlays only when using the approximate renderer, including fallback.
       const sceneResult = isGLTerrainEnabled() || awaitingTerrainDraw ? {
