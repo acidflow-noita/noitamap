@@ -311,18 +311,11 @@ export function getSpriteKey(poi: POI, atlas?: Record<string, AtlasEntry>): stri
   if (poi.type === "eye_room") return null;
 
   // Boss types — map to their full creature sprites in the atlas
-  // Can be a string, or an array of strings to composite multiple sprite layers (drawn sequentially at 0,0 offset).
-  const BOSS_SPRITE_KEYS: Record<string, string | string[]> = {
+  const BOSS_SPRITE_KEYS: Record<string, string> = {
     alchemist_boss: "enemy:boss_alchemist_boss_alchemist",
     pyramid_boss: "enemy:boss_limbs",
     dragon: "enemy:boss_dragon",
-    boss_wizard: [
-      "enemy:boss_wizard_wizard_body",
-      "enemy:boss_wizard_wizard_hand",
-      "enemy:boss_wizard_wizard_hand",
-      "enemy:boss_wizard_wizard_head",
-      "enemy:boss_wizard_wizard_helmet",
-    ],
+    boss_wizard: "enemy:boss_wizard",
     boss_ghost: "enemy:boss_ghost",
     friend: "enemy:friend",
     boss_sky: "enemy:boss_sky_boss_sky",

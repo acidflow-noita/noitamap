@@ -130,9 +130,9 @@ const FIXTURES: Fixture[] = [
   },
   // A spread of other emission paths so a broad wiring regression trips here too.
   {
-    label: "boss_wizard (Mestarien mestari) — multi-layer sprite",
+    label: "boss_wizard (Mestarien mestari) — helmeted spawn",
     poi: { type: "boss_wizard", name: "Mestarien mestari", x: 12573, y: 15178 },
-    expect: "enemy:boss_wizard_wizard_body",
+    expect: "enemy:boss_wizard",
   },
   {
     label: "regular wand (wand_0484)",

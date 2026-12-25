@@ -791,9 +791,12 @@ async function main() {
   // Keep existing atlas rectangles stable. Add these entity-specific material
   // variants at the end because multiple entities share one normal image.
   const physicsAliases = await appendPhysicsMaterialSprites(zip, sprites, getAtlasKey);
-  // Append the complete poses without moving any existing component frames.
-  sprites.push(...await multipartCreatures(zip));
+  // Trap frames shipped in revision 5. Append later creature poses after
+  // them to keep the existing crops and mount texture coordinates stable.
+  const creatures = await multipartCreatures(zip);
+  sprites.push(...creatures.filter(s => (s.multipartVersion ?? 1) <= 5));
   sprites.push(...await require('./trap-frames.cjs').trapFrames(zip));
+  sprites.push(...creatures.filter(s => s.multipartVersion > 5));
   console.log(`[build-spritesheet] Total sprites: ${sprites.length}`);
 
   let curX = 0;

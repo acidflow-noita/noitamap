@@ -437,6 +437,16 @@ async function multipartCreatures(zip) {
     }
     variants.push(pose);
   }
+  // wizard_nullify.lua swaps the helmet for the disabled head below half
+  // health. Paint the spawn components once each, back to front.
+  const wizard = await entity('boss_wizard/boss_wizard');
+  const active = [...sprites(components(wizard, 'Base')[0]), ...sprites(wizard)]
+    .filter(sprite => sprite._enabled !== '0')
+    .sort((a, b) => Number(b.z_index) - Number(a.z_index));
+  const parts = await Promise.all(active.map(frame));
+  const mestari = compose('boss_wizard', parts.map(part => ({ part })));
+  mestari.multipartVersion = 6;
+  variants.push(mestari);
   return result.concat(variants);
 }
 module.exports = { multipartCreatures, monkArmEmitters };

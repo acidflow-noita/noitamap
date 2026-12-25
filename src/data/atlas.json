@@ -65489,6 +65489,16 @@
     "w": 20,
     "h": 20
   },
+  "enemy:boss_wizard": {
+    "x": 1667,
+    "y": 1567,
+    "w": 80,
+    "h": 72,
+    "ox": 40,
+    "oy": 56,
+    "multipart": "AAQAwAAADgDgAAAOAOABAB8A8AGAHwD4A4A/APgDgD8A+APADwD8AAAAAAAA",
+    "multipartVersion": 6
+  },
   "physics-source:items_gfx/normals_orb_40_noise": {
     "x": 1392,
     "y": 407,
@@ -68040,112 +68050,6 @@
         "frame_count": 4,
         "frame_wait": 0.08,
         "frames_per_row": 8
-      }
-    ]
-  },
-  "enemy:boss_wizard": {
-    "x": 1036,
-    "y": 211,
-    "w": 80,
-    "h": 72,
-    "ox": 40,
-    "oy": 56,
-    "fw": 80,
-    "fh": 72,
-    "fc": 6,
-    "fpr": 18,
-    "fwait": 0.14,
-    "defanim": "stand",
-    "anims": [
-      {
-        "name": "stand",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 80,
-        "frame_height": 72,
-        "frame_count": 6,
-        "frame_wait": 0.14,
-        "frames_per_row": 18
-      },
-      {
-        "name": "walk",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 80,
-        "frame_height": 72,
-        "frame_count": 6,
-        "frame_wait": 0.12,
-        "frames_per_row": 18
-      },
-      {
-        "name": "run",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 80,
-        "frame_height": 72,
-        "frame_count": 6,
-        "frame_wait": 0.1,
-        "frames_per_row": 18
-      },
-      {
-        "name": "burn",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 80,
-        "frame_height": 72,
-        "frame_count": 6,
-        "frame_wait": 0.09,
-        "frames_per_row": 18
-      },
-      {
-        "name": "fly_idle",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 80,
-        "frame_height": 72,
-        "frame_count": 6,
-        "frame_wait": 0.11,
-        "frames_per_row": 18
-      },
-      {
-        "name": "fly_move",
-        "pos_x": 0,
-        "pos_y": 0,
-        "frame_width": 80,
-        "frame_height": 72,
-        "frame_count": 6,
-        "frame_wait": 0.09,
-        "frames_per_row": 18
-      },
-      {
-        "name": "attack",
-        "pos_x": 0,
-        "pos_y": 144,
-        "frame_width": 80,
-        "frame_height": 72,
-        "frame_count": 11,
-        "frame_wait": 0.06,
-        "frames_per_row": 18
-      },
-      {
-        "name": "attack_ranged",
-        "pos_x": 0,
-        "pos_y": 72,
-        "frame_width": 80,
-        "frame_height": 72,
-        "frame_count": 18,
-        "frame_wait": 0.05,
-        "frames_per_row": 18
-      },
-      {
-        "name": "attack_ranged2",
-        "pos_x": 0,
-        "pos_y": 144,
-        "frame_width": 80,
-        "frame_height": 72,
-        "frame_count": 11,
-        "frame_wait": 0.06,
-        "frames_per_row": 18
       }
     ]
   },

@@ -7,6 +7,7 @@ import data from '../src/data/atlas.json';
 import { getSpriteKey, projectMarkerGroup, touchesMarker, prepareMarkerBounds, type AtlasEntry } from '../src/telescope/marker-projection';
 import { legacyBakedMarkerData } from '../src/telescope/legacy-baked-markers';
 import { oldBossCrop } from '../src/telescope/legacy-boss-crops';
+import { CREATURE_SPRITES_VERSION } from '../src/telescope/baked-generation';
 
 const require = createRequire(import.meta.url);
 const { PNG } = require('pngjs');
@@ -21,7 +22,7 @@ it('reproduces the composed native frames and their hit masks from the checked-i
   const frames = await multipartCreatures(await zip);
   const expected = Object.keys(atlas).filter(k => atlas[k].multipart && !atlas[k].trap);
   expect(frames.map((f: {key:string}) => f.key).sort()).toEqual(expected.sort());
-  expect(expected.filter(key => !key.includes('/'))).toHaveLength(45);
+  expect(expected.filter(key => !key.includes('/'))).toHaveLength(46);
   for (const frame of frames) {
     const a = atlas[frame.key];
     expect([a.w,a.h,a.ox,a.oy,a.multipart], frame.key).toEqual(
@@ -32,6 +33,46 @@ it('reproduces the composed native frames and their hit masks from the checked-i
         throw Error('stale frame ' + frame.key);
     }
   }
+});
+
+it('shows helmeted Mestarien mestari at spawn and clears the damaged head from older Daily tiles', async () => {
+  const poi = { type: 'boss_wizard', x: 12573, y: 15178, id: 'd-pw_0_0_boss_wizard_12573_15178_11925',
+    items: [{ id: 'drop', type: 'item', item: 'spell', spell: 'RESET' }] };
+  const items = await projectMarkerGroup([poi, { type: 'item', item: 'book', x: poi.x, y: poi.y + 52 },
+    { type: 'item', item: 'heart', x: -52681.504259586334, y: -83.25 }], 0, 35, atlas, false);
+  const [marker] = items;
+  expect(marker.spriteKey).toBe('enemy:boss_wizard');
+  expect(getSpriteKey({ ...poi, type: 'entity', entity: 'boss_wizard' }, atlas)).toBe(marker.spriteKey);
+  const frame = atlas['enemy:boss_wizard'];
+  expect([frame.w, frame.h, frame.ox, frame.oy]).toEqual([80, 72, 40, 56]);
+  const crop = oldBossCrop(marker)!;
+  // All four native stand frames use the same hotspot and binary alpha.
+  // wizard_nullify.lua enables the damaged head only once the helmet is gone.
+  const [hand, helmet, body, head] = await Promise.all(['hand', 'helmet', 'body', 'head'].map(
+    name => image('data/entities/animals/boss_wizard/wizard_' + name + '.png')));
+  for (let y = 0; y < frame.h; y++) for (let x = 0; x < frame.w; x++) {
+    const pixel = (part: typeof hand) => part.data.readUInt32BE((y * part.width + x) * 4);
+    const front = [hand, helmet, body].find(part => pixel(part) & 255);
+    const actual = sheet.data.readUInt32BE(((frame.y + y) * sheet.width + frame.x + x) * 4);
+    if (actual !== (front ? pixel(front) : 0)) throw Error('Wrong wizard spawn pixel at ' + [x, y]);
+    if (front || (pixel(head) & 255)) {
+      expect(Math.abs(poi.x + x - frame.ox! - crop.x)).toBeLessThan(crop.w / 2);
+      expect(Math.abs(poi.y + y - frame.oy! - crop.y)).toBeLessThan(crop.h / 2);
+    }
+  }
+  expect(touchesMarker(marker, atlas, poi.x + 2, poi.y - 53)).toBe(true);
+  expect(touchesMarker(marker, atlas, poi.x + 15, poi.y - 41)).toBe(false);
+  const { data, ...bounds } = await prepareMarkerBounds(items, atlas);
+  const input = { ...bounds, items, atlas, index: Flatbush.from(data) };
+  const repair = legacyBakedMarkerData(input, {}, {}, { 0: 5 })!;
+  expect(repair.items).toEqual([marker]);
+  expect(repair.originX).toBe(Math.floor(input.originX));
+  expect(repair.originY).toBe(Math.floor(input.originY));
+  const x = poi.x - frame.ox! - repair.originX, y = poi.y - frame.oy! - repair.originY;
+  expect(repair.index.search(x, y, x, y)).toEqual([0]);
+  expect(repair.index.search(x - .1, y - .1, x - .1, y - .1)).toEqual([]);
+  expect(legacyBakedMarkerData(input, {}, {}, { 0: 6 })).toBeNull();
+  expect(CREATURE_SPRITES_VERSION).toBeGreaterThanOrEqual(frame.multipartVersion!);
 });
 
 it.each([

@@ -24,6 +24,9 @@ export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<
     if (frame?.multipart) {
       const revision = creatureVersions?.[pw];
       if (Number.isSafeInteger(revision) && revision! >= (frame.multipartVersion ?? 1)) return false;
+      // Mestari's drops are clear of the replacement and overlap the
+      // room's book. Keep that part of the baked image intact.
+      if (root === 'enemy:boss_wizard') return true;
       for (const child of poi.items ?? []) if (child.id) rewards.add(child.id);
       return true;
     }
@@ -56,15 +59,19 @@ export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<
     }
     if (restore.size > items.length) items = source.filter(item => restore.has(item));
   }
-  // Retain the existing layer coordinates, but index only the repaired
-  // sprites so the tile source does no work for already-baked map contents.
+  // Repair tiles are rasterized before OSD places them over the baked
+  // pixels. A fractional index origin would shift the entire repair by up
+  // to half a world pixel. Snap only this layer, keeping the click index.
+  const originX = Math.floor(data.originX), originY = Math.floor(data.originY);
+  const bboxWidth = Math.ceil(data.originX + data.bboxWidth) - originX;
+  const bboxHeight = Math.ceil(data.originY + data.bboxHeight) - originY;
   const index = new Flatbush(items.length);
   for (const item of items) {
     const frame = data.atlas[Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey];
-    const x = item.osdX - (frame?.ox ?? item.w / 2) - data.originX;
-    const y = item.osdY - (frame?.oy ?? item.h / 2) - data.originY;
+    const x = item.osdX - (frame?.ox ?? item.w / 2) - originX;
+    const y = item.osdY - (frame?.oy ?? item.h / 2) - originY;
     index.add(x, y, x + item.w, y + item.h);
   }
   index.finish();
-  return { ...data, table: undefined, items, index };
+  return { ...data, table: undefined, items, index, originX, originY, bboxWidth, bboxHeight };
 }
