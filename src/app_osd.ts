@@ -6,6 +6,7 @@ import { isLightMode } from './light-mode';
 import { CHUNK_SIZE } from './constants';
 import { cameraPixelDelta, readCameraMatrix } from './portals/geometry';
 import { installCanvasRecovery, loadRasterTile, PIXEL_MAP_DRAW_OPTIONS } from './osd-pixel-rendering';
+import { installBakedCutouts } from './telescope/baked-cutouts';
 import { installMapTouch } from './osd-touch';
 import { installTileContinuity } from './osd-tile-continuity';
 import { installTerrainAdmission } from './osd-terrain-admission';
@@ -111,6 +112,7 @@ export class AppOSD {
     });
     installMapTouch(this.viewer);
     installCanvasRecovery(this.viewer);
+    installBakedCutouts(this.viewer.drawer);
     installTileContinuity(this.viewer);
     installTerrainAdmission(this.viewer);
     installStaticBackgroundResidency(this.viewer);

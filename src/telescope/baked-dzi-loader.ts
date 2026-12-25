@@ -21,6 +21,7 @@ import type { MarkerItem } from './poi-spatial-index';
 import type { GenerationResult } from './telescope-adapter';
 import { decodeCreatureTiles, loadCreatureTiles } from './legacy-creature-tiles';
 import { oldBossCrop } from './legacy-boss-crops';
+import { setBakedCutouts } from './baked-cutouts';
 /**
  * baked-dzi-loader.ts
  *
@@ -554,7 +555,7 @@ function cropLegacyDecorations(image: CroppableDzi, p: BakedDziPlacement): void 
   }
   for (const { x, y } of p.legacyCrystalGhosts ?? []) cut(x, y, 8, 14);
   for (const { x, y, w, h } of priorBodies.get(p) ?? []) cut(x, y, w, h);
-  if (polygons.length > 1) image.setCroppingPolygons(polygons);
+  if (polygons.length > 1) setBakedCutouts(image, polygons);
 }
 
 /**
