@@ -9,6 +9,7 @@ import type { PortalPlacement, PortalSeed } from '../portals/placements';
 import { indexMarkerBounds } from './marker-bounds';
 import { preparedWorldPart } from './prepared-world-cache';
 import { settledTempleSpell } from './temple-shop-shelves';
+import { LEGACY_WAND_OFFSET, wandGripOffset, type WandPositionSource } from './wand-position';
 
 export interface AtlasEntry {
   x: number;
@@ -389,8 +390,8 @@ const MARKER_Y_OFFSET: Record<string, number> = {
 };
 
 const MARKER_Y_OFFSET_PREFIXES: Array<{ prefix: string; offset: number }> = [
-  // Wands need the most lift so they look held above the ground/altar.
-  { prefix: "wand:", offset: -5 },
+  // Keep the existing pose for custom wands, rewards and the loadout.
+  { prefix: "wand:", offset: LEGACY_WAND_OFFSET },
   // Items in pouches/potions/etc rest on a surface — slight lift.
   { prefix: "item:potion", offset: -3 },
   { prefix: "item:pouch", offset: -3 },
@@ -415,6 +416,8 @@ function addMarkerItem(
   worldCenter: number,
   atlas: Record<string, AtlasEntry>,
   keyRaw = getSpriteKey(poi, atlas),
+  wandSource?: WandPositionSource,
+  origins?: WeakMap<POI, POI>,
 ): void {
   if (!keyRaw) return;
   const rootKey = Array.isArray(keyRaw) ? keyRaw[0] : keyRaw;
@@ -422,7 +425,18 @@ function addMarkerItem(
 
   const entry = atlas[rootKey];
   const frame = FIRST_FRAME_SIZE[rootKey];
-  const yOffset = resolveMarkerYOffset(rootKey);
+  let yOffset = resolveMarkerYOffset(rootKey);
+  if (wandSource) {
+    const offset = wandGripOffset(poi, rootKey, entry.h);
+    if (offset !== undefined && offset !== yOffset) {
+      // Retain the raw inventory coordinates and ID. Only the displayed
+      // marker needs to know which old Daily pixels it replaces.
+      const displayed = { ...poi, wandPositionSource: wandSource };
+      origins?.set(displayed, poi);
+      poi = displayed;
+      yOffset = offset;
+    }
+  }
   items.push({
     poi,
     pw,
@@ -586,6 +600,8 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
       // map click.
       if (poi.type === 'eye_message') addClickOnlyMarker(items, poi, pw, poi.width, poi.height);
       else addClickOnlyMarker(items, poi, pw);
+    } else if (poi.type === 'wand') {
+      addMarkerItem(items, poi, pw, worldCenter, atlas, undefined, 'world', origins);
     } else if (!ENEMY_SPAWN_TYPES.has(poi.type)) {
       addMarkerItem(items, poi, pw, worldCenter, atlas);
       if (!skipCreatures && entity(poi)?.id === 'ghost_crystal')
@@ -627,6 +643,9 @@ export async function projectMarkerGroup(pois: POI[], pw: number, worldCenter: n
               : { ...innerItem, x: baseX, y: baseY + pushDown };
           origins?.set(offsetPoi, innerItem);
           addMarkerItem(items, offsetPoi, pw, worldCenter, atlas);
+        } else if (innerItem.type === 'wand' && (poi.type === 'holy_mountain_shop' || poi.type === 'wand_altar')) {
+          const source = poi.type === 'holy_mountain_shop' ? 'shop' : 'world';
+          addMarkerItem(items, innerItem, pw, worldCenter, atlas, undefined, source, origins);
         } else if (poi.type === 'holy_mountain_shop' && innerItem.item === 'spell') {
           const settled = settledTempleSpell(poi, innerItem);
           origins?.set(settled, innerItem);

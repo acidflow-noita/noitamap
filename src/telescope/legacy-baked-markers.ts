@@ -3,6 +3,7 @@ import type { MarkerIndex } from './poi-spatial-index';
 import { getMimicEntityId, MIMIC_SPRITES_VERSION } from './poi-mimics';
 import { PHYSICS_SPRITES_VERSION, SCALE_STONES_VERSION } from './scale-stones';
 import { oldBossCrop } from './legacy-boss-crops';
+import { WAND_POSITION_VERSION } from './wand-position';
 
 const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_darksun_rock',
   ...['goldnugget', 'goldnugget_10', 'goldnugget_50', 'goldnugget_200', 'goldnugget_1000']
@@ -12,12 +13,18 @@ const firstPhysicsSprites = new Set(['enemy:physics_sun_rock', 'enemy:physics_da
  * pickups. Later bakes also include the idols and ending rewards. */
 export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<number, number>,
   physicsVersions?: Record<number, number>, creatureVersions?: Record<number, number>,
-  settledCards?: readonly number[]): MarkerIndex | null {
+  settledCards?: readonly number[], wandVersions?: Record<number, number>): MarkerIndex | null {
   const rewards = new Set<string>();
   const source = data.items;
   let items = source.filter(item => {
     const { poi, pw, spriteKey } = item;
     if (poi.templeSpellSpawn) return !settledCards?.includes(pw);
+    // The captured Holy Mountain sits behind a transparent decoration
+    // layer. World pedestal wands instead share the terrain's raster.
+    if (poi.wandPositionSource === 'shop') {
+      const version = wandVersions?.[pw];
+      return !Number.isSafeInteger(version) || version! < WAND_POSITION_VERSION;
+    }
     // The projector writes a boss before its drops. Keep those drops above
     // a repaired tail or pedestal, as they would be in a new bake.
     if (poi.id && rewards.has(poi.id)) return true;

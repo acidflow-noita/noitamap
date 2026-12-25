@@ -780,6 +780,8 @@ async function main() {
       }
       if (nRendered > 0 && decorInfo.templeShelvesBaked) generationData.templeShelvesBaked = true;
       if (nRendered > 0 && decorInfo.templeCardsSettled) generationData.templeCardsSettled = true;
+      if (nRendered > 0 && Number.isSafeInteger(decorInfo.wandPositionVersion))
+        generationData.wandPositionVersion = decorInfo.wandPositionVersion;
       console.log(`[images] decor: wrote ${nRendered} cells (${nEmpty} empty) in ${fmt(Date.now() - tDecor)}`);
     } else {
       console.warn(`[images] decor: prepareDecorationExport returned nothing (continuing without baked scenes/sprites)`);

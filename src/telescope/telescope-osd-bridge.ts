@@ -47,6 +47,7 @@ import { getWorldMaterialGrid, hasEarlyMaterialGrid, prepareInstantTerrain, prim
 import { installViewportLayerDrawing } from './instant-terrain-viewport';
 import { loadTempleMaskPixels, templeExitMask, templeMaskPlacements } from './temple-mask-placements';
 import { TEMPLE_SHELF, templeShelfImage, templeShopShelves } from './temple-shop-shelves';
+import { WAND_POSITION_VERSION } from './wand-position';
 import { clearTerrainPngEncoders } from './terrain-png-encoder';
 import { createScenePrefetch } from "./scene-prefetch";
 import { roomArtwork, roomMaterials } from './room-inputs';
@@ -1047,7 +1048,7 @@ export async function prepareDecorationExport(
   result: GenerationResult,
   includeScenes = true
 ): Promise<{ cellSize: number; cells: { cx: number; cy: number }[]; mimicSpritesVersion: number; physicsSpritesVersion: number;
-  templeShelvesBaked: boolean; templeCardsSettled: boolean; lukkiPoses: Record<number, string> } | null> {
+  templeShelvesBaked: boolean; templeCardsSettled: boolean; wandPositionVersion: number; lukkiPoses: Record<number, string> } | null> {
   const draws: DecorDraw[] = [];
 
   // 1. Pixel scenes (z-order below markers, so pushed first).
@@ -1098,7 +1099,8 @@ export async function prepareDecorationExport(
     `[OSD Bridge] Decor export prepared: ${sceneCount} scenes + ${draws.length - sceneCount} sprite layers, ${cells.length} cells`
   );
   return { cellSize: DECOR_CELL, cells, mimicSpritesVersion: MIMIC_SPRITES_VERSION, physicsSpritesVersion: PHYSICS_SPRITES_VERSION,
-    templeShelvesBaked: showTempleShelves(), templeCardsSettled: true, lukkiPoses: saveLukkiPoses(md.items, result.worldSize) };
+    templeShelvesBaked: showTempleShelves(), templeCardsSettled: true, wandPositionVersion: WAND_POSITION_VERSION,
+    lukkiPoses: saveLukkiPoses(md.items, result.worldSize) };
 }
 
 /** Render one decor grid cell; returns a PNG data URL or null when empty. */
@@ -5211,7 +5213,8 @@ export async function renderGenerationResult(
         value = await buildMarkerIndex(result, markerRequest.signal, true);
         markerRequest.signal.throwIfAborted();
         const repairs = legacyBakedMarkerData(value, result.bakedMimicSpritesVersionByPW,
-          result.bakedPhysicsSpritesVersionByPW, result.bakedCreatureSpritesVersionByPW, result.bakedSettledCards);
+          result.bakedPhysicsSpritesVersionByPW, result.bakedCreatureSpritesVersionByPW, result.bakedSettledCards,
+          result.bakedWandPositionVersionByPW);
         if (!repairs) return { value };
         const { spritesheet } = await loadSpritesheetAndAtlas();
         visible = Object.assign(repairs, { spritesheet });

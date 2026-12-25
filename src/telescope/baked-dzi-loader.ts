@@ -22,6 +22,7 @@ import type { GenerationResult } from './telescope-adapter';
 import { decodeCreatureTiles, loadCreatureTiles } from './legacy-creature-tiles';
 import { oldBossCrop } from './legacy-boss-crops';
 import { oldTempleSpellCrop } from './temple-shop-shelves';
+import { oldShopWandCrop } from './wand-position';
 import { setBakedCutouts } from './baked-cutouts';
 /**
  * baked-dzi-loader.ts
@@ -525,7 +526,8 @@ export function clipLegacyStatueNuggets(placements: BakedDziPlacement[], markers
 // layer. Before adding the posed boss, let the old body reveal that background.
 // Only markers selected for repair on the matching world reach this function.
 export function clipPriorBosses(placements: BakedDziPlacement[], repairs: MarkerItem[], groups?: GenerationResult['poisByPW']) {
-  const crops = repairs.map(item => oldBossCrop(item) ?? oldTempleSpellCrop(item.poi)).filter(crop => crop !== undefined);
+  const crops = repairs.map(item => oldBossCrop(item) ?? oldTempleSpellCrop(item.poi) ?? oldShopWandCrop(item))
+    .filter(crop => crop !== undefined);
   for (const p of placements) {
     if (repairs.length) {
       oldCreatures.add(p);

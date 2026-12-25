@@ -56,6 +56,7 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
   metadata.physicsSpritesVersion = decor.physicsSpritesVersion;
   metadata.templeShelvesBaked = decor.templeShelvesBaked;
   metadata.templeCardsSettled = decor.templeCardsSettled;
+  metadata.wandPositionVersion = decor.wandPositionVersion;
   metadata.creatureSpritesVersion = CREATURE_SPRITES_VERSION;
   metadata.lukkiPoses = decor.lukkiPoses;
   metadata.templeCrystalVersion = TEMPLE_CRYSTAL_VERSION;

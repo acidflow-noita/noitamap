@@ -128,6 +128,7 @@ export interface GenerationResult {
   bakedTempleShelves?: number[];
   /** Horizontal worlds baked with Holy Mountain cards at rest. */
   bakedSettledCards?: number[];
+  bakedWandPositionVersionByPW?: Record<number, number>;
   bakedTrapRenderIds?: string[];
   lukkiPoses?: Record<number, string>;
   seed: number;
