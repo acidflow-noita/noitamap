@@ -76,13 +76,9 @@ export function applySpoilerFree(
     case "wand":
       result = atlas["wand:handgun"] ? "wand:handgun" : key;
       break;
+    // The game's per-spell unidentified runes still distinguish individual
+    // spells and retain the action-type border. Hide both on this map.
     case "spell":
-      if (!key.endsWith("_unidentified")) {
-        const unidentified = `${key}_unidentified`;
-        if (atlas[unidentified]) { result = unidentified; break; }
-      }
-      result = atlas["spell:_unidentified"] ? "spell:_unidentified" : key;
-      break;
     case "something":
       result = atlas["spell:_unidentified"] ? "spell:_unidentified" : key;
       break;

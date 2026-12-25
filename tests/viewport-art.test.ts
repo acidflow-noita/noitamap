@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createCanvas } from "@napi-rs/canvas";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import Flatbush from "flatbush";
 import { drawViewportArt } from "../src/telescope/viewport-art";
 import { createPixelSceneTileSource } from "../src/telescope/pixel-scene-tile-source";
 import { createMarkerTileSource } from "../src/telescope/marker-tile-source";
 import { createBiomeBackgroundTiles } from "../src/telescope/biome-background-tile-source";
-import { setSpoilerFree } from "../src/spoiler-free";
+import { applySpoilerFree, setSpoilerFree } from "../src/spoiler-free";
+import atlas from "../src/data/atlas.json";
+import { generateHolyMountainShops } from "../lib/noita-telescope-vm/js/temple_generation.js";
+import { updateSettings } from "../lib/noita-telescope-vm/js/settings.js";
+import { projectMarkerGroup, prepareMarkerBounds } from "../src/telescope/marker-projection";
+import { withTempleObjects } from "../src/telescope/temple-objects";
+import type { POI } from "../src/telescope/telescope-adapter";
 
 vi.hoisted(() => {
   const values = new Map<string, string>();
@@ -242,6 +248,52 @@ describe("direct viewport artwork with native canvas", () => {
       expect(texture.close).not.toHaveBeenCalled();
     } finally {
       pack.destroy();
+    }
+  });
+
+  it("keeps hidden spell icons above their shelves on seed 17833 in canvas, tile and navigation draws", async () => {
+    updateSettings({});
+    const shop = (generateHolyMountainShops(17833, 0, 0, {}, "normal") as POI[])
+      .find(p => p.type === "holy_mountain_shop" && p.y === 10611)!;
+    const rooms = withTempleObjects({ poisByPW: { "0,0": [shop] } });
+    const markers = await projectMarkerGroup(rooms.poisByPW["0,0"], 0, 35, atlas, false);
+    // This shop mixes actions with distinct unidentified runes and ones
+    // without. Pad offscreen to exercise the large-world GPU batch too.
+    expect(markers.filter(m => Object.hasOwn(atlas, m.spriteKey + "_unidentified"))).toHaveLength(6);
+    const items = [...markers, ...Array(4096 - markers.length).fill({ ...markers[0], osdX: 800 })];
+    const { data, ...bounds } = await prepareMarkerBounds(items, atlas);
+    const sheet = await loadImage("public/assets/spritesheet.png");
+    const source = createMarkerTileSource({ ...bounds, index: Flatbush.from(data), atlas, items,
+      spritesheet: sheet as unknown as HTMLImageElement });
+    const ctx = createCanvas(640, 110).getContext("2d");
+    const draw = vi.spyOn(ctx, "drawImage");
+    const x0 = bounds.originX + 520, y0 = bounds.originY - 10550;
+    const icon = atlas["spell:_unidentified"];
+    const positions = [181, 208, 234, 261, 287].flatMap(x => [[x, 21], [x, 54]]);
+    positions.push([16, 24], [48, 24], [585, 30.5]); // heal, refresh, reroll
+    try {
+      const visible = source.navigationBatch();
+      setSpoilerFree(true);
+      const cards = Object.keys(atlas).filter(k => k.startsWith("spell:card/"));
+      expect(new Set(cards.map(key => applySpoilerFree(key, atlas)))).toEqual(new Set(["spell:_unidentified"]));
+      source.__drawViewport(ctx, itemAt(x0, y0), viewport);
+      expect(draw.mock.calls.map(call => call.slice(1))).toEqual(positions.map(([x, y]) =>
+        [icon.x, icon.y, 16, 16, x - x0, y - y0, 16, 16]));
+      const tile = createCanvas(512, 512).getContext("2d");
+      const tileDraw = vi.spyOn(tile, "drawImage");
+      vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValueOnce(tile as any);
+      await new Promise(resolve => source.downloadTileStart({ tile: { level: 10, x: 0, y: 0 }, finish: resolve }));
+      expect(tileDraw).toHaveBeenCalledTimes(positions.length);
+      expect(tileDraw.mock.calls.map(call => call.slice(1))).toEqual(expect.arrayContaining(positions.map(([x, y]) =>
+        [icon.x, icon.y, 16, 16, (x - x0) / 2, (y - y0) / 2, 8, 8])));
+      const hidden = source.navigationBatch();
+      expect([...hidden.vertices.slice(0, positions.length * 8)]).toEqual(positions.flatMap(([x, y]) =>
+        [x - x0, y - y0, 16, 16, icon.x, icon.y, 16, 16]));
+      setSpoilerFree(false);
+      expect(source.navigationBatch().vertices).toEqual(visible.vertices);
+    } finally {
+      setSpoilerFree(false);
+      source.destroy();
     }
   });
 

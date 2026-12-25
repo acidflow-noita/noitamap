@@ -98,9 +98,18 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
     const isTaikasauva = table ? !!table.rotated[id] : !!item?.poi?.isTaikasauva;
     const w = table ? table.coordinates[offset + 2] : item!.w;
     const h = table ? table.coordinates[offset + 3] : item!.h;
-    const osdX = table ? table.coordinates[offset] : item!.osdX;
-    const osdY = table ? table.coordinates[offset + 1] : item!.osdY;
+    let osdX = table ? table.coordinates[offset] : item!.osdX;
+    let osdY = table ? table.coordinates[offset + 1] : item!.osdY;
     const replaced = atlasKeyScrubbed !== rootKey;
+    if (replaced) {
+      // Anchor the generic icon at the original frame's centre. A card's
+      // pickup point is nine pixels below its centre, right at the shelf.
+      const original = atlas[rootKey];
+      osdX += w / 2 - (original?.ox ?? w / 2);
+      osdY += h / 2 - (original?.oy ?? h / 2);
+      // The machine's top 17 rows are transparent space for the price.
+      if (rootKey === 'building:perk_reroll') osdY += 17 / 2;
+    }
     drawMarkerLayers(atlas, replaced ? atlasKeyScrubbed : sprite, replaced, isTaikasauva, w, h, osdX, osdY,
       originX, originY, bx, by, drawScale, minPixels, emit);
   }
