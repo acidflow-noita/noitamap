@@ -499,8 +499,7 @@ async function runDynamicMapRequest(
           addBakedWorlds(viewer, probe, myToken);
         }
         bakedAlreadyPainted = true;
-        // Hide live-render controls as soon as the bake is selected; fetching
-        // generation.json must not leave a disabled switch visible in between.
+        // Mark the displayed terrain as baked while its metadata loads.
         window.dispatchEvent(new CustomEvent("bakedSeedChange", { detail: {
           baked: true, fullPixelsBaked: probe.fullPixelsBaked,
         } }));
@@ -603,9 +602,7 @@ async function runDynamicMapRequest(
     if (!noBaked && !bakedData?.probe.baked && isInstantTerrainEnabled()) {
       prewarmMapPresentation(ngPlus ? "ng-plus" : gameMode, (viewer.viewer ?? viewer).__regularBackground);
     }
-    // UI hooks (spoiler-free toggle) need to know when the view is served
-    // from baked pyramids: identities are flattened into the pixels there,
-    // so spoiler-free cannot work and the toggle gets disabled.
+    // Keep the loading strip and marker controls in sync with the selected terrain.
     window.dispatchEvent(new CustomEvent("bakedSeedChange", { detail: {
       baked: !!bakedData?.probe?.baked,
       fullPixelsBaked: bakedData?.probe.baked === true && bakedData.probe.fullPixelsBaked,

@@ -95,7 +95,8 @@ describe("full-pixel mode", () => {
     expect((await loadTelescopeModules()).fork).toBe('full');
     expect(telescopeCacheKey('42-all')).toBe(telescopeCacheKey('42-all', true));
     clearRetiredMapSettings();
-    expect(removeItem.mock.calls.flat()).toEqual(['noitamap-hd-renderer','noitamap-simplistic-background']);
+    expect(removeItem.mock.calls.flat()).toEqual(['hd-renderer', 'simplistic-background', 'light-mode',
+      'spoiler-free', 'skip-creatures', 'portal-animations', 'classic-first'].map(key => 'noitamap-' + key));
   });
   it('does not opt native code into live rendering without a browser window', async () => {
     vi.stubGlobal('window', undefined);
@@ -120,6 +121,9 @@ describe("full-pixel mode", () => {
       expect(shouldUseBakedTerrain("?pds=1")).toBe(true);
       expect(shouldUseBakedTerrain("?se=42")).toBe(true);
       expect(shouldUseBakedTerrain("?nb=1")).toBe(false);
+      expect(shouldUseBakedTerrain("?ds=1&sf=1")).toBe(false);
+      expect(shouldUseBakedTerrain("?m=dngp&ds=1&cr=0")).toBe(false);
+      expect(shouldUseBakedTerrain("?m=dn&w=1&pa=0")).toBe(true);
     }
   });
   it("selects a complete matching main-thread fork", async () => {

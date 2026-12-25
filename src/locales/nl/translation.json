@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Alleen de hoofdwereld",
-    "content": "Laad alleen de hoofdwereld. Slaat oost/west parallelle werelden over (zowel de statische achtergrond als de dynamische POI's). Vermindert het geheugengebruik op mobiele apparaten/apparaten met weinig RAM. Standaard ingeschakeld op kleine schermen."
+    "content": "Laad alleen de hoofdwereld om geheugen te besparen. Standaard laadt de kaart ook de parallelle werelden in het oosten en westen."
   },
   "alchemy": {
     "ap": {

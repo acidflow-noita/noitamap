@@ -36,14 +36,14 @@ it.each([390, 768, 1280])('keeps creature visibility independent of light mode a
   setScreen(width);
   const { isLightMode } = await import('../src/light-mode');
   const { isSkipCreatures } = await import('../src/skip-creatures');
-  expect(isLightMode()).toBe(width <= 768);
+  expect(isLightMode()).toBe(false);
   expect(isSkipCreatures()).toBe(false);
 });
 
-it.each(['0', '1'])('honours a saved creature preference of %s on phones', async stored => {
+it.each(['0', '1'])('ignores a retired creature preference of %s on phones', async stored => {
   setScreen(390, stored);
   const { isSkipCreatures } = await import('../src/skip-creatures');
-  expect(isSkipCreatures()).toBe(stored === '1');
+  expect(isSkipCreatures()).toBe(false);
 });
 
 it('keeps the map and its creature switch usable when storage is denied', async () => {

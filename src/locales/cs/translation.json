@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Pouze hlavní svět",
-    "content": "Načtěte pouze hlavní svět. Přeskočí východní/západní paralelní světy (statické pozadí i dynamická POI). Snižuje využití paměti na mobilních zařízeních / zařízeních s nízkou RAM. Ve výchozím nastavení na malých obrazovkách zapnuto."
+    "content": "Načtením pouze hlavního světa ušetříte paměť. Ve výchozím nastavení se načtou i paralelní světy na východě a západě."
   },
   "alchemy": {
     "ap": {

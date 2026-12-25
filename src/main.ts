@@ -1619,38 +1619,16 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   // Handle spoiler-free toggle — reload page to re-render all tiles
   // (same approach as renderer toggle, OSD tile cache can't be selectively invalidated)
   const spoilerFreeToggle = document.getElementById("spoilerFreeToggle") as HTMLInputElement | null;
-  const updateSpoilerControlVisibility = (baked: boolean) => {
-    const label = document.querySelector<HTMLElement>('label[for="spoilerFreeToggle"]');
-    if (!spoilerFreeToggle || !label) return;
-    spoilerFreeToggle.checked = isSpoilerFree();
-    spoilerFreeToggle.hidden = baked;
-    spoilerFreeToggle.disabled = baked;
-    label.hidden = baked;
-    label.style.display = baked ? "none" : "";
-    label.style.pointerEvents = "";
-    label.setAttribute("data-i18n-content", "spoilerFree.content");
-    label.setAttribute("data-bs-content", i18next.t("spoilerFree.content") as string);
-    const popover = bootstrap.Popover.getInstance(label);
-    popover?.dispose();
-    if (!baked) new bootstrap.Popover(label);
-  };
   const skipCreaturesToggle = document.querySelector<HTMLInputElement>("#skipCreaturesToggle");
   function syncMarkerControls(baked: boolean) {
     bakedViewActive = baked;
     loadingProgress.setBaked(baked);
-    updateSpoilerControlVisibility(baked);
+    // Both switches remain available on a Daily. Turning one on opens the
+    // same seed with live markers because the published sprites are fixed.
+    if (spoilerFreeToggle) spoilerFreeToggle.checked = isSpoilerFree();
+    if (skipCreaturesToggle) skipCreaturesToggle.checked = isSkipCreatures();
     const seed = document.querySelector<HTMLInputElement>("#dynamicSeedInput");
     if (seed && !classicLocked) seed.style.webkitTextSecurity = isSpoilerFree() ? "disc" : "none";
-    if (!skipCreaturesToggle) return;
-    skipCreaturesToggle.checked = isSkipCreatures();
-    skipCreaturesToggle.disabled = baked;
-    const host = document.getElementById("skipCreaturesPopover");
-    if (!host) return;
-    const contentKey = baked ? "spoilerFree.unavailableDaily" : "skipCreatures.content";
-    host.dataset.i18nContent = contentKey;
-    host.dataset.bsContent = i18next.t(contentKey, { feature: i18next.t("skipCreatures.title") });
-    bootstrap.Popover.getInstance(host)?.dispose();
-    new bootstrap.Popover(host);
   }
   syncMarkerControls(isBakedSeedView());
   window.addEventListener("bakedSeedChange", () => syncMarkerControls(isBakedSeedView()));

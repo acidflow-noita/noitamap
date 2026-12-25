@@ -1,4 +1,5 @@
 import type { AppState } from '../app';
+import { mapSettingKeys, normalizeMapSettings } from '../map-settings';
 import { applyClassicLock } from '../start-map';
 
 import { asMapName, NG_PLUS_MAP, ngPlusForMap, type MapName } from './tile_data';
@@ -43,7 +44,7 @@ export interface URLState extends Partial<AppState> {
  * Desired URL param order: x, y, z (zoom), m (map), se (seed), ds (daily seed), o (overlays), s (sidebar), c (canvas), poi (targetPoiId), q (search), f (filters), sr (seed report), u (unlocks descriptor / mod payload)
  * Short params used for encoding, decoder accepts both short and long names
  */
-const PARAM_ORDER = ['x', 'y', 'z', 'm', 'se', 'ds', 'ng', 'o', 's', 'c', 'poi', 'spawn', 'q', 'f', 'sr', 'u', 'p', 'sun'];
+export const PARAM_ORDER = ['x', 'y', 'z', 'm', 'se', 'ds', 'ng', 'o', 's', 'c', 'poi', 'spawn', 'q', 'f', 'sr', 'u', 'p', 'sun', ...mapSettingKeys];
 
 /** Only local creature IDs belong in this parameter, never paths or URLs. */
 export function normalizeSpawnCreatureId(value: string | null | undefined): string | undefined {
@@ -58,6 +59,7 @@ export function normalizeSpawnCreatureId(value: string | null | undefined): stri
  * Also cleans up old long param names, replacing them with short versions
  */
 export function reorderParams(url: URL): void {
+  normalizeMapSettings(url.searchParams);
   const params: [string, string][] = [];
 
   // Map old param names to new short names for cleanup
@@ -212,8 +214,10 @@ export function parseURL(href = window.location.toString()): URLState {
  * Reading a link, a mod handoff or a different run always uses its own URL. */
 export function openingURL(): URLState {
   const url = new URL(window.location.href);
-  if (applyClassicLock(url) && url.href !== window.location.href)
-    window.history.replaceState(window.history.state, '', url);
+  const entry = { ...window.history.state };
+  normalizeMapSettings(url.searchParams);
+  applyClassicLock(url, entry);
+  if (url.href !== window.location.href) window.history.replaceState(entry, '', url);
   const route = parseURL(url.href);
   try {
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
@@ -280,7 +284,7 @@ export function updateURL(data: AppState) {
   const { x, y, zoom } = data.pos;
   const mapCamera = { x, y, zoom, map: data.map, se: url.searchParams.get('se'),
     ds: url.searchParams.get('ds'), ng: url.searchParams.get('ng') };
-  window.history.replaceState({ mapCamera }, '', url.toString());
+  window.history.replaceState({ ...window.history.state, mapCamera }, '', url.toString());
 }
 
 /**

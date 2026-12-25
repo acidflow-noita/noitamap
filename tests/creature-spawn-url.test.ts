@@ -109,7 +109,7 @@ describe('shared creature spawn selection', () => {
     ['dy', 'dynamic-main-branch', 0],
     ['dngp', NG_PLUS_MAP, 3],
   ] as const)('keeps the creature, seed and selected level in the %s share link', (short, map, level) => {
-    history.replaceState(null, '', original.replace('m=dy', 'm=' + short));
+    history.replaceState(null, '', original.replace('m=dy', 'm=' + short + '&w=1&sf=1&cr=0&pa=0'));
     updateURLWithCreatureSpawn('thundermage');
     // Exercise the real share builder without starting the application or OSD.
     const source = readFileSync('src/main.ts', 'utf8');
@@ -133,6 +133,9 @@ describe('shared creature spawn selection', () => {
     };
     const share = new Function(...Object.keys(dependencies), `${js}\nreturn getShareUrl;`)(...Object.values(dependencies));
     history.replaceState(null, '', share('shared-creature'));
+    expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({
+      w: '1', sf: '1', cr: '0', pa: '0', f: 'w,s',
+    });
     expect(parseURL()).toMatchObject({
       map, ngPlus: level || undefined, spawnCreatureId: 'thundermage', targetPoiId: 'shared-creature',
       seed: 789, dailySeed: true, overlays: ['biomeBoundaries'],

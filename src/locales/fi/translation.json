@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Vain päämaailma",
-    "content": "Lataa vain päämaailma. Ohittaa idän/lännen rinnakkaismaailmat (sekä staattisen taustan että dynaamiset POI-kohteet). Vähentää muistin käyttöä mobiililaitteissa / vähän RAM-laitteita. Käytössä oletuksena pienillä näytöillä."
+    "content": "Säästä muistia lataamalla vain päämaailma. Oletuksena kartta lataa myös itäisen ja läntisen rinnakkaismaailman."
   },
   "alchemy": {
     "ap": {

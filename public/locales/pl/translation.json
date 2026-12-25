@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Tylko główny świat",
-    "content": "Załaduj tylko główny świat. Pomija równoległe światy wschód/zachód (zarówno statyczne tło, jak i dynamiczne punkty POI). Zmniejsza zużycie pamięci na urządzeniach mobilnych/urządzeniach o małej ilości pamięci RAM. Domyślnie włączone na małych ekranach."
+    "content": "Wczytaj tylko główny świat, aby oszczędzić pamięć. Domyślnie mapa wczytuje też światy równoległe na wschodzie i zachodzie."
   },
   "alchemy": {
     "ap": {

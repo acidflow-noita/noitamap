@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Somente mundo principal",
-    "content": "Carregue apenas o mundo principal. Ignora mundos paralelos leste/oeste (tanto o plano de fundo estático quanto os POIs dinâmicos). Reduz o uso de memória em dispositivos móveis/com pouca RAM. Ativado por padrão em telas pequenas."
+    "content": "Carregue apenas o mundo principal para usar menos memória. Por padrão, o mapa também carrega os mundos paralelos a leste e a oeste."
   },
   "alchemy": {
     "ap": {

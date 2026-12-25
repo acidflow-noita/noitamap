@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Endast huvudvärlden",
-    "content": "Ladda bara huvudvärlden. Hoppar över öst/väst parallella världar (både den statiska bakgrunden och dynamiska POI). Minskar minnesanvändning på mobila/låg-RAM-enheter. På som standard på små skärmar."
+    "content": "Ladda bara huvudvärlden för att spara minne. Som standard laddar kartan även parallellvärldarna i öster och väster."
   },
   "alchemy": {
     "ap": {

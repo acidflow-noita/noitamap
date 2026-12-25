@@ -43,8 +43,7 @@ async function start(){
     publish({status:overlay.stats().suspended?'waiting':'loading',stats:overlay.stats()});
   } catch(error){if(ticket===revision)fail(error);}
 }
-/** Follows the persisted "Animated portals" performance setting (default on).
- * Persistence lives in ../portal-animations; this only drives the renderer. */
+/** Follows the current map URL, including changes made without a reload. */
 export function setPortalGPUEnabled(enabled:boolean):void {
   if(state.enabled===enabled)return;
   publish({enabled,error:null,stats:null,status:enabled?'waiting':'off'});

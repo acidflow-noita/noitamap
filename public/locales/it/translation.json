@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Solo mondo principale",
-    "content": "Carica solo il mondo principale. Salta i mondi paralleli est/ovest (sia lo sfondo statico che i PDI dinamici). Riduce l'utilizzo della memoria su dispositivi mobili/con poca RAM. Attivo per impostazione predefinita su schermi piccoli."
+    "content": "Carica solo il mondo principale per risparmiare memoria. Per impostazione predefinita la mappa carica anche i mondi paralleli a est e a ovest."
   },
   "alchemy": {
     "ap": {

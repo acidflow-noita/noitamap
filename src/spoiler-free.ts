@@ -6,17 +6,13 @@
  * - Spell sprites → spell:_unidentified, label "Spell"
  * - Everything else → spell:_unidentified, label "Something"
  * - Popups show no detailed data (no spells, materials, contents, etc.)
- * - Persisted in localStorage, off by default
  */
 
+import { mapSetting, writeMapSetting } from './map-settings';
 import { isBakedSeedView, onBakedSeedChange } from "./baked-seed-view";
 export { isBakedSeedView, setBakedSeedView } from "./baked-seed-view";
 
-const STORAGE_KEY = "noitamap-spoiler-free";
-
-// Default to OFF — users who want to hide spoilers toggle it on
-const stored = localStorage.getItem(STORAGE_KEY);
-let _enabled: boolean = stored === null ? false : stored === "1";
+let _enabled = mapSetting('sf');
 
 const _listeners: ((enabled: boolean) => void)[] = [];
 
@@ -26,7 +22,7 @@ export function isSpoilerFree(): boolean {
 
 export function setSpoilerFree(enabled: boolean): void {
   _enabled = enabled;
-  localStorage.setItem(STORAGE_KEY, enabled ? "1" : "0");
+  writeMapSetting('sf', enabled);
   _sfCache.clear(); // invalidate cache on change
   for (const fn of _listeners) fn(isSpoilerFree());
 }

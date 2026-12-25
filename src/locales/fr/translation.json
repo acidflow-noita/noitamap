@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Monde principal uniquement",
-    "content": "Chargez uniquement le monde principal. Ignore les mondes parallèles est/ouest (à la fois l’arrière-plan statique et les POI dynamiques). Réduit l'utilisation de la mémoire sur les appareils mobiles/à faible RAM. Activé par défaut sur les petits écrans."
+    "content": "Chargez uniquement le monde principal pour économiser de la mémoire. Par défaut, la carte charge aussi les mondes parallèles à l’est et à l’ouest."
   },
   "alchemy": {
     "ap": {

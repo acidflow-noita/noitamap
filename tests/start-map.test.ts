@@ -41,8 +41,7 @@ it('switches immediately to Classic and restores the requested seed at the same 
 it.each(['', 'm=dy&ds=1&se=1&nb=1', 'map=regular-beta', 'm=dn', 'm=dngp&ng=3&se=3332',
   'se=0', 'seed=99', 'ds=1', 'src=mod&m=dy&se=99', 'x=42&y=-50&z=100', 'sr=1'])(
   'locks opening and reloading %s before parsing the requested seed', query => {
-    localStorage.setItem('noitamap-classic-first', '1');
-    history.replaceState(null, '', '/?' + query);
+    history.replaceState(null, '', '/?cl=1&' + query);
     const state = openingURL();
     expect(state).toMatchObject({map:'regular-main-branch', seed:undefined, dailySeed:undefined, ngPlus:undefined, seedReportOpen:false});
     expect(parseURL()).toEqual(state);
@@ -61,23 +60,24 @@ it.each(['m=dy', 'map=regular-beta', 'm=dn', 'm=dngp&ng=3', 'se=0', 'ds=1', 'src
   },
 );
 
-it('leaves Daily working when storage is unavailable', () => {
+it('changes the Classic lock even when storage is unavailable', () => {
   const denied = () => { throw new Error('blocked'); };
   vi.stubGlobal('localStorage', { getItem: denied, setItem: denied });
   const input = setting();
   input.click();
-  expect(input.checked).toBe(false);
-  expect(input.disabled).toBe(true);
+  expect(input.checked).toBe(true);
+  expect(input.disabled).toBe(false);
+  expect(classicFirst()).toBe(true);
+  input.click();
   expect(classicFirst()).toBe(false);
-  expect(openingURL().map).toBeUndefined();
+  expect(openingURL().map).toBe('dynamic-main-branch');
 });
 
 it.each(['', '?m=dy&se=138039348', '?ds=1'])('avoids early Daily requests when Classic is locked on %s', search => {
   const startup = readFileSync('index.html', 'utf8').split('<script').find(s => s.includes('__noitamapInitialDaily'))!;
   const script = startup.slice(startup.indexOf('>') + 1, startup.indexOf('</script>'));
   const fetch = vi.fn();
-  localStorage.setItem('noitamap-classic-first', '1');
-  history.replaceState(null, '', '/' + search);
+  history.replaceState(null, '', '/?cl=1&' + search.slice(1));
   runInNewContext(script, { window: {}, location, URLSearchParams, localStorage, fetch });
   expect(fetch).not.toHaveBeenCalled();
 });

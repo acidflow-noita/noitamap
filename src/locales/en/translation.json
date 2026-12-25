@@ -5431,7 +5431,7 @@
   },
   "mainWorldOnly": {
     "title": "Main world only",
-    "content": "Only load the main world. Skips east/west parallel worlds (both the static background and dynamic POIs). Reduces memory use on mobile / low-RAM devices. On by default on small screens."
+    "content": "Load only the main world to use less memory. By default, the map also loads the east and west parallel worlds."
   },
   "skipCreatures": {
     "title": "Don't add creatures",

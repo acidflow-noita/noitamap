@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Nur Hauptwelt",
-    "content": "Laden Sie nur die Hauptwelt. Überspringt Ost-/West-Parallelwelten (sowohl den statischen Hintergrund als auch die dynamischen POIs). Reduziert den Speicherverbrauch auf Mobilgeräten/Geräten mit wenig RAM. Auf kleinen Bildschirmen standardmäßig aktiviert."
+    "content": "Lade nur die Hauptwelt, um Speicher zu sparen. Standardmäßig lädt die Karte auch die Parallelwelten im Osten und Westen."
   },
   "alchemy": {
     "ap": {

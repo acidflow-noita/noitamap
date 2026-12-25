@@ -52,13 +52,12 @@ describe('GPU-only portal renderer driven by the performance setting',()=>{
     installPortalAnimations(viewer(),{...seed,pixelScenesByPW:{'0,0':[]}},['sun','dark_sun']);
     expect(runtime.sun).toHaveBeenCalledTimes(count);
   });
-  it('is on by default and persists the setting when switched',()=>{
-    const storage=(globalThis as any).localStorage as Storage|undefined;
+  it('is on by default and updates only the current URL',()=>{
     expect(isPortalAnimations()).toBe(true);
     setPortalAnimations(false);expect(isPortalAnimations()).toBe(false);
-    if(storage)expect(storage.getItem('noitamap-portal-animations')).toBe('0');
+    expect(new URLSearchParams(location.search).get('pa')).toBe('0');
     setPortalAnimations(true);expect(isPortalAnimations()).toBe(true);
-    if(storage)expect(storage.getItem('noitamap-portal-animations')).toBe('1');
+    expect(new URLSearchParams(location.search).has('pa')).toBe(false);
   });
   it('does not load resources or construct a renderer when a map opens while the toggle is off',async()=>{
     installPortalAnimations(viewer(),seed);await Promise.resolve();

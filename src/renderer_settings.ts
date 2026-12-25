@@ -1,3 +1,5 @@
+import { mapSetting } from './map-settings';
+
 const RENDERER_STORAGE_KEY = 'noitamap-renderer';
 
 export type RendererType = 'canvas' | 'webgl';
@@ -55,13 +57,14 @@ export function isGLTerrainEnabled(): boolean {
   return fullPixelTerrainForBake;
 }
 
-// Older clients could persist an approximate renderer or a flat background.
-// Clear only those obsolete preferences. No rendering decision reads them.
+/** Retire only old map preferences. Leave unlocks, language, credentials
+ * and cached map assets alone, even when a URL specifies their replacements. */
 export function clearRetiredMapSettings(): void {
-  try {
-    localStorage.removeItem('noitamap-hd-renderer');
-    localStorage.removeItem('noitamap-simplistic-background');
-  } catch { /* Private windows can deny access to storage. */ }
+  for (const key of ['hd-renderer', 'simplistic-background', 'light-mode', 'spoiler-free',
+    'skip-creatures', 'portal-animations', 'classic-first']) {
+    try { localStorage.removeItem('noitamap-' + key); } catch { /* Storage is optional. */ }
+  }
+  try { sessionStorage.removeItem('noitamap-before-classic'); } catch { /* Storage is optional. */ }
 }
 
 /** GPU pixels at the requested display resolution, independent of the offline
@@ -84,5 +87,7 @@ export function setFullPixelTerrainForBake(enabled: boolean): void {
 
 /** Baked pixels do not require live full-pixel generation to be enabled. */
 export function shouldUseBakedTerrain(search: string): boolean {
-  return !new URLSearchParams(search).has("nb");
+  const params = new URLSearchParams(search);
+  // Published tiles already contain visible creatures and item identities.
+  return !params.has('nb') && !mapSetting('sf', params) && !mapSetting('cr', params);
 }

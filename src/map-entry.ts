@@ -1,5 +1,6 @@
 import { AppOSD, type ZoomPos } from './app_osd';
 import { isDynamicMap, startMapVersionCheck } from './data_sources/tile_data';
+import { watchMapSettings } from './map-settings';
 import { openingURL } from './data_sources/url';
 import { generationToken, startInitialDaily } from './initial-daily';
 import { clearRetiredMapSettings, getStoredRenderer, isInstantTerrainEnabled } from './renderer_settings';
@@ -27,6 +28,7 @@ startWhenReady(async () => {
   if (!await handoff) return;
   clearRetiredMapSettings();
   const route = openingURL();
+  watchMapSettings();
   const mount = assertElementById('osContainer', HTMLElement);
   // Ownership is settled. Overlap the existing version probes with the module
   // requests and viewer setup so more static tiles get their final URLs.

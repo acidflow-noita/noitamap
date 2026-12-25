@@ -1,21 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 beforeEach(() => {
-  // Isolate the persisted preference. Vitest 3 / Node 26's global storage
-  // getter is not browser storage, even under its jsdom environment.
-  const values = new Map<string, string>();
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => { values.set(key, String(value)); },
-    removeItem: (key: string) => { values.delete(key); },
-    clear: () => values.clear(),
-  });
+  history.replaceState(null, '', '/');
   vi.resetModules();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => history.replaceState(null, '', '/'));
 describe("baked seed spoiler preference", () => {
   it("keeps visible baked creatures searchable and clickable without forgetting the live preference", async () => {
-    localStorage.setItem("noitamap-skip-creatures", "1");
+    history.replaceState(null, '', '/?cr=0');
     const { isSkipCreatures, onSkipCreaturesChange } = await import("../src/skip-creatures");
     const changed = vi.fn();
     onSkipCreaturesChange(changed);
@@ -24,14 +16,14 @@ describe("baked seed spoiler preference", () => {
     change(true);
     change(true);
     expect(isSkipCreatures()).toBe(false);
-    expect(localStorage.getItem("noitamap-skip-creatures")).toBe("1");
+    expect(location.search).toBe('?cr=0');
     change(false);
     expect(isSkipCreatures()).toBe(true);
     expect(changed.mock.calls).toEqual([[false], [true]]);
   });
 
-  it("suspends rather than erases the saved preference on a baked seed", async () => {
-    localStorage.setItem("noitamap-spoiler-free", "1");
+  it("keeps the URL flag while a baked layer is still displayed", async () => {
+    history.replaceState(null, '', '/?sf=1');
     const policy = await import("../src/spoiler-free");
     const changed = vi.fn();
     policy.onSpoilerFreeChange(changed);
@@ -39,7 +31,7 @@ describe("baked seed spoiler preference", () => {
     policy.setBakedSeedView(true);
     expect(policy.isSpoilerFree()).toBe(false);
     expect(policy.isBakedSeedView()).toBe(true);
-    expect(localStorage.getItem("noitamap-spoiler-free")).toBe("1");
+    expect(location.search).toBe('?sf=1');
     expect(policy.applySpoilerFree("wand:secret", { "wand:handgun": {} })).toBe(
       "wand:secret",
     );

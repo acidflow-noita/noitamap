@@ -173,10 +173,8 @@
       (() => {
         const params = new URLSearchParams(location.search);
         const map = params.get("m");
-        // Match the Classic lock in start-map.ts before any Daily requests.
-        try {
-          if (localStorage.getItem("noitamap-classic-first") === "1") return;
-        } catch { /* The default Daily also works without storage. */ }
+        // Match the Classic lock and live-only marker settings before fetching tiles.
+        if (params.get("cl") === "1" || params.get("sf") === "1" || params.get("cr") === "0") return;
         const daily = !location.search || (["1", "true"].includes(params.get("ds")) &&
           [null, "dy", "dynamic-main-branch"].includes(map) && !params.has("nb"));
         const pinned = params.get("se") ?? params.get("seed");
@@ -578,7 +576,7 @@
                         data-i18n-title="mainWorldOnly.title"
                         data-bs-title="Main world only"
                         data-i18n-content="mainWorldOnly.content"
-                        data-bs-content="Only load the main world. Skips east/west parallel worlds (both the static background and dynamic POIs). Reduces memory use on mobile / low-RAM devices. On by default on small screens."
+                        data-bs-content="Load only the main world to use less memory. By default, the map also loads the east and west parallel worlds."
                       >
                         <div class="switch">
                           <input type="checkbox" role="switch" switch id="lightModeToggle" autocomplete="off" />

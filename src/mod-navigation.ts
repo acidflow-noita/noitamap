@@ -64,8 +64,8 @@ export function createModNavigation(options: ModNavigationOptions) {
       const current = new URL(options.href()), parsed = parseModNavigation(href, current.origin);
       if (!parsed) return false;
       const { url } = parsed;
-      const state = applyClassicLock(url) ? { ...parseURL(url.href), map: 'regular-main-branch' as const } : parsed.state;
       const next = mergeModNavigation(current, url), request = ++epoch;
+      const state = applyClassicLock(next) ? { ...parseURL(next.href), map: 'regular-main-branch' as const } : parsed.state;
       const previousState = parseURL(current.href);
       const gameChanged = state.map !== options.getMap() || state.seed !== previousState.seed
         || state.ngPlus !== previousState.ngPlus

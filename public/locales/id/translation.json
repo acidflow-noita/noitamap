@@ -4960,7 +4960,7 @@
   },
   "mainWorldOnly": {
     "title": "Dunia utama saja",
-    "content": "Hanya memuat dunia utama. Melewati dunia paralel timur/barat (latar belakang statis dan POI dinamis). Mengurangi penggunaan memori pada perangkat seluler/RAM rendah. Aktif secara default di layar kecil."
+    "content": "Muat hanya dunia utama untuk menghemat memori. Secara bawaan, peta juga memuat dunia paralel di timur dan barat."
   },
   "alchemy": {
     "ap": {
