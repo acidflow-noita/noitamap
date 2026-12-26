@@ -1,7 +1,7 @@
 // The production renderer executes on real Mesa GLES. Only browser canvas/event
 // and upload adapters live here; no browser, game, or animation loop is started.
 import { nativeSunGL } from './native-sun-gl.mjs';
-import koffi from 'koffi';
+import { loadGLES } from '../../build_scripts/native-gles.mjs';
 
 export function nativeLiquidGL() {
   const native = nativeSunGL();
@@ -28,7 +28,7 @@ export function nativeLiquidGL() {
     };
     gl[`delete${name}`] = id => { live[name].delete(id); return del(id); };
   }
-  const lib = koffi.load('libGLESv2.so.2');
+  const lib = loadGLES();
   const fence = lib.func('void *glFenceSync(uint condition,uint flags)');
   const wait = lib.func('uint glClientWaitSync(void *sync,uint flags,uint64 timeout)');
   const deleteSync = lib.func('void glDeleteSync(void *sync)');

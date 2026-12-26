@@ -2,7 +2,7 @@ import { generateDynamicMap, releaseParallelWorlds } from "../../src/telescope/t
 import { SharedInstantTerrainResources } from "../../src/telescope/shared-instant-terrain";
 import { createLiquidSurfacePainter, findLiquidSurfaces, loadLiquidMaterialIds } from "../../src/telescope/liquid-surfaces";
 import { createPlaneOwnership } from "../../src/telescope/terrain-policy";
-import { GLTerrainRenderer } from "noita-telescope-full-pixels/gl/terrain_renderer.js";
+import { GLTerrainRenderer } from "../../src/telescope/terrain-renderer";
 import { GENERATOR_CONFIG } from "noita-telescope-full-pixels/generator_config.js";
 import { buildEngineResources } from "noita-telescope-full-pixels/gl/engine_resources.js";
 
@@ -14,6 +14,7 @@ export async function run() {
     lut: { recolorMaterials: true, clearSpawnPixels: true } });
   const engine = buildEngineResources(gen.tileLayers, gen.biomeData, GENERATOR_CONFIG, 70);
   const ids = await loadLiquidMaterialIds(), surfaces = findLiquidSurfaces(engine.lattice, ids, 70);
+  if (!renderer.program) throw Error("Missing native liquid query program");
   const { gl } = renderer, maskUniform = gl.getUniformLocation(renderer.program, "u_liquidMaskOut");
   if (maskUniform === null || maskUniform === -1) throw new Error("Missing native liquid mask query uniform");
   const read = (x: number, y: number, width: number, height: number, plane: -1 | 0 | 1, mask: boolean,
@@ -30,6 +31,8 @@ export async function run() {
       finally { gl.uniform1i(maskUniform, 0); gl.uniform1i(renderer.uniforms.u_materialIdOut, 0); }
     }
     if (gl.getError()) throw new Error("Native liquid query shader error");
+    if (!canvas || !('__nativeGlesPixels' in canvas) || !(canvas.__nativeGlesPixels instanceof Uint8ClampedArray))
+      throw Error("Native liquid pixels are unavailable");
     return new Uint8ClampedArray(canvas.__nativeGlesPixels);
   };
   const decode = (bytes: Uint8ClampedArray) => Int16Array.from({ length: bytes.length / 4 },

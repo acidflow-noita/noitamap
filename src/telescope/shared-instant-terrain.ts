@@ -1,33 +1,26 @@
 import { cachedTerrainUpload, type TerrainGridReady } from "./terrain-upload-cache";
 import { compileMaterialGrid, type MaterialTables } from './compiled-material-grid';
 import * as latticeTables from 'noita-telescope-full-pixels/engine_resolve/lattice_builder.js';
-import { buildTerrainResources } from "noita-telescope-full-pixels/gl/terrain_resources.js";
-import {
-  buildChunkIndirection,
-  BIOME_MAP_HEIGHT,
-} from "noita-telescope-full-pixels/gl/indirection.js";
+import { buildTerrainResources, buildChunkIndirection, BIOME_MAP_HEIGHT } from "./terrain-resources";
 import {
   buildChunkTextures,
   buildNoiseTable512,
-} from "noita-telescope-full-pixels/gl/chunk_textures.js";
+  repeatChunkRow,
+} from "./terrain-chunks";
 import {
   buildEngineResources,
   buildEngineTable,
-  buildMatColorTable,
+  buildPlaneEngineChunks,
   buildSinHashAndGrids,
   surfaceNoisePhase,
-  ENGINE_MODE_FALLBACK,
-  ENGINE_MODE_TOPO0,
-  ENGINE_MODE_TOPO2,
-} from "noita-telescope-full-pixels/gl/engine_resources.js";
-import { BIOME_ENGINE } from "noita-telescope-full-pixels/engine_resolve/engine_data.js";
-import { FILL_LAYER_COLORS } from "noita-telescope-full-pixels/generator_config.js";
+} from "./terrain-engine";
+import { buildMatColorTable } from "./terrain-material-table";
 import {
   buildFillMaterialTable,
   buildPaletteMaterialTable,
   getMaterialAtlas,
   initMaterialAtlas,
-} from "noita-telescope-full-pixels/gl/material_atlas.js";
+} from "./terrain-material-atlas";
 import {
   createChunkTexture,
   createCoverageLatticeTexture,
@@ -46,7 +39,7 @@ import {
   createRegionAtlasTexture,
   createRegionMetaTexture,
   maxTextureSize,
-} from "noita-telescope-full-pixels/gl/textures.js";
+} from "./terrain-textures";
 import {
   getWorldCenter,
   getWorldSize,
@@ -63,42 +56,7 @@ import { insertPlantRows } from './plant-table';
 import { CEILING_PLANT_ID } from './pyramid-plants';
 import { earlyPlantScan, terrainPlants } from './terrain-plants';
 
-const slotsByColor = new Map<number, number>(
-  BIOME_ENGINE.map((biome: any, i: number) => [biome.color, i]),
-);
-
-/** The small half of upstream buildEngineResources. Coverage belongs to the
- * shared Wang lattice; biome selection belongs to the selected vertical map.
- * Keep flags identical to engine_resources.js, including empty/fill fallback. */
-export function buildPlaneEngineChunks(
-  pixels: Uint32Array,
-  covered: Uint8Array,
-): Uint16Array {
-  const chunks = new Uint16Array(pixels.length);
-  for (let i = 0; i < chunks.length; i++) {
-    const color = pixels[i] & 0xffffff;
-    const slot = slotsByColor.get(color);
-    const biome = slot !== undefined ? BIOME_ENGINE[slot] : null;
-    const empty =
-      !!biome &&
-      (biome.paintsNothing || (biome.topo === 0 && biome.bands.length === 0));
-    const fill = empty && !biome.paintsNothing && FILL_LAYER_COLORS.has(color);
-    let mode = ENGINE_MODE_FALLBACK;
-    if (biome && biome.supported && !fill)
-      mode =
-        biome.topo === 2
-          ? covered[i]
-            ? ENGINE_MODE_TOPO2
-            : ENGINE_MODE_FALLBACK
-          : ENGINE_MODE_TOPO0;
-    chunks[i] =
-      (slot ?? 0) |
-      (mode << 8) |
-      (biome && biome.noiseBiomeEdges ? 1 << 10 : 0) |
-      (empty && !fill ? 1 << 11 : 0);
-  }
-  return chunks;
-}
+export { buildPlaneEngineChunks, initMaterialAtlas };
 
 /** CPU preparation is transferable; interactive GPU presentation can upload it
  * on the UI context without running the lattice/atlas builders on that thread. */
@@ -119,7 +77,7 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
   const early = compile ? earlyPlantScan(opts.seed ?? 0, biomeData.pixels, opts.parallelPlants) : undefined;
   const native = compile
     ? compileMaterialGrid(layers, opts.generatorConfig ?? {}, width, BIOME_MAP_HEIGHT,
-        latticeTables as MaterialTables, undefined, early)
+        latticeTables as MaterialTables, undefined, early, liquidIds)
     : undefined;
   const engine = native
     ? { lattice: native.lattice, chunk: buildPlaneEngineChunks(biomeData.pixels, native.lattice.chunkCovered),
@@ -143,7 +101,7 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
   });
   flagWaterShores(engine.chunk, owners[1]);
   const liquids = packLiquidSurfaces(buildEngineTable(opts.seed ?? 0),
-    findLiquidSurfaces(engine.lattice, liquidIds, width), owners.map(o => o.owners), width, limit);
+    findLiquidSurfaces(engine.lattice, liquidIds, width, 0, native?.liquidRuns), owners.map(o => o.owners), width, limit);
   insertPlantRows(liquids, await plants, CEILING_PLANT_ID, limit);
   // The palette lookup closure is only used while building the atlas above.
   const { indexOf: _lookup, ...palette } = resources.palette;
@@ -313,18 +271,15 @@ export class SharedInstantTerrainResources {
       if (opts.worldCacheKey) this.materialLattice = engine.lattice;
       this.latticeBytes = engine.lattice.pairs
         ? engine.lattice.pairs.indices.byteLength + engine.lattice.pairs.data.byteLength : GW * GH * 6;
+      const base = buildChunkTextures(biomeData, width);
+      const fills = buildFillMaterialTable(atlas, biomeData, width);
       for (const plane of [0, -1, 1] as VerticalPlane[]) {
-        let map = biomeData;
-        if (plane !== 0) {
-          const pixels = new Uint32Array(width * BIOME_MAP_HEIGHT);
-          const row = plane < 0 ? 0 : BIOME_MAP_HEIGHT - 1;
-          for (let y = 0; y < BIOME_MAP_HEIGHT; y++)
-            pixels.set(
-              biomeData.pixels.subarray(row * width, (row + 1) * width),
-              y * width,
-            );
-          map = { pixels };
-        }
+        const row = plane < 0 ? 0 : BIOME_MAP_HEIGHT - 1;
+        const map = plane === 0 ? biomeData : { pixels: repeatChunkRow(biomeData.pixels, row) };
+        const legacy = plane === 0 ? base : {
+          width, height: BIOME_MAP_HEIGHT,
+          chunk: repeatChunkRow(base.chunk, row), fg: repeatChunkRow(base.fg, row),
+        };
         let covered = engine.lattice.chunkCovered;
         if (plane === 1 && hellRims?.length) {
           covered = covered.slice();
@@ -336,7 +291,6 @@ export class SharedInstantTerrainResources {
             : buildPlaneEngineChunks(map.pixels, covered);
         if (plane === 1)
           for (const i of elevatorInteriorCells(elevatorColumns, width)) chunks[i] |= ELEVATOR_AIR_FLAG;
-        const legacy = buildChunkTextures(map, width);
         const indirection =
           plane === 0
             ? resources.indirection
@@ -351,7 +305,7 @@ export class SharedInstantTerrainResources {
           fgMat: own(
             createFillMaterialTexture(
               gl,
-              buildFillMaterialTable(atlas, map, width),
+              plane === 0 ? fills : repeatChunkRow(fills, row),
               width,
             ),
           ),

@@ -8,7 +8,7 @@ import {
   revisionedAssetUrl,
 } from "./immutable-assets";
 
-const pending = new Map<boolean, Promise<WorkerScenes>>();
+const pending = new Map<boolean | 'placement', Promise<WorkerScenes>>();
 
 /** Seed-independent download/unpack is coalesced for the tab. No seed change
  * can invalidate it; rejected loads are retriable rather than cached forever. */
@@ -16,10 +16,21 @@ export function prepareSceneInputs(
   fullPixels: boolean,
   inline = false,
 ): Promise<WorkerScenes> {
-  const prior = pending.get(fullPixels);
+  const pack = packs[fullPixels ? "full" : "approx"];
+  const loadPlacement = inline && fullPixels && pack.loadPlacement;
+  const slot = loadPlacement ? 'placement' : fullPixels;
+  const prior = pending.get(slot);
   if (prior) return prior;
   const promise = (async () => {
-    const pack = packs[fullPixels ? "full" : "approx"];
+    if (loadPlacement) {
+      try {
+        const scenes = await loadPlacement();
+        const keys = scenes && Object.keys(scenes.data);
+        if (scenes?.fullPixels && scenes.version === 1 && keys?.length === pack.scenes &&
+            keys.every(key => Array.isArray(scenes.spawns[key])))
+          return scenes;
+      } catch { /* Fall through to the complete, verified scene pack. */ }
+    }
     const key = `prepared-scenes/${fullPixels ? "full" : "approx"}`;
     const url = () => revisionedAssetUrl(pack.url, provenance);
     if (!inline && fullPixels) {
@@ -53,9 +64,9 @@ export function prepareSceneInputs(
       throw new Error("Prepared scene fork/count mismatch");
     return scenes;
   })();
-  pending.set(fullPixels, promise);
+  pending.set(slot, promise);
   void promise.catch(() => {
-    if (pending.get(fullPixels) === promise) pending.delete(fullPixels);
+    if (pending.get(slot) === promise) pending.delete(slot);
   });
   return promise;
 }

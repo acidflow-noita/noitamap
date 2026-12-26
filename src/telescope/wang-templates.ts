@@ -1,4 +1,5 @@
 import { prepareAssetJobs } from "./background-idle";
+import { withWangPage } from './wang-page';
 
 /** A decoded Wang template is immutable and can be shared by multiple biomes. */
 export async function loadWangTemplates(
@@ -13,18 +14,19 @@ export async function loadWangTemplates(
     templates.set(cfg.wangFile, configs);
   }
   const failed = new Set<string>();
+  if (!templates.size) return;
   // Sharing these immutable source pixels is safe: each tileset builder
   // copies RGBA into its own RGB array before generating terrain. Decode
   // each unique template once, without allocating unused GPU bitmaps.
   const jobs = [...templates];
-  await prepareAssetJobs(jobs, async ([file, configs]) => {
+  await withWangPage(() => prepareAssetJobs(jobs, async ([file, configs]) => {
     try {
       const image = await loadPNG(file, { bitmap: false });
       for (const cfg of configs) cfg.wangData = image;
     } catch {
       failed.add(file);
     }
-  }, background);
+  }, background));
   const failures = Object.keys(GENERATOR_CONFIG)
     .filter(key => failed.has(GENERATOR_CONFIG[key].wangFile))
     .map(key => `FAIL: ${key} (${GENERATOR_CONFIG[key].wangFile})`);

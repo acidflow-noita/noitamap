@@ -10,6 +10,22 @@ export interface InstantClipView {
   height: number;
 }
 
+/** Only the main page needs an HTML canvas. Workers draw directly on
+ * OffscreenCanvas without publishing a synthetic document or window. */
+export function terrainSurface(width = 1, height = 1) {
+  if (typeof document === 'undefined') return new OffscreenCanvas(width, height);
+  const surface = document.createElement('canvas');
+  surface.width = width;
+  surface.height = height;
+  return surface;
+}
+
+export function terrain2D(surface: HTMLCanvasElement | OffscreenCanvas, options?: CanvasRenderingContext2DSettings) {
+  const context = surface.getContext('2d', options);
+  if (!context || !('putImageData' in context)) throw new Error('Terrain 2D context unavailable');
+  return context;
+}
+
 const MASK_PAGE_SIZE = 256;
 const MASK_CACHE_BYTES = 32 * 1024 * 1024;
 
@@ -23,7 +39,7 @@ export function createInstantClip(
   for (const mask of masks)
     index!.add(mask.x, mask.y, mask.x + mask.width, mask.y + mask.height);
   index?.finish();
-  const bitmaps = new Map<string, HTMLCanvasElement>();
+  const bitmaps = new Map<string, HTMLCanvasElement | OffscreenCanvas>();
   const identities = new WeakMap<Uint8Array, number>();
   let nextIdentity = 0;
   const identity = (bits: Uint8Array | undefined) => {
@@ -42,10 +58,8 @@ export function createInstantClip(
       bitmaps.set(key, canvas);
       return canvas;
     }
-    canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d")!;
+    canvas = terrainSurface(width, height);
+    const ctx = terrain2D(canvas);
     const image = ctx.createImageData(width, height);
     for (let row = 0; row < height; row++)
       for (let column = 0; column < width; column++) {
@@ -80,7 +94,7 @@ export function createInstantClip(
       return false;
     },
     draw(
-      ctx: CanvasRenderingContext2D,
+      ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
       image: CanvasImageSource,
       view: InstantClipView,
     ) {

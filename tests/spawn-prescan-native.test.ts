@@ -3,6 +3,7 @@ import { build } from 'vite';
 import { Worker } from 'node:worker_threads';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { referenceSpawnPrescan } from './helpers/spawn-prescan-reference';
 
 const root = resolve(import.meta.dirname, '..');
@@ -24,7 +25,7 @@ function run(bundle: string): Promise<any> {
 }
 
 it('preserves complete generated geometry, POIs and scenes across normal/restricted/daily/NG+/Nightmare/revisit cases', async () => {
-  const temporary = await mkdtemp('/tmp/noitamap-prescan-generation-');
+  const temporary = await mkdtemp(resolve(tmpdir(), 'noitamap-prescan-generation-'));
   try {
     const results = [];
     for (const reference of [true, false]) {

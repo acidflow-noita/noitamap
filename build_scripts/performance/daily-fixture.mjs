@@ -110,14 +110,17 @@ export function verifyDailyAsset(url, body) {
   throw Error('Baked fixture digest mismatch: ' + name.pathname);
 }
 
-/** Rewrite only the public Daily transports to the local snapshot. Using
+/** Rewrite the public Daily transports to the local snapshot. The separate
+ * synthetic mode keeps all remote HTTP requests on its local fixture. Using
  * Playwright routing here would disable the browser's entire HTTP cache and
  * invalidate the reload measurements. The production bundles stay unchanged. */
-export function installDailyTransport({ origin, path }) {
+export function installDailyTransport({ origin, path, synthetic = false }) {
   const remap = value => {
     try {
       const url = new URL(String(value), location.href);
-      if (!/^(?:daily-seed|(?:previous-)?daily-(?:left|middle|right))\.acidflow\.stream$/.test(url.hostname)) return value;
+      if (synthetic) {
+        if (url.origin === origin || !/^https?:$/.test(url.protocol)) return value;
+      } else if (!/^(?:daily-seed|(?:previous-)?daily-(?:left|middle|right))\.acidflow\.stream$/.test(url.hostname)) return value;
       return origin + path + url.hostname + url.pathname + url.search;
     } catch { return value; }
   };

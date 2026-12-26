@@ -1,5 +1,5 @@
-import { packMaskedRuns, restoreMaskedRuns } from "./scene-pixel-runs";
-import type { WorkerScenes } from "./worker-scenes";
+import { packMaskedRuns, restoreMaskedRuns } from "./scene-pixel-runs.ts";
+import type { WorkerScenes } from "./worker-scenes.ts";
 
 const MAGIC = 0x3250534e; // NSP2, little endian
 type Bytes = Uint8Array | Uint8ClampedArray;

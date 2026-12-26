@@ -1,6 +1,6 @@
 import { materialRegion } from './material-region';
 import { readMaterialGrid } from './material-grid';
-import { worldKernel } from './world-kernel';
+import { worldKernel, type WorldKernel } from './world-kernel';
 import type { WorldMaterialLattice } from './world-material-sampler';
 
 type Layer = Parameters<typeof materialRegion>[0] & { biomeName: string; minX: number; minY: number };
@@ -58,11 +58,31 @@ function planRows(covered: Uint8Array, width: number, height: number) {
  * before the remaining regions are decoded. Never retain these Wasm views. */
 type EarlyGridRead = { priority: Uint8Array; read(grid: TerrainSamples): void };
 
+// Each record has its absolute start, length, stored material and coverage
+// immediately above the surface. Consume once, before reusing the kernel.
+function collectLiquidRuns(kernel: WorldKernel, ids: Set<number>) {
+  if (!kernel.liquid_runs) return;
+  try {
+    const input = kernel.input_ptr(65536);
+    if (!input) return;
+    const liquid = new Uint8Array(kernel.memory.buffer, input, 65536).fill(0);
+    for (const id of ids)
+      if (Number.isInteger(id) && id >= -1 && id < 65535) liquid[id + 1] = 1;
+    const count = kernel.liquid_runs() - 1;
+    if (count < 0 || count > 65536 || kernel.output_len() !== count * 16) return;
+    if (!count) return new Uint32Array();
+    const offset = kernel.output_ptr();
+    if (!offset || offset % 4) return;
+    return new Uint32Array(kernel.memory.buffer, offset, count * 4).slice();
+  } catch { return; }
+}
+
 /** Use only for freshly generated Regular layers. The compiler owns every
  * write, so unclaimed cells are zero by construction. Older or externally
  * supplied grids continue through the validating encoder. */
 export function compileMaterialGrid(layers: Layer[], config: Record<string, { color?: number }>,
-  width: number, height: number, tables: MaterialTables, kernel = worldKernel(), early?: EarlyGridRead) {
+  width: number, height: number, tables: MaterialTables, kernel = worldKernel(), early?: EarlyGridRead,
+  liquidIds?: Set<number>) {
   if (!kernel || !('claimedChunks' in tables) || width !== 70 || height !== 48) return;
   const GW = sample(width), GH = sample(height);
   const chunkCovered = new Uint8Array(width * height);
@@ -117,12 +137,13 @@ export function compileMaterialGrid(layers: Layer[], config: Record<string, { co
     const tokens = kernel.material_grid_finish(GW, GH);
     const upload = readMaterialGrid(kernel, input, rows, count, GW, GW * GH, tokens);
     if (!upload) return;
+    const liquidRuns = liquidIds && collectLiquidRuns(kernel, liquidIds);
     // Later atlas and plant calls may grow Wasm memory. Retain only the
     // claimed samples for those readers, leaving all world-size copies out.
     const planes = new Uint8Array(kernel.memory.buffer, input + ranges.byteLength, count * 6).slice();
     const lattice: TerrainSamples = { GW, GH, chunkCovered, sparse: { ranges, index },
       cov: new Float32Array(planes.buffer, 0, count), mat: new Uint16Array(planes.buffer, count * 4, count) };
     performance.mark?.('noitamap.worldgen.claims');
-    return { lattice, upload };
+    return { lattice, upload, liquidRuns };
   } catch { /* The source RGB buffers remain available to the reference path. */ }
 }

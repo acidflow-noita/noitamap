@@ -2,11 +2,12 @@
 import { chromium, firefox } from 'playwright';
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
-import { resolve, join, extname, dirname } from 'node:path';
+import { resolve, join, extname, dirname, sep } from 'node:path';
 import { compareRuns, markdownSummary } from './compare.mjs';
 import { inspectDaily, publicResponseHeaders, dailyPreflightSummary, performanceExitCode } from './daily-preflight.mjs';
 import { captureDailyFixture, fixturePath, installDailyTransport, readyForMapMeasurement } from './daily-fixture.mjs';
 import { selectTrials } from './trials.mjs';
+import { backgroundFixture } from './background-fixture.mjs';
 import { cpus, availableParallelism } from 'node:os';
 
 const options = Object.fromEntries(process.argv.slice(2).map(arg => { const [key, ...value] = arg.replace(/^--/, '').split('='); return [key, value.join('=')]; }));
@@ -20,16 +21,22 @@ const presentation = options.terrain || 'gpu';
 if (!['gpu', 'worker'].includes(presentation)) throw Error('terrain must be gpu or worker');
 const expectedBackend = presentation === 'gpu' ? 'main-gpu' : 'worker';
 const graphicsMode = options.graphics || 'swiftshader';
+if (Object.hasOwn(options, 'background-fixture') && !options['background-fixture'])
+  throw Error('Pass --background-fixture=<path> to run with a local WebP.');
 const localTile = options['background-fixture'] ? await readFile(resolve(options['background-fixture'])) : undefined;
 if (localTile && options.baked !== 'false') throw Error('A synthetic underlay cannot validate a published Daily. Pass --baked=false.');
+const useHints = options['fixture-version-hints'] === 'true';
+const localResponse = localTile && await backgroundFixture(localTile, useHints);
 const profiles = { desktop: config.viewport, phone: { width: 390, height: 832 }, tablet: { width: 1024, height: 768 } };
 const profile = options.profile || 'desktop';
 if (!Object.hasOwn(profiles, profile)) throw Error('Choose a desktop, tablet or phone viewport');
 config.viewport = profiles[profile];
 config.profile = profile;
+config.releaseNotesRead = options['release-notes-read'] === 'true';
 config.modLaunch = options['mod-launch'] === 'true';
 config.syntheticBackground = Boolean(localTile);
-if (!['swiftshader', 'mesa', 'vulkan'].includes(graphicsMode)) throw Error('graphics must be swiftshader, mesa or vulkan');
+if (localTile) config.fixtureVersionHints = useHints;
+if (!['swiftshader', 'mesa', 'vulkan', 'd3d11'].includes(graphicsMode)) throw Error('graphics must be swiftshader, mesa, vulkan or d3d11');
 if (!['chromium', 'firefox'].includes(kind) || !variants.some(v => v.label === 'candidate')) throw Error('Invalid browser/version configuration');
 config.repeats = Number(options.repeats || config.repeats);
 config.handoffs = options.handoffs !== 'false';
@@ -46,12 +53,18 @@ const server = createServer(async (req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     if (pathname === '/__performance_probe') { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>Public asset check</title>'); return; }
     if (pathname.startsWith(fixturePath)) {
+      if (localResponse) {
+        const reply = localResponse('https://' + pathname.slice(fixturePath.length));
+        const headers = { ...reply.headers, 'Content-Type': reply.contentType || 'text/plain',
+          'Cache-Control': reply.contentType === 'image/webp' ? 'public, max-age=3600' : 'no-store' };
+        res.writeHead(reply.status ?? 200, headers); res.end(reply.body); return;
+      }
       const value = dailyReplay?.response('https://' + pathname.slice(fixturePath.length));
       if (!value) throw Error('Daily fixture is not ready');
       res.writeHead(value.status, value.headers); res.end(value.body); return;
     }
     const path = resolve(root, '.' + pathname);
-    if (path !== root && !path.startsWith(root + '/')) throw Error('Invalid path');
+    if (path !== root && !path.startsWith(root + sep)) throw Error('Invalid path');
     const file = (await stat(path)).isDirectory() ? join(path, 'index.html') : path;
     res.setHeader('Content-Type', mime[extname(file)] || 'application/octet-stream');
     if (pathname.startsWith('/build/') || pathname.startsWith('/game-assets/')) res.setHeader('Cache-Control', 'public,max-age=31536000,immutable');
@@ -65,6 +78,9 @@ const launch = () => browserType.launch({
   // CI already supplies Xvfb. Use full Chromium, matching local validation,
   // rather than Playwright's separate default headless-shell executable.
   headless: options.headless === 'true',
+  // Block unhandled external navigations or subresources in the isolated
+  // browser. Only loopback traffic is needed by the synthetic fixture.
+  ...(localResponse ? { proxy: { server: 'http://127.0.0.1:9', bypass: '127.0.0.1,localhost' } } : {}),
   ...(kind === 'chromium' ? { channel: 'chromium' } : {}),
   ...(process.env.PERF_BROWSER_EXECUTABLE ? { executablePath: process.env.PERF_BROWSER_EXECUTABLE } : {}),
   ...(process.env.PERF_BROWSER_CHANNEL ? { channel: process.env.PERF_BROWSER_CHANNEL } : {}),
@@ -72,6 +88,7 @@ const launch = () => browserType.launch({
     ...(process.platform === 'linux' && options.headless !== 'true' ? ['--ozone-platform=x11'] : []),
     '--use-gl=angle',
     ...(graphicsMode === 'vulkan' ? ['--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist']
+      : graphicsMode === 'd3d11' ? ['--use-angle=d3d11']
       : graphicsMode === 'mesa' ? ['--use-angle=gl', '--ignore-gpu-blocklist']
       : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
     '--host-resolver-rules=MAP www.googletagmanager.com ~NOTFOUND,MAP static.cloudflareinsights.com ~NOTFOUND',
@@ -140,22 +157,28 @@ try {
       result.browser = `${kind} ${browser.version()}`;
       const context = await browser.newContext({ viewport: config.viewport, deviceScaleFactor: profile === 'desktop' ? 1 : 2,
         hasTouch: profile !== 'desktop', serviceWorkers: 'block' });
-      if (localTile) {
-        // This mode measures local generation and input with synthetic raster
-        // tiles. It must never be mistaken for a network or visual accuracy test.
-        const headers = { 'access-control-allow-origin': '*' };
-        await context.route(url => url.origin !== origin, route => {
-          const path = new URL(route.request().url()).pathname;
-          if (path.endsWith('.webp')) return route.fulfill({ body: localTile, headers, contentType: 'image/webp' });
-          if (path.endsWith('.txt')) return route.fulfill({ body: path.includes('previous') ? '876311' : '876312', headers });
-          return route.fulfill({ status: 204, headers });
-        });
-      }
-      if (dailyReplay) await context.addInitScript(installDailyTransport, { origin, path: fixturePath });
+      // Playwright request routing disables the entire HTTP cache. Reuse the
+      // local transport here so cached F5 measures reuse of immutable assets.
+      if (dailyReplay || localResponse) await context.addInitScript(installDailyTransport,
+        { origin, path: fixturePath, synthetic: !!localResponse });
+      // Exercise the visible map in a fresh browser profile. Without this
+      // opt-in, programmatic pans may run behind the first-visit dialog.
+      if (config.releaseNotesRead) await context.addInitScript(origin => {
+        if (location.origin !== origin) return;
+        localStorage.setItem('noitamap-map-changelog-history',
+          JSON.stringify({ through: '9999-12-31', before: '9999-12-31', day: '' }));
+      }, origin);
       context.setDefaultTimeout(15000);
       context.setDefaultNavigationTimeout(45000);
       await context.addInitScript(() => {
         const probe = window.__mapPerformance = { documentId: Math.random().toString(36), logs: [], frames: [], tasks: [], inputs: [], start: 0 };
+        performance.setResourceTimingBufferSize(2048);
+        const toolbar = new MutationObserver(() => {
+          if (!document.getElementById('dynamicSeedInput')) return;
+          probe.toolbar = performance.now();
+          toolbar.disconnect();
+        });
+        toolbar.observe(document, { subtree: true, childList: true });
         // Double rAF includes a paint opportunity. This is a latency proxy,
         // not a hardware input-to-scanout timestamp.
         for (const type of ['wheel', 'pointerdown', 'pointermove', 'touchmove']) {
@@ -215,7 +238,7 @@ try {
         const p = window.__mapPerformance; p.start = performance.now(); p.logs = []; p.frames = []; p.tasks = []; p.inputs = []; p.usable = undefined;
       });
       const ready = async seed => page.waitForFunction(readyForMapMeasurement,
-        { seed, worlds: profile === 'phone' ? [0] : [-1, 0, 1], requireSky: variant.label === 'candidate' },
+        { seed, worlds: [-1, 0, 1], requireSky: variant.label === 'candidate' },
         { timeout: 120000, polling: 'raf' });
       const snapshot = () => page.evaluate(() => {
         const p = window.__mapPerformance, h = window.__noitamap, viewer = h.osd.viewer ?? h.osd;
@@ -226,6 +249,7 @@ try {
         const percentile = values => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * .95) - 1] : null;
         return {
           usableMs: p.usable == null ? null : p.usable - p.start,
+          toolbarToUsableMs: p.usable != null && p.toolbar >= p.start ? p.usable - p.toolbar : null,
           selectedWorlds: generation.parallelWorlds,
           drawer: viewer.drawer?.setMarkers ? 'resident' : 'standard',
           searchState: h.getIndexingState?.() ?? 'unavailable',
@@ -252,10 +276,20 @@ try {
         if (state.poiCount < 1000) throw Error('Incomplete POI data');
         if (engine && state.drawer !== 'resident') throw Error('Requested drawer was not installed');
         if (baked) {
-          if (!state.baked || state.terrain.length || state.bakedSources.length !== (profile === 'phone' ? 1 : 3)) throw Error('Expected three baked worlds and no live terrain');
+          if (!state.baked || state.terrain.length || state.bakedSources.length !== 3) throw Error('Expected three baked worlds and no live terrain');
         } else if (state.baked || state.terrain[0]?.backend !== expectedBackend) throw Error('Unexpected renderer/fallback');
         // Distinguish slow boot/network work from generation/presentation.
         const startup = await page.evaluate(() => ({
+          assets: performance.getEntriesByType('resource').reduce((acc, entry) => {
+            const url = new URL(entry.name);
+            if (url.origin !== location.origin || !/^\/(build|game-assets)\//.test(url.pathname)) return acc;
+            if (!entry.transferSize && entry.decodedBodySize > 0) acc.cached++;
+            if (entry.transferSize > 0) acc.transferred++;
+            acc.transferBytes += entry.transferSize;
+            return acc;
+          }, { cached: 0, transferred: 0, transferBytes: 0 }),
+          measures: performance.getEntriesByType('measure').filter(entry => entry.name.startsWith('noitamap.'))
+            .slice(-40).map(entry => [entry.name, entry.startTime, entry.duration]),
           navigation: performance.getEntriesByType('navigation').map(entry => ({
             responseEnd: entry.responseEnd, domContentLoadedEventEnd: entry.domContentLoadedEventEnd,
             loadEventEnd: entry.loadEventEnd })),
@@ -425,7 +459,13 @@ try {
           return { webgl2: true, renderer: gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER), pixel: [...pixel], error: gl.getError() };
         });
         if (!result.graphics.webgl2 || result.graphics.error || result.graphics.pixel.join() !== '255,0,255,255') throw Error('Graphics probe failed');
-        if (kind === 'chromium' && !new RegExp(graphicsMode === 'vulkan' ? '^(?!.*(?:SwiftShader|llvmpipe|softpipe)).*Vulkan' : graphicsMode === 'mesa' ? 'llvmpipe|softpipe' : 'SwiftShader', 'i').test(result.graphics.renderer))
+        const driver = {
+          vulkan: /^(?!.*(?:SwiftShader|llvmpipe|softpipe)).*Vulkan/i,
+          d3d11: /^(?!.*(?:SwiftShader|Microsoft Basic|WARP)).*(?:Direct3D11|D3D11)/i,
+          mesa: /llvmpipe|softpipe/i,
+          swiftshader: /SwiftShader/i,
+        }[graphicsMode];
+        if (kind === 'chromium' && !driver.test(result.graphics.renderer))
           throw Error(`Unexpected graphics driver for ${graphicsMode}: ${result.graphics.renderer}`);
         if (result.errors.length || result.requestErrors.length) throw Error('Browser or required asset errors; see report');
         if (result.logs.some(l => /Pipeline failed|Using approximate terrain|worker timed out|backend.*failed/i.test(l))) throw Error('Terrain failed or fell back');
@@ -450,6 +490,8 @@ try {
   // remain in their artifacts so six partial reports cannot bury the verdict.
   const scope = [
     localTile && 'Synthetic background tiles and local assets. Network and static terrain accuracy are excluded.',
+    localTile && (useHints ? 'Regular background version hints enabled.' : 'Generated background fallback.'),
+    config.releaseNotesRead && 'Release notes already read.',
     config.modLaunch && 'Browser URL replay only. No in-game keypress or OS launcher time is included.',
     profile !== 'desktop' && 'Touch viewport emulation on a desktop host.',
   ].filter(Boolean);

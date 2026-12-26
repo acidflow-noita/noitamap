@@ -1,8 +1,8 @@
 import { createCpuTerrain } from "./cpu-terrain-core";
 import { restoreTileLayer } from "./tile-layer-cache";
 import { WORLD_TOP, WORLD_HEIGHT } from "./terrain-metadata";
-import { GLTerrainRenderer } from "noita-telescope-full-pixels/gl/terrain_renderer.js";
-import { initMaterialAtlas } from "noita-telescope-full-pixels/gl/material_atlas.js";
+import { GLTerrainRenderer } from "./terrain-renderer";
+import { initMaterialAtlas } from "./terrain-material-atlas";
 import { GENERATOR_CONFIG } from "noita-telescope-full-pixels/generator_config.js";
 import { getWorldCenter, getWorldSize } from "noita-telescope-full-pixels/utils.js";
 

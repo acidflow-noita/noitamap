@@ -1,7 +1,9 @@
 import { loadOnce } from './load-once';
-import { loadTelescopeModules } from './load-telescope';
+import { getDataZip } from '../data-archive';
+import { loadWorldArt } from '../worldgen/art';
 import { openingWorker, previousTerrain } from '../opening-workers';
 import { pipelineBudget, useParallelPipeline } from './parallel-pipeline';
+import { desktopInput } from './desktop-input';
 import type { IndexedMaterialGrid } from './terrain-upload-cache';
 import { packClipInputs } from './clipping-transfer';
 import { probeDirectTerrainContext } from "./direct-terrain-capability";
@@ -147,6 +149,9 @@ interface Slot {
   released?: boolean;
   direct?: boolean;
   probe?: ReturnType<typeof probeDirectTerrainContext>;
+  // Stable on a single live context. Read before link, outside the driver queue.
+  linkingLimit?: number;
+  openingLimit?: Promise<number | undefined>;
   bareMain?: boolean;
   worker?: InstantTerrainWorkerClient;
   main?: any;
@@ -332,8 +337,10 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
   return (slot.warm = (async () => {
     let probe = selectDirectContext(slot);
     if (probe) {
+      let publishLimit!: (limit?: number) => void;
+      slot.openingLimit = new Promise(resolve => { publishLimit = resolve; });
       try {
-        void import('./telescope-data-bridge').then(module => module.prefetchMaterialAtlas()).catch(() => {});
+        void import('../worldgen/terrain-assets').then(module => module.prefetchMaterialAtlas()).catch(() => {});
         const { prewarmTerrainShader } = await import('./terrain-shader-prewarm');
         if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
         // On a cold launch the browser can lose its first context before
@@ -344,11 +351,14 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
           if (!replacement || replacement.gl.isContextLost()) throw new Error('Lost startup WebGL context');
           probe = slot.probe = replacement;
         }
+        slot.linkingLimit = probe.gl.getParameter(probe.gl.MAX_TEXTURE_SIZE);
+        publishLimit(slot.linkingLimit);
         await prewarmTerrainShader(probe);
         if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
         slot.main = probe; slot.bareMain = true;
-        if (slot.restore) void viewportCompositor().then(api => {
-          if (!slot.released && !probe.gl.isContextLost()) api.prewarmViewportProgram(probe.gl, slot.viewportProgram ??= {});
+        if (slot.restore || slot.prepared) void viewportCompositor().then(api => {
+          if (!slot.released && slot.bareMain && slot.main === probe && !probe.gl.isContextLost())
+            api.prewarmViewportProgram(probe.gl, slot.viewportProgram ??= {});
         }).catch(() => {});
         probe.canvas.addEventListener('webglcontextlost', () => {
           if (slot.released) return;
@@ -366,9 +376,14 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
       } catch (error) {
         slot.direct = false;
         slot.restore?.cancel();
-        if (slot.released) throw error;
+        if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
         if (!probe.gl.isContextLost()) probe.gl.getExtension('WEBGL_lose_context')?.loseContext();
-      } finally { slot.probe = undefined; }
+      } finally {
+        publishLimit(); // An unavailable context must release early CPU callers too.
+        slot.probe = undefined;
+        slot.openingLimit = undefined;
+        slot.linkingLimit = undefined;
+      }
     }
     try {
       if (await warmWorker(slot)) return;
@@ -377,19 +392,8 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
       console.warn("[Instant terrain] Worker unavailable; using the main WebGL context:", error);
     }
     if (!deps) {
-      const [
-        { getDataZip },
-        { installTelescopeShim },
-        { installFetchInterceptor },
-      ] = await Promise.all([
-        import("../data-archive"),
-        import("./telescope-dom-shim"),
-        import("./telescope-data-bridge"),
-      ]);
       if (slot.released)
         throw new DOMException("Terrain backend released", "AbortError");
-      installTelescopeShim();
-      installFetchInterceptor(true);
       if (!(await getDataZip('render')))
         throw new Error("Terrain assets unavailable for main-context prewarm");
     }
@@ -400,10 +404,10 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
     ] = await Promise.all([
       deps
         ? Promise.resolve(deps)
-        : import("noita-telescope-full-pixels/gl/terrain_renderer.js"),
+        : import("./terrain-renderer"),
       deps
         ? Promise.resolve(deps)
-        : import("noita-telescope-full-pixels/gl/material_atlas.js"),
+        : import("./terrain-material-atlas"),
       import("./terrain-shader-prewarm"),
     ]);
     if (slot.released)
@@ -444,9 +448,8 @@ export function preloadPreviousTerrain(seed: number, key: string, revision: stri
     // The caller already installed the asset interceptors. Start the actual
     // atlas decode as well as the read, independently of the shader link.
     void Promise.allSettled([sharedTerrain(), viewportCompositor(), gpuReady(),
-      import('./telescope-data-bridge').then(api => api.prefetchMaterialAtlas()),
-      loadTelescopeModules(true)
-        .then(telescope => telescope.materialAtlasMod.initMaterialAtlas())]);
+      import('../worldgen/terrain-assets').then(api => api.prefetchMaterialAtlas()),
+      loadWorldArt(true).then(art => art.initMaterialAtlas?.())]);
     return world as string;
   } catch { /* A private tab or blocked worker can use normal restoration. */ }
 }
@@ -459,7 +462,7 @@ export function primeTerrainRestore(world: string, seed: number, signal: AbortSi
   if (!slot?.direct || slot.released || slot.preparing?.size || signal.aborted) return;
   const gl = (slot.probe ?? slot.main)?.gl;
   if (!gl || gl.isContextLost?.()) return;
-  const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const limit = slot.linkingLimit ?? gl.getParameter(gl.MAX_TEXTURE_SIZE);
   if (!limit) return;
   const pending = slot.restore;
   if (pending?.claim && pending.worker === slot.worker && pending.world === world &&
@@ -587,17 +590,25 @@ export async function prepareInstantTerrain(
         throw new DOMException("Terrain preparation cancelled", "AbortError");
     };
     slot.prepared = (async () => {
-      const [prepared] = await Promise.all([
-        prepareTerrainPlane(gen, 0),
-        workerOnly ? slot.workerWarm : warmSlot(slot, deps),
-      ]);
-      current();
-      let upload: any;
-      if (slot.direct) {
-        const limit = slot.main.gl.getParameter(slot.main.gl.MAX_TEXTURE_SIZE);
+      const source = prepareTerrainPlane(gen, 0);
+      const warming = workerOnly ? slot.workerWarm : warmSlot(slot, deps);
+      // Linking the cold desktop shader can take several seconds on ANGLE.
+      // Once a live context has supplied its texture limit, the worker can
+      // build the exact CPU packet and serve rooms without waiting for GL.
+      const prepareUpload = async () => {
+        const prepared = await source;
+        // The layout can arrive before the shader module. Wait for its
+        // context check and any replacement adapter, not the entire link.
+        const linking = await slot.openingLimit;
+        if (!linking) await warming;
+        current();
+        if (!slot.direct) return;
+        const limit = linking || slot.main.gl.getParameter(slot.main.gl.MAX_TEXTURE_SIZE);
+        let upload: any;
         const early = restore?.limit === limit && restore?.worker === slot.worker
           ? await restore?.result : undefined;
         current();
+        if (!slot.direct) return;
         if (slot.worker?.failed) slot.worker = undefined;
         slot.worker ??= new InstantTerrainWorkerClient();
         if (gen.worldCacheKey && (!freshLayout || early)) {
@@ -620,6 +631,7 @@ export async function prepareInstantTerrain(
           const { loadLiquidMaterialIds } = await liquidSurfaces();
           const liquidMaterialIds = [...await loadLiquidMaterialIds()];
           current();
+          if (!slot.direct) return; // A late link failure switched to worker rendering.
           // Keep the fill chunk packet from the layout worker through this
           // second hop. The page keeps its independent, fully expanded world.
           const packedFills = streamGrid && prepared.packedFills?.entries.byteLength ? prepared.packedFills : undefined;
@@ -633,7 +645,7 @@ export async function prepareInstantTerrain(
             seed: gen.seed, worldCacheKey: gen.worldCacheKey, isNGP: gen.isNGP, gameMode: gen.gameMode, tileLayers: layers,
             biomeData: prepared.biomeData, liquidMaterialIds, streamGrid, ...(packedFills && { packedFills }),
             parallelPlants: streamGrid ? pipelineBudget().helpers : (gen.parallelWorlds?.length ?? 0) > 1 &&
-              typeof navigator !== 'undefined' && navigator.maxTouchPoints === 0 && navigator.hardwareConcurrency >= 8,
+              typeof navigator !== 'undefined' && desktopInput(navigator) && navigator.hardwareConcurrency >= 8,
           } }, undefined, transfer, streamGrid ? lattice => {
             if (received || slot.token !== token || slot.released || !slot.prepared) return;
             // A new caller may join this exact preparation even after its
@@ -651,6 +663,14 @@ export async function prepareInstantTerrain(
             upload.pairs = received.pairs;
           }
         }
+        return upload;
+      };
+      const [prepared, packet] = await Promise.all([source, prepareUpload(), warming]);
+      current();
+      // A failed link may have selected the worker or a fallback context.
+      // Only the original direct path can adopt the prepared packet.
+      const upload = slot.direct ? packet : undefined;
+      if (slot.direct) {
         slot.clippingToken = token;
         if (slot.bareMain) { slot.main = Object.assign(new deps.GLTerrainRenderer(), slot.main); slot.bareMain = false; }
       } else if (slot.worker) {

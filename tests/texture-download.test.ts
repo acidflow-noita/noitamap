@@ -93,10 +93,14 @@ it('restores every emitted material and edge byte, including RGB under transpare
   }, '\0virtual:noitamap-packed-textures');
   // Replace Rollup file references with indices into the emitted test assets.
   const manifest = new Function(code!.replace('export default', 'return')
-    .replaceAll('import.meta.ROLLUP_FILE_URL_', ''))() as Record<string, { url: number; palette: number; bytes: number }>;
+    .replaceAll('import.meta.ROLLUP_FILE_URL_', ''))() as Record<string, { url: number; palette: number; bytes: number; means?: number[] }>;
   for (const name of ['material_atlas.bin', 'edge_atlas.bin']) {
     const bytes = readFileSync('lib/noita-telescope-vm/data/' + name);
     const pack = manifest[name];
+    if (name === 'material_atlas.bin') {
+      const layout = JSON.parse(readFileSync('lib/noita-telescope-vm/data/material_atlas.json', 'utf8'));
+      expect(pack.means).toEqual(textureMeans(bytes, layout));
+    } else expect(pack.means).toBeUndefined();
     indexed.palette = pack.palette;
     indexed.bytes = pack.bytes;
     const compressed = assets[pack.url];

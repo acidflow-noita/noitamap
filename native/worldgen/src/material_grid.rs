@@ -4,6 +4,9 @@
 use crate::{with_input, with_output, OUTPUT};
 use std::cell::RefCell;
 
+#[path = "liquid_runs.rs"]
+mod liquid_runs;
+
 const SLOTS: usize = 1024;
 const HEADER: usize = SLOTS * 6;
 const STRIPE: usize = 8;
@@ -244,6 +247,7 @@ struct Grid {
     rows: usize,
     count: usize,
     bytes: Vec<u8>,
+    finished: Option<(usize, usize, usize)>,
 }
 
 thread_local! {
@@ -256,6 +260,7 @@ pub extern "C" fn material_grid_begin(rows: u32, count: u32) -> u32 {
         let mut grid = grid.borrow_mut();
         let (rows, count) = (rows as usize, count as usize);
         grid.rows = 0;
+        grid.finished = None;
         grid.bytes.clear();
         if rows == 0 || rows > 35 * 2457 || count < rows || count > 3584 * 2457 {
             return 0;
@@ -334,9 +339,11 @@ pub extern "C" fn material_grid_finish(columns: u32, rows: u32) -> u32 {
     GRID.with(|grid| {
         let mut grid = grid.borrow_mut();
         let ranges = std::mem::take(&mut grid.rows);
-        with_output(|out| {
+        let tokens = with_output(|out| {
             encode(&grid.bytes, columns as usize, rows as usize, ranges, out).unwrap_or(0)
-        })
+        });
+        grid.finished = (tokens != 0).then_some((columns as usize, rows as usize, ranges));
+        tokens
     })
 }
 

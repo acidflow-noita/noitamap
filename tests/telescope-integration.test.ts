@@ -3,93 +3,24 @@ import fs from 'fs';
 import path from 'path';
 
 const TELESCOPE_JS_DIR = path.resolve(__dirname, '../lib/noita-telescope/js');
-const DOM_SHIM_PATH = path.resolve(__dirname, '../src/telescope/telescope-dom-shim.ts');
-const APP_SHIM_PATH = path.resolve(__dirname, '../src/telescope/telescope-app-shim.js');
-const TELESCOPE_EXPORTS_PATH = path.resolve(__dirname, '../src/telescope/telescope-exports.ts');
-const TELESCOPE_APP_PATH = path.resolve(__dirname, '../lib/noita-telescope/js/app.js');
+const host = path.resolve(__dirname, '../src/telescope');
+const worldgen = path.join(host, '../worldgen');
 
-/**
- * Extract all document.getElementById('...') IDs from telescope JS source files.
- */
-function extractTelescopeDomIds(): Set<string> {
-  const ids = new Set<string>();
-  const files = fs.readdirSync(TELESCOPE_JS_DIR).filter(f => f.endsWith('.js'));
-
-  for (const file of files) {
-
-    const content = fs.readFileSync(path.join(TELESCOPE_JS_DIR, file), 'utf8');
-    // Match both single and double quotes
-    const regex = /document\.getElementById\(\s*['"]([^'"]+)['"]\s*\)/g;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(content)) !== null) {
-      ids.add(match[1]);
-    }
-  }
-  return ids;
-}
-
-/**
- * Extract all IDs from the DOM shim's checkboxes and textInputs maps.
- */
-function extractShimIds(): Set<string> {
-  const ids = new Set<string>();
-  const content = fs.readFileSync(DOM_SHIM_PATH, 'utf8');
-
-  // Match quoted keys in the checkboxes and textInputs objects
-  const regex = /"([^"]+)":\s*(cfg\.\w+|true|false|"[^"]*")/g;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(content)) !== null) {
-    ids.add(match[1]);
-  }
-  return ids;
-}
-
-describe('Telescope DOM Shim Coverage', () => {
-  it('should cover all document.getElementById() IDs that telescope uses', () => {
-    const telescopeIds = extractTelescopeDomIds();
-    const shimIds = extractShimIds();
-
-    expect(telescopeIds.size, 'No DOM IDs found in telescope — parser may be broken').toBeGreaterThan(0);
-    expect(shimIds.size, 'No IDs found in DOM shim — parser may be broken').toBeGreaterThan(0);
-
-    const uncoveredIds = [...telescopeIds].filter(id => !shimIds.has(id));
-
-    expect(
-      uncoveredIds,
-      `Telescope uses ${uncoveredIds.length} DOM element ID(s) not covered by the shim:\n` +
-      uncoveredIds.map(id => `  - "${id}"`).join('\n') +
-      `\n\nAdd these to telescope-dom-shim.ts checkboxes or textInputs.`
-    ).toEqual([]);
-  });
-});
-
-describe('clearSpawnPixels Default', () => {
-  it('should default clearSpawnPixels to true in the shim options', () => {
-    const content = fs.readFileSync(DOM_SHIM_PATH, 'utf8');
-
-    // Check the DEFAULTS object has clearSpawnPixels: true
-    const defaultsMatch = content.match(/const\s+DEFAULTS[\s\S]*?clearSpawnPixels:\s*(true|false)/);
-    expect(defaultsMatch, 'Could not find DEFAULTS.clearSpawnPixels in DOM shim').not.toBeNull();
-    expect(defaultsMatch![1], 'DEFAULTS.clearSpawnPixels must be true to hide spawn pixels by default').toBe('true');
+describe('Headless world generation', () => {
+  it.each([
+    'telescope-adapter', 'telescope-osd-bridge', 'pw-worker', 'scene-art-worker',
+    'instant-terrain-backend', 'instant-terrain-worker', 'bake-entry', 'cpu-terrain-worker',
+    '../worldgen/full-art', '../worldgen/classic-art', '../worldgen/full-scanner', '../worldgen/classic-scanner',
+  ])('%s runs independently of the standalone UI and browser hooks', module => {
+    const source = fs.readFileSync(path.join(host, module + '.ts'), 'utf8');
+    expect(source).not.toMatch(/(?:telescope-(?:dom-shim|app-shim|data-bridge)|\/app\.js|appMod|worker-dom|recolorOffscreen|installFetchInterceptor|installImageSrcInterceptor)/);
   });
 
-  it('should map "clear-spawn-pixels" checkbox to cfg.clearSpawnPixels', () => {
-    const content = fs.readFileSync(DOM_SHIM_PATH, 'utf8');
-
-    // Verify the checkbox mapping exists
-    expect(content).toContain('"clear-spawn-pixels"');
-    expect(content).toMatch(/"clear-spawn-pixels":\s*cfg\.clearSpawnPixels/);
-  });
-
-  it('should set clearSpawnPixels: true in telescope-adapter.ts initTelescope()', () => {
-    const adapterPath = path.resolve(__dirname, '../src/telescope/telescope-adapter.ts');
-    const content = fs.readFileSync(adapterPath, 'utf8');
-
-    // Find the installTelescopeShim call and verify clearSpawnPixels is true
-    const shimCallMatch = content.match(/installTelescopeShim\(\{[\s\S]*?clearSpawnPixels:\s*(true|false)/);
-    expect(shimCallMatch, 'Could not find installTelescopeShim call in adapter').not.toBeNull();
-    expect(shimCallMatch![1], 'clearSpawnPixels must be true in initTelescope()').toBe('true');
-  });
+  it.each(['instant-terrain-worker', 'scene-art-worker', 'pw-worker', 'cpu-terrain-worker'])(
+    '%s keeps the native worker global scope', name => {
+      const source = fs.readFileSync(path.join(host, name + '.ts'), 'utf8');
+      expect(source).not.toMatch(/globalThis[^;\n]*(?:document|window)\s*=/);
+    });
 
   it('should call updateSettings with clearSpawnPixels: true in both adapter and osd-bridge', () => {
     // Telescope refactored from reading DOM checkboxes to using a centralized
@@ -132,38 +63,31 @@ describe('clearSpawnPixels Default', () => {
     }
   });
 });
-
-describe('Telescope API Surface', () => {
-  it('should have all module files that telescope-exports.ts imports', () => {
-    const content = fs.readFileSync(TELESCOPE_EXPORTS_PATH, 'utf8');
-
-    // Extract all import paths like: from "noita-telescope/biome_generator.js"
-    const importRegex = /from\s+["']noita-telescope\/([^"']+)["']/g;
-    const modulePaths: string[] = [];
-    let match: RegExpExecArray | null;
-    while ((match = importRegex.exec(content)) !== null) {
-      modulePaths.push(match[1]);
-    }
-
-    expect(modulePaths.length, 'No module imports found in telescope-exports.ts').toBeGreaterThan(0);
-
-    const missingFiles: string[] = [];
-    for (const modPath of modulePaths) {
-      // app.js is shimmed, skip it
-      if (modPath === 'app.js') continue;
-
-      const fullPath = path.join(TELESCOPE_JS_DIR, modPath);
-      if (!fs.existsSync(fullPath)) {
-        missingFiles.push(modPath);
+describe('World generator and reference API', () => {
+  it.each(['classic-art', 'full-art', 'classic-scanner', 'full-scanner'])(
+    'uses named live bindings and valid inputs for %s', entry => {
+      const content = fs.readFileSync(path.join(worldgen, entry + '.ts'), 'utf8');
+      const refs = [...content.matchAll(/from\s+["']noita-telescope(-full-pixels)?\/([^"']+)["']/g)];
+      const local = [...content.matchAll(/from\s+["'](\.{1,2}\/[^"']+)["']/g)];
+      expect(refs.length + local.length).toBeGreaterThan(0);
+      if (entry === 'full-art') expect(refs).toEqual([]);
+      const profile = entry.startsWith('full-') ? 'full' : 'classic';
+      for (const [, relative] of local) {
+        expect(fs.existsSync(path.resolve(worldgen, relative + '.ts')), relative).toBe(true);
+        expect(relative, entry).not.toMatch(profile === 'full' ? /\/classic(?:-|$)/ : /\/full(?:-|$)/);
       }
-    }
-
-    expect(
-      missingFiles,
-      `Missing telescope JS files referenced by telescope-exports.ts:\n` +
-      missingFiles.map(f => `  - ${f}`).join('\n')
-    ).toEqual([]);
-  });
+      if (entry.endsWith('-art')) {
+        expect(local.map(([, name]) => name)).toContain('./' + profile + '-scene-data');
+        expect(local.some(([, name]) => /(?:-placements|-scenes|spawn-scanner)$/.test(name))).toBe(false);
+      }
+      expect(content).not.toMatch(/export\s+\*|biome_generator|app\.js|nolla_prng/);
+      if (entry.endsWith('-art')) expect(content).not.toMatch(/poi_scanner|tile_generator|wand_config|static_spawns/);
+      for (const [, full, relative] of refs) {
+        expect(!!full).toBe(entry.startsWith('full-'));
+        const folder = full ? 'noita-telescope-vm' : 'noita-telescope';
+        expect(fs.existsSync(path.join(__dirname, '../lib', folder, 'js', relative)), relative).toBe(true);
+      }
+    });
 
   it('should have expected exports in each telescope module', () => {
     // Critical exports that noitamap depends on, grouped by module
@@ -181,7 +105,7 @@ describe('Telescope API Surface', () => {
       'nolla_prng.js': ['NollaPrng'],
       'constants.js': [],
       'png_sanitizer.js': ['loadPNG'],
-      'image_processing.js': ['BIOME_COLOR_LOOKUP'],
+      'image_processing.js': ['TILE_FOREGROUND_COLORS', 'createTileOverlaysCheap'],
     };
 
     const issues: string[] = [];
@@ -216,63 +140,6 @@ describe('Telescope API Surface', () => {
     expect(
       issues,
       `Telescope API surface issues:\n` + issues.map(i => `  - ${i}`).join('\n')
-    ).toEqual([]);
-  });
-});
-
-describe('App Shim Completeness', () => {
-  it('should stub all properties that telescope app.js uses', () => {
-    const appContent = fs.readFileSync(TELESCOPE_APP_PATH, 'utf8');
-    const shimContent = fs.readFileSync(APP_SHIM_PATH, 'utf8');
-
-    // Extract `this.propertyName` from the app constructor/init — but only
-    // top-level assignments (not inside nested functions/methods)
-    // We look for patterns like: this.propertyName = ... or app.propertyName
-    const thisProps = new Set<string>();
-    const thisRegex = /(?:this|app)\.(\w+)\s*=/g;
-    let match: RegExpExecArray | null;
-    while ((match = thisRegex.exec(appContent)) !== null) {
-      // Skip internal/method names
-      if (match[1] === 'prototype' || match[1] === 'init') continue;
-      thisProps.add(match[1]);
-    }
-
-    // Extract properties defined in the shim
-    const shimProps = new Set<string>();
-    const shimRegex = /^\s+(\w+)\s*[:=]/gm;
-    while ((match = shimRegex.exec(shimContent)) !== null) {
-      // Skip common non-property patterns
-      if (['export', 'const', 'let', 'var', 'function', 'if', 'return', 'console'].includes(match[1])) continue;
-      shimProps.add(match[1]);
-    }
-
-    const missingProps = [...thisProps].filter(p => !shimProps.has(p));
-
-    // This is a soft check — warn but don't fail, as some properties
-    // may be runtime-only or irrelevant to our usage
-    if (missingProps.length > 0) {
-      console.warn(
-        `⚠️  App shim may be missing ${missingProps.length} properties from telescope's app.js:\n` +
-        `   ${missingProps.join(', ')}\n` +
-        `   Review if any are needed for noitamap's usage.`
-      );
-    }
-
-    // Hard check: the critical properties must exist
-    const criticalProps = [
-      'recolorOffscreen', 'recolorOffscreenBuffer',
-      'recolorOffscreenHeaven', 'recolorOffscreenHeavenBuffer',
-      'recolorOffscreenHell', 'recolorOffscreenHellBuffer',
-      'w', 'h', 'biomeData', 'seed', 'ngPlusCount', 'isNGP',
-      'pw', 'pwVertical', 'tileSpawns', 'tileLayers',
-      'pixelScenesByPW', 'poisByPW', 'perks',
-    ];
-
-    const missingCritical = criticalProps.filter(p => !shimProps.has(p));
-    expect(
-      missingCritical,
-      `App shim missing CRITICAL properties:\n` +
-      missingCritical.map(p => `  - ${p}`).join('\n')
     ).toEqual([]);
   });
 });

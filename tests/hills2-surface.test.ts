@@ -6,6 +6,7 @@ import {
   correctSurfaceMaterialField, correctSurfaceResolver, correctTerrainShaderBits, enableHills2MaterialField,
 } from '../build_scripts/vite-terrain-shaders';
 import { BIOME_ENGINE } from '../lib/noita-telescope-vm/js/engine_resolve/engine_data.js';
+import { compileTerrainTables } from '../build_scripts/terrain-engine-data';
 
 const directory = resolve(import.meta.dirname, '../lib/noita-telescope-vm/js');
 
@@ -65,4 +66,37 @@ it('enables only Hills2 in the full-pixel table and gives its top the existing f
   const shader = correctTerrainShaderBits(readFileSync(resolve(directory, 'gl/shaders.js'), 'utf8'));
   expect(shader).toContain('botY = magicNoise(sx, botB * t0.w) * t1.y + botB;');
   expect(shader).toContain('edge == 2 ? engFbm4(sx, topB * t0.w, 5) : magicNoise(sx, topB * t0.w)');
+});
+
+it('emits all terrain tables with the original order, independent mutable rows and the Hills2 correction', async () => {
+  const input = enableHills2MaterialField(readFileSync(resolve(directory, 'engine_resolve/engine_data.js'), 'utf8'));
+  const source = compileTerrainTables(input);
+  expect(source.length).toBeLessThan(input.length / 2);
+  const data = await import(
+    /* @vite-ignore */ 'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
+  );
+  const tables = [...input.matchAll(/^export const (\w+) = (.+);$/gm)];
+  expect(Object.keys(data).sort()).toEqual(tables.map(match => match[1]).sort());
+  const seen = new Set<object>();
+  function visit(value: unknown) {
+    if (value === null || typeof value !== 'object') return;
+    if (seen.has(value)) throw new Error('Shared mutable terrain record');
+    seen.add(value);
+    Object.values(value).forEach(visit);
+  }
+  for (const [, name, json] of tables) {
+    expect(JSON.stringify(data[name])).toBe(JSON.stringify(JSON.parse(json)));
+    visit(data[name]);
+  }
+});
+
+it('rejects executable statements, missing or duplicate exports and unsafe terrain records', () => {
+  const source = readFileSync(resolve(directory, 'engine_resolve/engine_data.js'), 'utf8');
+  expect(() => compileTerrainTables(source + '\nrun();')).toThrow(/exports/);
+  expect(() => compileTerrainTables(source + '\nexport const BIOME_ENGINE = [1];')).toThrow(/exports/);
+  expect(() => compileTerrainTables(source.replace(/^export const BIOME_ENGINE = .*;$/m, ''))).toThrow(/Missing/);
+  for (const item of ['{"__proto__": {}}', '1e999', '-0']) {
+    expect(() => compileTerrainTables(source.replace(/^export const BIOME_ENGINE = .*;$/m,
+      `export const BIOME_ENGINE = [${item}];`))).toThrow(/Unsupported/);
+  }
 });

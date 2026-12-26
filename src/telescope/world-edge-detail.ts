@@ -206,8 +206,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     }
     if (!wanted()) return null;
     requireCurrentSeed();
-    mask.clear(image.data, x, y, size, size, true);
-    mask.clear(image.data, x, y, size, size);
+    mask.clear(image.data, x, y, size, size, 'both');
     return storePixels(image);
   }
   function get(x: number, y: number, wanted: () => boolean) {

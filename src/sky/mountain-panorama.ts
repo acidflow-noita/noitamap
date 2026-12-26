@@ -18,6 +18,15 @@ const wrap = (x: number, width: number) => x - Math.floor(x / width) * width;
 type View = { x: number; y: number };
 export interface Sightline { left: View; right: View; gapStart: number; gapEnd: number }
 
+// Three complete worlds plus the two end intervals fit in 24 entries.
+// The last interval has a different right edge on shorter world layouts.
+const sightlineKey = (view: Sightline) =>
+  `${view.left.x}/${view.right.x}/${view.gapStart}/${view.gapEnd}`;
+function remember<T>(cache: Map<string, T>, key: string, value: T) {
+  if (cache.size >= 24) cache.delete(cache.keys().next().value!);
+  cache.set(key, value);
+}
+
 function interval(x: number, views: readonly View[], worldWidth: number): Sightline {
   const world = Math.floor((x - (views[0].x - leftOffset)) / worldWidth);
   const localX = x - world * worldWidth;
@@ -206,9 +215,10 @@ export function sceneryCamera(id: number, sprite: AlphaSheet, rate: number, phas
   const ordinaryCloud = id === 3 || id === 4;
   const shape = ordinaryCloud || (id >= 5 && id <= 7)
     ? silhouette(sprite, ordinaryCloud ? 0 : 127) : undefined;
-  const cache = new Map<number, (wx: number) => number>();
+  const cache = new Map<string, (wx: number) => number>();
   return (view: Sightline) => {
-    let sample = cache.get(view.left.x);
+    const key = sightlineKey(view);
+    let sample = cache.get(key);
     if (!sample) {
       const left = (view.left.x - leftOffset) * (rate - 1) + phase;
       const right = (view.right.x - leftOffset) * (rate - 1) + phase;
@@ -220,7 +230,7 @@ export function sceneryCamera(id: number, sprite: AlphaSheet, rate: number, phas
         const join = cloudJoin(sprite, view, left, right);
         sample = wx => (wx < join ? view.left.x : view.right.x) - leftOffset;
       }
-      cache.set(view.left.x, sample);
+      remember(cache, key, sample);
     }
     return sample;
   };
@@ -239,29 +249,64 @@ export function sceneryColumns(id: number, sprite: AlphaSheet, rate: number, pha
 // or incoming artwork to the nearest matching column at the original scale.
 export function ridgeCloudColumns(sprite: AlphaSheet, rate: number, phase: number,
   ridgeCamera: ReturnType<typeof sceneryCamera>) {
+  return prepareRidgeCloud(sprite, rate, ridgeCamera)(phase);
+}
+
+/** A change of seed moves the bank but leaves the ridge and source alpha
+ * intact. Keep the unrounded positions so fractional drift still determines
+ * every source column and the exact order of ties at a cut. */
+export function prepareRidgeCloud(sprite: AlphaSheet, rate: number,
+  ridgeCamera: ReturnType<typeof sceneryCamera>) {
   const { width, height, alpha } = sprite;
-  const cache = new Map<number, Int32Array>();
-  const at = (wx: number, origin: number) => wrap(Math.floor(wx + origin * (rate - 1) + phase), width);
+  const bases = new Map<string, Float64Array>();
+  const pixels = new Uint8Array(alpha.length), totalAlpha = new Uint32Array(width);
+  const first = new Uint32Array(width).fill(height), end = new Uint32Array(width);
+  for (let x = 0; x < width; x++) {
+    for (let y = 0; y < height; y++) {
+      const value = alpha[y * width + x];
+      if (!value) continue;
+      pixels[x * height + y] = value;
+      if (first[x] === height) first[x] = y;
+      end[x] = y + 1;
+      totalAlpha[x] += value;
+    }
+  }
   function distance(a: number, b: number, limit = Infinity) {
+    // The difference of column sums is a lower bound on the sum of
+    // absolute differences. Only strictly smaller candidates can win.
+    if (Math.abs(totalAlpha[a] - totalAlpha[b]) >= limit) return limit;
     let total = 0;
-    for (let y = 0; y < height && total < limit; y++)
-      total += Math.abs(alpha[y * width + a] - alpha[y * width + b]);
+    const stop = Math.max(end[a], end[b]);
+    for (let y = Math.min(first[a], first[b]); y < stop && total < limit; y++)
+      total += Math.abs(pixels[a * height + y] - pixels[b * height + y]);
     return total;
   }
   let nativeStep = 0;
   for (let u = 0; u < width; u++) nativeStep = Math.max(nativeStep, distance(u, (u + 1) % width));
   const signedStep = (a: number, b: number) => wrap(b - a + width / 2, width) - width / 2;
-  function join(view: Sightline) {
-    const camera = ridgeCamera(view);
+  function join(view: Sightline, phase: number) {
     const start = view.gapStart, n = view.gapEnd - start;
     // Include one column of each protected gameplay view at the two ends.
+    const key = sightlineKey(view);
+    let base = bases.get(key);
+    if (!base) {
+      const camera = ridgeCamera(view);
+      base = new Float64Array(n + 2);
+      base[0] = start - 1 + (view.left.x - leftOffset) * (rate - 1);
+      for (let i = 1; i <= n; i++) {
+        const wx = start + i - 1;
+        base[i] = wx + camera(wx) * (rate - 1);
+      }
+      base[n + 1] = view.gapEnd + (view.right.x - leftOffset) * (rate - 1);
+      remember(bases, key, base);
+    }
     const source = new Int32Array(n + 2);
-    source[0] = at(start - 1, view.left.x - leftOffset);
-    for (let i = 1; i <= n; i++) source[i] = at(start + i - 1, camera(start + i - 1));
-    source[n + 1] = at(view.gapEnd, view.right.x - leftOffset);
     const cuts = [];
-    for (let i = 1; i < source.length; i++)
-      if (Math.abs(signedStep(source[i - 1], source[i])) > 2) cuts.push(i);
+    for (let i = 0; i < source.length; i++) {
+      source[i] = wrap(Math.floor(base[i] + phase), width);
+      if (i && Math.abs(signedStep(source[i - 1], source[i])) > 2) cuts.push(i);
+    }
+    if (!cuts.length) return source;
     const columns = source.slice();
     for (let j = 0; j < cuts.length; j++) {
       const cut = cuts[j];
@@ -305,10 +350,18 @@ export function ridgeCloudColumns(sprite: AlphaSheet, rate: number, phase: numbe
     }
     return columns;
   }
-  return (view: Sightline) => {
-    let columns = cache.get(view.left.x);
-    if (!columns) { columns = join(view); cache.set(view.left.x, columns); }
-    return (wx: number) => wx < view.gapStart ? at(wx, view.left.x - leftOffset) :
-      columns[1 + Math.floor(wx - view.gapStart)];
+  return (phase: number) => {
+    const cache = new Map<string, Int32Array>();
+    return (view: Sightline) => {
+      const key = sightlineKey(view);
+      let columns = cache.get(key);
+      if (!columns) {
+        columns = join(view, phase);
+        remember(cache, key, columns);
+      }
+      const shift = (view.left.x - leftOffset) * (rate - 1);
+      return (wx: number) => wx < view.gapStart ? wrap(Math.floor(wx + shift + phase), width) :
+        columns[1 + Math.floor(wx - view.gapStart)];
+    };
   };
 }

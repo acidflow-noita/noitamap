@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { sourceBytes } from './helpers/source-bytes';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { decodeLiquidMask } from '../src/liquids/mask-codec';
@@ -35,7 +36,7 @@ describe.each([
     expect(blocks).toHaveLength(count);
     expect(blocks.reduce((n, block) => n + [...block.runs].filter((_, i) => i % 3 === 2).reduce((a, b) => a + b, 0), 0)).toBe(total);
     for (const source of manifest.sourceChecks)
-      expect(hash(readFileSync(new URL(`../${source.path}`, import.meta.url))), source.path).toBe(source.sha256);
+      expect(hash(sourceBytes(source.path)), source.path).toBe(source.sha256);
   });
 
   it('matches only authored water in every lower Holy Mountain room at the Lua offset', () => {

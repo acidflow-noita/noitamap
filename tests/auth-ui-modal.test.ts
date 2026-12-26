@@ -20,15 +20,15 @@ const mocks = vi.hoisted(() => ({
   menuHide: Promise.resolve(),
   dialogs: [] as Array<{
     element: HTMLDialogElement;
-    show: ReturnType<typeof vi.fn>;
-    hide: ReturnType<typeof vi.fn>;
+    show: ReturnType<typeof vi.fn<() => Promise<void>>>;
+    hide: ReturnType<typeof vi.fn<() => Promise<void>>>;
     dispose: ReturnType<typeof vi.fn>;
   }>,
   menus: [] as Array<{
     element: HTMLElement;
     menu: HTMLElement;
     config: { placement: string };
-    hide: ReturnType<typeof vi.fn>;
+    hide: ReturnType<typeof vi.fn<() => Promise<void>>>;
     dispose: ReturnType<typeof vi.fn>;
   }>,
 }));

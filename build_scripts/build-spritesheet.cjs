@@ -719,7 +719,8 @@ async function main() {
   // ─── Custom Material Icons from src/material-icons ─────────────────────────
   const MATERIAL_ICONS_DIR = path.resolve(__dirname, "..", "src", "material-icons");
   if (fs.existsSync(MATERIAL_ICONS_DIR)) {
-    const files = fs.readdirSync(MATERIAL_ICONS_DIR);
+    // Equal-height sprites keep their input order. Make it independent of NTFS collation.
+    const files = fs.readdirSync(MATERIAL_ICONS_DIR).sort();
     let materialIconCount = 0;
     for (const file of files) {
       if (!file.endsWith(".png")) continue;

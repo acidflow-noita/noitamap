@@ -1,21 +1,22 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { settledScenes } from '../src/telescope/settled-scenes';
 
-function fixture() {
+function fixture(revision = () => 0) {
   vi.useFakeTimers();
   const matrix = { a: .012, b: 0, c: 0, d: .012, e: 5, f: 12 };
   const ctx = { canvas: { width: 1200, height: 740 }, globalAlpha: 1,
     getTransform: () => ({ ...matrix }), save: vi.fn(), resetTransform: vi.fn(),
-    drawImage: vi.fn(), restore: vi.fn() } as unknown as CanvasRenderingContext2D;
-  const targets: { width: number; height: number; lost?: () => void }[] = [];
+    drawImage: vi.fn(), clearRect: vi.fn(), restore: vi.fn() } as unknown as CanvasRenderingContext2D;
+  const targets: { width: number; height: number; drawImage: ReturnType<typeof vi.fn>; lost?: () => void }[] = [];
   vi.stubGlobal('OffscreenCanvas', class {
+    drawImage = vi.fn();
     constructor(public width: number, public height: number) { targets.push(this); }
-    getContext() { return { setTransform: vi.fn() }; }
+    getContext() { return { setTransform: vi.fn(), clearRect: vi.fn(), drawImage: this.drawImage }; }
     lost?: () => void;
     addEventListener(_: string, lost: () => void) { this.lost = lost; }
   });
   const redraw = vi.fn();
-  return { ctx, matrix, targets, redraw, layer: settledScenes(redraw) };
+  return { ctx, matrix, targets, redraw, layer: settledScenes(redraw, revision) };
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -57,4 +58,62 @@ it('returns to the normal painter on context loss without retrying on every fram
   expect(layer.prepare(ctx, true, paint)).toBe(false);
   expect(layer.draw(ctx)).toBe(false);
   expect(paint).toHaveBeenCalledOnce();
+});
+
+it('holds just one initial raster, restoring its existing clip only on the matching camera', () => {
+  const { ctx, layer, matrix, redraw, targets } = fixture();
+  expect(layer.canCapture(ctx)).toBe(false);
+  layer.capture(ctx);
+  expect(targets).toHaveLength(0);
+  layer.onClearSurface(ctx, () => {
+    expect(layer.canCapture(ctx)).toBe(true);
+    expect(layer.canCapture({ ...ctx } as CanvasRenderingContext2D)).toBe(false);
+    layer.capture(ctx);
+    layer.capture(ctx);
+    expect(layer.draw(ctx)).toBe(false);
+    expect(layer.draw(ctx, true)).toBe(true);
+    matrix.e += .00001;
+    expect(layer.draw(ctx, true)).toBe(false);
+    matrix.e = 5;
+    ctx.globalAlpha = .25;
+    expect(layer.draw(ctx, true)).toBe(false);
+    ctx.globalAlpha = 1;
+    ctx.canvas.width++;
+    expect(layer.draw(ctx, true)).toBe(false);
+    ctx.canvas.width--;
+    targets[0].lost!();
+    expect(layer.draw(ctx, true)).toBe(false);
+    layer.capture(ctx);
+  });
+  expect(redraw).toHaveBeenCalledOnce();
+  expect(targets).toHaveLength(1);
+  expect(targets[0].width).toBe(0);
+  expect(layer.canCapture(ctx)).toBe(false);
+});
+
+it('never leaves a capture active after a failed paint and skips oversized surfaces', () => {
+  const { ctx, layer, targets } = fixture();
+  expect(() => layer.onClearSurface(ctx, () => { throw Error('interrupted paint'); })).toThrow();
+  expect(layer.canCapture(ctx)).toBe(false);
+  ctx.canvas.width = ctx.canvas.height = 4096;
+  layer.onClearSurface(ctx, () => layer.capture(ctx));
+  expect(targets).toHaveLength(0);
+});
+
+it('discards an incomplete border repair and leaves the cleared pass ready for a full redraw', () => {
+  let revision = 0;
+  const { ctx, layer, targets, redraw } = fixture(() => revision);
+  layer.onClearSurface(ctx, () => layer.capture(ctx));
+  expect(layer.draw(ctx, true)).toBe(false);
+  revision++;
+  layer.onClearSurface(ctx, () => {
+    expect(layer.draw(ctx, true)).toBe('refresh');
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+    targets[0].drawImage.mockImplementationOnce(() => { throw Error('interrupted copy'); });
+    expect(layer.refresh(ctx, [[8, 5, 12, 10]])).toBe(false);
+    expect(ctx.clearRect).toHaveBeenCalledWith(0, 0, 1200, 740);
+    expect(layer.canCapture(ctx)).toBe(false);
+  });
+  expect(redraw).toHaveBeenCalledOnce();
+  expect(targets[0].width).toBe(0);
 });

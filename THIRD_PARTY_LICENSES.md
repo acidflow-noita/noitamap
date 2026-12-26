@@ -8,8 +8,9 @@ by the repository's own license (see `LICENSE`).
 ## noita-telescope
 
 - Upstream: https://github.com/Lymm37/noita-telescope
-- Used by: `lib/noita-telescope/` (git submodule) and wrapper code under
-  `src/telescope/`
+- Used by the pinned `lib/noita-telescope/` and `lib/noita-telescope-vm/`
+  reference submodules, the map rendering code in `src/telescope/` and the
+  adapted generator tables and routines in `src/worldgen/`.
 - License text: `lib/noita-telescope/LICENSE` (verbatim copy, preserved
   unchanged as shipped upstream)
 

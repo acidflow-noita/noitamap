@@ -148,8 +148,9 @@ export function sceneBiomeNames(scene: { key: string; variantKey?: string }): st
 
 export const TERRAIN_VERSION = "full-pixel-v21-instant-gold-cavern";
 // Local pixel caches include artwork changes even while a compatible older DZI is published.
-export const TERRAIN_PIXEL_REVISION = "world-material-edges-v7-cave-branches";
-export const WORLD_HEIGHT = 48 * 512;
+export const TERRAIN_PIXEL_REVISION = "world-material-edges-v8-cave-rolls";
+export const BIOME_MAP_HEIGHT = 48;
+export const WORLD_HEIGHT = BIOME_MAP_HEIGHT * 512;
 export const WORLD_TOP = -14 * 512;
 export const NG_PLUS_WALL_TEXTURE = 'data/materials_gfx/rock_hard_border.png';
 
@@ -212,4 +213,6 @@ export interface TerrainOwnership {
   at: (worldX: number, localY: number) => number;
   /** Captured mountain cells with generated Mines at their boundary. */
   mountainStubs?: Set<number>;
+  /** Perimeter positions in raster order, owner in the upper 14 bits. */
+  mountainEdges?: (left: number, top: number) => Uint32Array | undefined;
 }

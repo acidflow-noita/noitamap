@@ -81,24 +81,45 @@ export function createStaticTerrainMask(masks: StaticTerrainMask[] = []) {
       y: number,
       w: number,
       h: number,
-      air = false,
+      air: boolean | "both" = false,
     ) {
+      // Border and decal passes erase both planes. The ordinary terrain
+      // compositor still draws its backdrop between the two erasures.
+      const rgba = (pixels.byteOffset | pixels.byteLength) & 3
+        ? undefined : new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength / 4);
       for (const id of index?.search(x, y, x + w, y + h) ?? []) {
         const m = masks[id];
-        for (
-          let wy = Math.max(y, m.y);
-          wy < Math.min(y + h, m.y + m.height);
-          wy++
-        )
-          for (
-            let wx = Math.max(x, m.x);
-            wx < Math.min(x + w, m.x + m.width);
-            wx++
-          ) {
-            if (!owns(m, wx, wy, air)) continue;
-            const i = ((wy - y) * w + wx - x) * 4;
-            pixels.fill(0, i, i + 4);
+        const bits = air === true ? m.airBits : m.bits;
+        if (!bits) continue;
+        const extra = air === "both" ? m.airBits : undefined;
+        const left = Math.max(x, m.x), right = Math.min(x + w, m.x + m.width);
+        const bottom = Math.min(y + h, m.y + m.height);
+        for (let wy = Math.max(y, m.y); wy < bottom; wy++) {
+          let src = (wy - m.y) * m.width + (left - m.x);
+          let dst = (wy - y) * w + (left - x);
+          // Preserve byte views and non-grid coordinates for custom callers.
+          if (!rgba || !Number.isInteger(src) || !Number.isInteger(dst)) {
+            for (let wx = left; wx < right; wx++, src++, dst++) {
+              if ((bits[src >> 3] | (extra?.[src >> 3] ?? 0)) & (1 << (src & 7)))
+                pixels.fill(0, dst * 4, dst * 4 + 4);
+            }
+            continue;
           }
+          // Mask rows are tightly packed. Trim the leading and trailing
+          // bits of each row before enumerating only its covered pixels.
+          const end = src + Math.ceil(right - left);
+          while (src < end) {
+            const byte = src >> 3, offset = src & 7;
+            const count = Math.min(8 - offset, end - src);
+            let owned = ((bits[byte] | (extra?.[byte] ?? 0)) >>> offset) & ((1 << count) - 1);
+            while (owned) {
+              rgba[dst + 31 - Math.clz32(owned & -owned)] = 0;
+              owned &= owned - 1;
+            }
+            src += count;
+            dst += count;
+          }
+        }
       }
     },
   };

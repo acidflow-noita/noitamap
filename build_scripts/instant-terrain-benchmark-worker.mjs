@@ -1,9 +1,8 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
-import koffi from "koffi";
 import { createHash } from "node:crypto";
-import { createNativeGLES } from "./native-gles.mjs";
+import { createNativeGLES, loadGLES } from "./native-gles.mjs";
 import { installNativeTerrainEnvironment } from "./native-terrain-environment.mjs";
 
 let gpu, env, result;
@@ -12,7 +11,7 @@ try {
   // Bypass only the harness's automatic canvas readback. The shader, textures,
   // uniforms and real native driver stay identical. glFinish includes actual
   // device completion instead of reporting command-submission time as render time.
-  const lib = koffi.load("libGLESv2.so.2");
+  const lib = loadGLES();
   const draw = lib.func("void glDrawArrays(uint mode, int first, int count)");
   const finish = lib.func("void glFinish()");
   const read = lib.func(

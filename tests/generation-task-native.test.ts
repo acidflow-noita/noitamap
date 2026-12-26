@@ -3,6 +3,7 @@ import { build } from 'vite';
 import { Worker } from 'node:worker_threads';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const root = resolve(import.meta.dirname, '..');
 
@@ -25,7 +26,7 @@ function run(bundle: string, concurrent: boolean): Promise<any> {
 }
 
 it('preserves real generation output while letting tasks run and serializing concurrent seeds/unlocks', async () => {
-  const directory = await mkdtemp('/tmp/noitamap-generation-tasks-');
+  const directory = await mkdtemp(resolve(tmpdir(), 'noitamap-generation-tasks-'));
   try {
     const results: any[] = [];
     for (const scheduled of [false, true]) {
@@ -36,7 +37,7 @@ it('preserves real generation output while letting tasks run and serializing con
           transform(code, id) {
             // Same generation algorithms and settings, with the original
             // uninterrupted execution. The reference runs seeds sequentially.
-            if (id === resolve(root, 'src/telescope/generation-task.ts'))
+            if (id === resolve(root, 'src/telescope/generation-task.ts').replaceAll('\\', '/'))
               return 'export const yieldGenerationTask = () => Promise.resolve(); export const yieldMapTask = yieldGenerationTask; export const createGenerationCheckpoint = () => () => undefined; export const runGenerationTask = work => work(); export const waitForGenerationWork = work => work;';
           } }],
         build: { outDir: bundle, rollupOptions: {

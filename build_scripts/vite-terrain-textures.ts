@@ -131,6 +131,7 @@ export function packedTerrainTexturesPlugin(root: string) {
             metadata = `,palette:${atlas.count}`;
           }
         }
+        if (layout) metadata += `,means:${JSON.stringify(textureMeans(bytes, layout))}`;
         const asset = this.emitFile({ type: 'asset', name: name + '.gz', source });
         entries.push(`${JSON.stringify(name)}:{url:import.meta.ROLLUP_FILE_URL_${asset},bytes:${bytes.length}${metadata}}`);
       }

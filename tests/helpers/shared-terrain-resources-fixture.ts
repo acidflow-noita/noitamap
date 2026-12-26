@@ -2,6 +2,7 @@ import { setFullPixelTerrainForBake } from "../../src/renderer_settings";
 import { generateDynamicMap } from "../../src/telescope/telescope-adapter";
 import { prepareTerrainPlane } from "../../src/telescope/terrain-planes";
 import { setTerrainPlane } from "../../src/telescope/instant-terrain-plane";
+import { buildNoiseTable512 } from "../../src/telescope/terrain-chunks";
 import { prewarmTerrainShader } from "../../src/telescope/terrain-shader-prewarm";
 import { SharedInstantTerrainResources, buildPlaneEngineChunks, buildSharedTerrainUpload } from "../../src/telescope/shared-instant-terrain";
 import { encodeMaterialRuns, materialPairTexture } from "../../src/telescope/terrain-upload-codec";
@@ -27,6 +28,16 @@ async function prewarmReferenceShader(renderer: any) {
   gl.shaderSource = (shader: any, source: string) => shaderSource.call(gl, shader, source === TERRAIN_FS ? REFERENCE_FS : source);
   try { await prewarmTerrainShader(renderer); }
   finally { gl.shaderSource = shaderSource; }
+}
+
+// The upstream shader indexes three repeated permutations. The live shader
+// instead consumes a two-band gradient lookup. Give the independent oracle
+// its original layout without changing the shared renderer or its uploads.
+function installReferenceNoise(renderer: any) {
+  const { gl, textures } = renderer;
+  const { width, height, data } = buildNoiseTable512();
+  gl.bindTexture(gl.TEXTURE_2D, textures.noise);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, width, height, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, data);
 }
 
 type Plane = -1 | 0 | 1;
@@ -123,6 +134,7 @@ export async function verifySharedTerrainResources() {
     const data = await prepareTerrainPlane(generation, plane), renderer = new GLTerrainRenderer();
     await prewarmReferenceShader(renderer);
     if (!renderer.ensureResources(data.tileLayers, data.biomeData, options)) throw new Error(renderer.failed);
+    installReferenceNoise(renderer);
     if (!renderer.engineReady) throw new Error("Reference engine resources are incomplete");
     const table = new Uint16Array(renderer.engineChunkModes);
     expectedTables.set(plane, table);
@@ -287,6 +299,7 @@ export async function verifySharedTerrainResources() {
   await prewarmReferenceShader(changedReference);
   if (!changedReference.ensureResources(generation.tileLayers, generation.biomeData, changedOptions))
     throw new Error(changedReference.failed);
+  installReferenceNoise(changedReference);
   setTerrainPlane(changedReference, 0);
   const seedSamples = samples.filter(sample => sample.plane === 0 && sample.pw === 0);
   const changedExpected = seedSamples.map(sample => pixels(changedReference, () => changedReference.render(view(sample))));

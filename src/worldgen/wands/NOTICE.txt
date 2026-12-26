@@ -1,0 +1,30 @@
+Wand generation tables
+
+Derived from Lymm37/noita-telescope under the accompanying MIT license.
+Reference revisions for js/wand_config.js
+  noita-telescope     70b90074873c18d74182dd49239cdc0d8d7dc0cc
+  noita-telescope-vm  229a7ebc0ad8a1116508ed482d5f879e178e9760
+Both files have the same SHA-256 after CRLF normalization.
+143e17d27a504757dfdd87ec3f24c0b95c92054acaf082d6ade7592b5f2d95fe
+
+The scanner uses the adjective list, generation probabilities and callbacks,
+wand types, premade wands and sprite shapes in their original order. The
+shape table packs eleven integer columns into three bytes by using each
+row number as the index and storing the shared grip and tip height once.
+The optional Telescope search and tooltip rarity tables are omitted.
+
+spells.js retains the category constants and complete ordered spell list
+from js/spells.js. A 22-value palette stores the original generation
+weights. Spawn eligibility follows the original two special exceptions.
+SHA-256 of both normalized spell files
+7a5027d38901367ab893a987152127f0012f1f402511e05b72295fd40d6d9aec
+
+altars.js preserves the static biome offsets and weights from js/spawn_config.js.
+SHA-256 of both normalized spawn files
+ebe5f831de9891623e02e98a4e3ffceafe5c9a357062f493d1800ffcfdf8e29b
+
+The scanner's wand, spell, unlock, utility box and potion rules and data
+are adapted from the same MIT-licensed revisions of js/wand_generation.js,
+gun_generation.js, spell_generator.js, unlocks.js, utility_box_generation.js,
+potion_generation.js and potion_config.js. The scanners share immutable
+rules and retain separate settings, probability tables and unlock masks.

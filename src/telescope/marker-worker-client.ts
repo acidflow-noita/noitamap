@@ -1,4 +1,5 @@
 import MarkerIndexWorker from './marker-index-worker?worker';
+import { desktopInput } from './desktop-input';
 import type { AtlasEntry } from './marker-projection';
 
 type Slot = { worker: Worker; epoch: number; atlas?: Record<string, AtlasEntry> };
@@ -7,7 +8,7 @@ let expiry: ReturnType<typeof setTimeout> | undefined;
 
 export function mayRetainMarkerWorker() {
   const nav = globalThis.navigator as (Navigator & { deviceMemory?: number }) | undefined;
-  return typeof Worker !== 'undefined' && !!nav && !nav.maxTouchPoints && nav.hardwareConcurrency >= 4 &&
+  return typeof Worker !== 'undefined' && !!nav && (!nav.maxTouchPoints || desktopInput(nav)) && nav.hardwareConcurrency >= 4 &&
     (nav.deviceMemory === undefined || nav.deviceMemory >= 4);
 }
 

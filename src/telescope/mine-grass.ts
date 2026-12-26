@@ -1,11 +1,7 @@
 import { BIOME_ENGINE, MATERIAL_NAMES_BY_ID } from '../../lib/noita-telescope-vm/js/engine_resolve/engine_data.js';
-import flags from '../../lib/noita-telescope-vm/data/biome_flags.json' with { type: 'json' };
+import { mineGrassIds } from './terrain-shader-constants.ts';
 
-const color = Number(flags.biomes.find(b => b.xmlName === 'coalmine_alt')!.color);
-export const COLLAPSED_MINES_SLOT = BIOME_ENGINE.findIndex(b => b.color === color);
-export const GRASS_ID = MATERIAL_NAMES_BY_ID.indexOf('grass');
-export const SOIL_ID = MATERIAL_NAMES_BY_ID.indexOf('soil');
-export const SAND_STATIC_ID = MATERIAL_NAMES_BY_ID.indexOf('sand_static');
+export const { COLLAPSED_MINES_SLOT, GRASS_ID, SOIL_ID, SAND_STATIC_ID } = mineGrassIds(BIOME_ENGINE, MATERIAL_NAMES_BY_ID);
 
 /** Noita 9dbd52c, 0x73b9df–0x73bb81. In coalmine_alt.xml the two grass
  * components write into air immediately above soil, or above sand_static

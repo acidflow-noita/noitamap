@@ -13,7 +13,7 @@ type Layers = Parameters<typeof terrainAtlas>[0];
 
 async function compare(layers: Layers, atlasWidth: number) {
   const expected = buildPalette(layers);
-  const reference = buildRegionAtlas(layers, expected, { atlasWidth });
+  const reference = buildRegionAtlas([...layers], expected, { atlasWidth });
   const result = terrainAtlas(layers, atlasWidth, await kernel);
   if (!result) throw Error('Atlas unexpectedly declined');
   const { data, ...rects } = result.atlas, { data: bytes, ...metadata } = reference;

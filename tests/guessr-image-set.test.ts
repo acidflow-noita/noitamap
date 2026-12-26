@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   mkdtemp,
+  mkdir,
   readFile,
   readdir,
   rm,
@@ -95,7 +96,7 @@ describe("opaque whole-map image set", () => {
     }
     expect(tiles).toBe(f.capture.tiles);
     expect(result.stats.tiles).toBe(tiles);
-    expect(await readdir(f.publicDirectory)).toEqual([
+    expect((await readdir(f.publicDirectory)).sort()).toEqual([
       "_headers",
       "dataset.json",
       "images",
@@ -115,7 +116,10 @@ describe("opaque whole-map image set", () => {
       "content",
     ])
       expect(published).not.toContain(`"${forbidden}"`);
-    expect((await stat(f.privateIndexPath)).mode & 0o777).toBe(0o600);
+    const indexStat = await stat(f.privateIndexPath);
+    expect(indexStat.isFile()).toBe(true);
+    // Win32 uses ACLs and does not expose owner-only POSIX mode bits.
+    if (process.platform !== 'win32') expect(indexStat.mode & 0o777).toBe(0o600);
     const files = await readdir(join(f.publicDirectory, "images"));
     expect(files.every((name) => /^[a-f0-9]{32}\.webp$/.test(name))).toBe(true);
     expect(files).toHaveLength(result.stats.assets);
@@ -248,7 +252,11 @@ describe("opaque whole-map image set", () => {
       exportImageSet({ ...f, publicDirectory: f.root }),
     ).rejects.toThrow("separate paths");
     const alias = join(f.root, "alias");
-    await symlink(f.publicDirectory, alias);
+    await symlink(f.publicDirectory, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    await expect(
+      exportImageSet({ ...f, privateIndexPath: join(alias, "secret.json") }),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    await mkdir(f.publicDirectory);
     await expect(
       exportImageSet({ ...f, privateIndexPath: join(alias, "secret.json") }),
     ).rejects.toThrow("separate paths");

@@ -2,7 +2,8 @@
  * otherwise hold the page thread inside LINK_STATUS for the whole compile. */
 export async function linkTerrainProgram(
   gl: WebGL2RenderingContext, program: WebGLProgram,
-  vertex: string, fragment: string, signal?: AbortSignal,
+  vertex: string, fragment: string,
+  { signal, initializeCanvas = false }: { signal?: AbortSignal; initializeCanvas?: boolean } = {},
 ): Promise<void> {
   const parallel = gl.getExtension?.('KHR_parallel_shader_compile');
   const shaders: WebGLShader[] = [];
@@ -22,6 +23,10 @@ export async function linkTerrainProgram(
     if (!parallel && gl.fenceSync) {
       fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (!fence) throw new Error('Could not fence terrain program link');
+      // Firefox on ANGLE can leave a link-only fence idle for over a
+      // second even after flush(). Initialize the blank startup target in
+      // that same batch. A later link must preserve the displayed canvas.
+      if (initializeCanvas) gl.clearBufferfv(gl.COLOR, 0, new Float32Array(4));
     }
     if (parallel || fence) {
       const started = performance.now();

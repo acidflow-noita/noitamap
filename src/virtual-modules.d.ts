@@ -1,3 +1,7 @@
+/// <reference path="./worldgen/biome-flags-input.d.ts" />
+/// <reference path="./worldgen/materials/input.d.ts" />
+/// <reference path="./worldgen/upng-js.d.ts" />
+
 declare module 'virtual:noitamap-ng-landmarks' {
   const masks: { x: number; y: number; width: number; height: number; bits: string; densityBits?: string }[] | null;
   export default masks;
@@ -11,7 +15,8 @@ declare module "virtual:noitamap-public-report" {
   export function init(hooks: NoitamapProHooks): Promise<void>;
 }
 
-// The pinned render-perf fork is JavaScript and is resolved by Vite in both entries.
+// The two reference libraries are JavaScript. Vite checks each named export.
+declare module "noita-telescope/*";
 declare module "noita-telescope-full-pixels/*";
 
 declare module "virtual:noitamap-sky-strips" {
@@ -21,7 +26,10 @@ declare module "virtual:noitamap-sky-strips" {
 
 declare module "virtual:noitamap-scene-assets" {
   export const provenance: string;
-  export const packs: Record<"full" | "approx" | "pixels", { url: string; scenes: number; bytes: number }>;
+  export const packs: Record<"full" | "approx" | "pixels", {
+    url: string; scenes: number; bytes: number;
+    loadPlacement?: () => Promise<import('./telescope/worker-scenes').WorkerScenes | undefined>;
+  }>;
 }
 declare module "virtual:noitamap-telescope-asset-identity" {
   export const wrapsCaveTexture: boolean;
@@ -37,7 +45,7 @@ declare module "virtual:noitamap-data-archives" {
 }
 declare module "virtual:noitamap-telescope-templates" {
   const templates: import('../build_scripts/runtime-assets').RuntimeAssetIndex;
-  export const wangPage: import('../build_scripts/runtime-assets').RuntimeAssetIndex | null;
+  export const wangPage: import('./telescope/wang-page').WangPage | null;
   export const packedTemplates: Record<string, [width: number, height: number, colors: number, encoded: string]>;
   export default templates;
 }
@@ -65,7 +73,7 @@ declare module "virtual:noitamap-marker-atlas" {
   export const url: string;
 }
 declare module "virtual:noitamap-packed-textures" {
-  const textures: Record<string, { url: string; bytes: number; palette?: number }>;
+  const textures: Record<string, { url: string; bytes: number; palette?: number; means?: number[] }>;
   export default textures;
 }
 declare module "virtual:noitamap-packed-effects" {

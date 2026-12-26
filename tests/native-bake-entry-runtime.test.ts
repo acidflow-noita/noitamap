@@ -71,7 +71,7 @@ it("prepares missing scene assets and the CI seed through the actual native bake
     await mkdir(fixtureDeps);
     for (const entry of await readdir(deps)) {
       if (!entry.startsWith(".") || entry === ".bin")
-        await symlink(resolve(deps, entry), resolve(fixtureDeps, entry), "dir");
+        await symlink(resolve(deps, entry), resolve(fixtureDeps, entry), process.platform === "win32" ? "junction" : "dir");
     }
     const scenes = resolve(root, "build_data/telescope-scenes");
     await expect(stat(scenes)).rejects.toMatchObject({ code: "ENOENT" });

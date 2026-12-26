@@ -16,7 +16,7 @@ export function codeCacheKey(): Plugin {
   };
 }
 
-const preloadRoots = /^build\/(?:main|room-art|room-materials|initial-generation|full-pixel-telescope-exports|scene-texture-entry|pixel-scene-tile-source|terrain-shader-prewarm|terrain-backgrounds|terrain-scenes|scene-material-grid|scene-material-edges|world-material-sampler|shared-instant-terrain|terrain-viewport-compositor|gpu-viewport-compositor|liquid-surfaces|terrain-gpu-ready)-[^/]+\.js$/;
+const preloadRoots = /^build\/(?:main|room-art|room-materials|initial-generation|full-art|classic-art|full-scanner|classic-scanner|scene-texture-entry|pixel-scene-tile-source|terrain-shader-prewarm|terrain-backgrounds|terrain-scenes|scene-material-grid|scene-material-edges|world-material-sampler|shared-instant-terrain|terrain-viewport-compositor|gpu-viewport-compositor|liquid-surfaces|terrain-gpu-ready)-[^/]+\.js$/;
 
 /** Vite supplies only the static dependencies of the selected import. Fetch
  * all the compact toolbar groups together once the viewer owns the tab.
@@ -63,7 +63,7 @@ export function deliveryPlugin(): Plugin {
         const script = await readFile(resolve(config.root, 'public/auth-bootstrap.js'), 'utf8');
         // Start mod transfer just after the redirect scrubber. The viewer
         // imports this same module and remains responsible for load errors.
-        const coordinator = filename === resolve(config.root, 'index.html') && bundle &&
+        const coordinator = resolve(filename) === resolve(config.root, 'index.html') && bundle &&
           Object.values(bundle).find(file => file.type === 'chunk' && file.name === 'tab-coordinator');
         const handoff = coordinator
           ? `<script data-cfasync="false">if(new URLSearchParams(location.search).get("src")==="mod")void import("/${coordinator.fileName}").catch(()=>{});</script>`

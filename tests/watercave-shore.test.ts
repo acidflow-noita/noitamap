@@ -4,7 +4,7 @@ import { engineWorld, generate } from '../lib/noita-telescope-vm/test/helpers/ge
 import { getZip } from '../src/data-archive';
 import { createCpuTerrain } from '../src/telescope/cpu-terrain-core';
 import { terrainMaterialColors } from '../src/telescope/terrain-composition';
-import { getMaterialAtlas } from '../lib/noita-telescope-vm/js/gl/material_atlas.js';
+import { getMaterialAtlas } from '../src/telescope/terrain-material-atlas';
 import { createBackgroundOwnership, createPlaneOwnership } from '../src/telescope/terrain-policy';
 import { flagWaterShores, SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from '../src/telescope/water-shore';
 import { COLLAPSED_MINES_SLOT, GRASS_ID, SOIL_ID, SAND_STATIC_ID, mineGrassAt } from '../src/telescope/mine-grass';

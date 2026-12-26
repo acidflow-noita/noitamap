@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 import { applyTerrainLatticeMajority } from '../src/telescope/terrain-lattice-majority';
 import { browserTelescopeSource } from '../build_scripts/vite-telescope-browser';
 
-const path = new URL('../lib/noita-telescope-vm/js/engine_resolve/lattice_builder.js', import.meta.url).pathname;
+import { fileURLToPath } from 'node:url';
+const path = fileURLToPath(new URL('../lib/noita-telescope-vm/js/engine_resolve/lattice_builder.js', import.meta.url));
 const source = readFileSync(path, 'utf8');
 const original = source.match(/function neighbourMajority\(cov, mat, w, h\) \{[\s\S]*?\n\}/)![0];
 const reference = new Function(`${original}; return neighbourMajority;`)() as typeof applyTerrainLatticeMajority;

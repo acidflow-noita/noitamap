@@ -19,6 +19,7 @@ export function drawViewportArt(
   width: number,
   height: number,
   draw: (bounds: ViewportArtBounds) => void,
+  beforeClip?: () => void,
 ): boolean {
   if (!item.imageToViewportCoordinates || !viewport.pixelFromPoint)
     return false;
@@ -69,6 +70,9 @@ export function drawViewportArt(
     const right = Math.min(clip.x + clip.width, width, Math.max(...corners.map((p) => p.x)));
     const bottom = Math.min(clip.y + clip.height, height, Math.max(...corners.map((p) => p.y)));
     if (right <= left || bottom <= top) return true;
+    // A recorded device raster already includes coverage at fractional
+    // boundaries. Restore it once, then clip any newly painted details.
+    beforeClip?.();
     context.beginPath();
     context.rect(clip.x, clip.y, clip.width, clip.height);
     context.clip();

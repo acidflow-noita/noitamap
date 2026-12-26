@@ -1,7 +1,6 @@
-// @ts-ignore — Same renderer/data modules as the map, no replacement renderer.
-export * as terrain from "noita-telescope-full-pixels/gl/terrain_renderer.js";
-// @ts-ignore
-export * as materialAtlas from "noita-telescope-full-pixels/gl/material_atlas.js";
+// Exercise the same renderer and atlas as the production map.
+export * as terrain from "../../src/telescope/terrain-renderer";
+export * as materialAtlas from "../../src/telescope/terrain-material-atlas";
 // @ts-ignore
 export * as utils from "noita-telescope-full-pixels/utils.js";
 // @ts-ignore

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { linkTerrainProgram } from '../src/telescope/terrain-shader-program';
 import { prewarmViewportProgram, type ViewportProgram } from '../src/telescope/gpu-viewport-compositor';
 
 vi.mock("virtual:instant-terrain-shaders", () => ({
@@ -18,6 +19,8 @@ function context() {
     VERTEX_SHADER: 0x8b31,
     FRAGMENT_SHADER: 0x8b30,
     LINK_STATUS: 0x8b82,
+    COLOR: 0x1800,
+    clearBufferfv: vi.fn(),
     COMPILE_STATUS: 0x8b81,
     BLEND: 0x0be2,
     DEPTH_TEST: 0x0b71,
@@ -73,6 +76,7 @@ it('links the viewport once per live context and drops a program completed after
   prewarmViewportProgram(gl as any, shared);
   await shared.warming;
   expect(gl.linkProgram).toHaveBeenCalledOnce();
+  expect(gl.clearBufferfv).not.toHaveBeenCalled(); // KHR completion needs no fence.
   expect(shared.program).toBe(gl.createProgram.mock.results[0].value);
   const obsolete: ViewportProgram = {};
   prewarmViewportProgram(gl as any, obsolete);
@@ -179,6 +183,23 @@ it("coalesces concurrent prewarm calls while shader completion is pending", asyn
   expect(gpu.renderer.program).not.toBeNull();
 });
 
+it('initializes only unused startup canvases behind a link fence, preserving an existing view', async () => {
+  const { gl } = context();
+  gl.getExtension.mockReturnValue(null as any);
+  const fenceSync = vi.fn(() => ({}));
+  Object.assign(gl, { fenceSync, clientWaitSync: () => 0x911c, deleteSync: vi.fn(), CONDITION_SATISFIED: 0x911c });
+  const shared: ViewportProgram = {};
+  prewarmViewportProgram(gl as any, shared);
+  await shared.warming;
+  expect(shared.program).toBeDefined();
+  expect(gl.clearBufferfv).toHaveBeenCalledExactlyOnceWith(gl.COLOR, 0, new Float32Array(4));
+  expect(fenceSync.mock.invocationCallOrder[0]).toBeLessThan(gl.clearBufferfv.mock.invocationCallOrder[0]);
+  expect(gl.clearBufferfv.mock.invocationCallOrder[0]).toBeLessThan(gl.flush.mock.invocationCallOrder[0]);
+  await linkTerrainProgram(gl as any, {} as WebGLProgram, '', '', { signal: new AbortController().signal });
+  expect(gl.flush).toHaveBeenCalledTimes(2);
+  expect(gl.clearBufferfv).toHaveBeenCalledOnce();
+});
+
 it("keeps the page responsive while a driver without parallel compile links terrain", async () => {
   vi.useFakeTimers();
   const gpu = renderer();
@@ -190,6 +211,7 @@ it("keeps the page responsive while a driver without parallel compile links terr
     SYNC_FLUSH_COMMANDS_BIT: 1, CONDITION_SATISFIED: 0x911c, WAIT_FAILED: 0x911d });
   const warm = prewarmTerrainShader(gpu.renderer);
   expect(gpu.gl.flush).toHaveBeenCalledOnce();
+  expect(gpu.gl.clearBufferfv).toHaveBeenCalledExactlyOnceWith(gpu.gl.COLOR, 0, new Float32Array(4));
   expect(clientWaitSync).toHaveBeenCalledWith(fence, 0, 0);
   expect(gpu.gl.getProgramParameter).not.toHaveBeenCalled();
   expect(gpu.gl.getUniformLocation).not.toHaveBeenCalled();

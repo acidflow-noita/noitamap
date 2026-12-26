@@ -71,3 +71,48 @@ it('bounds signed resource sizes and rejects insecure origins', async () => {
   await expect(f.load()).rejects.toThrow('descriptor'); expect(f.moduleUrl).not.toHaveBeenCalled();
   await expect(loadVerifiedProModule('http://pro.test/pro.manifest.json', f.trust)).rejects.toThrow('origin');
 });
+
+it('retries a failed feature fetch through the verifier and coalesces concurrent calls', async () => {
+  const f = fixture(), module = await f.load();
+  const later = module.later as () => Promise<unknown>;
+  f.fetcher.mockResolvedValueOnce(new Response('temporarily unavailable', { status: 503 }));
+  await expect(later()).rejects.toThrow('HTTP 503');
+  const initial = f.source[f.lazy];
+  f.source[f.lazy] = initial.replace('lazy', 'evil');
+  await expect(later()).rejects.toThrow('integrity');
+  f.source[f.lazy] = initial;
+  const [a, b] = await Promise.all([later(), later()]);
+  expect(a).toMatchObject({ value2: 'shared lazy' });
+  expect(b).toBe(a);
+  expect(f.fetcher.mock.calls.filter(([url]) => String(url).endsWith(f.lazy))).toHaveLength(3);
+  expect(f.moduleUrl).toHaveBeenCalledTimes(3);
+});
+
+it.each([true, false])('cancels oversized lazy streams with or without Content-Length (%s)', async known => {
+  const f = fixture(), module = await f.load();
+  const size = f.manifest.files[f.lazy].bytes;
+  const cancel = vi.fn();
+  const body = new ReadableStream({ start(controller) {
+    controller.enqueue(new Uint8Array(size));
+    controller.enqueue(new Uint8Array(1));
+  }, cancel });
+  f.fetcher.mockResolvedValueOnce(new Response(body, {
+    headers: known ? { 'Content-Length': String(size + 1) } : undefined,
+  }));
+  await expect((module.later as () => Promise<unknown>)()).rejects.toThrow('size limit');
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(body.locked).toBe(false);
+  expect(f.moduleUrl).toHaveBeenCalledTimes(2);
+});
+
+it('rejects truncated downloads and non-string graph edges before executing them', async () => {
+  const f = fixture(), module = await f.load();
+  f.fetcher.mockResolvedValueOnce(new Response(f.source[f.lazy].slice(1)));
+  await expect((module.later as () => Promise<unknown>)()).rejects.toThrow('incomplete');
+  const g = fixture();
+  Object.assign(g.manifest.files[g.entry].imports[0] as object, { target: [g.shared] });
+  g.reseal();
+  await expect(g.load()).rejects.toThrow('descriptor');
+  expect(g.fetcher).toHaveBeenCalledOnce();
+  expect(g.moduleUrl).not.toHaveBeenCalled();
+});

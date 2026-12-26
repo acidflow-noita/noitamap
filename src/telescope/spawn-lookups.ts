@@ -36,37 +36,51 @@ export function chooseSpell(spells: readonly Spell[], enabled: boolean[], level:
 }
 
 type Shape = readonly number[];
-type Parameters = { actions_per_round: number; shuffle_deck_when_empty: number };
+type Parameters = { actions_per_round: number; shuffle_deck_when_empty: number; deck_capacity: number };
 const groupsByShapes = new WeakMap<readonly Shape[], Shape[][] | null>();
+const deckOffsets = [0, -1, 1, -2, 2, -3, 3, -4, 4];
 
-/** Action-count and shuffle discrepancies cost at least 20 and 30 points.
- * An exact-group score under 20 excludes every outside shape. Zero-score
- * RNG ties still visit all candidates in original order. */
+function indexShapes(shapes: readonly Shape[]) {
+  const groups: Shape[][] = [];
+  for (let i = 0; i < shapes.length; i++) {
+    const shape = shapes[i], actions = shape[6], shuffle = shape[7], deck = shape[8];
+    // The sprite number also gives the original tie order.
+    if (shape[0] !== i || !Number.isInteger(actions) || actions < 0 || actions > 2 ||
+        (shuffle !== 0 && shuffle !== 1) || !Number.isInteger(deck) || deck < 0 || deck > 7) return null;
+    (groups[(2 * actions + shuffle) * 8 + deck] ??= []).push(shape);
+  }
+  return groups;
+}
+
+/** Action and shuffle differences cost at least 20 and 30 points. Each deck
+ * step costs five. Visit nearby decks first and skip a group only if its best
+ * possible score is worse. Equal scores prefer the later sprite. Exact matches
+ * all share one group, so their random draws stay in source order. */
 export function nearbyShape(shapes: readonly Shape[], target: Parameters,
   score: (gun: Parameters, shape: Shape) => number, random: { Random(low: number, high: number): number }) {
-  const actions = target.actions_per_round, shuffle = target.shuffle_deck_when_empty;
-  if (!Number.isInteger(actions) || !Number.isInteger(shuffle)) return;
+  const { actions_per_round: actions, shuffle_deck_when_empty: shuffle, deck_capacity: capacity } = target;
+  if (!Number.isInteger(actions) || actions < 0 || actions > 2 ||
+      (shuffle !== 0 && shuffle !== 1) || !(capacity >= 0 && capacity <= 7)) return;
   let groups = groupsByShapes.get(shapes);
   if (groups === undefined) {
-    groups = [];
-    for (const shape of shapes) {
-      if (!Number.isInteger(shape[6]) || !Number.isInteger(shape[7]) || shape[7] < 0 || shape[7] > 1) {
-        groups = null;
-        break;
-      }
-      (groups[2 * shape[6] + shape[7]] ??= []).push(shape);
-    }
+    groups = indexShapes(shapes);
     groupsByShapes.set(shapes, groups);
   }
-  const group = groups?.[2 * actions + shuffle];
-  if (!group) return;
+  if (!groups) return;
+  const start = (2 * actions + shuffle) * 8, center = Math.round(capacity);
   let best: Shape | undefined, limit = 20;
-  for (const shape of group) {
-    const diff = score(target, shape);
-    if (diff <= limit) {
-      best = shape;
-      limit = diff;
-      if (diff === 0 && random.Random(0, 100) < 33) break;
+  for (const offset of deckOffsets) {
+    const deck = center + offset;
+    if (deck < 0 || deck > 7 || 5 * Math.abs(capacity - deck) > limit) continue;
+    const group = groups[start + deck];
+    if (!group) continue;
+    for (const shape of group) {
+      const diff = score(target, shape);
+      if (diff < limit || (diff === limit && (!best || shape[0] > best[0]))) {
+        best = shape;
+        limit = diff;
+        if (diff === 0 && random.Random(0, 100) < 33) return best;
+      }
     }
   }
   if (limit < 20) return best;

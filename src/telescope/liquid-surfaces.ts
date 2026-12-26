@@ -30,9 +30,36 @@ export function findLiquidSurfaces(
   ids: Set<number>,
   width: number,
   offsetY = 0,
+  nativeRuns?: Uint32Array,
 ): LiquidSurface[] {
   const surfaces: LiquidSurface[] = [], rows: number[] = [],
-    { GW, GH, mat, cov, sparse } = lattice;
+    { GW, mat, cov, sparse } = lattice;
+  const add = (from: number, x: number, y: number, material: number, above: number) => {
+    // Invert the lattice's smoothstep interpolation at coverage 0.5.
+    // An explicit AIR node has coverage -1, unlike an untouched zero node.
+    const coverage = (0.5 - above) / (1 - above);
+    const fraction = 0.5 - Math.sin(Math.asin(1 - 2 * coverage) / 3);
+    surfaces.push({
+      left: from * 10 - width * 256 - 5,
+      right: x * 10 - width * 256 - 5,
+      y: Math.ceil((y - 1 + fraction) * 10 - 7168 - 0.5) + offsetY,
+      material,
+    });
+    rows.push(y);
+  };
+  if (nativeRuns) {
+    const coverage = new Float32Array(nativeRuns.buffer, nativeRuns.byteOffset, nativeRuns.length);
+    for (let i = 0; i < nativeRuns.length; i += 4) {
+      const from = nativeRuns[i] % GW;
+      add(from, from + nativeRuns[i+1], Math.floor(nativeRuns[i] / GW), nativeRuns[i+2] - 1, coverage[i+3]);
+    }
+  } else scanLiquidRuns(lattice, ids, add);
+  levelPools(surfaces, rows, width, GW, mat, cov, sparse);
+  return surfaces;
+}
+
+function scanLiquidRuns({ GW, GH, mat, cov, sparse }: Omit<TerrainSamples, 'chunkCovered'>,
+  ids: Set<number>, add: (from: number, x: number, y: number, material: number, above: number) => void) {
   // World lattices store material IDs plus one. Most samples can be
   // rejected without touching the coverage plane or the row above.
   const liquid = new Uint8Array(65536);
@@ -66,19 +93,13 @@ export function findLiquidSurfaces(
       }
       const x = i + shift, material = code - 1;
       if (x - from < 2) continue; // droplets/single-cell deposits are not authored pools
-      // Invert the lattice's smoothstep interpolation at coverage 0.5.
-      // An explicit AIR node has coverage -1, unlike an untouched zero node.
-      const coverage = (0.5 - above) / (1 - above);
-      const fraction = 0.5 - Math.sin(Math.asin(1 - 2 * coverage) / 3);
-      surfaces.push({
-        left: from * 10 - width * 256 - 5,
-        right: x * 10 - width * 256 - 5,
-        y: Math.ceil((y - 1 + fraction) * 10 - 7168 - 0.5) + offsetY,
-        material,
-      });
-      rows.push(y);
+      add(from, x, y, material, above);
     }
   }
+}
+
+function levelPools(surfaces: LiquidSurface[], rows: number[], width: number, GW: number,
+  mat: Uint16Array, cov: Float32Array, sparse: TerrainSamples['sparse']) {
   // A pool can straddle two lattice rows. Independent row-wise leveling
   // otherwise leaves a 10px stair in one connected fluid. Join touching runs
   // only when the actual liquid cells share an edge below the higher surface.
@@ -119,7 +140,6 @@ export function findLiquidSurfaces(
     const y = Math.round(total.area / total.width);
     if (y !== s.y) { s.sourceY = s.y; s.y = y; }
   });
-  return surfaces;
 }
 export function createLiquidSurfacePainter(
   surfaces: LiquidSurface[],

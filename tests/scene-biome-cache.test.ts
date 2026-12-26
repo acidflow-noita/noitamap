@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 it.each([true, false])('preserves shop variants, Holy Mountain exit layers and location-specific NG+ orb floors (full=%s)', async fullPixels => {
-  const root = resolve(import.meta.dirname, '..'), bundle = await mkdtemp(resolve(tmpdir(), 'noitamap-scene-biome-'));
+  const root = resolve(import.meta.dirname, '..').replaceAll('\\', '/'), bundle = await mkdtemp(resolve(tmpdir(), 'noitamap-scene-biome-'));
   try {
     await build({ configFile: resolve(root, 'vite.config.ts'), publicDir: false, logLevel: 'error',
       plugins: [{ name: 'scene-biome-cache-fixture', enforce: 'pre', transform(code, id) {

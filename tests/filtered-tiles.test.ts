@@ -106,3 +106,76 @@ it('declines invalid input, oversize frames and lost contexts without evicting q
   tiles.retire(viewer);
   expect(FilteredTiles.acquire(viewer, 400, 240, true)).toBeUndefined();
 });
+
+function projectedTiles() {
+  const viewer = {}, gl = Object.assign(context(), { viewport: vi.fn() });
+  const tiles = FilteredTiles.acquire(viewer, 400, 240, false)!;
+  const { canvas } = tiles, image = document.createElement('canvas');
+  image.width = image.height = 128;
+  canvas.style.cssText = 'position:absolute;width:100%;height:100%;pointer-events:none';
+  let broken = false;
+  Object.defineProperties(gl, {
+    drawingBufferWidth: { get: () => broken ? 0 : canvas.width },
+    drawingBufferHeight: { get: () => canvas.height },
+  });
+  function paint(x: number, y: number, fit = true, w = 70.2, h = 60.5) {
+    tiles.begin();
+    tiles.add(image, x, y, w, h, image.width, image.height);
+    tiles.finish(fit);
+  }
+  return { viewer, gl, tiles, canvas, paint, fail: () => { broken = true; } };
+}
+
+it('projects the complete fractional tile and keeps its original device samples and snapshot location', () => {
+  const { gl, tiles, canvas, paint } = projectedTiles();
+  paint(293.2, 120.25);
+  expect([canvas.width, canvas.height]).toEqual([128, 64]);
+  expect(canvas.style.transform).toBe('translate(264px,118px)');
+  expect(gl.viewport).toHaveBeenCalledWith(-264, -58, 400, 240);
+  expect(gl.uniform4f.mock.calls[0].slice(1)).toEqual([293, 120, 364, 181]);
+  // The first column reads table entry zero. The first row follows 71 columns.
+  const [col, row] = gl.uniform2i.mock.calls[0].slice(1);
+  expect(293 - 264 + col).toBe(0);
+  expect(120 + 58 + row).toBe(71);
+  const output = { drawImage: vi.fn() };
+  tiles.snapshot(output as any);
+  expect(output.drawImage).toHaveBeenCalledWith(canvas, 264, 118);
+  // The next camera reaches beyond the previous backing store.
+  paint(372.25, 217.5);
+  expect([canvas.width, canvas.height]).toEqual([64, 64]);
+  expect(gl.viewport).toHaveBeenLastCalledWith(-336, 0, 400, 240);
+  expect(gl.drawArrays).toHaveBeenCalledTimes(2);
+  tiles.snapshot(output as any);
+  expect(output.drawImage).toHaveBeenLastCalledWith(canvas, 336, 176);
+});
+
+it('restores full-size projection for large coverage, empty frames and non-unit density', () => {
+  const { canvas, tiles, paint, gl } = projectedTiles();
+  const style = canvas.style.cssText;
+  for (const reason of ['coverage', 'empty', 'density']) {
+    paint(-47, -20);
+    expect(canvas.width).toBe(64);
+    if (reason === 'empty') { tiles.begin(); tiles.finish(true); }
+    else if (reason === 'coverage') paint(-10, -10, true, 420, 260);
+    else paint(10, 10, false);
+    expect([canvas.width, canvas.height, canvas.style.cssText]).toEqual([400, 240, style]);
+    expect(gl.viewport.mock.calls.at(-1)?.slice(1)).toEqual([0, 400, 240]);
+  }
+});
+
+it('retains textures across a same-size owner change and falls back on a failed resize', () => {
+  const { canvas, tiles, viewer, paint, gl, fail } = projectedTiles();
+  paint(293.2, 120.25);
+  tiles.retire(viewer);
+  expect(canvas.style.transform).toBe('');
+  expect(FilteredTiles.acquire(viewer, 400, 240, true)).toBe(tiles);
+  canvas.style.opacity = '0.9';
+  paint(293.2, 120.25);
+  expect(canvas.style.transform).toBe('translate(264px,118px)');
+  expect(gl.texImage2D).toHaveBeenCalledTimes(3);
+  paint(20, 20, false);
+  expect(canvas.style.opacity).toBe('0.9');
+  fail();
+  expect(() => paint(20, 20)).toThrow(/resize/);
+  expect(gl.drawArrays).toHaveBeenCalledTimes(3);
+});

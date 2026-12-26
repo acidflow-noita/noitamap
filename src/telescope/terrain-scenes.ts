@@ -246,9 +246,9 @@ export function applySceneForceAir(
 
 /** Shared material pass for baked terrain and position-dependent live scene art. */
 export const loadSceneMaterialPainter = loadOnce(async (): Promise<ScenePainter> => {
-  const [sceneModule, { sceneMaterialAt, roomMaterials }, { terrainMaterialColors }, { getMaterialAtlas }] = await Promise.all([
-    import("noita-telescope-full-pixels/pixel_scene_generation.js"), import("./scene-material-grid"),
-    import('./terrain-material-colors'), import('noita-telescope-full-pixels/gl/material_atlas.js'),
+  const [sceneModule, { sceneMaterialAt, roomMaterials }, { terrainMaterialColors }, { paintNativeScene }] = await Promise.all([
+    import("../worldgen/full-scene-data"), import("./scene-material-grid"),
+    import('./terrain-material-colors'), import('./scene-paint'),
   ]);
   if (!(await sceneModule.initPixelSceneTextures()))
     throw new Error(
@@ -259,7 +259,7 @@ export const loadSceneMaterialPainter = loadOnce(async (): Promise<ScenePainter>
     if (isSkyOrHellRoom(scene.key)) {
       const grid = roomMaterials(scene, source);
       if (grid) {
-        color ??= terrainMaterialColors(getMaterialAtlas()!);
+        color ??= terrainMaterialColors();
         const pixels = new Uint8Array(grid.length * 4);
         let airMask: Uint8Array | null = null;
         for (let i = 0; i < grid.length; i++) {
@@ -286,16 +286,10 @@ export const loadSceneMaterialPainter = loadOnce(async (): Promise<ScenePainter>
           parseInt(part.slice(eq + 1), 16),
         );
     }
-    const p = sceneModule.texturePixelSceneForBiome(
-      scene.name,
-      raw,
-      source.width,
-      source.height,
-      biome,
-      scene.x,
-      scene.y,
-    );
-    applySceneForceAir(raw, p);
+    const native = paintNativeScene(raw, source.width, source.height, biome, scene.x, scene.y);
+    const p: PaintedScene = native ?? sceneModule.texturePixelSceneForBiome(
+      scene.name, raw, source.width, source.height, biome, scene.x, scene.y);
+    if (!native) applySceneForceAir(raw, p);
     let materialAt: ReturnType<typeof sceneMaterialAt> | undefined;
     applySceneVisualArt(p.pixels, source, cell => {
       materialAt ??= sceneMaterialAt(scene, source);

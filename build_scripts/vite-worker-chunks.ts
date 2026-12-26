@@ -2,25 +2,41 @@ import { createHash } from 'node:crypto';
 import { basename, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
+// Assign the common placement helpers explicitly. Otherwise one scanner
+// imports the other generator and also waits for its top-level awaits.
+// Each edition's mutable wands/config.js?fork=... stays with its scanner.
+const sharedPlacementModules = new RegExp([
+  /\/src\/telescope\/(?:spawn-lookups|spawn-projection|wang-region|worker-spawns|wang-layout|wang-scan|enemy-placement|pixel-scene-spawns)\.[tj]s$/,
+  /\/src\/worldgen\/(?:nolla|spawn-grid|spawn-scanner|tile-layout|static-placements|static-items|static-scenes)\.ts$/,
+  /\/src\/worldgen\/(?:spawn-callbacks|enemy-callbacks|room-placements|chest-placements)\.ts$/,
+  /\/src\/worldgen\/wands\/(?:tables|spells|altars)\.js$/,
+  /\/src\/worldgen\/wands\/(?:groups|actions|guns|generate|potions|potion-materials)\.ts$/,
+  /\/src\/worldgen\/encounters\/(?:enemies|markers|perk-table|perks)\.ts$/,
+  /\/src\/worldgen\/(?:edge-noise|generation-settings|generation-utils|biome-lookup|biome-flags|tile-colors|tile-overlays)\.ts$/,
+  /\/src\/worldgen\/scenes\/(?:archive|selection|keys|tint)\.ts$/,
+  /\/src\/worldgen\/materials\/lookup\.ts$/,
+  /\/src\/worldgen\/catalog\/scene-lists\.js$/,
+  /virtual:noitamap-telescope-table\/default\/biome_flags\.json/,
+].map(pattern => pattern.source).join('|'));
+
 const plans = {
   'pw-worker': [
-    ['templates-index', /\/src\/telescope\/(?:template-inputs|zip-extraction-shim)\.ts$/],
-    // Both forks consume these helpers. Assigning them to either fork would
-    // load the other generator as well, including its top-level awaits.
-    ['shared', /\/src\/telescope\/(?:spawn-lookups|spawn-projection|wang-region|worker-spawns|wang-layout|wang-scan|enemy-placement|telescope-app-shim)\.[tj]s$|virtual:noitamap-telescope-table\/default\/biome_flags\.json/],
-    ['generator-config', /\/lib\/noita-telescope-vm\/js\/(?:generator_config|png_sanitizer)\.js$/],
-    ['generator', /\/src\/telescope\/full-pixel-worker-exports\.ts$/],
-    ['approx', /\/src\/telescope\/worker-telescope-exports\.ts$/],
+    // Put the two immutable input namespaces and their dynamic adapter in
+    // one response. The layout worker can begin its page fetch immediately.
+    ['templates-index', /virtual:noitamap-worker\/templates$|\/src\/(?:telescope\/(?:template-inputs|zip-extraction-shim)|worldgen\/(?:png|full-biomes|catalog\/(?:biomes|biome-rows)))\.ts$/],
+    ['shared', sharedPlacementModules],
+    ['generator', /\/src\/worldgen\/full-scanner\.ts$/],
+    ['approx', /\/src\/worldgen\/classic-scanner\.ts$/],
   ],
   'scene-art-worker': [
-    ['scene-tables', /\/lib\/noita-telescope-vm\/js\/(?:pixel_scene_generation|settings|potion_config)\.js$/],
-    ['scene-edges', /\/lib\/noita-telescope-vm\/js\/gl\/(?:engine_resources|material_atlas)\.js$|\/src\/telescope\/(?:scene-material-edges|watercave-scene|terrain-backgrounds|terrain-scenes|scene-material-grid|terrain-material-colors)\.ts$/],
+    ['scene-tables', /\/lib\/noita-telescope-vm\/js\/(?:pixel_scene_generation|settings|potion_config)\.js$|\/src\/worldgen\/(?:full-scene-data|full-settings|generation-settings|materials\/full)\.ts$/],
+    ['scene-edges', /\/src\/telescope\/(?:scene-material-edges|watercave-scene|terrain-backgrounds|terrain-scenes|scene-material-grid|terrain-material-atlas|terrain-material-table|terrain-material-colors)\.ts$/],
   ],
   'instant-terrain-worker': [
     // Prewarm can run while archives are unavailable. Restore needs only
     // the engine table, while a new upload also runs the material builder.
     ['shader', /\/src\/telescope\/terrain-shader-prewarm\.ts$/],
-    ['engine', /\/lib\/noita-telescope-vm\/js\/gl\/engine_resources\.js$/],
+    ['engine', /\/src\/telescope\/terrain-engine\.ts$/],
     ['materials', /\/src\/telescope\/shared-instant-terrain\.ts$/],
   ],
   'cpu-terrain-worker': [
@@ -44,7 +60,7 @@ const phases: Partial<Record<Role, Record<string, string[]>>> = {
   },
   'scene-art-worker': {
     inputs: [
-      'noita-telescope-full-pixels/pixel_scene_generation.js', 'noita-telescope-full-pixels/potion_config.js',
+      '../worldgen/full-scene-data', 'noita-telescope-full-pixels/potion_config.js',
       'noita-telescope-full-pixels/settings.js', './unpack-scene-inputs', './telescope-assets', '../data-archive',
     ],
     // The existing painter needs both the material atlas and the color
@@ -52,7 +68,7 @@ const phases: Partial<Record<Role, Record<string, string[]>>> = {
     detail: [
       './terrain-scenes', './scene-material-grid', './scene-material-edges', './watercave-scene',
       './terrain-backgrounds', './world-material-sampler', 'noita-telescope-full-pixels/edge_decals.js',
-      './mountain-stamp-materials', './terrain-material-colors', 'noita-telescope-full-pixels/gl/material_atlas.js',
+      './mountain-stamp-materials', './terrain-material-colors', './terrain-material-atlas',
     ],
   },
   'instant-terrain-worker': {
@@ -60,19 +76,22 @@ const phases: Partial<Record<Role, Record<string, string[]>>> = {
   },
 };
 
-const sharedNames = new Set(['codec', 'engine-table', 'material-table', 'spell-table', 'UPNG', 'rolldown-runtime']);
+const sharedNames = new Set(['codec', 'engine-table', 'material-table', 'full-material-table', 'spell-table', 'spawn-table', 'UPNG', 'rolldown-runtime']);
 const prefix = 'virtual:noitamap-worker/';
 
 function workerGroups(role: Role) {
   return {
     includeDependenciesRecursively: true,
     groups: [
+      { name: 'UPNG', test: /\/src\/worldgen\/png-reader\.ts$|\/node_modules\/(?:upng-js|pako)\//, priority: 536 },
       { name: 'codec', test: /\/node_modules\/(?:fflate|fast-png|iobuffer)\//, priority: 535 },
-      { name: 'engine-table', test: /\/lib\/noita-telescope-vm\/js\/engine_resolve\/(?:engine_data|simplex_noise)\.js$/, priority: 530 },
-      { name: 'spell-table', test: /\/lib\/noita-telescope-vm\/js\/(?:spells|spawn_function_config)\.js$/, priority: 530 },
+      { name: 'engine-table', test: /virtual:noitamap-terrain\/engine-tables\.js$|\/src\/worldgen\/terrain\/simplex\.ts$/, priority: 530 },
+      { name: 'spell-table', test: /\/lib\/noita-telescope-vm\/js\/spells\.js$/, priority: 530 },
+      { name: 'spawn-table', test: /\/lib\/noita-telescope-vm\/js\/spawn_function_config\.js$/, priority: 530 },
+      { name: 'full-material-table', test: /virtual:noitamap-telescope-table\/full\/material_data\.json/, priority: 530 },
       { name: 'material-table', test: /virtual:noitamap-telescope-table\/default\/material_data\.json/, priority: 530 },
       // Reserve the entry's static dependency graph before recursive groups.
-      // Worker shims and fetch routing must run before any Telescope imports.
+      // A warmup request can prepare the kernel without evaluating a scanner.
       { name: 'shell', tags: ['$initial' as const], priority: 500 },
       ...plans[role].map(([name, test], index) => ({ name, test, priority: 400 - index })),
     ],
@@ -106,7 +125,12 @@ export function workerChunks(root: string): Plugin {
         const exports = list.map((id, index) => {
           const file = id.startsWith('.') ? resolve(root, 'src/telescope', id + '.ts') : id;
           imports.set(id, `import("${key}").then(m => m.g${index})`);
-          if (role === 'scene-art-worker' && id === 'noita-telescope-full-pixels/pixel_scene_generation.js') {
+          if (role === 'scene-art-worker' && id === 'noita-telescope-full-pixels/potion_config.js') {
+            const subset = prefix + 'paint-colors';
+            modules.set(subset, `export { MATERIAL_COLOR_CONVERSION } from ${JSON.stringify(file)};`);
+            return `export * as g${index} from ${JSON.stringify(subset)};`;
+          }
+          if (role === 'scene-art-worker' && id === '../worldgen/full-scene-data') {
             const subset = prefix + 'paint-scenes';
             modules.set(subset, `export { PIXEL_SCENE_DATA, injectPixelSceneData, injectPixelSceneSpawnData, ensureScenePixels,
               initPixelSceneTextures, recolorPixelSceneForBiome, recolorPixelScene, texturePixelSceneForBiome } from ${JSON.stringify(file)};`);
@@ -131,6 +155,9 @@ export function workerChunks(root: string): Plugin {
       const group = role && !output.manualChunks && output.codeSplitting === undefined;
       return { ...output,
         ...(group && { codeSplitting: workerGroups(role!) }),
+        // The entry can contain its own startup code when no other chunk
+        // imports the shell. Use the same public URL scheme in both graphs.
+        ...(group && !output.sourcemap && { entryFileNames: `${assetsDir}/${role}-initial-[hash].js` }),
         chunkFileNames(chunk) {
           if (group && !output.sourcemap && chunk.name === 'shell')
             return `${assetsDir}/${role}-initial-[hash].js`;

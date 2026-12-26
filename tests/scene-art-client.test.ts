@@ -48,6 +48,47 @@ it.each([
     } finally { releaseSceneArtists(); vi.unstubAllGlobals(); }
   });
 
+it.each([
+  [true, false, 32, 32, true],
+  [true, false, 8, undefined, true],
+  [true, true, 32, 32, false],
+  [false, false, 32, 32, false],
+  [true, false, 4, 16, false],
+  [true, false, 8, 4, false],
+] as const)('distinguishes Windows virtual touch from a touchscreen (mouse %s, coarse %s, cores %d, memory %s)',
+  (mouse, coarse, hardwareConcurrency, deviceMemory, parallel) => {
+    vi.stubGlobal('navigator', { hardwareConcurrency, deviceMemory, maxTouchPoints: 2 });
+    vi.stubGlobal('window', { matchMedia: (query: string) => ({
+      matches: query === '(any-pointer: coarse)' ? coarse : query === '(pointer: fine) and (hover: hover)' && mouse,
+    }) });
+    vi.stubGlobal('document', { defaultView: window });
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('Worker', class { terminate() {} });
+    try {
+      expect(useParallelPipeline()).toBe(parallel);
+      expect(Boolean(sceneArtists())).toBe(parallel);
+    } finally { releaseSceneArtists(); vi.unstubAllGlobals(); }
+  });
+
+it.each([
+  [0, 32, undefined, true, false, true], [0, 8, 8, true, false, true],
+  [0, 8, 4, true, false, false], [0, 4, 16, true, false, false],
+  [1, 32, 32, true, false, false], [undefined, 32, 32, true, false, false],
+  [0, 32, 32, false, false, false], [0, 32, 32, true, true, false],
+] as const)('checks a secondary coarse device with %s touch points, %i cores, %s GB, mouse %s and primary coarse %s',
+  (maxTouchPoints, hardwareConcurrency, deviceMemory, mouse, primaryCoarse, expected) => {
+    vi.stubGlobal('navigator', { hardwareConcurrency, deviceMemory, maxTouchPoints });
+    vi.stubGlobal('window', { matchMedia: (q: string) => ({
+      matches: q === '(any-pointer: coarse)' || (q === '(pointer: coarse)' && primaryCoarse) ||
+        (q === '(pointer: fine) and (hover: hover)' && mouse),
+    }) });
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('Worker', class {});
+    try { expect(useParallelPipeline()).toBe(expected); }
+    finally { vi.unstubAllGlobals(); }
+  });
+
 it('keeps a visible room in memory only and discards its late bitmap after replacement', async () => {
   const { pool, slots: [slot] } = setup(1, true);
   let active = true;

@@ -82,7 +82,7 @@ export async function prepareDaily(options: {
   await writeFile(join(sourceRoot, 'source.json'), JSON.stringify(capture));
   const dzi = `<Image xmlns="http://schemas.microsoft.com/deepzoom/2008" Format="webp" TileSize="${tileSize}" Overlap="${overlap}"><Size Width="${capture.width}" Height="${capture.height}"/></Image>`;
   await writeFile(join(sourceRoot, 'map.dzi'), dzi);
-  await symlink(join(reference, 'map_files'), join(sourceRoot, 'map_files'), 'dir');
+  await symlink(join(reference, 'map_files'), join(sourceRoot, 'map_files'), process.platform === 'win32' ? 'junction' : 'dir');
   await writeFile(join(reference, 'map.dzi'), dzi);
   await writeFile(join(reference, '_headers'), '/map_files/*\n  Access-Control-Allow-Origin: *\n  Cache-Control: public, max-age=31536000, immutable\n  X-Content-Type-Options: nosniff\n');
   const indexPath = join(privateRoot, 'image-set.json');

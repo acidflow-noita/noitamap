@@ -412,7 +412,7 @@ class AuthService {
         method: body ? 'POST' : 'GET',
         headers: { Authorization: `Bearer ${this.getToken() || ''}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
-        ...(expectedAccount ? { signal: AbortSignal.timeout(15000) } : {}),
+        ...(expectedAccount ? { signal: AbortSignal.timeout(15000), redirect: 'error', referrerPolicy: 'no-referrer' } as const : {}),
       });
     };
     let response = await send();

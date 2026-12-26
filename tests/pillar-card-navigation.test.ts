@@ -4,16 +4,20 @@ import i18next from '../src/i18n';
 import { PILLAR_PLACES, pillarLocationForFlag } from '../src/data/pillars';
 
 vi.mock('../src/dynamic-map', () => ({ getCurrentDynamicSeed: () => 1, getCurrentIsDaily: () => true }));
-vi.mock('../src/telescope/load-telescope', () => ({ loadTelescopeModules: vi.fn() }));
+vi.mock('../src/worldgen/art', () => ({ loadWorldArt: vi.fn() }));
 vi.mock('../src/telescope/telescope-adapter', () => ({}));
 vi.mock('../src/telescope/terrain-elevator', () => ({}));
-vi.mock('../src/telescope/telescope-data-bridge', () => ({}));
 vi.mock('../src/data-archive', () => ({ getDataZip: vi.fn() }));
+// Marker cards do not load or hash world/terrain archives. Their real
+// pack contents are exercised by the archive and scene suites.
+vi.mock('virtual:noitamap-telescope-asset-identity', () => ({ provenance: 'card-fixture', wrapsCaveTexture: false }));
+vi.mock('virtual:noitamap-asset-pages', () => ({ templeShelfPng: '', assetManifests: {}, openingAssets: {} }));
 vi.mock('../src/telescope/prepared-scene-pixels', () => ({ prepareScenePixelInputs: vi.fn() }));
 vi.mock('../src/telescope/instant-terrain-backend', () => ({ prepareInstantTerrain: vi.fn() }));
 vi.mock('../src/telescope/biome-background-layer', () => ({}));
 vi.mock('../src/telescope/poi-card-placement', () => ({ mountPOICardPlacement: () => () => {} }));
 
+let cards: typeof import('../src/telescope/telescope-osd-bridge');
 beforeEach(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
   await i18next.init({ lng: 'en', resources: { en: { translation: {} } } });
@@ -26,6 +30,8 @@ beforeEach(async () => {
     },
   });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  // Transform the viewer once during setup. Each case still measures real card interactions.
+  cards ??= await import('../src/telescope/telescope-osd-bridge');
 });
 afterEach(() => {
   document.body.replaceChildren();
@@ -35,7 +41,7 @@ afterEach(() => {
 it.each(['arrive', 'dismiss'])(
   'closes the source card before an unindexed pillar flight and returns the report once on %s',
   async (end) => {
-    const { openTooltipForPOI, closePOICard } = await import('../src/telescope/telescope-osd-bridge');
+    const { openTooltipForPOI, closePOICard } = cards;
     const tower = PILLAR_PLACES.find((place) => place.label === 'The Tower')!;
     const pillar = pillarLocationForFlag(tower.flag)!;
     let arrive!: (completed: boolean) => void;

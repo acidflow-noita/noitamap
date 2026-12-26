@@ -14,7 +14,7 @@ import { describeBiome, getPOIBiomeDescription } from '../src/data_sources/biome
 
 beforeAll(async () => {
   instance.current = createInstance();
-  await instance.current.init({ lng: 'en', fallbackLng: false, showSupportNotice: false,
+  await instance.current.init({ lng: 'en', fallbackLng: false,
     resources: { en: { translation: en }, ja: { translation: ja } } });
 });
 beforeEach(async () => { await instance.current.changeLanguage('en'); });

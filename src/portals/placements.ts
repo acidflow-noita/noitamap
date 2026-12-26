@@ -1,4 +1,4 @@
-import { NollaPrng } from '../../lib/noita-telescope/js/nolla_prng.js';
+import { NollaPrng } from '../worldgen/nolla';
 import catalog from './assets/effects.json';
 import data from './placements.json';
 

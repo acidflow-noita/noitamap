@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { engineWorld } from '../lib/noita-telescope-vm/test/helpers/generate.mjs';
 import { expectedMaterials, loadFixture } from '../lib/noita-telescope-vm/test/helpers/fixtures.mjs';
 import { MATERIAL_NAMES_BY_ID } from '../lib/noita-telescope-vm/js/engine_resolve/engine_data.js';
-import { initMaterialAtlas } from '../lib/noita-telescope-vm/js/gl/material_atlas.js';
+import { initMaterialAtlas } from '../src/telescope/terrain-material-atlas';
 import { createTerrainComposition } from '../src/telescope/terrain-composition';
 import { CEILING_PLANT_ID, PYRAMID_COLOR, pyramidPlants } from '../src/telescope/pyramid-plants';
 import { pyramidCeilingAnchors, pyramidCeilingColumns } from '../src/telescope/vegetation-anchors';

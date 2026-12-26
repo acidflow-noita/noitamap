@@ -77,12 +77,8 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
 
 export async function openBakeRenderer(snapshot: any, backend: "cpu" | "gpu" = "cpu") {
   setFullPixelTerrainForBake(true);
-  const { installTelescopeShim } = await import("./telescope-dom-shim");
-  const { installFetchInterceptor } = await import("./telescope-data-bridge");
-  installTelescopeShim();
   const { getDataZip } = await import("../data-archive");
   await getDataZip();
-  installFetchInterceptor(true);
   if (backend === "gpu") {
     const { openGpuBakeRenderer } = await import("./gpu-bake-renderer");
     return openGpuBakeRenderer(snapshot);

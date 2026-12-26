@@ -46,7 +46,8 @@ async function check(layers: any[], config: Record<string, any>) {
   const api = await kernel;
   const reference = buildEngineLattice(layers, config, 70, 48);
   const expected = buildIndexedMaterialGrid(reference, api)!;
-  const native = compileMaterialGrid(layers, config, 70, 48, await fork, api);
+  const ids = await loadLiquidMaterialIds();
+  const native = compileMaterialGrid(layers, config, 70, 48, await fork, api, undefined, ids);
   if (!native?.lattice.sparse) throw Error('Expected the sparse material grid');
   const { lattice, upload } = native;
   compare(reference.chunkCovered, lattice.chunkCovered);
@@ -73,8 +74,11 @@ async function check(layers: any[], config: Record<string, any>) {
   expect(cursor).toBe(lattice.mat.length);
   for (const key of ['coverage', 'materials', 'runs'] as const) compare(upload.encoded[key], expected.encoded[key]);
   for (const key of ['indices', 'data'] as const) compare(upload.pairs[key], expected.pairs[key]);
-  const ids = await loadLiquidMaterialIds();
-  expect(findLiquidSurfaces(lattice, ids, 70)).toEqual(findLiquidSurfaces(reference, ids, 70));
+  const expectedSurfaces = findLiquidSurfaces(reference, ids, 70);
+  expect(findLiquidSurfaces(lattice, ids, 70)).toEqual(expectedSurfaces);
+  expect(native.liquidRuns).toBeInstanceOf(Uint32Array);
+  expect(findLiquidSurfaces(lattice, ids, 70, 0, native.liquidRuns)).toEqual(expectedSurfaces);
+  expect(api.liquid_runs!()).toBe(0); // the snapshot belongs to exactly one call
   return { reference, lattice };
 }
 

@@ -1,6 +1,5 @@
-import i18next, { type ReadCallback, type Resource, type ResourceKey } from 'i18next';
+import i18next, { type BackendModule, type Resource, type ResourceKey } from 'i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
-import HttpApi from 'i18next-http-backend';
 import localeUrls from 'virtual:noitamap-locales';
 import english from './locales/en/translation.json';
 import { STARTUP_REQUEST_TIMEOUT_MS } from './startup';
@@ -58,19 +57,32 @@ export function registerTranslationNamespace(
   if (i18next.isInitialized) i18next.addResourceBundle('en', namespace, englishResource);
 }
 
-class TranslationBackend extends HttpApi {
-  override read(language: string, namespace: string, callback: ReadCallback): void {
+async function loadDictionary(language: string, namespace: string): Promise<ResourceKey> {
+  if (!Object.hasOwn(SUPPORTED_LANGUAGES, language)) throw Error('Unsupported language');
+  if (namespace !== 'translation') {
     const load = namespaceLoaders.get(namespace);
-    if (!load) {
-      super.read(language, namespace, callback);
-      return;
-    }
-    void load(language).then(resource => callback(null, resource), error => callback(error, false));
+    if (!load) throw Error('Unknown translation namespace');
+    return load(language);
   }
+  if (!Object.hasOwn(localeUrls, language)) throw Error('Missing translation URL');
+  const response = await fetch(localeUrls[language], {
+    cache: import.meta.env.PROD ? 'force-cache' : 'no-store',
+    signal: AbortSignal.timeout(STARTUP_REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) throw Error('Translation request failed (' + response.status + ')');
+  return JSON.parse(await response.text());
 }
 
+const translationBackend: BackendModule = {
+  type: 'backend',
+  init() {},
+  read(language, namespace, callback) {
+    void loadDictionary(language, namespace).then(resource => callback(null, resource), error => callback(error, false));
+  },
+};
+
 // Configure i18next plugins but don't initialize yet
-i18next.use(TranslationBackend).use(LanguageDetector);
+i18next.use(translationBackend).use(LanguageDetector);
 let translationsReady: ReturnType<typeof i18next.init> | undefined;
 
 export function initializeTranslations() {
@@ -83,7 +95,6 @@ export function initializeTranslations() {
     partialBundledLanguages: true,
     maxRetries: 0,
     debug: false,
-    showSupportNotice: false,
     detection: {
       order: ['querystring', 'cookie', 'localStorage', 'sessionStorage', 'navigator', 'htmlTag'],
       lookupQuerystring: 'lng',
@@ -93,10 +104,6 @@ export function initializeTranslations() {
       caches: ['localStorage', 'cookie'],
       convertDetectedLanguage: normalizeLanguageCode,
       cookieOptions: { path: '/', sameSite: 'lax' },
-    },
-    backend: {
-      loadPath: (languages: string[]) => localeUrls[languages[0]] ?? localeUrls.en,
-      requestOptions: () => ({ cache: import.meta.env.PROD ? 'force-cache' : 'no-store', signal: AbortSignal.timeout(STARTUP_REQUEST_TIMEOUT_MS) }),
     },
     interpolation: { escapeValue: false },
     supportedLngs: Object.keys(SUPPORTED_LANGUAGES),

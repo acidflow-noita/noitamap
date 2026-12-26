@@ -19,6 +19,7 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
     "src/telescope/scene-colors.ts",
     "src/telescope/scene-png.ts",
     "src/telescope/scene-options.ts",
+    "src/telescope/pixel-scene-spawns.ts",
     "src/telescope/quest-moon.ts",
     "src/telescope/scene-liquid-art.ts",
     "src/telescope/scene-liquid-palette.json",
@@ -28,7 +29,10 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
     "build_scripts/vite-data-archives.ts",
     "build_scripts/wasm-wang.ts",
     "build_scripts/packed-wang.ts",
+    "build_scripts/vite-generation-inputs.ts",
+    "build_scripts/vite-wand-inputs.ts",
     "src/telescope/template-inputs.ts",
+    "src/telescope/wang-page.ts",
     "src/telescope/scene-pack.ts",
     "src/telescope/scene-pixel-runs.ts",
     "src/telescope/static-terrain-mask.ts",
@@ -38,9 +42,7 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
     "src/telescope/worker-scenes.ts",
     "src/telescope/telescope-asset-paths.ts",
     "src/telescope/telescope-assets.ts",
-    "src/telescope/telescope-data-bridge.ts",
     "src/telescope/zip-extraction-shim.ts",
-    "src/telescope/telescope-dom-shim.ts",
     "src/telescope/full-pixel-data.ts",
   ];
   async function walk(path) {
@@ -49,9 +51,11 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
     })) {
       const next = `${path}/${entry.name}`;
       if (entry.isDirectory()) await walk(next);
-      else if (/\.(js|json|bin|png|csv)$/.test(next)) files.push(next);
+      else if (/\.(js|ts|json|bin|png|csv)$/.test(next)) files.push(next);
     }
   }
+  // Scene packs depend on the project-owned generators and local aliases.
+  await walk("src/worldgen");
   for (const fork of new Set([approximateFork, "lib/noita-telescope-vm"]))
     for (const directory of ["js", "data"]) await walk(`${fork}/${directory}`);
   const hash = createHash("sha256");

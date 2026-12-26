@@ -1,0 +1,16 @@
+Material palettes and indexes
+
+Adapted from Lymm37/noita-telescope under the MIT license in ../wands/LICENSE.txt.
+Reference revisions
+  noita-telescope     70b90074873c18d74182dd49239cdc0d8d7dc0cc
+  noita-telescope-vm  229a7ebc0ad8a1116508ed482d5f879e178e9760
+
+SHA-256 of js/potion_config.js after CRLF normalization
+  noita-telescope
+  907ae94bdf3b148c6d46c91aef120e09264b7c31e20d38239bb6f22585a897e0
+  noita-telescope-vm
+  ceb2ac030cb54ca14cfbb27f27453bd5e2c3cb893f161cceee00264d84ac42de
+
+Noitamap prepares material_data.json from the existing archive, public
+fallback and full-fork override. Each scanner reconstructs independent
+records and palette indexes. Potion roll pools live in ../wands.

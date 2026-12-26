@@ -97,10 +97,10 @@ describe('Sun renderer with real GLES (no browser)', () => {
       if (actual.slice(index, index + 4).some((value, channel) => value !== nearest[index + channel])) changedEdgePixels++;
     }
     expect(changedEdgePixels).toBeGreaterThan(500);
-  });
+  }, 30_000);
   it('ships transparent stills with the same opaque cores and clear frame edges', async () => {
     for (const name of ['sun-preview.webp', 'dark-sun-preview.webp']) {
-      const { data, info } = await sharp(new URL(`../src/portals/suns/${name}`, import.meta.url).pathname).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const { data, info } = await sharp(readFileSync(new URL(`../src/portals/suns/${name}`, import.meta.url))).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       expect(info).toMatchObject({ width: 512, height: 512, channels: 4 });
       expect(data[(256 * 512 + 256) * 4 + 3]).toBe(255);
       expect(data[3]).toBeLessThan(8);

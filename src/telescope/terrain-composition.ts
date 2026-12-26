@@ -4,7 +4,7 @@ import {
   findLiquidSurfaces,
   loadLiquidMaterialIds,
 } from "./liquid-surfaces";
-import { getMaterialAtlas } from "noita-telescope-full-pixels/gl/material_atlas.js";
+import { getMaterialAtlas } from "./terrain-material-atlas";
 import { terrainMaterialColors } from "./terrain-material-colors";
 export { terrainMaterialColors };
 import { createStaticTerrainMask } from "./static-terrain-mask";

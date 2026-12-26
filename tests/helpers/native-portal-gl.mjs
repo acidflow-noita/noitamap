@@ -2,12 +2,12 @@
 // the local SVGA3D virtual device returned stale feedback between uploads unless
 // every frame was read back, making it unsuitable for these numerical tests.
 import koffi from "koffi";
-import { createNativeGLES } from "../../build_scripts/native-gles.mjs";
+import { createNativeGLES, loadGLES } from "../../build_scripts/native-gles.mjs";
 export function nativePortalGL() {
   const gpu = createNativeGLES({ softwareOnly: true }),
     canvas = gpu.createCanvas(1, 1),
     gl = canvas.getContext("webgl2"),
-    lib = koffi.load("libGLESv2.so.2");
+    lib = loadGLES();
   Object.assign(gl, {
     NO_ERROR: 0,
     ARRAY_BUFFER: 0x8892,

@@ -30,6 +30,9 @@ export function prepareAssetJobs<T>(
     let next = 0,
       active = 0,
       settled = false;
+    // A dedicated foreground worker has no document to paint or user
+    // input to handle. Keep the same eight-job limit and idle promotion.
+    const foregroundWorker = !background && !('document' in globalThis) && 'WorkerGlobalScope' in globalThis;
     let sliceStarted = performance.now();
     let foregroundYield: Promise<void> | undefined;
     const yieldForeground = () => foregroundYield ??= new Promise<void>(resume => setTimeout(resume, 0))
@@ -45,7 +48,7 @@ export function prepareAssetJobs<T>(
         if (background && !background.aborted) await yieldTask(background);
         // Cached loads can resolve entirely as microtasks. Bound that chain so
         // input handlers and modal painting run during foreground preparation.
-        else while (!settled && next < jobs.length && performance.now() - sliceStarted >= 8)
+        else while (!foregroundWorker && !settled && next < jobs.length && performance.now() - sliceStarted >= 8)
           await yieldForeground();
         if (settled || next >= jobs.length) return;
         await load(jobs[next++]);

@@ -4,11 +4,14 @@ import { readFileSync } from 'node:fs';
 import i18next from '../src/i18n';
 
 // Terrain generation and camera placement are independent of card contents.
+// Marker cards do not load or hash world/terrain archives. Their real
+// pack contents are exercised by the archive and scene suites.
+vi.mock('virtual:noitamap-telescope-asset-identity', () => ({ provenance: 'card-fixture', wrapsCaveTexture: false }));
+vi.mock('virtual:noitamap-asset-pages', () => ({ templeShelfPng: '', assetManifests: {}, openingAssets: {} }));
 vi.mock('../src/telescope/prepared-scene-pixels', () => ({ prepareScenePixelInputs: vi.fn() }));
-vi.mock('../src/telescope/load-telescope', () => ({ loadTelescopeModules: vi.fn() }));
+vi.mock('../src/worldgen/art', () => ({ loadWorldArt: vi.fn() }));
 vi.mock('../src/telescope/telescope-adapter', () => ({}));
 vi.mock('../src/telescope/terrain-elevator', () => ({}));
-vi.mock('../src/telescope/telescope-data-bridge', () => ({}));
 vi.mock('../src/dynamic-map', () => ({ getCurrentDynamicSeed: () => 1, getCurrentIsDaily: () => true }));
 vi.mock('../src/telescope/instant-terrain-backend', () => ({ prepareInstantTerrain: vi.fn() }));
 vi.mock('../src/telescope/biome-background-layer', () => ({}));
@@ -23,11 +26,14 @@ vi.mock('../src/auth/auth-service', () => ({ authService: {
   subscribe: () => () => {},
 } }));
 
+let cards: typeof import('../src/telescope/telescope-osd-bridge');
 beforeEach(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
   await i18next.init({ lng: 'en', resources: { en: { translation: { gameContent: { biomes: { biome_wandcave: 'Magical temple' } } } } } });
   vi.stubGlobal('OpenSeadragon', { Point: class { constructor(readonly x: number, readonly y: number) {} } });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  // Transform the viewer once during setup. Each case still measures real card interactions.
+  cards ??= await import('../src/telescope/telescope-osd-bridge');
 });
 
 afterEach(() => {
@@ -39,7 +45,7 @@ it.each([false, true])('keeps the Shapechanger stats, optional biome and positio
   access.pro = pro;
   const catalog = readFileSync('public/assets/full_creatures.json', 'utf8');
   vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(url.endsWith('full_creatures.json') ? catalog : '[]')));
-  const { openTooltipForPOI, closePOICard } = await import('../src/telescope/telescope-osd-bridge');
+  const { openTooltipForPOI, closePOICard } = cards;
   const viewer = { canvas: document.createElement('div'), panToTarget: async () => true };
   const marker = { id: 'shapechanger', type: 'entity', entity: 'necromancer', isHorde: true, x: -4853, y: 4473 };
   try {
@@ -61,7 +67,7 @@ it.each([false, true])('keeps the Shapechanger stats, optional biome and positio
 
 it('uses ordinary card text for Something and keeps the creature identity hidden', async () => {
   const { setSpoilerFree } = await import('../src/spoiler-free');
-  const { openTooltipForPOI, closePOICard } = await import('../src/telescope/telescope-osd-bridge');
+  const { openTooltipForPOI, closePOICard } = cards;
   const viewer = { canvas: document.createElement('div'), panToTarget: async () => true };
   const marker = { id: 'hidden', type: 'entity', entity: 'necromancer', x: -4853, y: 4473 };
   setSpoilerFree(true);

@@ -1,4 +1,5 @@
 import { finalizeGeneration } from "./finalize-generation";
+import { desktopInput } from './desktop-input';
 import { restoreWallPoses } from './lukki-records';
 import { packScenePages, type SharedPOIPages } from './generation-page';
 import { storage, STORE_NAME, RENDER_STORE_NAME, SCENE_BITMAP_STORE_NAME, MAX_AGE_MS } from "./snapshot-storage";
@@ -102,7 +103,7 @@ export interface PreviousGeneration {
 function readAheadMode() {
   if (typeof window === 'undefined' || typeof requestIdleCallback !== 'function' ||
       typeof cancelIdleCallback !== 'function' || typeof globalThis.crypto?.randomUUID !== 'function' ||
-      navigator.maxTouchPoints !== 0 || window.matchMedia?.('(any-pointer: coarse)').matches) return;
+      !desktopInput(navigator)) return;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
   if (memory !== undefined) return memory >= 8 ? 'full' : undefined;
   // Desktop Firefox omits deviceMemory. On a desktop with eight or more

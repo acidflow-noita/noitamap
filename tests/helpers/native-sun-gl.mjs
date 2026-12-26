@@ -1,9 +1,9 @@
 // Exercise Dust's complete WebGL renderer through real GLES, without a browser.
-import koffi from 'koffi';
+import { loadGLES } from '../../build_scripts/native-gles.mjs';
 import { nativePortalGL } from './native-portal-gl.mjs';
 
 export function nativeSunGL() {
-  const native = nativePortalGL(), gl = native.gl, lib = koffi.load('libGLESv2.so.2');
+  const native = nativePortalGL(), gl = native.gl, lib = loadGLES();
   Object.assign(gl, { LINEAR: 0x2601, DITHER: 0x0bd0, CULL_FACE: 0x0b44, STREAM_DRAW: 0x88e0,
     FRAMEBUFFER: 0x8d40, COLOR_ATTACHMENT0: 0x8ce0, FRAMEBUFFER_COMPLETE: 0x8cd5,
     MAX_VIEWPORT_DIMS: 0x0d3a, RENDERER: 0x1f01, ZERO: 0, ONE: 1, SRC_ALPHA: 0x0302, ONE_MINUS_SRC_ALPHA: 0x0303 });

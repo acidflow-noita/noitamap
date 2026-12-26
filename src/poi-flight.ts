@@ -1,4 +1,5 @@
 import { createFlightSurface } from './telescope/flight-tiles';
+import { desktopInput } from './telescope/desktop-input';
 import { bakedCutouts } from './telescope/baked-cutouts';
 import { filtersReducedImages } from './telescope/navigation-sprite-shaders';
 
@@ -13,7 +14,7 @@ const prepared = new WeakMap<object, () => Flight['surface']>();
 function canAccelerate(canvas?: HTMLCanvasElement) {
   const nav = globalThis.navigator as Navigator & { deviceMemory?: number };
   return !!canvas?.parentElement && canvas.width * canvas.height <= 8 * 1024 * 1024 &&
-    typeof WebGL2RenderingContext !== 'undefined' && !!nav && !nav.maxTouchPoints &&
+    typeof WebGL2RenderingContext !== 'undefined' && !!nav && (!nav.maxTouchPoints || desktopInput(nav)) &&
     nav.hardwareConcurrency >= 4 && (nav.deviceMemory ?? 4) >= 4;
 }
 

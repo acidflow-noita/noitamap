@@ -522,6 +522,8 @@ struct World {
     overlay: Option<Overlay>,
     reserved: Vec<u32>,
     work: Work,
+    generation: u32,
+    active: Option<(u32, usize, usize)>,
 }
 thread_local! {
     static WORLD: RefCell<World> = RefCell::new(World::default());
@@ -610,6 +612,79 @@ pub extern "C" fn wang_region(
     start_x: i32,
     start_len: u32,
 ) -> u32 {
+    region(
+        handle,
+        width,
+        height,
+        seed,
+        ng,
+        extra_rerolls,
+        flags,
+        start_x,
+        start_len,
+        false,
+    )
+}
+
+/// Return a receipt and the address of the RGB plane instead of appending
+/// a second copy of that plane to the metadata. A borrowed view expires
+/// at the next region. The client copies the bytes before returning to JS.
+#[no_mangle]
+pub extern "C" fn wang_region_view(
+    handle: u32,
+    width: u32,
+    height: u32,
+    seed: u32,
+    ng: u32,
+    extra_rerolls: u32,
+    flags: u32,
+    start_x: i32,
+    start_len: u32,
+) -> u32 {
+    region(
+        handle,
+        width,
+        height,
+        seed,
+        ng,
+        extra_rerolls,
+        flags,
+        start_x,
+        start_len,
+        true,
+    )
+}
+
+/// A scan can use the last masked plane only once. Match both dimensions
+/// and the generation so equal-size adjacent regions cannot alias.
+pub(super) fn with_current_pixels(
+    receipt: u32,
+    width: usize,
+    height: usize,
+    visit: impl FnOnce(&[u8]) -> u32,
+) -> u32 {
+    WORLD.with(|state| {
+        let mut world = state.borrow_mut();
+        if world.active != Some((receipt, width, height)) {
+            return 0;
+        }
+        world.active = None;
+        visit(&world.work.pixels[HEADER_ROWS * width * 3..])
+    })
+}
+
+fn region(
+    handle: u32,
+    width: u32,
+    height: u32,
+    seed: u32,
+    ng: u32,
+    extra_rerolls: u32,
+    flags: u32,
+    start_x: i32,
+    start_len: u32,
+    view: bool,
+) -> u32 {
     let (w, h) = (width as usize, height as usize);
     if handle == 0
         || !(1..=3584).contains(&w)
@@ -631,11 +706,14 @@ pub extern "C" fn wang_region(
     };
     WORLD.with(|state| {
         let mut world = state.borrow_mut();
+        world.active = None;
         let World {
             templates,
             overlay,
             work,
             reserved,
+            generation,
+            active,
             ..
         } = &mut *world;
         let Some(template) = templates.get((handle - 1) as usize) else {
@@ -715,7 +793,7 @@ pub extern "C" fn wang_region(
             ];
             let bytes = 4
                 * (header.len() + work.ids.len() + work.path.len() + 5 * work.rooms.len())
-                + work.pixels.len();
+                + if view { 4 } else { work.pixels.len() };
             if output.try_reserve_exact(bytes.next_multiple_of(4)).is_err() {
                 return 0;
             }
@@ -727,8 +805,15 @@ pub extern "C" fn wang_region(
             {
                 output.extend_from_slice(&word.to_le_bytes());
             }
-            output.extend_from_slice(&work.pixels);
-            1
+            if view {
+                output.extend_from_slice(&(work.pixels.as_ptr() as u32).to_le_bytes());
+                *generation = generation.wrapping_add(1).max(1);
+                *active = Some((*generation, w, h - HEADER_ROWS));
+                *generation
+            } else {
+                output.extend_from_slice(&work.pixels);
+                1
+            }
         })
     })
 }

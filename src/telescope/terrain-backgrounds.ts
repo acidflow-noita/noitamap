@@ -1,3 +1,4 @@
+import { getZip } from "../data-archive";
 import { decodePngToRgba } from "./png-decode";
 import { BIOME_BACKGROUND_MAP, NG_PLUS_ORB_BACKGROUNDS } from "./terrain-metadata";
 export interface TerrainTexture {
@@ -12,7 +13,6 @@ export async function loadTerrainBackgrounds(
   names: string[],
 ): Promise<Map<string, TerrainTexture>> {
   const pending: Promise<readonly [string, TerrainTexture]>[] = [];
-  const { getZip } = await import("../data-archive");
   const archive = await getZip("render");
   if (!archive)
     throw new Error(

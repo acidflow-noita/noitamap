@@ -1,0 +1,21 @@
+Spawn markers, enemy pools and perks
+
+Derived from Lymm37/noita-telescope under the MIT license in ../wands/LICENSE.txt.
+Reference revisions
+  noita-telescope     70b90074873c18d74182dd49239cdc0d8d7dc0cc
+  noita-telescope-vm  229a7ebc0ad8a1116508ed482d5f879e178e9760
+
+The three input modules are identical across the two forks. SHA-256 after
+CRLF normalization
+  js/enemy_config.js
+  541c33476e81e84d7aed1e5e296c06f7e971abb353ffbcb0f018f894a26ed841
+  js/spawn_function_config.js
+  4c06bb9fee9762878b8812f4ff8e41ea248f28bb68773f97af2c58c0ec59be52
+  js/perks.js
+  5f2f981066d0b26cb23d492d0069b9c71090dae4fe139dd3d76dc889737a7ad4
+
+The app constructs the ordered enemy and marker tables for each scanner
+from shared row factories. Perk prediction includes deck generation,
+Gamble and Always Cast. The rule table contains the 103 eligible perks
+in order, without the reference tool's unused UI metadata. Noitamap's
+existing temple and localization code places and labels the predictions.

@@ -5,6 +5,36 @@ import {
   staticSceneBits,
 } from "../src/telescope/static-terrain-mask";
 describe("authored static scene mask", () => {
+  it("clips packed rows and overlapping RGBA views for each plane and their union", () => {
+    for (let width = 1; width <= 17; width++) {
+      const masks = [-8, -2, 4].map((x, i) => {
+        const size = Math.ceil(width * 11 / 8);
+        return { x, y: -i - 2, width, height: 11,
+          bits: Uint8Array.from({ length: size }, (_, n) => n * 53 + 157 * i),
+          airBits: i ? Uint8Array.from({ length: size }, (_, n) => 255 - n * 101) : undefined };
+      });
+      const mask = createStaticTerrainMask(masks);
+      for (const mode of [true, false, "both"] as const) for (const offset of [1, 4]) {
+        const data = new Uint8ClampedArray(13 * 9 * 4 + 12).fill(241);
+        const expected = data.slice();
+        for (let row = 0; row < 9; row++) for (let col = 0; col < 13; col++) {
+          for (const m of masks) {
+            const u = col - 4 - m.x, v = row - 1 - m.y;
+            if (u < 0 || u >= width || v < 0 || v >= m.height) continue;
+            const bit = v * width + u;
+            const material = mode === true ? 0 : m.bits[bit >> 3];
+            const air = mode === false ? 0 : m.airBits?.[bit >> 3] ?? 0;
+            if (!((material | air) & (1 << (bit & 7)))) continue;
+            const p = (row * 13 + col) * 4 + offset;
+            expected.fill(0, p, p + 4);
+          }
+        }
+        mask.clear(data.subarray(offset, offset + 13 * 9 * 4), -4, -1, 13, 9, mode);
+        expect(data).toEqual(expected);
+      }
+    }
+  });
+
   it('yields between blocks without losing material or FORCE AIR at a block boundary', async () => {
     const data = new Uint8Array(32771 * 4);
     data.set([0, 0, 66, 255, 6, 5, 4, 255, 1, 2, 3, 255, 0, 0, 66, 0], 32767 * 4);

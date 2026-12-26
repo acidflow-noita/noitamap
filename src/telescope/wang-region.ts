@@ -1,4 +1,5 @@
 import { worldKernel, type WorldKernel } from './world-kernel';
+import { maskUnclaimedChunks, minePathContacts } from './wang-layout';
 
 interface Image {
   width: number;
@@ -12,9 +13,11 @@ interface WangExports {
   wang_room_colors(): number;
   wang_region(handle: number, width: number, height: number, seed: number, ng: number,
     rerolls: number, flags: number, startX: number, startLength: number): number;
+  wang_region_view?: WangExports['wang_region'];
 }
 type Engine = WorldKernel & WangExports;
 type Opening = { x: number; len: number };
+type Claim = { bounds: number[]; chunks: Set<string>; contacts: boolean };
 type Registry = {
   templates: WeakMap<Image, number>;
   overlay?: Image;
@@ -40,7 +43,8 @@ function validImage(image?: Image): image is Image {
     image.data.byteLength === image.width * image.height * 4;
 }
 
-function decode(engine: Engine, width: number, height: number, minX: number, minY: number, pathStart: Opening | null) {
+function decode(engine: Engine, width: number, height: number, minX: number, minY: number, pathStart: Opening | null,
+  receipt: number, claim?: Claim) {
   // Memory may grow during an invocation. Reacquire the buffer every time.
   const offset = engine.output_ptr(), bytes = engine.output_len(), memory = engine.memory.buffer;
   if (offset % 4 || bytes % 4 || bytes < 32 || offset + bytes > memory.byteLength) return;
@@ -51,7 +55,7 @@ function decode(engine: Engine, width: number, height: number, minX: number, min
       ymax !== Math.floor(Math.min(1028, height) / tileSize) + 6) return;
   const length = width * height * 3;
   const count = xmax * ymax;
-  if (8 + count + pathLength + rooms * 5 + Math.ceil(length / 4) !== words.length) return;
+  if (8 + count + pathLength + rooms * 5 + (receipt ? 1 : Math.ceil(length / 4)) !== words.length) return;
   // Make the two returned arrays independent and transferable. The next
   // region reuses the same Wasm work area immediately.
   const tileIndices = new Int32Array(memory, offset + 32, count).slice();
@@ -68,11 +72,24 @@ function decode(engine: Engine, width: number, height: number, minX: number, min
       endX: words[at++], endY: words[at++],
     });
   }
-  const buffer = new Uint8Array(memory, offset + at * 4, length).slice();
+  const address = receipt ? words[at] : offset + at * 4;
+  if (!address || address + length > memory.byteLength ||
+      (receipt && address < offset + bytes && address + length > offset)) return;
+  // All work on the borrowed RGB view is synchronous. Calls that can
+  // grow memory, including the scan, happen only after the copy below.
+  const view = new Uint8Array(memory, address, length);
+  let prepared: { receipt: number; contacts?: Uint8Array } | undefined;
+  if (receipt && claim) {
+    const contacts = claim.contacts
+      ? minePathContacts({ buffer: view, width, height, pathStart, pixelSceneRooms }) : undefined;
+    maskUnclaimedChunks(view, width, claim.bounds, claim.chunks);
+    prepared = { receipt, contacts };
+  }
+  const buffer = view.slice();
   return {
     region: { buffer, width, height, tileIndices, xmax, ymax, tileSize, numHTiles, numVTiles,
       minX, minY, mapH: height - 4, pixelSceneRooms, pathStart },
-    path, retries,
+    path, retries, ...(prepared && { prepared }),
   };
 }
 
@@ -82,7 +99,7 @@ function decode(engine: Engine, width: number, height: number, minX: number, min
 export function tryWangRegion(image: Image, width: number, height: number,
   minX: number, minY: number, seed: number, ng: number, extraRerolls: number,
   checkPath: boolean, pathStart: Opening | null, mine: boolean, nightmare: boolean,
-  overlay?: Image, blocked?: readonly number[], finish?: { colors?: Record<string, number[]> }) {
+  overlay?: Image, blocked?: readonly number[], finish?: { colors?: Record<string, number[]>; claim?: Claim }) {
   const engine = worldKernel() as Engine | undefined;
   if (!engine?.wang_region || !littleEndian ||
       !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
@@ -128,9 +145,11 @@ export function tryWangRegion(image: Image, width: number, height: number,
     }
     const flags = (checkPath ? 1 : 0) | (blocked ? 2 : 0) | (mine ? 4 : 0) | (nightmare ? 8 : 0) |
       (finish ? 16 : 0) | (finish?.colors ? 32 : 0);
-    if (!engine.wang_region(handle, width, height, seed, ng, extraRerolls, flags,
-        pathStart?.x ?? -1, pathStart?.len ?? 0)) return;
-    const result = decode(engine, width, height, minX, minY, pathStart);
+    const view = finish?.claim ? engine.wang_region_view : undefined;
+    const status = (view ?? engine.wang_region)(handle, width, height, seed, ng, extraRerolls, flags,
+      pathStart?.x ?? -1, pathStart?.len ?? 0);
+    if (!status) return;
+    const result = decode(engine, width, height, minX, minY, pathStart, view ? status >>> 0 : 0, finish?.claim);
     if (!result) throw new Error('Unrecognized Wang result');
     if (!state.used) {
       state.used = true;

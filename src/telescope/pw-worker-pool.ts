@@ -1,4 +1,5 @@
 import { unpackWorkerLayout } from './worker-layout';
+import { desktopInput } from './desktop-input';
 import { unpackWorkerScenes } from './worker-scene-transfer';
 import { unpackWorldPOIs } from './worker-results';
 import type { WorkerScenes } from './worker-scenes';
@@ -32,7 +33,7 @@ type Slot = { worker: ParallelWorldWorker; clipPlanes?: ClipPlanes; fork: boolea
 export function worldScanLimit(hardware: { hardwareConcurrency?: number; deviceMemory?: number; maxTouchPoints?: number } | undefined) {
   if ((hardware?.hardwareConcurrency ?? 0) < 8) return 2;
   const memory = hardware?.deviceMemory;
-  if (memory == null ? hardware?.maxTouchPoints !== 0 : memory < 8) return 2;
+  if (memory == null ? hardware?.maxTouchPoints !== 0 && !desktopInput(hardware) : memory < 8) return 2;
   return 3;
 }
 

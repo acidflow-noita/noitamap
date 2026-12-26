@@ -144,7 +144,7 @@ await build({
           if (id.includes("preload-helper")) return "bootstrap";
           if (
             id.includes("/src/") &&
-            /telescope-data-bridge|telescope-asset|telescope-dom-shim|zip-extraction-shim|data-archive|png-decode|full-pixel-data|renderer_settings/.test(
+            /terrain-assets|telescope-asset|zip-extraction-shim|data-archive|png-decode|full-pixel-data|renderer_settings/.test(
               id,
             )
           )
@@ -193,6 +193,7 @@ const fingerprint = createHash("sha256");
 for (const directory of [
   "src/telescope",
   "src/telescope/starting-equipment",
+  "src/worldgen",
   "lib/noita-telescope-vm/js",
   "lib/noita-telescope-vm/js/engine_resolve",
   "lib/noita-telescope-vm/js/gl",

@@ -1,9 +1,6 @@
-import './worker-dom';
 import { renderEntranceTile, MINE_ENTRANCE_SUFFIX, primeEntrancePainter } from './mines-entrance';
 import { restoreTileLayer } from './tile-layer-cache';
 import type { TileLayer } from './telescope-adapter';
-import { installTelescopeShim } from './telescope-dom-shim';
-import { installFetchInterceptor } from './telescope-data-bridge';
 import { prepareScenePixelInputs } from './prepared-scene-pixels';
 import { installPreparedScenes } from './prepared-scenes';
 import { bindSceneInputs, ensurePixelSceneData, getAllPixelSceneKeys } from './scene-inputs';
@@ -13,10 +10,8 @@ import type { ArtRequest } from './scene-art-client';
 import { prepareWorldKernel } from './world-kernel';
 
 async function initialize() {
-  installTelescopeShim({ clearSpawnPixels: true, recolorMaterials: true, enableEdgeNoise: true, fixHolyMountainEdgeNoise: true });
-  installFetchInterceptor(true);
   const [scenes, potions, settings, paths] = await Promise.all([
-    import('noita-telescope-full-pixels/pixel_scene_generation.js'),
+    import('../worldgen/full-scene-data'),
     import('noita-telescope-full-pixels/potion_config.js'),
     import('noita-telescope-full-pixels/settings.js'),
     getScenePngIndex(), prepareScenePixelInputs(true),

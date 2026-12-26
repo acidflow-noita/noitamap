@@ -1,4 +1,4 @@
-import { getMaterialAtlas } from 'noita-telescope-full-pixels/gl/material_atlas.js';
+import { getMaterialAtlas } from './terrain-material-atlas';
 import { sceneMaterialAt } from './scene-material-grid';
 import { ensurePixelSceneData } from './scene-inputs';
 import { loadSceneMaterialPainter, type TerrainScene, type TerrainSceneSource } from './terrain-scenes';
@@ -45,26 +45,35 @@ export async function createRoomArt(seed: number, current: () => boolean) {
   // After the visible frame, let existing painters finish only rooms that
   // reached the camera. They never own the next frame. Limit speculative
   // work to two simultaneous jobs and keep it out of persistent storage.
-  const painters = useParallelPipeline() && typeof requestIdleCallback === 'function' &&
+  // The existing pool already checks device capacity. On configurations
+  // without parallel generation, allow one idle job and a smaller cache.
+  const parallel = useParallelPipeline();
+  const painters = typeof requestIdleCallback === 'function' &&
     typeof cancelIdleCallback === 'function' ? sceneArtists(false) : undefined;
   const ready = new Map<TerrainScene, ImageBitmap>();
   const waiting = new Set<TerrainScene>();
   const inFlight = new Set<TerrainScene>();
   let started = false, closed = false, bytes = 0;
   const active = () => !closed && current();
-  const budget = 56 * 1024 * 1024;
+  const budget = (parallel ? 56 : 40) * 1024 * 1024;
   let idle: number | undefined;
   const pump = async () => {
     while (painters && active() && !document.hidden && waiting.size) {
       const scene = waiting.values().next().value!;
       waiting.delete(scene);
-      if (native.has(scene)) { bytes -= scene.width * scene.height * 4; continue; }
+      const size = scene.width * scene.height * 4;
+      if (native.has(scene)) { bytes -= size; continue; }
       inFlight.add(scene);
-      const result = await painters.paint(scene, seed, pixelSceneConfig, active, undefined, undefined, true)
-        .finally(() => inFlight.delete(scene));
-      if (!result) break;
-      if (active() && !native.has(scene)) ready.set(scene, result.bitmap);
-      else { result.bitmap.close(); bytes -= scene.width * scene.height * 4; }
+      try {
+        const result = await painters.paint(scene, seed, pixelSceneConfig, active, undefined, undefined, true);
+        if (!result) break;
+        if (active() && !native.has(scene)) ready.set(scene, result.bitmap);
+        else result.bitmap.close();
+      } finally {
+        inFlight.delete(scene);
+        // Cancellations and failed jobs don't own any retained pixels.
+        if (!ready.has(scene)) bytes -= size;
+      }
     }
   };
   const warm = (scene: TerrainScene) => {
@@ -80,7 +89,7 @@ export async function createRoomArt(seed: number, current: () => boolean) {
       idle = undefined;
       if (!active() || document.hidden) return;
       started = true;
-      void Promise.all([pump(), pump()]).catch(() => {}).finally(() => { started = false; });
+      void Promise.allSettled(parallel ? [pump(), pump()] : [pump()]).finally(() => { started = false; });
     });
   };
 
@@ -116,9 +125,15 @@ export async function createRoomArt(seed: number, current: () => boolean) {
     const material = sceneMaterialAt(scene, source);
     const { width, height } = source;
     return (ctx, x, y) => {
-      const fast = native.get(scene);
-      const cached = ready.get(scene) ?? (fast && !fast.isContextLost?.() ? fast.canvas : undefined);
+      const cached = ready.get(scene);
       if (cached) { ctx.drawImage(cached, x, y); return; }
+      const fast = native.get(scene);
+      if (fast && !fast.isContextLost?.()) {
+        native.delete(scene);
+        native.set(scene, fast);
+        ctx.drawImage(fast.canvas, x, y);
+        return;
+      }
       const m = ctx.getTransform();
       if (m.b || m.c || m.a <= 0 || m.d <= 0 || m.a >= 0.16 || m.d >= 0.16 || ctx.imageSmoothingEnabled) {
         ctx.drawImage(full(scene, source), x, y);

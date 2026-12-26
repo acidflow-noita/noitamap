@@ -75,10 +75,14 @@ export function lukkiScenes(result: GenerationResult, input?: LukkiInput) {
   return placementMasks(nearby, keys);
 }
 
+let pixelReader: typeof import('./prepared-scene-pixels') | undefined;
+
 export function placementMasks(nearby: PixelScene[], keys: Set<string>) {
   if (!nearby.length) return;
   return (async () => {
-    const { joinScenePixelInputs, preparedSceneRuns } = await import('./prepared-scene-pixels');
+    // Keep the reader out of the marker worker. Once the viewer has loaded
+    // it, another dynamic import can sit behind an entire canvas redraw.
+    const { joinScenePixelInputs, preparedSceneRuns } = pixelReader ??= await import('./prepared-scene-pixels');
     const pending = joinScenePixelInputs();
     if (pending) await pending;
     const masks = new Map<string, Mask>();

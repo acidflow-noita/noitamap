@@ -1,7 +1,6 @@
 import { samplePyramidJob, type PyramidJob, type PyramidWorld } from './pyramid-job';
-import type { WorldKernel } from './world-kernel';
+import { activateWorkerKernel } from './world-kernel';
 
-let kernel: WorldKernel | undefined;
 self.onmessage = async ({ data }: MessageEvent<{ warm: true } | { module: WebAssembly.Module; jobs: PyramidJob[]; world?: PyramidWorld }>) => {
   if ('warm' in data) {
     void import('./pyramid-chunk').catch(() => {});
@@ -10,7 +9,7 @@ self.onmessage = async ({ data }: MessageEvent<{ warm: true } | { module: WebAss
   try {
     // Share compiled code. Each helper owns its memory and borrows no buffers
     // from another world or from the renderer.
-    const engine = kernel ??= new WebAssembly.Instance(data.module).exports as WorldKernel;
+    const engine = activateWorkerKernel(data.module);
     const { world } = data;
     if (world) {
       const { resolvePyramidChunk } = await import('./pyramid-chunk');

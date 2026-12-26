@@ -89,7 +89,7 @@ it.each(['noita-telescope', 'noita-telescope-vm'])(
           name: 'probe-enemy-placement',
           enforce: 'pre',
           transform(source, id) {
-            if (id === file || id === resolve(dir, 'nolla_prng.js')) return browserTelescopeSource(source, id);
+            if (resolve(id) === file || resolve(id) === resolve(dir, 'nolla_prng.js')) return browserTelescopeSource(source, id);
           },
         },
       ],

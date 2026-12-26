@@ -28,7 +28,7 @@ describe("Pit Boss bridge trigger", () => {
     ] }));
     const source = correctWorldSpawns([], 0, { ...w, seed: 491315506, gameMode: "normal", ngPlus: 0,
       isNGP: false, dailySeed: true, parallelWorlds: [0], pixelScenesByPW: {}, poisByPW: {} }, {},
-      { miscGenMod: { getPitBossDrops }, wandConfigMod: {}, nollaPrngMod: {} });
+      { getPitBossDrops, GUN_NAMES: ["Test wand"] });
     expect(getPitBossDrops).toHaveBeenCalledWith(491315506, 0, "orb_room_bridge", 3750, 1100, {});
     const original = source.find(p => p.type === "boss_pit")!;
     const [boss] = completeBossPOIs([original], w);

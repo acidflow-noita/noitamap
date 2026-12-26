@@ -6,7 +6,10 @@ loadout.js retains getStartingLoadout from js/misc_generation.js; potion.js
 retains normal-potion rolls from js/potion_generation.js and their tables
 from js/potion_config.js. Calendar is passed explicitly to keep baked
 metadata reads independent of the renderer and its assets.
-rng.js copies js/nolla_prng.js without arithmetic changes. Original SHA256:
+The live scanner reuses the equipment rolls with its own Daily potion picker.
+The RNG entry re-exports the shared implementation in src/worldgen/nolla.ts.
+Its inspection helpers retain the original MIT-licensed code. The map uses
+the reviewed browser rules for zero coordinate words. Original SHA256:
 b1ec3e634e8f8edbc77c6e026e2bc02ae93c268d20800a5afd4dc5dc96fc7cdb
 
 These helpers repair legacy daily starting-equipment metadata. Live

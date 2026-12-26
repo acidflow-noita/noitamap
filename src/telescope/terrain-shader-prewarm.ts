@@ -83,7 +83,8 @@ async function warmShader(renderer: any) {
   const started = performance.now();
   const program = gl.createProgram();
   try {
-    await linkTerrainProgram(gl, program, TERRAIN_VS, TERRAIN_FS);
+    // We only arrive here on a new or restored context without a program.
+    await linkTerrainProgram(gl, program, TERRAIN_VS, TERRAIN_FS, { initializeCanvas: true });
     const uniforms: Record<string, any> = {};
     for (const match of TERRAIN_FS.matchAll(
       /uniform\s+(?:(?:highp|mediump|lowp)\s+)?\w+\s+(\w+)\s*;/g,

@@ -62,7 +62,14 @@ describe('atomic terrain viewport compositor', () => {
     expect(surfaces.every(canvas => canvas.width === empty.width && canvas.height === empty.height)).toBe(true);
   });
 
-  it('preserves static ownership and authored material/force-air holes without clearing empty scene pixels', () => {
+  it.each(['page', 'worker'])('preserves ownership and material/force-air holes on the %s', realm => {
+    if (realm === 'worker') {
+      vi.stubGlobal('document', undefined);
+      vi.stubGlobal('window', undefined);
+      vi.stubGlobal('OffscreenCanvas', class {
+        constructor(width: number, height: number) { return createCanvas(width, height); }
+      });
+    }
     const owners = [owner(), owner(), owner()];
     owners[1].owners[34] = -1;
     const mask: StaticTerrainMask = { x: 2, y: WORLD_TOP + 2, width: 4, height: 2,

@@ -34,7 +34,7 @@ it("versions standalone background bytes independently and watches changes/new i
     const plugin = dataArchivesPlugin(root),
       context = { addWatchFile: vi.fn() };
     (plugin.buildStart as Function).call(context);
-    expect(context.addWatchFile).toHaveBeenCalledWith(directory);
+    expect(context.addWatchFile).toHaveBeenCalledWith(directory.replaceAll('\\', '/'));
     context.addWatchFile.mockClear();
     const load = plugin.load as Function;
     const id = "\0virtual:noitamap-data-archives";
@@ -48,8 +48,8 @@ it("versions standalone background bytes independently and watches changes/new i
       "background_coalmine.png": digest(otherPixels),
       "background_wandcave.png": digest(firstPixels),
     });
-    expect(context.addWatchFile).not.toHaveBeenCalledWith(directory);
-    expect(context.addWatchFile).toHaveBeenCalledWith(image);
+    expect(context.addWatchFile).not.toHaveBeenCalledWith(directory.replaceAll('\\', '/'));
+    expect(context.addWatchFile).toHaveBeenCalledWith(image.replaceAll('\\', '/'));
 
     const updatedPixels = new Uint8Array([8, 7, 5]);
     await writeFile(image, updatedPixels);

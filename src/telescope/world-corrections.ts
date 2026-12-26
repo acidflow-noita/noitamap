@@ -1,3 +1,4 @@
+import { NollaPrng } from '../worldgen/nolla';
 import { nightmareStartPerks } from "./nightmare-start-perks";
 import { templePerks } from "./temple-perks";
 import { templeCrystals } from "./temple-crystals";
@@ -11,6 +12,10 @@ import {
 } from "../data/pillars";
 import type { GenerateOptions, GenerationResult, POI } from './telescope-adapter';
 
+type SpawnRules = {
+  GUN_NAMES: readonly string[];
+  getPitBossDrops(seed: number, ng: number, biome: string, x: number, y: number, perks: object): { items: POI[] };
+};
 type SaveSettings = Pick<GenerateOptions, 'unlocks' | 'pillarFlags'>;
 type World = Pick<GenerationResult, 'seed' | 'ngPlus' | 'isNGP' | 'biomeData' | 'worldSize' | 'worldCenter' |
   'parallelWorlds' | 'pixelScenesByPW' | 'poisByPW'> & { gameMode: string; dailySeed: boolean };
@@ -32,12 +37,10 @@ function retowerWands(pois: POI[]): void {
   });
 }
 
-export function correctWorldSpawns(combinedPois: POI[], pw: number, world: World, opts: SaveSettings, telescopeMods: any) {
+export function correctWorldSpawns(combinedPois: POI[], pw: number, world: World, opts: SaveSettings, rules: SpawnRules) {
   const { seed, ngPlus, biomeData, dailySeed, gameMode } = world;
   const perks = {};
-  const { NollaPrng } = telescopeMods.nollaPrngMod;
-  const { GUN_NAMES } = telescopeMods.wandConfigMod;
-  const { getPitBossDrops } = telescopeMods.miscGenMod;
+  const { GUN_NAMES, getPitBossDrops } = rules;
   if (pw === 0) {
     // Orb index -> unlock key mapping (derived from game entity data).
     // Order matches telescope's addOrb() call order = game's orb_id order.
@@ -255,10 +258,9 @@ export function correctWorldSpawns(combinedPois: POI[], pw: number, world: World
 
 /** These corrections run after the local scan, or on the complete set of
  * scans on the main thread. Each one reads only its own horizontal world. */
-export function completeWorldPlacements(world: World, opts: SaveSettings, telescopeMods: any) {
+export function completeWorldPlacements(world: World, opts: SaveSettings, rules: Parameters<typeof templePerks>[5]) {
   const { seed, ngPlus, dailySeed, gameMode, isNGP, worldSize, worldCenter,
     biomeData, parallelWorlds, pixelScenesByPW, poisByPW } = world;
-  const { NollaPrng } = telescopeMods.nollaPrngMod;
   // Crystal-Key chests + other fixed world-item markers that the public map's
   // static "Items" overlay shows but telescope never emits. One of each per
   // parallel world (same local coords, shifted by the PW stride). Done here in
@@ -682,7 +684,7 @@ export function completeWorldPlacements(world: World, opts: SaveSettings, telesc
     const key = `${pw},0`, pois = poisByPW[key];
     if (!pois) continue;
     if (pw === 0 && !isNGP && gameMode === "nightmare")
-      pois.push(...nightmareStartPerks(seed, pixelScenesByPW[key] ?? [], telescopeMods.perksMod.getPerkDeck));
-    pois.push(...templePerks(pois, seed, ngPlus, pw, gameMode, telescopeMods.perksMod));
+      pois.push(...nightmareStartPerks(seed, pixelScenesByPW[key] ?? [], rules.getPerkDeck));
+    pois.push(...templePerks(pois, seed, ngPlus, pw, gameMode, rules));
   }
 }

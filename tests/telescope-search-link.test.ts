@@ -165,6 +165,32 @@ describe("Telescope search links", () => {
   });
 });
 
+it('keeps an open mobile search in the modal top layer, then returns it to the desktop', () => {
+  const drawer = document.createElement('dialog');
+  drawer.className = 'drawer';
+  const form = document.createElement('form'), input = document.createElement('input');
+  input.id = 'unified-search-input';
+  form.append(input);
+  drawer.append(form);
+  document.body.append(drawer);
+  UnifiedSearch.create({ form, currentMap: 'dynamic-main-branch' });
+  const panel = document.getElementById('unifiedSearchResultsOverlay')!;
+  expect(panel.parentElement).toBe(document.body);
+  drawer.open = true;
+  input.focus();
+  drawer.dispatchEvent(new Event('shown.bs.drawer'));
+  expect(panel.parentElement).toBe(drawer);
+  expect(panel.style.position).toBe('fixed');
+  expect(panel.style.display).toBe('block');
+  expect(panel.style.overflowY).toBe('auto');
+  drawer.open = false;
+  drawer.dispatchEvent(new Event('close'));
+  expect(panel.parentElement).toBe(document.body);
+  expect(panel.style.position).toBe('');
+  expect(panel.style.maxHeight).toBe('');
+  expect(panel.style.display).toBe('none');
+});
+
 it('defers hidden nearest rows and refreshes them from the current camera on focus', async () => {
   const { getPOISpriteFirstFrame } = await import('../src/telescope/telescope-osd-bridge');
   const sprites = vi.mocked(getPOISpriteFirstFrame).mockResolvedValue(null);

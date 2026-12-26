@@ -61,10 +61,7 @@ beforeAll(async () => {
   });
   const terrainBackgrounds = functions('src/telescope/terrain-backgrounds.ts', ['loadTerrainBackgrounds'], {
     decodePngToRgba, ...policy,
-    require: (path: string) => {
-      if (path === '../data-archive') return { getZip: async () => archive.zip };
-      throw new Error(`Unexpected background dependency: ${path}`);
-    },
+    getZip: async () => archive.zip,
   }, 'const textures = new Map();');
   bridge = functions('src/telescope/telescope-osd-bridge.ts', [
     'cleanSceneColors', 'sceneBitmapColors', 'exitCapsuleBackgrounds', 'getScenePngIndex', 'resolveScenePath', 'decodeScenePng', 'imgElementToBitmap',

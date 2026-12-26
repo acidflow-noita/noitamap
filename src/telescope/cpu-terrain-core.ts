@@ -14,36 +14,27 @@ import { createMaterialField } from "noita-telescope-full-pixels/engine_resolve/
 import { resolveCellFull } from "noita-telescope-full-pixels/engine_resolve/chunk_wobble.js";
 // @ts-ignore
 import { BIOME_ENGINE } from "noita-telescope-full-pixels/engine_resolve/engine_data.js";
-// @ts-ignore
-import {
-  buildEngineResources,
-  buildMatColorTable,
-} from "noita-telescope-full-pixels/gl/engine_resources.js";
-// @ts-ignore
-import { buildTerrainResources } from "noita-telescope-full-pixels/gl/terrain_resources.js";
-// @ts-ignore
+import { buildMatColorTable } from "./terrain-material-table";
+import { buildEngineResources } from "./terrain-engine";
+import { buildTerrainResources, NO_REGION } from "./terrain-resources";
 import {
   buildChunkTextures,
   CHUNK_FLAG_FILL,
   CHUNK_FLAG_FG_DEFINED,
   CHUNK_FLAG_HAS_TILES,
-} from "noita-telescope-full-pixels/gl/chunk_textures.js";
-// @ts-ignore
+} from "./terrain-chunks";
 import {
   getMaterialAtlas,
   initMaterialAtlas,
   materialTexelRGBA,
   buildFillMaterialTable,
   buildPaletteMaterialTable,
-} from "noita-telescope-full-pixels/gl/material_atlas.js";
-// @ts-ignore
+} from "./terrain-material-atlas";
 import {
   PALETTE_ALPHA_SKIP,
   PALETTE_ALPHA_CHUNK_FG,
   PALETTE_SIZE,
-} from "noita-telescope-full-pixels/gl/palette.js";
-// @ts-ignore
-import { NO_REGION } from "noita-telescope-full-pixels/gl/indirection.js";
+} from "./terrain-palette";
 // @ts-ignore
 import {
   chunkAtRasterTile,

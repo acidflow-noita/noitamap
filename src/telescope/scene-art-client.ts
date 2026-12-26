@@ -167,7 +167,7 @@ export function sceneArtists(create = true) {
     || typeof document === 'undefined' || !document.defaultView) return;
   const { hardwareConcurrency: cores, deviceMemory: memory } = navigator as Navigator & { deviceMemory?: number };
   const parallel = useParallelPipeline();
-  if (!cores || (cores < 6 && !parallel) || (memory !== undefined && memory < 8) || navigator.maxTouchPoints > 0) return;
+  if (!cores || (cores < 6 && !parallel) || (memory !== undefined && memory < 8) || (!parallel && navigator.maxTouchPoints > 0)) return;
   const painters = cores < 6 ? 1 : parallel && cores >= 16 ? 3 : 2;
   return pool ??= new SceneArtPool(painters,
     () => new Worker(new URL('./scene-art-worker.ts', import.meta.url), { type: 'module' }), parallel);

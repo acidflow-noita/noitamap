@@ -5,6 +5,22 @@ import { worldKernel } from './world-kernel';
 
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
+type Band = {
+  mat: number; min: number; max: number; limY?: number[] | null; addP?: number[] | null;
+  rare?: { perlin: boolean; polka: boolean; boxed: boolean; sx: number; sy: number;
+    ox: number; oy: number; plo: number; phi: number; prob: number; rmin: number; rmax: number } | null;
+};
+
+/** The native material, wall and scene kernels share this record layout. */
+export function appendBand(fields: number[], { mat, min, max, addP, rare: r }: Band) {
+  if (!Number.isInteger(mat) || mat < 1 || mat > 65535) return false;
+  const flags = (addP ? 1 : 0) | (r?.perlin ? 2 : 0) | (r?.polka ? 4 : 0) | (r?.boxed ? 8 : 0);
+  fields.push(mat, min, max, flags, addP?.[0] ?? 0, addP?.[1] ?? 0,
+    r?.sx ?? 0, r?.sy ?? 0, r?.ox ?? 0, r?.oy ?? 0, r?.plo ?? 0, r?.phi ?? 0,
+    r?.prob ?? 0, r?.rmin ?? 0, r?.rmax ?? 0);
+  return true;
+}
+
 /** Keep VM coefficients as doubles. Some are rounded only after multiplying
  * by the absolute pixel coordinate. Reject unhandled band rules as a unit. */
 export function bandTable(name: string, y: number, height: number) {
@@ -13,7 +29,8 @@ export function bandTable(name: string, y: number, height: number) {
   if (!biome?.supported || biome.topo !== 2 || !biome.bands.length || biome.bands.length > 8) return;
   const fields = [biome.setMin, biome.setMax];
   let first = -Infinity, last = Infinity;
-  for (const { mat, min, max, limY, addP, rare: r } of biome.bands) {
+  for (const band of biome.bands) {
+    const { limY } = band;
     if (limY) {
       if (y > limY[1]) { first = Math.max(first, Math.floor(limY[1]) + 1); continue; }
       if (y + height - 1 < limY[0]) { last = Math.min(last, Math.ceil(limY[0]) - height); continue; }
@@ -21,11 +38,7 @@ export function bandTable(name: string, y: number, height: number) {
       first = Math.max(first, limY[0]);
       last = Math.min(last, limY[1] - height + 1);
     }
-    if (!Number.isInteger(mat) || mat < 1 || mat > 65535) return;
-    const flags = (addP ? 1 : 0) | (r?.perlin ? 2 : 0) | (r?.polka ? 4 : 0) | (r?.boxed ? 8 : 0);
-    fields.push(mat, min, max, flags, addP?.[0] ?? 0, addP?.[1] ?? 0,
-      r?.sx ?? 0, r?.sy ?? 0, r?.ox ?? 0, r?.oy ?? 0, r?.plo ?? 0, r?.phi ?? 0,
-      r?.prob ?? 0, r?.rmin ?? 0, r?.rmax ?? 0);
+    if (!appendBand(fields, band)) return;
   }
   if (!fields.every(Number.isFinite)) return;
   return { bytes: new Uint8Array(Float64Array.from(fields).buffer), count: (fields.length - 2) / 15, first, last };

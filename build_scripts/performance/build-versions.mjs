@@ -3,13 +3,19 @@
 // working checkout, and never pull the private Pro repository or credentials.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, openSync, closeSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function runBuildCommand(command, args, { cwd, fd, label, logPath, timeoutMs = 180000 }) {
   return new Promise((resolve, reject) => {
     const started = Date.now(), grouped = process.platform !== 'win32';
-    const child = spawn(command, args, { cwd, detached: grouped, stdio: ['ignore', fd, fd] });
+    // npm.cmd needs a shell on Windows. Invoke the CLI with Node directly so
+    // build arguments are never interpreted as shell input.
+    if (!grouped && command === 'npm') {
+      command = process.execPath;
+      args = [process.env.npm_execpath || join(dirname(command), 'node_modules/npm/bin/npm-cli.js'), ...args];
+    }
+    const child = spawn(command, args, { cwd, detached: grouped, stdio: ['ignore', fd, fd], windowsHide: true });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;

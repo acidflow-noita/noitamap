@@ -1,6 +1,6 @@
 import { createSkyGrading, type SkyGradeIndex } from './biome-grade.ts';
 import type { SkyTempleName, SkyTempleRegion } from './mask';
-import { createSkyPainter, type SkyAtmosphere, type SkySprite } from './parallax.ts';
+import { createSkyPainter, prepareSkyArt, type SkyAtmosphere, type SkySprite } from './parallax.ts';
 import type { StartingSky } from './start-state';
 
 import type { SkyMode } from './modes';
@@ -41,10 +41,12 @@ export async function loadSkyPainter(source: ArrayBuffer | Response, mode: SkyMo
     }
   }
   if (offset !== buffer.byteLength) throw new Error('Invalid sky artwork length');
+  const art = { palette, sprites };
+  const prepared = prepareSkyArt(art);
   return (state: StartingSky, regions: readonly SkyTempleRegion[] = []) => {
     const grade = createSkyGrading(grading, cells,
       state.type === 'snow' || state.type === 'slush', state.frame);
-    const paint = createSkyPainter({ palette, sprites }, state, grading.width * 512);
+    const paint = createSkyPainter(art, state, grading.width * 512, prepared);
     const paintObservation: typeof paint = (rect, mask, camera, atmosphere) => {
       // 0xc43037 samples the biome at the camera center, then 0xc43155
       // updates WorldState over time. One startup panorama has one atmosphere.

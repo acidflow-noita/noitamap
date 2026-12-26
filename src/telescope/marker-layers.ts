@@ -13,10 +13,11 @@ export function markerLayerCapacity(key: MarkerItem['spriteKey']) {
 export function drawMarkerLayers(atlas: Record<string, AtlasEntry>, sprite: MarkerItem['spriteKey'],
   replaced: boolean, isTaikasauva: boolean, w: number, h: number, osdX: number, osdY: number,
   originX: number, originY: number, bx: number, by: number, drawScale: number, minPixels: number, emit: DrawSprite) {
-  const drawKeys = Array.isArray(sprite) ? sprite : [sprite];
-  if (!replaced && Array.isArray(sprite) && sprite.mount) {
+  // The overwhelmingly common single-layer marker needs no wrapper array.
+  const drawKeys = Array.isArray(sprite) ? sprite : undefined;
+  if (!replaced && drawKeys?.mount) {
     if (w * drawScale < minPixels || h * drawScale < minPixels) return;
-    const face = atlas[sprite[0]], rects = sprite.mount;
+    const face = atlas[drawKeys[0]], rects = drawKeys.mount;
     const left = osdX - originX - bx - face.ox!, top = osdY - originY - by - face.oy!;
     for (let i = 0; i < rects.length; i += 6) {
       const width = rects[i + 4], height = rects[i + 5];
@@ -28,10 +29,10 @@ export function drawMarkerLayers(atlas: Record<string, AtlasEntry>, sprite: Mark
   }
   // The canonical key supplies the broad bounds, spoiler replacement and
   // card. Each saved limb has its own hotspot relative to the same body.
-  if (drawKeys.length > 1 && atlas[drawKeys[0]]?.lukki) {
+  if (drawKeys && drawKeys.length > 1 && atlas[drawKeys[0]]?.lukki) {
     if (w * drawScale < minPixels || h * drawScale < minPixels) return;
-    const cuts = Array.isArray(sprite) && sprite.visibleRects;
-    const shifts = Array.isArray(sprite) ? sprite.legOffsets : undefined;
+    const cuts = drawKeys.visibleRects;
+    const shifts = drawKeys.legOffsets;
     if (cuts) {
       for (let i = 0; i < cuts.length; i += 5) {
         const a = atlas[drawKeys[cuts[i]]];
@@ -55,7 +56,9 @@ export function drawMarkerLayers(atlas: Record<string, AtlasEntry>, sprite: Mark
   let rootOX = 0;
   let rootOY = 0;
 
-  for (const k of drawKeys) {
+  const count = drawKeys?.length ?? 1;
+  for (let i = 0; i < count; i++) {
+    const k = typeof sprite === 'string' ? sprite : sprite[i];
     const atlasEntry = atlas[k];
     if (!atlasEntry) continue;
 

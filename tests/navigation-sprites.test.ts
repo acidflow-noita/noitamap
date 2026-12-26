@@ -141,6 +141,69 @@ it('combines scenes and markers in order, includes them in snapshots and restore
   expect(gl.prepare).not.toHaveBeenCalled();
 });
 
+function projectedFixture() {
+  const f = fixture();
+  vi.stubGlobal('devicePixelRatio', 1);
+  const osd = { pixelDensityRatio: 1 };
+  vi.stubGlobal('OpenSeadragon', osd);
+  f.canvas.width = 3840; f.canvas.height = 2082;
+  const camera = { x: 1000, y: 200 };
+  Object.assign(f.viewer.viewport, { pixelFromPoint: (p: object) => p });
+  for (const [i, item] of f.items.entries()) {
+    Object.assign(item.source, { width: 20000, height: 10000 });
+    Object.assign(item, { imageToViewportCoordinates: (x: number, y: number) => ({
+      x: camera.x + i * 100 + x / 20, y: camera.y + i * 50 + y / 20,
+    }) });
+  }
+  Object.assign(f.scenes, { vertices: new Float32Array([30, 20, 12, 9, 0, 0, 12, 9]) });
+  // The rotated marker starts at x=800, outside both source rectangles.
+  Object.assign(f.sprites, { vertices: new Float32Array([-4000, 3000, 200, 4200, 0, 0, -200, 4200]) });
+  return { ...f, osd, camera };
+}
+
+it('covers both sources and rotated outliers while panning, copying and taking snapshots', () => {
+  const f = projectedFixture();
+  f.draw();
+  expect(gl.surface.style).toMatchObject({ width: '1344px', height: '576px', transform: 'translate(778px,187px)' });
+  f.overlay.snapshot(f.ctx);
+  expect(f.ctx.drawImage).toHaveBeenLastCalledWith(gl.surface, 778, 187);
+  f.camera.x += 17;
+  f.draw(true);
+  expect(gl.draw.mock.calls.slice(-2).map(row => row[2])).toEqual(['copy', 'first']);
+  expect(gl.surface.style).toMatchObject({ transform: 'translate(795px,187px)' });
+  f.overlay.snapshot(f.ctx);
+  expect(f.ctx.drawImage).toHaveBeenLastCalledWith(gl.surface, 795, 187);
+  f.camera.x = 70;
+  f.draw();
+  f.overlay.snapshot(f.ctx);
+  expect(f.ctx.drawImage).toHaveBeenLastCalledWith(gl.surface, 0, 187);
+  expect(f.fallback).not.toHaveBeenCalled();
+  f.overlay.destroy();
+});
+
+it('returns to the full overlay on density changes and hides a failed bounded pass', () => {
+  const f = projectedFixture();
+  f.draw();
+  f.osd.pixelDensityRatio = 1.25;
+  f.draw();
+  expect(gl.surface.style).toMatchObject({ width: '100%', height: '100%', transform: '' });
+  f.overlay.snapshot(f.ctx);
+  expect(f.ctx.drawImage).toHaveBeenCalledWith(gl.surface, 0, 0);
+  f.osd.pixelDensityRatio = 1;
+  f.draw();
+  vi.stubGlobal('devicePixelRatio', 2);
+  f.draw();
+  expect(gl.surface.style).toMatchObject({ width: '100%', height: '100%', transform: '' });
+  vi.stubGlobal('devicePixelRatio', 1);
+  gl.draw.mockReturnValueOnce(true).mockReturnValueOnce(false);
+  f.draw();
+  expect(f.fallback.mock.calls.slice(-2)).toEqual(f.items.map(i => [i.source]));
+  expect(gl.surface.style.visibility).toBe('hidden');
+  f.overlay.snapshot(f.ctx);
+  expect(f.ctx.drawImage).toHaveBeenCalledOnce();
+  f.overlay.destroy();
+});
+
 it('keeps native edges above scenes and below markers', () => {
   const f = fixture();
   f.draw(true);
@@ -226,7 +289,7 @@ it('drops obsolete atlases and cancels pending preparation while zoomed in', () 
   f.viewer.viewport.getZoom = () => 0.0002;
   f.draw(); f.idle();
   expect(gl.prepare).not.toHaveBeenCalled();
-  f.items[1].source = { navigationBatch: vi.fn(() => ({ id: 3 })) };
+  f.items[1].source = { navigationBatch: vi.fn(() => ({ id: 3, atlas: [{ image: {} }] })) };
   f.draw();
   expect(gl.release.mock.calls).toEqual([[f.scenes], [f.sprites]]);
   expect(f.items[1].source.navigationBatch).not.toHaveBeenCalled();

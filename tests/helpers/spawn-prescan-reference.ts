@@ -1,25 +1,31 @@
-import { readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { createSourceFile, isFunctionDeclaration, ScriptTarget } from 'typescript';
+import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
-/** Run the pinned upstream algorithm after the host's normal build transforms.
- * The independent linear lookup is retained even if unused imports were pruned. */
+/** The independent Vite build exercises the original linear RGB scan,
+ * chunk gate, scene expansion and special item order in the pinned forks.
+ * Both builds receive the same Mines open-path correction. */
 export function referenceSpawnPrescan(root: string): Plugin {
-  const files = new Set(['noita-telescope', 'noita-telescope-vm'].map(fork => resolve(root, 'lib', fork, 'js/poi_scanner.js')));
-  return { name: 'reference-linear-spawn-prescan', enforce: 'post', async transform(code, id) {
+  const forks = new Map(['full', 'classic'].map(name => [
+    resolve(root, 'src/worldgen', name + '-placements.ts').replaceAll('\\', '/'),
+    resolve(root, 'lib', name === 'full' ? 'noita-telescope-vm' : 'noita-telescope',
+      'js/poi_scanner.js').replaceAll('\\', '/'),
+  ]));
+  const files = new Set(forks.values());
+  return { name: 'reference-linear-spawn-prescan', enforce: 'pre', transform(code, id) {
+    id = id.replaceAll('\\', '/');
+    const file = forks.get(id);
+    if (file) {
+      return 'export { prescanSpawnFunctions, scanSpawnFunctions, getSpecialPoIs } from ' + JSON.stringify(file) + ';\n' +
+        'export { addStaticPixelScenes } from ' + JSON.stringify(file.replace('/poi_scanner.js', '/static_spawns.js')) + ';\n' +
+        'export { getPitBossDrops } from ' + JSON.stringify(file.replace('/poi_scanner.js', '/misc_generation.js')) + ';\n' +
+        'export const prescanWorkerRows = undefined, createWorkerScan = undefined, projectWorkerSpawns = undefined;';
+    }
     if (!files.has(id)) return;
-    const raw = await readFile(id, 'utf8');
-    const lookup = (await readFile(resolve(dirname(id), 'spawn_functions.js'), 'utf8'))
-      .match(/export function getSpawnFunctionIndex\([\s\S]*?\n\}/)![0]
-      .replace('export function getSpawnFunctionIndex', 'function __baselineSpawnLookup');
-    const original = raw.match(/export function prescanSpawnFunctions\([\s\S]*?\n\}/)![0]
-      .replace('export function', 'function').replace('getSpawnFunctionIndex(', '__baselineSpawnLookup(')
-      // Apply the game's open-path flag to both lookups being compared.
-      .replace('spawnFunctionIndex: index', 'spawnFunctionIndex: index, ...(layer.mineContacts?.[srcIdx / 3] && { openPath: true })');
-    const ast = createSourceFile(id, code, ScriptTarget.Latest);
-    const node = ast.statements.find(s => isFunctionDeclaration(s) && s.name?.text === 'prescanSpawnFunctions');
-    if (!node) throw new Error('Missing prescan reference boundary');
-    return code.slice(0, node.getStart(ast)) + original + code.slice(node.end) + '\n' + lookup;
+    const prescan = code.match(/export function prescanSpawnFunctions\([\s\S]*?\n\}/)?.[0];
+    if (!prescan?.includes('spawnFunctionIndex: index') || !code.includes('gameMode, spawn.fromPixelScene);'))
+      throw new Error('Review changed reference scanner');
+    return code.replace(prescan, prescan.replace('spawnFunctionIndex: index',
+      'spawnFunctionIndex: index, ...(layer.mineContacts?.[srcIdx / 3] && { openPath: true })'))
+      .replace('gameMode, spawn.fromPixelScene);', 'gameMode, spawn.fromPixelScene, spawn.openPath);');
   } };
 }

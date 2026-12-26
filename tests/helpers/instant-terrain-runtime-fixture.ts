@@ -13,8 +13,8 @@ export async function verifyInstantTerrainRuntime(native: { draws(): number }) {
   const generated = await generateDynamicMap({ seed: 42, ngPlus: 0, parallelWorlds: [0], unlocks: null });
   const gen = { ...generated, parallelWorlds: [0, -1, 1] };
   const [{ GLTerrainRenderer }, { initMaterialAtlas }, { GENERATOR_CONFIG }, { getWorldSize, getWorldCenter }] = await Promise.all([
-    import('noita-telescope-full-pixels/gl/terrain_renderer.js'),
-    import('noita-telescope-full-pixels/gl/material_atlas.js'),
+    import('../../src/telescope/terrain-renderer'),
+    import('../../src/telescope/terrain-material-atlas'),
     import('noita-telescope-full-pixels/generator_config.js'),
     import('noita-telescope-full-pixels/utils.js'),
   ]);
@@ -25,11 +25,11 @@ export async function verifyInstantTerrainRuntime(native: { draws(): number }) {
     GLTerrainRenderer: class extends GLTerrainRenderer {
       initContext() {
         const ready = super.initContext();
-        const gl = this.gl;
+        const gl = this.gl as any;
         if (!gl || instrumentedContexts.has(gl)) return ready;
         instrumentedContexts.add(gl);
         // Observe actual GPU resource operations. The shared owner deliberately
-        // bypasses the upstream renderer's resource-building entry point.
+        // bypasses the standalone renderer's resource-building entry point.
         for (const name of ['texImage2D', 'texSubImage2D']) {
           const original = gl[name].bind(gl);
           gl[name] = (...parameters: any[]) => { textureUploads++; return original(...parameters); };

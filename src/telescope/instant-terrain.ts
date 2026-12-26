@@ -31,6 +31,16 @@ export const INSTANT_TILE_SIZE = 256;
 export const INSTANT_MAX_RENDER_SIZE = 512;
 let nextId = 0;
 
+// The live cache, viewport and coverage counters have getters that capture
+// the renderer and generation. Console history must only keep their values.
+function logFirstDraw(message: string, stats: object, firstFrameSource?: string): void {
+  try {
+    console.info?.(message, structuredClone(firstFrameSource ? { ...stats, firstFrameSource } : stats));
+  } catch {
+    // Unavailable diagnostics or a non-cloneable counter must not delay paint.
+  }
+}
+
 export interface InstantRegion {
   x: number;
   y: number;
@@ -662,7 +672,7 @@ export async function addInstantTerrain(
     firstPaint();
     coverage.start();
     cooker.start();
-    console.info("[Instant terrain] First tile drawn", stats);
+    logFirstDraw("[Instant terrain] First tile drawn", stats);
   };
   const dispose = () => {
     if (lifetime.signal.aborted) return;
@@ -935,7 +945,7 @@ export async function addInstantTerrain(
           const firstFrameSource = image === savedFrame ? 'saved-viewport' : 'renderer';
           savedFrame = undefined;
           if (!emptyViewReported) firstPaint();
-          console.info('[Instant terrain] First complete viewport drawn', { ...stats, firstFrameSource });
+          logFirstDraw('[Instant terrain] First complete viewport drawn', stats, firstFrameSource);
           if (restoreViewport && !configuring) setTimeout(() => {
             if (!lifetime.signal.aborted && isCurrent()) void readyRenderer().catch(fail);
           }, 0);

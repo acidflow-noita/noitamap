@@ -34,6 +34,10 @@ function renderGroup(archive, path) {
   if (archive === 'wang_tiles') return wangGroup(path);
   if (archive === 'pixel_scenes') return 'scene-art';
   if (archive !== 'main') return;
+  // The optional player overlay needs only the animation descriptor and
+  // its sprite sheet. Never fetch the rest of enemies_gfx for that pair.
+  if (path === 'data/enemies_gfx/player.png' || path === 'data/enemies_gfx/player.xml')
+    return 'player-art';
   // Card icons are tiny and are opened individually from the UI.
   if (isCardAsset(path)) return path.startsWith('data/ui_gfx/') ? 'wand-ghost' : 'card-icons';
   if (path.startsWith('data/wang_tiles/') && path.endsWith('.png'))

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
-import { painterFromArchive } from '../src/sky/art';
+import { loadSkyPainter, painterFromArchive } from '../src/sky/art';
 import { createSkyPainter, spriteFiles, type SkySprite } from '../src/sky/parallax';
 import { ridgeCloudColumns, sceneryCamera, sceneryColumns, surfaceColumns, surfaceViews } from '../src/sky/mountain-panorama';
 import { startingSky } from '../src/sky/start-state';
@@ -12,6 +12,25 @@ const state = { ...startingSky(786433191, 0, new Date('2026-12-01T12:00:00Z')),
 const opaque = new Uint8Array([255]);
 const snowyCamera = { x: -12400, y: -300 };
 const pixel = (x: number, y: number) => ({ x, y, width: 1, height: 1, step: 1 });
+
+it('shares fixed artwork without leaking cloud drift, sightlines or weather between maps', async () => {
+  const archive = Uint8Array.from(readFileSync(new URL('../src/sky/sky-art.bin', import.meta.url))).buffer;
+  const reused = await loadSkyPainter(archive, 'regular');
+  const mask = new Uint8Array(1680 * 24).fill(255);
+  const rect = { x: -53760, y: -960, width: 1680, height: 24, step: 64 };
+  const snapshot = { ...state, cloudDrift: -38.12345, clouds: .8 };
+  const original = reused(snapshot);
+  const a = original(rect, mask);
+  for (const cloudDrift of [50.6, -255.03, 0]) {
+    const next = { ...state, cloudDrift, clouds: .5 };
+    const shifted = { ...rect, x: rect.x + 107520 };
+    const paint = reused(next), separate = await painterFromArchive(archive, next);
+    for (const view of [shifted, rect])
+      expect(Buffer.from(paint(view, mask)).equals(Buffer.from(separate(view, mask)))).toBe(true);
+  }
+  expect(Buffer.from(original(rect, mask)).equals(Buffer.from(a))).toBe(true);
+  expect(Buffer.from(reused(snapshot)(rect, mask)).equals(Buffer.from(a))).toBe(true);
+});
 
 function fixture(id: number, sprite: SkySprite, tint = [255, 255, 255]) {
   const palette = new Uint8Array(11 * 512 * 3);

@@ -20,9 +20,10 @@ export interface PackedMarkers {
 }
 
 function dictionary<T>() {
-  const keys = new Map<string, number>(), values: T[] = [];
+  const names = new Map<string, number>(), records = new Map<string, number>(), values: T[] = [];
   return { values, index(value: T) {
-    const key = typeof value === 'string' ? 's' + value : JSON.stringify(value);
+    const keys = typeof value === 'string' ? names : records;
+    const key = typeof value === 'string' ? value : JSON.stringify(value);
     let index = keys.get(key);
     if (index === undefined) { index = values.length; keys.set(key, index); values.push(value); }
     return index;
@@ -37,6 +38,7 @@ export class MarkerRecords {
   private sprites = dictionary<MarkerItem['spriteKey']>();
   private patches = dictionary<Patch>();
   private hordePatches = new Map<string, number>();
+  private memberSprites = new Map<MarkerItem, number>();
   private synthetic: POI[] = [];
   private loose: { item: MarkerItem; row: number }[] = [];
   constructor(private stream?: MarkerStream) {}
@@ -48,7 +50,14 @@ export class MarkerRecords {
       patch = this.patches.index({ isHorde: true, biome });
       this.hordePatches.set(biome, patch);
     }
-    this.stream!.write(pw, group, root, child, this.sprites.index(sprite.spriteKey), patch,
+    // Packed enemies of one species share a template. Claim its sprite on
+    // first emission, preserving sprite order even for multipart arrays.
+    let key = this.memberSprites.get(sprite);
+    if (key === undefined) {
+      key = this.sprites.index(sprite.spriteKey);
+      this.memberSprites.set(sprite, key);
+    }
+    this.stream!.write(pw, group, root, child, key, patch,
       x + sprite.osdX, y + sprite.osdY, sprite.w, sprite.h, x, y, dust, sprite.spriteKey);
   }
 
@@ -58,9 +67,11 @@ export class MarkerRecords {
   /** Packed creature runs can interrupt the ordinary records at any point.
    * Build the references for the full page once to preserve their indices. */
   appender(group: number, offset: number, roots: POI[], origins?: WeakMap<POI, POI>) {
-    const refs = new Map<POI, [number, number]>();
+    // Most entries are roots. Store their numeric position directly and
+    // reserve a pair only for a container's child.
+    const refs = new Map<POI, number | [number, number]>();
     roots.forEach((poi, i) => {
-      refs.set(poi, [offset + i, -1]);
+      refs.set(poi, offset + i);
       if (Array.isArray(poi.items)) poi.items.forEach((child: POI, j: number) => refs.set(child, [offset + i, j]));
     });
     return (items: MarkerItem[]) => {
@@ -68,18 +79,20 @@ export class MarkerRecords {
         const { poi, pw, osdX, osdY, w, h, spriteKey } = item;
         const source = origins?.get(poi) ?? poi, ref = refs.get(source);
         let patch = -1;
-        if (ref && source !== poi) {
+        if (ref !== undefined && source !== poi) {
           const extra: Patch = {};
           for (const key of Object.keys(poi)) if (key !== 'x' && key !== 'y' && poi[key] !== source[key]) extra[key] = poi[key];
           patch = this.patches.index(extra);
         }
-        const root = ref ? ref[0] : this.synthetic.push(poi) - 1;
+        const sourceGroup = ref === undefined ? -1 : group;
+        const root = typeof ref === 'number' ? ref : ref ? ref[0] : this.synthetic.push(poi) - 1;
+        const child = Array.isArray(ref) ? ref[1] : -1;
         const sprite = this.sprites.index(spriteKey);
         if (poi.spellSpawnY !== undefined)
           this.loose.push({ item, row: this.stream?.length ?? this.coordinates.length / 6 });
-        if (this.stream) this.stream.ordinary(item, ref ? group : -1, root, ref?.[1] ?? -1, sprite, patch);
+        if (this.stream) this.stream.ordinary(item, sourceGroup, root, child, sprite, patch);
         else {
-          this.references.push(pw, ref ? group : -1, root, ref?.[1] ?? -1, sprite, patch);
+          this.references.push(pw, sourceGroup, root, child, sprite, patch);
           this.coordinates.push(osdX, osdY, w, h, poi.x, poi.y);
         }
       }

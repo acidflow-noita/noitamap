@@ -251,12 +251,12 @@ export interface ViewportProgram {
 }
 
 /** A direct display already has a WebGL context. Link the clipping pass
- * during the cache read, before any seed-specific textures are uploaded. */
+ * only on its blank startup canvas, before the first texture upload. */
 export function prewarmViewportProgram(gl: WebGL2RenderingContext, shared: ViewportProgram) {
   if (shared.released || shared.program || shared.warming) return;
   const program = gl.createProgram();
   if (!program) return;
-  shared.warming = linkTerrainProgram(gl, program, vertex, fragment).then(() => {
+  shared.warming = linkTerrainProgram(gl, program, vertex, fragment, { initializeCanvas: true }).then(() => {
     if (!shared.released && !gl.isContextLost()) shared.program = program;
   }).catch(() => {
     // A missing or restored context gets the normal retry on first draw.
@@ -300,7 +300,7 @@ export async function createGPUViewportCompositor(
   };
   try {
     if (!borrowed) {
-      await linkTerrainProgram(gl, program, vertex, fragment, signal);
+      await linkTerrainProgram(gl, program, vertex, fragment, { signal });
       signal.throwIfAborted();
       if (shared && !shared.released && !shared.program) {
         shared.program = program;

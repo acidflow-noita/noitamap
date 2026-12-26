@@ -97,8 +97,8 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
   const opened = await opening;
   if (opened.map !== map || generationToken !== token || !isInstantTerrainEnabled()) return;
   // The confirmed live route needs this artwork on both a hit and a miss.
-  // initTelescope installs its own interceptors and joins one tab-wide
-  // promise. Only the normal foreground request may start the generator.
+  // Join the tab's shared scene preparation. Only an active foreground
+  // request may start the generator on a cache miss.
   void prepareScenePixelInputs();
   void initTelescope({ presentationOnly: true }).catch(() => {}); // Foreground startup retries failures.
   // New visitors also need the immutable scene inputs. Only a matching cache

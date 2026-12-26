@@ -92,7 +92,8 @@ it('uses the three game material slices at their own biome and world coordinates
   ]);
   const sharp = (await import('sharp')).default;
   const file = new URL('../lib/noita-telescope-vm/data/pixel_scenes/spliced/lavalake_pit_bottom.png', import.meta.url);
-  const { data,info } = await sharp(file.pathname).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  const { fileURLToPath } = await import('node:url');
+  const { data,info } = await sharp(fileURLToPath(file)).ensureAlpha().raw().toBuffer({resolveWithObject:true});
   // The original image has only white density pixels and untouched black pixels.
   const counts = scenes.map((_, i) => {
     const rgba = pitMaterialSlice({data,width:info.width,height:info.height},i);

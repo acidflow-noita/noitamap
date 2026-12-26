@@ -5,12 +5,9 @@ const inputs = vi.hoisted(() => ({
   scenes: vi.fn(async () => {}), install: vi.fn(async () => {}),
   loadPNG: vi.fn(), generate: vi.fn(async () => []), modules: vi.fn(),
 }));
-vi.mock('../src/telescope/worker-dom', () => ({}));
-vi.mock('../src/telescope/telescope-dom-shim', () => ({ installTelescopeShim() {} }));
-vi.mock('../src/telescope/telescope-data-bridge', () => ({
-  installFetchInterceptor() {}, installImageSrcInterceptor() {},
+vi.mock('../src/worldgen/scanner', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/worldgen/scanner')>(), loadWorldScanner: inputs.modules,
 }));
-vi.mock('../src/telescope/load-worker-telescope', () => ({ loadWorkerTelescopeModules: inputs.modules }));
 vi.mock('noita-telescope-full-pixels/generator_config.js', () => ({ GENERATOR_CONFIG: inputs.config }));
 vi.mock('noita-telescope-full-pixels/png_sanitizer.js', () => ({ loadPNG: inputs.loadPNG }));
 vi.mock('../src/telescope/prepared-scenes', () => ({ prepareSceneInputs: inputs.scenes, installPreparedScenes: inputs.install }));
@@ -20,10 +17,9 @@ async function worker() {
   const host = { postMessage: vi.fn(), onmessage: null as any };
   vi.stubGlobal('self', host);
   const modules = {
-    genConfigMod: { GENERATOR_CONFIG: inputs.config }, pngSanitizerMod: { loadPNG: inputs.loadPNG },
-    tileGenMod: { generateBiomeTiles: inputs.generate }, poiScannerMod: { prescanSpawnFunctions: (): unknown[] => [] },
-    staticSpawnsMod: {}, settingsMod: { updateSettings() {} }, pixelSceneMod: {},
-    unlocksMod: { setUnlocks() {}, UNLOCKABLES: {} },
+    GENERATOR_CONFIG: inputs.config, loadPNG: inputs.loadPNG,
+    generateBiomeTiles: inputs.generate, prescanSpawnFunctions: (): unknown[] => [],
+    updateSettings() {}, setUnlocks() {}, UNLOCKABLES: {},
   };
   inputs.modules.mockResolvedValue(modules);
   await import('../src/telescope/pw-worker');
@@ -52,7 +48,7 @@ it('runs Wang decoding alongside worker setup and joins the in-flight template e
   expect(inputs.install).not.toHaveBeenCalled();
   release();
   await prewarm;
-  expect(inputs.install).toHaveBeenCalledExactlyOnceWith(modules.pixelSceneMod, true, true);
+  expect(inputs.install).toHaveBeenCalledExactlyOnceWith(modules, true, true);
   const layout = send({ requestId: 2, kind: 'layout' });
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(inputs.generate).not.toHaveBeenCalled();
@@ -88,7 +84,7 @@ it('retries missing template data after a failed optional preload', async () => 
 it('transfers the packed spawn buffer with the layout instead of cloning the object list', async () => {
   const { send, host, modules } = await worker();
   inputs.loadPNG.mockResolvedValue({ width: 1 });
-  vi.spyOn(modules.poiScannerMod, 'prescanSpawnFunctions').mockReturnValue([
+  vi.spyOn(modules, 'prescanSpawnFunctions').mockReturnValue([
     { sourceBiome: 'coalmine', x: -513, y: 771, spawnFunctionIndex: 2 },
   ]);
   await send({ requestId: 1, kind: 'layout' });

@@ -119,7 +119,8 @@ describe("native lossless terrain pyramid", () => {
           a.data.subarray((y * 514 + 510) * 4, (y * 514 + 514) * 4),
         ).toEqual(b.data.subarray(y * 516 * 4, (y * 516 + 4) * 4));
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      if (process.platform === 'win32') sharp.cache(false);
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
     }
   });
 });

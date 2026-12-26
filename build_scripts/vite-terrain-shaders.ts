@@ -1,13 +1,16 @@
 import { ELEVATOR_AIR_FLAG } from "../src/telescope/terrain-elevator.ts";
 import { pairStripeShift, pairTextureWidth } from '../src/telescope/terrain-upload-codec.ts';
 import { PLANT_ROW_SHIFT } from "../src/telescope/plant-table.ts";
-import { COLLAPSED_MINES_SLOT, GRASS_ID, SAND_STATIC_ID, SOIL_ID } from "../src/telescope/mine-grass.ts";
-import { SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/water-shore.ts";
+import { mineGrassIds, SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/terrain-shader-constants.ts";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import type { Plugin } from "vite";
+import { compactTerrainProgram } from './terrain-shader-layout.ts';
+import { compileEdgeTables, compileTerrainTables, readEngineTables } from './terrain-engine-data.ts';
+export { compileEdgeTables as correctEdgeMaterialTypes } from './terrain-engine-data.ts';
+import { precomputeNoiseLookups, precomputeNoiseTexture } from './terrain-noise-lookup.ts';
 
 /** Exact float32 values read from Noita's RarePolka hash implementation.
  * The upstream shader's decimal constants differ by hundreds of float ULPs;
@@ -36,6 +39,7 @@ export const TOPOLOGY_WARP_FLOAT_BITS = {
 } as const;
 
 function replaceSurfaceRule(source: string, before: string, after: string) {
+  source = source.replace(/\r\n/g, '\n');
   if (source.includes(after)) return source;
   if (source.split(before).length !== 2) throw new Error('Review changed Telescope surface rule: ' + before);
   return source.replace(before, after);
@@ -69,35 +73,15 @@ export function correctSurfaceMaterialField(source: string) {
   return replaceSurfaceRule(source, '(y + 7168) >> 9', 'Math.trunc(y + 7168 + 0.5) >> 9');
 }
 
-type EdgeMaterial = {
-  id: string; liquid_static: boolean; liquid_sand: boolean;
-  liquid_sticks_to_ceiling: number; liquid_sand_never_box2d: boolean;
-};
-
-/** Both native painters age a fresh cell before comparing edge types
- * (0x881e70, 0x73b9ce). CLiquidCell includes its sand flag and settled
- * state in that comparison (0x70d1be, 0x70b160). Sticky soil thus has
- * the same edge class as rock_static; static water is a different class. */
-export function correctEdgeMaterialTypes(source: string, materials: EdgeMaterial[]): string {
-  const keys = '["air","static","sand","liquid","solid","gas","fire"]';
-  const keyLine = 'export const MATERIAL_TYPE_KEYS = ' + keys + ';';
-  const table = /^export const MATERIAL_TYPE_BY_NAME = (\{[^\n]+\});$/m;
-  const match = source.match(table);
-  if (!source.includes(keyLine) || !match) throw new Error('Review changed Telescope edge material types');
-  const types: Record<string, number> = JSON.parse(match[1]);
-  const byName = new Map(materials.map(material => [material.id, material]));
-  const classes: string[] = JSON.parse(keys);
-  const staticLiquid = classes.push('static-liquid') - 1;
-  const looseSand = classes.push('sand-never-box2d') - 1;
-  for (const [name, type] of Object.entries(types)) {
-    if (type < 1 || type > 3) continue;
-    const cell = byName.get(name);
-    if (!cell) throw new Error('Missing material properties for ' + name);
-    if (cell.liquid_static || cell.liquid_sticks_to_ceiling) types[name] = cell.liquid_sand ? 1 : staticLiquid;
-    else if (cell.liquid_sand && cell.liquid_sand_never_box2d) types[name] = looseSand;
+let mineInputs: { source: string; ids: ReturnType<typeof mineGrassIds> } | undefined;
+function shaderMineIds() {
+  const file = resolve(import.meta.dirname, '../lib/noita-telescope-vm/js/engine_resolve/engine_data.js');
+  const source = readFileSync(file, 'utf8');
+  if (mineInputs?.source !== source) {
+    const { BIOME_ENGINE, MATERIAL_NAMES_BY_ID } = readEngineTables(source);
+    mineInputs = { source, ids: mineGrassIds(BIOME_ENGINE, MATERIAL_NAMES_BY_ID) };
   }
-  return source.replace(keyLine, 'export const MATERIAL_TYPE_KEYS = ' + JSON.stringify(classes) + ';')
-    .replace(table, 'export const MATERIAL_TYPE_BY_NAME = ' + JSON.stringify(types) + ';');
+  return mineInputs.ids;
 }
 
 /** Both output modes resolve exactly the same material. Keep one call site
@@ -144,6 +128,7 @@ export function shareTerrainMaterialResolve(source: string): string {
 /** Mirror the bake's narrow liquid/air correction, without a CPU readback or
  * another texture unit. Legacy/bake renderers leave u_liquidRow at zero. */
 export function levelTerrainLiquids(source: string): string {
+  const { COLLAPSED_MINES_SLOT, GRASS_ID, SAND_STATIC_ID, SOIL_ID } = shaderMineIds();
   if (source.includes('uniform int u_liquidRow;')) return source;
   const replaceOnce = (before: string, after: string) => {
     if (source.split(before).length !== 2) throw new Error('Review changed terrain liquid integration');
@@ -263,6 +248,7 @@ ${resolve.slice(resolve.indexOf('        if ((info & 2048u)')).trimEnd().replace
 }
 
 export function correctTerrainShaderBits(source: string): string {
+  source = source.replace(/\r\n/g, '\n');
   source = replaceSurfaceRule(source,
     'return magicNoise(sx, topB * t0.w) * t1.x + topB;',
     `float topNoise = edge == 2 ? engFbm4(sx, topB * t0.w, 5) : magicNoise(sx, topB * t0.w);
@@ -359,24 +345,20 @@ function compactTerrainCoordinates(source: string) {
   source = replaceSurfaceRule(source,
     'int pmod(int a, int b) { return a >= 0 ? a % b : b - 1 - ((-1 - a) % b); }',
     `int pmod(int a, int b) {
-    int bits = a < 0 ? -1 : 0;
+    int bits = -int(uint(a) >> 31);
     return (int(uint(a ^ bits) % uint(b)) ^ bits) + (bits & b);
 }`);
-  source = replaceSurfaceRule(source,
+  return replaceSurfaceRule(source,
     'int fdiv(int a, int b) { return a >= 0 ? a / b : -1 - ((-1 - a) / b); }',
     `int fdiv(int a, int b) {
-    int bits = a < 0 ? -1 : 0;
+    int bits = -int(uint(a) >> 31);
     return int(uint(a ^ bits) / uint(b)) ^ bits;
 }`);
-  return replaceSurfaceRule(source,
-    'return texelFetch(u_engChunkTex, ivec2(pmod(cx, u_mapWidth), clamp(cy - u_verticalPlane * 48, 0, u_maxRow)), 0).r;',
-    `int xx = u_mapWidth == 70 ? pmod(cx, 70) : u_mapWidth == 64 ? (cx & 63) : pmod(cx, u_mapWidth);
-    return texelFetch(u_engChunkTex, ivec2(xx, clamp(cy - u_verticalPlane * 48, 0, u_maxRow)), 0).r;`);
 }
 
 /** Each gradient component is -1, 0 or +1. Two bits per component let the
  * shader select a direction without indexing arrays in the noise loop. */
-function packTerrainGradients(source: string) {
+function packTerrainGradients(source: string, lookup: boolean) {
   const table = source.match(/const vec2 GRAD8\[8\] = vec2\[8\]\(([^;]+)\);/)?.[1] ?? '';
   const rows = [...table.matchAll(/vec2\((-?[01])\.,(-?[01])\.\)/g)];
   if (rows.length !== 8) throw new Error('Review changed terrain gradients');
@@ -386,7 +368,7 @@ function packTerrainGradients(source: string) {
     // The generated module and standalone prewarm both supply EDGE_SIGNS.
     const signs = '${EDGE_SIGNS.reduce((bits, v, i) => i % 4 === ' + axis
       + ' ? bits | ((v + 1) << ((i >> 2) * 2)) : bits, 0)}';
-    source = source.replaceAll(edge, `float(((${signs} >> (m12 * 2)) & 3) - 1)`);
+    source = source.replaceAll(edge, lookup ? (axis ? 'edge.y' : 'edge.x') : `float(((${signs} >> (m12 * 2)) & 3) - 1)`);
     const bits = rows.reduce((value, row, i) => value | ((Number(row[axis + 1]) + 1) << (i * 2)), 0);
     for (const name of ['g00', 'g01', 'g10', 'g11'])
       source = replaceSurfaceRule(source, `GRAD8[${name}].${'xy'[axis]}`, `float(((${bits} >> (${name} * 2)) & 3) - 1)`);
@@ -397,15 +379,8 @@ function packTerrainGradients(source: string) {
 /** Telescope spells out four copies of both simplex implementations. Drivers
  * inline them at every call site. The biome already provides the octave count,
  * so one loop can preserve the sample order, weights and float operations. */
-export function compactTerrainNoise(source: string): string {
-  source = packTerrainGradients(compactTerrainCoordinates(source));
-  // The main world and its immediate neighbors need at most one wrap in
-  // either direction. Retain the full modulus beyond those three worlds.
-  const wrap = `ivec2 p = ivec2(x, y);
-    p += s * ivec2(lessThan(p, ivec2(0)));
-    p -= s * ivec2(greaterThanEqual(p, s));
-    if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, s)))
-        p = ivec2(pmod(x, s.x), pmod(y, s.y));`;
+export function compactTerrainNoise(source: string, lookup = false): string {
+  source = packTerrainGradients(compactTerrainCoordinates(source), lookup);
   // Dense, whole-world and per-stripe tables share the two samplers.
   // Wrap world coordinates before selecting the local palette.
   source = replaceSurfaceRule(source, `float covAt(int x, int y) {
@@ -421,16 +396,18 @@ int latMatAt(int x, int y) {
         return (p.x >> ${pairStripeShift}) * 2;
     return tableSize == ivec2(${pairTextureWidth}, 2) ? 0 : -1;
 }
-float covAt(int x, int y) {
+vec2 pairAt(int x, int y) {
     ivec2 s = textureSize(u_latMatTex, 0);
-    ${wrap}
+    ivec2 p = ivec2(pmod(x, s.x), pmod(y, s.y));
+    int i = int(texelFetch(u_latMatTex, p, 0).r);
     int row = pairRow(p, s.x);
-    if (row >= 0) p = ivec2(int(texelFetch(u_latMatTex, p, 0).r), row);
-    return texelFetch(u_covTex, p, 0).r;
+    if (row < 0) return vec2(texelFetch(u_covTex, p, 0).r, float(i));
+    return vec2(texelFetch(u_covTex, ivec2(i, row), 0).r,
+                texelFetch(u_covTex, ivec2(i, row + 1), 0).r);
 }
 int latMatAt(int x, int y) {
     ivec2 s = textureSize(u_latMatTex, 0);
-    ${wrap}
+    ivec2 p = ivec2(pmod(x, s.x), pmod(y, s.y));
     int i = int(texelFetch(u_latMatTex, p, 0).r);
     int row = pairRow(p, s.x);
     if (row >= 0) return int(texelFetch(u_covTex, ivec2(i, row + 1), 0).r);
@@ -463,41 +440,78 @@ int latMatAt(int x, int y) {
   source = replaceSurfaceRule(source,
     '(ifl & 1) != 0 ? engFbm4(msx, msy, inoise)\n                            : engBaseNoise(msx, msy, inoise)',
     'engOctaveNoise(msx, msy, inoise, (ifl & 1) != 0 ? 4 : 1)');
-  return replaceSurfaceRule(source,
+  source = replaceSurfaceRule(source,
     'for (int b = 0; b < 8; b++) {\n        if (b >= nBands) break;',
     'for (int b = 0; b < min(nBands, 8); b++) {');
+  source = compactTerrainProgram(source);
+  return lookup ? precomputeNoiseLookups(source) : source;
 }
+
+// The texture uploader must change in lockstep with both shader entry points.
+export const terrainModuleFilter = /\/(?:gl\/(?:shaders|textures)|engine_resolve\/(?:topo0_resolve|material_field))\.js$/;
 
 export function terrainShaderBitsPlugin(directory: string): Plugin {
   const path = resolve(directory, "gl/shaders.js").replace(/\\/g, "/");
+  const textures = resolve(directory, "gl/textures.js").replace(/\\/g, "/");
   const resolver = resolve(directory, "engine_resolve/topo0_resolve.js").replace(/\\/g, "/");
   const materialField = resolve(directory, "engine_resolve/material_field.js").replace(/\\/g, "/");
   const table = resolve(directory, "engine_resolve/engine_data.js").replace(/\\/g, "/");
   const edges = resolve(directory, "engine_resolve/edge_data.js").replace(/\\/g, "/");
   const materials = resolve(directory, "../../../public/assets/full_materials.json");
   const standalone = "\0virtual:instant-terrain-shaders";
+  const resolvers = new Map<string, string>();
+  for (const [name, local] of Object.entries({
+    simplex_noise: 'simplex', carve_noise: 'material-noise', perlin_noise: 'material-noise',
+    chunk_wobble: 'chunk-wobble', bitmap_caves: 'bitmap-caves',
+    topo0_resolve: 'surface-material', topo2_resolve: 'wang-lookup', band_select: 'material-bands',
+    material_field: 'material-field', lattice_builder: 'material-lattice',
+  })) {
+    const file = resolve(directory, '../../../src/worldgen/terrain', local + '.ts').replaceAll('\\', '/');
+    const relative = 'engine_resolve/' + name + '.js';
+    resolvers.set(resolve(directory, relative).replaceAll('\\', '/'), file);
+    resolvers.set('noita-telescope-full-pixels/' + relative, file);
+  }
+  const engineId = '\0virtual:noitamap-terrain/engine-tables.js';
+  const edgeId = '\0virtual:noitamap-terrain/edge-tables.js';
   return {
     name: "noita-exact-terrain-shader-constants",
     enforce: "pre",
-    resolveId(id) {
+    resolveId(id, importer) {
       if (id === "virtual:instant-terrain-shaders") return standalone;
+      if (!id.endsWith('.js') || !id.includes('engine_resolve') &&
+          !(id.startsWith('.') && importer?.includes('engine_resolve'))) return;
+      const file = id.replaceAll('\\', '/');
+      const target = importer && file.startsWith('.')
+        ? resolve(dirname(importer.replaceAll('\\', '/')), file).replaceAll('\\', '/') : file;
+      // Only reviewed full-pixel files and their exact aliases. Keep custom
+      // forks, test references and explicit query suffixes independent.
+      if (target === table || target === 'noita-telescope-full-pixels/engine_resolve/engine_data.js') return engineId;
+      if (target === edges || target === 'noita-telescope-full-pixels/engine_resolve/edge_data.js') return edgeId;
+      return resolvers.get(target);
     },
     load(id) {
+      if (id === engineId) {
+        this.addWatchFile(table);
+        return compileTerrainTables(enableHills2MaterialField(readFileSync(table, 'utf8')));
+      }
+      if (id === edgeId) {
+        this.addWatchFile(edges);
+        this.addWatchFile(materials);
+        return compileEdgeTables(readFileSync(edges, 'utf8'), JSON.parse(readFileSync(materials, 'utf8')));
+      }
       if (id !== standalone) return null;
+      this.addWatchFile(table);
       return compactTerrainNoise(standaloneTerrainShaders(directory, (file) =>
         this.addWatchFile(file),
-      ));
+      ), true);
     },
     transform(source, id) {
-      if (id === edges) {
-        this.addWatchFile(materials);
-        return { code: correctEdgeMaterialTypes(source, JSON.parse(readFileSync(materials, 'utf8'))), map: null };
-      }
+      if (id === textures) return { code: precomputeNoiseTexture(source), map: null };
       if (id === resolver) return { code: correctSurfaceResolver(source), map: null };
       if (id === materialField) return { code: correctSurfaceMaterialField(source), map: null };
-      if (id === table) return { code: enableHills2MaterialField(source), map: null };
       if (id !== path) return null;
-      return { code: compactTerrainNoise(correctTerrainShaderBits(source)), map: null };
+      this.addWatchFile(table);
+      return { code: compactTerrainNoise(correctTerrainShaderBits(source), true), map: null };
     },
   };
 }
@@ -512,7 +526,7 @@ export function standaloneTerrainShaders(
 ): string {
   const read = (file: string) => {
     watch(file);
-    return readFileSync(file, "utf8");
+    return readFileSync(file, "utf8").replace(/\r\n/g, '\n');
   };
   const imports = /^import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"];?/gm;
   function literal(

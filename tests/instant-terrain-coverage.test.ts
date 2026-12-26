@@ -286,7 +286,8 @@ describe("retained coverage through the installed OSD loader/cache", () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
       expect(f.requests).toHaveLength(0);
       f.coverage.start();
-      await vi.waitFor(() => expect(f.coverage.stats.prepared).toBe(81));
+      // Scheduling all 81 cooperative timer turns can exceed a second on Windows.
+      await vi.waitFor(() => expect(f.coverage.stats.prepared).toBe(81), { timeout: 4000 });
       expect(f.rendered).toHaveLength(81);
       expect(items.every((item) => f.cutoff(item).loaded)).toBe(true);
       expect(f.requests[0]).toMatch(new RegExp(`coverage://${9}/10/`));

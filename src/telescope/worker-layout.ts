@@ -9,6 +9,7 @@ const xy = ['x', 'y'];
 // correctedY, w, h, width, mapH, minX and minY, all as JS numbers.
 const stride = 12;
 export type WorkerFills = { entries: Float64Array; types: { biome: string; fillMaterial: string }[] };
+export type FillBatch = { after: number; biome: string; fillMaterial: string; cells: number[]; stride: number };
 
 function shape(value: object, keys: string[]) {
   if (!value || Object.getPrototypeOf(value) !== Object.prototype) return false;
@@ -31,16 +32,48 @@ function isFillRecord(layer: any) {
       layer.width, layer.mapH, layer.minX, layer.minY].every(Number.isFinite);
 }
 
-export function packWorkerLayout(layers: readonly any[]) {
-  if (layers.length > 65535) return;
+export function packWorkerLayout(layers: readonly any[], generated?: readonly FillBatch[]) {
   let count = 0;
-  for (const layer of layers) if (layer.isFill) count++;
-  if (!count) return;
+  if (generated?.length) {
+    for (const batch of generated) count += batch.cells.length;
+    if (layers.length + count > 65535) return;
+  } else {
+    if (layers.length > 65535) return;
+    for (const layer of layers) if (layer.isFill) count++;
+  }
+  if (count === 0) return;
   const entries = new Float64Array(count * stride);
   const types: WorkerFills['types'] = [];
   const ids = new Map<string, number>();
   const rest = [];
   let at = 0;
+  function write(index: number, id: number, x: number, y: number, correctedX: number, correctedY: number,
+    w: number, h: number, width: number, mapH: number, minX: number, minY: number) {
+    entries[at++] = index;
+    entries[at++] = id;
+    entries[at++] = x;
+    entries[at++] = y;
+    entries[at++] = correctedX;
+    entries[at++] = correctedY;
+    entries[at++] = w;
+    entries[at++] = h;
+    entries[at++] = width;
+    entries[at++] = mapH;
+    entries[at++] = minX;
+    entries[at++] = minY;
+  }
+  // The map generator emits a single batch for each enabled fill biome.
+  // No per-cell Set, chunk origin or object shape check is needed here.
+  if (generated?.length) for (const { after, biome, fillMaterial, cells, stride: cols } of generated) {
+    const id = types.length;
+    types.push({ biome, fillMaterial });
+    for (const cell of cells) {
+      const x = cell % cols, y = Math.floor(cell / cols);
+      const left = Math.floor(x * 512 / 10), top = Math.floor(y * 512 / 10);
+      const w = Math.floor((x + 1) * 512 / 10) - left, h = Math.floor((y + 1) * 512 / 10) - top;
+      write(after + at / stride, id, x * 512, y * 512, left * 10, top * 10, w * 10, h * 10, w, h, x, y);
+    }
+  }
   for (let i = 0; i < layers.length; i++) {
     const layer = layers[i];
     if (!layer.isFill) {
@@ -57,7 +90,7 @@ export function packWorkerLayout(layers: readonly any[]) {
       } else rest.push(layer);
       continue;
     }
-    if (!isFillRecord(layer)) return;
+    if (generated?.length || !isFillRecord(layer)) return;
     const { biomeName: biome, fillMaterial } = layer;
     let id = ids.get(biome);
     if (id === undefined) {
@@ -65,18 +98,8 @@ export function packWorkerLayout(layers: readonly any[]) {
       types.push({ biome, fillMaterial });
       ids.set(biome, id);
     } else if (types[id].fillMaterial !== fillMaterial) return;
-    entries[at++] = i;
-    entries[at++] = id;
-    entries[at++] = layer.x;
-    entries[at++] = layer.y;
-    entries[at++] = layer.correctedX;
-    entries[at++] = layer.correctedY;
-    entries[at++] = layer.w;
-    entries[at++] = layer.h;
-    entries[at++] = layer.width;
-    entries[at++] = layer.mapH;
-    entries[at++] = layer.minX;
-    entries[at++] = layer.minY;
+    write(i, id, layer.x, layer.y, layer.correctedX, layer.correctedY,
+      layer.w, layer.h, layer.width, layer.mapH, layer.minX, layer.minY);
   }
   return { layers: rest, fills: { entries, types } };
 }

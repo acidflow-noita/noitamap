@@ -1860,6 +1860,21 @@ export class UnifiedSearch extends EventEmitter2 {
     }
     // Type assertion to satisfy linter
     const overlayDiv = searchResultsOverlay as HTMLDivElement;
+    const drawer = searchInput.closest<HTMLDialogElement>('dialog.drawer');
+    // A modal dialog makes the rest of the document inert. Keep the panel
+    // in the same top layer as its input, outside the scrolling drawer body.
+    // The open drawer has no transform, so fixed coordinates are viewport
+    // relative just like the input's bounding rectangle.
+    function attachPanel() {
+      const host = drawer?.open ? drawer : document.body;
+      if (overlayDiv.parentElement !== host) host.appendChild(overlayDiv);
+      overlayDiv.style.position = drawer?.open ? 'fixed' : '';
+      if (!drawer?.open) {
+        overlayDiv.style.maxHeight = '';
+        overlayDiv.style.overflowY = '';
+      }
+    }
+    attachPanel();
 
     const filterBox = document.createElement("div");
     filterBox.id = "unifiedSearchFilterBox";
@@ -1954,10 +1969,18 @@ export class UnifiedSearch extends EventEmitter2 {
     // (un-wrapped) width of the filter row + a small padding so all filters
     // stay on one line and the panel never resizes when results change.
     function positionOverlay() {
+      attachPanel();
       const rect = searchInput.getBoundingClientRect();
       const filterBox = document.getElementById("unifiedSearchFilterBox");
-      overlayDiv.style.left = `${rect.left + window.scrollX}px`;
-      overlayDiv.style.top = `${rect.bottom + window.scrollY}px`;
+      const mobile = !!drawer?.open;
+      overlayDiv.style.left = `${rect.left + (mobile ? 0 : window.scrollX)}px`;
+      overlayDiv.style.top = `${rect.bottom + (mobile ? 0 : window.scrollY)}px`;
+      if (mobile) {
+        const viewport = window.visualViewport;
+        const bottom = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+        overlayDiv.style.maxHeight = Math.max(0, bottom - rect.bottom - 8) + 'px';
+        overlayDiv.style.overflowY = 'auto';
+      }
       let desired = rect.width;
       if (filterBox && filterBox.children.length > 0) {
         // Compute the natural width arithmetically from the filter box's
@@ -1992,6 +2015,11 @@ export class UnifiedSearch extends EventEmitter2 {
     }
 
     let isOverlayVisible = false;
+    const dismiss = () => {
+      overlayDiv.style.display = "none";
+      isOverlayVisible = false;
+      searchInput.blur();
+    };
 
     // The search help popover overlaps the results and their final action.
     // Once search is open, the results panel takes priority over hover help.
@@ -2007,16 +2035,18 @@ export class UnifiedSearch extends EventEmitter2 {
       searchResults.resetScroll();
     });
 
-    searchInput.closest('.drawer')?.addEventListener('shown.bs.drawer', () => {
+    drawer?.addEventListener('shown.bs.drawer', () => {
       if (isOverlayVisible) positionOverlay();
+      else attachPanel();
+    });
+    drawer?.addEventListener('close', () => {
+      if (drawer.open) return;
+      dismiss();
+      attachPanel();
     });
 
     searchInput.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        overlayDiv.style.display = "none";
-        isOverlayVisible = false;
-        searchInput.blur();
-      }
+      if (e.key === "Escape") dismiss();
     });
 
     const hideOverlay = () => {
@@ -2037,53 +2067,33 @@ export class UnifiedSearch extends EventEmitter2 {
       "pointerdown",
       (e) => {
         if (isOverlayVisible && !overlayDiv.contains(e.target as Node) && e.target !== searchInput) {
-          overlayDiv.style.display = "none";
-          isOverlayVisible = false;
-          searchInput.blur();
+          dismiss();
         }
       },
       true,
     );
 
-    // Close overlay when language changes
-    i18next.on("languageChanged", () => {
-      overlayDiv.style.display = "none";
-      isOverlayVisible = false;
-      searchInput.blur();
-    });
-
-    // Close overlay when clicking outside, use capture to bypass OpenSeadragon swallowing pointer events
-    document.addEventListener(
-      "pointerdown",
-      (e) => {
-        if (isOverlayVisible && !overlayDiv.contains(e.target as Node) && e.target !== searchInput) {
-          overlayDiv.style.display = "none";
-          isOverlayVisible = false;
-          searchInput.blur();
-        }
-      },
-      true,
-    );
-
-    // Close overlay when language changes
-    i18next.on("languageChanged", () => {
-      overlayDiv.style.display = "none";
-      isOverlayVisible = false;
-      searchInput.blur();
-    });
-
-    window.addEventListener("resize", () => {
+    i18next.on("languageChanged", dismiss);
+    const reposition = () => {
       if (isOverlayVisible) positionOverlay();
-    });
+    };
+    window.addEventListener("resize", reposition);
+    window.visualViewport?.addEventListener("resize", reposition);
+    window.visualViewport?.addEventListener("scroll", reposition);
     window.addEventListener(
       "scroll",
-      () => {
-        if (isOverlayVisible) positionOverlay();
+      (event) => {
+        if (event.target instanceof Node && overlayDiv.contains(event.target)) return;
+        reposition();
       },
       true,
     );
 
     const searchResults = new UnifiedSearchResults(searchResultsUL);
+    searchResults.on("selected", () => {
+      isOverlayVisible = false;
+      if (drawer?.open) void bootstrap.Drawer.getOrCreateInstance(drawer).hide();
+    });
 
     // Show overlay when results are updated
     const origSetResults = searchResults.setResults.bind(searchResults);

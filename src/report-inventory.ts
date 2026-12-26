@@ -8,6 +8,22 @@ export interface InventoryPOI {
 export type LootSource = "world" | "shop" | "chest" | "wand" | "always" | "reward";
 export const UKKO_ENTITIES = new Set(["thundermage", "thundermage_big"]);
 
+/** A report can pause between contiguous ranges without slicing or copying
+ * records. The baker and synchronous callers drain the very same traversal. */
+function* visitRanges<P>(rows: P[], consume: (row: P) => void): Generator<void> {
+  for (let i = 0; i < rows.length;) {
+    const end = Math.min(i + 4096, rows.length);
+    while (i < end) consume(rows[i++]);
+    yield;
+  }
+}
+export function finishReportSteps<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
 /** Telescope's static_spawns.js emits these as ordinary wands, including Saha
  * (a boss reward). Their fixed properties/decks, and frame-dependent ranges,
  * cannot distinguish one seed from another. Do not generalize to custom/*:
@@ -47,6 +63,14 @@ const FIXED_BOSS_ITEMS: Record<string, readonly string[]> = {
   dragon: ["item:heart"],
 };
 
+/** Most entities in a live inventory already carry a plain game ID. */
+export function inventoryEntityId(value: unknown): string {
+  const path = String(value ?? "");
+  // Fast for the usual bare IDs while preserving full paths and .XML.
+  const id = path.includes("/") ? path.slice(path.lastIndexOf("/") + 1) : path;
+  return id.length >= 4 && id[id.length - 4] === "." ? id.replace(/\.xml$/i, "") : id;
+}
+
 function fixedReportLoot(poi: InventoryPOI, owner = poi.parentType): boolean {
   if (poi.type === "wand" && FIXED_WAND_SPRITES.has(String(poi.sprite))) return true;
   if (fixedInstrumentNotes(poi)) return true;
@@ -54,13 +78,15 @@ function fixedReportLoot(poi: InventoryPOI, owner = poi.parentType): boolean {
   // their frame-random repeat-open contents are not predicted map inventory.
   if (poi.type === "chest" && (poi.chestVariant === "coral" || poi.chestVariant === "dark"
     || poi.nameKey === "item_chest_light" || poi.nameKey === "item_chest_dark")) return true;
+  // Only a few boss owners have invariant children. Avoid constructing
+  // identities for every ordinary enemy, wand or chest on the map.
+  if (!owner || !Object.hasOwn(FIXED_BOSS_ITEMS, owner)) return false;
   const spell = spellId(poi);
   const identity = spell ? `spell:${spell}`
-    : poi.type === "entity" ? `entity:${String(poi.entity ?? "").split("/").pop()!.replace(/\.xml$/i, "")}`
+    : poi.type === "entity" ? `entity:${inventoryEntityId(poi.entity)}`
       : poi.item === "perk" ? `perk:${poi.perk}`
         : `item:${poi.item ?? poi.type}`;
-  return Object.hasOwn(FIXED_BOSS_ITEMS, String(owner))
-    && FIXED_BOSS_ITEMS[String(owner)].includes(identity);
+  return FIXED_BOSS_ITEMS[owner].includes(identity);
 }
 
 /** Seed-report finds only; leave the map/search inventory and POI card previews
@@ -68,9 +94,12 @@ function fixedReportLoot(poi: InventoryPOI, owner = poi.parentType): boolean {
  * Flat children and nested contents owned by an excluded object disappear too;
  * the same spell/item from a random chest, shop or boss roll remains eligible. */
 export function reportFindInventory<P extends InventoryPOI>(records: P[]): P[] {
+  return finishReportSteps(reportFindInventorySteps(records));
+}
+export function* reportFindInventorySteps<P extends InventoryPOI>(records: P[]): Generator<void, P[]> {
   const excludedIds = new Set<string>();
   const excludedUnidentifiedChildren = new Set<string>();
-  const children = new Map<string, P[]>();
+  const excludedRecords = new Set<P>();
   // Native bake metadata can predate runtime ID assignment. Its flat children
   // still retain the owner's type and each preview's exact world position.
   function unidentifiedChildKey(poi: InventoryPOI, owner?: InventoryPOI): string | null {
@@ -81,8 +110,9 @@ export function reportFindInventory<P extends InventoryPOI>(records: P[]): P[] {
     return JSON.stringify([owner?.type ?? poi.parentType, poi.pw ?? owner?.pw ?? 0,
       poi.type, poi.item, poi.spell, poi.biome ?? owner?.biome, x, y]);
   }
-  for (const poi of records) {
+  yield* visitRanges(records, poi => {
     if (fixedReportLoot(poi)) {
+      excludedRecords.add(poi);
       if (poi.id) excludedIds.add(poi.id);
       else {
         const owned = poi.previewItems ?? poi.items;
@@ -92,24 +122,52 @@ export function reportFindInventory<P extends InventoryPOI>(records: P[]): P[] {
         }
       }
     }
-    if (poi.parentId) {
-      const siblings = children.get(poi.parentId) ?? [];
-      siblings.push(poi); children.set(poi.parentId, siblings);
+  });
+  // A world can have tens of thousands of flat enemy rows with parent IDs
+  // that are not inventory objects. Most exclusions are one level deep.
+  // Scan directly for them, constructing the graph only for deeper chains.
+  if (excludedIds.size) {
+    for (let pass = 0; pass < 2; pass++) {
+      const before = excludedIds.size;
+      yield* visitRanges(records, poi => {
+        if (poi.parentId && poi.id && excludedIds.has(poi.parentId)) excludedIds.add(poi.id);
+      });
+      if (excludedIds.size === before) break;
+      if (pass === 0) continue;
+      const children = new Map<string, string[]>();
+      yield* visitRanges(records, poi => {
+        if (!poi.parentId || !poi.id) return;
+        let siblings = children.get(poi.parentId);
+        if (!siblings) children.set(poi.parentId, siblings = []);
+        siblings.push(poi.id);
+      });
+      // Set iteration visits additions, even for out-of-order descendants.
+      for (const id of excludedIds) {
+        const owned = children.get(id);
+        if (owned) for (const child of owned) excludedIds.add(child);
+      }
     }
   }
-  // Set iteration visits additions, so even out-of-order descendants propagate.
-  for (const id of excludedIds) for (const child of children.get(id) ?? [])
-    if (child.id) excludedIds.add(child.id);
   function filter(poi: P, owner?: string, depth = 0): P | null {
-    if (depth > 32 || fixedReportLoot(poi, poi.parentType ?? owner)
-      || excludedIds.has(poi.id) || excludedIds.has(poi.parentId)
-      || excludedUnidentifiedChildren.has(unidentifiedChildKey(poi) ?? "")) return null;
+    if (!poi || depth > 32 ||
+        (depth === 0 ? excludedRecords.has(poi) : fixedReportLoot(poi, poi.parentType ?? owner)) ||
+        (excludedIds.size && (excludedIds.has(poi.id) || excludedIds.has(poi.parentId))) ||
+        (excludedUnidentifiedChildren.size && excludedUnidentifiedChildren.has(unidentifiedChildKey(poi) ?? ""))) return null;
     if (!Array.isArray(poi.items)) return poi;
-    const items = poi.items.map((item: P) => filter(item, poi.type, depth + 1)).filter((item: P | null): item is P => item !== null);
-    return items.every((item: P, index: number) => item === poi.items[index]) && items.length === poi.items.length
-      ? poi : { ...poi, items };
+    let items: P[] | undefined;
+    for (let i = 0; i < poi.items.length; i++) {
+      const item = filter(poi.items[i], poi.type, depth + 1);
+      if (!items && (!item || item !== poi.items[i])) items = poi.items.slice(0, i);
+      if (items && item) items.push(item);
+    }
+    return items ? { ...poi, items } : poi;
   }
-  return records.map(poi => filter(poi)).filter((poi): poi is P => poi !== null);
+  const output: P[] = [];
+  yield* visitRanges(records, poi => {
+    const kept = filter(poi);
+    if (kept) output.push(kept);
+  });
+  return output;
 }
 
 export function spellId(poi: InventoryPOI): string | null {
@@ -129,24 +187,51 @@ export function quantity(poi: InventoryPOI): number {
 }
 function source(poi: InventoryPOI): LootSource {
   if (poi.isBossReward) return "reward";
+  if (!poi.parentType || poi.parentType === "enemies") return "world";
   if (poi.parentType === "wand") return "wand";
   if (/chest/.test(poi.parentType ?? "")) return "chest";
   if (/shop/.test(poi.parentType ?? "")) return "shop";
   return "world";
 }
 
+export interface ReportInventoryVisitor<P extends InventoryPOI> {
+  item?: (poi: P, from: LootSource, count: number) => void;
+  spell?: (id: string, poi: P, from: LootSource, count: number) => void;
+  /** Ignore bare non-Ukko creatures when only loot and counts matter.
+   * Their presence still controls flat-child ownership and world coverage. */
+  lootOnly?: boolean;
+}
+
 /** Consume flattened children OR nested items, never previews/rewards twice.
  * A wand's actual deck owns its spells ahead of duplicated flat children. */
 export function visitReportInventory<P extends InventoryPOI>(
   records: P[],
-  visitor: {
-    item?: (poi: P, from: LootSource, count: number) => void;
-    spell?: (id: string, poi: P, from: LootSource, count: number) => void;
-  },
+  visitor: ReportInventoryVisitor<P>,
 ): void {
-  const expanded = new Set(records.filter(poi => !poi.ignore).map(poi => poi.parentId).filter(Boolean));
-  const deckOwners = new Set(records.filter(poi => !poi.ignore && poi.type === "wand"
-    && (Array.isArray(poi.cards) || Array.isArray(poi.always_casts))).map(poi => poi.id).filter(Boolean));
+  finishReportSteps(visitReportInventorySteps(records, visitor));
+}
+export function* visitReportInventorySteps<P extends InventoryPOI>(
+  records: P[], visitor: ReportInventoryVisitor<P>, worlds?: ReportInventorySnapshot["worlds"],
+): Generator<void, void> {
+  // Only a container with nested items can have flat children that
+  // suppress its nested preview. Avoid retaining every enemy parent ID.
+  const expanded = new Set<string>(), deckOwners = new Set<string>();
+  const containers = new Set<string>();
+  function collectContainers(poi: InventoryPOI, depth: number) {
+    if (depth >= 32 || poi.ignore || !Array.isArray(poi.items) || !poi.items.length) return;
+    if (poi.id) containers.add(poi.id);
+    for (const child of poi.items) if (child?.items) collectContainers(child, depth + 1);
+  }
+  yield* visitRanges(records, poi => {
+    if (worlds) worlds[poi.pw ?? 0] ??= emptyWorld();
+    if (poi.ignore) return;
+    if (poi.type === "wand" && poi.id && (Array.isArray(poi.cards) || Array.isArray(poi.always_casts)))
+      deckOwners.add(poi.id);
+    if (poi.items) collectContainers(poi, 0);
+  });
+  if (containers.size) yield* visitRanges(records, poi => {
+    if (!poi.ignore && poi.parentId && containers.has(poi.parentId)) expanded.add(poi.parentId);
+  });
   function visit(poi: P, from: LootSource, multiplier = 1, depth = 0) {
     if (poi.ignore || depth > 32) return;
     const n = quantity(poi) * multiplier;
@@ -165,6 +250,7 @@ export function visitReportInventory<P extends InventoryPOI>(
     visitor.item?.(poi, from, n);
     if (Array.isArray(poi.items) && !(poi.id && expanded.has(poi.id))) {
       for (const item of poi.items) {
+        if (!item || typeof item !== "object") continue;
         const child = {
           ...item, pw: poi.pw, worldX: poi.worldX, worldY: poi.worldY,
           biome: item.biome ?? poi.biome, parentId: poi.id ?? poi.parentId,
@@ -175,7 +261,12 @@ export function visitReportInventory<P extends InventoryPOI>(
       }
     }
   }
-  for (const poi of records) visit(poi, source(poi));
+  yield* visitRanges(records, poi => {
+    if (poi.ignore) return;
+    if (visitor.lootOnly && poi.type === 'entity' && !poi.items && !poi.item && !poi.material &&
+        !UKKO_ENTITIES.has(inventoryEntityId(poi.entity))) return;
+    visit(poi, source(poi));
+  });
 }
 
 /** Compact tuple: natural inventory, conditional boss rewards. */
@@ -191,10 +282,23 @@ export interface ReportInventorySnapshot {
 }
 const kinds: InventoryKind[] = ["spells", "materials", "ukkos"];
 const emptyWorld = (): WorldInventoryCounts => ({ spells: {}, materials: {}, ukkos: {} });
-export function createReportInventorySnapshot(seed: number, records: InventoryPOI[], worlds: number[] = []): ReportInventorySnapshot {
+/** The live report has already applied reportFindInventory to its visitor
+ * model. Raw or baked inputs still pass through the same eligibility filter. */
+export function createReportInventorySnapshot<P extends InventoryPOI>(
+  seed: number, records: P[], worlds: number[] = [], input: "raw" | "eligible" = "raw",
+  observer?: ReportInventoryVisitor<P>,
+): ReportInventorySnapshot {
+  return finishReportSteps(reportInventorySnapshotSteps(seed, records, worlds, input, observer));
+}
+export function* reportInventorySnapshotSteps<P extends InventoryPOI>(
+  seed: number, records: P[], worlds: number[] = [], input: "raw" | "eligible" = "raw",
+  observer?: ReportInventoryVisitor<P>,
+): Generator<void, ReportInventorySnapshot> {
   const snapshot: ReportInventorySnapshot = { version: 3, seed, worlds: {} };
   for (const pw of worlds) snapshot.worlds[pw] = emptyWorld();
-  for (const poi of records) snapshot.worlds[poi.pw ?? 0] ??= emptyWorld();
+  // Raw rows can include worlds containing only excluded items. Eligible
+  // inputs collect the same world IDs during the ownership scan instead.
+  if (input === 'raw') yield* visitRanges(records, poi => { snapshot.worlds[poi.pw ?? 0] ??= emptyWorld(); });
   function add(kind: InventoryKind, id: string, poi: InventoryPOI, count: number) {
     const totals = (snapshot.worlds[poi.pw ?? 0] ??= emptyWorld())[kind];
     const entry = Object.hasOwn(totals, id) ? totals[id] : (Object.defineProperty(totals, id, {
@@ -202,14 +306,20 @@ export function createReportInventorySnapshot(seed: number, records: InventoryPO
     }), totals[id]);
     entry[poi.isBossReward ? 1 : 0] += count;
   }
-  visitReportInventory(reportFindInventory(records), {
-    spell: (id, poi, _from, count) => add("spells", id, poi, count),
-    item: (poi, _from, count) => {
+  const eligible = input === 'eligible' ? records : (yield* reportFindInventorySteps(records));
+  yield* visitReportInventorySteps(eligible, {
+    lootOnly: !observer?.item || observer.lootOnly,
+    spell: (id, poi, from, count) => {
+      add("spells", id, poi, count);
+      observer?.spell?.(id, poi, from, count);
+    },
+    item: (poi, from, count) => {
+      observer?.item?.(poi, from, count);
       if (poi.material) add("materials", String(poi.material), poi, count);
-      const entity = poi.type === "entity" ? String(poi.entity ?? "").split("/").pop()!.replace(/\.xml$/i, "") : "";
+      const entity = poi.type === "entity" ? inventoryEntityId(poi.entity) : "";
       if (UKKO_ENTITIES.has(entity)) add("ukkos", entity, poi, count);
     },
-  });
+  }, input === 'eligible' ? snapshot.worlds : undefined);
   return snapshot;
 }
 

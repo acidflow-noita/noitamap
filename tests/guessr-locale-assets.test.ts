@@ -13,7 +13,7 @@ describe('Guessr translation bundle', () => {
       build: { write: false, rollupOptions: { input: resolve(root, 'src/guessr/language-picker.ts'), preserveEntrySignatures: 'strict' } },
     }) as Rollup.RollupOutput;
     const chunks = result.output.filter((file): file is Rollup.OutputChunk => file.type === 'chunk');
-    const modules = chunks.flatMap(chunk => Object.keys(chunk.modules));
+    const modules = chunks.flatMap(chunk => Object.keys(chunk.modules).map(id => resolve(id)));
     expect(modules).not.toContain(resolve(root, 'src/main.ts'));
     expect(modules).not.toContain(resolve(root, 'src/i18n-dom.ts'));
     expect(modules).not.toContain(resolve(root, 'src/app_osd.ts'));
@@ -28,7 +28,7 @@ describe('Guessr translation bundle', () => {
       }
     };
     visit(entry);
-    const eagerModules = chunks.filter(chunk => eagerChunks.has(chunk.fileName)).flatMap(chunk => Object.keys(chunk.modules));
+    const eagerModules = chunks.filter(chunk => eagerChunks.has(chunk.fileName)).flatMap(chunk => Object.keys(chunk.modules).map(id => resolve(id)));
     expect(eagerModules).toContain(resolve(root, 'src/guessr/locales/en.json'));
     for (const file of readdirSync(resolve(root, 'src/guessr/locales')).filter(file => file.endsWith('.json') && file !== 'en.json')) {
       const module = resolve(root, 'src/guessr/locales', file);

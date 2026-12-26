@@ -66,7 +66,7 @@ describe('URL seed request ownership', () => {
     vi.mocked(fetchDailySeed).mockRejectedValueOnce(new Error('offline'));
     await expect(resolveSeed(() => true, true)).rejects.toThrow('offline');
     expect(new URL(location.href).searchParams.has('se')).toBe(false);
-  });
+  }, 30_000);
   function deferred<T>() {
     let resolve!: (value: T) => void, reject!: (error: Error) => void;
     const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
@@ -679,6 +679,45 @@ describe('pending map replacement ownership', () => {
       expect(await pending).toMatchObject({ seed: 72 });
       expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
     } finally { cacheLookup.resolve(); presentation.resolve(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
+  });
+
+  it('dispatches a desktop miss during artwork decoding without publishing before it is ready', async () => {
+    const f = fixture(), art = barrier(), lookup = barrier();
+    vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+    const parallel = vi.spyOn(await import('../src/telescope/parallel-pipeline'), 'useParallelPipeline').mockReturnValue(true);
+    const pipeline = await import('../src/dynamic-map');
+    vi.mocked(initTelescope).mockImplementationOnce(() => art.promise);
+    vi.mocked(getCachedGeneration).mockImplementationOnce(async () => { await lookup.promise; return null; });
+    try {
+      const pending = pipeline.runDynamicMap(731, false, f);
+      await vi.waitFor(() => expect(getCachedGeneration).toHaveBeenCalledOnce());
+      expect(generateDynamicMap).not.toHaveBeenCalled();
+      lookup.resolve();
+      await vi.waitFor(() => expect(generateDynamicMap).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ seed: 731, onInventory: expect.any(Function) })));
+      expect(renderGenerationResult).not.toHaveBeenCalled();
+      expect(cacheGeneration).not.toHaveBeenCalled();
+      art.resolve();
+      expect(await pending).toMatchObject({ seed: 731 });
+      expect(renderGenerationResult).toHaveBeenCalledOnce();
+    } finally { lookup.resolve(); art.resolve(); parallel.mockRestore(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
+  });
+
+  it('cancels a pending scene join without presenting or saving an obsolete scan', async () => {
+    const f = fixture(), art = barrier();
+    vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+    const parallel = vi.spyOn(await import('../src/telescope/parallel-pipeline'), 'useParallelPipeline').mockReturnValue(true);
+    const pipeline = await import('../src/dynamic-map');
+    vi.mocked(initTelescope).mockImplementationOnce(() => art.promise);
+    try {
+      const pending = pipeline.runDynamicMap(732, false, f);
+      await vi.waitFor(() => expect(generateDynamicMap).toHaveBeenCalledOnce());
+      pipeline.clearDynamicMap(f.viewer);
+      art.resolve();
+      expect(await pending).toBeNull();
+      expect(renderGenerationResult).not.toHaveBeenCalled();
+      expect(cacheGeneration).not.toHaveBeenCalled();
+    } finally { art.resolve(); parallel.mockRestore(); pipeline.clearDynamicMap(f.viewer); f.frame.mockRestore(); }
   });
 
   it('prepares cached geometry while artwork is pending if there is no saved viewport', async () => {

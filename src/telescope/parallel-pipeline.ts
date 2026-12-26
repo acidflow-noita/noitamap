@@ -1,3 +1,5 @@
+import { desktopInput } from './desktop-input';
+
 /** The compiled inventory also works with two world scanners. On smaller
  * desktops require positive memory information before adding a painter.
  * Touch and low-memory devices keep their existing path. */
@@ -7,7 +9,7 @@ export function useParallelPipeline(): boolean {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
   const cores = navigator.hardwareConcurrency;
   return cores >= 4 && (memory == null ? cores >= 8 : memory >= 8) &&
-    navigator.maxTouchPoints === 0 && !window.matchMedia?.('(any-pointer: coarse)').matches;
+    desktopInput(navigator);
 }
 
 /** World scans, masks and storage reuse the same three threads. The two

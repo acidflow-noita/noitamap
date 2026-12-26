@@ -58,15 +58,3 @@ import { BLOCKED_COLORS } from './pixel_scene_config.js';
                 }
             }`);
 }
-
-/** Only layout workers consume the packed protocol. Main-thread scans
- * retain their existing object representation and cooperative yields. */
-export function exposeWangScan(source: string) {
-  const helper = resolve(import.meta.dirname, '../src/telescope/wang-scan.ts');
-  return `import { tryWangScan } from ${JSON.stringify(helper)};
-${source}
-export function prescanWorkerRows(layers, isNGP, gameMode) {
-    if (TILE_SIZE === 10) return tryWangScan(layers, isNGP, gameMode, BIOME_SPAWN_FUNCTION_MAP, tileToWorldCoordinates);
-}
-`;
-}

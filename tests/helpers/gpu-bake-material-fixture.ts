@@ -5,6 +5,7 @@ import { serializeTileLayer } from "../../src/telescope/tile-layer-cache";
 import { createCpuTerrain } from "../../src/telescope/cpu-terrain-core";
 import { setTerrainPlane } from "../../src/telescope/instant-terrain-plane";
 import { GLTerrainRenderer } from "noita-telescope-full-pixels/gl/terrain_renderer.js";
+import { initMaterialAtlas } from "noita-telescope-full-pixels/gl/material_atlas.js";
 import { GENERATOR_CONFIG } from "noita-telescope-full-pixels/generator_config.js";
 import { prewarmTerrainShader } from "../../src/telescope/terrain-shader-prewarm";
 
@@ -37,6 +38,8 @@ export async function verifyGpuMaterials() {
  * Elevator extensions and final scene/decal composition are outside this probe. */
 export async function verifyVerticalGpuMaterials() {
   const gen = await generation();
+  // The reference renderer owns its own atlas, independent of the CPU path.
+  await initMaterialAtlas();
   const regions = [[-4032,-7104],[-4032,64],[-3008,576],[-3520,1600],[-2496,2112],[-2496,3136]];
   const results = [];
   for (const plane of [-1, 1] as const) {

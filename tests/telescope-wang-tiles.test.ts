@@ -3,7 +3,6 @@ import fs from 'fs';
 import path from 'path';
 
 const WANG_TILES_DIR = path.resolve(__dirname, '../lib/noita-telescope/data/wang_tiles');
-const DOM_SHIM_PATH = path.resolve(__dirname, '../src/telescope/telescope-dom-shim.ts');
 
 /**
  * Minimal PNG decoder that extracts raw RGBA pixel data.
@@ -190,11 +189,9 @@ describe('Wang Tile Spawn Pixel Analysis', () => {
   });
 
   it('should have clearSpawnPixels=true so spawn pixels are hidden at runtime', () => {
-    const shimContent = fs.readFileSync(DOM_SHIM_PATH, 'utf8');
-
-    // Verify the DEFAULTS object has clearSpawnPixels: true
-    const match = shimContent.match(/clearSpawnPixels:\s*(true|false)/);
-    expect(match, 'Could not find clearSpawnPixels default in DOM shim').not.toBeNull();
-    expect(match![1], 'clearSpawnPixels must default to true to hide spawn pixels').toBe('true');
+    for (const name of ['pw-worker', 'telescope-adapter', 'scene-art-worker']) {
+      const settings = fs.readFileSync(path.resolve(__dirname, '../src/telescope/' + name + '.ts'), 'utf8');
+      expect(settings, name).toMatch(/updateSettings\(\{[^}]*clearSpawnPixels:\s*true/);
+    }
   });
 });

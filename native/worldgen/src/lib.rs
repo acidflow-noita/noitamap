@@ -66,16 +66,20 @@ fn with_output(write: impl FnOnce(&mut Vec<u8>) -> u32) -> u32 {
 }
 
 mod atlas;
+mod biome;
 mod cave_walk;
+mod chunk_edges;
 mod clipping;
 mod enemies;
 mod lattice;
 mod lukki;
 mod lukki_contact;
+mod marker_bounds;
 mod material_grid;
 mod nolla;
 mod pyramid;
 mod scene_bands;
+mod scene_paint;
 mod spawn_projection;
 mod trap_mounts;
 mod wang;

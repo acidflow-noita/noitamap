@@ -61,6 +61,7 @@ void main() {
 precision highp float;
 uniform vec4 screen;
 uniform sampler2D sheet;
+uniform vec2 viewportOrigin;
 flat in vec4 area;
 flat in vec4 sampleMatrix;
 flat in vec4 bounds;
@@ -71,7 +72,7 @@ vec4 sampleAt(vec2 p, vec2 size) {
   return texelFetch(sheet, ivec2(bounds.xy + clamp(p, vec2(0.), size - 1.)), 0);
 }
 void main() {
-  vec2 center = vec2(gl_FragCoord.x, screen.y - gl_FragCoord.y);
+  vec2 center = vec2(gl_FragCoord.x, screen.y - gl_FragCoord.y) + viewportOrigin;
   vec2 p = center - area.xy;
   float alpha = 255.;
   // Classify one-pixel markers before subtracting their rounded edges.

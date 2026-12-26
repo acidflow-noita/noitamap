@@ -29,7 +29,7 @@ describe("optional generation cache storage", () => {
   let db: ReturnType<typeof database>;
   let opening: ReturnType<typeof request>;
   let open: ReturnType<typeof vi.fn>;
-  let upgrade: ReturnType<typeof vi.fn>;
+  let upgrade: ReturnType<typeof vi.fn<(db: IDBDatabase, tx: IDBTransaction, oldVersion: number) => void>>;
   let storage: OptionalCacheDatabase;
 
   beforeEach(() => {

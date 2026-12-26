@@ -8,7 +8,7 @@ const input = resolve(process.argv[2] || 'performance-input');
 const output = resolve(process.argv[3] || 'performance-results/combined');
 const config = JSON.parse(await readFile(new URL('./config.json', import.meta.url), 'utf8'));
 let files;
-try { files = await readdir(input, { recursive: true }); }
+try { files = (await readdir(input, { recursive: true })).map(name => name.replaceAll('\\', '/')); }
 catch (error) { if (error.code !== 'ENOENT') throw error; files = []; }
 const reports = [], readErrors = [], setupFailures = [], statuses = new Set();
 for (const file of files.filter(file => file === 'job-status.json' || file.endsWith('/job-status.json'))) {

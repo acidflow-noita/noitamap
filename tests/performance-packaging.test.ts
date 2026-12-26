@@ -23,7 +23,8 @@ async function fixture() {
     await mkdir(join(runtime, name), { recursive: true });
     await writeFile(join(runtime, name, 'package.json'), JSON.stringify({ name, version: '1.60.0',
       ...(name === 'playwright' ? { dependencies: { 'playwright-core': '1.60.0' } } : {}) }));
-    await writeFile(join(runtime, name, 'index.js'), 'module.exports = {};');
+    await writeFile(join(runtime, name, 'index.js'),
+      name === 'playwright' ? 'exports.chromium = {}; exports.firefox = {};' : 'module.exports = {};');
   }
   await mkdir(join(runtime, 'unrelated'), { recursive: true });
   await writeFile(join(runtime, 'unrelated', 'unused.js'), 'Do not include application dependencies');
@@ -48,7 +49,22 @@ it('ships relocatable public builds, deduplicates shared bytes and includes only
   expect(JSON.parse(await readFile(join(extracted, 'harness/node_modules/playwright/package.json'), 'utf8')).version).toBe('1.60.0');
   await expect(access(join(extracted, 'harness/node_modules/unrelated'))).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(access(join(extracted, 'harness/run.mjs'))).resolves.toBeUndefined();
+  await expect(access(join(extracted, 'harness/background-fixture.mjs'))).resolves.toBeUndefined();
   await expect(access(join(extracted, 'harness/check-runtime.mjs'))).resolves.toBeUndefined();
+  await expect(access(join(extracted, 'harness/node_modules/sharp'))).rejects.toMatchObject({ code: 'ENOENT' });
+  // Load the real relocated module graph and default manifest. Stop at
+  // argument validation before opening a server or launching a browser.
+  const probe = (...args: string[]) => {
+    const child = spawnSync(process.execPath, ['harness/run.mjs', '--repeats=0', ...args],
+      { cwd: extracted, encoding: 'utf8', timeout: 5000 });
+    expect(child.error).toBeUndefined();
+    expect(child.status).toBe(1);
+    return child.stderr;
+  };
+  expect(probe()).toContain('Error: repeats must be 1..9');
+  expect(probe('--background-fixture=')).toContain('Error: Pass --background-fixture=<path>');
+  expect(probe('--baked=false', '--background-fixture=candidate/common.bin'))
+    .toContain('Error: --background-fixture requires a source checkout');
 });
 
 it('rejects mismatched runtime versions before generating an uploadable bundle', async () => {
@@ -60,7 +76,10 @@ it('rejects mismatched runtime versions before generating an uploadable bundle',
 
 it('does not follow a build symlink into source or credentials', async () => {
   const f = await fixture();
-  await symlink('../.env', join(f.variants[0].root, 'private-link'));
+  const link = join(f.variants[0].root, 'private-link');
+  // Test a real directory junction on systems without file symlink privileges.
+  if (process.platform === 'win32') await symlink(join(f.root, 'previous'), link, 'junction');
+  else await symlink('../.env', link);
   await expect(packageVersions(f.versions, f.output)).rejects.toThrow('Refusing symlink');
   await expect(access(join(f.output, 'performance-build.tar.gz'))).rejects.toMatchObject({ code: 'ENOENT' });
 });

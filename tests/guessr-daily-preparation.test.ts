@@ -17,7 +17,11 @@ import { resultMapConfig } from '../src/guessr/result-review-data';
 
 let directory: string;
 beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'guessr-daily-')); vi.spyOn(console, 'log').mockImplementation(() => {}); });
-afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); await rm(directory, { recursive: true, force: true }); });
+afterEach(async () => {
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
+  if (process.platform === 'win32') sharp.cache(false);
+  await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+});
 async function fixture(material = { r: 30, g: 40, b: 50, alpha: 1 }, shoreX: number | null = 850) {
   const png = join(directory, 'source.png'), bake = join(directory, 'middle');
   // A one-unit change on this shoreline must survive the exact solid-color filter.

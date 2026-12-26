@@ -36,6 +36,12 @@ it('uses a single cell resolver in the retry loop and preserves every signed noi
  expect(main.indexOf('engResolveCell(')).toBeGreaterThan(main.indexOf('for (int pass = 0;'));
  expect(main).toContain('if (pass == 0)');
  expect(main).toContain('u_materialIdOut && !u_liquidMaskOut');
+ expect(fs.match(/engBandSelect\(/g)).toHaveLength(2); // declaration and the shared call
+ expect(fs.match(/engSurfaceTop\(/g)).toHaveLength(2);
+ expect(fs.match(/pairAt\(/g)).toHaveLength(5); // declaration and four neighbors
+ expect(fs).not.toContain('probes[8]');
+ expect(fs).not.toContain('engCarveVNSmooth');
+ expect(fs.length).toBeLessThan(36_000);
  const signs=fs.match(/const int SIGNS\[48\] = int\[48\]\(([^;]+)\);/)![1].split(',').map(Number);
  const gradients=fs.match(/const vec2 GRAD8\[8\] = vec2\[8\]\(([^;]+)\);/)![1];
  const rows=[...gradients.matchAll(/vec2\((-?[01])\.,(-?[01])\.\)/g)];
@@ -51,10 +57,18 @@ it('uses a single cell resolver in the retry loop and preserves every signed noi
  check('g[01][01]',[1,2].map(axis=>rows.map(row=>Number(row[axis]))),8);
 });
 
+it('requires review of changed coverage and surface rules before substituting the compact shader', () => {
+ const source=standaloneTerrainShaders(resolve(root,'lib/noita-telescope-vm/js'));
+ for (const signature of ['float engMaterialEdge(', 'float topY = engSurfaceTop(', 'float engCarveVNSmooth(']) {
+   expect(() => compactTerrainNoise(source.replace(signature, signature + '/* changed */')))
+     .toThrow('Review changed terrain shader block');
+ }
+});
+
 it('preserves floor division and positive wrap for west worlds and all texture sizes', () => {
  for (const b of [1,2,3,8,10,64,70,96,512,2457,3276,3584,32760,35840])
    for (const a of [-2147483648,-53761,-35841,-35840,-32768,-513,-512,-1,0,1,511,512,32760,53760,2147483647]) {
-     const sign=a<0?-1:0, magnitude=(a^sign)>>>0;
+     const sign=-(a>>>31), magnitude=(a^sign)>>>0;
      const q=Math.floor(magnitude/b)^sign;
      const r=((magnitude % b)^sign)+(sign & b);
      expect(q).toBe(Math.floor(a/b));

@@ -2,6 +2,8 @@
 //! the scrambled MINSTD state and receives the exact state for the
 //! subsequent passes. Draws use f64 except at the game's f32 conversions.
 use crate::with_output;
+#[path = "cave_grid.rs"]
+mod grid;
 const W: i32 = 512;
 const H: i32 = 256;
 const UNIT: f64 = 4.656612875e-10;
@@ -35,8 +37,11 @@ impl Draws {
     }
 }
 
-fn carve(grid: &mut [f32], x: i32, y: i32, r: f32, target: f32) {
+fn carve<const TAPER: bool>(grid: &mut [f32], x: i32, y: i32, r: f32, target: f32) {
     if r <= 1.0 {
+        if !(0..W).contains(&x) || !(0..H).contains(&y) {
+            return;
+        }
         let cell = &mut grid[(y * W + x) as usize];
         if target < *cell {
             *cell = target;
@@ -54,7 +59,7 @@ fn carve(grid: &mut [f32], x: i32, y: i32, r: f32, target: f32) {
             let distance = (dx * dx + dy * dy) as f32;
             if distance <= squared {
                 let mut value = ((squared - distance) / squared) * (target - 1.0) + 1.0;
-                if y < 25 {
+                if TAPER && y < 25 {
                     value = (value - 1.0) * taper + 1.0;
                 }
                 let cell = &mut grid[((y + dy) * W + x + dx) as usize];
@@ -115,10 +120,12 @@ impl Path {
             if uneven {
                 target *= rng.f() * f32::from_bits(0x3ea3_d70b) + 0.35;
             }
-            carve(grid, x, y, radius, target.clamp(0.0, 1.0));
+            carve::<true>(grid, x, y, radius, target.clamp(0.0, 1.0));
             fy += self.vertical;
             // A spawn consumes one choice and two position draws.
-            if rng.next() < 0.05 {
+            // Both decisions compare single-precision values. The spawn
+            // draw can round up to the threshold before comparison.
+            if rng.f() < 0.05 {
                 rng.next();
                 rng.next();
                 rng.next();
@@ -133,7 +140,7 @@ impl Path {
                 direction = rng.f() * 2.0 - 1.0;
                 ticks = 0;
             }
-            if self.children > 0 && (rng.f() as f64) * 100.0 < 2.0 {
+            if self.children > 0 && rng.f() * 100.0 < 2.0 {
                 self.children -= 1;
                 let length = (rng.f() * 50.0 - 50.0) + (steps - step as f32);
                 // Children begin at the current disk, before horizontal drift.

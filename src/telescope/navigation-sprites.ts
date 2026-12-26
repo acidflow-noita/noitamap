@@ -1,5 +1,45 @@
 import { SpriteRenderer, type SpriteBatch } from './sprite-batch';
+import { fitSurface, oneToOnePixels, placeSurface } from './navigation-surface';
 import { flyingToPOI } from '../poi-flight';
+
+// Batches are immutable across pans. Some outer markers extend beyond the
+// image bounds, including quarter-turned sprites drawn around their centre.
+const extents = new WeakMap<SpriteBatch, { left: number; top: number; right: number; bottom: number }>();
+function spriteExtents(batch: SpriteBatch) {
+  const cached = extents.get(batch);
+  if (cached) return cached;
+  const v = batch.vertices;
+  let left = 0, top = 0, right = 0, bottom = 0;
+  for (let i = 0; i < v.length; i += 8) {
+    const x = v[i], y = v[i + 1], w = v[i + 2], h = v[i + 3];
+    const pad = v[i + 6] < 0 ? Math.abs(w - h) / 2 : 0;
+    left = Math.min(left, x - pad); top = Math.min(top, y - pad);
+    right = Math.max(right, x + w + pad); bottom = Math.max(bottom, y + h + pad);
+  }
+  const bounds = { left, top, right, bottom };
+  extents.set(batch, bounds);
+  return bounds;
+}
+
+/** The overlay accepts upright, unflipped layers only. Include each source
+ * rectangle for edge and border patches and allow a few device pixels for
+ * sampler coverage and differences between float and CSS coordinates. */
+function overlayProjection(items: any[], layers: Map<object, SpriteBatch>, vp: any, width: number, height: number) {
+  if (width * height <= 4 * 1024 * 1024 || !oneToOnePixels() || !vp.pixelFromPoint) return;
+  let left = width, top = height, right = 0, bottom = 0;
+  for (const item of items) {
+    const { source } = item, batch = layers.get(source);
+    if (!batch || !item.imageToViewportCoordinates || !(source.width > 0 && source.height > 0)) return;
+    const bounds = spriteExtents(batch);
+    const point = (x: number, y: number) => vp.pixelFromPoint(item.imageToViewportCoordinates(x, y, true), true);
+    const a = point(bounds.left, bounds.top);
+    const b = point(Math.max(source.width, bounds.right), Math.max(source.height, bounds.bottom));
+    if (!(b.x > a.x && b.y > a.y)) return;
+    left = Math.min(left, a.x); top = Math.min(top, a.y);
+    right = Math.max(right, b.x); bottom = Math.max(bottom, b.y);
+  }
+  return fitSurface(width, height, left, top, right, bottom, 4);
+}
 
 type Pass = {
   flight: boolean;
@@ -132,7 +172,9 @@ export class NavigationSprites {
   }
 
   snapshot(output: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) {
-    if (this.visible) output.drawImage(this.renderer!.surface, 0, 0);
+    if (!this.visible) return;
+    const { surface, projected } = this.renderer!;
+    output.drawImage(surface, projected?.x ?? 0, projected?.y ?? 0);
   }
 
   private cancelWarmup() {
@@ -231,6 +273,7 @@ export class NavigationSprites {
       return native();
     }
     const renderer = this.renderer!;
+    renderer.projected = overlayProjection(items, this.layers, vp, canvas.width, canvas.height);
     const pass: Pass = { renderer, scratch, direct, projected: 0, layers: this.layers, painted: false, failed: false, flight: flyingToPOI(vp) };
     active.set(ctx, pass);
     try { draw(); } finally { active.delete(ctx); }
@@ -247,6 +290,7 @@ export class NavigationSprites {
       surface.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
       canvas.after(surface);
     }
+    if (renderer.projected || surface.style.transform) placeSurface(surface, renderer.projected);
     // Hide the original surface only if both batches were projected.
     // A fallback draw or copied scene still needs its Canvas pixels.
     this.show(true, pass.direct && pass.projected === items.length ? canvas : undefined);

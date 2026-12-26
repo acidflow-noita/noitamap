@@ -6,8 +6,8 @@ import type { StaticTerrainMask } from './static-terrain-mask';
 import { compositeTerrain } from './terrain-backgrounds';
 import { createTerrainEdges } from './terrain-edges';
 import { writeRGBA } from './terrain-scenes';
-import { buildMatColorTable } from 'noita-telescope-full-pixels/gl/engine_resources.js';
-import { initMaterialAtlas, materialTexelRGBA } from 'noita-telescope-full-pixels/gl/material_atlas.js';
+import { buildMatColorTable } from './terrain-material-table';
+import { initMaterialAtlas, materialTexelRGBA } from './terrain-material-atlas';
 
 const CAPTURE_SKY = 0xff000000;
 

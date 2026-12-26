@@ -1,4 +1,4 @@
-/** One path policy for direct PNG loads, fetch(), and Image.src. Scene material
+/** One path policy for archive PNGs and the scoped world reader. Scene material
  * masks must keep using the prepared scene archive, not arbitrary game PNGs. */
 export type TelescopeArchive = "main" | "pixel_scenes" | "wang_tiles";
 export interface TelescopeAssetCandidate {

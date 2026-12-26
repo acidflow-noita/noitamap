@@ -13,7 +13,7 @@ it.each(['noita-telescope', 'noita-telescope-vm'])('matches the captured Snowy C
       name: 'test-shipped-wang-generator',
       enforce: 'pre',
       transform(code, id) {
-        if (id === resolve(dir, 'js/tile_generator.js')) return browserTelescopeSource(code, id);
+        if (id === resolve(dir, 'js/tile_generator.js').replaceAll('\\', '/')) return browserTelescopeSource(code, id);
       },
     }],
     server: { middlewareMode: true, hmr: false, watch: null, ws: false },

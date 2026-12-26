@@ -136,7 +136,10 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
         });
       }
       if (spriteDrawer.context.isContextLost?.()) return paint();
-      original.call(spriteDrawer, above);
+      const first = above[0]?.source;
+      if (typeof first?.__paintSceneSurface === 'function') {
+        first.__paintSceneSurface(spriteDrawer.context, () => original.call(spriteDrawer, above));
+      } else original.call(spriteDrawer, above);
       this._prepareNewFrame();
       this.context.save();
       try { this.context.resetTransform(); this.context.drawImage(spriteDrawer.canvas, 0, 0); }

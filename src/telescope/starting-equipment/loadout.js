@@ -1,9 +1,19 @@
 // Derived from Lymm37/noita-telescope (MIT). See NOTICE.txt and LICENSE.txt.
-// Pure loadout computation for legacy daily metadata repair.
+// Shared equipment rolls for live generation and legacy daily metadata repair.
 import { NollaPrng } from "./rng.js";
 import { selectNormalPotionMaterial } from "./potion.js";
 
 export function getStartingLoadout(ws, isDaily=false, gameMode='normal', calendar) {
+    return rollStartingLoadout(ws, isDaily, gameMode, metadataPotion, calendar);
+}
+
+function metadataPotion(seed, mode, date) {
+    return {type: "item", item: "potion", material: selectNormalPotionMaterial(seed, 0, 0, 0, mode, date), x: 0, y: 0};
+}
+
+// Live workers have already loaded the complete potion tables. Passing
+// their picker here lets the bundler omit the metadata-only copy entirely.
+export function rollStartingLoadout(ws, isDaily, gameMode, dailyPotion, calendar) {
     if (!calendar) {
         const now = new Date();
         calendar = {month: now.getMonth() + 1, day: now.getDate()};
@@ -131,7 +141,7 @@ export function getStartingLoadout(ws, isDaily=false, gameMode='normal', calenda
         }
     }
     else {
-        potion = {type: "item", item: "potion", material: selectNormalPotionMaterial(ws, 0, 0, 0, gameMode, calendar), x: 0, y: 0};
+        potion = dailyPotion(ws, gameMode, calendar);
     }
 
     return {type: 'starting_loadout', items: [wand, bomb_wand, potion], x: x, y: y, biome: null};

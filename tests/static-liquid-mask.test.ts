@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { sourceBytes } from './helpers/source-bytes';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import JSZip from 'jszip';
@@ -68,7 +69,7 @@ describe('captured liquid mask provenance and boundaries', () => {
   it('still matches the reviewed material, Lua placement, generator and template sources', async () => {
     for (const check of manifest.sourceChecks) {
       const data = check.archive ? await zip.file(check.path)!.async('uint8array')
-        : readFileSync(new URL(`../${check.path}`, import.meta.url));
+        : sourceBytes(check.path);
       expect(createHash('sha256').update(data).digest('hex'), check.path).toBe(check.sha256);
     }
   });

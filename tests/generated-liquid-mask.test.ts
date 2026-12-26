@@ -39,8 +39,8 @@ vi.mock("noita-telescope-full-pixels/edge_decals.js", async () => {
       ),
   };
 });
-vi.mock("noita-telescope-full-pixels/gl/material_atlas.js", () => ({ getMaterialAtlas: () => ({}), materialTexelRGBA: () => 0 }));
-vi.mock("noita-telescope-full-pixels/gl/engine_resources.js", () => ({ buildMatColorTable: () => ({ data: new Uint8Array() }) }));
+vi.mock("../src/telescope/terrain-material-atlas", () => ({ getMaterialAtlas: () => ({}), materialTexelRGBA: () => 0 }));
+vi.mock("../src/telescope/terrain-material-table", () => ({ buildMatColorTable: () => ({ data: new Uint8Array() }) }));
 import JSZip from "jszip";
 import { createTerrainEdges } from "../src/telescope/terrain-edges";
 import { clearStaticLiquidMask } from "../src/telescope/terrain-composition";

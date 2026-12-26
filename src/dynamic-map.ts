@@ -568,6 +568,7 @@ async function runDynamicMapRequest(
   onSeedResolved?.(seed, isDaily);
 
   let finishInputSample: (() => void) | undefined;
+  let markerScans: ReturnType<typeof connectMarkerScans>;
   try {
     // 0b. Await the probe. Non-daily seeds resolve ~instantly (seed lookups
     // are cached, prefix misses return null immediately). A generation.json
@@ -614,7 +615,6 @@ async function runDynamicMapRequest(
     let saving: Promise<void> | undefined;
     let freshPages: SharedPOIPages | undefined;
     let compiled: WorldInventory | undefined;
-    let markerScans: ReturnType<typeof connectMarkerScans>;
     let parallel = false;
     let recentScenes: ReturnType<typeof restoreRecentSceneBitmaps> | undefined;
     // Daily equipment differs from a normal run of the same seed.
@@ -694,7 +694,9 @@ async function runDynamicMapRequest(
         prewarmParallelWorlds(lightMode ? [0] : undefined);
       }
       const legacyNG = usable && ngPlus > 0 && !usable.biomeData.ngPlusWallCells;
-      if (!usable || legacyNG || !isInstantTerrainEnabled()) {
+      // The compiled worker path starts the render index read together
+      // with layout. Joining it here would put the index ahead of all scans.
+      if ((!usable && !parallel) || legacyNG || !isInstantTerrainEnabled()) {
         await initTelescope({ workerLayout: typeof Worker !== "undefined" });
         if (legacyNG && myToken === generationToken) restoreNGPlusTerrainCells(ngPlus, usable.biomeData);
       }
@@ -704,7 +706,12 @@ async function runDynamicMapRequest(
             console.warn("[DynamicMap] Terrain preparation unavailable:", error));
       return usable;
     });
-    [result] = await Promise.all([generatorReady, assetsReady]);
+    // A confirmed desktop miss can dispatch layout while the immutable
+    // scene pack is inflating. The scanner already joins the scene store
+    // before consuming the results. A hit or fallback still needs its art
+    // here, and an early artwork rejection must end the lookup promptly.
+    const dispatch = generatorReady.then(cached => !cached && parallel ? undefined : assetsReady);
+    [result] = await Promise.all([generatorReady, Promise.race([assetsReady, dispatch])]);
     if (myToken !== generationToken) return null;
     restoreTerrain = !!result;
 
@@ -726,6 +733,8 @@ async function runDynamicMapRequest(
         } : undefined,
       });
       if (myToken !== generationToken) return null;
+      if (parallel) await assetsReady;
+      if (myToken !== generationToken) return null;
       console.log(`[DynamicMap] Generation: ${((performance.now() - t) / 1000).toFixed(2)}s`);
 
       result.worldCacheKey = worldCacheKey;
@@ -744,6 +753,7 @@ async function runDynamicMapRequest(
     // Only marker projection, persistence and search need stable link IDs.
     const feed = parallel && freshPages ? startMarkerFeed(result, signal, freshPages, viewer, compiled && markerScans) : undefined;
     markerScans?.cancel(); // Release any unclaimed lease after a fallback.
+    markerScans = undefined;
     const inventory = compiled ? sendInventoryPages(compiled, signal, feed) : assignPoiIds(result.poisByPW, signal, feed);
     if (parallel) {
       void inventory.catch(() => {}); // Joined by the owning render below.
@@ -906,6 +916,7 @@ async function runDynamicMapRequest(
     }
     return null;
   } finally {
+    markerScans?.cancel(); // Aborted or failed before the marker feed could claim it.
     finishInputSample?.();
     // A superseded request does not own the replacement map's loading state.
     if (myToken === generationToken) onLoadingChange?.(false);

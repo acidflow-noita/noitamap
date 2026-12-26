@@ -50,6 +50,25 @@ it('keeps raw entity variants distinct and resolves them against each atlas', as
   expect(await keys(atlas)).toEqual(['enemy:miner_weak', 'enemy:miner', 'enemy:miner_weak']);
 });
 
+it('keeps the root at offset zero and distinguishes sprite names from serialized layer arrays', async () => {
+  const first: POI = { type: 'entity', entity: 'sheep', x: 5, y: 6 };
+  const display = { ...first, label: 'projected' };
+  const keys = ['enemy:sheep'];
+  const name = JSON.stringify(keys);
+  const item = (spriteKey: MarkerItem['spriteKey']): MarkerItem => ({
+    poi: display, pw: 0, spriteKey, osdX: 5, osdY: 6, w: 7, h: 8,
+  });
+  const records = new MarkerRecords();
+  const source = [item(name), item(keys), item(keys.slice()), item(name)];
+  records.append(source, 0, 0, [first], new WeakMap([[display, first]]));
+  const packed = records.finish([['0,0', 1]], indexMarkerBounds(new Float64Array(16)));
+  expect(packed.sprites).toEqual([name, keys]);
+  expect(packed.patches).toEqual([{ label: 'projected' }]);
+  expect(packed.synthetic).toEqual([]);
+  const restored = await restoreMarkers(packed, [['0,0', [first]]], () => undefined);
+  expect(restored.items).toEqual(source);
+});
+
 it('restores references to the reloaded world, projected contents and synthetic portal targets in draw order', async () => {
   const child: POI = { type: 'entity', entity: 'sheep', x: 12, y: 34 };
   const root: POI = { type: 'enemies', x: 12, y: 34, items: [child] };

@@ -8,13 +8,19 @@ export type WorldKernel = WebAssembly.Exports & {
   output_ptr(): number;
   output_len(): number;
   kernel_version(): number;
+  marker_bounds?(): number;
   trap_mounts?(center: number, bands: number, count: number): number;
   lukki_poses?(width: number, steps: number, count: number): number;
   cave_walk?(state: number, profile: number): number;
+  cave_grid?(state: number, profile: number, mountains: number): number;
+  biome_layout?(seed: number, ng: number, mode: number): number;
+  mountain_edges?(sx: number, sy: number, blendWidth: number, blendHeight: number, stub: number): number;
   clip_grid?(masks: number, planes: number, left: number, top: number, right: number, bottom: number, worldTop: number): number;
   atlas_begin(width: number, height: number): number;
   atlas_layer(x: number, y: number, width: number, height: number): number;
   atlas_finish(): number;
+  scene_atlas?(width: number, height: number, entries: number, colors: number): number;
+  scene_paint?(x: number, y: number, width: number, height: number, bands: number): number;
   pyramid_samples(x: number, y: number, center: number, parameters: number, columns: number): number;
   edge_samples(x: number, y: number, center: number, left: number, top: number, params: number): number;
   scene_bands?(x: number, y: number, width: number, height: number, count: number,
@@ -26,6 +32,7 @@ export type WorldKernel = WebAssembly.Exports & {
   material_grid_begin(rows: number, count: number): number;
   material_grid_copy(width: number, height: number, source: number, dest: number, stride: number, cols: number, rows: number): number;
   material_grid_finish(columns: number, rows: number): number;
+  liquid_runs?(): number;
 };
 
 let active: { kernel: WorldKernel; module: WebAssembly.Module } | undefined;
@@ -34,7 +41,10 @@ export const worldKernel = () => active?.kernel;
 export const worldKernelModule = () => active?.module;
 
 async function loadKernel(bytes: ArrayBuffer) {
-  const { instance, module } = await WebAssembly.instantiate(bytes, {});
+  return validateKernel(await WebAssembly.instantiate(bytes, {}));
+}
+
+function validateKernel({ instance, module }: WebAssembly.WebAssemblyInstantiatedSource) {
   const exports = instance.exports as WorldKernel;
   if (!(exports.memory instanceof WebAssembly.Memory) || exports.kernel_version() !== 1 ||
       !['input_ptr', 'output_ptr', 'output_len', 'material_table', 'material_region', 'material_grid',
@@ -48,6 +58,16 @@ async function loadKernel(bytes: ArrayBuffer) {
 
 export async function instantiateWorldKernel(bytes: ArrayBuffer): Promise<WorldKernel> {
   return (await loadKernel(bytes)).kernel;
+}
+
+/** A helper can receive compiled code directly instead of fetching it again.
+ * Use the same validated instance for the sampler and its nested calls. */
+export function activateWorkerKernel(module: WebAssembly.Module): WorldKernel {
+  if (!active) {
+    active = validateKernel({ module, instance: new WebAssembly.Instance(module) });
+    preparation = Promise.resolve(true);
+  }
+  return active.kernel;
 }
 
 /** This is an optimization. A network failure, older embedded browser or a

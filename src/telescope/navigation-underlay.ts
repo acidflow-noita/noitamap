@@ -1,5 +1,7 @@
 import { NearestTiles } from './nearest-tiles';
+import { desktopInput } from './desktop-input';
 import { FilteredTiles } from './filtered-tiles';
+import { fitSurface, oneToOnePixels, placeSurface } from './navigation-surface';
 import { filtersReducedImages } from './navigation-sprite-shaders';
 import { isLightMode } from '../light-mode';
 import { flyingToPOI } from '../poi-flight';
@@ -12,7 +14,7 @@ const filtering = new WeakMap<object, boolean>();
 function allowTileCache() {
   const nav = globalThis.navigator as Navigator & { deviceMemory?: number };
   return typeof WebGL2RenderingContext !== 'undefined' && !isLightMode() && !!nav &&
-    !nav.maxTouchPoints && nav.hardwareConcurrency >= 4 && (nav.deviceMemory ?? 4) >= 4;
+    (!nav.maxTouchPoints || desktopInput(nav)) && nav.hardwareConcurrency >= 4 && (nav.deviceMemory ?? 4) >= 4;
 }
 function filteredCanvas(viewer: object) {
   let reduced = filtering.get(viewer);
@@ -43,6 +45,8 @@ export class NavigationUnderlay {
   private change = () => { this.cameraChanged = true; };
   private unsupported = false;
   private priorVisibility?: string;
+  private strip?: { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; drawer: any;
+    previous?: Rect; visibility: string };
   private combine = false;
   private reset = () => { this.slow = 0; this.below.viewer.forceRedraw(); };
 
@@ -205,7 +209,75 @@ export class NavigationUnderlay {
     this.idle = requestIdleCallback(step);
   }
 
+  private hideStrip = () => {
+    const strip = this.strip;
+    if (!strip?.previous) return;
+    this.background.style.visibility = strip.visibility;
+    strip.previous = undefined;
+    strip.canvas.remove();
+  };
+
+  /** With published captures the only artwork between sky and terrain
+   * can be a thin row of Mines entrances. Keep CanvasDrawer's exact pixels,
+   * transforms and snapshot surface. Present only that row at 1:1. */
+  private sceneStrip(items: any[]) {
+    const item = items[0], source = item?.source, vp = this.below.viewport;
+    if (items.length !== 1 || !source?.__pixelScenes || source.__worldEdgeDetail || source.navigationBatch
+      || item.opacity !== 1 || item.getRotation?.(true) || item.getFlip?.() || item.getClip?.()
+      || !item.imageToViewportCoordinates || !vp.pixelFromPoint || !this.below._clear
+      || !this.below.context?.getTransform?.().isIdentity || !oneToOnePixels()) return;
+    const point = (x: number, y: number) => vp.pixelFromPoint(item.imageToViewportCoordinates(x, y, true), true);
+    const a = point(0, 0), b = point(source.width, source.height);
+    const { width, height } = this.background;
+    const area = fitSurface(width, height, a.x, a.y, b.x, b.y, 4);
+    // Limit the extra display buffer to 2 MiB and skip dense backgrounds.
+    if (!area || area.width * area.height > 512 * 1024) return;
+    return area;
+  }
+
+  private drawScenes(items: any[], original: Raster) {
+    const area = this.accelerated && !this.transition && this.sceneStrip(items);
+    if (!area) {
+      this.hideStrip();
+      return original.call(this.below, items);
+    }
+    if (!this.strip) {
+      const canvas = document.createElement('canvas'), context = canvas.getContext('2d');
+      if (!context) return original.call(this.below, items);
+      canvas.setAttribute('aria-hidden', 'true');
+      canvas.addEventListener('contextlost', this.hideStrip);
+      this.background.addEventListener('contextlost', this.hideStrip);
+      const drawer = Object.create(this.below);
+      // The first draw clears everything. Later draws need only erase the
+      // previous source footprint. OSD still owns size changes and sketches.
+      drawer._clear = (sketch?: boolean, bounds?: Rect) =>
+        this.below._clear(sketch, bounds ?? (sketch ? undefined : this.strip?.previous));
+      this.strip = { canvas, context, drawer, visibility: '' };
+    }
+    const { canvas, context, drawer } = this.strip;
+    original.call(drawer, items);
+    if (context.isContextLost?.() || this.below.context.isContextLost?.()) return this.hideStrip();
+    const { x, y, width, height } = area;
+    try {
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      context.imageSmoothingEnabled = false;
+      context.globalCompositeOperation = 'copy';
+      context.drawImage(this.background, x, y, width, height, 0, 0, width, height);
+    } catch { return this.hideStrip(); }
+    if (!this.strip.previous) {
+      this.strip.visibility = this.background.style.visibility;
+      canvas.style.cssText = this.background.style.cssText;
+      canvas.style.position = 'absolute'; canvas.style.left = canvas.style.top = '0px';
+      this.background.before(canvas);
+      this.background.style.visibility = 'hidden';
+    }
+    placeSurface(canvas, area);
+    this.strip.previous = area;
+  }
+
   private hide() {
+    this.hideStrip();
     if (this.priorVisibility !== undefined) {
       this.background.style.visibility = this.priorVisibility;
       this.priorVisibility = undefined;
@@ -246,7 +318,8 @@ export class NavigationUnderlay {
     // desktop tile cache has its own limit. The sky sketch belongs to OSD.
     const eligible = !this.unsupported && !document.hidden && pixels >= 1500000 && pixels <= 8 * 1024 * 1024
       && Math.max(width, height) <= 8192 && scale < .5 && !vp.getFlip() && !vp.getRotation(true);
-    if (this.map && (!eligible || width !== this.map.canvas.width || height !== this.map.canvas.height)) this.clear();
+    const screen = this.accelerated ?? this.map?.canvas;
+    if (screen && (!eligible || width !== screen.width || height !== screen.height)) this.clear();
     if (!eligible) return original.call(this.below, items);
     const expected = this.below._calculateCanvasSize();
     if (expected.x !== width || expected.y !== height) {
@@ -286,7 +359,7 @@ export class NavigationUnderlay {
         this.bounds = undefined;
         try {
           original.call(map, layers.slice(0, split));
-          this.accelerated?.finish();
+          this.accelerated?.finish(oneToOnePixels());
         } catch (error) {
           if (!this.accelerated) throw error;
           this.softwareOnly = true;
@@ -294,7 +367,7 @@ export class NavigationUnderlay {
           return original.call(this.below, items);
         }
         if (this.sky) this.sky.style.display = this.bounds ? 'block' : 'none';
-        original.call(this.below, layers.slice(split));
+        this.drawScenes(layers.slice(split), original);
         // Keep the original biome raster and submit both layers on the
         // same animation tick. A transferred canvas can trail the camera.
         if (this.combine) map.context.drawImage(this.background, 0, 0);
@@ -316,7 +389,8 @@ export class NavigationUnderlay {
 
   snapshot(ctx: Target) {
     if (!this.visible) return;
-    ctx.drawImage(this.map.canvas, 0, 0);
+    if (this.accelerated) this.accelerated.snapshot(ctx);
+    else ctx.drawImage(this.map.canvas, 0, 0);
     if (this.sky && this.bounds) {
       const { x, y, width, height } = this.bounds;
       ctx.save();
@@ -331,6 +405,12 @@ export class NavigationUnderlay {
     this.starting = this.cameraChanged = false;
     this.cancelWarmup();
     this.hide();
+    if (this.strip) {
+      this.background.removeEventListener('contextlost', this.hideStrip);
+      this.strip.canvas.removeEventListener('contextlost', this.hideStrip);
+      this.strip.canvas.width = this.strip.canvas.height = 0;
+      this.strip = undefined;
+    }
     if (this.map) {
       this.map.canvas.removeEventListener('contextrestored', this.reset);
       if (this.accelerated) {

@@ -1,3 +1,5 @@
+import { fitSurface, placeSurface, type NavigationSurface } from './navigation-surface';
+
 // At fractional scales the software canvas can interpolate a reduction
 // even with smoothing disabled. Use its own sample positions, including
 // the subpixel coverage at the edge of each overlapping OSD tile.
@@ -124,6 +126,13 @@ const retired = new WeakMap<object, { tiles: FilteredTiles; timer: ReturnType<ty
 /** Cache only immutable, opaque tiles. A new frame always uses OSD's
  * current tiles, order and bounds, including partial resolution changes. */
 export class FilteredTiles {
+  // The camera and both sample tables always cover the full drawer. Only
+  // the backing store presented by the browser may be smaller.
+  readonly width: number;
+  readonly height: number;
+  private left = 0;
+  private top = 0;
+  private fullStyle?: string;
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;
   private axes: WebGLTexture;
@@ -144,8 +153,8 @@ export class FilteredTiles {
     if (prior) {
       clearTimeout(prior.timer);
       retired.delete(viewer);
-      const { canvas, gl } = prior.tiles;
-      if (canvas.width === width && canvas.height === height && !gl.isContextLost()) return prior.tiles;
+      const { tiles } = prior;
+      if (tiles.width === width && tiles.height === height && !tiles.gl.isContextLost()) return tiles;
       prior.tiles.destroy();
     }
     if (reuseOnly) return;
@@ -158,6 +167,7 @@ export class FilteredTiles {
   // removed. Transfer the textures, never the old camera or its pixels.
   retire(viewer: object) {
     this.canvas.remove();
+    this.restoreStyle();
     this.begin();
     if (this.gl.isContextLost() || retired.has(viewer)) return this.destroy();
     const timer = setTimeout(() => { retired.delete(viewer); this.destroy(); }, 2500);
@@ -166,6 +176,8 @@ export class FilteredTiles {
 
   private constructor(readonly canvas: HTMLCanvasElement) {
     const { width, height } = canvas;
+    this.width = width;
+    this.height = height;
     this.horizontal = new FilteredAxis(false, width);
     this.vertical = new FilteredAxis(true, height);
     // A 2:1 reduction can need four source pixels per device pixel plus
@@ -250,7 +262,7 @@ export class FilteredTiles {
   }
 
   add(image: HTMLCanvasElement, x: number, y: number, w: number, h: number, width: number, height: number) {
-    if (x >= this.canvas.width || y >= this.canvas.height || x + w <= 0 || y + h <= 0) return;
+    if (x >= this.width || y >= this.height || x + w <= 0 || y + h <= 0) return;
     if (!(w > 0 && h > 0 && width === image.width && height === image.height)) throw Error('Unsupported tile region');
     const handle = this.upload(image);
     const reduced = w < width && h < height;
@@ -260,8 +272,51 @@ export class FilteredTiles {
       right: Math.ceil(x + w), bottom: Math.ceil(y + h), width, height, col, row });
   }
 
-  finish() {
+  private restoreStyle() {
+    if (this.fullStyle === undefined) return;
+    this.canvas.style.cssText = this.fullStyle;
+    this.fullStyle = undefined;
+  }
+
+  /** Include every tile's rasterized footprint and one pixel at the edges. */
+  private fit(oneToOne: boolean) {
+    const { width, height, canvas, gl } = this;
+    let area: NavigationSurface | undefined;
+    if (oneToOne && this.queue.length) {
+      let l = width, t = height, r = 0, b = 0;
+      for (const tile of this.queue) {
+        l = Math.min(l, tile.x); t = Math.min(t, tile.y);
+        r = Math.max(r, tile.right); b = Math.max(b, tile.bottom);
+      }
+      area = fitSurface(width, height, l, t, r, b, 1);
+    }
+    const w = area?.width ?? width, h = area?.height ?? height, left = area?.x ?? 0, top = area?.y ?? 0;
+    const resize = canvas.width !== w || canvas.height !== h;
+    if (!resize && left === this.left && top === this.top && !!area === (this.fullStyle !== undefined)) return;
+    if (resize) {
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+      if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) throw Error('Tile surface resize failed');
+    }
+    if (area) {
+      const style = canvas.style;
+      this.fullStyle ??= style.cssText;
+      style.position = 'absolute'; style.left = style.top = '0px';
+      placeSurface(canvas, area);
+    } else this.restoreStyle();
+    this.left = left; this.top = top;
+    // Move the viewport by whole pixels without changing vertex projection.
+    // WebGL measures its vertical origin from the bottom of the surface.
+    gl.viewport(-left, top + h - height, width, height);
+  }
+
+  snapshot(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) {
+    ctx.drawImage(this.canvas, this.left, this.top);
+  }
+
+  finish(oneToOne = false) {
     const gl = this.gl, u = this.uniforms;
+    this.fit(oneToOne);
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (this.queue.length) {
       // Submit all the row and column choices together, before sampling.
@@ -271,9 +326,11 @@ export class FilteredTiles {
       gl.activeTexture(gl.TEXTURE0);
       if (this.uploaded && gl.getError() !== gl.NO_ERROR) throw Error('Tile upload failed');
       this.uploaded = false;
+      // Recover the original axis indices from local gl_FragCoord.
+      const rowOffset = this.top + this.canvas.height - this.height;
       for (const tile of this.queue) {
         gl.bindTexture(gl.TEXTURE_2D, tile.handle);
-        gl.uniform2i(u.axis, tile.col, tile.row);
+        gl.uniform2i(u.axis, tile.col + this.left, tile.row + rowOffset);
         gl.uniform4f(u.area, tile.x, tile.y, tile.right, tile.bottom);
         gl.uniform2f(u.size, tile.width, tile.height);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

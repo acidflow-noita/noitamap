@@ -11,7 +11,11 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'guessr-background-'));
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
-afterEach(async () => { vi.restoreAllMocks(); await rm(directory, { recursive: true, force: true }); });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  if (process.platform === 'win32') sharp.cache(false);
+  await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+});
 
 it('preserves exact native terrain, restores static scenery through transparency and retains the background edge', async () => {
   const capture: PyramidGeometry = { width: 1536, height: 2048, originX: 0, originY: 0, tileSize: 512, overlap: 2, maxLevel: 11 };

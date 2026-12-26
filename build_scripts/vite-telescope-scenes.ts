@@ -1,3 +1,4 @@
+import { placementInput } from "./placement-catalog.ts";
 import type { Plugin } from "vite";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -39,25 +40,41 @@ export function createSceneInputs(root: string, archives?: { read(): Promise<Ass
 export function telescopeScenesPlugin(root: string, inputs = createSceneInputs(root)): Plugin {
   const name = "virtual:noitamap-scene-assets",
     internal = "\0" + name,
+    scanner = resolve(root, 'src/worldgen/full-scanner.ts'),
+    placements = "virtual:noitamap-placement-catalog",
     identity = "virtual:noitamap-telescope-asset-identity";
   let command = "build";
   let worker = false;
+  let placementWorker = false;
+  let catalogFallback = false;
   return {
     name: "noitamap-prepared-scenes",
+    // Resolve the production source before Vite finds the physical no-data fallback.
+    enforce: "pre",
+    options(options) {
+      catalogFallback = false;
+      const input = options.input;
+      const entries = typeof input === 'string' ? [input] : Array.isArray(input) ? input : Object.values(input ?? {});
+      placementWorker = command === 'build' && entries.length === 1 &&
+        resolve(entries[0]) === resolve(root, 'src/telescope/pw-worker.ts');
+    },
     configResolved(config) {
       command = config.command;
       worker = config.isWorker;
     },
     buildStart() { if (!worker) inputs.invalidate(); },
     watchChange() { inputs.invalidate(); },
-    resolveId(id) {
+    resolveId(id, importer) {
       if (id === name) return internal;
       if (id === identity) return "\0" + identity;
+      if (placementWorker && id === './placement-source' && importer && resolve(importer) === scanner)
+        return "\0" + placements;
     },
     async load(id) {
+      const catalog = id === "\0" + placements;
       // Scene preparation itself imports the data bridge. This identity must
       // be available before the prepared pack/manifest exists.
-      if (id !== internal && id !== "\0" + identity) return;
+      if (!catalog && id !== internal && id !== "\0" + identity) return;
       const { fingerprint, files, wrapsCaveTexture } = await inputs.read();
       for (const file of files) this.addWatchFile(file);
       if (id === "\0" + identity)
@@ -81,7 +98,7 @@ export function telescopeScenesPlugin(root: string, inputs = createSceneInputs(r
           "Prepared Telescope scene assets are stale. Run npm run prepare-telescope-scenes.",
         );
       const urls: string[] = [];
-      for (const key of ["full", "approx", "pixels"]) {
+      for (const key of catalog ? ["full"] : ["full", "approx", "pixels"]) {
         const pack = manifest.packs[key];
         if (!pack || pack.file !== `${key}.bin.gz`)
           throw new Error("Invalid prepared scene asset manifest");
@@ -90,15 +107,37 @@ export function telescopeScenesPlugin(root: string, inputs = createSceneInputs(r
         if (createHash("sha256").update(source).digest("hex") !== pack.sha256)
           throw new Error("Prepared scene asset checksum mismatch");
         this.addWatchFile(path);
+        // Only the dedicated placement worker can opt out of painting masks.
+        // The original checked asset remains available for all fallbacks.
+        if (catalog) {
+          const packed = placementInput(source, pack, fingerprint);
+          if (!packed) {
+            catalogFallback = true;
+            return 'export default undefined;';
+          }
+          const decode = resolve(root, 'src/worldgen/placement-catalog.ts');
+          return `import { placementCatalog } from ${JSON.stringify(decode)};
+            export default () => placementCatalog(${JSON.stringify(packed)});`;
+        }
+        // Share the scanner's dynamic import so this adds no request, even on a cold start.
+        const loadPlacement = placementWorker && key === 'full'
+          ? `, loadPlacement: () => import(${JSON.stringify(scanner)}).then(m => m.loadPlacementCatalog?.())`
+          : '';
         const url =
           command === "serve"
             ? JSON.stringify(`/@fs/${path}`)
             : `import.meta.ROLLUP_FILE_URL_${this.emitFile({ type: "asset", name: `telescope-scenes-${key}.bin.gz`, source })}`;
         urls.push(
-          `${JSON.stringify(key)}: { url: ${url}, scenes: ${pack.scenes}, bytes: ${pack.packedBytes} }`,
+          `${JSON.stringify(key)}: { url: ${url}, scenes: ${pack.scenes}, bytes: ${pack.packedBytes}${loadPlacement} }`,
         );
       }
       return `export const provenance = ${JSON.stringify(manifest.provenance)}; export const packs = { ${urls.join(",")} };`;
+    },
+    generateBundle(_options, bundle) {
+      if (!placementWorker || catalogFallback) return;
+      const emitted = Object.values(bundle).some(file => file.type === 'chunk' &&
+        file.modules['\0' + placements]?.renderedLength > 0);
+      if (!emitted) this.error('Missing placement catalogue in the full scanner worker');
     },
   };
 }

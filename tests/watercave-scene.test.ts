@@ -31,7 +31,7 @@ it.each([true, false])('paints all five real layouts and preserves their cache w
         preserveEntrySignatures: 'strict', output: { entryFileNames: 'fixture.js', manualChunks: () => undefined } } } });
     const result: any = await new Promise((done, reject) => {
       const worker = new Worker(resolve(root, 'tests/helpers/watercave-scene-worker.mjs'), {
-        workerData: { root, bundle, fullPixels, previewPath: `/tmp/noitamap-watercave-rendered-${fullPixels}.png` }, stdout: true, stderr: true,
+        workerData: { root, bundle, fullPixels, previewPath: resolve(bundle, `noitamap-watercave-rendered-${fullPixels}.png`) }, stdout: true, stderr: true,
       });
       let result: any, logs = '';
       for (const stream of [worker.stdout, worker.stderr]) stream!.on('data', data => { logs = (logs + data).slice(-8000); });

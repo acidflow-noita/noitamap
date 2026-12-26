@@ -1,6 +1,4 @@
 import { snapshotWorkerScenes } from "../../src/telescope/worker-scenes";
-import { installTelescopeShim } from "../../src/telescope/telescope-dom-shim";
-import { installFetchInterceptor } from "../../src/telescope/telescope-data-bridge";
 import { setFullPixelTerrainForBake } from "../../src/renderer_settings";
 
 /** Generate real worker inputs from shipped PNGs/archives, not mocked POIs. */
@@ -11,9 +9,7 @@ export async function generateFixture(
   { gameMode = "normal", ngPlus = 0 } = {},
 ) {
   setFullPixelTerrainForBake(fullPixels);
-  installTelescopeShim();
-  installFetchInterceptor(fullPixels);
-  const { biome, tiles, config, png, scanner, settings, scenes, unlocks } =
+  const { biome, generateBiomeTiles, config, png, scanner, settings, scenes, unlocks } =
     fullPixels
       ? await import("./full-pixel-generation-exports")
       : await import("./legacy-generation-exports");
@@ -50,7 +46,7 @@ export async function generateFixture(
   const biomeData = biome.generateBiomeData(seed, ngPlus, gameMode, base.data, w, h);
   for (let i = 0; i < biomeData.pixels.length; i++)
     biomeData.pixels[i] = (biomeData.pixels[i] | 0xff000000) >>> 0;
-  const layers = await tiles.generateBiomeTiles(
+  const layers = await generateBiomeTiles(
     biomeData.pixels,
     w,
     h,

@@ -2,6 +2,7 @@ import { canonicalEntityId } from './entity-canonical';
 import { usesDustAnimation } from '../portals/card-data';
 import { visitSpawnMembers } from './generation-page';
 import { indexMarkerBounds } from './marker-bounds';
+import type { WorldKernel } from './world-kernel';
 import { markerAnchor, memberTemplate, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
 import { MarkerRecords, type PackedMarkers } from './marker-records';
 import { readMarkerTransfer, type MarkerTransfer } from './marker-transfer';
@@ -18,6 +19,7 @@ export class MarkerStream {
   readonly trapRows: number[] = [];
   readonly lukkiRows: number[] = [];
   private species = new Map<string, Species>();
+  private anchors: (AtlasEntry | null)[] = [];
   private count = 0;
   private coords: Float64Array;
   private refs: Int32Array;
@@ -89,7 +91,10 @@ export class MarkerStream {
     if (i === this.coords.length) this.grow();
     this.count++;
     const r = this.refs, c = this.coords, b = this.bounds;
-    const anchor = markerAnchor(Array.isArray(key) ? key[0] : key, this.atlas);
+    let anchor = this.anchors[sprite];
+    if (anchor === undefined) {
+      anchor = this.anchors[sprite] = markerAnchor(Array.isArray(key) ? key[0] : key, this.atlas) ?? null;
+    }
     // Packed horde members bypass addMarkerItem. Snap the pose before
     // indexing it, keeping the original POI coordinates and shared ID.
     if (anchor?.lukki) {
@@ -117,5 +122,5 @@ export class MarkerStream {
   }
   coordinates() { return this.coords.slice(0, this.count * 6); }
   references() { return this.refs.slice(0, this.count * 6); }
-  index() { return indexMarkerBounds(this.bounds.subarray(0, this.count * 4)); }
+  index(engine?: WorldKernel) { return indexMarkerBounds(this.bounds.subarray(0, this.count * 4), engine); }
 }

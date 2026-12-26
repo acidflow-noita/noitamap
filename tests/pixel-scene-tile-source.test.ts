@@ -83,6 +83,80 @@ function referenceTile(f: ReturnType<typeof fixture>, level: number, x: number, 
 }
 
 describe("scene artwork tiles through native canvas and installed OSD loader", () => {
+  it('reuses the first exact scene without capturing later artwork or covering a live edge update', () => {
+    const previous = globalThis.OffscreenCanvas;
+    vi.stubGlobal('OffscreenCanvas', class {
+      constructor(width: number, height: number) {
+        return Object.assign(createCanvas(width, height), { addEventListener: vi.fn() });
+      }
+    });
+    const image = createCanvas(4, 4), ink = image.getContext('2d');
+    ink.fillStyle = '#3697bc9a'; ink.fillRect(0, 0, 4, 4);
+    const items: SceneTileItem[] = Array.from({ length: 2050 }, (_, i) => ({
+      osdX: (i % 64) * 5, osdY: Math.floor(i / 64) * 5, w: 4, h: 4, sceneKey: 'art',
+    }));
+    const room = vi.fn((ctx: CanvasRenderingContext2D, x: number, y: number) => {
+      ctx.fillStyle = '#ca79dd71'; ctx.fillRect(x, y, 4, 4);
+    });
+    items[24].drawRoom = room;
+    let ready = false, border = false, color = '#ff2277', dx = .375;
+    const edges = {
+      bounds: { left: 0, top: 0, right: 340, bottom: 180 },
+      hasVisibleDetail: () => false, ready: () => ready,
+      borders: {
+        get revision() { return border ? 1 : 0; },
+        regions: [{ left: -20, top: -20, right: 25, bottom: 25 }, { left: -5, top: -5, right: 25, bottom: 25 }],
+        ready: () => border,
+        viewport(ctx: CanvasRenderingContext2D) {
+          if (border) { ctx.fillStyle = '#aec321'; ctx.fillRect(30, 30, 45, 45); }
+        },
+      },
+      viewport(ctx: CanvasRenderingContext2D) { ctx.fillStyle = color; ctx.fillRect(92, 90, 18, 10); },
+      dispose() {},
+    } as unknown as WorldEdgeDetail;
+    const { source } = createPixelSceneTileSource({ generationId: 9, items, edges, redraw: vi.fn(),
+      canDraw: () => ready, bitmapByKey: new Map([['art', image as unknown as ImageBitmap]]) });
+    const view = createCanvas(112, 70).getContext('2d');
+    const item = { opacity: 1, imageToViewportCoordinates: (x: number, y: number) => ({ x, y }) };
+    const viewport = { pixelFromPoint: ({ x, y }: { x: number; y: number }) => ({ x: x * .25 + dx, y: y * .25 - .125 }) };
+    function paint(first = true) {
+      view.clearRect(0, 0, 112, 70);
+      const draw = () => source.__drawViewport(view, item, viewport);
+      if (first) source.__paintSceneSurface(view, draw);
+      else draw();
+      return hash(view);
+    }
+    try {
+      const empty = paint();
+      expect(room).not.toHaveBeenCalled();
+      ready = true;
+      const pending = paint(false);
+      expect(paint()).toBe(pending);
+      expect(paint()).toBe(pending);
+      expect(room).toHaveBeenCalledTimes(2);
+      border = true;
+      const reference = paint();
+      expect(reference).not.toBe(pending);
+      expect(room).toHaveBeenCalledTimes(2);
+      view.fillStyle = 'red'; view.fillRect(0, 0, 112, 70);
+      expect(paint()).toBe(reference);
+      expect(room).toHaveBeenCalledTimes(2);
+      color = '#5533cc';
+      const changed = paint();
+      expect(changed).not.toBe(reference);
+      expect(room).toHaveBeenCalledTimes(2);
+      expect(changed).toBe(paint(false));
+      dx += .4;
+      expect(paint()).toBe(paint(false));
+      expect(room).toHaveBeenCalledTimes(5);
+      ready = false;
+      expect(paint()).toBe(empty);
+      expect(source.__sceneFrameReady(112, 70)).toBe(false);
+      source.destroy();
+      expect(paint()).toBe(empty);
+    } finally { source.destroy(); vi.stubGlobal('OffscreenCanvas', previous); }
+  });
+
   it('keeps earlier overlapping sprites behind a material room during viewport and tile draws', async () => {
     const bitmapByKey = new Map<string, ImageBitmap>();
     const items: SceneTileItem[] = [];
@@ -135,6 +209,8 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
       setNavigation() {}, ready: () => true,
       bounds: { left: 0, top: 0, right: 3000, bottom: 1000 },
       borders: {
+        revision: 0,
+        regions: [],
         ready: () => true,
         contains: b => edge.x >= b.left && edge.x < b.right && edge.y >= b.top && edge.y < b.bottom,
         viewport() {}, dispose() {},

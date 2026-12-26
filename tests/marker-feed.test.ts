@@ -85,8 +85,26 @@ it.each([false, true])('matches the full worker and preserves snapshot pages (sk
   expect(early.table!.references).toStrictEqual(ordinary.table!.references);
   expect(early.table!.coordinates).toStrictEqual(ordinary.table!.coordinates);
   expect(new Uint8Array(early.index.data)).toStrictEqual(new Uint8Array(ordinary.index.data));
+  // Both worker feeds can now write directly to the compact table. Keep an
+  // independent full-object reference for sprite order and exact hit tests.
+  vi.stubGlobal('Worker', undefined);
+  const local = await api.buildMarkerIndex(result, controller.signal);
+  expect(local.table).toBeUndefined();
+  expect(ordinary.items).toStrictEqual(local.items);
+  expect(Buffer.compare(Buffer.from(ordinary.index.data), Buffer.from(local.index.data))).toBe(0);
   controller.abort();
   expect(terminate).not.toHaveBeenCalled();
+});
+
+it('never publishes an ordinary worker table after a bad group even when finish is already queued', async () => {
+  const sent = vi.spyOn(self, 'postMessage');
+  const send = (data: unknown) => self.onmessage!({ data } as MessageEvent);
+  await send({ type: 'start', atlas, groups: [['0,0', 1]], seed: 1, worldCenter: 0, worldSize: 1,
+    skipCreatures: false, part: 'markers' });
+  await send({ type: 'group', group: 2, pw: 0, offset: 0, batch: [] });
+  await send({ type: 'finish', portals: [] });
+  expect(sent).toHaveBeenCalledTimes(1);
+  expect(sent.mock.calls[0][0]).toHaveProperty('error');
 });
 
 it('retires a cancelled feed without returning partial work to the pool', async () => {
@@ -133,6 +151,51 @@ it.each([false, true])('joins out-of-order direct scans with the same marker ord
   expect(new Uint8Array(direct.index.data)).toStrictEqual(new Uint8Array(reference.index.data));
   expect(terminate).not.toHaveBeenCalled();
   controller.abort();
+});
+
+it.each([false, true])('projects a ready prefix without publishing before the last check (bad last packet %s)', async bad => {
+  const { MarkerStream } = await import('../src/telescope/marker-member');
+  const project = vi.spyOn(MarkerStream.prototype, 'project');
+  const result = world(), groups = Object.entries(result.poisByPW);
+  const pages = sharePOIPages(result.poisByPW), controller = new AbortController();
+  const scans = api.connectMarkerScans(result.seed, result.worldCenter, [0, -1, 1], controller.signal)!;
+  try {
+    await assignPoiIds(result.poisByPW, controller.signal);
+    const send = (i: number, invalid = false) => {
+      const [key, rows] = groups[i];
+      const packet = [];
+      for (let offset = 0; offset < rows.length; offset += PAGE_ITEMS) packet.push(pages(key, offset));
+      scans.ports[i].onmessage = () => scans.ports[i].close();
+      scans.ports[i].postMessage({ seed: invalid ? result.seed + 1 : result.seed,
+        pw: parseInt(key), count: rows.length, pages: packet });
+    };
+    send(0);
+    send(2);
+    await vi.waitFor(() => expect(project).toHaveBeenCalledTimes(2));
+    expect(project.mock.calls.map(call => [call[1], call[5]])).toEqual([['0,0', 0], ['0,0', PAGE_ITEMS]]);
+    expect(workers.release).not.toHaveBeenCalled();
+    const feed = api.startMarkerFeed(result, controller.signal, pages, undefined, scans);
+    await assignPoiIds(result.poisByPW, controller.signal, feed);
+    // Make the retry use the independent local path. The fake worker
+    // represents one lease, and cannot be reused after an error.
+    if (bad) vi.stubGlobal('Worker', undefined);
+    const index = api.buildMarkerIndex(result, controller.signal, pages);
+    send(1, bad);
+    const ready = await index;
+    // An untrusted late packet discards the whole prefix, including the
+    // two earlier batches. No partial projection can be adopted.
+    expect(terminate).toHaveBeenCalledTimes(bad ? 1 : 0);
+    expect(workers.release).toHaveBeenCalledTimes(bad ? 0 : 1);
+    expect(Boolean(ready.table)).toBe(!bad);
+    const reference = await api.buildMarkerIndex(result, controller.signal, sharePOIPages(result.poisByPW));
+    expect(ready.items).toStrictEqual(reference.items);
+    expect(ready.table?.references).toStrictEqual(reference.table?.references);
+    expect(new Uint8Array(ready.index.data)).toStrictEqual(new Uint8Array(reference.index.data));
+  } finally {
+    controller.abort();
+    for (const port of scans.ports) port.close();
+    project.mockRestore();
+  }
 });
 
 it('retires an unclaimed scan worker when a same-seed request is superseded', () => {

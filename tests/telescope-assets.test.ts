@@ -14,7 +14,7 @@ vi.mock("../src/renderer_settings", () => ({
 }));
 vi.mock("virtual:noitamap-telescope-asset-identity", () => ({ provenance: "test-assets-v1" }));
 import { getFromZipFirst } from "../src/telescope/zip-extraction-shim";
-import { installFetchInterceptor } from "../src/telescope/telescope-data-bridge";
+import { fetchWorldAsset, prefetchMaterialAtlas } from "../src/worldgen/terrain-assets";
 
 afterEach(() => {
   archives.clear();
@@ -185,11 +185,9 @@ describe("repaired asset paths use real authored pixels", () => {
         async (url: string) => new Response(await readFile(new URL(url))),
       );
       vi.stubGlobal("fetch", original);
-      vi.stubGlobal("window", globalThis);
-      installFetchInterceptor(false);
       const [direct, viaFetch] = await Promise.all([
         getFromZipFirst(`./data/${path}`),
-        window.fetch(`./data/${path}`),
+        fetchWorldAsset(`./data/${path}`),
       ]);
       const bytes = await direct.arrayBuffer();
       expect(new Uint8Array(await viaFetch.arrayBuffer())).toEqual(
@@ -277,37 +275,50 @@ describe("asset extraction and failure handling", () => {
     expect(extract).toHaveBeenCalledTimes(2);
   });
 
-  it("does not stack fetch wrappers and keeps HEAD/abort behavior", async () => {
+  it("keeps HEAD and abort local without changing fetch", async () => {
     archives.set(
       "main",
       new JSZip().file("data/test.png", new Uint8Array([1, 2])),
     );
     const original = vi.fn();
     vi.stubGlobal("window", { fetch: original });
-    installFetchInterceptor(false);
-    const wrapped = window.fetch;
-    installFetchInterceptor(true);
-    expect(window.fetch).toBe(wrapped);
-    const head = await window.fetch("./data/test.png", { method: "HEAD" });
+    vi.stubGlobal("fetch", original);
+    const head = await fetchWorldAsset("./data/test.png", { method: "HEAD" });
     expect(await head.text()).toBe("");
     expect(head.headers.get("Content-Length")).toBe("2");
     await expect(
-      window.fetch("./data/test.png", { signal: AbortSignal.abort() }),
+      fetchWorldAsset("./data/test.png", { signal: AbortSignal.abort() }),
     ).rejects.toThrow();
     expect(original).not.toHaveBeenCalled();
+    expect(window.fetch).toBe(original);
+  });
+
+  it("never falls back to network for untrusted or missing paths", async () => {
+    const download = vi.fn();
+    vi.stubGlobal("fetch", download);
+    for (const path of ["https://example.invalid/data/material_atlas.bin", "//x/data/test.png",
+      "./data/../test.png", "./data/a/./test.png", "data/%2e%2e/test.png", "data/a//b"]) {
+      await expect(fetchWorldAsset(path)).rejects.toThrow("Invalid world asset");
+    }
+    await expect(fetchWorldAsset("./data/test.png", { method: "POST" })).rejects.toThrow("Read-only");
+    expect((await fetchWorldAsset("./data/unknown.png")).status).toBe(404);
+    expect(download).not.toHaveBeenCalled();
   });
 
   it("shares the packaged scene atlas across approximate and full-pixel rendering", async () => {
     const original = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(new Uint8Array([4, 0, 255])));
     vi.stubGlobal("window", { fetch: original });
-    installFetchInterceptor(false);
-    const one = await window.fetch("../data/material_atlas.bin");
-    installFetchInterceptor(true);
-    const two = await window.fetch("../data/material_atlas.bin");
+    vi.stubGlobal("fetch", original);
+    const one = await fetchWorldAsset("../data/material_atlas.bin");
+    const two = await fetchWorldAsset("./data/material_atlas.bin");
+    expect(globalThis.fetch).toBe(original);
     expect(new Uint8Array(await one.arrayBuffer())).toEqual(new Uint8Array([4, 0, 255]));
     expect(new Uint8Array(await two.arrayBuffer())).toEqual(new Uint8Array([4, 0, 255]));
     expect(original).toHaveBeenCalledOnce();
     expect(original.mock.calls[0][0]).toContain("noitamap_revision=test-assets-v1");
+    expect(original.mock.calls[0][1]?.cache).toBe("force-cache");
+    await prefetchMaterialAtlas();
+    expect(original).toHaveBeenCalledTimes(2); // only the missing metadata
   });
 });
 describe("engine artwork archive paths", () => {
@@ -331,11 +342,11 @@ describe("engine artwork archive paths", () => {
         throw new Error("Unexpected network fallback");
       });
       vi.stubGlobal("window", { fetch: fetchOriginal });
-      if (viaFetch) installFetchInterceptor(true);
+      vi.stubGlobal("fetch", fetchOriginal);
       const read = async (path: string) =>
         new Uint8Array(
           await (
-            await (viaFetch ? window.fetch(path) : getFromZipFirst(path))
+            await (viaFetch ? fetchWorldAsset(path) : getFromZipFirst(path))
           ).arrayBuffer(),
         );
       expect(

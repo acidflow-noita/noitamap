@@ -41,7 +41,8 @@ import { GOLD_ROOM_REPAIR_KEY, isCapturedGoldRoom, capturedGoldRepairs } from '.
 import type { TerrainSceneData, TerrainSceneSource } from "./terrain-scenes";
 import { questMoonEffect } from './quest-moon';
 import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-metadata";
-import { loadTelescopeModules } from "./load-telescope";
+import { loadWorldArt } from '../worldgen/art';
+import { getWorldSize, getWorldCenter } from '../worldgen/biome-layout';
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
 import { getWorldMaterialGrid, hasEarlyMaterialGrid, prepareInstantTerrain, primeSavedClip } from './instant-terrain-backend';
 import { installViewportLayerDrawing } from './instant-terrain-viewport';
@@ -88,12 +89,9 @@ import {
   ensurePixelSceneData,
   getAllPixelSceneKeys,
   tryWorldClip,
-  TILE_OVERLAY_COLORS,
 } from './telescope-adapter';
 import { getDataZip, getZip } from '../data-archive';
 import { readTelescopeAsset } from './telescope-assets';
-import { installTelescopeShim } from './telescope-dom-shim';
-import { installFetchInterceptor, installImageSrcInterceptor } from './telescope-data-bridge';
 import { decodePngToRgba, rgbaToPngBlobUrl, rgbaToPngBlob } from './png-decode';
 import { readWandFrame } from './wand-frame';
 import { decodeSceneBitmap } from './scene-bitmap-storage';
@@ -191,13 +189,9 @@ function getSpellName(id: string): string {
   return _spellNameById.get(id) ?? _spellNameById.get(id.toUpperCase()) ?? id;
 }
 
-let CHUNK_SIZE: number;
-let BIOME_CONFIG: any;
 let GENERATOR_CONFIG: any;
 let TILE_FOREGROUND_COLORS: any;
-let BIOME_COLOR_LOOKUP: any;
 let createTileOverlaysCheap: any;
-let getWorldSize: any;
 /** Set only when the aliased telescope fork ships js/gl/ (vitaminmoo render-perf). */
 // A baked Daily never creates a native pyramid. Avoid importing the engine
 // and all its material tables just to run an empty cleanup handler.
@@ -344,29 +338,12 @@ export async function getRotatedWandSprite(spriteName: string): Promise<{ url: s
 async function ensureTelescopeModules(): Promise<void> {
   if (_telescopeModulesLoaded) return;
 
-  // Install interceptors before module evaluation even on a cached map.
   // The interactive renderer has a small index for its opening images.
   // Other file readers open the complete catalog on first use.
   if (!isInstantTerrainEnabled()) await getDataZip();
-  installTelescopeShim({
-    clearSpawnPixels: true,
-    recolorMaterials: true,
-    enableEdgeNoise: true,
-    fixHolyMountainEdgeNoise: true,
-  });
-  installFetchInterceptor();
-  installImageSrcInterceptor();
 
-  const telescope = await loadTelescopeModules();
-  const constantsMod = telescope.constantsMod;
-  const biomeMod = telescope.biomeGenMod;
-  const genMod = telescope.genConfigMod;
-  const imageMod = telescope.imageProcessingMod;
-  const utilsMod = telescope.utilsMod;
-  const settingsMod = telescope.settingsMod;
-
-  // Push our settings into telescope's centralized appSettings object
-  settingsMod.updateSettings({
+  const art = await loadWorldArt();
+  art.updateSettings({
     clearSpawnPixels: true,
     recolorMaterials: true,
     enableEdgeNoise: true,
@@ -378,22 +355,16 @@ async function ensureTelescopeModules(): Promise<void> {
     showEnemies: true,
   });
 
-  CHUNK_SIZE = constantsMod.CHUNK_SIZE;
-  BIOME_CONFIG = biomeMod.BIOME_CONFIG;
-  GENERATOR_CONFIG = genMod.GENERATOR_CONFIG;
-  TILE_FOREGROUND_COLORS = imageMod.TILE_FOREGROUND_COLORS;
-  BIOME_COLOR_LOOKUP = imageMod.BIOME_COLOR_LOOKUP;
-  createTileOverlaysCheap = imageMod.createTileOverlaysCheap;
-  getWorldSize = utilsMod.getWorldSize;
+  GENERATOR_CONFIG = art.GENERATOR_CONFIG;
+  TILE_FOREGROUND_COLORS = art.TILE_FOREGROUND_COLORS;
+  createTileOverlaysCheap = art.createTileOverlaysCheap;
 
-  if (useRenderPerfGeneration() && telescope.glTerrainMod?.GLTerrainRenderer) {
+  if (useRenderPerfGeneration() && art.GLTerrainRenderer) {
     glTerrainDeps = {
       tryWorldClip,
-      GLTerrainRenderer: telescope.glTerrainMod.GLTerrainRenderer,
-      initMaterialAtlas: telescope.materialAtlasMod.initMaterialAtlas,
-      getWorldCenter: utilsMod.getWorldCenter,
-      getWorldSize: utilsMod.getWorldSize,
-      GENERATOR_CONFIG: genMod.GENERATOR_CONFIG,
+      GLTerrainRenderer: art.GLTerrainRenderer,
+      initMaterialAtlas: art.initMaterialAtlas,
+      getWorldCenter, getWorldSize, GENERATOR_CONFIG,
     };
   }
 

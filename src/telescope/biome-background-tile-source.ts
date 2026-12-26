@@ -26,6 +26,15 @@ export interface BiomeBackgroundTiles {
 let nextPack = 0;
 const TILE_SIZE = 256;
 
+function traceRings(path: CanvasPath, region: BiomeBackgroundRegion) {
+  for (const ring of region.rings) {
+    if (ring.length < 3) continue;
+    path.moveTo(ring[0].x, ring[0].y);
+    for (let i = 1; i < ring.length; i++) path.lineTo(ring[i].x, ring[i].y);
+    path.closePath();
+  }
+}
+
 /** Tile original background artwork at one game pixel per native-level pixel.
  * Parallel-world sources share cache ownership, while sampling their actual
  * world positions. Textures belong to the caller and survive every teardown. */
@@ -48,6 +57,36 @@ export function createBiomeBackgroundTiles(options: BiomeBackgroundTiles) {
   let destroyed = false, rendered = 0, renderMs = 0;
   type Work = { aborted: boolean; subscribers: number; promise: Promise<CanvasRenderingContext2D> };
   const inflight = new Map<string, Work>();
+
+  // World offsets and the camera live on the context. Keep the immutable
+  // geometry in source coordinates and reuse it across all parallel worlds.
+  const paths = new WeakMap<BiomeBackgroundRegion, Path2D>();
+  const patterns = new WeakMap<CanvasRenderingContext2D, WeakMap<ImageBitmap, CanvasPattern>>();
+  function clipRegion(ctx: CanvasRenderingContext2D, region: BiomeBackgroundRegion) {
+    if (typeof Path2D === 'undefined') {
+      ctx.beginPath();
+      traceRings(ctx, region);
+      ctx.clip('nonzero');
+      return;
+    }
+    let path = paths.get(region);
+    if (!path) {
+      path = new Path2D();
+      traceRings(path, region);
+      paths.set(region, path);
+    }
+    ctx.clip(path, 'nonzero');
+  }
+
+  function viewportPattern(ctx: CanvasRenderingContext2D, texture: ImageBitmap) {
+    let byTexture = patterns.get(ctx);
+    if (!byTexture) patterns.set(ctx, byTexture = new WeakMap());
+    const existing = byTexture.get(texture);
+    if (existing) return existing;
+    const pattern = ctx.createPattern(texture, 'repeat');
+    if (pattern) byTexture.set(texture, pattern);
+    return pattern;
+  }
 
   function bounds(level: number, x: number, y: number) {
     const scale = 2 ** (level - maxLevel);
@@ -75,14 +114,7 @@ export function createBiomeBackgroundTiles(options: BiomeBackgroundTiles) {
           if (!texture) continue;
           if (!texture.width || !texture.height) throw new Error(`Biome background texture was closed: ${region.textureKey}`);
           ctx.save();
-          ctx.beginPath();
-          for (const ring of region.rings) {
-            if (ring.length < 3) continue;
-            ctx.moveTo(ring[0].x, ring[0].y);
-            for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i].x, ring[i].y);
-            ctx.closePath();
-          }
-          ctx.clip("nonzero");
+          clipRegion(ctx, region);
           const textureOriginX = region.phaseX - worldOffsetX, textureOriginY = region.phaseY;
           if (scale === 1) {
             // Direct blits preserve authored bytes even on native canvas
@@ -147,14 +179,7 @@ export function createBiomeBackgroundTiles(options: BiomeBackgroundTiles) {
           if (!texture?.width || !texture.height) continue;
           context.save();
           try {
-            context.beginPath();
-            for (const ring of region.rings) {
-              if (ring.length < 3) continue;
-              context.moveTo(ring[0].x, ring[0].y);
-              for (let i = 1; i < ring.length; i++) context.lineTo(ring[i].x, ring[i].y);
-              context.closePath();
-            }
-            context.clip('nonzero');
+            clipRegion(context, region);
             const tx = region.phaseX - worldOffsetX, ty = region.phaseY;
             if (bounds.scale >= 1) {
               // Only repeat across the visible intersection. A close-up must
@@ -166,7 +191,7 @@ export function createBiomeBackgroundTiles(options: BiomeBackgroundTiles) {
               for (let y = startY; y < y1; y += texture.height)
                 for (let x = startX; x < x1; x += texture.width) context.drawImage(texture, x, y);
             } else {
-              const pattern = context.createPattern(texture, 'repeat');
+              const pattern = viewportPattern(context, texture);
               if (!pattern) continue;
               context.translate(tx, ty);
               context.fillStyle = pattern;

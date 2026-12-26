@@ -213,6 +213,106 @@ it('passes the already loaded liquid classification to the CPU preparation worke
   releaseInstantTerrainBackend();
 });
 
+it.each(['direct', 'opening', 'submitted'])('streams CPU materials during a cold shader link (%s)', async phase => {
+  const d = deps(); directContext(d);
+  const { prewarmInstantTerrain, prepareInstantTerrain, getWorldMaterialGrid, releaseInstantTerrainBackend } =
+    await import('../src/telescope/instant-terrain-backend');
+  const { prewarmTerrainShader } = await import('../src/telescope/terrain-shader-prewarm');
+  let linked!: () => void, started!: () => void;
+  const submitted = new Promise<void>(resolve => { started = resolve; });
+  vi.mocked(prewarmTerrainShader).mockImplementationOnce(() => new Promise<void>(resolve => {
+    linked = resolve;
+    started();
+  }));
+  try {
+    // Prepare with no prior prewarm, during its import, and after submission.
+    const warming = phase === 'direct' ? undefined : prewarmInstantTerrain();
+    if (phase === 'submitted') await submitted;
+    const gen = { ...generation(), worldCacheKey: 'fresh', parallelWorlds: [0, -1, 1] };
+    const preparing = prepareInstantTerrain(gen, d, 0, undefined, { freshLayout: true });
+    const rooms = getWorldMaterialGrid(gen);
+    await submitted;
+    const gl = liquidSetup.probe.mock.results[0].value.gl;
+    const query = vi.spyOn(gl, 'getParameter');
+    await vi.waitFor(() => expect(TestWorker.instances[0]?.sent[0]).toMatchObject({
+      type: 'prepare', limit: 4096, generation: { streamGrid: true },
+    }));
+    const worker = TestWorker.instances[0], { id, token } = worker.sent[0];
+    const lattice = { pairs: { indices: Uint8Array.of(1), data: Float32Array.of(0, 4) } };
+    worker.reply({ id, token, progress: true, lattice });
+    worker.reply({ id, upload: { engine: {} } });
+    expect(await rooms).toBe(lattice);
+    expect(await getWorldMaterialGrid(gen, false)).toBeUndefined();
+    expect(d.build).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+    linked();
+    if (warming) expect(await warming).toBe(true);
+    expect((await preparing).backend).toBe('main-gpu');
+    expect(worker.sent).toHaveLength(1);
+    expect(d.build).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(),
+      expect.objectContaining({ upload: { engine: { lattice }, pairs: lattice.pairs } }));
+  } finally { linked?.(); releaseInstantTerrainBackend(); }
+});
+
+it.each(['alternate', 'worker'])('uses only the resolved %s when the first adapter is lost before link', async route => {
+  const d = deps(); directContext(d);
+  const staleLimit = vi.fn(() => 8192);
+  liquidSetup.probe.mockReturnValueOnce({ gl: { isContextLost: () => true, getParameter: staleLimit } });
+  if (route === 'worker') liquidSetup.probe.mockReturnValueOnce(undefined);
+  const { prewarmInstantTerrain, prepareInstantTerrain, releaseInstantTerrainBackend } =
+    await import('../src/telescope/instant-terrain-backend');
+  try {
+    const warming = prewarmInstantTerrain();
+    const preparing = prepareInstantTerrain(generation(), d);
+    expect(await warming).toBe(true);
+    expect(staleLimit).not.toHaveBeenCalled();
+    if (route === 'alternate') {
+      await vi.waitFor(() => expect(TestWorker.instances[0]?.sent[0]).toMatchObject({ type: 'prepare', limit: 4096 }));
+      const worker = TestWorker.instances[0];
+      worker.reply({ id: worker.sent[0].id, upload: { engine: {} } });
+      expect((await preparing).backend).toBe('main-gpu');
+    } else {
+      expect((await preparing).backend).toBe('worker');
+      expect(TestWorker.instances[0].sent.map(x => x.type)).toEqual(['prewarm', 'init']);
+    }
+  } finally { releaseInstantTerrainBackend(); }
+});
+
+it.each(['failure', 'release'])('does not adopt an overlapping upload after a cold link %s', async outcome => {
+  const d = deps(); directContext(d);
+  const { prewarmInstantTerrain, prepareInstantTerrain, releaseInstantTerrainBackend } =
+    await import('../src/telescope/instant-terrain-backend');
+  const { prewarmTerrainShader } = await import('../src/telescope/terrain-shader-prewarm');
+  let failed!: () => void, started!: () => void;
+  const submitted = new Promise<void>(resolve => { started = resolve; });
+  vi.mocked(prewarmTerrainShader).mockImplementationOnce(() => new Promise<void>((_, reject) => {
+    failed = () => reject(new Error('link failed'));
+    started();
+  }));
+  try {
+    const warming = prewarmInstantTerrain();
+    await submitted;
+    const preparing = prepareInstantTerrain(generation(), d, 0, undefined, { freshLayout: true });
+    await vi.waitFor(() => expect(TestWorker.instances[0]?.sent[0]?.type).toBe('prepare'));
+    const worker = TestWorker.instances[0];
+    worker.reply({ id: worker.sent[0].id, upload: { engine: {} } });
+    if (outcome === 'release') {
+      releaseInstantTerrainBackend();
+      failed();
+      await expect(preparing).rejects.toMatchObject({ name: 'AbortError' });
+      expect(await warming).toBe(false);
+      expect(worker.terminate).toHaveBeenCalledOnce();
+      expect(worker.sent).toHaveLength(1);
+    } else {
+      failed();
+      expect(await warming).toBe(true);
+      expect((await preparing).backend).toBe('worker');
+      expect(worker.sent.map(x => x.type)).toEqual(['prepare', 'prewarm', 'init']);
+    }
+    expect(d.build).not.toHaveBeenCalled();
+  } finally { failed?.(); releaseInstantTerrainBackend(); }
+});
+
 it('lets fresh multiworld edges use the same indexed grid before the complete texture upload', async () => {
   const d = deps(); directContext(d);
   const { prepareInstantTerrain, getWorldMaterialGrid, hasEarlyMaterialGrid, releaseInstantTerrainBackend } =
@@ -310,8 +410,8 @@ it('restores the live cave texture for the requested seed without a new terrain 
 
 it('uses a tab reload hint for reading only and requires the exact verified generation', async () => {
   const d = deps(); directContext(d);
-  vi.doMock('../src/telescope/telescope-data-bridge', () => ({ prefetchMaterialAtlas: vi.fn() }));
-  vi.doMock('../src/telescope/load-telescope', () => ({ loadTelescopeModules: async () => ({ materialAtlasMod: d }) }));
+  vi.doMock('../src/worldgen/terrain-assets', () => ({ prefetchMaterialAtlas: vi.fn() }));
+  vi.doMock('../src/worldgen/art', () => ({ loadWorldArt: async () => ({ initMaterialAtlas: d.initMaterialAtlas }) }));
   const { preloadPreviousTerrain, prewarmInstantTerrain, primeTerrainRestore, prepareInstantTerrain,
     releaseInstantTerrainBackend } = await import('../src/telescope/instant-terrain-backend');
   const stored = JSON.stringify(['settings', 'revision', 123]);
@@ -341,8 +441,8 @@ it('uses a tab reload hint for reading only and requires the exact verified gene
       expect.objectContaining({ upload: { fresh: true } }));
   } finally {
     releaseInstantTerrainBackend();
-    vi.doUnmock('../src/telescope/load-telescope');
-    vi.doUnmock('../src/telescope/telescope-data-bridge');
+    vi.doUnmock('../src/worldgen/art');
+    vi.doUnmock('../src/worldgen/terrain-assets');
   }
 });
 

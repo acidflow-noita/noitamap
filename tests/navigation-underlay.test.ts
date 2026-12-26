@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
 import { NavigationUnderlay } from '../src/telescope/navigation-underlay';
+import { FilteredTiles } from '../src/telescope/filtered-tiles';
 import { NearestTiles } from '../src/telescope/nearest-tiles';
 
 const filtered = vi.hoisted(() => vi.fn(() => false));
@@ -176,6 +177,130 @@ it('keeps incoming sky and waiting terrain in draw order, and avoids the split u
   change(); f.draw();
   expect(f.pass.visible).toBe(false);
   expect(f.render.mock.calls.at(-1)?.[0]).toBe(f.items);
+  f.pass.destroy();
+});
+
+it('keeps the full drawer size while a smaller GPU surface moves and captures the sky after it', () => {
+  const f = fixture(), canvas = document.createElement('canvas');
+  filtered.mockReturnValue(true);
+  vi.stubGlobal('WebGL2RenderingContext', class {});
+  vi.stubGlobal('devicePixelRatio', 1);
+  vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(8);
+  f.background.width = f.sky.width = 3840;
+  f.background.height = f.sky.height = 2082;
+  Object.assign(f.below, { context: f.ctx });
+  const change = f.viewer.addHandler.mock.calls.find(([event]) => event === 'viewport-change')![1];
+  const tiles = {
+    canvas, width: 3840, height: 2082, begin: vi.fn(), add: vi.fn(), retire: vi.fn(),
+    finish: vi.fn(() => { canvas.width = 2496; canvas.height = 1728; }),
+    snapshot: (out: CanvasRenderingContext2D) => out.drawImage(canvas, 671, 178),
+  };
+  const acquire = vi.spyOn(FilteredTiles, 'acquire').mockReturnValue(tiles as any);
+  change(); f.draw();
+  change(); f.draw();
+  expect(acquire).toHaveBeenCalledOnce();
+  expect(tiles.finish).toHaveBeenLastCalledWith(true);
+  expect(tiles.retire).not.toHaveBeenCalled();
+  const out = { save: vi.fn(), restore: vi.fn(), drawImage: vi.fn() };
+  f.pass.snapshot(out as any);
+  expect(out.drawImage.mock.calls[0]).toEqual([canvas, 671, 178]);
+  expect(out.drawImage.mock.calls[1][0]).toBe(f.sky);
+  vi.stubGlobal('devicePixelRatio', 1.25);
+  change(); f.draw();
+  expect(tiles.finish).toHaveBeenLastCalledWith(false);
+  f.background.width = 1920;
+  f.background.height = 1002;
+  change(); f.draw();
+  expect(tiles.retire).toHaveBeenCalledOnce();
+  f.pass.destroy();
+});
+
+function stripFixture() {
+  const f = fixture(), canvas = document.createElement('canvas');
+  filtered.mockReturnValue(true);
+  vi.stubGlobal('WebGL2RenderingContext', class {});
+  vi.stubGlobal('devicePixelRatio', 1);
+  vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(8);
+  f.background.width = f.sky.width = 3840;
+  f.background.height = f.sky.height = 2082;
+  f.background.style.visibility = 'visible';
+  const clear = vi.fn(), camera = { x: 1000.1, y: 800.2, scale: .025 };
+  Object.assign(f.below, { _clear: clear, context: { ...f.ctx, getTransform: () => ({ isIdentity: true }) } });
+  Object.assign(f.below.viewport, { pixelFromPoint: (p: object) => p });
+  const item = {
+    opacity: 1, source: { width: 66000, height: 580, __pixelScenes: true, __drawViewport() {} },
+    imageToViewportCoordinates: (x: number, y: number) => ({
+      x: x * camera.scale + camera.x, y: y * camera.scale + camera.y,
+    }),
+  };
+  const change = f.viewer.addHandler.mock.calls.find(([event]) => event === 'viewport-change')![1];
+  vi.spyOn(FilteredTiles, 'acquire').mockReturnValue({
+    canvas, width: 3840, height: 2082, begin() {}, add() {}, finish() {}, retire() {}, snapshot() {},
+  } as any);
+  const render = vi.fn(function(this: any, items: any[]) {
+    if (this._renderingTarget === canvas) return f.render.call(this, items);
+    this._clear();
+  });
+  const layers = [...f.items.slice(0, 3), item];
+  const move = () => { change(); f.pass.draw(layers, render); };
+  return { ...f, item, camera, move, clear, rest: () => f.pass.draw(layers, render) };
+}
+
+it('copies a sparse lower scene at integer coordinates and clears its previous footprint before moving', () => {
+  const f = stripFixture();
+  f.move();
+  const panel = f.background.previousElementSibling as HTMLCanvasElement;
+  expect(panel.tagName).toBe('CANVAS');
+  expect([panel.width, panel.height, panel.style.transform]).toEqual([1664, 64, 'translate(993px,775px)']);
+  expect(f.pass.combined).toBe(false); // Snapshots still use the original full-size background.
+  expect(f.background.style.visibility).toBe('hidden');
+  expect(f.clear).toHaveBeenCalledWith(undefined, undefined);
+  expect(f.ctx.drawImage).toHaveBeenCalledWith(f.background, 993, 775, 1664, 64, 0, 0, 1664, 64);
+  f.camera.y += 150;
+  f.move();
+  expect(f.clear).toHaveBeenLastCalledWith(undefined, { x: 993, y: 775, width: 1664, height: 64 });
+  expect(panel.style.transform).toBe('translate(993px,925px)');
+  f.rest();
+  expect(panel.isConnected).toBe(false);
+  expect(f.background.style.visibility).toBe('visible');
+  f.move();
+  expect(f.clear).toHaveBeenLastCalledWith(undefined, undefined);
+  f.pass.destroy();
+  expect(panel.isConnected).toBe(false);
+  expect(panel.width).toBe(0);
+  expect(f.background.style.visibility).toBe('visible');
+});
+
+it('restores the native lower surface on context loss, copy failure, dense coverage and unsupported projections', () => {
+  const f = stripFixture();
+  f.move();
+  const panel = f.background.previousElementSibling!;
+  for (const source of [panel, f.background]) {
+    source.dispatchEvent(new Event('contextlost'));
+    expect(panel.isConnected).toBe(false);
+    expect(f.background.style.visibility).toBe('visible');
+    f.move();
+    expect(f.clear).toHaveBeenLastCalledWith(undefined, undefined);
+  }
+  f.ctx.drawImage.mockImplementationOnce(() => { throw Error('copy failed'); });
+  f.move();
+  expect(panel.isConnected).toBe(false);
+  expect(f.background.style.visibility).toBe('visible');
+  f.item.source.height = 25000;
+  f.move();
+  expect(panel.isConnected).toBe(false);
+  f.item.source.height = 580;
+  f.move();
+  expect(panel.isConnected).toBe(true);
+  vi.stubGlobal('devicePixelRatio', 1.25);
+  f.move();
+  expect(panel.isConnected).toBe(false);
+  vi.stubGlobal('devicePixelRatio', 1);
+  f.move();
+  Object.assign(f.item, { getClip: () => ({}) });
+  f.move();
+  expect(panel.isConnected).toBe(false);
+  expect(f.background.style.visibility).toBe('visible');
   f.pass.destroy();
 });
 

@@ -4,6 +4,7 @@ import type { SceneEdgeWorld } from './scene-material-edges';
 import type { createStaticTerrainMask } from './static-terrain-mask';
 import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrain-backgrounds';
 import { writeRGBA } from './terrain-scenes';
+import { prepareWorldKernel } from './world-kernel';
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
 type Patch = { x: number; y: number; bitmap?: ImageBitmap; pending?: Promise<void> };
@@ -19,7 +20,11 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
     patches.push({ x: ((cell % owner.width) + pw * owner.width) * 512 - owner.width * 256,
       y: Math.floor(cell / owner.width) * 512 + WORLD_TOP });
   }
-  let disposed = false;
+  // This resolver also runs in the page, which cannot see a worker's Wasm
+  // instance. Overlap compilation with atlas and grid loading. Never stall
+  // a draw on an optional module if the network or CSP blocks it.
+  if (patches.length && owner.mountainEdges) void prepareWorldKernel();
+  let disposed = false, revision = 0;
   // During wide navigation the border remains below the GPU scene layer.
   // Reduce it with the stationary painter's nearest samples, then copy 1:1.
   // A 512px patch at 0.15× fits in 80px including both fractional edges.
@@ -45,7 +50,7 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   }
   const resources = async () => {
     const [{ initMaterialAtlas }, { terrainMaterialColors }, backgrounds] = await Promise.all([
-      import('noita-telescope-full-pixels/gl/material_atlas.js'), import('./terrain-material-colors'),
+      import('./terrain-material-atlas'), import('./terrain-material-colors'),
       loadTerrainBackgrounds(['coalmine', 'coalmine_alt']),
     ]);
     const atlas = await initMaterialAtlas();
@@ -55,33 +60,51 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   async function render(patch: Patch) {
     const [field, protect, { color, backgrounds }] = await Promise.all([world(), protectedArt(), ready ??= resources()]);
     const data = new ImageData(512, 512), checkpoint = createGenerationCheckpoint();
-    for (let row = 0; row < 512; row++) {
-      if (disposed || !field.current()) return;
-      for (let col = 0; col < 512; col++) {
-        // A different biome cannot own the interior of a chunk.
-        if (row >= 42 && row <= 470 && col >= 42 && col <= 470) continue;
-        const x = patch.x + col, y = patch.y + row;
-        const id = owner.at(x, y);
-        if (id < 0) continue;
-        const material = field.materialAt(x, y);
-        if (material < 0) continue;
-        const background = backgrounds.get(owner.names[id]);
-        const back = background ? textureColor(background, x + owner.width * 256, y - WORLD_TOP) : 0;
-        writeRGBA(data.data, (row * 512 + col) * 4, material ? compositeTerrain(color(material, x, y), back) : back);
+    const positions = owner.mountainEdges?.(patch.x, patch.y);
+    const paintCell = (offset: number, id: number) => {
+      const x = patch.x + (offset & 511), y = patch.y + (offset >>> 9);
+      const material = field.materialAt(x, y);
+      if (material < 0) return;
+      const background = backgrounds.get(owner.names[id]);
+      const back = background ? textureColor(background, x + owner.width * 256, y - WORLD_TOP) : 0;
+      writeRGBA(data.data, offset * 4, material ? compositeTerrain(color(material, x, y), back) : back);
+    };
+    if (positions) {
+      for (let i = 0; i < positions.length;) {
+        if (disposed || !field.current()) return;
+        const end = Math.min(i + 256, positions.length);
+        for (; i < end; i++) paintCell(positions[i] & 0x3ffff, positions[i] >>> 18);
+        const pause = checkpoint(); if (pause) await pause;
       }
-      const pause = checkpoint(); if (pause) await pause;
+    } else {
+      for (let row = 0; row < 512; row++) {
+        if (disposed || !field.current()) return;
+        for (let col = 0; col < 512; col++) {
+          if (row >= 42 && row <= 470 && col >= 42 && col <= 470) { col = 470; continue; }
+          const id = owner.at(patch.x + col, patch.y + row);
+          if (id >= 0) paintCell(row * 512 + col, id);
+        }
+        const pause = checkpoint(); if (pause) await pause;
+      }
     }
-    protect.clear(data.data, patch.x, patch.y, 512, 512, true);
-    protect.clear(data.data, patch.x, patch.y, 512, 512);
+    protect.clear(data.data, patch.x, patch.y, 512, 512, 'both');
     const bitmap = await createImageBitmap(data);
     if (disposed || !field.current()) bitmap.close();
-    else { patch.bitmap = bitmap; redraw(); }
+    else { patch.bitmap = bitmap; revision++; redraw(); }
   }
   const overlaps = (p: Patch, a: Bounds) => p.x < a.right && p.x + 512 > a.left && p.y < a.bottom && p.y + 512 > a.top;
   function load(patch: Patch) {
-    return patch.pending ??= render(patch).catch(error => { patch.pending = undefined; ready = undefined; throw error; });
+    return patch.pending ??= render(patch).catch(error => {
+      patch.pending = undefined;
+      ready = undefined;
+      // An ordinary redraw can now retry this patch.
+      revision++;
+      throw error;
+    });
   }
   return {
+    get revision() { return revision; },
+    regions: patches.map(({ x, y }) => ({ left: x, top: y, right: x + 512, bottom: y + 512 })),
     contains(area: Bounds) { return patches.some(p => overlaps(p, area)); },
     ready(area: Bounds) { return patches.every(p => p.bitmap || !overlaps(p, area)); },
     viewport(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, upload?: Upload) {

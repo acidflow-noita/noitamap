@@ -22,11 +22,6 @@ const PACKAGED_PNGS: Record<string, string> = {
   ).href,
 };
 
-/** Avoid re-intercepting the dev-server /lib/.../data/ URL of a packaged PNG. */
-export function isPackagedTelescopeAsset(url: string): boolean {
-  return Object.values(PACKAGED_PNGS).includes(url);
-}
-
 // Cache successful compressed PNG blobs, not decoded world pixels. Bound both
 // bytes and entries for phones; coalesce concurrent extraction across callers.
 const MAX_BYTES = 4 * 1024 * 1024;

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { build, createLogger } from "vite";
 import { browserTelescopeSource } from "../build_scripts/vite-telescope-browser";
+import { correctSurfaceResolver } from "../build_scripts/vite-terrain-shaders";
 import { partitionAtlas } from "../build_scripts/vite-atlas-chunks";
 import { createRequire } from "node:module";
 import { encode } from "fast-png";
@@ -14,6 +15,17 @@ const root = resolve(import.meta.dirname, "..");
 afterEach(() => vi.unstubAllEnvs());
 
 describe("browser build boundaries", () => {
+  it("preserves the audited transforms with Windows paths and submodule line endings", async () => {
+    const dir = resolve(root, "lib/noita-telescope-vm/js");
+    const id = resolve(dir, "gl/terrain_renderer.js").replace(/\\/g, "/");
+    const source = (await readFile(id, "utf8")).replace(/\r\n/g, "\n");
+    const lf = await browserTelescopeSource(source, id);
+    const crlf = await browserTelescopeSource(source.replace(/\n/g, "\r\n"), id.replace(/\//g, "\\"));
+    expect(crlf.code).toBe(lf.code);
+    const rules = (await readFile(resolve(dir, "engine_resolve/topo0_resolve.js"), "utf8")).replace(/\r\n/g, "\n");
+    expect(correctSurfaceResolver(rules.replace(/\n/g, "\r\n"))).toBe(correctSurfaceResolver(rules));
+    expect(() => correctSurfaceResolver(rules.replace("FBM top", "changed"))).toThrow(/Review changed/);
+  });
   it.each(["noita-telescope", "noita-telescope-vm"])("initializes both %s palettes from three raw PNG reads", async fork => {
     const path = resolve(root, `lib/${fork}/js/image_processing.js`);
     const original = await readFile(path, "utf8");
@@ -235,7 +247,7 @@ describe("browser build boundaries", () => {
     const { code } = await browserTelescopeSource(await readFile(path, "utf8"), path);
     for (const name of ["perk", "spell"]) {
       const asset = resolve(root, `lib/noita-telescope-vm/data/${name}_sprites.sheet.png`);
-      expect(code).toContain(`${asset}?url`);
+        expect(code).toContain(JSON.stringify(`${asset}?url`));
       expect((await readFile(asset)).byteLength).toBeGreaterThan(1000);
     }
     expect(code).not.toContain("new URL");
@@ -344,7 +356,7 @@ describe("browser build boundaries", () => {
       (file) =>
         file.type === "chunk" &&
         file.isEntry &&
-        file.facadeModuleId === resolve(root, "index.html"),
+        file.facadeModuleId === resolve(root, "index.html").replaceAll('\\', '/'),
     );
     expect(entry).toBeTruthy();
     const coordinator = output.find(file => file.type === 'chunk' && file.name === 'tab-coordinator');
@@ -373,12 +385,12 @@ describe("browser build boundaries", () => {
         name,
       ).toBe(false);
     }
-    const menu = output.find(file => file.facadeModuleId === resolve(root, 'src/main.ts'));
+    const menu = output.find(file => file.facadeModuleId === resolve(root, 'src/main.ts').replaceAll('\\', '/'));
     expect(menu).toBeTruthy();
     visit(menu.fileName);
     // Older Daily tiles use the pixel-scene layer for Holy Mountain shelves.
     // Including its material-grid neighbours would load the generator on open.
-    const scenes = output.find(file => file.modules?.[resolve(root, 'src/telescope/pixel-scene-tile-source.ts')]);
+    const scenes = output.find(file => file.modules?.[resolve(root, 'src/telescope/pixel-scene-tile-source.ts').replaceAll('\\', '/')]);
     expect(scenes).toBeTruthy();
     visit(scenes.fileName);
     for (const name of eager) {
@@ -387,7 +399,24 @@ describe("browser build boundaries", () => {
         && !id.endsWith('/nolla_prng.js')), name).toEqual([]);
     }
     eager.clear();
-    const guessr = output.find(file => file.facadeModuleId === resolve(root, 'guess/index.html'));
+    // Follow the real chunk graph, including recursive Vite groups. A shared
+    // helper must not pull in the other edition or a second local scanner.
+    for (const profile of ['classic', 'full']) for (const role of ['art', 'scanner']) {
+      const source = resolve(root, 'src/worldgen/' + profile + '-' + role + '.ts').replaceAll('\\', '/');
+      const chunk = output.find(file => file.modules?.[source]);
+      expect(chunk, source).toBeDefined();
+      visit(chunk.fileName);
+      const modules = [...eager].flatMap(name => Object.keys(chunks.get(name)?.modules ?? {}));
+      const other = profile === 'full' ? '/lib/noita-telescope/js/' : '/lib/noita-telescope-vm/js/';
+      expect(modules.filter(id => id.includes(other)), source).toEqual([]);
+      expect(modules.filter(id => /\/(?:app|biome_generator|terrain_renderer|render_hud|wand_config|spawn_config|poi_scanner|tile_generator|stbhw|biome_hacks|pathfinding|static_spawns|enemy_config|spawn_function_config|perks|image_processing|generator_config|pixel_scene_generation|png_sanitizer|pixel_scene_config|pixel_scene_visuals|pixel_scene_backgrounds|pixel_scene_edge_flags|chest_generation|temple_generation|heart_generation|wobble_flags|potion_config|engine_data|edge_data|unlocks|spell_generator|spawn_functions|(?:gun|wand|utility_box|potion|misc)_generation|textures|terrain_resources|atlas|indirection|engine_resources|chunk_textures|material_atlas|palette)\.js$/.test(id)), source).toEqual([]);
+      if (role === 'art') {
+        expect(modules.filter(id => /\/(?:gun_generation|wand_config|poi_scanner|static_spawns|tile_generator)\.js$/.test(id)), source).toEqual([]);
+        expect(modules.filter(id => /\/src\/worldgen\/(?:scenes\/selection|spawn-callbacks|spawn-scanner|static-placements)\.ts$/.test(id)), source).toEqual([]);
+      }
+      eager.clear();
+    }
+    const guessr = output.find(file => file.facadeModuleId === resolve(root, 'guess/index.html').replaceAll('\\', '/'));
     visit(guessr.fileName);
     for (const name of eager) {
       const modules = Object.keys(chunks.get(name)?.modules ?? {});

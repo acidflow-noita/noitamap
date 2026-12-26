@@ -180,7 +180,7 @@ class BrowserWorker {
     const localFile = target.protocol === "file:" ? fileURLToPath(target) : "";
     const entry = localFile.startsWith(output + sep)
       ? localFile
-      : resolve(output, target.pathname.replace(/^\/+/, ""));
+      : resolve(output, target.pathname.replace(/^\/(?:[A-Za-z]:)?\/*/, ""));
     this.worker = new NodeWorker(fileURLToPath(import.meta.url), {
       workerData: {
         root,

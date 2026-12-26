@@ -14,17 +14,17 @@ import {
   restoreTileLayer,
 } from "../src/telescope/tile-layer-cache";
 import { fullPixelDataUrl } from "../src/telescope/full-pixel-data";
-import { loadTelescopeModules } from "../src/telescope/load-telescope";
-import { loadWorkerTelescopeModules } from "../src/telescope/load-worker-telescope";
+import { loadWorldArt } from "../src/worldgen/art";
+import { loadWorldScanner } from "../src/worldgen/scanner";
 
-vi.mock("../src/telescope/telescope-exports", () => ({ fork: "legacy" }));
-vi.mock("../src/telescope/full-pixel-telescope-exports", () => ({
+vi.mock("../src/worldgen/classic-art", () => ({ fork: "legacy" }));
+vi.mock("../src/worldgen/full-art", () => ({
   fork: "full",
 }));
-vi.mock("../src/telescope/worker-telescope-exports", () => ({
+vi.mock("../src/worldgen/classic-scanner", () => ({
   fork: "legacy-worker",
 }));
-vi.mock("../src/telescope/full-pixel-worker-exports", () => ({
+vi.mock("../src/worldgen/full-scanner", () => ({
   fork: "full-worker",
 }));
 afterEach(() => {
@@ -44,7 +44,7 @@ describe("full-pixel mode", () => {
     vi.stubGlobal('window', { location: new URL('https://noitamap.com/?m=dy&se=42&terrain=gpu') });
     expect(isInstantTerrainEnabled()).toBe(true);
     expect(isGLTerrainEnabled()).toBe(false);
-    expect((await loadTelescopeModules()).fork).toBe('full');
+    expect(await loadWorldArt()).toMatchObject({ fork: 'full' });
     expect(telescopeCacheKey('42-all')).toBe(telescopeCacheKey('42-all', true));
     setFullPixelTerrainForBake(true);
     expect(isInstantTerrainEnabled()).toBe(false);
@@ -81,7 +81,7 @@ describe("full-pixel mode", () => {
         location: new URL(`https://noitamap.com/${search}`),
       });
       expect(isGLTerrainEnabled()).toBe(false);
-      expect((await loadTelescopeModules()).fork).toBe("full");
+      expect(await loadWorldArt()).toMatchObject({ fork: "full" });
       expect(telescopeCacheKey("42-all")).toBe(telescopeCacheKey("42-all", true));
       expect(getItem).not.toHaveBeenCalledWith('noitamap-hd-renderer');
       expect(getItem).not.toHaveBeenCalledWith('noitamap-gl-terrain');
@@ -92,7 +92,7 @@ describe("full-pixel mode", () => {
     const removeItem = vi.fn();
     vi.stubGlobal('localStorage', { getItem: () => 'false', removeItem });
     expect(isInstantTerrainEnabled()).toBe(true);
-    expect((await loadTelescopeModules()).fork).toBe('full');
+    expect(await loadWorldArt()).toMatchObject({ fork: 'full' });
     expect(telescopeCacheKey('42-all')).toBe(telescopeCacheKey('42-all', true));
     clearRetiredMapSettings();
     expect(removeItem.mock.calls.flat()).toEqual(['hd-renderer', 'simplistic-background', 'light-mode',
@@ -101,7 +101,7 @@ describe("full-pixel mode", () => {
   it('does not opt native code into live rendering without a browser window', async () => {
     vi.stubGlobal('window', undefined);
     expect(isInstantTerrainEnabled()).toBe(false);
-    expect((await loadTelescopeModules()).fork).toBe('legacy');
+    expect(await loadWorldArt()).toMatchObject({ fork: 'legacy' });
   });
   it("allows the native baker to select the full fork explicitly, without storage", async () => {
     const getItem = vi.fn(() => {
@@ -110,7 +110,7 @@ describe("full-pixel mode", () => {
     vi.stubGlobal("localStorage", { getItem });
     setFullPixelTerrainForBake(true);
     expect(isGLTerrainEnabled()).toBe(true);
-    expect((await loadTelescopeModules()).fork).toBe("full");
+    expect(await loadWorldArt()).toMatchObject({ fork: "full" });
     expect(telescopeCacheKey("42-all")).not.toBe("42-all");
     expect(getItem).not.toHaveBeenCalled();
   });
@@ -127,14 +127,12 @@ describe("full-pixel mode", () => {
     }
   });
   it("selects a complete matching main-thread fork", async () => {
-    expect((await loadTelescopeModules(false)).fork).toBe("legacy");
-    expect((await loadTelescopeModules(true)).fork).toBe("full");
+    expect(await loadWorldArt(false)).toMatchObject({ fork: "legacy" });
+    expect(await loadWorldArt(true)).toMatchObject({ fork: "full" });
   });
   it("selects the separate worker-safe entries", async () => {
-    expect((await loadWorkerTelescopeModules(false)).fork).toBe(
-      "legacy-worker",
-    );
-    expect((await loadWorkerTelescopeModules(true)).fork).toBe("full-worker");
+    expect(await loadWorldScanner(false)).toMatchObject({ fork: "legacy-worker" });
+    expect(await loadWorldScanner(true)).toMatchObject({ fork: "full-worker" });
   });
   it("cannot confuse legacy/daily and full-pixel generation or fallback images", () => {
     expect(telescopeCacheKey("42-all", false)).toBe("approx-pyramid-v1|42-all");

@@ -1,11 +1,69 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { createReportInventorySnapshot, readReportInventorySnapshot, reportFindInventory, reportInventoryCount } from "../src/report-inventory";
+import { createReportInventorySnapshot, finishReportSteps, readReportInventorySnapshot, reportFindInventory,
+  reportInventoryCount, reportInventorySnapshotSteps, visitReportInventorySteps } from "../src/report-inventory";
 import { getAllPOIsFlat } from "../src/telescope/poi-inventory";
 import { hydrateBakedGeneration, serializeGenerationForBake } from "../src/telescope/baked-generation";
 import { createBakedWorldMetadata, REPORT_INVENTORY_VERSION } from "../build_scripts/baked-world-metadata.mjs";
 import type { GenerationResult } from "../src/telescope/telescope-adapter";
+
+it("preserves cross-range ownership, world coverage and callback order when paused", () => {
+  const records = [
+    { type: 'spell', item: 'ALPHA', parentType: 'wand', parentId: 'deck' },
+    { type: 'chest', id: 'container', items: [{ type: 'spell', item: 'SUPPRESSED' }] },
+    { type: 'item', material: 'oil', parentId: 'fixed', id: 'child' },
+    ...Array.from({ length: 8200 }, (_, i) => ({ type: 'entity', entity: 'zombie_weak', id: 'e' + i })),
+    { type: 'entity', entity: 'zombie_weak', parentId: 'container' },
+    { type: 'wand', id: 'deck', cards: ['BETA', 'ALPHA'], always_casts: ['NOLLA'] },
+    { type: 'wand', id: 'fixed', sprite: 'custom/chainsaw', pw: -1 },
+    { type: 'entity', entity: 'data/entities/animals/thundermage.XML', count: 2 },
+    { type: 'entity', entity: 'zombie_weak', material: 'water', count: 3 },
+    { type: 'entity', entity: 'thundermage', pw: 1, ignore: true },
+  ];
+  const spells: string[] = [];
+  const steps = reportInventorySnapshotSteps(42, records, [], 'raw', { spell: id => spells.push(id) });
+  expect(steps.next().done).toBe(false);
+  expect(spells).toEqual([]);
+  const result = finishReportSteps(steps);
+  expect(spells).toEqual(['BETA', 'ALPHA', 'NOLLA']);
+  expect(result.worlds[0].materials).toEqual({ water: [3, 0] });
+  expect(result.worlds[0].ukkos).toEqual({ thundermage: [2, 0] });
+  expect(Object.keys(result.worlds).sort()).toEqual(['-1', '0', '1']);
+  expect(createReportInventorySnapshot(42, reportFindInventory(records), [-1], 'eligible')).toEqual(result);
+  let visits = 0;
+  const cancelled = visitReportInventorySteps(records, { item: () => visits++ });
+  cancelled.next(); cancelled.return();
+  expect(visits).toBe(0);
+  finishReportSteps(visitReportInventorySteps(records, { item: () => visits++ }));
+  expect(visits).toBe(records.length - 1);
+});
+
+it("propagates exclusions through reversed and cyclic ownership without dropping adjacent rolls", () => {
+  const reversed = Array.from({ length: 16 }, (_, index) => ({
+    type: "item", item: "potion", id: String(index + 1), parentId: String(index), material: "water",
+  })).reverse();
+  const eligible = { type: "item", item: "potion", material: "water", id: "keep" };
+  const records = [...reversed, { type: "wand", sprite: "custom/chainsaw", id: "0", parentId: "16" }, eligible];
+  expect(reportFindInventory(records)).toEqual([eligible]);
+  expect(createReportInventorySnapshot(7, records)).toEqual(
+    createReportInventorySnapshot(7, [eligible], [], "eligible"),
+  );
+});
+
+it("retains nested owner precedence and reads both plain and fully qualified Ukko IDs", () => {
+  const records = [
+    { type: "chest", id: "outer", items: [
+      { type: "chest", id: "nested", items: [{ type: "spell", item: "ALPHA" }] },
+    ] },
+    { type: "spell", item: "BETA", parentId: "nested" },
+    { type: "entity", entity: "data/entities/animals/thundermage.XML" },
+    { type: "entity", entity: "thundermage" },
+  ];
+  const { worlds } = createReportInventorySnapshot(8, records);
+  expect(worlds[0].spells).toEqual({ BETA: [1, 0] });
+  expect(worlds[0].ukkos).toEqual({ thundermage: [2, 0] });
+});
 
 const seededWand = { type: "wand", id: "random-wand", x: 100, y: 200, cards: ["CHAINSAW"], always_casts: ["ADD_TRIGGER"] };
 /** Execute only the real producer's data-only push expression; no generator,

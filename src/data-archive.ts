@@ -21,8 +21,8 @@ const workerScope = (globalThis as typeof globalThis & {
 }).WorkerGlobalScope;
 const workerRealm = typeof workerScope === 'function' && globalThis instanceof workerScope;
 function getBaseUrl(): string {
-  // A worker may install a synthetic document for Telescope. That document
-  // must never turn /assets/worker.js into the base for game-asset downloads.
+  // Worker module URLs can live under /assets/. Always resolve their game
+  // inputs at the application root, even inside an embedded host.
   if (!workerRealm && typeof document !== 'undefined' && document.baseURI)
     return new URL('./', document.baseURI).href;
   return new URL(import.meta.env.BASE_URL || '/', globalThis.location.href).href;
@@ -161,7 +161,7 @@ export async function getDataZip(scope: 'main' | 'render' = 'main'): Promise<Ass
  * Read a text file from the game asset index.
  */
 export async function readText(path: string, zipKey: string = "main", silent: boolean = false): Promise<string | null> {
-  const z = await getZip(zipKey, silent);
+  const z = await getZip(zipKey, silent, path);
   if (!z) return null;
   const file = z.file(path);
   if (!file) {
@@ -185,7 +185,7 @@ export async function readBlob(
   zipKey: string = "main",
   silent: boolean = false,
 ): Promise<Blob | null> {
-  const z = await getZip(zipKey, silent);
+  const z = await getZip(zipKey, silent, path);
   if (!z) return null;
   const file = z.file(path);
   if (!file) {

@@ -11,12 +11,6 @@ const { generateDynamicMap, getDataZip } = vi.hoisted(() => ({
 }));
 vi.mock("../src/telescope/telescope-adapter", () => ({ generateDynamicMap }));
 vi.mock("../src/data-archive", () => ({ getDataZip }));
-vi.mock("../src/telescope/telescope-dom-shim", () => ({
-  installTelescopeShim: vi.fn(),
-}));
-vi.mock("../src/telescope/telescope-data-bridge", () => ({
-  installFetchInterceptor: vi.fn(),
-}));
 
 afterEach(() => {
   setFullPixelTerrainForBake(false);

@@ -30,8 +30,10 @@ let spellFloor: ReturnType<typeof prepareSpellFloor> | undefined;
 let incoming: { request: Inputs; atlas: Settings['atlas']; work: ReturnType<typeof readScans> } | undefined;
 
 async function readScans(source: Inputs, atlas: Settings['atlas']) {
-  const worlds = await Promise.all(source.inputs.map((port, i) =>
-    new Promise<Pick<WorldPacket, 'pw' | 'count' | 'pages'>>((resolve, reject) => {
+  const groups: PackedMarkers['groups'] = [];
+  let ordered = Promise.resolve<MarkerStream | undefined>(undefined);
+  for (const [i, port] of source.inputs.entries()) {
+    const received = new Promise<Pick<WorldPacket, 'pw' | 'count' | 'pages'>>((resolve, reject) => {
       port.onmessageerror = () => reject(new Error('Unreadable marker input'));
       port.onmessage = ({ data }) => {
         try { port.postMessage(true); } catch { /* Sender may already have retired. */ }
@@ -40,17 +42,29 @@ async function readScans(source: Inputs, atlas: Settings['atlas']) {
           return reject(new Error('Mismatched marker input'));
         resolve(data);
       };
-    }).finally(() => port.close())));
-  const groups = worlds.map(({ pw, count }): [string, number] => [pw + ',0', count]);
-  const projection = new MarkerStream(atlas, groups, source.skip);
-  for (const [group, { pw, count, pages }] of worlds.entries()) {
-    for (const [i, page] of pages.entries()) {
-      const offset = i * PAGE_ITEMS, length = Math.min(PAGE_ITEMS, count - offset);
-      if (Array.isArray(page) && page.length !== length) throw Error('Incomplete marker page');
-      const batch: MarkerTransfer = Array.isArray(page) ? page as POI[] : { page, length };
-      await projection.project(batch, groups[group][0], pw, source.center, group, offset);
-    }
+    }).finally(() => port.close());
+
+    // Listen on every port immediately. Project each contiguous prefix as
+    // soon as possible, always in scan order, even if a side finishes first.
+    // Observe out-of-order failures immediately through the same chain.
+    ordered = Promise.all([ordered, received]).then(async ([prior, { pw, count, pages }]) => {
+      // Only the allocation hint uses the first count. Buffers grow on
+      // demand and joinScans validates every actual length before delivery.
+      const projection = prior ?? new MarkerStream(atlas,
+        source.worlds.map(world => [world + ',0', count]), source.skip);
+      const key = pw + ',0';
+      groups.push([key, count]);
+      for (const [pageNumber, page] of pages.entries()) {
+        const offset = pageNumber * PAGE_ITEMS, length = Math.min(PAGE_ITEMS, count - offset);
+        if (Array.isArray(page) && page.length !== length) throw Error('Incomplete marker page');
+        const batch: MarkerTransfer = Array.isArray(page) ? page as POI[] : { page, length };
+        await projection.project(batch, key, pw, source.center, i, offset);
+      }
+      return projection;
+    });
   }
+  const projection = await ordered;
+  if (!projection || groups.length !== source.worlds.length) throw Error('Incomplete marker scans');
   return { groups, projection };
 }
 
@@ -106,7 +120,9 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
         } else void loading.catch(() => {});
       }
       if (settings.traps?.archives) void import('./trap-archive').catch(() => {});
-      if (data.streaming && !incoming) {
+      // The ordinary page feed can write the same ordered table directly.
+      // Keep the standalone cached-bounds path when it has a separate key.
+      if (!incoming && (data.streaming || data.part || !data.worldCacheKey)) {
         stream = new MarkerStream(atlas, data.groups, data.skipCreatures);
         records = stream.records;
       }
@@ -137,7 +153,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
         spellFloor = undefined;
         settings.spells = undefined;
       }
-      const bounds = stream?.index() ?? await prepareMarkerBounds(items, settings.atlas, settings.part ? undefined : settings.worldCacheKey);
+      const bounds = stream?.index(worldKernel()) ?? await prepareMarkerBounds(items, settings.atlas, settings.part ? undefined : settings.worldCacheKey);
       const packed = records.finish(settings.groups, bounds);
       if (settings.lukki) {
         settings.lukki.scenes = data.scenes;
@@ -173,7 +189,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       self.postMessage({ packed, overview }, { transfer });
     }
   } catch (error) {
-    if (settings?.streaming) failed = true;
+    if (stream || settings?.streaming) failed = true;
     self.postMessage({ error: String(error) });
   }
 };

@@ -7,7 +7,7 @@ import { SharedInstantTerrainResources } from '../../src/telescope/shared-instan
 import { createTerrainViewportCompositor, type TerrainViewportPlan } from '../../src/telescope/terrain-viewport-compositor';
 import { createRetainedViewportRenderer } from '../../src/telescope/retained-viewport-renderer';
 import { InstantTerrainCache } from '../../src/telescope/instant-terrain-cache';
-import { GLTerrainRenderer } from 'noita-telescope-full-pixels/gl/terrain_renderer.js';
+import { GLTerrainRenderer } from '../../src/telescope/terrain-renderer';
 import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
 import { createInstantClip } from '../../src/telescope/instant-terrain-clip';
 

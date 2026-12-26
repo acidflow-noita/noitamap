@@ -22,7 +22,7 @@ describe.skipIf(process.platform !== "linux")("shared terrain resources with nat
         load(id) {
           if (id !== '\0terrain-shader-reference') return;
           const directory = resolve(root, 'lib/noita-telescope-vm/js');
-          const original = readFileSync(resolve(directory, 'gl/shaders.js'), 'utf8');
+          const original = readFileSync(resolve(directory, 'gl/shaders.js'), 'utf8').replace(/\r\n/g, '\n');
           const start = original.indexOf('        ivec2 cell = engResolveCell(w);');
           const end = original.indexOf('    }\n\n    ivec2 pos;', start);
           const patched = standaloneTerrainShaders(directory);
@@ -46,8 +46,8 @@ describe.skipIf(process.platform !== "linux")("shared terrain resources with nat
           return patched.slice(0, sharedStart).replace(sharedCell, upstreamCell) + reference + patched.slice(sharedEnd);
         },
         transform(source, id) {
-          if (!id.replace(/\\/g, "/").endsWith("/lib/noita-telescope-vm/js/engine_resolve/lattice_builder.js")) return;
-          const signature = "export function buildEngineLattice(layers, generatorConfig, mapWidth, mapHeight) {";
+          if (!id.replace(/\\/g, "/").endsWith("/src/worldgen/terrain/material-lattice.ts")) return;
+          const signature = "const GW = sample(width), GH = sample(height);";
           if (source.split(signature).length !== 2) throw new Error("Review changed lattice builder instrumentation");
           const result = "return { GW, GH, cov, mat, chunkCovered };";
           if (source.split(result).length !== 2) throw new Error("Review changed lattice result instrumentation");

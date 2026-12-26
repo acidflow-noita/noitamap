@@ -51,7 +51,8 @@ requiredFiles.forEach((file) => {
     missing = true;
     return;
   }
-  fs.copyFileSync(sourcePath, targetPath);
+  // The required JSON is tracked with LF even on hosts using core.autocrlf.
+  fs.writeFileSync(targetPath, fs.readFileSync(sourcePath, 'utf8').replace(/\r\n/g, '\n'));
 });
 
 if (missing) {

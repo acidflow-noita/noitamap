@@ -3,6 +3,8 @@
 // uploads and draw calls execute in Mesa. Readback makes the canvas drawable
 // by the native 2D canvas used in the integration harness.
 import koffi from "koffi";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { createCanvas, ImageData } from "@napi-rs/canvas";
 
 const C = {
@@ -61,14 +63,20 @@ const C = {
 // Koffi rejects redeclaring a named prototype in the same environment.
 const QUERY_DEVICES = koffi.proto("uint NoitamapEGLQueryDevicesEXT(int max, _Out_ void **devices, _Out_ int *count)");
 
+// Reuse the same ANGLE build and drivers as the installed Playwright browser.
+// Use absolute filenames so a DLL beside the working tree cannot shadow it.
+const windows = process.platform === "win32";
+const angle = windows ? dirname(createRequire(import.meta.url)("playwright").chromium.executablePath()) : "";
+export const loadGLES = () => koffi.load(windows ? join(angle, "libGLESv2.dll") : "libGLESv2.so.2");
+
 export function createNativeGLES({ requireHardware = false, softwareOnly = false } = {}) {
   if (requireHardware && softwareOnly) throw new Error("Conflicting GLES renderer requirements");
   // Numerical shader tests can select Mesa's software device explicitly. The
   // bake path keeps its existing hardware policy and never silently falls back.
-  const egl = koffi.load("libEGL.so.1");
-  const lib = koffi.load("libGLESv2.so.2");
+  const lib = loadGLES();
+  const egl = koffi.load(windows ? join(angle, "libEGL.dll") : "libEGL.so.1");
   const platform = egl.func(
-    "void *eglGetPlatformDisplay(uint platform, void *native, const int *attributes)",
+    "void *eglGetPlatformDisplay(uint platform, void *native, const intptr_t *attributes)",
   );
   const initialize = egl.func(
     "uint eglInitialize(void *display, _Out_ int *major, _Out_ int *minor)",
@@ -98,7 +106,11 @@ export function createNativeGLES({ requireHardware = false, softwareOnly = false
   const candidates = [];
   // NVIDIA's headless graphics path uses EGL_EXT_platform_device. Mesa's
   // surfaceless platform alone is not a portable GPU-runner implementation.
-  try {
+  if (windows) {
+    // EGL_PLATFORM_ANGLE with D3D11 or Vulkan's SwiftShader device.
+    if (!softwareOnly) candidates.push([0x3202, null, "d3d11", [0x3203, 0x3208, 0x3038]]);
+    if (!requireHardware) candidates.push([0x3202, null, "swiftshader", [0x3203, 0x3450, 0x3209, 0x3487, 0x3038]]);
+  } else try {
     const address = egl.func("void *eglGetProcAddress(const char *name)")("eglQueryDevicesEXT");
     if (address) {
       const devices = new Array(16).fill(null), count = [0];
@@ -106,11 +118,11 @@ export function createNativeGLES({ requireHardware = false, softwareOnly = false
         for (const device of devices.slice(0, count[0])) candidates.push([0x313f, device, "device"]);
     }
   } catch { /* EXT entrypoint optional; try surfaceless below. */ }
-  candidates.push([0x31dd, null, "surfaceless"]);
+  if (!windows) candidates.push([0x31dd, null, "surfaceless"]);
   let display = null, surface = null, context = null, platformName = "";
   const failures = [];
-  for (const [kind, device, label] of candidates) {
-    const d = platform(kind, device, null);
+  for (const [kind, device, label, attributes] of candidates) {
+    const d = platform(kind, device, attributes ?? null);
     if (!d || !initialize(d, [0], [0])) { failures.push(`${label}: EGL initialization failed`); continue; }
     const config = [null], count = [0];
     if (!choose(d, [0x3033, 1, 0x3040, 0x40, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3038], config, 1, count) || !count[0]) {

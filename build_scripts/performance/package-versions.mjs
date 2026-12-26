@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const labels = ['candidate', 'previous', 'reference'];
-const scripts = ['run.mjs', 'compare.mjs', 'daily-preflight.mjs', 'daily-fixture.mjs', 'trials.mjs', 'config.json', 'check-runtime.mjs'];
+const scripts = ['run.mjs', 'compare.mjs', 'daily-preflight.mjs', 'daily-fixture.mjs', 'background-fixture.mjs',
+  'trials.mjs', 'config.json', 'check-runtime.mjs'];
 
 /** Relocatable public builds and the installed, locked Playwright runtime.
  * No source worktrees, Git metadata, credentials or other node_modules enter
@@ -53,7 +54,8 @@ export async function packageVersions(versionsFile, output, scriptsRoot = here) 
     // The optional fsevents dependency is macOS-only. Benchmark runners are Linux.
     for (const { name } of packages) await copy(join(runtime, name), join(staging, 'harness', 'node_modules', name));
     await writeFile(join(staging, 'performance-versions.json'), JSON.stringify(variants.map(({ label, commit }) => ({ label, commit, root: label })), null, 2));
-    const compressed = spawnSync('tar', ['-I', 'gzip -1', '-cf', archive, '-C', staging, '.'], { encoding: 'utf8', timeout: 120000 });
+    const gzip = process.platform === 'win32' ? ['-czf'] : ['-I', 'gzip -1', '-cf'];
+    const compressed = spawnSync('tar', [...gzip, archive, '-C', staging, '.'], { encoding: 'utf8', timeout: 120000 });
     if (compressed.error || compressed.status !== 0) throw compressed.error || Error(compressed.stderr);
     const archiveBytes = (await lstat(archive)).size;
     if (archiveBytes > 256 * 1024 * 1024) throw Error('Shared performance archive exceeds 256 MiB; inspect its contents before uploading');

@@ -109,7 +109,7 @@ it('uses main-map translations when shared controls are built before translation
         giftTwitchRecipient: 'Identifiant Twitch du destinataire',
       } } },
     },
-    interpolation: { escapeValue: false }, showSupportNotice: false,
+    interpolation: { escapeValue: false },
   });
   expect(controls.querySelector('summary')!.textContent).toBe('Offrir Pro sur Twitch');
   expect(controls.querySelector('label')!.textContent).toBe('Identifiant Twitch du destinataire');
@@ -133,7 +133,7 @@ it('refreshes shared gift controls and dialog labels without losing the typed re
         },
       },
     },
-    interpolation: { escapeValue: false }, showSupportNotice: false,
+    interpolation: { escapeValue: false },
   });
   const controls = createProGiftControls('twitch'); document.body.append(controls);
   const input = controls.querySelector<HTMLInputElement>('input[type="text"]')!;

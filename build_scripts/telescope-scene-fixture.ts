@@ -1,30 +1,17 @@
 import { prepareSceneArt } from './prepare-scene-art';
 import { roomMaterialPixels } from '../src/telescope/scene-colors';
-import { installTelescopeShim } from "../src/telescope/telescope-dom-shim";
-import {
-  installFetchInterceptor,
-  installImageSrcInterceptor,
-} from "../src/telescope/telescope-data-bridge";
 import { getDataZip } from "../src/data-archive";
-import { loadTelescopeModules } from "../src/telescope/load-telescope";
+import { loadWorldArt } from '../src/worldgen/art';
 import { snapshotWorkerScenes } from "../src/telescope/worker-scenes";
 import { encodeScenePack, decodeScenePack } from "../src/telescope/scene-pack";
 import { encodeScenePixelRuns, decodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
 import { loadTempleMaskPixels, templeExitMask } from '../src/telescope/temple-mask-placements';
 
 export async function bakeScenePack(fullPixels: boolean, provenance: string) {
-  installTelescopeShim({
-    clearSpawnPixels: true,
-    recolorMaterials: true,
-    enableEdgeNoise: true,
-    fixHolyMountainEdgeNoise: true,
-  });
   if (!(await getDataZip()))
     throw new Error("Cannot prepare scenes without data.zip");
-  installFetchInterceptor(fullPixels);
-  installImageSrcInterceptor();
-  const modules = await loadTelescopeModules(fullPixels);
-  modules.settingsMod.updateSettings({
+  const modules = await loadWorldArt(fullPixels);
+  modules.updateSettings({
     clearSpawnPixels: true,
     recolorMaterials: true,
     enableEdgeNoise: true,
@@ -36,12 +23,12 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
     showEnemies: true,
   });
   for (const cfg of Object.values(
-    modules.genConfigMod.GENERATOR_CONFIG,
+    modules.GENERATOR_CONFIG,
   ) as any[])
     cfg.enabled = true;
-  await modules.pixelSceneMod.loadPixelSceneData();
-  await modules.pixelSceneMod.initPixelSceneTextures?.();
-  const snapshot = snapshotWorkerScenes(modules.pixelSceneMod, fullPixels);
+  await modules.loadPixelSceneData();
+  await modules.initPixelSceneTextures?.();
+  const snapshot = snapshotWorkerScenes(modules, fullPixels);
   const bytes = encodeScenePack(snapshot, provenance),
     decoded = decodeScenePack(bytes.buffer as ArrayBuffer, provenance);
   let sourceBytes = 0;
@@ -79,10 +66,10 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
   if (fullPixels) {
     const { prepareStaticSceneBits } = await import('../src/telescope/static-terrain-mask');
     const { mountainStampWrites } = await import('../src/telescope/mountain-stamp-materials');
-    const artFor = await prepareSceneArt(modules.potionConfigMod.MATERIAL_COLOR_CONVERSION, modules.pixelSceneMod.recolorPixelSceneForBiome);
+    const artFor = await prepareSceneArt(modules.MATERIAL_COLOR_CONVERSION, modules.recolorPixelSceneForBiome);
     const data: Record<string, any> = {}, spawns: Record<string, any[]> = {};
-    for (const [key, scene] of Object.entries(modules.pixelSceneMod.PIXEL_SCENE_DATA) as [string, any][]) {
-      await modules.pixelSceneMod.ensureScenePixels(scene, { art: false });
+    for (const [key, scene] of Object.entries(modules.PIXEL_SCENE_DATA) as [string, any][]) {
+      await modules.ensureScenePixels(scene, { art: false });
       const input = roomMaterialPixels(key, scene.imgElement);
       const record = encodeScenePixelRuns(input, scene.width, scene.height);
       const restored = decodeScenePixelRuns(record);

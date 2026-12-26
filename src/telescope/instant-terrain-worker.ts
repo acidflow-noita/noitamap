@@ -5,31 +5,11 @@ import { primePyramidWorkers } from './pyramid-workers';
 import { loadOnce } from './load-once';
 import { unpackClipInputs } from './clipping-transfer';
 import { readTerrainUpload, type IndexedMaterialGrid } from "./terrain-upload-cache";
-import { installTelescopeShim } from "./telescope-dom-shim";
-import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
 import { unpackWorkerLayout } from './worker-layout';
 import { waitForTerrainGPU } from './terrain-gpu-ready';
 import { createTerrainViewportCompositor, renderWorkerViewport } from './terrain-viewport-compositor';
 import type { createGPUViewportCompositor } from './gpu-viewport-compositor';
-
-if (typeof window === "undefined") (globalThis as any).window = self;
-if (typeof document === "undefined")
-  (globalThis as any).document = {
-    createElement: (tag: string) =>
-      tag === "canvas"
-        ? new OffscreenCanvas(1, 1)
-        : {
-            style: {},
-            appendChild() {},
-            setAttribute() {},
-            remove() {},
-          },
-    getElementById: () => null,
-    body: { appendChild() {} },
-  };
-installTelescopeShim();
-installFetchInterceptor(true);
 
 let renderer: any;
 let resources: any;
@@ -74,12 +54,10 @@ function loadResources() {
     // top-level imports while a cold data.zip download is still in flight.
     const [
       { GLTerrainRenderer },
-      { initMaterialAtlas },
       { GENERATOR_CONFIG },
-      { SharedInstantTerrainResources },
+      { SharedInstantTerrainResources, initMaterialAtlas },
     ] = await Promise.all([
-      import("noita-telescope-full-pixels/gl/terrain_renderer.js"),
-      import("noita-telescope-full-pixels/gl/material_atlas.js"),
+      import("./terrain-renderer"),
       import("noita-telescope-full-pixels/generator_config.js"),
       import("./shared-instant-terrain"),
     ]);
@@ -114,7 +92,7 @@ function sendUpload(id: number, upload: unknown) {
 
 const uploadModules = loadOnce(() => Promise.all([
   import('./shared-instant-terrain'), import('noita-telescope-full-pixels/generator_config.js'),
-  import('noita-telescope-full-pixels/gl/engine_resources.js'),
+  import('./terrain-engine'),
 ]));
 const viewportModule = loadOnce(() => import('./gpu-viewport-compositor'));
 let grids: { seed: number; texture: import('./terrain-cave-cache').SeedTexture } | undefined;
@@ -156,7 +134,7 @@ self.onmessage = ({ data }) => {
         if (token !== latestToken) throw new DOMException("Obsolete terrain restore", "AbortError");
         if (upload) {
           const sinHash = upload.sinHash ??
-            (await import('noita-telescope-full-pixels/gl/engine_resources.js')).buildSinHashAndGrids(seed);
+            (await import('./terrain-engine')).buildSinHashAndGrids(seed);
           if (token !== latestToken) throw new DOMException('Obsolete terrain restore', 'AbortError');
           activeToken = token;
           sendUpload(id, { ...upload, sinHash });

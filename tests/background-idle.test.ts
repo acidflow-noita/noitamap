@@ -169,6 +169,21 @@ describe('shared background asset loading', () => {
     expect(load).toHaveBeenCalledTimes(8);
   });
 
+  it('keeps foreground layout in a worker without adding page-paint timers', async () => {
+    vi.stubGlobal('WorkerGlobalScope', class {});
+    const jobs = Array.from({ length: 30 }, (_, n) => n);
+    const load = vi.fn(async () => { vi.advanceTimersByTime(10); });
+    await prepareAssetJobs(jobs, load);
+    expect(load.mock.calls).toHaveLength(jobs.length);
+    expect(vi.getTimerCount()).toBe(0);
+    const idle = idleFixture(), controller = new AbortController();
+    const task = prepareAssetJobs(jobs, load, controller.signal);
+    expect(idle.request).toHaveBeenCalledOnce();
+    controller.abort();
+    await vi.runAllTimersAsync();
+    await task;
+  });
+
   it('propagates a failed idle wait without starting any decoder', async () => {
     const controller = new AbortController(), error = new Error('idle failed');
     const load = vi.fn(async () => {});

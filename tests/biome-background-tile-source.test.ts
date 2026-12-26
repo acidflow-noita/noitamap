@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { createCanvas, loadImage, Path2D } from "@napi-rs/canvas";
 import { readFileSync } from "node:fs";
 import { decode } from "fast-png";
 import { createBiomeBackgroundTiles, type BiomeBackgroundRegion } from "../src/telescope/biome-background-tile-source";
@@ -140,6 +140,38 @@ function pixelCheck(ctx: any, left: number, top: number, offset = 0, owns = (_x:
 }
 
 describe("native biome backgrounds through installed OSD and native canvas", () => {
+  it('retains untransformed clips and one pattern per viewport texture across worlds and camera changes', () => {
+    const saved = globalThis.Path2D;
+    const f = fixture({ regions: [{ textureKey: 'wandcave', rings: [
+      rect(originX, originY, 510, 255), rect(originX + 67, originY + 42, 61, 56).reverse(),
+    ] }] });
+    const main = f.source().source, west = f.source(-35840).source;
+    const actual = createCanvas(245, 128).getContext('2d'), reference = createCanvas(245, 128).getContext('2d');
+    const created = vi.spyOn(actual, 'createPattern');
+    const item = { imageToViewportCoordinates: (x: number, y: number) => ({ x, y }) };
+    try {
+      for (const [source, scale, offset] of [[main, .375, 3.2], [west, .24, 1.25], [main, .48, -2.5]] as const) {
+        const viewport = { pixelFromPoint: ({ x, y }: { x: number; y: number }) => ({ x: x * scale + offset, y: y * scale + .12 }) };
+        actual.clearRect(0, 0, 245, 128);
+        reference.clearRect(0, 0, 245, 128);
+        vi.stubGlobal('Path2D', undefined);
+        source.__drawViewport(reference, item, viewport);
+        vi.stubGlobal('Path2D', Path2D);
+        source.__drawViewport(actual, item, viewport);
+        expect(Buffer.compare(Buffer.from(actual.getImageData(0, 0, 245, 128).data),
+          Buffer.from(reference.getImageData(0, 0, 245, 128).data))).toBe(0);
+      }
+      expect(created).toHaveBeenCalledOnce();
+      f.textures.set('wandcave', createCanvas(8, 8) as unknown as ImageBitmap);
+      main.__drawViewport(actual, item, { pixelFromPoint: (p: any) => ({ x: p.x * .125, y: p.y * .125 }) });
+      expect(created).toHaveBeenCalledTimes(2);
+    } finally {
+      created.mockRestore();
+      f.pack.destroy();
+      vi.stubGlobal('Path2D', saved);
+    }
+  });
+
   it('samples material art at absolute world coordinates in both tile and viewport drawing', async () => {
     const size = 64, offset = -32768;
     const f = fixture({ width: size, height: size, regions: [{

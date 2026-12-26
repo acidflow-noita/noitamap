@@ -1,4 +1,4 @@
-import { createInstantClip } from './instant-terrain-clip';
+import { createInstantClip, terrain2D, terrainSurface } from './instant-terrain-clip';
 import { WORLD_HEIGHT, WORLD_TOP, type TerrainOwnership, type VerticalPlane } from './terrain-metadata';
 import type { StaticTerrainMask } from './static-terrain-mask';
 
@@ -90,15 +90,14 @@ export async function renderWorkerViewport(plan: TerrainViewportPlan,
  * finish there before a single transferable frame reaches the UI thread. */
 export function createTerrainViewportCompositor(inputs: TerrainViewportInputs) {
   const clip = createInstantClip(inputs.owners, inputs.masks);
-  const surface = document.createElement('canvas');
-  const scratch = document.createElement('canvas');
+  const surface = terrainSurface();
+  const scratch = terrainSurface();
   // This compositor reads WebGL into a 2D mask and returns its pixels.
   // A CPU-backed surface avoids queuing a second set of GPU canvases alongside
   // the viewer on software adapters, particularly when the camera resizes.
-  const output = surface.getContext('2d', { willReadFrequently: true })!;
-  const context = scratch.getContext('2d', { willReadFrequently: true })!;
-  if (!output || !context) throw new Error('Viewport canvas unavailable');
-  function reset(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const output = terrain2D(surface, { willReadFrequently: true });
+  const context = terrain2D(scratch, { willReadFrequently: true });
+  function reset(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number) {
     const canvas = ctx.canvas;
     if (canvas.width === width && canvas.height === height) ctx.clearRect(0, 0, width, height);
     else {

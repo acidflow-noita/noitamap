@@ -7,14 +7,20 @@ beforeEach(() => {
   vi.stubGlobal('ImageData', NativeImageData);
   vi.stubGlobal('CanvasRenderingContext2D', createCanvas(1, 1).getContext('2d').constructor);
 });
-afterEach(() => { vi.unstubAllGlobals(); document.getElementById('telescope-shim')?.remove(); });
+afterEach(() => { vi.unstubAllGlobals(); });
+vi.mock('virtual:noitamap-telescope-asset-identity', () => ({ provenance: 'test-identity' }));
 
-it('leaves browser canvas methods and bitmap decoding untouched when installing Telescope', async () => {
+it('leaves browser canvas, bitmap, fetch and image APIs untouched when loading the world reader', async () => {
   vi.resetModules();
   const prototype = CanvasRenderingContext2D.prototype;
   const before = [prototype.putImageData, prototype.drawImage, prototype.getImageData, window.createImageBitmap];
-  const { installTelescopeShim } = await import('../src/telescope/telescope-dom-shim');
-  installTelescopeShim();
+  const fetch = globalThis.fetch;
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  const { fetchWorldAsset } = await import('../src/worldgen/terrain-assets');
+  await expect(fetchWorldAsset('https://example.invalid/data/a.png')).rejects.toThrow();
+  expect(globalThis.fetch).toBe(fetch);
+  expect(Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')).toEqual(src);
+  expect(document.getElementById('telescope-shim')).toBeNull();
   expect([prototype.putImageData, prototype.drawImage, prototype.getImageData, window.createImageBitmap]).toEqual(before);
 });
 

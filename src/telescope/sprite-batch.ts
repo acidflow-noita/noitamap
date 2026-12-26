@@ -1,4 +1,5 @@
 import type { ViewportArtBounds } from './viewport-art';
+import type { NavigationSurface } from './navigation-surface';
 import { navigationSpriteShaders } from './navigation-sprite-shaders';
 
 /** A small view only touches a handful of indexed sprites. Avoid submitting
@@ -79,6 +80,8 @@ export class SpriteRenderer {
   private program?: WebGLProgram;
   private camera?: WebGLUniformLocation;
   private screen?: WebGLUniformLocation;
+  private origin?: WebGLUniformLocation;
+  projected?: NavigationSurface;
   static readonly patchSide = 258;
   private patch?: SpriteBatch;
   private layers = new Map<SpriteBatch, { texture: WebGLTexture; buffer: WebGLBuffer; next: number }>();
@@ -91,7 +94,7 @@ export class SpriteRenderer {
 
   private lost = (event: Event) => {
     event.preventDefault();
-    this.program = this.camera = this.screen = undefined;
+    this.program = this.camera = this.screen = this.origin = undefined;
     this.layers.clear();
     this.patch = undefined;
     this.redraw();
@@ -115,7 +118,10 @@ export class SpriteRenderer {
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program) ?? 'Sprite program failed');
       gl.useProgram(program);
       this.camera = gl.getUniformLocation(program, 'camera')!;
-      if (this.overlay) this.screen = gl.getUniformLocation(program, 'screen')!;
+      if (this.overlay) {
+        this.screen = gl.getUniformLocation(program, 'screen')!;
+        this.origin = gl.getUniformLocation(program, 'viewportOrigin')!;
+      }
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -202,10 +208,14 @@ export class SpriteRenderer {
     if (!width || !height || width * height > 8 * 1024 * 1024 || !this.prepare(batch)) return false;
     const gl = this.gl!, layer = this.layers.get(batch)!;
     try {
-      if (this.canvas.width !== width) this.canvas.width = width;
-      if (this.canvas.height !== height) this.canvas.height = height;
-      if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) return false;
-      gl.viewport(0, 0, width, height);
+      const area = this.overlay ? this.projected : undefined;
+      const w = area?.width ?? width, h = area?.height ?? height, x = area?.x ?? 0, y = area?.y ?? 0;
+      if (this.canvas.width !== w) this.canvas.width = w;
+      if (this.canvas.height !== h) this.canvas.height = h;
+      if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) return false;
+      // Keep the full vertex projection and restore the drawer's fragment
+      // coordinates. The WebGL viewport starts at the lower left.
+      gl.viewport(-x, y + h - height, width, height);
       if (mode !== 'over') gl.clear(gl.COLOR_BUFFER_BIT);
       gl.bindTexture(gl.TEXTURE_2D, layer.texture);
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
@@ -217,6 +227,7 @@ export class SpriteRenderer {
       const { a, b, c, d, e, f } = ctx.getTransform();
       if (this.overlay) {
         if (b || c || a <= 0 || d <= 0) return false;
+        gl.uniform2f(this.origin!, x, y + h - height);
         // Canvas inverts the float transform. A GPU reciprocal may differ
         // by one bit at the exact texel boundary of a distant marker.
         gl.uniform4f(this.screen!, width, height, 1 / Math.fround(a), 1 / Math.fround(d));
@@ -230,7 +241,7 @@ export class SpriteRenderer {
       if (mode !== 'copy') return true;
       // Keep clips, opacity, and the caller's exact place between other layers.
       ctx.save();
-      try { ctx.resetTransform(); ctx.drawImage(this.canvas, 0, 0); }
+      try { ctx.resetTransform(); ctx.drawImage(this.canvas, x, y); }
       finally { ctx.restore(); }
       return true;
     } catch (error) {
@@ -246,6 +257,11 @@ export class SpriteRenderer {
   paintPatch(ctx: CanvasRenderingContext2D, pixels: ImageData, left: number, top: number, mode: 'first' | 'over' = 'over'): boolean {
     const gl = this.gl, side = SpriteRenderer.patchSide;
     if (!this.overlay || gl === null || gl?.isContextLost() || pixels.width > side || pixels.height > side) return false;
+    const area = this.projected;
+    // Use the native replay if a live patch reaches outside the projection.
+    if (area && (Math.max(0, left) < area.x || Math.max(0, top) < area.y
+      || Math.min(ctx.canvas.width, left + pixels.width) > area.x + area.width
+      || Math.min(ctx.canvas.height, top + pixels.height) > area.y + area.height)) return false;
     const batch = this.patch ??= { width: side, height: side,
       vertices: new Float32Array(8), atlas: [{ image: pixels, x: 0, y: 0 }] };
     batch.vertices.set([left, top, pixels.width, pixels.height, 0, 0, pixels.width, pixels.height]);

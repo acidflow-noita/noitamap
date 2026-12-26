@@ -6,6 +6,7 @@ import { telescopeInputsPlugin, telescopeTemplateIndex } from '../build_scripts/
 import { createRuntimeAssetInputs } from '../build_scripts/vite-data-archives';
 import { browserTelescopeSource } from '../build_scripts/vite-telescope-browser';
 import { preparedTemplate } from '../src/telescope/template-inputs';
+import { biomePalettes } from '../src/worldgen/tile-colors';
 import { telescopePathToZipPath } from '../src/telescope/telescope-asset-paths';
 import type { RuntimeAssetIndex } from '../build_scripts/runtime-assets';
 
@@ -88,6 +89,17 @@ it.each(forks)('restores each startup PNG byte in %s and makes the entrance sync
   expect(Object.keys(index.packedTemplates)).toHaveLength(6);
   expect(stalled).not.toHaveBeenCalled();
   expect(failed).not.toHaveBeenCalled();
+  const config = (await readFile(resolve(dir, 'generator_config.js'), 'utf8')).replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const names = new Function(config + '\nreturn BIOME_COLOR_TO_NAME;')();
+  const images = await readFile(resolve(dir, 'image_processing.js'), 'utf8');
+  const legacy = images.match(/async function createBiomeColorLookup\([\s\S]*?\n\}/)![0];
+  const lookup = new Function('loadPNG', 'BIOME_COLOR_TO_NAME', legacy + '\nreturn createBiomeColorLookup;')(
+    (url: string) => read(url, { bitmap: false }), names);
+  const [bg, base] = await lookup('../data/biome_maps/biome_map_background.png');
+  const [fg, terrain] = await lookup('../data/biome_maps/biome_map_foreground.png');
+  expect(biomePalettes(index.packedTemplates, names)).toStrictEqual({
+    BIOME_BACKGROUND_COLORS: bg, BIOME_COLOR_LOOKUP: base, TILE_OVERLAY_COLORS: fg, TILE_FOREGROUND_COLORS: terrain,
+  });
   // Explicit bitmap consumers still receive the decoded original.
   expect((await make(optimized.code, original)(entrance)).bitmap).toBe('bitmap');
 });
@@ -122,6 +134,7 @@ it.each(['wand_config.js', 'potion_config.js', 'wobble_flags.js'])(
       const out = standard.transform(source, id);
       const input = out.code.match(/^import startupTable from "([^"]+)"/)[1];
       expect(out.code).not.toContain('await fetchSafeJson(');
+      expect(out.code).not.toContain('import { fetchSafeJson }');
       const full = i === 1 && name !== 'wand_config.js';
       const path = resolve(root, full ? 'lib/noita-telescope-vm/data' : 'public/data', table);
       const expected = JSON.parse(await readFile(path, 'utf8'));

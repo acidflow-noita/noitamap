@@ -6,8 +6,9 @@ import { createRuntimeAssetInputs, dataArchivesPlugin } from '../build_scripts/v
 import { browserTelescopeSource } from '../build_scripts/vite-telescope-browser';
 import { telescopeInputsPlugin, telescopeTemplateIndex } from '../build_scripts/vite-telescope-inputs';
 import type { RuntimeAssetIndex } from '../build_scripts/runtime-assets';
+import type { WangPage } from '../src/telescope/wang-page';
 
-const state = vi.hoisted(() => ({ packedTemplates: {}, default: {} as RuntimeAssetIndex, wangPage: {} as RuntimeAssetIndex }));
+const state = vi.hoisted(() => ({ packedTemplates: {}, default: {} as RuntimeAssetIndex, wangPage: {} as WangPage }));
 vi.mock('virtual:noitamap-telescope-templates', () => state);
 vi.mock('virtual:noitamap-asset-pages', () => ({ assetManifests: {} }));
 const root = resolve(import.meta.dirname, '..');
@@ -48,6 +49,45 @@ async function fixture(failure?: string) {
   }));
   return { preparedWang, requests, loaders };
 }
+
+it('shares one bounded inflate across a whole layout batch and releases it afterwards', async () => {
+  const { preparedWang, requests } = await fixture();
+  const { loadWangTemplates } = await import('../src/telescope/wang-templates');
+  let streams = 0;
+  vi.stubGlobal('DecompressionStream', class extends compressed {
+    constructor(format: CompressionFormat) { super(format); streams++; }
+  });
+  const configs = Object.keys(state.wangPage.entries).map(name => ({
+    wangFile: '../' + name, wangData: undefined as Awaited<ReturnType<typeof preparedWang>>,
+  }));
+  const config = Object.fromEntries(configs.map((cfg, i) => [i, cfg]));
+  const duplicate = { ...configs[0] };
+  await loadWangTemplates({ ...config, duplicate }, preparedWang);
+  expect(streams).toBe(1);
+  expect(configs.every(item => item.wangData)).toBe(true);
+  expect(duplicate.wangData).toBe(configs[0].wangData);
+  const next = await preparedWang(configs[0].wangFile);
+  expect(streams).toBe(2);
+  expect(next!.data.buffer).not.toBe(configs[0].wangData!.data.buffer);
+  expect(Buffer.from(next!.data).equals(Buffer.from(configs[0].wangData!.data))).toBe(true);
+  expect(requests).toEqual([state.wangPage.pages[0].file]);
+});
+
+it.each(['short', 'long', 'offset', 'truncated', 'oversize', 'dimensions'])('rejects a %s Wang page and retries the original PNG', async fault => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { loaders, requests } = await fixture();
+  const name = 'data/wang_tiles/coalmine.png';
+  const index = state.wangPage = structuredClone(state.wangPage);
+  if (fault === 'short') index.bytes--;
+  if (fault === 'long') index.bytes++;
+  if (fault === 'oversize') index.bytes = Number.MAX_SAFE_INTEGER;
+  if (fault === 'offset') index.entries[name][0]++;
+  if (fault === 'truncated') index.entries[name][1] -= 3;
+  if (fault === 'dimensions') index.entries[name][2]++;
+  const loaded = await loaders[0]('../' + name, { bitmap: false });
+  expect(loaded.data.length).toBe(loaded.width * loaded.height * 4);
+  expect(requests.at(-1)).toBe(state.default.pages[state.default.entries[name][0]].file);
+});
 
 it('decodes every Wang channel exactly and keeps one packed receipt instead of duplicate original pages', async () => {
   const { preparedWang, requests, loaders } = await fixture();

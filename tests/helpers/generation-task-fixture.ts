@@ -1,5 +1,6 @@
 import { initTelescope, generateDynamicMap, prewarmParallelWorlds, releaseParallelWorlds } from '../../src/telescope/telescope-adapter';
-import { loadTelescopeModules } from '../../src/telescope/load-telescope';
+import { loadWorldScanner } from '../../src/worldgen/scanner';
+import { useRenderPerfGeneration } from '../../src/renderer_settings';
 import { createGenerationCheckpoint } from '../../src/telescope/generation-task';
 
 export async function run(concurrent: boolean) {
@@ -39,13 +40,13 @@ export async function run(concurrent: boolean) {
     };
     if (concurrent) snapshots.push(...await Promise.all(cases.map(generate)));
     else for (const options of cases) snapshots.push(await generate(options));
-    const { tileGenMod, genConfigMod } = await loadTelescopeModules();
+    const { generateBiomeTiles, GENERATOR_CONFIG } = await loadWorldScanner(useRenderPerfGeneration());
     let inputDuringTiles = false;
     const queuedInput = setTimeout(() => { inputDuringTiles = true; }, 0);
     let tileSnapshot;
     try {
-      const layers = await tileGenMod.generateBiomeTiles(firstBiomeData.pixels, 70, 48,
-        genConfigMod.GENERATOR_CONFIG, 74803, 0, 0, 'normal', createGenerationCheckpoint());
+      const layers = await generateBiomeTiles(firstBiomeData.pixels, 70, 48,
+        GENERATOR_CONFIG, 74803, 0, 0, 'normal', createGenerationCheckpoint());
       tileSnapshot = (globalThis as any).__generationSnapshot({ seed: 74803,
         tileLayers: layers, poisByPW: {}, pixelScenesByPW: {} });
     } finally { clearTimeout(queuedInput); }

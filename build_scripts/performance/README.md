@@ -56,7 +56,9 @@ commit hashes for each build.
 ```
 
 For a local comparison with no external requests, generate a solid WebP
-underlay and run the same inputs on both builds.
+underlay and run the same inputs on both builds. Run this command from a
+source checkout with dependencies installed. The synthetic fixture reads
+`src/data/tilesources.json` and uses `sharp`. The CI archive omits both.
 
 ```sh
 node --input-type=module -e "import sharp from 'sharp'; await sharp({create:{width:516,height:516,channels:3,background:'#312744'}}).webp().toFile('/tmp/map-background.webp')"
@@ -66,7 +68,20 @@ node build_scripts/performance/run.mjs --versions=/path/to/versions.json \
 ```
 
 The synthetic underlay isolates the local app, generator and dynamic drawing.
-It cannot establish network costs, static tile accuracy or the appearance of
+The runner crops edge tiles to the dimensions in the DZI descriptors before
+starting the browser. Serving a full image at a cropped edge can force the
+drawer to fall back to software for the remainder of a trial. Pass
+`--fixture-version-hints=true` to replay the Regular background version hints.
+Leave this flag off to exercise the generated background fallback. Use
+`--release-notes-read=true` for returning-user interaction runs without a
+release dialog covering the map. These settings appear in the run summary.
+The browser uses the local fixture transport to keep its HTTP cache enabled.
+For each document, `startup.assets` counts same-origin immutable resources in
+the window's Resource Timing entries. This excludes worker-only requests.
+`toolbarToUsableMs` begins when the dynamic seed input enters the document
+and ends when all requested worlds, renderer and search are ready.
+
+The fixture cannot establish network costs, static tile accuracy or the appearance of
 a finished map. For published Daily checks, omit the fixture and baked
 switches. The run records browser startup separately. The mod scenarios
 replay the dynamic URL format from `noitamap-mod/noitamap/init.lua` using

@@ -58,8 +58,8 @@ export async function benchmarkInstantTerrain(native: NativeHarness) {
     { GENERATOR_CONFIG },
     { getWorldSize, getWorldCenter },
   ] = await Promise.all([
-    import("noita-telescope-full-pixels/gl/terrain_renderer.js"),
-    import("noita-telescope-full-pixels/gl/material_atlas.js"),
+    import("../src/telescope/terrain-renderer"),
+    import("../src/telescope/terrain-material-atlas"),
     import("noita-telescope-full-pixels/generator_config.js"),
     import("noita-telescope-full-pixels/utils.js"),
   ]);

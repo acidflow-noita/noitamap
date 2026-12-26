@@ -1,11 +1,11 @@
 import {
   getMaterialAtlas,
   materialTexelRGBA,
-} from "noita-telescope-full-pixels/gl/material_atlas.js";
-import { buildMatColorTable } from "noita-telescope-full-pixels/gl/engine_resources.js";
+} from "./terrain-material-atlas";
+import { buildMatColorTable } from "./terrain-material-table";
 
 /** Sample a native material, including materials with a flat color or partial opacity. */
-export function terrainMaterialColors(atlas: NonNullable<ReturnType<typeof getMaterialAtlas>>) {
+export function terrainMaterialColors(atlas = getMaterialAtlas()!) {
   const colors = buildMatColorTable(atlas).data;
   return (id: number, x: number, y: number) => {
     const i = id * 4, entry = colors[i] & 255;

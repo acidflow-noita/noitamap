@@ -14,10 +14,10 @@ vi.mock('noita-telescope-full-pixels/engine_resolve/band_select.js', async () =>
 vi.mock('../src/data-archive', () => ({
   async getDataZip() { return (await import('jszip')).default.loadAsync(readFileSync('public/data.zip')); },
 }));
-vi.mock('noita-telescope-full-pixels/gl/material_atlas.js', () => ({
+vi.mock('../src/telescope/terrain-material-atlas', () => ({
   initMaterialAtlas: () => ({}), materialTexelRGBA: vi.fn(),
 }));
-vi.mock('noita-telescope-full-pixels/gl/engine_resources.js', () => ({
+vi.mock('../src/telescope/terrain-material-table', () => ({
   buildMatColorTable: () => {
     const data = new Uint16Array(512 * 4);
     for (let id = 0; id < 512; id++) { data[id * 4] = 255 << 8; data[id * 4 + 1] = id >> 8; data[id * 4 + 2] = id & 255; }

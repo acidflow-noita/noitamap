@@ -1,6 +1,7 @@
 import { resolveCellFull } from '../../lib/noita-telescope-vm/js/engine_resolve/chunk_wobble.js';
 import { K0 } from '../../lib/noita-telescope-vm/js/engine_resolve/topo0_resolve.js';
 import biomeFlags from '../../lib/noita-telescope-vm/data/biome_flags.json';
+import { mountainEdgePositions } from './mountain-edges';
 import { createPlaneOwnership, WORLD_TOP, type TerrainOwnership, type VerticalPlane } from './terrain-policy';
 
 const noisyBiomes = new Set(biomeFlags.biomes.filter(b => b.noise_biome_edges !== 0)
@@ -39,6 +40,26 @@ export function createPixelTerrainOwnership(layers: any[], sourcePixels: Uint32A
   const resolved = { cx: 0, cy: 0, color: 0 };
   return {
     ...base, mountainStubs,
+    mountainEdges(left, top) {
+      const sx = left + width * 256, sy = top - WORLD_TOP;
+      const col = sx / 512, row = sy / 512;
+      const tile = (dx: number, dy: number) => Math.max(0, Math.min(47, row + dy)) * width +
+        ((col + dx) % width + width) % width;
+      const i = tile(0, 0);
+      if (!mountainStubs.has(i) || base.owners[i] >= 0) return;
+      const neighbors = new Uint32Array(18);
+      let at = 0;
+      for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+        const index = tile(x, y), color = sourcePixels[index] & 0xffffff;
+        neighbors[at++] = color | (hasBiomeNoise(color) ? 0x1000000 : 0);
+        neighbors[at++] = isMine(color) ? base.owners[index] + 1 : 0;
+      }
+      // Truncation toward zero gives the first column in western worlds
+      // one less pixel of left-neighbour influence.
+      return mountainEdgePositions(sx, sy, Math.ceil(K0.BLEND_DENOM) - Number(sx < 0),
+        Math.max(0, Math.min(512, Math.floor(K0.SURFACE_BLEND_Y - top + .5))),
+        surfaceOwners.get(i) ?? -1, neighbors);
+    },
     at(worldX, localY) {
       const shiftedX = worldX + width * 256;
       const col = Math.floor(shiftedX / 512);

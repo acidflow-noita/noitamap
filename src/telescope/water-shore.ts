@@ -1,9 +1,9 @@
 import { resolveCellFull } from "../../lib/noita-telescope-vm/js/engine_resolve/chunk_wobble.js";
 import flags from "../../lib/noita-telescope-vm/data/biome_flags.json" with { type: "json" };
 import type { TerrainOwnership } from "./terrain-policy.ts";
+import { WATER_SHORE_FLAG, SHORE_DONOR_FLAG } from "./terrain-shader-constants.ts";
 
-export const WATER_SHORE_FLAG = 1 << 13;
-export const SHORE_DONOR_FLAG = 1 << 14;
+export { WATER_SHORE_FLAG, SHORE_DONOR_FLAG };
 const fixedEdges = new Set(flags.biomes
   .filter(biome => biome.noise_biome_edges === 0)
   .map(biome => Number(biome.color)));

@@ -8,8 +8,8 @@ import { hideDrawingSkeleton } from "../src/drawing/drawing-skeleton";
 import { requestProSidebar } from "../src/pro-sidebar-intent";
 let ui: DrawingUI,
   input: HTMLInputElement,
-  load: ReturnType<typeof vi.fn>,
-  changed: ReturnType<typeof vi.fn>,
+  load: ReturnType<typeof vi.fn<() => Promise<boolean>>>,
+  changed: ReturnType<typeof vi.fn<(event: Event) => void>>,
   finish: (value: boolean) => void;
 beforeEach(() => {
   requestProSidebar("drawing", false);

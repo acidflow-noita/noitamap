@@ -1,24 +1,6 @@
 import { prepareWorldKernel } from './world-kernel';
-import { installTelescopeShim } from "./telescope-dom-shim";
-import { installFetchInterceptor } from "./telescope-data-bridge";
 import { restoreTileLayer } from "./tile-layer-cache";
 
-// Install only the worker environment needed by shared Telescope data modules.
-// In particular: no Image constructor and no WebGL calls, even on import.
-if (typeof window === "undefined") (globalThis as any).window = self;
-if (typeof document === "undefined")
-  (globalThis as any).document = {
-    createElement: () => ({
-      style: {},
-      appendChild() {},
-      setAttribute() {},
-      remove() {},
-    }),
-    getElementById: () => null,
-    body: { appendChild() {} },
-  };
-installTelescopeShim();
-installFetchInterceptor(true);
 let terrain: Awaited<
   ReturnType<typeof import("./cpu-terrain-core").createCpuTerrain>
 > | null = null;

@@ -30,6 +30,7 @@ function fixture(value = 'current pixels') {
 }
 beforeEach(() => {
   vi.resetModules();
+  Object.assign(openingAssets, { missing: [], main: { version: 1, pages: [], entries: {} } });
   stored=new Map();served=new Map();fixture();
   cache={match:vi.fn(async (request:Request)=>stored.get(request.url)?.clone()),
     put:vi.fn(async(request:Request,value:Response)=>{stored.set(request.url,value.clone());})};
@@ -226,9 +227,14 @@ it('uses verified single-file ranges for opening art, respects eye overrides and
     entries: { [eye]: [1, 1, 3], [mountain]: [1, 2, 14], 'ordinary-file': [0,0,1] } });
   Object.assign(openingAssets, partial, { backgrounds: partial.main });
   manifests.biome_backgrounds = manifests.main;
-  const { getZip } = await import('../src/data-archive');
+  const { getZip, readText, readBlob } = await import('../src/data-archive');
+  expect(await readBlob(missing, 'image/png', 'main', true)).toBeNull();
   expect((await getZip('main', true, missing))!.file(missing)).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
+  const [text, image] = await Promise.all([readText(mountain), readBlob(eye, 'image/png')]);
+  expect(text).toBe('current pixels');
+  expect(new Uint8Array(await image!.arrayBuffer())).toEqual(Uint8Array.of(7,99,117));
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(base + page.file, expect.anything());
   expect(await (await getZip('main', true, mountain))!.file(mountain)!.async('string')).toBe('current pixels');
   expect(await (await getZip('main', true, eye))!.file(eye)!.async('uint8array')).toEqual(Uint8Array.of(7,99,117));
   expect(await (await getZip('biome_backgrounds', true))!.file(mountain)!.async('string')).toBe('current pixels');

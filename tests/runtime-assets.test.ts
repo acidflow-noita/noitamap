@@ -162,6 +162,20 @@ it('keeps on-demand files in the catalog and warms shared scene inputs only once
   }
 });
 
+it('delivers both optional player files in one unprefetched page without unrelated art', async () => {
+  const root = await fixture();
+  const png = 'data/enemies_gfx/player.png', xml = 'data/enemies_gfx/player.xml';
+  const extra = 'data/enemies_gfx/player_alt.png';
+  await archive(root, 'main', { [png]: 'pixels', [xml]: '<sprite/>', [extra]: 'other' });
+  const built = await buildRuntimeAssets(root);
+  const index: RuntimeAssetIndex = JSON.parse(built.assets.get(built.manifests.main.file)!.toString());
+  const page = index.entries[png][0];
+  expect(index.entries[xml][0]).toBe(page);
+  expect(index.entries[extra][0]).not.toBe(page);
+  expect(built.warmPages).not.toContainEqual(index.pages[page]);
+  expect(built.assets.get(index.pages[page].file)!.toString()).toBe('pixels<sprite/>');
+});
+
 it('keeps optional card sprites in small pages outside the idle queue', async () => {
   const root = await fixture();
   const wand = 'data/items_gfx/wands/wand_0023.png';

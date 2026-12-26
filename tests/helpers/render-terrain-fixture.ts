@@ -37,7 +37,8 @@ export async function renderTerrainFixture(seed: number, cached = false) {
   const probeLayer = layers.find(
     (l: any) => l.biomeName.startsWith("coalmine") && l.validChunks?.size,
   );
-  const probeChunks = [...probeLayer.validChunks] as string[];
+  if (!probeLayer?.validChunks?.size) throw new Error("Missing coalmine probe chunks");
+  const probeChunks = [...probeLayer.validChunks];
   const [probeCX, probeCY] = probeChunks[Math.floor(probeChunks.length / 2)]
     .split(",")
     .map(Number);
@@ -118,14 +119,7 @@ export async function renderTerrainFixture(seed: number, cached = false) {
           gen.tileLayers[i].correctedY / 10,
         );
       }
-    const layer = gen.tileLayers.find(
-      (l: any) => l.biomeName.startsWith("coalmine") && l.validChunks?.size,
-    );
-    const chunks = [...layer.validChunks] as string[];
-    const [cx, cy] = chunks[Math.floor(chunks.length / 2)]
-      .split(",")
-      .map(Number);
-    const focus = { x: (cx - 35) * 512 + 256, y: (cy - 14) * 512 + 256 };
+    const focus = { x: (probeCX - 35) * 512 + 256, y: (probeCY - 14) * 512 + 256 };
     let updates = 0;
     const world = createGLTerrainTileSource({
       deps,
@@ -185,8 +179,8 @@ export async function renderTerrainFixture(seed: number, cached = false) {
       },
       () => {},
     );
-    const detail = await request(world.maxLevel, cx, cy);
-    await world.waitForTile(world.maxLevel, cx, cy);
+    const detail = await request(world.maxLevel, probeCX, probeCY);
+    await world.waitForTile(world.maxLevel, probeCX, probeCY);
     const detailData = detail.getImageData(
       0,
       0,
@@ -225,7 +219,7 @@ export async function renderTerrainFixture(seed: number, cached = false) {
       const layer = gen.tileLayers.find(
         (l: any) => l.biomeName.startsWith(biomeName) && l.validChunks?.size,
       );
-      if (!layer) throw new Error(`No generated ${biomeName} layer`);
+      if (!layer?.validChunks?.size) throw new Error(`No generated ${biomeName} layer`);
       const chunks = [...layer.validChunks] as string[];
       const [cx, cy] = chunks[Math.floor(chunks.length / 2)]
         .split(",")
@@ -443,7 +437,7 @@ export async function renderTerrainPoolFixture(seed: number) {
     const layer = generated.tileLayers!.find(
       (l: any) => l.biomeName === name && l.validChunks?.size >= 3,
     );
-    if (!layer) throw new Error(`Missing benchmark biome ${name}`);
+    if (!layer?.validChunks) throw new Error(`Missing benchmark biome ${name}`);
     for (const key of [...layer.validChunks].slice(0, 3)) {
       const [cx, cy] = String(key).split(",").map(Number);
       samples.push({ x: cx * 512 - 17920, y: cy * 512 - 7168 });

@@ -1,6 +1,7 @@
 import { packScenes, useSpriteBatch, type SpriteRenderer } from './sprite-batch';
 import { drawNavigationSprites, drawingNavigation, keepNavigationCanvas, navigationEdgePainter, navigationBorderPainter } from './navigation-sprites';
 import { settledScenes } from './settled-scenes';
+import { transparentScene } from './scene-opacity';
 import { createPaintOrder } from './paint-order';
 import Flatbush from "flatbush";
 import { copyTerrainContext, InstantTerrainCache } from "./instant-terrain-cache";
@@ -19,6 +20,29 @@ export interface SceneTileItem {
   drawRoom?: import('./room-art').DrawRoom;
   loadBitmap?: () => Promise<ImageBitmap | undefined>;
   previewKey?: string;
+}
+
+/** Only mountain patches can change below an immutable scene layer. Find
+ * the device pixels to replace and all artwork that can touch them. */
+function borderDamage(ctx: CanvasRenderingContext2D, regions: EdgeBounds[], index: Flatbush,
+  originX: number, originY: number) {
+  const m = ctx.getTransform();
+  if (m.b || m.c || m.a <= 0 || m.d <= 0 || regions.length > 32) return;
+  const hits = new Set<number>();
+  const rects: [number, number, number, number][] = [];
+  for (const region of regions) {
+    // Cover fractional patch edges and the one-device-pixel margin of the
+    // reduced mountain painter. Include touching sprites on both sides.
+    const l = Math.max(0, Math.floor((region.left - originX) * m.a + m.e) - 2);
+    const t = Math.max(0, Math.floor((region.top - originY) * m.d + m.f) - 2);
+    const r = Math.min(ctx.canvas.width, Math.ceil((region.right - originX) * m.a + m.e) + 2);
+    const b = Math.min(ctx.canvas.height, Math.ceil((region.bottom - originY) * m.d + m.f) + 2);
+    if (r <= l || b <= t) continue;
+    rects.push([l, t, r - l, b - t]);
+    for (const id of index.search((l - 1 - m.e) / m.a, (t - 1 - m.f) / m.d,
+      (r + 1 - m.e) / m.a, (b + 1 - m.f) / m.d)) hits.add(id);
+  }
+  return { hits, rects };
 }
 
 /** The caller supplies decoded scene artwork. This separate, bounded cache
@@ -111,7 +135,11 @@ export function createPixelSceneTileSource(options: {
       bitmap: bitmapByKey.get(s.sceneKey)! })), 8192, 64 * 1024 * 1024);
   };
   if (options.renderer) source.navigationBatch?.();
-  const steady = options.redraw && items.length >= 2048 ? settledScenes(options.redraw) : undefined;
+  const steady = options.redraw && items.length >= 2048
+    ? settledScenes(options.redraw, () => edges?.borders.revision ?? 0) : undefined;
+  if (steady && !options.renderer && items.every(i => !i.loadBitmap && (i.drawRoom || bitmapByKey.has(i.sceneKey)))) {
+    source.__paintSceneSurface = steady.onClearSurface;
+  }
   if (steady) source.prepareSceneFrame = (ctx: CanvasRenderingContext2D, item: any, viewport: any, start: boolean) => {
     if (destroyed || !batch || options.canDraw?.() === false) return false;
     let pending = false;
@@ -145,15 +173,18 @@ export function createPixelSceneTileSource(options: {
   source.__sceneFrameReady = (width: number, height: number) =>
     !destroyed && !pendingArt && (!edges || !frameArea || edges.ready(frameArea, width, height, true));
   source.waitingForTerrain = () => options.canDraw?.() === false;
-  source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
+  source.__drawViewport = function drawScene(context: CanvasRenderingContext2D, item: any, viewport: any): boolean {
     frameArea = undefined;
     pendingArt = destroyed || options.canDraw?.() === false;
     if (pendingArt) return true;
-    return drawViewportArt(context, item, viewport, width, height, bounds => {
+    const exact = steady?.canCapture(context) && item.opacity === 1 && !item.getClip?.() &&
+      !item.getFlip?.() && !item.getRotation?.(true) && !drawingNavigation(context) ? steady : undefined;
+    let restored = false, refresh = false, damaged: ReturnType<typeof borderDamage>;
+    const result = drawViewportArt(context, item, viewport, width, height, bounds => {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
       frameArea = area;
-      if (steady && !drawingNavigation(context) && steady.draw(context)) {
+      if (restored || (steady && !drawingNavigation(context) && steady.draw(context))) {
         edges?.viewport(context, area, bounds.scale, originX, originY);
         return;
       }
@@ -164,6 +195,7 @@ export function createPixelSceneTileSource(options: {
       if (underlay.length) keepNavigationCanvas(context);
       edges?.borders.viewport(context, area, originX, originY, copy ? undefined : navigationBorderPainter(context, source));
       for (const id of underlay) {
+        if (damaged && !damaged.hits.has(id)) continue;
         const s = items[id];
         if (s.osdX + s.w < area.left || s.osdY + s.h < area.top || s.osdX > area.right || s.osdY > area.bottom) continue;
         const x = s.osdX - originX, y = s.osdY - originY;
@@ -180,7 +212,9 @@ export function createPixelSceneTileSource(options: {
       }
       // Query full scene rectangles; no padding or coarse tile rounding is
       // needed when original artwork is drawn at its exact world placement.
-      const hits = paintOrder?.(bounds.left, bounds.top, bounds.right, bounds.bottom) ?? [];
+      const hits = damaged ? [...damaged.hits].sort((a, b) => a - b)
+        : paintOrder?.(bounds.left, bounds.top, bounds.right, bounds.bottom) ?? [];
+      const transparent = exact && !damaged && hits.length >= 2048 ? transparentScene(context.getTransform()) : undefined;
       for (const id of hits) {
         if (below.has(id)) continue;
         const scene = items[id];
@@ -190,7 +224,8 @@ export function createPixelSceneTileSource(options: {
         }
         const image = nativeArt[id];
         if (image) {
-          context.drawImage(image, scene.osdX - originX, scene.osdY - originY);
+          const x = scene.osdX - originX, y = scene.osdY - originY;
+          if (!transparent?.(image, x, y)) context.drawImage(image, x, y);
           continue;
         }
         let bitmap = bitmapByKey.get(scene.sceneKey);
@@ -209,8 +244,22 @@ export function createPixelSceneTileSource(options: {
         if (bitmap) context.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height,
           scene.osdX - originX, scene.osdY - originY, scene.w, scene.h);
       }
+      if (damaged) return;
+      if (exact && (refresh || hits.length >= 2048) && !pendingArt) exact.capture(context, refresh);
       edges?.viewport(context, area, bounds.scale, originX, originY);
-    });
+    }, exact ? () => {
+      const state = exact.draw(context, true);
+      restored = state === true;
+      refresh = state === 'refresh';
+      if (refresh && edges && index) damaged = borderDamage(context, edges.borders.regions, index, originX, originY);
+    } : undefined);
+    // Detail decals change independently and need the unrestricted clip.
+    if (damaged && exact && edges) {
+      if (!exact.refresh(context, damaged.rects)) return drawScene(context, item, viewport);
+      drawViewportArt(context, item, viewport, width, height, bounds =>
+        edges.viewport(context, frameArea!, bounds.scale, originX, originY));
+    }
+    return result;
   };
 
   function query(level: number, x: number, y: number, ordered = false) {

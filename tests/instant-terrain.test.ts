@@ -168,11 +168,14 @@ function viewer() {
 describe("display-resolution GPU terrain (native canvas, no browser)", () => {
   it('paints the exact saved camera with its artwork before starting uploads, and shades a new camera normally', async () => {
     const backend = await import('../src/telescope/instant-terrain-backend');
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    onTestFinished(() => { info.mockRestore(); });
+    let retainedFrames = 1;
     let finishUpload!: (renderer: any) => void, finishArt!: () => void;
     const prepare = vi.spyOn(backend, 'prepareInstantTerrain').mockImplementation(() =>
       new Promise(resolve => { finishUpload = resolve; }));
     const viewport = vi.spyOn(await import('../src/telescope/instant-terrain-viewport'), 'createInstantTerrainViewport')
-      .mockReturnValue({ source: {}, stats: {}, refresh() {} } as any);
+      .mockReturnValue({ source: {}, stats: { get retainedFrames() { return retainedFrames; } }, refresh() {} } as any);
     const saved = createCanvas(32, 24) as unknown as ImageBitmap;
     const plan = { x: 10, y: 0, width: 32, height: 24, pixelWidth: 32, pixelHeight: 24, scale: 1 };
     const read = vi.spyOn(await import('../src/telescope/generated-view-cache'), 'takeSavedTerrainRegion').mockResolvedValue({ plan, image: saved });
@@ -192,6 +195,12 @@ describe("display-resolution GPU terrain (native canvas, no browser)", () => {
     finishArt();
     expect(await present).toBe(saved);
     expect(painted).toHaveBeenCalledOnce();
+    retainedFrames++;
+    const snapshot = info.mock.calls.find(([label]) => label === '[Instant terrain] First complete viewport drawn')?.[1];
+    expect(snapshot.firstFrameSource).toBe('saved-viewport');
+    expect(snapshot.viewport.retainedFrames).toBe(1);
+    expect(Object.getOwnPropertyDescriptor(snapshot.coverage, 'residency')?.get).toBeUndefined();
+    expect(Object.getOwnPropertyDescriptor(snapshot.viewport, 'retainedFrames')?.get).toBeUndefined();
     const next = options.renderFrame({ ...plan, x: 1000 }, options.signal);
     await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce());
     expect(masks).toHaveBeenCalledOnce();
@@ -810,6 +819,8 @@ describe("display-resolution GPU terrain (native canvas, no browser)", () => {
     clip.dispose();
   });
   it("shares one resource upload across nine regions, and reports paint only after a terrain tile is drawn", async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    onTestFinished(() => { info.mockRestore(); });
     const v = viewer(),
       painted = vi.fn();
     expect(
@@ -832,8 +843,20 @@ describe("display-resolution GPU terrain (native canvas, no browser)", () => {
     v.emit("tile-drawn", { tiledImage: v.items[0] });
     v.emit("tile-drawn", { tiledImage: v.items[1] });
     expect(painted).toHaveBeenCalledOnce();
+    const snapshot = info.mock.calls.find(([label]) => label === '[Instant terrain] First tile drawn')?.[1];
+    expect(snapshot).not.toBe(v.items[0].source.instantStats);
+    expect(snapshot.coverage).not.toBe(v.items[0].source.instantStats.coverage);
+    expect(Object.getOwnPropertyDescriptor(snapshot, 'cache')?.get).toBeUndefined();
     clearInstantTerrain();
     expect(v.handlers.get("tile-drawn").size).toBe(0);
+  });
+  it('keeps painting when a diagnostic cannot be cloned', async () => {
+    const v = viewer(), painted = vi.fn();
+    await addInstantTerrain(v, gen, deps, [], () => true, vi.fn(), painted, vi.fn());
+    v.items[0].source.instantStats.nonCloneable = () => {};
+    v.emit('tile-drawn', { tiledImage: v.items[0] });
+    expect(painted).toHaveBeenCalledOnce();
+    expect(v.handlers.get('tile-drawn').size).toBe(0);
   });
   it("prepares all planes once and binds the correct plane and horizontal world for every region", async () => {
     const v = viewer();

@@ -14,12 +14,15 @@ it('shares only identical content-hashed helpers and isolates worker-specific so
   const pw = worker('pw-worker'), scene = worker('scene-art-worker');
   const output = (plugin: any, name: string, sourcemap = false) =>
     plugin.outputOptions({ sourcemap }).chunkFileNames({ name });
-  for (const name of ['UPNG', 'rolldown-runtime', 'material-table', 'engine-table', 'spell-table', 'codec']) {
+  for (const name of ['UPNG', 'rolldown-runtime', 'material-table', 'full-material-table', 'engine-table', 'spell-table', 'spawn-table', 'codec']) {
     expect(output(pw, name)).toBe('build/worker-shared-[name]-[hash].js');
     expect(output(pw, name)).toBe(output(scene, name));
     expect(output(pw, name, true)).not.toBe(output(scene, name, true));
   }
   expect(output(pw, 'shell')).not.toBe(output(scene, 'shell'));
+  expect(pw.outputOptions({}).entryFileNames).toBe(output(pw, 'shell'));
+  expect(pw.outputOptions({ sourcemap: true, entryFileNames: 'dev.js' }).entryFileNames).toBe('dev.js');
+  expect(pw.outputOptions({ manualChunks: {}, entryFileNames: 'custom.js' }).entryFileNames).toBe('custom.js');
   expect(pw.outputOptions({ sourcemap: true }).sourcemapFileNames)
     .not.toBe(scene.outputOptions({ sourcemap: true }).sourcemapFileNames);
 });
@@ -42,7 +45,7 @@ it('reuses a worker shell only for a pure redirect without source maps', () => {
   expect(emit('', true)).toHaveLength(2);
 });
 
-it('retains the dynamic loading boundaries for worker shims, templates and the two forks', () => {
+it('retains the dynamic loading boundaries for worker startup, templates and the two generation modes', () => {
   const plugin = worker('pw-worker');
   const template = "import('noita-telescope-full-pixels/generator_config.js')";
   const png = 'import("noita-telescope-full-pixels/png_sanitizer.js")';
@@ -53,18 +56,43 @@ it('retains the dynamic loading boundaries for worker shims, templates and the t
   const module = plugin.load(plugin.resolveId('virtual:noitamap-worker/templates'));
   expect(module).toContain('generator_config.js');
   expect(module).toContain('png_sanitizer.js');
-  expect(module).not.toContain('full-pixel-worker-exports');
-  expect(plugin.transform.handler("import('./worker-telescope-exports')")).toBeUndefined();
+  expect(module).not.toContain('full-scanner');
+  expect(plugin.transform.handler("import('./classic-scanner')")).toBeUndefined();
   const groups = plugin.outputOptions({}).codeSplitting.groups;
   const selection = (id: string) => groups.find((g: any) => g.test?.test(id))?.name;
-  expect(selection('/src/telescope/full-pixel-worker-exports.ts')).toBe('generator');
-  expect(selection('/src/telescope/worker-telescope-exports.ts')).toBe('approx');
+  for (const name of ['biome-rows', 'biomes'])
+    expect(selection('/src/worldgen/catalog/' + name + '.ts')).toBe('templates-index');
+  expect(selection('/src/worldgen/catalog/scene-lists.js')).toBe('shared');
+  expect(selection('/src/worldgen/full-biomes.ts')).toBe('templates-index');
+  expect(selection(plugin.resolveId('virtual:noitamap-worker/templates'))).toBe('templates-index');
+  expect(selection('/src/worldgen/png.ts')).toBe('templates-index');
+  expect(selection('/src/worldgen/png-reader.ts')).toBe('UPNG');
+  expect(selection('/node_modules/upng-js/UPNG.js')).toBe('UPNG');
+  expect(selection('/node_modules/pako/index.js')).toBe('UPNG');
+  expect(selection('/map/src/worldgen/tile-colors.ts')).toBe('shared');
+  expect(selection('/map/src/worldgen/tile-overlays.ts')).toBe('shared');
+  expect(selection('/src/worldgen/full-scanner.ts')).toBe('generator');
+  expect(selection('/src/worldgen/classic-scanner.ts')).toBe('approx');
+  for (const path of ['worldgen/nolla.ts', 'worldgen/spawn-grid.ts', 'worldgen/spawn-scanner.ts',
+    'worldgen/generation-settings.ts', 'worldgen/generation-utils.ts', 'worldgen/biome-lookup.ts',
+    'worldgen/edge-noise.ts', 'worldgen/biome-flags.ts',
+    'worldgen/static-placements.ts', 'worldgen/static-items.ts', 'worldgen/static-scenes.ts',
+    'worldgen/spawn-callbacks.ts', 'worldgen/enemy-callbacks.ts', 'worldgen/room-placements.ts', 'worldgen/chest-placements.ts',
+    'telescope/pixel-scene-spawns.ts', 'worldgen/wands/tables.js', 'worldgen/wands/spells.js', 'worldgen/wands/altars.js']) {
+    expect(selection('/src/' + path), path).toBe('shared');
+  }
+  expect(selection('/src/worldgen/background-callbacks.ts')).not.toBe('shared');
+  for (const fork of ['classic', 'full']) for (const part of ['settings', 'utils', 'flags']) {
+    expect(selection('/src/worldgen/' + fork + '-' + part + '.ts')).not.toBe('shared');
+  }
+  expect(selection('/src/worldgen/wands/config.js?fork=full')).not.toBe('shared');
+  expect(selection('/src/worldgen/wands/config.js?fork=classic')).not.toBe('shared');
   expect(groups.find((g: any) => g.name === 'shell')?.tags).toEqual(['$initial']);
 });
 
 it('keeps shader-only and restore-only imports separate from material preparation', () => {
   const plugin = worker('instant-terrain-worker');
-  for (const target of ['./terrain-shader-prewarm', 'noita-telescope-full-pixels/gl/engine_resources.js'])
+  for (const target of ['./terrain-shader-prewarm', './terrain-engine'])
     expect(plugin.transform.handler(`import('${target}')`)).toBeUndefined();
   const module = plugin.load(plugin.resolveId('virtual:noitamap-worker/prepare'));
   expect(module).toContain('shared-instant-terrain.ts');
@@ -78,7 +106,7 @@ it('groups the post-scan jobs separately from the painter and the generator inpu
     expect(scan.transform.handler(`import('${name}')`).code).toContain('virtual:noitamap-worker/publish');
     expect(painter.transform.handler(`import('${name}')`)).toBeUndefined();
   }
-  for (const name of ['./terrain-material-colors', 'noita-telescope-full-pixels/gl/material_atlas.js']) {
+  for (const name of ['./terrain-material-colors', './terrain-material-atlas']) {
     expect(painter.transform.handler(`import('${name}')`).code).toContain('virtual:noitamap-worker/detail');
     expect(scan.transform.handler(`import('${name}')`)).toBeUndefined();
   }
@@ -108,13 +136,13 @@ it('reuses the sampler and grid module when CPU edges are already loaded', () =>
 
 it('keeps live scene bindings and PNG fallback cleanup in the painter without exposing the generator', () => {
   const plugin = worker('scene-art-worker');
-  const scenes = 'noita-telescope-full-pixels/pixel_scene_generation.js';
+  const scenes = '../worldgen/full-scene-data';
   const transformed = plugin.transform.handler(`import('${scenes}')`).code;
   expect(transformed).toContain('virtual:noitamap-worker/inputs');
   const inputs = plugin.load(plugin.resolveId('virtual:noitamap-worker/inputs'));
   expect(inputs).toContain('virtual:noitamap-worker/paint-scenes');
   const api = plugin.load(plugin.resolveId('virtual:noitamap-worker/paint-scenes'));
-  expect(api).toContain(scenes);
+  expect(api).toContain(JSON.stringify(resolve(root, 'src/worldgen/full-scene-data.ts')));
   for (const key of ['PIXEL_SCENE_DATA', 'injectPixelSceneData', 'injectPixelSceneSpawnData',
     'ensureScenePixels', 'initPixelSceneTextures', 'recolorPixelSceneForBiome',
     'recolorPixelScene', 'texturePixelSceneForBiome']) expect(api).toContain(key);

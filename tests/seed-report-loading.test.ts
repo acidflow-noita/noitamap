@@ -9,7 +9,7 @@ import { createSeedReportLoading } from "../src/seed-report-loading";
 import { requestProSidebar } from "../src/pro-sidebar-intent";
 
 let finish: (value: boolean) => void;
-let load: ReturnType<typeof vi.fn>;
+let load: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
 let input: HTMLInputElement;
 let setAvailable: (available: boolean) => void;
 const click = (open: boolean) => { input.checked = open; input.dispatchEvent(new Event("change")); };

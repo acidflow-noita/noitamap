@@ -15,7 +15,7 @@ afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); });
 it('keeps corrected map terminology ahead of independently translated Guessr wording', async () => {
   const { default: i18n } = await import('i18next');
   const { bindAuthText } = await import('../src/auth/control-translations');
-  await i18n.init({ lng: 'ru', fallbackLng: 'en', ns: ['translation', 'guessr'], showSupportNotice: false,
+  await i18n.init({ lng: 'ru', fallbackLng: 'en', ns: ['translation', 'guessr'],
     resources: { ru: { translation: { auth: { becomePatron: 'Стать патроном' } }, guessr: { 'Become a Patron': 'Поддержать на Patreon' } } } });
   const label = bindAuthText(document.createElement('span'), 'auth.becomePatron', 'Become a Patron');
   expect(label.textContent).toBe('Стать патроном');
@@ -27,7 +27,7 @@ it('refreshes provider status and action text in place without checking authenti
   const { default: i18n } = await import('i18next');
   const { createProControls } = await import('../src/auth/pro-controls');
   await i18n.init({
-    lng: 'en', fallbackLng: 'en', ns: ['translation', 'guessr'], defaultNS: 'translation', showSupportNotice: false,
+    lng: 'en', fallbackLng: 'en', ns: ['translation', 'guessr'], defaultNS: 'translation',
     resources: {
       en: { translation: {}, guessr: {} },
       fr: { translation: {}, guessr: {
@@ -90,7 +90,7 @@ it('refreshes disabled linking hints and does not enable an unavailable connecti
   const { default: i18n } = await import('i18next');
   const { createProControls } = await import('../src/auth/pro-controls');
   await i18n.init({
-    lng: 'en', fallbackLng: 'en', showSupportNotice: false,
+    lng: 'en', fallbackLng: 'en',
     resources: {
       en: { translation: {} },
       fr: { translation: {}, guessr: {
@@ -119,7 +119,7 @@ it('updates controls built before startup and keeps map translations when the ho
   auth.getState.mockReturnValue({ authenticated: false });
   const controls = createProControls(); document.body.append(controls);
   await i18n.init({
-    lng: 'fr', fallbackLng: 'en', ns: ['translation', 'guessr'], defaultNS: 'translation', showSupportNotice: false,
+    lng: 'fr', fallbackLng: 'en', ns: ['translation', 'guessr'], defaultNS: 'translation',
     resources: {
       en: { translation: {}, guessr: { 'Sign in with Twitch': 'Sign in with Twitch' } },
       fr: { translation: { auth: { loginWithTwitch: 'Se connecter avec Twitch' } }, guessr: {} },

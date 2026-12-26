@@ -5,7 +5,7 @@ import { createPlaneOwnership } from '../../src/telescope/terrain-policy';
 import { GLTerrainRenderer } from 'noita-telescope-full-pixels/gl/terrain_renderer.js';
 import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
 import { buildEngineResources, buildMatColorTable } from 'noita-telescope-full-pixels/gl/engine_resources.js';
-import { getMaterialAtlas, materialTexelRGBA } from 'noita-telescope-full-pixels/gl/material_atlas.js';
+import { initMaterialAtlas, materialTexelRGBA } from 'noita-telescope-full-pixels/gl/material_atlas.js';
 
 async function inspect(seed: number, area: { x: number; y: number; w: number; h: number }) {
   const gen = await generateDynamicMap({ seed, parallelWorlds: [0], unlocks: null });
@@ -14,7 +14,8 @@ async function inspect(seed: number, area: { x: number; y: number; w: number; h:
     lut: { recolorMaterials: true, clearSpawnPixels: true } });
   const engine = buildEngineResources(gen.tileLayers, gen.biomeData, GENERATOR_CONFIG, 70);
   const surfaces = findLiquidSurfaces(engine.lattice, await loadLiquidMaterialIds(), 70);
-  const atlas = getMaterialAtlas(), colors = buildMatColorTable(atlas).data;
+  // Sample the pinned atlas independently of the shared renderer's instance.
+  const atlas = await initMaterialAtlas(), colors = buildMatColorTable(atlas).data;
   const color = (id: number, x: number, y: number) => {
     const i = id * 4, entry = colors[i] & 255;
     if (entry) { const c = materialTexelRGBA(atlas, entry, x, y); return c === -1 ? 0 : c; }
