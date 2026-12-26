@@ -24,6 +24,68 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("leaves time for cached detail to replace coarse fallbacks", async () => {
+  const yieldTask = vi.fn();
+  vi.stubGlobal("document", { hidden: false });
+  vi.stubGlobal("scheduler", { yield: yieldTask });
+  try {
+    const work = schedule(() => 7, signal(), () => 0);
+    expect(yieldTask).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await work).toBe(7);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("coalesces visible native requests and preserves priority without a timer", async () => {
+  const gate = barrier<void>();
+  const yieldTask = vi.fn(() => gate.promise);
+  vi.stubGlobal("document", { hidden: false });
+  vi.stubGlobal("scheduler", { yield: yieldTask });
+  try {
+    const order: number[] = [];
+    const requests = [2, 1].map(priority => schedule(
+      () => order.push(priority), signal(), () => priority, { nativeDetail: true },
+    ));
+    expect(yieldTask).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(order).toEqual([]);
+    gate.resolve();
+    await Promise.all(requests);
+    expect(order).toEqual([1, 2]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("retries a rejected browser yield and keeps cancelled tiles off the renderer", async () => {
+  const gate = barrier<void>();
+  vi.stubGlobal("document", { hidden: false });
+  vi.stubGlobal("scheduler", { yield: () => gate.promise });
+  try {
+    const controller = new AbortController(), run = vi.fn();
+    const cancelled = schedule(run, controller.signal, () => 0, { nativeDetail: true });
+    const behind = schedule(() => 8, signal(), () => 1);
+    const rejected = expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    controller.abort();
+    gate.reject(new Error("Task unavailable"));
+    await vi.advanceTimersByTimeAsync(1);
+    await rejected;
+    expect(await behind).toBe(8);
+    expect(run).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it.each([false, true])("retains a timer when a task cannot be scheduled (hidden=%s)", async hidden => {
+  const yieldTask = vi.fn(() => { throw new Error("Unavailable"); });
+  vi.stubGlobal("document", { hidden });
+  vi.stubGlobal("scheduler", { yield: yieldTask });
+  try {
+    const work = schedule(() => 11, signal(), () => 0, { nativeDetail: true });
+    expect(yieldTask).toHaveBeenCalledTimes(hidden ? 0 : 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await work).toBe(11);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("keeps at most two asynchronous renders in flight instead of flooding worker queues", async () => {
   const waits = Array.from({ length: 5 }, () => barrier());
   const started: number[] = [];

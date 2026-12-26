@@ -1,4 +1,5 @@
 import { waitForGenerationWork } from './generation-task';
+import { canRestoreOpeningTerrain, openingKey, openingTerrain } from './opening-camera';
 import { readTerrainView, saveTerrainView, takeSavedTerrainRegion } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
 import { createInstantClip } from "./instant-terrain-clip";
@@ -304,7 +305,10 @@ export function createInstantTileSource(options: {
                 scale: sampled.scale, pixelWidth: sampled.width, pixelHeight: sampled.height }, controller.signal)
             : renderer.render(sampled, controller.signal);
           return typeof rendered?.then === 'function' ? rendered.then(capture) : capture(rendered);
-        }, controller.signal, priority, { background: isBackground });
+        }, controller.signal, priority, {
+          background: isBackground,
+          nativeDetail: tile.level === source.maxLevel && !isBackground(),
+        });
         try {
           if (sampled.scale === 1)
             await retention.capture(sampled.x - region.x, sampled.y - region.y, captured);
@@ -846,9 +850,17 @@ export async function addInstantTerrain(
 
       let emptyViewReported = false, checkingEmptyView = false;
       let savedFrame: CanvasImageSource | undefined;
+      const openingWorld = restoreViewport && workerViewport && canRestoreOpeningTerrain() ? gen.worldCacheKey : undefined;
       viewport = createInstantTerrainViewport({
         saveRestingFrame: generationKey ? (plan, image) => saveTerrainView(generationKey, plan, image) : undefined,
         isSavedFrame: image => image === savedFrame,
+        openingFrame: openingWorld ? async () => {
+          await waitForGenerationWork(presentationReady, lifetime.signal);
+          if (!isCurrent() || lifetime.signal.aborted) return;
+          const restored = openingTerrain(osd, openingKey(openingWorld));
+          if (restored) savedFrame = restored.image;
+          return restored;
+        } : undefined,
         restoreFrame: restoreViewport && generationKey ? async () => {
           const region = await takeSavedTerrainRegion(generationKey).catch(() => undefined);
           if (!region) return;

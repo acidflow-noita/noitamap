@@ -332,7 +332,9 @@ function warmWorker(slot: Slot): Promise<boolean> {
   });
 }
 
-async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
+type LinkCoordinator = (start: () => Promise<void>) => Promise<void>;
+
+async function warmSlot(slot: Slot, deps?: GLTerrainDeps, coordinate?: LinkCoordinator): Promise<void> {
   if (slot.warm) return slot.warm;
   return (slot.warm = (async () => {
     let probe = selectDirectContext(slot);
@@ -353,7 +355,12 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
         }
         slot.linkingLimit = probe.gl.getParameter(probe.gl.MAX_TEXTURE_SIZE);
         publishLimit(slot.linkingLimit);
-        await prewarmTerrainShader(probe);
+        if (coordinate && !probe.gl.getExtension?.('KHR_parallel_shader_compile')) {
+          await coordinate(() => {
+            if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
+            return prewarmTerrainShader(probe);
+          });
+        } else await prewarmTerrainShader(probe);
         if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
         slot.main = probe; slot.bareMain = true;
         if (slot.restore || slot.prepared) void viewportCompositor().then(api => {
@@ -421,21 +428,18 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps): Promise<void> {
 }
 
 /** Start the live shader on a cache miss while generation and artwork load. */
-export function prewarmInstantTerrain(options: { workerOnly?: boolean } = {}): Promise<boolean> {
+export function prewarmInstantTerrain(options: { workerOnly?: boolean; coordinateLink?: LinkCoordinator } = {}): Promise<boolean> {
   if (options.workerOnly) return warmWorker(getSlot()).catch(() => false);
-  return warmSlot(getSlot()).then(() => true).catch((error) => {
+  return warmSlot(getSlot(), undefined, options.coordinateLink).then(() => true).catch((error) => {
     if (error?.name !== "AbortError")
       console.warn("[Instant terrain] Prewarm unavailable:", error);
     return false;
   });
 }
 
-/** On F5 the last upload can be decompressed in parallel with the first
- * generation read, before creating a display context. The session hint
- * cannot publish anything. The actual header and GPU limit still have to
- * match before the renderer adopts the result. */
-export function preloadPreviousTerrain(seed: number, key: string, revision: string) {
-  if (sharedSlot?.worker || sharedSlot?.main || sharedSlot?.released) return;
+/** A tab may start decoding matching camera planes alongside the header
+ * lookup. This checks the hint without starting any renderer or worker. */
+export function previousTerrainHint(key: string, revision: string) {
   try {
     const raw = sessionStorage.getItem(previousTerrain);
     if (!raw || raw.length > 8192) return;
@@ -444,13 +448,27 @@ export function preloadPreviousTerrain(seed: number, key: string, revision: stri
     const [owner, version, started] = JSON.parse(world);
     if (owner !== key || version !== revision || !Number.isSafeInteger(started) ||
         world !== JSON.stringify([key, revision, started])) return;
+    return { world, limit: limit as number };
+  } catch { return; }
+}
+
+/** On F5 the last upload can be decompressed in parallel with the first
+ * generation read, before creating a display context. The session hint
+ * cannot publish anything. The actual header and GPU limit still have to
+ * match before the renderer adopts the result. */
+export function preloadPreviousTerrain(seed: number, key: string, revision: string) {
+  if (sharedSlot?.worker || sharedSlot?.main || sharedSlot?.released) return;
+  const hint = previousTerrainHint(key, revision);
+  if (!hint) return;
+  const { world, limit } = hint;
+  try {
     requestRestore(getSlot(), world, seed, limit);
     // The caller already installed the asset interceptors. Start the actual
     // atlas decode as well as the read, independently of the shader link.
     void Promise.allSettled([sharedTerrain(), viewportCompositor(), gpuReady(),
       import('../worldgen/terrain-assets').then(api => api.prefetchMaterialAtlas()),
       loadWorldArt(true).then(art => art.initMaterialAtlas?.())]);
-    return world as string;
+    return world;
   } catch { /* A private tab or blocked worker can use normal restoration. */ }
 }
 

@@ -51,9 +51,12 @@ interface ModNavigationOptions {
   setMap(map: MapName): Promise<void>;
   goto(pos: ZoomPos): void;
   updateSeed(seed: number, daily: boolean): void;
+  /** Capture the active unlock view before replaceURL can reset it. */
+  currentUnlockView?(): string;
+  refreshSuns?(seed: number, previousView: string): boolean;
   resetUnlocks(): void;
   closeCard(): void;
-  renderDynamic(): Promise<unknown>;
+  renderDynamic(previousView?: string): Promise<unknown>;
   failed(error: unknown): void;
 }
 
@@ -67,13 +70,19 @@ export function createModNavigation(options: ModNavigationOptions) {
       const next = mergeModNavigation(current, url), request = ++epoch;
       const state = applyClassicLock(next) ? { ...parseURL(next.href), map: 'regular-main-branch' as const } : parsed.state;
       const previousState = parseURL(current.href);
+      const changed = (key: string) => current.searchParams.get(key) !== next.searchParams.get(key);
+      const unlocksChanged = changed('u') || changed('p');
+      const sunsChanged = changed('sun');
       const gameChanged = state.map !== options.getMap() || state.seed !== previousState.seed
-        || state.ngPlus !== previousState.ngPlus
-        || ['u', 'p', 'sun', 'ds'].some(k => current.searchParams.get(k) !== next.searchParams.get(k));
-      const unlocksChanged = ['u', 'p', 'sun'].some(k => current.searchParams.get(k) !== next.searchParams.get(k));
+        || state.ngPlus !== previousState.ngPlus || unlocksChanged || changed('ds');
+      const previousView = (sunsChanged || unlocksChanged) && !mapTransition && isDynamicMap(state.map)
+        && state.map === options.getMap() && state.seed === previousState.seed
+        ? options.currentUnlockView?.() : undefined;
       options.closeCard();
       options.replaceURL(next);
-      if (unlocksChanged) options.resetUnlocks();
+      const refreshNeeded = sunsChanged && (gameChanged || previousView === undefined
+        || state.seed === undefined || !options.refreshSuns?.(state.seed, previousView));
+      if (unlocksChanged || refreshNeeded) options.resetUnlocks();
       if (state.seed !== undefined) options.updateSeed(state.seed, !!parseURL(next.href).dailySeed);
       const show = () => {
         if (request !== epoch) return;
@@ -81,8 +90,8 @@ export function createModNavigation(options: ModNavigationOptions) {
         // request's game parameters while retaining current UI preferences.
         options.replaceURL(mergeModNavigation(new URL(options.href()), next));
         if (state.pos) options.goto(state.pos);
-        if (isDynamicMap(state.map) && gameChanged)
-          void options.renderDynamic().catch(options.failed);
+        if (isDynamicMap(state.map) && (gameChanged || refreshNeeded))
+          void options.renderDynamic(previousView).catch(options.failed);
       };
       if (mapTransition || state.map !== options.getMap()) {
         const pending = (mapTransition ?? Promise.resolve()).catch(() => {}).then(async () => {

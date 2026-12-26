@@ -54,3 +54,37 @@ describe('sparse GPU liquid-surface records', () => {
     expect(result.data[start + 26 * 4 + 3]).toBe(32768);
   });
 });
+
+it('addresses the same generated headers and wrapped pool records with unsigned arithmetic', () => {
+  for (const columns of [64, 70]) for (const width of [17, 512]) {
+    const center = columns * 256;
+    const table = { width, height: 3, data: new Float32Array(width * 3 * 4) };
+    const owners = Array.from({ length: 3 }, () => new Int16Array(columns * 48));
+    const surfaces = [
+      { left: -center - 7, right: -center + 5, y: -7168, material: 56 },
+      { left: -center, right: center, y: 512, sourceY: 490, material: 42 },
+      { left: center - 512, right: center + 13, y: 17407, material: 27 },
+    ];
+    const packed = packLiquidSurfaces(table, surfaces, owners, columns, 4096);
+    const start = packed.liquidRow * width;
+    const check = (index: number) => {
+      const oldX = width === 512 ? index & 511 : index % width;
+      const oldY = width === 512 ? index >> 9 : Math.trunc(index / width);
+      const x = (index >>> 0) % width, y = Math.trunc((index >>> 0) / width);
+      if (x !== oldX || y !== oldY || y + packed.liquidRow >= packed.height - 1 ||
+          y * width + x !== index || index < 0) throw new Error('Bad liquid address ' + index);
+      return 4 * (start + y * width + x);
+    };
+    let total = 0;
+    for (let header = 0; header < columns * 48; header++) {
+      const at = check(header);
+      const offset = packed.data[at], count = packed.data[at + 1];
+      for (let i = 0; i < count; ++i) {
+        check(offset + 2 * i);
+        check(offset + 2 * i + 1);
+        ++total;
+      }
+    }
+    expect(total).toBeGreaterThan(columns);
+  }
+});

@@ -68,7 +68,7 @@ describe('live GPU buffer sizing', () => {
 });
 
 function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, maxRetainedPixels?: number,
-  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady' | 'openLive' | 'cachedLiveFrame' | 'liveCache'> & { realCamera?: boolean; display?: boolean } = {}) {
+  options: Pick<Parameters<typeof createInstantTerrainViewport>[0], 'padNavigation' | 'cacheWideWorld' | 'restoreFrame' | 'preloadZoom' | 'liveFrame' | 'liveReady' | 'openLive' | 'openingFrame' | 'cachedLiveFrame' | 'liveCache'> & { realCamera?: boolean; display?: boolean } = {}) {
   OSD.pixelDensityRatio = 1;
   const viewer: any = new OSD.EventSource(), world: any = new OSD.EventSource();
   const items: any[] = [], canvas = createCanvas(32, 24), lifetime = new AbortController();
@@ -155,6 +155,113 @@ function fixture(bounds = { x: -1000, y: -1000, width: 2000, height: 2000 }, max
 }
 
 describe('direct viewport terrain with installed OSD and native canvas', () => {
+  function restoring(direct = true) {
+    const saved = document.createElement('img'), canvas = document.createElement('canvas');
+    const plan = { x: -2, y: -2, scale: 1, width: 36, height: 28, pixelWidth: 36, pixelHeight: 28 };
+    const current = vi.fn(() => true);
+    let linked = false, ready!: () => void, fence!: () => void;
+    const compile = new Promise<void>(resolve => { ready = resolve; });
+    const drawn = new Promise<void>(resolve => { fence = resolve; });
+    const f = fixture(undefined, undefined, {
+      display: true, liveReady: () => direct && linked, liveFrame: () => canvas,
+      openingFrame: async () => ({ image: saved, plan, current }),
+      openLive: async submit => {
+        await compile;
+        if (!direct) return false;
+        linked = true;
+        const ok = submit();
+        await drawn;
+        return ok;
+      },
+    });
+    return { ...f, saved, canvas, current, ready, fence, plan };
+  }
+  it('uses only matching, drawn terrain with current artwork, then swaps to the live camera after the fence', async () => {
+    const f = restoring();
+    await drain();
+    expect(f.firstPaint).not.toHaveBeenCalled();
+    f.draw(); await drain();
+    expect(f.firstPaint).toHaveBeenCalledExactlyOnceWith(f.saved);
+    expect(f.saved.isConnected).toBe(true);
+    expect(f.saved.style.transform).toContain('-2');
+    expect(f.layer.source.canPresentTerrain()).toBe(true);
+    f.navigate(1); f.draw();
+    expect(f.saved.style.transform).toContain('-3');
+    f.ready(); await drain(); f.draw();
+    expect(f.canvas.isConnected).toBe(false);
+    expect(f.saved.isConnected).toBe(true);
+    f.fence(); await drain(); f.draw();
+    expect(f.saved.isConnected).toBe(false);
+    expect(f.canvas.isConnected).toBe(true);
+    expect(f.firstPaint).toHaveBeenCalledOnce();
+    expect(f.renderFrame).not.toHaveBeenCalled();
+  });
+
+  it('keeps a usable plane until a rejected direct backend gets its fallback frame', async () => {
+    const f = restoring(false);
+    await drain(); f.draw(); await drain();
+    expect(f.saved.isConnected).toBe(true);
+    f.ready(); await drain(); f.draw(); await drain();
+    expect(f.saved.isConnected).toBe(true);
+    expect(f.renders).toHaveLength(1);
+    f.image(); await drain(); f.draw(); await drain();
+    expect(f.saved.isConnected).toBe(false);
+    expect(f.firstPaint).toHaveBeenCalledOnce();
+    expect(f.failure).not.toHaveBeenCalled();
+  });
+
+  it('reports incomplete terrain only beyond a saved camera and clears the wait on reversal and live paint', async () => {
+    const f = restoring();
+    const waiting: boolean[] = [];
+    f.viewer.addHandler('terrain-camera-pending', ({ pending }: { pending: boolean }) => waiting.push(pending));
+    await drain();
+    f.draw(); await drain();
+    f.navigate(13); f.draw(); f.draw();
+    expect(f.layer.source.canPresentTerrain()).toBe(false);
+    expect(f.layer.source.waitingForTerrain()).toBe(true);
+    f.navigate(0); f.draw();
+    expect(f.layer.source.canPresentTerrain()).toBe(true);
+    f.navigate(0, 65); f.draw();
+    expect(f.saved.isConnected).toBe(false);
+    expect(waiting).toEqual([true, false, true]);
+    f.ready(); f.fence(); await drain(); f.draw();
+    expect(f.layer.source.canPresentTerrain()).toBe(true);
+    expect(f.canvas.isConnected).toBe(true);
+    expect(waiting).toEqual([true, false, true, false]);
+  });
+
+  it.each(['revision', 'loss'])('retires a promoted camera on %s and clears loading on cancellation', async cause => {
+    const f = restoring(), pending = vi.fn();
+    f.viewer.addHandler('terrain-camera-pending', pending);
+    await drain(); f.draw(); await drain();
+    if (cause === 'revision') f.revise();
+    else f.saved.dispatchEvent(new Event('webglcontextlost'));
+    f.draw();
+    expect(f.saved.isConnected).toBe(false);
+    expect(f.layer.source.canPresentTerrain()).toBe(false);
+    expect(pending.mock.calls.at(-1)?.[0].pending).toBe(true);
+    f.lifetime.abort();
+    expect(pending.mock.calls.at(-1)?.[0].pending).toBe(false);
+    expect(f.failure).not.toHaveBeenCalled();
+  });
+
+  it.each(['stale', 'revision', 'coverage', 'scale', 'moved', 'aborted'])('discards a %s opening plane before adoption', async reason => {
+    const f = restoring();
+    await drain();
+    if (reason === 'stale') f.current.mockReturnValue(false);
+    if (reason === 'revision') f.revise();
+    if (reason === 'coverage') f.plan.width = 33;
+    if (reason === 'scale') f.plan.scale = 2;
+    if (reason === 'moved') f.navigate(12);
+    if (reason === 'aborted') f.lifetime.abort();
+    f.draw(); await drain();
+    expect(f.firstPaint).not.toHaveBeenCalled();
+    expect(f.saved.isConnected).toBe(false);
+    f.ready(); f.fence(); await drain(); f.draw(); await drain();
+    if (reason === 'aborted') expect(f.firstPaint).not.toHaveBeenCalled();
+    else expect(f.firstPaint).toHaveBeenCalledExactlyOnceWith(f.canvas);
+  });
+
   it('presents the prepared terrain after attachment even when the initial camera never moves', async () => {
     const canvas = document.createElement('canvas');
     const submissions: { connected: boolean; plan: InstantTerrainViewportPlan }[] = [];
@@ -1038,24 +1145,30 @@ it('commits a finished native region while the camera is moving and draws only r
   expect(f.failure).not.toHaveBeenCalled();
 });
 
-it.each(['late', 'blending', 'normal', 'retired', 'moving', 'detached'])('draws a complete opening only for an attached stationary camera with a delayed frame (%s)', async mode => {
+it.each(['late', 'blending', 'normal', 'retired', 'moving', 'pending-pan', 'rotating', 'waiting', 'closed', 'detached'])('draws a complete opening only for an attached stationary camera on the next task (%s)', async mode => {
   vi.useFakeTimers();
   try {
     const canvas = document.createElement('canvas');
     const f = fixture(undefined, undefined, { display: true, liveReady: () => true,
-      openLive: async submit => submit(), liveFrame: plan => {
+      openLive: async submit => mode === 'waiting' ? new Promise<boolean>(() => {}) : submit(), liveFrame: plan => {
         canvas.width = plan.pixelWidth; canvas.height = plan.pixelHeight;
         return canvas;
       } });
     const draw = vi.fn(f.draw);
     Object.assign(f.world, { draw, update: vi.fn() });
-    f.viewer.isOpen = () => true;
+    f.viewer.isOpen = () => mode !== 'closed';
     f.viewer.isAnimating = () => mode === 'moving' || mode === 'blending';
-    if (mode === 'moving') f.viewport.getBounds = (live = false) => new OSD.Rect(live ? 0 : 15, 0, 32, 24);
     await drain();
+    if (mode === 'moving' || mode === 'pending-pan')
+      f.viewport.getBounds = (live = false) => new OSD.Rect(live ? 0 : 15, 0, 32, 24);
+    if (mode === 'rotating')
+      f.viewport.getBounds = (live = false) => new OSD.Rect(0, 0, 32, 24, live ? 0 : 15);
+    expect(draw).not.toHaveBeenCalled();
     if (mode === 'normal') f.draw();
     if (mode === 'retired') f.lifetime.abort();
     if (mode === 'detached') f.items.splice(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draw).toHaveBeenCalledTimes(['late', 'blending'].includes(mode) ? 1 : 0);
     await vi.advanceTimersByTimeAsync(70);
     expect(draw).toHaveBeenCalledTimes(['late', 'blending'].includes(mode) ? 1 : 0);
     expect(f.firstPaint).toHaveBeenCalledTimes(['late', 'normal', 'blending'].includes(mode) ? 1 : 0);

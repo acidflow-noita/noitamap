@@ -3,7 +3,8 @@ import { telescopeCacheKey } from "./telescope/cache-identity";
 import { warmMarkerWorker, discardMarkerWorker } from './telescope/marker-worker-client';
 import { sceneArtists, releaseSceneArtists } from './telescope/scene-art-client';
 import { primeEntranceLookup } from './telescope/mines-entrance';
-import { clearOpeningCamera, saveOpeningCamera, showOpeningCamera, openingKey } from './telescope/opening-camera';
+import { clearOpeningCamera, saveOpeningCamera, openingKey } from './telescope/opening-camera';
+import { openingCameraQueue } from './telescope/opening-camera-queue';
 import { restingSurfaces } from './telescope/terrain-display';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
 import { releaseCpuTerrainWorkers } from './telescope/cpu-terrain-client';
@@ -40,6 +41,7 @@ import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
 import { createGenerationCheckpoint, yieldGenerationTask, yieldMapTask } from './telescope/generation-task';
 import { projectCompiledSearch, type CompiledLabels } from './telescope/compiled-search';
+import { appendSearchPOI, type WorldPOI } from './telescope/poi-inventory';
 import { assignPoiIds } from './telescope/poi-ids';
 import { limitMainWorldPOIs } from './telescope/world-coverage';
 import { connectMarkerScans, loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
@@ -54,7 +56,6 @@ import {
   renderGenerationResult,
   clearDynamicOverlays,
   cancelPendingDynamicTerrain,
-  getAllPOIsFlat,
   hasDynamicOverlays,
   ensurePersistentBiomeBackgrounds,
   resetPersistentBiomeBackgrounds,
@@ -112,23 +113,19 @@ export interface DynamicPOI {
 }
 
 async function publishSearchPOIs(result: GenerationResult, ready: NonNullable<DynamicMapOptions['onPOIsReady']>, token: number) {
-  const output: DynamicPOI[] = [];
-  const checkpoint = createGenerationCheckpoint(undefined, yieldMapTask);
+  const output: WorldPOI[] = [];
+  const checkpoint = createGenerationCheckpoint();
   for (const [world, pois] of Object.entries(result.poisByPW)) {
+    const pw = Number.parseInt(world, 10);
     for (let start = 0; start < pois.length; start += 256) {
       const pause = checkpoint();
       if (pause) await pause;
       if (token !== generationToken) return;
-      const flat = getAllPOIsFlat({ poisByPW: { [world]: pois.slice(start, start + 256) } });
-      // IDs are assigned before projection. Each projected record is ours
-      // to name without allocating a second object for Object.assign.
-      for (const poi of flat) {
-        poi.name = buildPOIName(poi);
-        output.push(poi as typeof poi & { id: string });
-      }
+      const end = Math.min(start + 256, pois.length);
+      for (let i = start; i < end; ++i) appendSearchPOI(output, pw, pois[i], buildPOIName);
     }
   }
-  ready(output);
+  ready(output as (WorldPOI & { id: string })[]);
 }
 
 let currentGameMode: DynamicGameMode = "normal";
@@ -164,9 +161,9 @@ export function getLastGenerationResult(): GenerationResult | null {
 
 let entryOwner: AbortSignal | undefined;
 
-/** Prepare shared inputs on a real edit of a baked Daily. This does not
+/** Prepare shared inputs on a real edit of a Daily or restored seed. This does not
  * choose a seed, change the URL, start a scan or replace any viewer layer. */
-export function prepareSeedEntry(viewer: any) {
+export function prepareSeedEntry(viewer: any, baked: boolean) {
   if (!dynamicRendered || currentGameMode !== 'normal' || currentNGPlus || isLightMode() ||
       !isInstantTerrainEnabled() || !useParallelPipeline() || isConstrainedConnection() ||
       document.hidden || navigator.onLine === false) return;
@@ -178,6 +175,14 @@ export function prepareSeedEntry(viewer: any) {
     if (signal.aborted || signal !== entryOwner) return;
     if (document.hidden || isConstrainedConnection() || navigator.onLine === false) {
       entryOwner = undefined;
+      return;
+    }
+    // A restored seed needs no generator or painters until a different
+    // seed is requested. Warm only those missing pieces on an actual edit.
+    if (!baked) {
+      if (!sceneArtists(false)) sceneArtists()?.primeEntrance();
+      prewarmParallelWorlds();
+      warmMarkerWorker();
       return;
     }
     void initTelescope({ background: true, workerLayout: true }).catch(() => {
@@ -640,11 +645,12 @@ async function runDynamicMapRequest(
     // Creating the browser's first GL context can block the UI while its
     // GPU process starts. A validated header can start restoration right
     // away. On a cold miss let artwork, workers and storage get going first.
+    const preview = instant && !changingWorld && !isDaily ? openingCameraQueue() : undefined;
     let warmStarted = false;
     const startGraphics = () => {
       if (warmStarted || !instant || signal.aborted || myToken !== generationToken) return;
       warmStarted = true;
-      void prewarmInstantTerrain();
+      void prewarmInstantTerrain({ coordinateLink: preview?.link });
     };
     if (changingWorld) startGraphics();
     // The stored result already has terrain, placements and POIs for this
@@ -659,8 +665,7 @@ async function runDynamicMapRequest(
           recentScenes?.onGenerationHeader();
           if (!restoreAllowed || myToken !== generationToken) return;
           const id = worldIdentity(header.skyStartedAt)!;
-          if (!changingWorld && !isDaily && Number.isSafeInteger(header.skyStartedAt))
-            void showOpeningCamera(viewer, openingKey(id), signal).catch(() => {});
+          if (Number.isSafeInteger(header.skyStartedAt)) preview?.show(viewer, openingKey(id), signal);
           startGraphics();
           cancelRestore = primeTerrainRestore(id, seed, signal);
           cancelPresentation = primeCachedPresentation(viewer, id, signal, header);
@@ -759,7 +764,7 @@ async function runDynamicMapRequest(
       void inventory.catch(() => {}); // Joined by the owning render below.
       // Give the browser an input turn after unpacking the world and
       // dispatching its marker pages. The workers keep running meanwhile.
-      if (compiled) await yieldMapTask();
+      if (compiled) await yieldGenerationTask(signal);
     } else await inventory;
     if (myToken !== generationToken) return null;
     if (lightMode) limitMainWorldPOIs(result);
@@ -792,9 +797,8 @@ async function runDynamicMapRequest(
     let prepared: DynamicPOI[] | undefined;
     const stageSearch = async () => {
       if (compiled) {
-        // Dispatch artwork, bounds and clipping before indexing a fresh
-        // inventory. They can all run while the search worker is busy.
-        await yieldGenerationTask(signal);
+        // The compiled feed already yielded after the marker handoff.
+        // Project in bounded slices alongside artwork and clipping.
         const { pois, labels } = await projectCompiledSearch(compiled, buildPOIName, signal);
         if (myToken !== generationToken) return;
         opts.onPreparePOIs!(pois, world, labels);

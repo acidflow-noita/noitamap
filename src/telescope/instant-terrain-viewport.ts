@@ -247,6 +247,9 @@ export function createInstantTerrainViewport(options: {
   /** Submit the first live camera while artwork loads. Return true only once
    * that backend owns the complete view. False selects the normal frame path. */
   openLive?: (submit: () => boolean) => Promise<boolean>;
+  openingFrame?: () => Promise<{
+    image: HTMLImageElement | HTMLCanvasElement; plan: InstantTerrainViewportPlan; current: () => boolean;
+  } | undefined>;
   liveCache?: () => TerrainFrameCache | undefined;
   cachedLiveFrame?: (area: InstantTerrainViewportPlan, maxScale: number) => InstantTerrainViewportPlan | undefined;
   waitForLiveFrame?: (signal: AbortSignal) => Promise<void>;
@@ -285,6 +288,22 @@ export function createInstantTerrainViewport(options: {
   let frame: Frame | undefined;
   let restoring = !!options.restoreFrame;
   let directOpening = false;
+  let saved: Awaited<ReturnType<NonNullable<typeof options.openingFrame>>>;
+  let savedVersion = 0, waitingForCamera = false, surfaceLost = false;
+  function cameraPending(value: boolean) {
+    if (waitingForCamera === value) return;
+    waitingForCamera = value;
+    osd.raiseEvent?.('terrain-camera-pending', { pending: value });
+  }
+  function loseSavedSurface() {
+    surfaceLost = true;
+    if (painted) cameraPending(true);
+    osd.forceRedraw?.();
+  }
+  function detachSaved() {
+    saved?.image.removeEventListener('webglcontextlost', loseSavedSurface);
+    saved = undefined;
+  }
   let retained: Frame[] = [];
   // An in-flight change of camera may evict a still-visible image from the
   // navigation cache. Keep its pixels until the drawer actually replaces them.
@@ -542,6 +561,8 @@ export function createInstantTerrainViewport(options: {
   }
 
   function stop(): void {
+    detachSaved();
+    cameraPending(false);
     edges?.setNavigation(false);
     edges = undefined;
     clearTimeout(saveTimer);
@@ -923,14 +944,47 @@ export function createInstantTerrainViewport(options: {
     livePlan = nominal = undefined;
   }
   const disposeDisplay = options.liveFrame && installTerrainDisplay(osd, source, (view, attach) => {
+    if (saved && !directOpening && frame && hasDetail(planInstantTerrainViewport(view, bounds))) {
+      // A driver can reject direct presentation after a cached draw. Keep
+      // that plane until the fallback worker actually covers the camera.
+      detachSaved();
+      cameraPending(false);
+      return;
+    }
+    if (saved && !directOpening) {
+      const { image, plan } = saved;
+      const rect = view.getBounds(true);
+      const pitch = view.getBoundsNoRotate(true).width / Math.max(1, view.getContainerSize().x * density());
+      const area = planArea(rect.getBoundingBox?.() ?? rect, bounds, Math.max(1, Math.floor(pitch)));
+      const valid = !surfaceLost && savedVersion === revision();
+      const covered = valid && area && coversCamera(plan, area);
+      if (!painted) {
+        if (!covered || !saved.current()) { detachSaved(); return; }
+        stats.frames++;
+        markFirstDraw(image, requestKey(plan, savedVersion));
+        performance.mark?.('noitamap.terrain.restored-draw');
+      }
+      // The image moves with OSD, but a cached camera is finite. If a drag
+      // exposes other terrain, report it as loading until the live draw or
+      // a return to the exact, fully covered sampling grid.
+      cameraPending(!!area && !covered);
+      if (!valid || !area || plan.scale !== area.scale) return;
+      attach(image);
+      return { canvas: image, plan, bounds, saved: true };
+    }
     if (!painted && !directOpening) return;
     const current = prepareDisplay(view);
-    if (!current) return;
+    if (!current) {
+      if (waitingForCamera && !planInstantTerrainViewport(view, bounds)) cameraPending(false);
+      return;
+    }
     if (attach(current.canvas)) {
       // WebKit can leave a detached WebGL frame invisible until the next
       // GPU draw. Present the same cached view once on the mounted canvas.
       try { options.liveFrame!(current.plan); }
       catch (error) { queueMicrotask(() => fail(error)); return; }
+      cameraPending(false);
+      performance.mark?.('noitamap.terrain.live-draw');
     }
     if (!painted) {
       stats.frames++;
@@ -954,8 +1008,8 @@ export function createInstantTerrainViewport(options: {
   };
   Object.defineProperty(source, 'isDisposed', { get: () => destroyed });
   // Also used by artwork drawn immediately below terrain in the same OSD pass.
-  source.waitingForTerrain = () => !destroyed && !signal.aborted && !painted && !directOpening && !frame;
-  source.canPresentTerrain = () => !destroyed && !signal.aborted &&
+  source.waitingForTerrain = () => !destroyed && !signal.aborted && (waitingForCamera || (!painted && !directOpening && !frame));
+  source.canPresentTerrain = () => !destroyed && !signal.aborted && !waitingForCamera &&
     (painted || (!!frame && hasDetail(planInstantTerrainViewport(vp, bounds))));
   source.isInstantTerrainBusy = () => !destroyed && !signal.aborted && (!!active && !active.ahead || !!pending && !pending.ahead);
   source.instantViewportStats = stats;
@@ -973,29 +1027,43 @@ export function createInstantTerrainViewport(options: {
       // as the settled camera. A pan during startup rechecks the live bounds.
       restoring = true;
       const start = performance.now();
+      // Display only the decoded terrain plane. The foreground and background
+      // are drawn from the current scene, so picking and search can work while
+      // the driver links. Never delay a faster renderer waiting for a preview.
+      if (options.openingFrame) {
+        const version = revision();
+        void options.openingFrame().then(restored => {
+          if (!restored || destroyed || failed || signal.aborted || painted || directOpening ||
+              !restoring || version !== revision() || options.liveReady?.()) return;
+          saved = restored;
+          savedVersion = version;
+          saved.image.addEventListener('webglcontextlost', loseSavedSurface, { once: true });
+          osd.forceRedraw?.();
+        }).catch(() => { /* A failed cache lookup does not affect the live path. */ });
+      }
       void options.openLive(() => !!prepareDisplay(vp)).then(direct => {
         if (signal.aborted || destroyed || failed) return;
+        if (direct || !painted) detachSaved();
         directOpening = direct;
+        if (waitingForCamera && !planInstantTerrainViewport(vp, bounds)) cameraPending(false);
         restoring = !direct && !!options.restoreFrame;
         if (direct) {
           stats.renderMs += performance.now() - start;
           osd.raiseEvent?.('terrain-frame-ready');
           osd.forceRedraw?.();
-          // A mod handoff can leave the receiving tab with a suspended
-          // animation clock. Once the GPU and all layers are ready, allow
-          // one ordinary OSD world draw if the next frame never arrived.
-          // Only a real draw of this source may fire the first-paint callback.
+          // The GPU fence often resolves inside rAF after OSD has already
+          // updated. Give a complete stationary map a draw in the next task.
+          // A natural draw cancels this task. Only that same source's actual
+          // canvas draw can mark it painted, including in a background tab.
           if (!painted) openingTimer = setTimeout(() => {
             if (destroyed || signal.aborted || failed || painted || !osd.isOpen?.()) return;
-            if (osd.isAnimating?.()) {
-              // OSD also reports animation while tiles blend at a still
-              // camera. Compare the camera itself in display pixels.
-              const live = vp.getBounds(true), target = vp.getBounds(false);
-              const scale = vp.getContainerSize().x / live.width;
-              const drift = Math.max(Math.abs(live.x - target.x), Math.abs(live.y - target.y),
-                Math.abs(live.width - target.width), Math.abs(live.height - target.height));
-              if (live.degrees !== target.degrees || !(scale > 0 && drift * scale < .01)) return;
-            }
+            // A spring target can change before OSD reports animation, and
+            // blending tiles also count as animation at a still camera.
+            const live = vp.getBounds(true), target = vp.getBounds(false);
+            const scale = vp.getContainerSize().x / live.width;
+            const drift = Math.max(Math.abs(live.x - target.x), Math.abs(live.y - target.y),
+              Math.abs(live.width - target.width), Math.abs(live.height - target.height));
+            if (live.degrees !== target.degrees || !(scale > 0 && drift * scale < .01)) return;
             const world = osd.world;
             for (let i = 0; i < world.getItemCount(); ++i) {
               if (world.getItemAt(i)?.source !== source) continue;
@@ -1006,7 +1074,7 @@ export function createInstantTerrainViewport(options: {
               } catch (error) { fail(error); }
               return;
             }
-          }, 64);
+          }, 0);
         } else startRestore();
         refresh();
       }).catch(fail);

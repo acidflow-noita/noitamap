@@ -444,7 +444,27 @@ int latMatAt(int x, int y) {
     'for (int b = 0; b < 8; b++) {\n        if (b >= nBands) break;',
     'for (int b = 0; b < min(nBands, 8); b++) {');
   source = compactTerrainProgram(source);
-  return lookup ? precomputeNoiseLookups(source) : source;
+  return lookup ? selectLiquidRecord(precomputeNoiseLookups(source)) : source;
+}
+
+/** The packed addresses are nonnegative and the engine texture has positive
+ * width, so unsigned quotient and remainder agree with both existing paths.
+ * This compiles faster on Windows Firefox. Chromium draws faster with the
+ * 512-column shortcut. Select just those three lines in the shader template. */
+function selectLiquidRecord(source: string) {
+  const standard = [
+    'int width = textureSize(u_engTableTex, 0).x;',
+    'if (width == 512) return engTable(index & 511, u_liquidRow + (index >> 9));',
+    'return engTable(index % width, u_liquidRow + index / width);',
+  ].join('\n');
+  const unsigned = [
+    'uint width = uint(textureSize(u_engTableTex, 0).x);',
+    'uint offset = uint(index);',
+    'return engTable(int(offset % width), u_liquidRow + int(offset / width));',
+  ].join('\n');
+  const windowsFirefox = 'typeof navigator !== "undefined" && /Windows.*Firefox[/]/.test(navigator.userAgent)';
+  const address = '${' + windowsFirefox + ' ? ' + JSON.stringify(unsigned) + ' : ' + JSON.stringify(standard) + '}';
+  return replaceSurfaceRule(source, standard, address);
 }
 
 // The texture uploader must change in lockstep with both shader entry points.

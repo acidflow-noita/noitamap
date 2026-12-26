@@ -81,6 +81,43 @@ it.each(['pan', 'tile', 'position', 'pixels', 'opacity', 'loading', 'resize', 'r
   },
 );
 
+it.each(['texture', 'bounds', 'alpha', 'shape', 'clip', 'background', 'replacement', 'waiting'])(
+  'reuses only a fixed, fully painted biome backdrop and retires it on %s changes', reason => {
+    const { drawer, draw, item, tile } = fixture();
+    const bounds = { x: -12, y: 1, width: 35, height: 72 };
+    const source = { __biomeBg: true, __drawViewport: vi.fn(), canReuseBiomePixels: vi.fn(() => true) };
+    const layer = { ...item, source, lastDrawn: [], getTilesToDraw: vi.fn(() => []),
+      getBounds: vi.fn(() => bounds), getClip: vi.fn((): object | null => null) };
+    const pending = { source: { waitingForTerrain: vi.fn(() => true) }, opacity: 1 };
+    const stack = [item, layer, pending];
+    drawer.draw(stack);
+    drawer.draw(stack);
+    expect(draw).toHaveBeenCalledOnce();
+    expect(layer.getTilesToDraw).not.toHaveBeenCalled();
+    expect(drawer._drawTiles).toHaveBeenCalledExactlyOnceWith(pending);
+    switch (reason) {
+      case 'texture': source.canReuseBiomePixels.mockReturnValue(false); break;
+      case 'bounds': bounds.x -= 0.125; break;
+      case 'alpha': layer.opacity = 0.8; break;
+      case 'shape': source.__drawViewport = vi.fn(); break;
+      case 'clip': layer.getClip.mockReturnValue(bounds); break;
+      case 'background': tile.cacheKey = 'v3'; break;
+      case 'replacement': layer.source = { ...source }; break;
+      case 'waiting': pending.source.waitingForTerrain.mockReturnValue(false); break;
+    }
+    drawer.draw(stack);
+    expect(draw).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('never infers an immutable biome pack from an empty tile list', () => {
+  const { drawer, draw, item } = fixture();
+  const layer = { ...item, source: { __biomeBg: true }, lastDrawn: [] };
+  drawer.draw([item, layer]);
+  drawer.draw([item, layer]);
+  expect(draw).toHaveBeenCalledTimes(2);
+});
+
 it('never carries pixels between requests or between the terrain and foreground canvases', () => {
   const { drawer, draw, item, viewer, release } = fixture();
   drawer.draw([item]);

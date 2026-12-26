@@ -537,6 +537,12 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
 
   let reportHighlights: ReportMapHighlights | null = null;
   let reportMapLoading = false;
+  app.osd.addHandler('terrain-camera-pending', ({ pending }: { pending: boolean }) => {
+    // A large pan can leave the saved camera while the live GPU is linking.
+    // Keep the new seed's own progress and all search state independent.
+    if (isDynamicMap(app.getMap()) && !reportMapLoading)
+      loadingIndicator.style.display = pending ? "block" : "none";
+  });
   let dynamicRequestPending = false;
   const assetWarmup = scheduleMapAssetWarmup(osd, () => reportMapLoading || dynamicRequestPending, {
     dailyView: () => {
@@ -581,8 +587,8 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     get ngPlus() { return ngPlusForMap(app.getMap(), new URLSearchParams(location.search).get("ng")); },
     viewer: app.osd,
     onSeedEdit: () => {
-      if (bakedViewActive && !dynamicRequestPending && app.getMap() === 'dynamic-main-branch')
-        prepareSeedEntry(app.osd);
+      if (!dynamicRequestPending && app.getMap() === 'dynamic-main-branch')
+        prepareSeedEntry(app.osd, bakedViewActive);
     },
     onRequestStateChange: (pending: boolean) => {
       dynamicRequestPending = pending;
@@ -770,6 +776,34 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
 
     // Rebuild marker tiled image layer + orb overlays
     rebuildAltLayers(app.osd, result, unlocksList, isDaily);
+  };
+
+  const refreshSuns = (seed: number, previousView: string) => {
+    if (dynamicRequestPending || !poiContextReady || getCompletedDynamicSeed() !== seed) return false;
+    // Reading the new mod URL can reset an all/none view to mod. In that
+    // case restore the primary markers too, even if its index was pending.
+    const active = getActiveDescriptor();
+    if (!getCurrentIsDaily() && active !== primaryDescriptor()) return false;
+    if (active === previousView && unifiedSearch.getIndexingState() !== "ready") return false;
+    if (!setSunUnlocks(getActiveSunUnlocks(), seed)) return false;
+    if (active !== previousView) void refreshActiveVariant();
+    else unifiedSearch.forceRefresh();
+    return true;
+  };
+
+  const renderModMap = async (previousView?: string) => {
+    const previous = getLastGenerationResult();
+    const result = await runDynamicMapFromURL(dynamicOpts);
+    if (!result || result !== previous || result !== getLastGenerationResult()
+        || getCompletedDynamicSeed() !== result.seed) return;
+    // A same-generation return from ?u=all or ?u=none republishes the
+    // primary search data but retains the previous view's marker layer.
+    setSunUnlocks(getActiveSunUnlocks(), result.seed);
+    const active = getActiveDescriptor();
+    if (previousView !== undefined && previousView !== active && active === primaryDescriptor()) {
+      const unlocks = active === "all" ? null : active === "none" ? [] : getUnlocksFromURL();
+      await rebuildAltLayers(app.osd, result, unlocks, getCurrentIsDaily());
+    }
   };
 
   onActiveDescriptorChange(() => {
@@ -1244,6 +1278,8 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       if (state.map) sessionSeeds.set(state.map, { seed, daily, ngPlus: state.ngPlus ?? 0 });
       setDynamicUISeed(seed, daily);
     },
+    currentUnlockView: getActiveDescriptor,
+    refreshSuns,
     resetUnlocks: resetUnlocksForNavigation,
     closeCard: () => {
       initialTargetPoiId = undefined;
@@ -1252,7 +1288,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       reportHighlights?.clear(false);
       closePOICard();
     },
-    renderDynamic: () => runDynamicMapFromURL(dynamicOpts),
+    renderDynamic: renderModMap,
     failed: error => console.error('[Noitamap] Mod navigation failed:', error),
   });
   registerTabHandoff(href => modNavigation.accept(href));

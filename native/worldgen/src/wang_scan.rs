@@ -13,7 +13,7 @@ fn bucket(color: u32) -> usize {
 // neighbouring byte, ignoring the B→R transition between pixels. This
 // detects mixed shades too, including sharp black/white mask boundaries.
 #[inline]
-fn grayscale(block: &[u8]) -> bool {
+pub(super) fn grayscale(block: &[u8]) -> bool {
     let a = u64::from_le_bytes(block[0..8].try_into().unwrap());
     let b = u64::from_le_bytes(block[8..16].try_into().unwrap());
     let c = u64::from_le_bytes(block[16..24].try_into().unwrap());

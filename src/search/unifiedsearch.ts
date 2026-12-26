@@ -1498,7 +1498,7 @@ export class UnifiedSearch extends EventEmitter2 {
     const schedule = () => {
       // A continuation yields to rendering and user input, but doesn't have to
       // wait behind all outstanding static tile and storage callbacks.
-      if (worldSearch && next && scheduler?.yield) void scheduler.yield().then(batch, post);
+      if (worldSearch && (next || labels) && scheduler?.yield) void scheduler.yield().then(batch, post);
       else post();
     };
     try {

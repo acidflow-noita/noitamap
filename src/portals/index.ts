@@ -62,10 +62,12 @@ function startSuns(previews?: SunPreviews){
     suns=new SunOverlay(owner,seed.seed,undefined,state.enabled&&sunAnimationsAllowed(),isSpoilerFree()?[]:sunUnlocks,sunSites,previews);
 }
 /** Unlock changes are presentation-only and must not restart portal workers. */
-export function setSunUnlocks(effects:readonly SunEffect[]):void {
-  if(effects.length===sunUnlocks.length&&effects.every(effect=>sunUnlocks.includes(effect)))return;
+export function setSunUnlocks(effects:readonly SunEffect[],expectedSeed?:number):boolean {
+  if(expectedSeed!==undefined&&(!owner||seed?.seed!==expectedSeed))return false;
+  if(effects.length===sunUnlocks.length&&effects.every(effect=>sunUnlocks.includes(effect)))return true;
   sunUnlocks=[...effects];
   startSuns();
+  return true;
 }
 export function clearPortalAnimations():void {
   suns?.destroy();suns=null;

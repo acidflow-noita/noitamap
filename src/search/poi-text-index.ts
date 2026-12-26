@@ -1,4 +1,4 @@
-import { Encoder, Index } from 'flexsearch';
+import { Encoder } from 'flexsearch';
 
 /** A creature, spell or pickup often has thousands of placements with identical
  * translated text. Encode that text once, keeping one slot per occurrence so
@@ -61,15 +61,26 @@ export class POITextTable {
 }
 
 export class POITextIndex {
-  private encoder = new Encoder();
-  private index = new Index({ tokenize: 'forward', encoder: this.encoder });
+  // FlexSearch's context-free index calls encode with unique terms enabled.
+  // The bundled declaration only includes the single-argument overload.
+  private encoder: { encode(value: string, unique?: boolean): string[] } = new Encoder();
+  private initials = new Map<string, { words: string[]; scores: number[] }>();
   private members: number[][];
 
   constructor({ texts, groups }: ReturnType<POITextTable['finish']>) {
-    this.members = texts.map((text, id) => {
-      this.index.add(id, text);
-      return [];
-    });
+    for (let group = 0; group < texts.length; ++group) {
+      const tokens = this.encoder.encode(texts[group], true);
+      for (let i = 0; i < tokens.length; ++i) {
+        const word = tokens[i];
+        if (!word) continue;
+        let head = this.initials.get(word[0]);
+        if (!head) this.initials.set(word[0], head = { words: [], scores: [] });
+        const level = i === 0 || tokens.length <= 9 ? i : Math.floor(8 / tokens.length * i + 1);
+        head.words.push(word);
+        head.scores.push(group * 9 + level);
+      }
+    }
+    this.members = texts.map(() => []);
     for (let slot = 0; slot < groups.length; slot++) {
       const group = groups[slot];
       if (group >= 0) this.members[group].push(slot);
@@ -82,14 +93,37 @@ export class POITextIndex {
     return Uint32Array.from(matches);
   }
 
+  /** A seed has thousands of distinct labels but tens of thousands of
+   * placements. Match only the first word with this prefix per label.
+   * Preserve the nine forward-index score levels without constructing and
+   * storing every possible prefix at seed startup. */
+  private prefix(word: string) {
+    const levels: number[][] = [];
+    const head = this.initials.get(word[0]);
+    if (!head) return levels;
+    let previous = -1;
+    for (let i = 0; i < head.words.length; ++i) {
+      if (!head.words[i].startsWith(word)) continue;
+      const score = head.scores[i], group = Math.floor(score / 9);
+      if (group === previous) continue;
+      (levels[score % 9] ??= []).push(group);
+      previous = group;
+    }
+    return levels;
+  }
+
   private match(term: string, result: Set<number>) {
     // The single-field forward index visits score buckets in order. For an
     // AND query the last matching word decides which bucket accepts the ID.
     // Expand ties in original POI order *before* the per-term result limit.
     const words = new Set(this.encoder.encode(term).filter(Boolean));
     if (!words.size) return;
-    const scores = Array.from(words, word => this.index.search(word, { resolve: false }).result);
-    if (scores.some(levels => !levels?.length)) return;
+    const scores: number[][][] = [];
+    for (const word of words) {
+      const levels = this.prefix(word);
+      if (!levels.length) return;
+      scores.push(levels);
+    }
     const count = new Uint32Array(this.members.length);
     let remaining = 10000;
     const levels = scores.reduce((max, list) => Math.max(max, list.length), 0);
@@ -98,8 +132,7 @@ export class POITextIndex {
         const bucket = buckets[level];
         if (!bucket) continue;
         const slots: number[] = [];
-        for (const id of bucket) {
-          const group = Number(id);
+        for (const group of bucket) {
           if (++count[group] === words.size) {
             for (const slot of this.members[group]) slots.push(slot);
           }

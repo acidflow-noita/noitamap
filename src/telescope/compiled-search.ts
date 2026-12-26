@@ -1,6 +1,6 @@
 import { GENERATION_PAGE_STRIDE, PAGE_ITEMS } from './generation-page';
 import { createGenerationCheckpoint } from './generation-task';
-import { appendWorldPOI, type WorldPOI } from './poi-inventory';
+import { appendWorldPOI, namedEntity, type WorldPOI } from './poi-inventory';
 import type { WorldInventory } from './world-inventory';
 
 export type CompiledLabels = { sources: readonly number[]; uniqueRepeats: boolean };
@@ -38,11 +38,7 @@ export async function projectCompiledSearch(inventory: WorldInventory,
             const slot = first.get(entity);
             if (slot === undefined) first.set(entity, output.length);
             repeats.push(slot ?? -1);
-            output.push({
-              type: 'entity', entity, x: child.x, y: child.y, id: child.id, pw,
-              parentType: poi.type, parentId: poi.id, biome: poi.biome,
-              worldX: child.x, worldY: child.y, name: entity || 'entity',
-            });
+            output.push(namedEntity(child, pw, poi));
           }
         } else {
           appendWorldPOI(output, pw, poi);

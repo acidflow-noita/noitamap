@@ -955,7 +955,7 @@ describe('pending map replacement ownership', () => {
 
 /** Exercise main's actual wiring with a small host, without booting OSD. */
 function mainFunction(start: string, end: string, dependencies: Record<string, unknown>, name: string) {
-  const source = readFileSync('src/main.ts', 'utf8');
+  const source = readFileSync('src/main.ts', 'utf8').replace(/\r\n/g, '\n');
   const offset = source.indexOf(start), stop = source.indexOf(end, offset);
   expect(offset).toBeGreaterThanOrEqual(0); expect(stop).toBeGreaterThan(offset);
   const js = transpileModule(source.slice(offset, stop), { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;

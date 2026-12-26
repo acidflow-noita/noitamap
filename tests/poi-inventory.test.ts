@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  appendSearchPOI,
   getAllPOIsFlat,
   getPoiPreviewItems,
   BOSS_REWARD_TYPES,
@@ -18,6 +19,30 @@ const countGreatChests = (pois: any[]) =>
   ).length;
 
 describe("available inventory without parent/child duplication", () => {
+  it("publishes the current named search rows without changing links, custom fields or source ownership", () => {
+    const entity = { type: "entity", entity: "sheep", x: 2, y: 3, id: "member" };
+    const rows: any[] = [
+      { type: "enemies", items: [entity], x: 0, y: 2, id: "group", biome: "coalmine" },
+      { type: "enemies", items: [{ ...entity, entity: "", id: "empty" }], x: 0, y: 2, id: "plain" },
+      { type: "enemies", items: [{ ...entity, name: "A custom name", id: "custom" }], x: 2, y: 4 },
+      { type: "wand_alias", x: -2, y: 0 },
+      { type: "enemies", item: "pillar_segment", items: [entity], x: 0, y: 2 },
+      { type: "starting_loadout", x: 3, y: 4, items: [{ type: "item", item: "wand", x: 0, y: 0 }] },
+      { type: "dragon", x: 7, y: 9, items: [entity, { type: "item", item: "orb", ignore: true }] },
+      { type: "chest", x: -3, y: 0, items: [entity] },
+    ];
+    const name = (poi: any) => poi.item || poi.name || poi.entity || poi.type;
+    for (const change of [false, true]) {
+      if (change) Object.assign(entity, { name: "Restored", material: "water" });
+      const original = structuredClone(rows), output: ReturnType<typeof getAllPOIsFlat> = [];
+      for (const row of rows) appendSearchPOI(output, -1, row, name);
+      const expected = getAllPOIsFlat({ poisByPW: { "-1,0": rows } }).map(poi => ({ ...poi, name: name(poi) }));
+      expect(output).toStrictEqual(expected);
+      expect(JSON.stringify(output)).toBe(JSON.stringify(expected));
+      expect(rows).toStrictEqual(original);
+    }
+  });
+
   it("has 9 available chests, of which 8 match the natural-only Sage reference", () => {
     const before = JSON.stringify(fixture);
     const flat = getAllPOIsFlat(fixture);

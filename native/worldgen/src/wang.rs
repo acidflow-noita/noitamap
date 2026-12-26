@@ -78,6 +78,7 @@ impl Stream {
 // Computing the exact rank avoids repeated linear searches in the atlas.
 struct Tiles {
     rgb: Vec<u8>,
+    routes: Vec<Step>,
     has_random_walls: bool,
     width: usize,
     height: usize,
@@ -116,28 +117,52 @@ impl Tiles {
         if bytes > 8 * 1024 * 1024 {
             return None;
         }
-        let mut rgb = Vec::with_capacity(bytes);
+        let mut rgb = vec![0; bytes];
         let mut has_random_walls = false;
+        let mut dest = rgb.chunks_exact_mut(3 * w);
         for row in 0..rows {
             for col in 0..cols {
                 let start = (top + row * (h + 3) + 1) * pitch + col * (w + 3) + 1;
                 for y in 0..h {
                     let offset = (start + y * pitch) * 4;
-                    for src in source[offset..offset + 4 * w].chunks_exact(4) {
+                    let pixels = source[offset..offset + 4 * w].chunks_exact(4);
+                    for (src, dst) in pixels.zip(dest.next()?.chunks_exact_mut(3)) {
                         has_random_walls |= src[..3] == RANDOM_WALL_RGB;
-                        rgb.extend_from_slice(&src[..3]);
+                        dst.copy_from_slice(&src[..3]);
                     }
                 }
             }
         }
         Some(Self {
             rgb,
+            routes: Vec::new(),
             has_random_walls,
             width: w,
             height: h,
             counts,
             variants: repeat_x * repeat_y,
         })
+    }
+
+    // Populate only atlases that need a route. A later world can use
+    // the same registered atlas for a region of a different shape. The
+    // immutable copy costs one byte per three registered RGB bytes.
+    fn prepare_routes(&mut self) {
+        if self.routes.is_empty() {
+            self.routes = self
+                .rgb
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&[r, g, b]| {
+                    if matches!(u32::from_be_bytes([0, r, g, b]), 0 | RANDOM_WALL) {
+                        Step::Open
+                    } else {
+                        Step::Blocked
+                    }
+                })
+                .collect();
+        }
     }
 
     fn count(&self) -> usize {
@@ -155,7 +180,15 @@ impl Tiles {
         triple(0, a, b) + a * b * c * (variant + self.variants * triple(other, d, e))
     }
 
-    fn draw(&self, id: usize, x: i32, y: i32, pitch: usize, output: &mut [u8]) {
+    fn draw(
+        &self,
+        id: usize,
+        x: i32,
+        y: i32,
+        pitch: usize,
+        output: &mut [u8],
+        routes: &mut [Step],
+    ) {
         let w = pitch.min(1024);
         let h = (output.len() / (3 * pitch)).min(1024 + HEADER_ROWS);
         let left = x.max(0) as usize;
@@ -170,7 +203,15 @@ impl Tiles {
         let mut source =
             ((id * self.height + (top as i32 - y) as usize) * self.width + tx as usize) * 3;
         let mut dest = (top * pitch + left) * 3;
+        // Keep the RGB and predecessor planes aligned at clipped edges.
+        // Room reservations and entrance edits update both before search.
+        let mut at = (top + 1) * (pitch + 2) + left + 1;
         for _ in top..bottom {
+            if !routes.is_empty() {
+                let off = source / 3;
+                routes[at..at + bytes / 3].copy_from_slice(&self.routes[off..off + bytes / 3]);
+                at += pitch + 2;
+            }
             output[dest..dest + bytes].copy_from_slice(&self.rgb[source..source + bytes]);
             dest += pitch * 3;
             source += self.width * 3;
@@ -240,7 +281,7 @@ impl Template {
         }
     }
 
-    fn draw(&self, rng: &mut Stream, width: usize, height: usize, work: &mut Work) {
+    fn draw(&self, rng: &mut Stream, width: usize, height: usize, work: &mut Work, route: bool) {
         let cols = width.min(1024) / self.side + 6;
         let rows = height.min(1028) / self.side + 6;
         self.corners(rng, cols, rows, &mut work.grid);
@@ -249,6 +290,12 @@ impl Template {
         work.ids.fill(0);
         work.pixels.resize(width * height * 3, 0);
         work.pixels.fill(0);
+        work.parents.clear();
+        if route {
+            // A one-cell border surrounds the full grid. Blank cells beyond
+            // the atlas drawing window remain open, like the zeroed RGB plane.
+            work.parents.resize((width + 2) * (height + 2), Step::Open);
+        }
         let visible_cols = width.min(1024).div_ceil(self.side);
         let visible_rows = height.min(1028).div_ceil(self.side);
         let side = self.side as i32;
@@ -275,6 +322,7 @@ impl Template {
                         row * side,
                         width,
                         &mut work.pixels,
+                        &mut work.parents,
                     );
                 }
                 if x < visible_cols {
@@ -284,8 +332,14 @@ impl Template {
                         work.ids[p - cols] = id as u32 | 0x4000;
                     }
                     work.ids[p] = id as u32 | 0xc000;
-                    self.vertical
-                        .draw(id, x as i32 * side, row * side, width, &mut work.pixels);
+                    self.vertical.draw(
+                        id,
+                        x as i32 * side,
+                        row * side,
+                        width,
+                        &mut work.pixels,
+                        &mut work.parents,
+                    );
                 }
             }
         }
@@ -350,37 +404,56 @@ impl Work {
     // reader treats missing bytes as black; keep even degenerate records.
     fn reserve_rooms(&mut self, w: usize, h: usize, colors: &[u32]) -> bool {
         let cells = w * h;
-        for i in HEADER_ROWS * w..cells {
-            let color = rgb_at(&self.pixels, i);
-            if color == 0 || color == 0xffffff || !colors.contains(&color) {
+        // Most tiles consist of black, white and other greys. Skip a
+        // whole block only when none of those pixels can start a room.
+        // Mixed blocks remain sequential, since a reservation can paint
+        // over a later marker before it is reached.
+        let gray = colors.iter().any(|&rgb| rgb & 0xffff == rgb >> 8);
+        for first in (HEADER_ROWS * w..cells).step_by(8) {
+            let end = (first + 8).min(cells);
+            if !gray
+                && end - first == 8
+                && super::wang_scan::grayscale(&self.pixels[3 * first..3 * end])
+            {
                 continue;
             }
-            let left = i % w + 1;
-            let top = i / w + 1;
-            let empty = |p: usize| p >= cells || matches!(rgb_at(&self.pixels, p), 0 | 0x323232);
-            let mut right = left;
-            while right < w && empty(top * w + right) {
-                right += 1
-            }
-            let mut bottom = top;
-            while bottom < h && empty(bottom * w + left) {
-                bottom += 1
-            }
-            let right = right.min(w) - 1;
-            let bottom = bottom.min(h) - 1;
-            if right > left && bottom > top {
-                for y in top..=bottom {
-                    let span = &mut self.pixels[3 * (y * w + left)..3 * (y * w + right + 1)];
-                    for px in span.chunks_exact_mut(3) {
-                        px.copy_from_slice(&[255, 1, 255]);
+            for i in first..end {
+                let color = rgb_at(&self.pixels, i);
+                if color == 0 || color == 0xffffff || !colors.contains(&color) {
+                    continue;
+                }
+                let left = i % w + 1;
+                let top = i / w + 1;
+                let empty =
+                    |p: usize| p >= cells || matches!(rgb_at(&self.pixels, p), 0 | 0x323232);
+                let mut right = left;
+                while right < w && empty(top * w + right) {
+                    right += 1
+                }
+                let mut bottom = top;
+                while bottom < h && empty(bottom * w + left) {
+                    bottom += 1
+                }
+                let right = right.min(w) - 1;
+                let bottom = bottom.min(h) - 1;
+                if right > left && bottom > top {
+                    for y in top..=bottom {
+                        if !self.parents.is_empty() {
+                            let start = (y + 1) * (w + 2) + 1;
+                            self.parents[start + left..start + right + 1].fill(Step::Blocked);
+                        }
+                        let span = &mut self.pixels[3 * (y * w + left)..3 * (y * w + right + 1)];
+                        for px in span.chunks_exact_mut(3) {
+                            px.copy_from_slice(&[255, 1, 255]);
+                        }
                     }
                 }
+                if self.rooms.len() >= 65536 {
+                    return false;
+                }
+                self.rooms
+                    .push([color, left as u32, top as u32, right as u32, bottom as u32]);
             }
-            if self.rooms.len() >= 65536 {
-                return false;
-            }
-            self.rooms
-                .push([color, left as u32, top as u32, right as u32, bottom as u32]);
         }
         true
     }
@@ -409,26 +482,13 @@ impl Work {
         let rows = h - HEADER_ROWS;
         let first = stride + 1;
         let last = rows * stride + 1;
-        self.parents.resize((rows + 2) * stride, Blocked);
-        let seen = &mut self.parents;
+        let seen = &mut self.parents[HEADER_ROWS * stride..];
         seen[..stride].fill(Blocked);
         seen[(rows + 1) * stride..].fill(Blocked);
-        let prepare_row = |row: usize, grid: &mut [Step]| {
-            let start = (row + HEADER_ROWS) * w * 3;
-            let pixels = &self.pixels[start..start + w * 3];
-            let line = &mut grid[(row + 1) * stride..(row + 2) * stride];
-            line[0] = Blocked;
-            line[w + 1] = Blocked;
-            for (entry, rgb) in line[1..=w].iter_mut().zip(pixels.chunks_exact(3)) {
-                *entry = if rgb == [0, 0, 0] || rgb == RANDOM_WALL_RGB {
-                    Open
-                } else {
-                    Blocked
-                };
-            }
-        };
-        prepare_row(0, seen);
-        let mut loaded = 1;
+        for row in seen[stride..(rows + 1) * stride].chunks_exact_mut(stride) {
+            row[0] = Blocked;
+            row[w + 1] = Blocked;
+        }
         // A forced entrance may start on a solid pixel.
         if let Some(x) = forced {
             seen[first + x] = Open;
@@ -444,15 +504,9 @@ impl Work {
             queue.push(root as u32);
             seen[root] = Start;
             let mut next = 0;
-            while next < queue.len() && (loaded < rows || seen[target] == Open) {
+            while next < queue.len() && seen[target] == Open {
                 let i = queue[next] as usize;
                 next += 1;
-                // A failed attempt often visits only the first few rows.
-                // Expand the next row before the first probe into it.
-                if loaded < rows && i >= loaded * stride {
-                    prepare_row(loaded, seen);
-                    loaded += 1;
-                }
                 let mut visit = |cell: usize, previous: Step| {
                     if seen[cell] == Open {
                         seen[cell] = previous;
@@ -464,10 +518,6 @@ impl Work {
                 visit(i - 1, Right);
                 visit(i + 1, Left);
                 visit(i - stride, Below);
-            }
-            // Unvisited rows may still contain bytes from a previous region.
-            if loaded < rows {
-                continue;
             }
             for &end in &self.exits {
                 let mut cell = last + end;
@@ -509,6 +559,10 @@ impl Overlay {
                 if code < 2 {
                     let i = ((HEADER_ROWS + y) * w + x) * 3;
                     work.pixels[i..i + 3].fill(if restore { 0 } else { code });
+                    if !restore && !work.parents.is_empty() {
+                        work.parents[(HEADER_ROWS + y + 1) * (w + 2) + x + 1] =
+                            if code == 0 { Step::Open } else { Step::Blocked };
+                    }
                 }
             }
         }
@@ -716,7 +770,7 @@ fn region(
             active,
             ..
         } = &mut *world;
-        let Some(template) = templates.get((handle - 1) as usize) else {
+        let Some(template) = templates.get_mut((handle - 1) as usize) else {
             return 0;
         };
         let blocks = flags & BLOCK_ROOMS != 0;
@@ -732,11 +786,21 @@ fn region(
         } else {
             None
         };
+        if flags & CHECK_ROUTE != 0 {
+            template.horizontal.prepare_routes();
+            template.vertical.prepare_routes();
+        }
         let mut state = Stream::for_region(seed, ng, w, extra_rerolls);
         let mut retries = 0;
         work.path.clear();
         loop {
-            template.draw(&mut state.attempt(), w, h, work);
+            template.draw(
+                &mut state.attempt(),
+                w,
+                h,
+                work,
+                flags & CHECK_ROUTE != 0 && retries < MAX_RETRIES,
+            );
             work.rooms.clear();
             if blocks && !work.reserve_rooms(w, h, reserved) {
                 return 0;
@@ -748,6 +812,10 @@ fn region(
                 if x < w {
                     for row in 0..h.min(11) {
                         work.pixels[3 * (row * w + x)..3 * (row * w + (x + 7).min(w))].fill(0);
+                        if !work.parents.is_empty() {
+                            let origin = (row + 1) * (w + 2) + 1;
+                            work.parents[origin + x..origin + (x + 7).min(w)].fill(Step::Open);
+                        }
                     }
                 }
             }
@@ -822,6 +890,89 @@ fn region(
 mod tests {
     use super::*;
 
+    #[test]
+    fn room_scans_keep_grey_markers_row_crossings_and_partial_groups() {
+        let (w, h) = (7, HEADER_ROWS + 3);
+        let mut work = Work::default();
+        work.pixels.resize(3 * w * h, 0);
+        for color in [0x575757u32, 0x585757, 0x575857, 0x575758] {
+            for i in HEADER_ROWS * w..w * h {
+                work.pixels.fill(0x32);
+                work.rooms.clear();
+                work.pixels[3 * i..3 * i + 3].copy_from_slice(&color.to_be_bytes()[1..]);
+                assert!(work.reserve_rooms(w, h, &[color]));
+                assert_eq!(work.rooms.len(), 1);
+                assert_eq!(work.rooms[0][0], color);
+                assert_eq!(work.rooms[0][1] as usize, i % w + 1);
+                assert_eq!(work.rooms[0][2] as usize, i / w + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn reservations_can_hide_later_markers() {
+        let (w, h) = (5, HEADER_ROWS + 4);
+        let mut work = Work::default();
+        work.pixels.resize(3 * w * h, 0);
+        for i in [HEADER_ROWS * w, (HEADER_ROWS + 2) * w + 2] {
+            work.pixels[3 * i] = 128;
+        }
+        assert!(work.reserve_rooms(w, h, &[0x800000]));
+        assert_eq!(work.rooms, [[0x800000, 1, 5, 4, 7]]);
+    }
+
+    #[test]
+    fn cached_route_cells_follow_clipping_reservations_and_the_entrance() {
+        fn tiles(width: usize, height: usize) -> Tiles {
+            let mut rgb = Vec::new();
+            for i in 0..width * height {
+                let color = [0, RANDOM_WALL, 0x800000, 0xffffff][i % 4];
+                rgb.extend_from_slice(&color.to_be_bytes()[1..]);
+            }
+            Tiles {
+                rgb,
+                width,
+                height,
+                routes: Vec::new(),
+                has_random_walls: true,
+                counts: [1; 6],
+                variants: 1,
+            }
+        }
+        fn check(work: &Work, w: usize, h: usize) {
+            for i in 0..w * h {
+                let index = (i / w + 1) * (w + 2) + i % w + 1;
+                assert_eq!(work.parents[index] == Step::Open, open(&work.pixels, i));
+            }
+        }
+        let mut template = Template {
+            side: 4,
+            palette: [1; 4],
+            horizontal: tiles(8, 4),
+            vertical: tiles(4, 8),
+        };
+        let mut work = Work::default();
+        let mut stream = Stream::seeded(195331);
+        let overlay = Overlay {
+            width: 3,
+            height: 2,
+            codes: vec![0, 1, 2, 1, 2, 0],
+        };
+        for (w, h) in [(1, 5), (17, 13), (1025, 6), (7, 9)] {
+            template.draw(&mut stream, w, h, &mut work, false);
+            assert!(work.parents.is_empty());
+            template.horizontal.prepare_routes();
+            template.vertical.prepare_routes();
+            template.draw(&mut stream, w, h, &mut work, true);
+            check(&work, w, h);
+            work.rooms.clear();
+            assert!(work.reserve_rooms(w, h, &[0x800000]));
+            check(&work, w, h);
+            overlay.apply(&mut work, w, h, false);
+            check(&work, w, h);
+        }
+    }
+
     fn route(work: &mut Work, rows: &[&str], forced: Option<usize>) -> Vec<(u32, u32)> {
         let w = rows[0].len();
         work.pixels.clear();
@@ -838,6 +989,14 @@ mod tests {
             }
         }
         work.path.clear();
+        work.parents.clear();
+        work.parents
+            .resize((w + 2) * (HEADER_ROWS + rows.len() + 2), Step::Blocked);
+        for i in 0..(HEADER_ROWS + rows.len()) * w {
+            if open(&work.pixels, i) {
+                work.parents[(i / w + 1) * (w + 2) + 1 + i % w] = Step::Open;
+            }
+        }
         let found = work.find_path(w, HEADER_ROWS + rows.len(), forced);
         assert_eq!(found, !work.path.is_empty());
         work.path.iter().map(|xy| (xy & 0xffff, xy >> 16)).collect()

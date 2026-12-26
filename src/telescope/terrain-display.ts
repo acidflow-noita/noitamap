@@ -4,14 +4,16 @@ import { NavigationSprites } from './navigation-sprites';
 
 declare const OpenSeadragon: any;
 
-type Frame = { plan: InstantTerrainViewportPlan; canvas: HTMLCanvasElement; bounds: ViewportTerrainBounds };
-type PrepareFrame = (viewport: any, attach: (canvas: HTMLCanvasElement) => boolean) => Frame | undefined;
+type TerrainSurface = HTMLCanvasElement | HTMLImageElement;
+type Frame = { plan: InstantTerrainViewportPlan; bounds: ViewportTerrainBounds } &
+  ({ saved: true; canvas: TerrainSurface } | { saved?: false; canvas: HTMLCanvasElement });
+type PrepareFrame = (viewport: any, attach: (canvas: TerrainSurface) => boolean) => Frame | undefined;
 type SurfaceContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export type DrawMapSurface = (context: SurfaceContext) => void;
 
 export type MapSurfaces = {
   background: HTMLCanvasElement; terrain: HTMLCanvasElement; top: HTMLCanvasElement;
-  transform: string;
+  transform: string; plan?: InstantTerrainViewportPlan;
 };
 type Display = { sources: Map<any, PrepareFrame>; snapshot?: DrawMapSurface; surfaces?: MapSurfaces; dispose: () => void };
 const displays = new WeakMap<object, Display>();
@@ -36,7 +38,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   const original = drawer.drawRaster ?? drawer.draw;
   const sprites = !drawer.drawRaster && drawer.viewer ? new NavigationSprites(drawer.viewer) : undefined;
   const backdrop = sprites ? new NavigationUnderlay(below, background) : undefined;
-  let terrain: HTMLCanvasElement | undefined;
+  let terrain: TerrainSurface | undefined;
   let spriteDrawer: any;
   const restoreSprites = () => drawer.viewer?.forceRedraw();
   // Switching from a baked Daily creates a second 2D canvas below live
@@ -75,7 +77,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     hide(true); background.width = background.height = 1;
     displays.delete(drawer);
   } };
-  function attach(canvas: HTMLCanvasElement) {
+  function attach(canvas: TerrainSurface) {
     if (terrain === canvas) return false;
     terrain?.remove();
     terrain = canvas;
@@ -108,7 +110,8 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     // the far side of a wide view. Keep the original for the next opening.
     const transform = `matrix(${matrix.join(',')})`;
     canvas.style.transform = transform;
-    display.surfaces = backgroundLost ? undefined : { background, terrain: canvas, top, transform };
+    // Never re-encode a restored layer as if it came from the live renderer.
+    display.surfaces = backgroundLost || frame.saved ? undefined : { background, terrain: frame.canvas, top, transform, plan };
     canvas.style.imageRendering = smoothing ? 'auto' : 'pixelated';
     canvas.style.opacity = String(opacity);
     const left = Math.max(0, (bounds.x - plan.x) / plan.scale), upper = Math.max(0, (bounds.y - plan.y) / plan.scale);

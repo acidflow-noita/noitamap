@@ -21,6 +21,20 @@ const seed={seed:42,worldSize:70,worldCenter:35,pixelScenesByPW:{'0,0':[{key:'te
 beforeEach(()=>{setPortalGPUEnabled(false);clearPortalAnimations();vi.clearAllMocks();runtime.load.mockResolvedValue({});runtime.construct.mockReset();});
 afterEach(()=>{setPortalGPUEnabled(false);clearPortalAnimations();document.body.replaceChildren();});
 describe('GPU-only portal renderer driven by the performance setting',()=>{
+  it('rejects stale and uninstalled map updates and accepts both Moon flags on the live map',()=>{
+    expect(setSunUnlocks(['sun'],42)).toBe(false);
+    installPortalAnimations(viewer(),seed);
+    expect(setSunUnlocks(['dark_sun'],41)).toBe(false);
+    expect(runtime.sun).toHaveBeenCalledOnce();
+    for(const effects of [['sun'],['sun','dark_sun'],['dark_sun'],[]] as const) {
+      expect(setSunUnlocks(effects,42)).toBe(true);
+      expect(runtime.sun.mock.calls.at(-1)?.[4]).toEqual(effects);
+    }
+    expect(setSunUnlocks([],42)).toBe(true);
+    expect(runtime.sun).toHaveBeenCalledTimes(5);
+    clearPortalAnimations();
+    expect(setSunUnlocks(['sun'],42)).toBe(false);
+  });
   it('leaves legacy flattened bakes intact through animation and quest changes',()=>{
     installPortalAnimations(viewer(),seed,['sun','dark_sun'],false);
     setPortalGPUEnabled(true);setSunUnlocks(['dark_sun']);setPortalGPUEnabled(false);

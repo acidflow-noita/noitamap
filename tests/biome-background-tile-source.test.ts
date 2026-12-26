@@ -140,6 +140,47 @@ function pixelCheck(ctx: any, left: number, top: number, offset = 0, owns = (_x:
 }
 
 describe("native biome backgrounds through installed OSD and native canvas", () => {
+  it("checks every texture and the live source before retaining a drawn biome layer", () => {
+    const image = { width: 16, height: 16 };
+    const textures = new Map([["mine", image as ImageBitmap]]);
+    const pack = createBiomeBackgroundTiles({
+      regions: [{ rings: [rect(0, 0, 16, 16)], textureKey: "mine" }],
+      textures, originX, originY, width: 16, height: 16, phaseX, phaseY,
+    });
+    const first = pack.createSource(), second = pack.createSource(16);
+    expect(first.canReuseBiomePixels()).toBe(true);
+    image.width = 0;
+    expect(first.canReuseBiomePixels()).toBe(false);
+    image.width = 16;
+    textures.set("mine", { ...image } as ImageBitmap);
+    expect(first.canReuseBiomePixels()).toBe(false);
+    textures.set("mine", image as ImageBitmap);
+    first.destroy();
+    expect(first.canReuseBiomePixels()).toBe(false);
+    expect(second.canReuseBiomePixels()).toBe(true);
+    pack.destroy();
+    expect(second.canReuseBiomePixels()).toBe(false);
+  });
+
+  it('retries a transient pattern failure before reusing direct pixels', () => {
+    const f = fixture({ regions: [{ textureKey: 'wandcave', rings: [rect(originX, originY, 128, 128)] }] });
+    const source = f.source().source;
+    const ctx = createCanvas(128, 128).getContext('2d');
+    const created = vi.spyOn(ctx, 'createPattern').mockImplementationOnce(() => null!);
+    const draw = () => source.__drawViewport(ctx, { imageToViewportCoordinates: (x: number, y: number) => ({ x, y }) },
+      { pixelFromPoint: (p: any) => ({ x: p.x * .25, y: p.y * .25 }) });
+    try {
+      draw();
+      expect(source.canReuseBiomePixels()).toBe(false);
+      draw();
+      expect(source.canReuseBiomePixels()).toBe(true);
+      expect(created).toHaveBeenCalledTimes(2);
+    } finally {
+      created.mockRestore();
+      f.pack.destroy();
+    }
+  });
+
   it('retains untransformed clips and one pattern per viewport texture across worlds and camera changes', () => {
     const saved = globalThis.Path2D;
     const f = fixture({ regions: [{ textureKey: 'wandcave', rings: [

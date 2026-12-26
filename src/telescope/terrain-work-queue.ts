@@ -1,3 +1,5 @@
+import { yieldGenerationTask } from "./generation-task";
+
 /** Schedule bounded leaf renders, not whole recursive world-sized tile jobs.
  * A new viewport request can run between any two leaf renders. */
 type Work<T> = {
@@ -20,7 +22,7 @@ let scheduled = false;
 let pumping = false;
 let needsRanking = false;
 
-function requestPump(refresh = false): void {
+function requestPump(refresh = false, nativeDetail = false): void {
   if (refresh) needsRanking = true;
   if (scheduled || pumping || !queue.length || activeAsync >= MAX_ASYNC_WORK)
     return;
@@ -33,6 +35,18 @@ function requestPump(refresh = false): void {
   )
     return;
   scheduled = true;
+  // Avoid timer clamping for an idle renderer at native zoom. Coarser
+  // fallbacks still yield to cached child tiles during viewport restoration.
+  // Keep a task boundary for cancellation and priority changes.
+  if (
+    nativeDetail && !activeAsync && queue.length === 1 &&
+    typeof document !== "undefined" && !document.hidden
+  ) {
+    try {
+      void yieldGenerationTask().then(pump, () => setTimeout(pump, 0));
+      return;
+    } catch { /* The scheduler can be unavailable during navigation. */ }
+  }
   setTimeout(pump, 0);
 }
 
@@ -111,6 +125,7 @@ function pump(): void {
   requestPump();
 }
 export interface TerrainWorkOptions {
+  nativeDetail?: boolean;
   background?: boolean | (() => boolean);
 }
 export function scheduleTerrainWork<T>(
@@ -142,6 +157,6 @@ export function scheduleTerrainWork<T>(
     };
     signal.addEventListener("abort", cancel, { once: true });
     queue.push(task);
-    requestPump(true);
+    requestPump(true, options.nativeDetail);
   });
 }

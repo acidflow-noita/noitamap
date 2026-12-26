@@ -2,9 +2,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createModNavigation, parseModNavigation } from '../src/mod-navigation';
 const base = 'https://map.test';
-function setup(search = '?m=dy&se=91&u=AQAAAAA&p=1.AA&lng=ru&terrain-presentation=gpu') {
+function setup(search = '?m=dy&se=91&u=AQAAAAA&p=1.AA&lng=ru&terrain-presentation=gpu', refreshSuns?: (seed: number) => boolean) {
   let href = base + search, map: any = 'dynamic-main-branch';
-  const options = { href: () => href, getMap: () => map,
+  const options = { currentUnlockView: () => 'mod', refreshSuns, href: () => href, getMap: () => map,
     replaceURL: vi.fn((url: URL) => { href = url.href; }), setMap: vi.fn(async (next: any) => { map = next; }),
     goto: vi.fn(), updateSeed: vi.fn(), resetUnlocks: vi.fn(), closeCard: vi.fn(), renderDynamic: vi.fn(async () => {}), failed: vi.fn() };
   return { ...options, ...createModNavigation(options), setCurrentMap: (m: any) => { map = m; } };
@@ -48,6 +48,37 @@ describe('in-page mod navigation', () => {
     url.searchParams.set(key, replacement.slice(2));
     expect(f.accept(url.href)).toBe(true);
     expect(f.resetUnlocks).toHaveBeenCalledOnce(); expect(f.renderDynamic).toHaveBeenCalledOnce();
+  });
+  it('keeps a completed map and its index for Moon changes including removal of the flags', () => {
+    const seen: (string | null)[] = [];
+    const refresh = vi.fn((seed: number) => {
+      expect(seed).toBe(91);
+      seen.push(new URL(f.href()).searchParams.get('sun'));
+      return true;
+    });
+    const f = setup(undefined, refresh);
+    for (const mask of ['0', '3', '3', '1', '2']) f.accept(link('&sun=' + mask));
+    f.accept(link());
+    expect(seen).toEqual(['0', '3', '1', '2', null]);
+    expect(f.goto).toHaveBeenCalledTimes(6);
+    expect(f.resetUnlocks).not.toHaveBeenCalled();
+    expect(f.renderDynamic).not.toHaveBeenCalled();
+  });
+  it('leaves a pending or stale map on the ordinary render path', () => {
+    const refresh = vi.fn(() => false), f = setup(undefined, refresh);
+    f.accept(link('&sun=1'));
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(f.resetUnlocks).toHaveBeenCalledOnce();
+    expect(f.renderDynamic).toHaveBeenCalledOnce();
+  });
+  it.each(['se=92', 'p=1.Ag', 'u=AgAAAAA', 'ds=1'])('does not take the Moon shortcut when %s also changes', replacement => {
+    const refresh = vi.fn(() => true), f = setup(undefined, refresh), url = new URL(link('&sun=3'));
+    const [key, value] = replacement.split('=');
+    url.searchParams.set(key, value);
+    f.accept(url.href);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(f.resetUnlocks).toHaveBeenCalledOnce();
+    expect(f.renderDynamic).toHaveBeenCalledOnce();
   });
   it('updates Moon flags on same-seed mod handoffs and clears stale flags from older links', () => {
     const f = setup();

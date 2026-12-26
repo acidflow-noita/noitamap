@@ -148,28 +148,25 @@ export async function compositeSceneBitmap(
     : resolveScenePath(idx, key, 'background');
 
   const zip = bgPath || visualPath ? await getDataZip('render') : undefined;
-  let bgData: ImageData | null = null;
-  let visualData: ImageData | null = null;
-
-  if (zip && bgPath) {
-    const preserve = !!caveBiome || exitCapsule;
-    bgData = preparedArtLayer(key, 'background', bgPath, preserve) ?? null;
-    if (!bgData) {
-      const decoded = decodeScenePng(zip, bgPath, preserve, MATERIAL_COLOR_CONVERSION);
-      bgData = exitCapsule ? await decoded : await decoded.catch(() => null);
-    }
-    if (bgData && scene.width > 0 && bgData.width < scene.width / 2) bgData = null;
-  }
+  // A single room can span three different archive pages. Read the selected
+  // layers in parallel within this paint job, then composite in draw order.
+  const preserve = !!caveBiome || exitCapsule;
+  const [background, visualData, raw] = await Promise.all([
+    zip && bgPath ? preparedArtLayer(key, 'background', bgPath, preserve) ??
+      decodeScenePng(zip, bgPath, preserve, MATERIAL_COLOR_CONVERSION).catch(error => {
+        if (exitCapsule) throw error;
+        return null;
+      }) : null,
+    zip && visualPath ? preparedArtLayer(key, 'visual', visualPath, biomeShop) ??
+      decodeScenePng(zip, visualPath, biomeShop, MATERIAL_COLOR_CONVERSION).catch(() => null) : null,
+    wantMid ? ensurePixelSceneData(exitCapsule || biomeShop || room ? key : scene.key, { art: biomeShop && wantVis }) : null,
+  ]);
+  const bgData = background && scene.width > 0 && background.width < scene.width / 2 ? null : background;
   if (exitCapsule && bgPath && !bgData) throw new Error(`Missing exit capsule background: ${bgPath}`);
-  if (zip && visualPath) {
-    visualData = preparedArtLayer(key, 'visual', visualPath, biomeShop) ??
-      await decodeScenePng(zip, visualPath, biomeShop, MATERIAL_COLOR_CONVERSION).catch(() => null);
-  }
 
   let midBitmap: ImageBitmap | null = null;
   let midPixels: ImageData | undefined;
   if (wantMid && (exitCapsule || biomeShop || room)) {
-    const raw = await ensurePixelSceneData(key, { art: biomeShop && wantVis });
     if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement) || scene.x === undefined || scene.y === undefined)
       throw new Error(`Missing scene materials or placement: ${key}`);
     const { loadSceneMaterialPainter } = await import('./terrain-scenes');
@@ -186,7 +183,6 @@ export async function compositeSceneBitmap(
     else midBitmap = await createImageBitmap(image);
   } else if (wantMid && waterCave) {
     // Always use the raw source, not a legacy scene instance's flat recolor.
-    const raw = await ensurePixelSceneData(scene.key, { art: false });
     if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement))
       throw new Error(`Missing Water Cave material pixels: ${scene.key}`);
     const { paintWaterCaveScene } = await import('./watercave-scene');
@@ -194,10 +190,9 @@ export async function compositeSceneBitmap(
       { data: raw.imgElement, width: raw.width, height: raw.height, skipEdgeTextures: raw.skipEdgeTextures }, wantBg, await world?.());
     midBitmap = await imgElementToBitmap(pixels, raw.width, raw.height);
   } else if (wantMid) {
-    const rawScene = await ensurePixelSceneData(scene.key, { art: false });
     const arr =
       scene.imgElement instanceof Uint8Array || scene.imgElement instanceof Uint8ClampedArray ? scene.imgElement : null;
-    const baseImg = arr || rawScene?.imgElement || getPixelSceneImgElement(scene.key);
+    const baseImg = arr || raw?.imgElement || getPixelSceneImgElement(scene.key);
     if (baseImg) {
       let recolored: any = baseImg;
       try {
@@ -222,8 +217,8 @@ export async function compositeSceneBitmap(
           }
         }
         cleanSceneColors(recolored);
-        if (rawScene?.imgElement instanceof Uint8Array || rawScene?.imgElement instanceof Uint8ClampedArray) {
-          applyFlatLiquidArt({ data: rawScene.imgElement, width: rawScene.width, height: rawScene.height },
+        if (raw?.imgElement instanceof Uint8Array || raw?.imgElement instanceof Uint8ClampedArray) {
+          applyFlatLiquidArt({ data: raw.imgElement, width: raw.width, height: raw.height },
             recolored, visualData, scene.variantKey);
         }
       } catch (e) {

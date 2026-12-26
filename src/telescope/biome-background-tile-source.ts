@@ -54,6 +54,7 @@ export function createBiomeBackgroundTiles(options: BiomeBackgroundTiles) {
   const cache = new InstantTerrainCache(options.maxCacheBytes ?? 16 * 1024 * 1024);
   const pack = ++nextPack;
   const sources = new Set<any>();
+  const inputs = Array.from(new Set(regions.map(r => r.textureKey)), key => [key, textures.get(key)] as const);
   let destroyed = false, rendered = 0, renderMs = 0;
   type Work = { aborted: boolean; subscribers: number; promise: Promise<CanvasRenderingContext2D> };
   const inflight = new Map<string, Work>();
@@ -155,11 +156,15 @@ export function createBiomeBackgroundTiles(options: BiomeBackgroundTiles) {
     if (destroyed) throw new Error("Biome background tiles were destroyed");
     if (!Number.isFinite(worldOffsetX)) throw new RangeError("Invalid biome background world offset");
     const source = new OpenSeadragon.TileSource({ width, height, tileSize: TILE_SIZE, tileOverlap: 0, minLevel: 0, maxLevel });
-    let detached = false;
+    let detached = false, incomplete = false;
     const pending = new Set<(fail?: boolean) => void>();
     const cutoff = source.getClosestLevel();
     const keyFor = (level: number, x: number, y: number) => `${worldOffsetX}/${level}/${x}/${y}`;
     source.__biomeBg = true;
+    // A direct biome layer has no OSD tiles. It can keep its last pixels
+    // only while this pack still owns every original, open texture.
+    source.canReuseBiomePixels = () => !incomplete && !detached && !destroyed && inputs.length > 0 &&
+      inputs.every(([key, image]) => image && image.width > 0 && image.height > 0 && textures.get(key) === image);
     source.__instantCoverage = true;
     source.instantCoverageExtraLevels = 1;
     source.instantCoverageTileBytes = (level: number, x: number, y: number) => {
@@ -169,7 +174,8 @@ export function createBiomeBackgroundTiles(options: BiomeBackgroundTiles) {
     source.hasTransparency = () => true;
     source.__drawViewport = (context: CanvasRenderingContext2D, item: any, viewport: any) => {
       if (detached || destroyed) return true;
-      return drawViewportArt(context, item, viewport, width, height, bounds => {
+      incomplete = false;
+      const painted = drawViewportArt(context, item, viewport, width, height, bounds => {
         const left = bounds.left + originX, top = bounds.top + originY;
         const right = bounds.right + originX, bottom = bounds.bottom + originY;
         context.translate(-originX, -originY);
@@ -192,7 +198,7 @@ export function createBiomeBackgroundTiles(options: BiomeBackgroundTiles) {
                 for (let x = startX; x < x1; x += texture.width) context.drawImage(texture, x, y);
             } else {
               const pattern = viewportPattern(context, texture);
-              if (!pattern) continue;
+              if (!pattern) { incomplete = true; continue; }
               context.translate(tx, ty);
               context.fillStyle = pattern;
               context.fillRect(left - tx, top - ty, right - left, bottom - top);
@@ -200,6 +206,8 @@ export function createBiomeBackgroundTiles(options: BiomeBackgroundTiles) {
           } finally { context.restore(); }
         }
       });
+      if (!painted) incomplete = true;
+      return painted;
     };
     source.getTileUrl = (level: number, x: number, y: number) => `biome-background://${pack}/${keyFor(level, x, y)}`;
     source.hasCachedTile = (tile: { level: number; x: number; y: number }) => cache.has(keyFor(tile.level, tile.x, tile.y));

@@ -22,9 +22,9 @@
     "src/scene_paint.rs": "cc57670973f1488a6ae944b8a9cbfa8b4c981c006e09442ecc9b48808ec7b53a",
     "src/spawn_projection.rs": "ad07dd67257d8fb885dbd315482b6440a1ca7ee817808323a9c4a508a9c7417a",
     "src/trap_mounts.rs": "bebeaa277da8f806eceff0b606bc61b68eeeb4460c32e1e10057971e2bb6ba60",
-    "src/wang.rs": "292f46f30476fd91be910f7f585e982a26fdf8707b54ca28821f26c59aa26ba8",
+    "src/wang.rs": "7983766d5a5e29dbf8ac830b8b91a81abb793cce1ebe7d93bfd72b485016be6b",
     "src/wang_finish.rs": "ecc0da52bd09227077ce87e8dcb8c09ff931349f023668d069b3b323c3709fe3",
-    "src/wang_scan.rs": "747282342f33dae1ff88ecf29583f20523342e0f35e070ae95be64b5a9b39346"
+    "src/wang_scan.rs": "d44ae8114c8c1f3d3f954b3b55828f1a06ed47028eb07818524135678f131e78"
   },
-  "wasm": "b0593d3382dbfad9915b52e11d68833fdbbae379cf17716b7b67e12740057d15"
+  "wasm": "adbf458bbc564b99bb4af81de177a85719542e03dc9ab8c9c5e96e657f80bdc1"
 }

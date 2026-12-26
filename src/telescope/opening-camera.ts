@@ -10,9 +10,16 @@ export function openingKey(world: string) {
     query.get('sun'), query.get('weatherAt')]);
 }
 
+// Firefox on Windows links the full terrain shader again on each reload.
+// Only these sessions spend additional storage on oversize displays.
+export function canRestoreOpeningTerrain() {
+  return /Windows.*Firefox\//.test(globalThis.navigator?.userAgent ?? '');
+}
+
 type Plane = { width: number; height: number; bytes: number };
 interface Snapshot {
   planes: Plane[];
+  grid?: { x: number; y: number; scale: number };
   transform: string;
   clip: string;
   smoothing: string;
@@ -20,7 +27,13 @@ interface Snapshot {
 
 const budget = 12 * 1024 * 1024;
 const cache = new MapImageCache<Snapshot>('noitamap-opening-camera', budget);
-const opening = new WeakMap<object, () => void>();
+type Opening = {
+  close: () => void;
+  world: string;
+  key: string;
+  terrain?: { image: HTMLImageElement | HTMLCanvasElement; grid: NonNullable<Snapshot['grid']> };
+};
+const opening = new WeakMap<object, Opening>();
 const maxPixels = 7 * 1024 * 1024;
 const cameraEvents = ['pan', 'zoom', 'rotate', 'flip', 'resize', 'viewport-change', 'map-source-version-change'];
 const retireEvents = ['map-change-start', 'before-destroy'];
@@ -52,43 +65,78 @@ function cameraKey(osd: any, world: string) {
 }
 
 export function clearOpeningCamera(viewer: any) {
-  opening.get(viewer.viewer ?? viewer)?.();
+  opening.get(viewer.viewer ?? viewer)?.close();
+}
+
+/** A decoded terrain plane belongs to the exact camera that produced it.
+ * The caller still has to wait for the live world's scene and marker layers
+ * and verify the sampling grid when the drawer actually adopts it. */
+export function openingTerrain(viewer: any, world: string) {
+  const osd = viewer.viewer ?? viewer, entry = opening.get(osd);
+  if (!entry?.terrain || entry.world !== world) return;
+  const { image, grid: { x, y, scale } } = entry.terrain;
+  const pixelWidth = 'naturalWidth' in image ? image.naturalWidth : image.width;
+  const pixelHeight = 'naturalHeight' in image ? image.naturalHeight : image.height;
+  const width = pixelWidth * scale, height = pixelHeight * scale;
+  if (![x, y, scale, pixelWidth, pixelHeight, x + width, y + height].every(Number.isSafeInteger)
+    || scale < 1 || pixelWidth < 1 || pixelHeight < 1 || x % scale || y % scale) return;
+  return {
+    image, plan: { x, y, scale, pixelWidth, pixelHeight, width, height },
+    current: () => opening.get(osd) === entry && entry.key === cameraKey(osd, world),
+  };
 }
 
 function valid(snapshot: Snapshot, bytes: number, target: HTMLCanvasElement) {
-  if (!snapshot || !Array.isArray(snapshot.planes) || snapshot.planes.length !== 3 ||
+  if (!snapshot || !Array.isArray(snapshot.planes) ||
+      !(snapshot.planes.length === 3 || (snapshot.planes.length === 1 && snapshot.grid && canRestoreOpeningTerrain())) ||
       !/^matrix\([-0-9e+., ]+\)$/.test(snapshot.transform) ||
       (snapshot.clip && !/^inset\([0-9.e+px ]+\)$/.test(snapshot.clip)) ||
       !['auto', 'pixelated'].includes(snapshot.smoothing)) return false;
   let size = 0, pixels = 0;
   for (const [index, plane] of snapshot.planes.entries()) {
     if (![plane.width, plane.height, plane.bytes].every(n => Number.isSafeInteger(n) && n > 0)) return false;
-    if (index !== 1 && (plane.width !== target.width || plane.height !== target.height)) return false;
+    if (snapshot.planes.length === 3 && index !== 1 && (plane.width !== target.width || plane.height !== target.height)) return false;
     size += plane.bytes;
     pixels += plane.width * plane.height;
   }
   return pixels <= maxPixels && size === bytes && bytes <= budget;
 }
 
-/** Chromium applies a different minification filter to an IMG. Reuse the
+/** An IMG can use a different minification filter. Reuse the
  * display canvas's WebGL path for that layer when the view is downsampled.
  * The PNG is already shaded and clipped. This is just a framebuffer copy. */
 function displayTerrain(image: HTMLImageElement) {
-  if (image.style.imageRendering !== 'auto' || typeof WebGL2RenderingContext === 'undefined') return;
+  if (typeof WebGL2RenderingContext === 'undefined') return;
   const canvas = document.createElement('canvas');
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
   canvas.style.cssText = image.style.cssText;
   const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false,
     preserveDrawingBuffer: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
-  if (!gl) return;
+  if (!gl || gl.drawingBufferWidth !== canvas.width || gl.drawingBufferHeight !== canvas.height) return;
   const texture = gl.createTexture(), fb = gl.createFramebuffer();
   try {
     if (!texture || !fb) return;
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    if (canRestoreOpeningTerrain()) {
+      // Firefox's direct PNG upload rounds premultiplied channels down.
+      // A native 2D copy preserves the original values, including liquids
+      // with alpha 128, before the framebuffer is scaled by the compositor.
+      const copy = document.createElement('canvas');
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      try {
+        const context = copy.getContext('2d', { willReadFrequently: true });
+        if (!context) return;
+        context.drawImage(image, 0, 0);
+        if (context.isContextLost?.()) return;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, copy);
+      } finally { copy.width = copy.height = 1; }
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return;
@@ -122,7 +170,7 @@ function decodeCamera(key: string, target: HTMLCanvasElement) {
       image.decoding = 'async';
       image.alt = '';
       image.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;';
-      if (index === 1) {
+      if (planes.length === 1 || index === 1) {
         image.style.transform = transform;
         image.style.clipPath = clip;
         image.style.imageRendering = smoothing;
@@ -133,7 +181,7 @@ function decodeCamera(key: string, target: HTMLCanvasElement) {
       if (image.naturalWidth !== width || image.naturalHeight !== height) throw Error('Invalid opening image dimensions');
       return image;
     }));
-    return images;
+    return { images, grid: entry.meta.grid };
   })().catch(() => { cancel(); return undefined; });
   return { key, images, cancel };
 }
@@ -148,6 +196,7 @@ export function primeOpeningCamera(viewer: any, world: string) {
   const key = cameraKey(osd, world);
   if (!key) return;
   const old = waiting.get(osd);
+  if (old?.key === key) return;
   if (old) { old.detach(); old.cancel(); }
   const prepared = decodeCamera(key, osd.drawer.canvas);
   const detach = () => {
@@ -161,9 +210,10 @@ export function primeOpeningCamera(viewer: any, world: string) {
   waiting.set(osd, { ...prepared, detach });
 }
 
-/** An opening picture is disposable. It never satisfies terrain, marker,
- * search or navigation readiness, nor does it hold up the live renderer. */
-export async function showOpeningCamera(viewer: any, world: string, signal: AbortSignal) {
+/** A preview alone never signals readiness. Its middle layer can be reused
+ * by the live drawer once that drawer can present the complete map. */
+export async function showOpeningCamera(viewer: any, world: string, signal: AbortSignal,
+  pendingLink?: () => Promise<void> | undefined) {
   const osd = viewer.viewer ?? viewer;
   if (signal.aborted || !osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
   clearOpeningCamera(viewer);
@@ -183,21 +233,33 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
     for (const name of [...cameraEvents, ...retireEvents]) osd.removeHandler(name, close);
     signal.removeEventListener('abort', close);
   };
-  opening.set(osd, close);
+  const entry: Opening = { close, world, key };
+  opening.set(osd, entry);
   signal.addEventListener('abort', close, { once: true });
   for (const name of [...cameraEvents, ...retireEvents]) osd.addHandler(name, close);
   try {
-    const images = await prepared.images;
-    if (!images) return close();
+    const decoded = await prepared.images;
+    if (!decoded) return close();
+    const { images, grid } = decoded;
+    const terrain = images.length === 3 ? images[1] : images[0];
+    const needsSurface = terrain.style.imageRendering === 'auto';
+    const pending = needsSurface && pendingLink?.();
+    if (pending && !closed) await pending;
     if (closed || key !== cameraKey(osd, world)) return close();
-    container = document.createElement('div');
-    container.setAttribute('aria-hidden', 'true');
-    container.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none;';
-    const surface = displayTerrain(images[1]);
+    const surface = needsSurface ? displayTerrain(terrain) : undefined;
+    if (needsSurface && !surface) return close();
     surface?.addEventListener('webglcontextlost', close, { once: true });
-    container.append(images[0], surface ?? images[1], images[2]);
-    osd.canvas.insertBefore(container, osd.overlaysContainer ?? null);
-    performance.mark?.('noitamap.generated-view.restored');
+    if (grid) entry.terrain = { image: surface ?? terrain, grid };
+    // A single plane must only be drawn by the current world's layer stack.
+    if (images.length === 3) {
+      container = document.createElement('div');
+      container.setAttribute('aria-hidden', 'true');
+      container.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none;';
+      container.append(images[0], surface ?? terrain, images[2]);
+      osd.canvas.insertBefore(container, osd.overlaysContainer ?? null);
+      performance.mark?.('noitamap.generated-view.restored');
+    }
+    return !!surface && !!container;
   } catch { close(); }
 }
 
@@ -238,9 +300,17 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
     const key = cameraKey(osd, world);
     if (!key || key === last) return;
     const { background, terrain, top } = live;
-    const layers = [background, terrain, top];
-    if (layers.reduce((sum, c) => sum + c.width * c.height, 0) > maxPixels ||
-        (terrain.style.opacity && terrain.style.opacity !== '1')) return;
+    const p = live.plan;
+    const grid = p && p.pixelWidth === terrain.width && p.pixelHeight === terrain.height
+      ? { x: p.x, y: p.y, scale: p.scale } : undefined;
+    if ((terrain.style.opacity && terrain.style.opacity !== '1') || terrain.width * terrain.height > maxPixels) return;
+    let layers = [background, terrain, top];
+    if (layers.reduce((sum, c) => sum + c.width * c.height, 0) > maxPixels) {
+      // At 1440p and 4K the two full-size OSD surfaces alone exceed the
+      // budget. Save the native terrain only, without scaling any layer.
+      if (!grid || !canRestoreOpeningTerrain()) return;
+      layers = [terrain];
+    }
     if (osd.staticBackgroundResidency?.cameraReady() === false) return;
     for (let i = 0; i < osd.world.getItemCount(); i++) {
       const item = osd.world.getItemAt(i);
@@ -259,7 +329,7 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
     saving = true;
     try {
       const saved = Date.now(), planes = layers.map(c => ({ width: c.width, height: c.height, bytes: 0 }));
-      const meta = { planes, transform: live.transform, clip: terrain.style.clipPath, smoothing: terrain.style.imageRendering };
+      const meta = { planes, grid, transform: live.transform, clip: terrain.style.clipPath, smoothing: terrain.style.imageRendering };
       const images = await Promise.all(layers.map(png));
       if (dead || osd.isAnimating?.() || key !== cameraKey(osd, world)) return;
       images.forEach((image, i) => planes[i].bytes = image.size);
@@ -274,7 +344,7 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
     clearTimeout(timer);
     timer = setTimeout(() => { void save().catch(() => {}); }, 180);
   }
-  const events = [...cameraEvents, 'animation-finish', 'tile-loaded', 'visibility-change'];
+  const events = [...cameraEvents, 'animation-finish', 'tile-loaded', 'visibility-change', 'terrain-frame-ready'];
   signal.addEventListener('abort', dispose, { once: true });
   for (const name of retireEvents) osd.addHandler(name, dispose);
   for (const name of events) osd.addHandler(name, queue);

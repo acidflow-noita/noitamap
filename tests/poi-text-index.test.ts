@@ -53,6 +53,21 @@ it('keeps the 10,000 limit per term, in input order within each score and before
   expect(query('stone', 'rock').length).toBeGreaterThan(10000);
 });
 
+it('preserves prefix ties, long label ranks, normalization and multiple words at the same score', () => {
+  const terms = ['gold', 'golden', 'goldenrod', 'wall', 'wand', 'legendary', 'Hämis', 'hamis',
+    'potion', 'healing', 'heilung', 'water', 'spark', 'spell', 'projectile', 'small',
+    'spawn', 'shield', 'waterfall', 'stun', 'bolt', '火', '火球', 'Хямис', 'seed_12', 'aa', 'a'];
+  const { query } = fixture(Array.from({ length: 540 }, (_, i) => ({
+    id: 'entity' + i,
+    searchText: Array.from({ length: i % 37 }, (_, j) => terms[(i + j * 7) % terms.length]).join(' '),
+  })));
+  for (const word of terms) {
+    query(word);
+    query(word.slice(0, 2), 'häm', 'sp');
+  }
+  for (const text of ['g go gold', 'golden go', 'sp wa', 'wa sp', 'water water', 'Хямис 火', 'a seed_12']) query(text);
+});
+
 it('updates repeated IDs and handles empty inventories', () => {
   expect(fixture([]).query('wand')).toEqual([]);
   const { query } = fixture([{ id: '1', searchText: 'old wand' }, { id: '2', searchText: 'new wand' },

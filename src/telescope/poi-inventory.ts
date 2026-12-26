@@ -90,6 +90,28 @@ export function getAllPOIsFlat(
   return flat;
 }
 
+/** The validated compact and ordinary creature paths produce the same named
+ * search row. Create it in its final shape and keep source coordinates intact. */
+export function namedEntity(child: POI, pw: number, poi: POI): WorldPOI {
+  return {
+    type: "entity", entity: child.entity, x: child.x, y: child.y, id: child.id, pw,
+    parentType: poi.type, parentId: poi.id, biome: poi.biome, worldX: child.x, worldY: child.y,
+    name: child.entity || "entity",
+  };
+}
+
+/** Check the current fields on a restored inventory. A custom child, unlock
+ * or reward always goes through the same projection as reports and tooltips. */
+export function appendSearchPOI(flat: WorldPOI[], pw: number, poi: POI, nameOther: (poi: WorldPOI) => string) {
+  if (poi.type === "enemies" && poi.item !== "pillar_segment" && standardEntities(poi.items)) {
+    for (const child of poi.items) flat.push(namedEntity(child, pw, poi));
+    return;
+  }
+  const start = flat.length;
+  appendWorldPOI(flat, pw, poi);
+  for (let i = start; i < flat.length; ++i) flat[i].name = nameOther(flat[i]);
+}
+
 /** Also used between packed creature runs, where the order of the
  * original world, its container and its children must stay intact. */
 export function appendWorldPOI(flat: WorldPOI[], pw: number, poi: POI) {

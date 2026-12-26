@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -125,4 +126,28 @@ describe("Noita topology coordinate shader constants",()=>{
    expect(()=>correctTerrainShaderBits(original.replace(`const float ${name}`,`const float renamed_${name}`))).toThrow(name);
   }
  });
+});
+
+it('emits only the approved liquid lookup for each platform', () => {
+  const source = compactTerrainNoise(standaloneTerrainShaders(resolve(root, 'lib/noita-telescope-vm/js')), true);
+  const render = new Function('navigator', source.replace(/export (?=const |function )/g, '') + '\nreturn TERRAIN_FS;');
+  // These exact shader bytes passed the Windows GPU comparison. Small source
+  // changes have moved hard-rock boundaries even with equivalent arithmetic.
+  const hash = (shader: string) => createHash('sha256').update(shader).digest('hex');
+  const standard = render(undefined);
+  expect(hash(standard)).toBe('0ca5b81d138c4638514e19f53bab8389ac3d3eb7e26cc0efaf42f0b519de4b0b');
+  for (const userAgent of ['Windows NT 10.0 Chrome/145', 'X11 Linux Firefox/145', 'Android Firefox/145'])
+    expect(render({ userAgent })).toBe(standard);
+  const windows = render({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Gecko/20100101 Firefox/145.0' });
+  expect(hash(windows)).toBe('4d7df6e81aae91550ba3b8c3e1707e0b329ab6c4a940b099659355afdcaf0ba7');
+  const body = /vec4 nmLiquidRecord\(int index\) \{[^}]+\}/;
+  expect(windows.replace(body, '')).toBe(standard.replace(body, ''));
+  expect(windows).toContain('uint offset = uint(index);');
+  expect(standard).toContain('if (width == 512) return engTable(index & 511');
+});
+
+it('requires review before changing the liquid lookup specialization', () => {
+  const source = standaloneTerrainShaders(resolve(root, 'lib/noita-telescope-vm/js'));
+  expect(() => compactTerrainNoise(source.replace('width == 512', 'width == 256'), true))
+    .toThrow('Review changed Telescope surface rule');
 });

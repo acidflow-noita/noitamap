@@ -89,6 +89,39 @@ beforeAll(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+it('starts all three Vault lab pages together and skips prepared or disabled layers', async () => {
+  const key = 'vault/lab', scene = { key, name: 'lab', width: 32, height: 32, imgElement: null };
+  const index = await bridge.getScenePngIndex();
+  const reads: string[] = [];
+  let resume!: () => void;
+  const blocked = new Promise<void>(resolve => { resume = resolve; });
+  const layers = { background: true, mid: true, visual: true };
+  let prepared = false;
+  const { compositeSceneBitmap } = functions('src/telescope/scene-art.ts', ['compositeSceneBitmap'], {
+    ...policy, ...goldRoom, pitPart, pitBackground, MATERIAL_COLOR_CONVERSION,
+    pixelSceneConfig: { layers, layerOverrides: {} }, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
+    resolveScenePath: bridge.resolveScenePath, getDataZip: async () => archive.zip,
+    preparedArtLayer: () => prepared ? { width: 1 } : undefined, getPixelSceneImgElement: () => null,
+    decodeScenePng: async (_: unknown, path: string) => { reads.push(path); await blocked; throw Error('missing'); },
+    ensurePixelSceneData: async (source: string) => { reads.push(source); await blocked; return null; },
+  });
+  const painting = compositeSceneBitmap(key, scene, index, 123);
+  await Promise.resolve();
+  const started = reads.slice();
+  resume();
+  expect(await painting).toBeNull();
+  expect(started).toEqual(['data/biome_impl/vault/lab_background.png', 'data/biome_impl/vault/lab_visual.png', key]);
+  reads.length = 0;
+  prepared = true;
+  layers.visual = layers.mid = false;
+  // The packed background is too narrow to paint. It must not trigger a second download.
+  expect(await compositeSceneBitmap(key, scene, index, 123)).toBeNull();
+  expect(reads).toEqual([]);
+  prepared = false;
+  const exit = 'snowcastle/altar_snowcastle_capsule';
+  await expect(compositeSceneBitmap(exit, { ...scene, key: exit }, index, 123)).rejects.toThrow('missing');
+});
+
 function bitmapScenePolicy() {
   return { pixelSceneConfig: { enabled: true }, TEMPLE_SHELF, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
     positionedRooms: bridge.positionedRooms, hasSceneEdges: bridge.hasSceneEdges,

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { clearOpeningCamera, primeOpeningCamera, saveOpeningCamera, showOpeningCamera } from '../src/telescope/opening-camera';
+import { clearOpeningCamera, openingTerrain, primeOpeningCamera, saveOpeningCamera, showOpeningCamera } from '../src/telescope/opening-camera';
+import { openingCameraQueue } from '../src/telescope/opening-camera-queue';
 
 const { entries } = vi.hoisted(() => ({ entries: new Map<string, any>() }));
 vi.mock('../src/telescope/map-image-cache', () => ({ MapImageCache: class {
@@ -8,7 +9,7 @@ vi.mock('../src/telescope/map-image-cache', () => ({ MapImageCache: class {
   put(key: string, blob: Blob, meta: unknown) { entries.set(key, { key, blob, meta }); }
 } }));
 
-function fixture() {
+function fixture(terrainOnly = false) {
   vi.useFakeTimers();
   vi.stubGlobal('indexedDB', {});
   const revoke = vi.fn(), decode = vi.fn(async () => {});
@@ -16,7 +17,7 @@ function fixture() {
   vi.stubGlobal('URL', class extends URL { static createObjectURL = () => 'blob:pic' + count++; static revokeObjectURL = revoke; });
   vi.stubGlobal('Image', class { constructor() {
     const img = document.createElement('img');
-    Object.defineProperties(img, { naturalWidth: { value: count % 3 === 1 ? 12 : 8 }, naturalHeight: { value: 6 } });
+    Object.defineProperties(img, { naturalWidth: { value: terrainOnly || count % 3 === 1 ? 12 : 8 }, naturalHeight: { value: 6 } });
     img.decode = decode;
     return img;
   } });
@@ -59,6 +60,204 @@ function fixture() {
 afterEach(() => {
   entries.clear(); document.body.replaceChildren();
   vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+function pendingStep() {
+  let finish!: () => void;
+  const promise = new Promise<void>(resolve => { finish = resolve; });
+  return { promise, finish };
+}
+
+it('exposes only the decoded terrain and original grid for the confirmed world and camera', async () => {
+  const f = fixture();
+  const plan = { x: -2, y: -12, scale: 1, width: 12, height: 6, pixelWidth: 12, pixelHeight: 6 };
+  Object.assign(f.layers, { plan });
+  await f.save();
+  expect(openingTerrain(f.osd, 'run')).toBeUndefined();
+  await f.show();
+  expect(openingTerrain(f.osd, 'other')).toBeUndefined();
+  const restored = openingTerrain(f.osd, 'run')!;
+  expect(restored.current()).toBe(true);
+  expect(restored.image).toBe(f.imgs()[1]);
+  expect(restored.plan).toEqual(plan);
+  f.geometry.x++;
+  expect(restored.current()).toBe(false);
+  f.geometry.x--;
+  f.raise('pan');
+  expect(restored.current()).toBe(false);
+  expect(openingTerrain(f.osd, 'run')).toBeUndefined();
+  f.lifetime.abort();
+});
+
+it.each([undefined, { x: 4, y: 0, scale: 0 }, { x: 1, y: -6, scale: 2 }, { x: 3.5, y: 0, scale: 1 }])(
+  'rejects absent or invalid terrain coordinates %j for the live drawer', async grid => {
+    const f = fixture();
+    await f.save();
+    [...entries.values()][0].meta.grid = grid;
+    await f.show();
+    expect(openingTerrain(f.osd, 'run')).toBeUndefined();
+    f.lifetime.abort();
+  });
+
+it('gives a matching camera the first upload while decoding is already in progress', async () => {
+  const f = fixture();
+  await f.save();
+  const decode = pendingStep(), queue = openingCameraQueue();
+  f.decode.mockImplementationOnce(() => decode.promise);
+  queue.show(f.osd, 'run', f.lifetime.signal);
+  const link = vi.fn(async () => { expect(f.imgs()).toHaveLength(3); });
+  const program = queue.link(link);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(link).not.toHaveBeenCalled();
+  decode.finish();
+  await program;
+  expect(link).toHaveBeenCalledOnce();
+  f.lifetime.abort();
+});
+
+it('starts a cold link without waiting for a camera on a miss', async () => {
+  const f = fixture(), queue = openingCameraQueue();
+  const start = vi.fn(async () => {});
+  const run = queue.link(start);
+  expect(start).toHaveBeenCalledOnce();
+  await run;
+  const request = openingCameraQueue();
+  request.show(f.osd, 'missing', f.lifetime.signal);
+  await request.link(start);
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(f.imgs()).toHaveLength(0);
+  f.lifetime.abort();
+});
+
+it('lets the browser present a GPU preview before a blocking link', async () => {
+  const f = fixture(), queue = openingCameraQueue();
+  const camera = await import('../src/telescope/opening-camera');
+  vi.spyOn(camera, 'showOpeningCamera').mockResolvedValueOnce(true);
+  const start = vi.fn(async () => {});
+  let paint!: FrameRequestCallback;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { paint = callback; return 1; });
+  queue.show(f.osd, 'run', f.lifetime.signal);
+  const linked = queue.link(start);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(start).not.toHaveBeenCalled();
+  paint(10);
+  expect(start).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await linked;
+  expect(start).toHaveBeenCalledOnce();
+  f.lifetime.abort();
+});
+
+it('keeps an unrelated request independent of a failed cold link', async () => {
+  const f = fixture(), queue = openingCameraQueue(), blocked = pendingStep();
+  await f.save();
+  [...entries.values()][0].meta.smoothing = 'auto';
+  const link = queue.link(async () => { await blocked.promise; throw new Error('Lost context'); });
+  queue.show(f.osd, 'run', f.lifetime.signal);
+  const next = vi.fn(async () => {});
+  await openingCameraQueue().link(next);
+  expect(next).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.imgs()).toHaveLength(0);
+  blocked.finish();
+  await expect(link).rejects.toThrow('Lost context');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.revoke).toHaveBeenCalledTimes(3);
+  f.lifetime.abort();
+});
+
+function mockUpload() {
+  vi.stubGlobal('WebGL2RenderingContext', class {});
+  const noop = () => {};
+  const gl = {
+    FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0, drawingBufferWidth: 12, drawingBufferHeight: 6,
+    createTexture: () => ({}), createFramebuffer: () => ({}),
+    bindTexture: noop, pixelStorei: noop, texImage2D: vi.fn(), bindFramebuffer: noop, framebufferTexture2D: noop,
+    checkFramebufferStatus: () => 1, blitFramebuffer: vi.fn(), getError: vi.fn(() => 0), isContextLost: () => false,
+    deleteTexture: vi.fn(), deleteFramebuffer: vi.fn(),
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(gl as unknown as WebGL2RenderingContext);
+  return gl;
+}
+
+it.each(['ready', 'lost', 'missing'])('preserves premultiplied Firefox pixels only with a %s staging canvas', async state => {
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Windows NT 10.0) Gecko/20100101 Firefox/163.0' });
+  const f = fixture();
+  await f.save();
+  [...entries.values()][0].meta.smoothing = 'auto';
+  const gl = mockUpload();
+  const copy = { drawImage: vi.fn(), isContextLost: () => state === 'lost' };
+  const contexts = vi.mocked(HTMLCanvasElement.prototype.getContext);
+  contexts.mockReturnValueOnce(gl as unknown as WebGL2RenderingContext);
+  contexts.mockReturnValueOnce(state === 'missing' ? null : copy as unknown as CanvasRenderingContext2D);
+  await f.show();
+  expect(copy.drawImage).toHaveBeenCalledTimes(state === 'missing' ? 0 : 1);
+  if (state === 'ready') {
+    expect(gl.texImage2D.mock.calls[0].at(-1)).toBeInstanceOf(HTMLCanvasElement);
+    expect(gl.blitFramebuffer).toHaveBeenCalledOnce();
+    expect(f.imgs()).toHaveLength(2);
+  } else {
+    expect(gl.texImage2D).not.toHaveBeenCalled();
+    expect(f.imgs()).toHaveLength(0);
+  }
+  f.lifetime.abort();
+});
+
+it.each(['unavailable', 'failed', 'undersized'])('skips a downsampled preview when the GPU is %s', async mode => {
+  const f = fixture();
+  await f.save();
+  [...entries.values()][0].meta.smoothing = 'auto';
+  const gl = mockUpload();
+  if (mode === 'unavailable') vi.stubGlobal('WebGL2RenderingContext', undefined);
+  else if (mode === 'undersized') gl.drawingBufferWidth = 8;
+  else gl.getError.mockReturnValue(1);
+  await f.show();
+  expect(f.imgs()).toHaveLength(0);
+  expect(f.osd.canvas.querySelector('div')).toBeNull();
+  expect(f.revoke).toHaveBeenCalledTimes(3);
+  if (mode === 'failed') {
+    expect(gl.deleteTexture).toHaveBeenCalledOnce();
+    expect(gl.deleteFramebuffer).toHaveBeenCalledOnce();
+  }
+  f.lifetime.abort();
+});
+
+it.each(['same', 'changed', 'cancelled'])('bounds the wait and rechecks %s cameras after a slow link', async state => {
+  const f = fixture();
+  await f.save();
+  [...entries.values()][0].meta.smoothing = 'auto';
+  const gl = mockUpload();
+  const decode = pendingStep(), compile = pendingStep(), queue = openingCameraQueue();
+  f.decode.mockImplementationOnce(() => decode.promise);
+  const start = vi.fn(() => compile.promise);
+  queue.show(f.osd, 'run', f.lifetime.signal);
+  const run = queue.link(start);
+  await vi.advanceTimersByTimeAsync(125);
+  expect(start).toHaveBeenCalledOnce();
+  decode.finish();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.imgs()).toHaveLength(0);
+  if (state === 'changed') f.geometry.y++;
+  if (state === 'cancelled') f.lifetime.abort();
+  compile.finish();
+  await run;
+  await vi.advanceTimersByTimeAsync(1);
+  expect(gl.blitFramebuffer).toHaveBeenCalledTimes(state === 'same' ? 1 : 0);
+  expect(f.imgs()).toHaveLength(state === 'same' ? 2 : 0);
+  f.lifetime.abort();
+  expect(f.revoke).toHaveBeenCalledTimes(3);
+});
+
+it('does not discard matching warm decodes when the live route is confirmed', async () => {
+  const f = fixture();
+  await f.save();
+  primeOpeningCamera(f.osd, 'run');
+  await vi.advanceTimersByTimeAsync(1);
+  primeOpeningCamera(f.osd, 'run');
+  await f.show();
+  expect(f.decode).toHaveBeenCalledTimes(3);
+  expect(f.imgs()).toHaveLength(3);
+  f.lifetime.abort();
 });
 
 it('keeps the camera in three original grids and restores them in the same order in one step', async () => {
@@ -184,6 +383,27 @@ it('drops the pending scene retry when the map is replaced', async () => {
   expect(ready).toHaveBeenCalledOnce();
   expect(f.layers.top.toBlob).not.toHaveBeenCalled();
   f.lifetime.abort();
+});
+
+it.each([2560, 3840])('keeps a %i-wide camera inside the budget with no partial overlay', async width => {
+  const f = fixture(true);
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Windows NT 10.0) Gecko/20100101 Firefox/163.0' });
+  const plan = { x: 0, y: -12, scale: 1, width: 12, height: 6, pixelWidth: 12, pixelHeight: 6 };
+  Object.assign(f.layers, { plan });
+  for (const layer of [f.layers.background, f.layers.top]) {
+    layer.width = width; layer.height = width * 9 / 16;
+  }
+  await f.save();
+  expect(f.layers.terrain.toBlob).toHaveBeenCalledOnce();
+  expect(f.layers.top.toBlob).not.toHaveBeenCalled();
+  expect(f.layers.background.toBlob).not.toHaveBeenCalled();
+  await f.show();
+  expect(f.imgs()).toHaveLength(0);
+  const frame = openingTerrain(f.osd, 'run')!;
+  expect(frame.plan).toEqual(plan);
+  expect(frame.current()).toBe(true);
+  f.lifetime.abort();
+  expect(frame.current()).toBe(false);
 });
 
 it('will not save incomplete backgrounds or a viewport over budget', async () => {

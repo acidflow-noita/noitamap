@@ -7,6 +7,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GenerationResult } from '../src/telescope/telescope-adapter';
 import { getUnlocksFromURL } from '../src/unlocks';
+import { createModNavigation } from '../src/mod-navigation';
+import { updateURLWithUnlocks } from '../src/data_sources/url';
 
 const { generate, isDaily } = vi.hoisted(() => ({ generate: vi.fn(), isDaily: vi.fn(() => false) }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ generateDynamicMap: generate }));
@@ -19,7 +21,7 @@ const source = createSourceFile('main.ts', readFileSync('src/main.ts', 'utf8'), 
 const wiring: string[] = [];
 function collect(statement: Node) {
   const refresh = isVariableStatement(statement) && statement.declarationList.declarations.some(declaration =>
-    isIdentifier(declaration.name) && declaration.name.text === 'refreshActiveVariant');
+    isIdentifier(declaration.name) && ['refreshActiveVariant', 'refreshSuns', 'renderModMap'].includes(declaration.name.text));
   const listener = isExpressionStatement(statement) && isCallExpression(statement.expression)
     && isIdentifier(statement.expression.expression)
     && ['onActiveDescriptorChange', 'onAltReady'].includes(statement.expression.expression.text);
@@ -27,7 +29,7 @@ function collect(statement: Node) {
   else statement.forEachChild(collect);
 }
 collect(source);
-expect(wiring).toHaveLength(3);
+expect(wiring).toHaveLength(5);
 const refreshJS = transpileModule(wiring.join('\n'),
   { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
 
@@ -42,22 +44,32 @@ async function fixture(unlockParam = '') {
   let seed: number | null = 92;
   const primary = result();
   const rebuildAltLayers = vi.fn();
-  const setSunUnlocks = vi.fn();
+  const setSunUnlocks = vi.fn(() => true);
   const unifiedSearch = {
+    getIndexingState: vi.fn(() => 'ready'), forceRefresh: vi.fn(),
     setIndexingState: vi.fn(), setDynamicPOIs: vi.fn(), updateSearchResults: vi.fn(),
   };
+  const runDynamicMapFromURL = vi.fn(async () => primary);
   const dependencies = {
+    dynamicOpts: {}, runDynamicMapFromURL, dynamicRequestPending: false, poiContextReady: true, getCompletedDynamicSeed: () => seed,
     ...variants, getCurrentDynamicSeed: () => seed, getCurrentIsDaily: () => false,
     getLastGenerationResult: () => primary, getUnlocksFromURL, setSunUnlocks,
     getAllPOIsFlat: (value: GenerationResult) => Object.values(value.poisByPW).flat(),
     buildPOIName: () => 'Wand', isSkipCreatures: () => false,
     app: { osd: {} }, rebuildAltLayers, unifiedSearch,
   };
-  new Function(...Object.keys(dependencies), `
+  const { refreshSuns, renderModMap } = new Function(...Object.keys(dependencies), `
     let _allDynamicPOIs = [], _currentDynamicPOIs = [];
     ${refreshJS}
+    return { refreshSuns, renderModMap };
   `)(...Object.values(dependencies));
-  return { ...variants, primary, rebuildAltLayers, setSunUnlocks, unifiedSearch, setSeed: (value: number | null) => { seed = value; } };
+  const mod = createModNavigation({
+    href: () => location.href, getMap: () => 'dynamic-main-branch',
+    replaceURL: url => history.replaceState({}, '', url), setMap: vi.fn(),
+    goto: vi.fn(), updateSeed: vi.fn(), closeCard: vi.fn(), resetUnlocks: variants.resetUnlocksForNavigation,
+    currentUnlockView: variants.getActiveDescriptor, refreshSuns, renderDynamic: renderModMap, failed: vi.fn(),
+  });
+  return { ...variants, mod, refreshSuns, runDynamicMapFromURL, primary, rebuildAltLayers, setSunUnlocks, unifiedSearch, setSeed: (value: number | null) => { seed = value; } };
 }
 
 describe('POI refresh after background unlock generation', () => {
@@ -123,6 +135,60 @@ describe('POI refresh after background unlock generation', () => {
     expect(f.rebuildAltLayers).toHaveBeenCalledExactlyOnceWith(
       expect.anything(), f.getAltResult('all', 92), null, false);
     expect(f.unifiedSearch.setIndexingState).toHaveBeenLastCalledWith('ready');
+  });
+
+  it.each(['all', 'none'] as const)('returns from %s to the mod view before reusing the index', async alternate => {
+    const f = await fixture('&u=AQAAAAA&sun=1');
+    await f.prewarmAlt(92, false);
+    f.setActiveDescriptor(alternate);
+    expect(f.getActiveDescriptor()).toBe(alternate);
+    f.rebuildAltLayers.mockClear();
+    f.unifiedSearch.getIndexingState.mockReturnValue('indexing');
+    const target = new URL('/?m=dy&src=mod&se=92&u=AQAAAAA&sun=2', location.href);
+    expect(f.mod.accept(target.href)).toBe(true);
+    expect(f.getActiveDescriptor()).toBe('mod');
+    expect(f.setSunUnlocks).toHaveBeenLastCalledWith(['dark_sun'], 92);
+    expect(f.rebuildAltLayers).toHaveBeenCalledExactlyOnceWith(expect.anything(), f.primary, getUnlocksFromURL(), false);
+    expect(f.unifiedSearch.forceRefresh).not.toHaveBeenCalled();
+    expect(f.runDynamicMapFromURL).not.toHaveBeenCalled();
+  });
+
+  it.each(['all', 'none'] as const)('restores the primary markers after a tooltip wrote u=%s', async alternate => {
+    const f = await fixture('&u=AQAAAAA&sun=1');
+    await f.prewarmAlt(92, false);
+    updateURLWithUnlocks(alternate);
+    f.setActiveDescriptor(alternate);
+    expect(f.getActiveDescriptor()).toBe(alternate);
+    f.rebuildAltLayers.mockClear();
+    f.unifiedSearch.setDynamicPOIs.mockClear();
+    const target = new URL('/?m=dy&src=mod&se=92&u=AQAAAAA&sun=2', location.href);
+    expect(f.mod.accept(target.href)).toBe(true);
+    await Promise.resolve();
+    expect(f.runDynamicMapFromURL).toHaveBeenCalledOnce();
+    expect(f.getActiveDescriptor()).toBe('mod');
+    expect(f.setSunUnlocks).toHaveBeenLastCalledWith(['dark_sun'], 92);
+    expect(f.rebuildAltLayers).toHaveBeenCalledExactlyOnceWith(expect.anything(), f.primary, getUnlocksFromURL(), false);
+    expect(f.unifiedSearch.setDynamicPOIs).not.toHaveBeenCalled();
+    f.rebuildAltLayers.mockClear();
+    updateURLWithUnlocks(alternate);
+    f.setActiveDescriptor(alternate);
+    f.rebuildAltLayers.mockClear();
+    f.runDynamicMapFromURL.mockResolvedValueOnce(result(92));
+    expect(f.mod.accept(target.href)).toBe(true);
+    await Promise.resolve();
+    expect(f.rebuildAltLayers).not.toHaveBeenCalled();
+  });
+
+  it('reuses a ready primary view only while its seed and portal overlay are current', async () => {
+    const f = await fixture('&u=AQAAAAA&sun=0');
+    expect(f.refreshSuns(42, 'mod')).toBe(false);
+    f.unifiedSearch.getIndexingState.mockReturnValueOnce('indexing');
+    expect(f.refreshSuns(92, 'mod')).toBe(false);
+    f.setSunUnlocks.mockReturnValueOnce(false);
+    expect(f.refreshSuns(92, 'mod')).toBe(false);
+    expect(f.refreshSuns(92, 'mod')).toBe(true);
+    expect(f.unifiedSearch.forceRefresh).toHaveBeenCalledOnce();
+    expect(f.rebuildAltLayers).not.toHaveBeenCalled();
   });
 
   it('resets to the new mod Sun flags even when spell unlocks did not change', async () => {

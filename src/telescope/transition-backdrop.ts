@@ -26,11 +26,21 @@ function rasterState(drawer: any, items: any[], update: boolean) {
   for (const item of items) {
     if (item.opacity === 0 || item.source?.waitingForTerrain?.()) continue;
     const src = item.source;
-    if (!(src?.__staticBackground || src?.__seededSkyDetail || src?.__seededSkyOverview) ||
+    if (!(src?.__staticBackground || src?.__seededSkyDetail || src?.__seededSkyOverview || src?.__biomeBg) ||
         item.opacity !== 1 || item.getRotation(true) || item.getFlip?.() || item.getClip?.() ||
         item.wrapHorizontal || item.wrapVertical || item.debugMode || item.blendTime) return;
     const visible = !!item.getDrawArea();
     if (visible && !item.getFullyLoaded()) return;
+    if (src.__biomeBg) {
+      // The pack draws its polygons straight onto this canvas. Its
+      // lastDrawn list is empty even for a completely painted image.
+      if (!src.canReuseBiomePixels?.() || typeof src.__drawViewport !== 'function') return;
+      const bounds = item.getBounds?.(true);
+      if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) return;
+      state.push(item, src, src.__drawViewport, item.compositeOperation, visible,
+        bounds.x, bounds.y, bounds.width, bounds.height);
+      continue;
+    }
     // Ask OSD for its current selection, including any retained tiles. A
     // matching camera alone says nothing about a tile that arrived late.
     const tiles = update ? item.getTilesToDraw() : item.lastDrawn;
