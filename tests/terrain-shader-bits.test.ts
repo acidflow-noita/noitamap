@@ -135,15 +135,32 @@ it('emits only the approved liquid lookup for each platform', () => {
   // changes have moved hard-rock boundaries even with equivalent arithmetic.
   const hash = (shader: string) => createHash('sha256').update(shader).digest('hex');
   const standard = render(undefined);
-  expect(hash(standard)).toBe('0ca5b81d138c4638514e19f53bab8389ac3d3eb7e26cc0efaf42f0b519de4b0b');
+  expect(hash(standard)).toBe('c2a39e23b0985c3814bfce02cd0347406b689ff08bdfc9d4a520aa1bf3b52a39');
   for (const userAgent of ['Windows NT 10.0 Chrome/145', 'X11 Linux Firefox/145', 'Android Firefox/145'])
     expect(render({ userAgent })).toBe(standard);
   const windows = render({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Gecko/20100101 Firefox/145.0' });
-  expect(hash(windows)).toBe('4d7df6e81aae91550ba3b8c3e1707e0b329ab6c4a940b099659355afdcaf0ba7');
+  expect(hash(windows)).toBe('a507a665a70e080c9468b6b147af1db043db3840ff1cbc37b32b4cb077d15d7d');
   const body = /vec4 nmLiquidRecord\(int index\) \{[^}]+\}/;
   expect(windows.replace(body, '')).toBe(standard.replace(body, ''));
   expect(windows).toContain('uint offset = uint(index);');
   expect(standard).toContain('if (width == 512) return engTable(index & 511');
+});
+
+it('keeps floored chunk addresses and parity across negative and positive worlds', () => {
+  const source = standaloneTerrainShaders(resolve(root, 'lib/noita-telescope-vm/js'));
+  const program = compactTerrainNoise(source, true);
+  expect(program).toContain('((w.x + u_centerPx) >> 9)');
+  expect(program).toContain('((wy) & 511)');
+  expect(program).toContain('pmod(((wx + u_centerPx) >> 9), u_mapWidth)');
+  expect(program).not.toMatch(/(?:pmod|fdiv)\([^,;\n]+, CHUNK\)/);
+  for (const chunk of [-4194304, -141, -70, -64, -1, 0, 1, 64, 70, 141, 4194303]) {
+    for (const offset of [0, 1, 41, 42, 470, 471, 510, 511]) {
+      const x = chunk * 512 + offset;
+      expect(x >> 9).toBe(Math.floor(x / 512));
+      expect(x & 511).toBe(((x % 512) + 512) % 512);
+      expect((x >> 9) & 1).toBe(((chunk % 70 + 70) % 70) & 1);
+    }
+  }
 });
 
 it('requires review before changing the liquid lookup specialization', () => {

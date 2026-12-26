@@ -586,9 +586,9 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     get gameMode() { return dynamicGameMode(app.getMap()); },
     get ngPlus() { return ngPlusForMap(app.getMap(), new URLSearchParams(location.search).get("ng")); },
     viewer: app.osd,
-    onSeedEdit: () => {
+    onSeedEdit: (seed: number) => {
       if (!dynamicRequestPending && app.getMap() === 'dynamic-main-branch')
-        prepareSeedEntry(app.osd, bakedViewActive);
+        prepareSeedEntry(app.osd, bakedViewActive, seed);
     },
     onRequestStateChange: (pending: boolean) => {
       dynamicRequestPending = pending;

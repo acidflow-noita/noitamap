@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { OptionalCacheDatabase } from '../src/telescope/cache-storage';
-import { expireGenerationCache, generationCacheRecords, readGenerationCache, writeGenerationCache } from '../src/telescope/generation-cache-records';
+import { expireGenerationCache, generationCacheRecords, generationMissing, readGenerationCache, writeGenerationCache } from '../src/telescope/generation-cache-records';
 import { generationCacheDB } from './helpers/generation-cache-db';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -214,4 +214,16 @@ it('never materializes unrelated legacy payloads while expiring a missing seed',
   fixture.records.set(unrelated.cacheKey, unrelated);
   await expireGenerationCache(storage, fixture.db, 'generations', 'missing', 20);
   expect(fixture.records.get(unrelated.cacheKey)).toBe(unrelated);
+});
+
+it.each([
+  [undefined, undefined, true], [undefined, '42-all', false], [['generation-pages-v1', '42-all', -1], undefined, false],
+])('checks both header and legacy keys without reading their values (%j, %j)', async (header, legacy, missing) => {
+  const storage = owner();
+  const getKey = vi.fn().mockReturnValueOnce({}).mockReturnValueOnce({});
+  const read = vi.spyOn(storage, 'read').mockResolvedValueOnce(header).mockResolvedValueOnce(legacy);
+  const result = generationMissing(storage, { getKey } as unknown as IDBObjectStore, '42-all');
+  expect(getKey.mock.calls).toEqual([[['generation-pages-v1', '42-all', -1]], ['42-all']]);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(await result).toBe(missing);
 });

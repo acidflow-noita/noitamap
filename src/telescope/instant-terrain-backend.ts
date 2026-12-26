@@ -6,7 +6,7 @@ import { pipelineBudget, useParallelPipeline } from './parallel-pipeline';
 import { desktopInput } from './desktop-input';
 import type { IndexedMaterialGrid } from './terrain-upload-cache';
 import { packClipInputs } from './clipping-transfer';
-import { probeDirectTerrainContext } from "./direct-terrain-capability";
+import { mayUseDirectTerrain, probeDirectTerrainContext } from "./direct-terrain-capability";
 import type {
   GLTerrainDeps,
   GLTerrainGeneration,
@@ -300,6 +300,9 @@ function getSlot(): Slot {
 export function preloadTerrainModules(seed?: number): void {
   const slot = getSlot();
   if (slot.released || slot.direct === false) return;
+  // Fetch the link and atlas entry points while the worker establishes its grid.
+  if (slot.direct === undefined && mayUseDirectTerrain())
+    void Promise.allSettled([import('./terrain-shader-prewarm'), import('../worldgen/terrain-assets')]);
   void Promise.allSettled([sharedTerrain(), viewportCompositor(), gpuReady(),
     liquidSurfaces(), import('./world-material-sampler')]);
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return;
@@ -463,6 +466,7 @@ export function preloadPreviousTerrain(seed: number, key: string, revision: stri
   const { world, limit } = hint;
   try {
     requestRestore(getSlot(), world, seed, limit);
+    if (mayUseDirectTerrain()) void import('./terrain-shader-prewarm').catch(() => {});
     // The caller already installed the asset interceptors. Start the actual
     // atlas decode as well as the read, independently of the shader link.
     void Promise.allSettled([sharedTerrain(), viewportCompositor(), gpuReady(),
@@ -865,7 +869,8 @@ export async function prepareInstantTerrain(
           if (base.worker) {
             await base.worker.request('presentation', { token, inputs, bounds });
           } else {
-            const { createTerrainViewportCompositor } = await import('./terrain-viewport-compositor');
+            const { createTerrainViewportCompositor } = base.direct
+              ? await viewportCompositor() : await import('./terrain-viewport-compositor');
             current();
             base.presentation?.dispose();
             base.presentation = createTerrainViewportCompositor(inputs);

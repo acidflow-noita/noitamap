@@ -1,4 +1,5 @@
 import type { NavigationUnderlay } from './navigation-underlay';
+import { beginSceneTransfer } from './settled-scenes';
 import { drawBakedFlight } from '../poi-flight';
 
 type Underlay = Pick<NavigationUnderlay, 'draw' | 'visible' | 'destroy'>;
@@ -13,7 +14,7 @@ type Pass = {
 };
 const installed = new WeakMap<object, Pass>();
 
-function rasterState(drawer: any, items: any[], update: boolean) {
+export function rasterState(drawer: any, items: any[], update: boolean, lower = false) {
   const { canvas, viewport, context } = drawer;
   if (!canvas.width || !canvas.height || context.isContextLost?.() ||
       viewport.getRotation(true) || viewport.getFlip()) return;
@@ -24,17 +25,22 @@ function rasterState(drawer: any, items: any[], update: boolean) {
     viewport.getZoom(true), context.imageSmoothingEnabled];
   let background = false, visibleSky = false;
   for (const item of items) {
-    if (item.opacity === 0 || item.source?.waitingForTerrain?.()) continue;
+    if (item.opacity === 0) continue;
     const src = item.source;
-    if (!(src?.__staticBackground || src?.__seededSkyDetail || src?.__seededSkyOverview || src?.__biomeBg) ||
+    const entrance = lower && src?.__pixelScenes;
+    if (entrance) {
+      if (src.waitingForTerrain?.() !== false || !src.canReuseEntrancePixels?.(context, item, viewport)) return;
+    } else if (lower && src?.waitingForTerrain) return;
+    else if (src?.waitingForTerrain?.()) continue;
+    if (!(src?.__staticBackground || src?.__seededSkyDetail || src?.__seededSkyOverview || src?.__biomeBg || entrance) ||
         item.opacity !== 1 || item.getRotation(true) || item.getFlip?.() || item.getClip?.() ||
         item.wrapHorizontal || item.wrapVertical || item.debugMode || item.blendTime) return;
     const visible = !!item.getDrawArea();
     if (visible && !item.getFullyLoaded()) return;
-    if (src.__biomeBg) {
-      // The pack draws its polygons straight onto this canvas. Its
-      // lastDrawn list is empty even for a completely painted image.
-      if (!src.canReuseBiomePixels?.() || typeof src.__drawViewport !== 'function') return;
+    if (src.__biomeBg || entrance) {
+      // Both direct layers have empty tile lists, including on a complete
+      // draw. Their respective owners validate every texture instead.
+      if ((!entrance && !src.canReuseBiomePixels?.()) || typeof src.__drawViewport !== 'function') return;
       const bounds = item.getBounds?.(true);
       if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) return;
       state.push(item, src, src.__drawViewport, item.compositeOperation, visible,
@@ -76,6 +82,7 @@ export function installTransitionBackdrop(viewer: any) {
   const enable = (signal: AbortSignal, create?: CreateUnderlay) => {
     owner?.cancel();
     underlay ??= create?.(drawer);
+    const releaseScene = beginSceneTransfer(drawer);
     let waiting = true;
     let sky: (() => void) | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -100,6 +107,7 @@ export function installTransitionBackdrop(viewer: any) {
     const finish = () => {
       if (owner?.cancel !== cancel) return;
       owner = undefined;
+      releaseScene();
       // Keep the last moving frame visible until the replacement draw.
       if (underlay?.visible) viewer.forceRedraw();
       else releaseUnderlay();

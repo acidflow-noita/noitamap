@@ -1,5 +1,6 @@
 import { DOMMatrix } from '@napi-rs/canvas';
 import { afterEach, expect, it, vi } from 'vitest';
+import { planFor } from '../src/telescope/marker-plan';
 import { createMarkerArt } from '../src/telescope/marker-art';
 import { paintMarkerSprite, prepareMarkerSurface } from '../src/telescope/marker-paint';
 
@@ -213,4 +214,67 @@ it('discards a queued settled view if a new overview gesture starts before the p
     expect(posted).toHaveBeenCalledTimes(4);
     expect(posted.mock.calls[3][0].view.matrix[4]).toBe(-30);
   } finally { art.dispose(); }
+});
+
+it('shares the exact 4K projection when only the bottom margin lies beyond the display', () => {
+  const matrix = new DOMMatrix([.028, 0, 0, .028, 476.25, 70.5]) as unknown as globalThis.DOMMatrix;
+  const screen = { width: 3840, height: 2082 };
+  const split = planFor(matrix, 104000, 72050, screen, false)!;
+  const shared = planFor(matrix, 104000, 72050, screen, true)!;
+  expect(split.view).toMatchObject({ width: 3390, height: 2082 });
+  expect(split.world).toBeDefined();
+  expect(shared.view).toBe(shared.world);
+  expect(shared.view.matrix).toEqual(split.view.matrix);
+  expect(shared.view.width).toBe(split.view.width);
+  expect(shared.view.height).toBeGreaterThan(screen.height);
+  const area = shared.view.width * shared.view.height;
+  expect(area).toBeLessThanOrEqual(screen.width * screen.height);
+  expect(area).toBeLessThan(split.view.width * split.view.height + split.world!.width * split.world!.height);
+});
+
+it('keeps separate marker rasters for clipped origins, small screens and oversized extensions', () => {
+  const plan = (e: number, f: number, width: number, height: number) =>
+    planFor(new DOMMatrix([.028, 0, 0, .028, e, f]) as unknown as globalThis.DOMMatrix,
+      104000, 72050, { width, height }, true)!;
+  for (const result of [plan(-12, 70, 3840, 2082), plan(480, -12, 3840, 2082),
+    plan(480, 70, 1920, 1080), plan(999, 170, 3840, 2082), plan(999, 170, 5120, 2880)]) {
+    expect(result.world).toBeDefined();
+    expect(result.view).not.toBe(result.world);
+  }
+});
+
+it('paints one 4K bitmap, retains it across panning, and closes it once', async () => {
+  vi.stubGlobal('DOMMatrix', DOMMatrix);
+  vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
+  const posted = vi.fn();
+  let report!: (event: unknown) => void;
+  vi.stubGlobal('Worker', class {
+    postMessage = posted;
+    terminate() {}
+    set onmessage(fn: (event: unknown) => void) { report = fn; }
+  });
+  const matrix = new DOMMatrix([.028, 0, 0, .028, 476.25, 70.5]);
+  const context = { canvas: { width: 3840, height: 2082 }, getTransform: () => matrix, resetTransform: vi.fn(),
+    transform: vi.fn(), globalAlpha: 1, save: vi.fn(), restore: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
+  const art = createMarkerArt(104000, 72050, {} as HTMLImageElement, async () => new Float64Array(7), vi.fn(), true);
+  const first = { close: vi.fn() }, next = { close: vi.fn() };
+  try {
+    const ready = art.prime(context, matrix as unknown as globalThis.DOMMatrix);
+    await vi.waitFor(() => expect(posted).toHaveBeenCalledTimes(2));
+    expect(posted.mock.calls[1][0].world).toBeUndefined();
+    report({ data: { image: first } });
+    await ready;
+    expect(art.draw(context, () => false)).toBe(true);
+    expect(context.drawImage).toHaveBeenLastCalledWith(first, 0, 0);
+    matrix.e = -55;
+    expect(art.draw(context, () => true)).toBe(true);
+    expect(art.draw(context, () => false)).toBe(false);
+    expect(posted).toHaveBeenCalledTimes(3);
+    report({ data: { image: next } });
+    expect(art.draw(context, () => false)).toBe(true);
+    expect(context.drawImage).toHaveBeenLastCalledWith(next, 0, 0);
+    expect(first.close).not.toHaveBeenCalled();
+  } finally { art.dispose(); }
+  expect(first.close).toHaveBeenCalledOnce();
+  expect(next.close).toHaveBeenCalledOnce();
 });

@@ -178,6 +178,16 @@ export async function expireGenerationCache(
   }
 }
 
+/** A toolbar edit may ask about the two physical keys. Neither request
+ * clones the stored world, its POIs or even its header into the page. */
+export async function generationMissing(storage: OptionalCacheDatabase, store: IDBObjectStore, cacheKey: string) {
+  const [header, legacy] = await Promise.all([
+    storage.read(store.getKey(key(cacheKey, -1)), GENERATION_READ_WAIT_MS),
+    storage.read(store.getKey(cacheKey), GENERATION_READ_WAIT_MS),
+  ]);
+  return header === undefined && legacy === undefined;
+}
+
 /** All pages are read in one snapshot transaction: another tab cannot replace
  * the header or a later page halfway through this read. Missing/malformed
  * pages are cache misses, never partially usable generation results. */

@@ -32,7 +32,7 @@ import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParall
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
 import { preloadTerrainModules, prewarmInstantTerrain, primeTerrainRestore, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
 import { UNLOCK_KEYS } from "./unlocks";
-import { generationCacheKey, generationSettings, takeInitialGeneration } from "./initial-generation";
+import { checkEditedSeed, generationCacheKey, generationSettings, takeInitialGeneration } from "./initial-generation";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
 import { isLightMode } from "./light-mode";
 import { isConstrainedConnection } from './map-connection';
@@ -84,7 +84,7 @@ export interface DynamicMapOptions {
   ngPlus?: number;
   /** OSD viewer instance */
   viewer: any;
-  onSeedEdit?: () => void;
+  onSeedEdit?: (seed: number) => void;
   /** Stage indexing concurrently with rendering. Visibility waits for onPOIsReady. */
   onPreparePOIs?: (pois: DynamicPOI[], world?: string, labels?: CompiledLabels) => void;
   /** Commit the search and interaction data for a successfully rendered world. */
@@ -161,13 +161,14 @@ export function getLastGenerationResult(): GenerationResult | null {
 
 let entryOwner: AbortSignal | undefined;
 
-/** Prepare shared inputs on a real edit of a Daily or restored seed. This does not
+/** Prepare shared inputs only after an actual edit of the seed field. This does not
  * choose a seed, change the URL, start a scan or replace any viewer layer. */
-export function prepareSeedEntry(viewer: any, baked: boolean) {
+export function prepareSeedEntry(viewer: any, baked: boolean, seed?: number) {
   if (!dynamicRendered || currentGameMode !== 'normal' || currentNGPlus || isLightMode() ||
       !isInstantTerrainEnabled() || !useParallelPipeline() || isConstrainedConnection() ||
       document.hidden || navigator.onLine === false) return;
   const signal = dynamicRequestSignal();
+  if (!signal.aborted && !baked && seed !== undefined) checkEditedSeed(viewer, seed);
   if (signal === entryOwner || signal.aborted) return;
   entryOwner = signal;
   // Let the input and its caret paint before starting extra workers.
@@ -574,6 +575,7 @@ async function runDynamicMapRequest(
 
   let finishInputSample: (() => void) | undefined;
   let markerScans: ReturnType<typeof connectMarkerScans>;
+  let canWarmGraphics = true;
   try {
     // 0b. Await the probe. Non-daily seeds resolve ~instantly (seed lookups
     // are cached, prefix misses return null immediately). A generation.json
@@ -646,10 +648,9 @@ async function runDynamicMapRequest(
     // GPU process starts. A validated header can start restoration right
     // away. On a cold miss let artwork, workers and storage get going first.
     const preview = instant && !changingWorld && !isDaily ? openingCameraQueue() : undefined;
-    let warmStarted = false;
     const startGraphics = () => {
-      if (warmStarted || !instant || signal.aborted || myToken !== generationToken) return;
-      warmStarted = true;
+      if (!canWarmGraphics || !instant || signal.aborted || myToken !== generationToken) return;
+      canWarmGraphics = false;
       void prewarmInstantTerrain({ coordinateLink: preview?.link });
     };
     if (changingWorld) startGraphics();
@@ -725,11 +726,11 @@ async function runDynamicMapRequest(
       t = performance.now();
       window.dispatchEvent(new CustomEvent("biomeGenerationProgress", { detail: { percentage: 0 } }));
       console.log(`[DynamicMap] Generating seed ${seed} (unlocks: ${unlocks ? unlocks.length + "/" + UNLOCK_KEYS.length : "all"})...`);
-      result = await generateDynamicMap({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
+      const generation = generateDynamicMap({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
         onInventory: parallel ? inventory => { compiled = inventory; } : undefined,
         markerPorts: parallel ? (order, center) => (markerScans = connectMarkerScans(seed, center, order, signal))?.ports : undefined,
         onSceneBatch: parallel ? (layers, scenes) =>
-          prepareWorldArtwork(layers, scenes, seed, () => myToken === generationToken) : undefined,
+          prepareWorldArtwork(layers, scenes, seed, () => myToken === generationToken, liveSwitch) : undefined,
         onTerrainReady: isInstantTerrainEnabled() && !bakedData?.probe.baked ? terrain => {
           if (myToken !== generationToken) return;
           void prepareInstantTerrainResources({ ...terrain, worldCacheKey }, () => myToken === generationToken,
@@ -737,6 +738,10 @@ async function runDynamicMapRequest(
             console.warn("[DynamicMap] Early terrain preparation unavailable:", error));
         } : undefined,
       });
+      // The synchronous first display context can stall the main thread.
+      // Let layout, scene imports and worker requests leave this task first.
+      if (parallel && !changingWorld) void yieldGenerationTask().then(startGraphics, () => {});
+      result = await generation;
       if (myToken !== generationToken) return null;
       if (parallel) await assetsReady;
       if (myToken !== generationToken) return null;
@@ -920,6 +925,7 @@ async function runDynamicMapRequest(
     }
     return null;
   } finally {
+    canWarmGraphics = false;
     markerScans?.cancel(); // Aborted or failed before the marker feed could claim it.
     finishInputSample?.();
     // A superseded request does not own the replacement map's loading state.

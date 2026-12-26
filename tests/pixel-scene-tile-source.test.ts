@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createHash } from "node:crypto";
 import { createPixelSceneTileSource, type SceneTileItem } from "../src/telescope/pixel-scene-tile-source";
+import { beginSceneTransfer } from "../src/telescope/settled-scenes";
 import type { WorldEdgeDetail } from "../src/telescope/world-edge-detail";
 
 let OSD: any;
@@ -83,6 +84,73 @@ function referenceTile(f: ReturnType<typeof fixture>, level: number, x: number, 
 }
 
 describe("scene artwork tiles through native canvas and installed OSD loader", () => {
+  it('retires the old seed and repaints the new one into an empty scene surface before its markers', () => {
+    const previous = globalThis.OffscreenCanvas;
+    const drawer = {};
+    const allocated: any[] = [];
+    vi.stubGlobal('OffscreenCanvas', class {
+      constructor(width: number, height: number) {
+        const events = new EventTarget();
+        const target = Object.assign(createCanvas(width, height), {
+          addEventListener: events.addEventListener.bind(events),
+          removeEventListener: events.removeEventListener.bind(events),
+          dispatchEvent: events.dispatchEvent.bind(events),
+        });
+        allocated.push(target);
+        return target;
+      }
+    });
+    const view = createCanvas(112, 70).getContext('2d');
+    const item = { opacity: 1, imageToViewportCoordinates: (x: number, y: number) => ({ x, y }) };
+    const viewport = { pixelFromPoint: ({ x, y }: { x: number; y: number }) => ({ x: x * .25 + .375, y: y * .25 - .125 }) };
+    const layer = (generationId: number) => {
+      const image = createCanvas(4, 4), ink = image.getContext('2d');
+      ink.fillStyle = generationId === 1 ? '#cc3366' : '#6699cc7f';
+      ink.fillRect(0, 0, generationId === 1 ? 4 : 2, 4);
+      const items: SceneTileItem[] = Array.from({ length: 2050 }, (_, i) => ({
+        osdX: (i % 64) * 5, osdY: Math.floor(i / 64) * 5, w: 4, h: 4, sceneKey: 'art',
+      }));
+      const redraw = vi.fn();
+      const { source } = createPixelSceneTileSource({ generationId, items, redraw,
+        bitmapByKey: new Map([['art', image as unknown as ImageBitmap]]), releaseBitmaps: () => {} });
+      const paint = (capture: boolean) => {
+        view.clearRect(0, 0, 112, 70);
+        const draw = () => source.__drawViewport(view, item, viewport);
+        if (capture) source.__paintSceneSurface(view, draw, drawer);
+        else draw();
+        view.fillStyle = generationId === 1 ? '#997722' : '#77996665';
+        view.fillRect(generationId, generationId, 10, 14);
+        return hash(view);
+      };
+      return { source, redraw, paint };
+    };
+    const old = layer(1), fresh = layer(2);
+    let release: (() => void) | undefined;
+    try {
+      const empty = hash(view);
+      const first = old.paint(true);
+      expect(allocated).toHaveLength(1);
+      release = beginSceneTransfer(drawer);
+      old.source.destroy();
+      expect(hash(allocated[0].getContext('2d'))).toBe(empty);
+      const reference = fresh.paint(false);
+      expect(reference).not.toBe(first);
+      expect(fresh.paint(true)).toBe(reference);
+      release();
+      expect(fresh.paint(true)).toBe(reference);
+      expect(allocated).toHaveLength(1);
+      allocated[0].dispatchEvent(new Event('contextlost'));
+      expect(old.redraw).not.toHaveBeenCalled();
+      expect(fresh.redraw).toHaveBeenCalledOnce();
+      expect(fresh.paint(true)).toBe(reference);
+    } finally {
+      release?.();
+      old.source.destroy();
+      fresh.source.destroy();
+      vi.stubGlobal('OffscreenCanvas', previous);
+    }
+  });
+
   it('reuses the first exact scene without capturing later artwork or covering a live edge update', () => {
     const previous = globalThis.OffscreenCanvas;
     vi.stubGlobal('OffscreenCanvas', class {
@@ -475,3 +543,23 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
     } finally { f.source.destroy(); }
   });
 });
+
+
+it.each(['ordinary', 'room', 'preview', 'redraw', 'incomplete', 'no lease', 'no gate', 'resized', 'edges'] as const)(
+  'refuses to reuse %s scene sources as immutable entrance crops', kind => {
+    const image = createCanvas(kind === 'resized' ? 9 : 8, 8) as unknown as ImageBitmap;
+    const piece: SceneTileItem = { osdX: 0, osdY: 0, w: 8, h: 8, sceneKey: 'mine' };
+    if (kind === 'room') piece.drawRoom = vi.fn();
+    if (kind === 'preview') piece.loadBitmap = vi.fn();
+    const edges = kind === 'edges' ? { bounds: { left: 0, top: 0, right: 8, bottom: 8 },
+      dispose: vi.fn() } as unknown as WorldEdgeDetail : undefined;
+    const { source } = createPixelSceneTileSource({
+      items: [piece], generationId: 42, entranceBackdrop: kind !== 'ordinary',
+      canDraw: kind === 'no gate' ? undefined : () => true, edges,
+      redraw: kind === 'redraw' ? vi.fn() : undefined,
+      releaseBitmaps: kind === 'no lease' ? undefined : vi.fn(),
+      bitmapByKey: kind === 'incomplete' ? new Map() : new Map([['mine', image]]),
+    });
+    expect(source.canReuseEntrancePixels).toBeUndefined();
+    source.destroy();
+  });

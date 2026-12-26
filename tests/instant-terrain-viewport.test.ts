@@ -2,7 +2,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TerrainFrameCache } from '../src/telescope/terrain-frame-cache';
 import { beginPOIFlight } from '../src/poi-flight';
-import { mapSurfaceSnapshot, restingSurfaces } from '../src/telescope/terrain-display';
+import { beginSceneTransfer, retirePainter, takePainter } from '../src/telescope/settled-scenes';
+import { installTerrainDisplay, mapSurfaceSnapshot, restingSurfaces } from '../src/telescope/terrain-display';
 import { createCanvas } from '@napi-rs/canvas';
 import {
   createInstantTerrainViewport, fitLiveTerrainBuffer, installViewportLayerDrawing, planInstantTerrainViewport,
@@ -1175,3 +1176,101 @@ it.each(['late', 'blending', 'normal', 'retired', 'moving', 'pending-pan', 'rota
     expect(f.failure).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); }
 });
+
+it('clears foreground clips, transform, alpha and pixels before the next generation repaints both layers', () => {
+  const top = document.createElement('canvas');
+  top.width = 32; top.height = 24;
+  document.createElement('div').appendChild(top);
+  const output = createCanvas(32, 24).getContext('2d');
+  Object.assign(output.canvas, { parentElement: top.parentElement });
+  const previous = globalThis.OffscreenCanvas;
+  const targets: any[] = [];
+  vi.stubGlobal('OffscreenCanvas', class {
+    constructor(width: number, height: number) {
+      const events = new EventTarget();
+      const target = Object.assign(createCanvas(width, height), {
+        addEventListener: events.addEventListener.bind(events),
+        removeEventListener: events.removeEventListener.bind(events),
+        dispatchEvent: events.dispatchEvent.bind(events),
+      });
+      targets.push(target);
+      return target;
+    }
+  });
+  const viewport = { getZoom: () => 1 / 512, getFlip: () => false, pixelFromPoint: (p: any) => p };
+  const forceRedraw = vi.fn();
+  let generation = 0;
+  const calls: string[] = [];
+  const drawer = {
+    get canvas() { return this._renderingTarget; },
+    _renderingTarget: top, viewport, context: output, viewer: { viewport, forceRedraw },
+    _updateImageSmoothingEnabled: (ctx: CanvasRenderingContext2D) => { ctx.imageSmoothingEnabled = false; },
+    _prepareNewFrame() { this.context.clearRect(0, 0, 32, 24); },
+    draw(this: any, items: any[]) {
+      if (!items.length) return;
+      if (this.canvas.width !== top.width) {
+        this.canvas.width = 32;
+        this.canvas.height = 24;
+        this._updateImageSmoothingEnabled(this.context);
+      }
+      const ctx = this.context;
+      expect(ctx.imageSmoothingEnabled).toBe(false);
+      expect(ctx.globalAlpha).toBe(1);
+      expect(ctx.getTransform().e).toBe(0);
+      for (const item of items) {
+        calls.push(item.label);
+        ctx.fillStyle = item._isMarkerLayer ? '#2110f0' : '#00d8f2';
+        ctx.fillRect(item._isMarkerLayer ? 28 : 12, generation, 2, 1);
+      }
+      ctx.save();
+      ctx.translate(6, 0);
+      ctx.globalAlpha = .25;
+      ctx.beginPath(); ctx.rect(0, 0, 1, 1); ctx.clip();
+    },
+  };
+  const plan = { x: 0, y: 0, width: 32, height: 24, pixelWidth: 32, pixelHeight: 24, scale: 1 };
+  const draw = () => {
+    const terrain = document.createElement('canvas'), source = {};
+    const dispose = installTerrainDisplay({ drawer }, source, (_, attach) => {
+      attach(terrain);
+      return { plan, canvas: terrain, bounds: plan };
+    })!;
+    drawer.draw([{ source, opacity: 1 }, { source: { __pixelScenes: true }, label: 'scene', opacity: 1 },
+      { source: {}, _isMarkerLayer: true, label: 'markers', opacity: 1 }]);
+    return dispose;
+  };
+  try {
+    const first = draw(), release = beginSceneTransfer(drawer);
+    first();
+    targets[0].dispatchEvent(new Event('contextrestored'));
+    expect(forceRedraw).not.toHaveBeenCalled();
+    generation++;
+    const second = draw();
+    release();
+    expect(targets).toHaveLength(1);
+    expect(calls).toEqual(['scene', 'markers', 'scene', 'markers']);
+    for (const x of [12, 28]) {
+      expect(output.getImageData(x, 0, 1, 1).data[3]).toBe(0);
+      expect(output.getImageData(x, 1, 1, 1).data[3]).toBe(255);
+    }
+    targets[0].dispatchEvent(new Event('contextrestored'));
+    expect(forceRedraw).toHaveBeenCalledOnce();
+    second();
+  } finally { vi.stubGlobal('OffscreenCanvas', previous); }
+});
+
+it.each(['lost', 'absent reset', 'failed reset', 'oversize', 'mismatch', 'unclaimed', 'wrong drawer'])(
+  'retains no scratch allocation on %s', reason => {
+    const drawer = {}, release = beginSceneTransfer(drawer);
+    const canvas = { width: reason === 'oversize' ? 6000 : 1280, height: 1500 };
+    const reset = vi.fn(() => { if (reason === 'failed reset') throw new Error('reset failed'); });
+    const context = { canvas, reset: reason === 'absent reset' ? undefined : reset, isContextLost: () => reason === 'lost' };
+    const eligible = ['unclaimed', 'mismatch', 'wrong drawer'].includes(reason);
+    expect(retirePainter(drawer, context as any)).toBe(eligible);
+    if (reason !== 'unclaimed')
+      expect(takePainter(reason === 'wrong drawer' ? {} : drawer, reason === 'mismatch' ? 500 : 1280, 1500)).toBeUndefined();
+    release();
+    expect(takePainter(drawer, 1280, 1500)).toBeUndefined();
+    if (eligible) expect(canvas.width).toBe(0);
+  },
+);

@@ -175,7 +175,7 @@ export function createDynamicUI(opts: DynamicMapOptions, locked = false): void {
       seedInput.classList.remove("seed-bake-unavailable", "seed-bake-pending");
       updateSeedTooltip("custom");
       if (!isBusy && Number(digits) >= MIN_SEED && Number(digits) !== getCompletedDynamicSeed())
-        dynamicOpts?.onSeedEdit?.();
+        dynamicOpts?.onSeedEdit?.(Number(digits));
     }
     updateGenerateButtonState();
   });
@@ -695,8 +695,18 @@ export function createLoadingStripProgress() {
   };
 }
 
-/** Hide the loading strip with a fade-out. */
+/** Keep the completed values visible throughout the fade. Two additional
+ * animation frames here used to keep a finished map looking busy, especially
+ * when Firefox had just presented a large canvas. */
+export function finishLoadingStrip(): void {
+  fadeLoadingStrip(true);
+}
+
 export function hideLoadingStrip(): void {
+  fadeLoadingStrip(false);
+}
+
+function fadeLoadingStrip(complete: boolean): void {
   const strip = document.getElementById("map-loading-strip");
   if (!strip) return;
   // Repeated completion signals share this fade; they must not leave cleanup
@@ -712,24 +722,13 @@ export function hideLoadingStrip(): void {
     loadingStripHideTimer = undefined;
     loadingStripHideElement = undefined;
     strip.classList.remove("visible", "fade-out");
-  }, 120);
-}
-
-/** Let completed progress paint, but never finish a newer loading cycle. */
-export function finishLoadingStrip(): void {
-  const strip = document.getElementById("map-loading-strip");
-  if (!strip) return;
-  const revision = loadingStripRevision;
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      if (revision !== loadingStripRevision || document.getElementById("map-loading-strip") !== strip) return;
-      hideLoadingStrip();
+    if (complete) {
       for (const phase of ['download', 'generation', 'items']) {
-        const bar = document.getElementById(`loading-bar-${phase}`);
+        const bar = strip.querySelector<HTMLElement>('#loading-bar-' + phase);
         if (bar) bar.style.width = '0%';
       }
-    });
-  });
+    }
+  }, 120);
 }
 
 /** Resolution callbacks preserve text edited during loading. Explicit seed

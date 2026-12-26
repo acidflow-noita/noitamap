@@ -31,7 +31,7 @@ function pendingResponse() {
   return { promise, resolve: (seed: number) => resolve(new Response(String(seed))) };
 }
 
-async function createToolbar(viewer: any = {}, onSeedEdit?: () => void) {
+async function createToolbar(viewer: any = {}, onSeedEdit?: (seed: number) => void) {
   const daily = await import('../src/data_sources/daily_seed');
   const ui = await import('../src/dynamic_ui');
   ui.createDynamicUI({ viewer, onSeedEdit, onSeedResolved: (seed, daily) => ui.setDynamicUISeed(seed, daily, true) });
@@ -365,7 +365,7 @@ describe('seed entry and map focus', () => {
     for (const text of ['', 'abc', '0', '41']) edit(input, text);
     expect(hint).not.toHaveBeenCalled();
     edit(input, '42');
-    expect(hint).toHaveBeenCalledOnce();
+    expect(hint).toHaveBeenCalledExactlyOnceWith(42);
     expect(dynamicMap.run).not.toHaveBeenCalled();
     expect(location.href).toBe(before);
   });

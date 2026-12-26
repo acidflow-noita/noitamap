@@ -130,3 +130,44 @@ it("does not restart a waiting caller which also became obsolete", async () => {
   await Promise.all([first, second]);
   expect(run).toHaveBeenCalledOnce();
 });
+
+it('reserves warm plain misses for the canonical painter and keeps packed, memory and scoped lookups', async () => {
+  const { ScriptTarget, transpileModule } = await import('typescript');
+  const source = readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8');
+  const start = source.indexOf('export function prepareWorldArtwork(');
+  const end = source.indexOf('function prepareEntrance(', start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  const js = transpileModule(source.slice(start, end).replace(/^export /, ''),
+    { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
+  const release = vi.fn(), paint = vi.fn(), open = vi.fn(async () => undefined);
+  const read = vi.fn(async (_keys: string[]) => new Map());
+  const plans = new WeakMap<object, { jobs: Map<string, Promise<void> | null> }>();
+  const deps = {
+    pixelSceneConfig: { enabled: true }, sceneArtists: () => ({ paint }),
+    pendingEntrances: new WeakMap(), cacheSceneBitmap: vi.fn(),
+    renderableScenes: ({ pixelScenesByPW }: any) => pixelScenesByPW.batch,
+    isRepeatedTempleTemplate: () => false, isSkyOrHellRoom, pendingArtwork: plans, batches: new WeakMap(),
+    capturedGoldRepairs: () => [], batchConfig: () => '', separateArtKey: (scene: any) => scene.render ?? scene.key,
+    liveSceneBitmaps: { acquire: (key: string) => key === 'resident' ? { release } : undefined },
+    carvedRoomBiome: () => null, biomeShopVisualPath, isWaterCaveLayout: () => false, GOLD_ROOM_REPAIR_KEY: 'repair',
+    preparedSceneArt: ({ key }: any) => key === 'packed' ? {} : undefined, openPreparedArt: open,
+    prepareAssetJobs: (jobs: any[], run: (job: any) => Promise<void>) => Promise.all(jobs.map(run)),
+    getCachedSceneBitmapsBulk: read,
+  };
+  const prepare = new Function(...Object.keys(deps), js + ';return prepareWorldArtwork;')(...Object.values(deps));
+  const warm: unknown[] = [], cold: unknown[] = [];
+  const rooms = [{ key: 'plain' }, { key: 'scoped', render: 'scoped|position' }, { key: 'packed' },
+    { key: 'resident' }, { key: 'tank', render: 'tank|f0bbee=1', variantKey: 'f0bbee=1' }];
+  prepare(warm, rooms, 7, () => true, true);
+  prepare(warm, [{ key: 'plain' }], 7, () => true, true);
+  expect(plans.get(warm)?.jobs.get('plain')).toBeNull();
+  expect(plans.get(warm)?.jobs.get('tank|f0bbee=1')).toBeNull();
+  expect(paint).not.toHaveBeenCalled();
+  expect(release).toHaveBeenCalledOnce();
+  expect(open).toHaveBeenCalledOnce();
+  expect(read.mock.calls).toEqual([[['scoped|position']]]);
+  prepare(cold, rooms, 8, () => true);
+  expect(read).toHaveBeenLastCalledWith(['plain', 'scoped|position']);
+  await Promise.all([...plans.get(warm)!.jobs.values(), ...plans.get(cold)!.jobs.values()]);
+});

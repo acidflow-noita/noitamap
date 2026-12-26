@@ -1,4 +1,45 @@
+type Surface = { canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D };
+const switching = new WeakMap<object, { spare?: Surface; painter?: Surface }>();
+
+/** A regular seed change can reuse the allocation for one clipped scene.
+ * No scene pixels, painters, event listeners or work cross generations. */
+export function beginSceneTransfer(drawer: object) {
+  const slot: { spare?: Surface; painter?: Surface } = {};
+  switching.set(drawer, slot);
+  return () => {
+    if (switching.get(drawer) === slot) switching.delete(drawer);
+    if (slot.spare) slot.spare.canvas.width = slot.spare.canvas.height = 0;
+    slot.spare = undefined;
+    if (slot.painter) slot.painter.canvas.width = slot.painter.canvas.height = 0;
+    slot.painter = undefined;
+  };
+}
+
+/** The foreground painter has its own transforms, clips and blends.
+ * Require a full context reset before offering that second allocation. */
+export function retirePainter(drawer: object, context: OffscreenCanvasRenderingContext2D) {
+  const slot = switching.get(drawer), canvas = context.canvas;
+  if (!slot || slot.painter || !context.reset || context.isContextLost?.() ||
+      canvas.width * canvas.height > 8 * 1024 * 1024) return false;
+  try {
+    context.reset();
+    slot.painter = { canvas, context };
+    return true;
+  } catch { return false; }
+}
+
+export function takePainter(drawer: object, width: number, height: number) {
+  const slot = switching.get(drawer);
+  if (!slot?.painter) return;
+  const { canvas, context } = slot.painter;
+  slot.painter = undefined;
+  if (canvas.width === width && canvas.height === height && !context.isContextLost?.()) return { canvas, context };
+  canvas.width = canvas.height = 0;
+}
+
 type Frame = {
+  drawer?: object;
+  lost: () => void;
   canvas: OffscreenCanvas;
   matrix: DOMMatrix;
   ready: boolean;
@@ -16,34 +57,59 @@ export function settledScenes(redraw: () => void, revision = () => 0) {
   let failed = false;
   let captured = false;
   let firstLayer: CanvasRenderingContext2D | undefined;
+  let firstDrawer: object | undefined;
   function matches(ctx: CanvasRenderingContext2D) {
     if (!frame || ctx.canvas.width !== frame.canvas.width || ctx.canvas.height !== frame.canvas.height ||
         ctx.globalAlpha !== 1) return false;
     const m = ctx.getTransform(), a = frame.matrix;
     return m.a === a.a && m.b === a.b && m.c === a.c && m.d === a.d && m.e === a.e && m.f === a.f;
   }
-  function clear() {
+  function clear(retire = false) {
     clearTimeout(timer);
-    if (frame) frame.canvas.width = frame.canvas.height = 0;
+    if (!frame) return;
+    const { canvas, context, lost, ready, drawer } = frame;
     frame = undefined;
+    canvas.removeEventListener?.('contextlost', lost);
+    const slot = retire && ready && drawer && switching.get(drawer);
+    if (slot && !slot.spare && !context.isContextLost?.()) {
+      // Only clipped captures qualify. These contexts never carry a clip,
+      // transform or other painter state from the asynchronous scene pass.
+      try {
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        slot.spare = { canvas, context };
+        return;
+      } catch { /* discard the unusable surface */ }
+    }
+    canvas.width = canvas.height = 0;
   }
   function fail() { failed = true; clear(); redraw(); }
   function create(ctx: CanvasRenderingContext2D, clipped: boolean) {
-    const canvas = new OffscreenCanvas(ctx.canvas.width, ctx.canvas.height);
-    const context = canvas.getContext('2d', { willReadFrequently: true });
+    const drawer = clipped ? firstDrawer : undefined;
+    const slot = drawer && switching.get(drawer);
+    let spare = slot?.spare;
+    if (slot) slot.spare = undefined;
+    if (spare && (spare.canvas.width !== ctx.canvas.width || spare.canvas.height !== ctx.canvas.height ||
+        spare.context.isContextLost?.())) {
+      spare.canvas.width = spare.canvas.height = 0;
+      spare = undefined;
+    }
+    const canvas = spare?.canvas ?? new OffscreenCanvas(ctx.canvas.width, ctx.canvas.height);
+    const context = spare?.context ?? canvas.getContext('2d', { willReadFrequently: true });
     if (!context) throw new Error('No scene surface');
-    const owner: Frame = frame = { canvas, context, matrix: ctx.getTransform(), ready: false, clipped, revision: revision() };
+    const lost = () => { if (owner === frame) fail(); };
+    const owner: Frame = frame = { canvas, context, drawer, lost, matrix: ctx.getTransform(), ready: false, clipped, revision: revision() };
     context.imageSmoothingEnabled = false;
-    canvas.addEventListener('contextlost', () => { if (owner === frame) fail(); }, { once: true });
+    canvas.addEventListener('contextlost', lost, { once: true });
     return owner;
   }
   return {
     // Only the first scene on the freshly cleared software pass owns all
     // its pixels. Markers and live terrain edges must stay outside the copy.
-    onClearSurface(ctx: CanvasRenderingContext2D, draw: () => void) {
-      const previous = firstLayer;
+    onClearSurface(ctx: CanvasRenderingContext2D, draw: () => void, drawer?: object) {
+      const previous = firstLayer, priorDrawer = firstDrawer;
       firstLayer = ctx;
-      try { draw(); } finally { firstLayer = previous; }
+      firstDrawer = drawer;
+      try { draw(); } finally { firstLayer = previous; firstDrawer = priorDrawer; }
     },
     canCapture(ctx: CanvasRenderingContext2D) {
       return firstLayer === ctx && !failed && ctx.globalAlpha === 1 && !ctx.isContextLost?.();

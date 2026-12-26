@@ -74,20 +74,22 @@ it.each([0, 1])('does not let the old items completion reset progress restarted 
   expect(width('items')).toBe('18%');
 });
 
-it('completes current progress after the same two frames and fade', () => {
-  itemsProgress(100);
-  expect(width('items')).toBe('100%');
-  frame();
-  expect(width('items')).toBe('100%');
+it('fades only a completed map immediately and keeps its full bar until hidden', () => {
+  itemsProgress(99);
   expect(strip().classList.contains('fade-out')).toBe(false);
-  frame();
+  itemsProgress(100);
   expect(strip().classList.contains('fade-out')).toBe(true);
+  expect(width('items')).toBe('100%');
+  expect(frames).toHaveLength(0);
+  vi.advanceTimersByTime(119);
+  expect(strip().classList.contains('visible')).toBe(true);
+  expect(width('items')).toBe('100%');
+  vi.advanceTimersByTime(1);
+  expect(strip().classList.contains('visible')).toBe(false);
   for (const phase of ['download', 'generation', 'items']) expect(width(phase)).toBe('0%');
-  vi.advanceTimersByTime(119); expect(strip().classList.contains('visible')).toBe(true);
-  vi.advanceTimersByTime(1); expect(strip().classList.contains('visible')).toBe(false);
 });
 
-it('lets later item progress supersede a queued completion', () => {
+it('lets later item progress supersede a completed fade', () => {
   itemsProgress(100); frame(); progress.start(); progress.setBaked(true); itemsProgress(50); frame();
   vi.advanceTimersByTime(1000);
   expect(strip().classList.contains('visible')).toBe(true);

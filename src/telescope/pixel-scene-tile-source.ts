@@ -57,6 +57,8 @@ export function createPixelSceneTileSource(options: {
   releaseBitmaps?: () => void;
   redraw?: () => void;
   canDraw?: () => boolean;
+  /** Only the dedicated layer of leased Mines entrance PNG crops. */
+  entranceBackdrop?: boolean;
   edges?: WorldEdgeDetail;
   renderer?: SpriteRenderer;
 }) {
@@ -262,6 +264,32 @@ export function createPixelSceneTileSource(options: {
     return result;
   };
 
+  // The entrance is drawn below live terrain. Never infer immutability
+  // from an empty OSD tile list or from the generic pixel-scene marker.
+  let entranceFrame: { context: CanvasRenderingContext2D; item: object; viewport: object } | undefined;
+  if (options.entranceBackdrop && options.canDraw && options.releaseBitmaps &&
+      !edges && !options.renderer && !options.redraw && !source.navigationBatch &&
+      nativeArt.every(Boolean) && items.every(i => !i.drawRoom && !i.loadBitmap && !i.previewKey)) {
+    const crops = items.map(({ sceneKey, osdX, osdY, w, h }) => ({ sceneKey, osdX, osdY, w, h }));
+    const paint = source.__drawViewport;
+    source.__drawViewport = function drawEntrance(context: CanvasRenderingContext2D, item: object, viewport: object) {
+      entranceFrame = undefined;
+      const drawn = paint(context, item, viewport);
+      if (drawn && !pendingArt && !destroyed) entranceFrame = { context, item, viewport };
+      return drawn;
+    };
+    const entrance = source.__drawViewport;
+    source.canReuseEntrancePixels = (context: CanvasRenderingContext2D, item: object, viewport: object) =>
+      !destroyed && entranceFrame?.context === context && entranceFrame.item === item && entranceFrame.viewport === viewport &&
+      source.__drawViewport === entrance && !source.__worldEdgeDetail && !source.navigationBatch &&
+      items.length === crops.length && crops.every(({ sceneKey, osdX, osdY, w, h }, index) => {
+        const scene = items[index], image = nativeArt[index];
+        return scene && image && image.width === w && image.height === h && bitmapByKey.get(sceneKey) === image &&
+          scene.sceneKey === sceneKey && scene.osdX === osdX && scene.osdY === osdY && scene.w === w && scene.h === h &&
+          !scene.drawRoom && !scene.loadBitmap && !scene.previewKey;
+      });
+  }
+
   function query(level: number, x: number, y: number, ordered = false) {
     const span = tileSize * 2 ** (maxLevel - level);
     const bx = x * span, by = y * span;
@@ -430,11 +458,12 @@ export function createPixelSceneTileSource(options: {
   source.destroy = () => {
     if (destroyed) return;
     destroyed = true;
+    entranceFrame = undefined;
     for (const cancel of pending) cancel(true);
     for (const work of inflight.values()) work.aborted = true;
     inflight.clear();
     if (batch) options.renderer?.release(batch);
-    steady?.clear();
+    steady?.clear(true);
     batch = undefined;
     nativeArt.length = 0;
     cache.clear();

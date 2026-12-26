@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
+import { createPixelSceneTileSource, type SceneTileItem } from '../src/telescope/pixel-scene-tile-source';
 import { NavigationUnderlay } from '../src/telescope/navigation-underlay';
 import { FilteredTiles } from '../src/telescope/filtered-tiles';
 import { NearestTiles } from '../src/telescope/nearest-tiles';
@@ -215,6 +216,52 @@ it('keeps the full drawer size while a smaller GPU surface moves and captures th
   f.pass.destroy();
 });
 
+it('uses one sky in snapshots when switching between native and projected coverage', () => {
+  const f = fixture(), canvas = document.createElement('canvas');
+  filtered.mockReturnValue(true);
+  vi.stubGlobal('WebGL2RenderingContext', class {});
+  vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(8);
+  f.background.width = f.sky.width = 3840;
+  f.background.height = f.sky.height = 2082;
+  const sketch = { imageSmoothingEnabled: false, save: vi.fn(), restore: vi.fn() };
+  Object.assign(f.below, { context: f.ctx, sketchContext: sketch });
+  let projected = false;
+  const tiles = {
+    canvas, width: 3840, height: 2082,
+    begin: () => { projected = false; },
+    add: vi.fn((...args: unknown[]) => { projected = args.at(-1) === true; }),
+    canFitSky: vi.fn(() => true),
+    completeSky: vi.fn(() => projected), finish: vi.fn(), retire: vi.fn(),
+    snapshot: (ctx: CanvasRenderingContext2D) => ctx.drawImage(canvas, 0, 0),
+  };
+  vi.spyOn(FilteredTiles, 'acquire').mockReturnValue(tiles as any);
+  const change = f.viewer.addHandler.mock.calls.find(([event]) => event === 'viewport-change')![1];
+  const out = { save: vi.fn(), restore: vi.fn(), drawImage: vi.fn() };
+  for (const ratio of [1.25, 1, 1.25]) {
+    vi.stubGlobal('devicePixelRatio', ratio);
+    change(); f.draw();
+    out.drawImage.mockClear();
+    f.pass.snapshot(out as any);
+    expect(out.drawImage.mock.calls.map(c => c[0])).toEqual(ratio === 1 ? [canvas] : [canvas, f.sky]);
+    expect(f.sky.style.display).toBe(ratio === 1 ? 'none' : 'block');
+  }
+  expect(sketch.save).toHaveBeenCalledOnce();
+  expect(sketch.restore).toHaveBeenCalledOnce();
+  expect(f.beforeTile.mock.calls.some(c => c[1] === sketch)).toBe(true);
+  expect(tiles.completeSky).toHaveBeenCalledWith({ x: -100, y: 0, width: 2100, height: 400 });
+  expect(f.originalTile).toHaveBeenCalledTimes(2);
+  expect(tiles.canFitSky).toHaveBeenCalledWith(1);
+  vi.stubGlobal('devicePixelRatio', 1);
+  tiles.canFitSky.mockReturnValueOnce(false);
+  change(); f.draw();
+  expect(f.originalTile).toHaveBeenCalledTimes(3);
+  expect(f.sky.style.display).toBe('block');
+  change(); f.draw();
+  expect(f.sky.style.display).toBe('none');
+  expect(f.originalTile).toHaveBeenCalledTimes(3);
+  f.pass.destroy();
+});
+
 function stripFixture() {
   const f = fixture(), canvas = document.createElement('canvas');
   filtered.mockReturnValue(true);
@@ -383,4 +430,192 @@ it('uses the first changed camera before OSD sets its animation flag and consume
   f.pass.destroy();
   expect(f.pass.visible).toBe(false);
   expect(f.viewer.removeHandler).toHaveBeenCalledWith('animation-start', start);
+});
+
+
+it.each(['tile', 'pixels', 'area', 'restore', 'sky', 'size', 'loading', 'unknown', 'clear', 'pending'])(
+  'reuses the exact lower canvas and invalidates on %s', reason => {
+    const f = fixture();
+    const area = { x: -100, y: 20, width: 1920, height: 1002 };
+    const pixels = {};
+    const layer = f.items[3];
+    f.viewer.isAnimating = () => false;
+    Object.assign(f.below, { canvas: f.background, context: f.ctx, getDataToDraw: () => pixels });
+    Object.assign(f.below.viewport, { getBounds: () => area });
+    for (const item of f.items) Object.assign(item, {
+      opacity: 1, getRotation: () => 0, getTilesToDraw: () => 'lastDrawn' in item ? item.lastDrawn : [],
+    });
+    Object.assign(layer, { getDrawArea: () => area, getBounds: () => area, getFullyLoaded: () => true });
+    Object.assign(layer.source, { canReuseBiomePixels: () => true });
+    f.draw(); f.draw();
+    expect(f.render).toHaveBeenCalledOnce();
+    switch (reason) {
+      case 'tile': f.capture.lastDrawn[0].tile.position.x += .125; break;
+      case 'pixels': Object.assign(f.below, { getDataToDraw: () => ({}) }); break;
+      case 'area': area.x += .125; break;
+      case 'restore': f.background.dispatchEvent(new Event('contextrestored')); break;
+      case 'sky': Object.assign(f.items[2], { source: { __seededSkyDetail: true } }); break;
+      case 'size': f.background.width--; break;
+      case 'loading': f.capture.getFullyLoaded = () => false; break;
+      case 'unknown': Object.assign(layer, { source: { __pixelScenes: true } }); break;
+      case 'clear': f.pass.clear(); break;
+      case 'pending': Object.assign(layer.source, { waitingForTerrain: () => true }); break;
+    }
+    f.draw();
+    expect(f.render).toHaveBeenCalledTimes(2);
+    f.pass.destroy();
+  });
+
+
+it.each([true, false])('validates each Mines crop and owner on a six-layer background with initial resize=%s', async resize => {
+  const f = fixture();
+  vi.stubGlobal('OpenSeadragon', (await import('openseadragon')).default);
+  const ctx = createCanvas(f.background.width, f.background.height).getContext('2d');
+  const crop = createCanvas(8, 8);
+  crop.getContext('2d').fillRect(0, 0, 8, 8);
+  const key = 'coalmine/hall/0,0,8,8';
+  const art = new Map([[key, crop as unknown as ImageBitmap]]);
+  const pieces: SceneTileItem[] = [-35840, 0, 35840].map(osdX => ({ osdX, osdY: 0, w: 8, h: 8, sceneKey: key }));
+  const release = vi.fn();
+  let visible = true;
+  const { source, originX, originY, width, height } = createPixelSceneTileSource({
+    generationId: 8, items: pieces, bitmapByKey: art, canDraw: () => visible,
+    maxCacheBytes: 4 * 1024 * 1024, entranceBackdrop: true, releaseBitmaps: release,
+  });
+  const bounds = { x: originX, y: originY, width, height };
+  const area = { x: -960, y: -500, width: 1920, height: 1002 };
+  const data = {};
+  f.viewer.isAnimating = () => false;
+  Object.assign(f.below, { canvas: f.background, context: ctx, getDataToDraw: () => data });
+  Object.assign(f.below.viewport, { getBounds: () => area,
+    pixelFromPoint: (p: { x: number; y: number }) => ({ x: p.x - area.x, y: p.y - area.y }) });
+  const entrance = { opacity: 1, source, getBounds: () => bounds,
+    getDrawArea: () => area, getFullyLoaded: () => true, getRotation: () => 0,
+    imageToViewportCoordinates: (x: number, y: number) => ({ x: x + bounds.x, y: y + bounds.y }),
+    lastDrawn: [], getTilesToDraw: vi.fn(() => []) };
+  const captures = [f.items[0], f.capture, { ...f.capture }, { ...f.capture }, f.items[2]];
+  for (const item of captures) Object.assign(item, {
+    getRotation: () => 0, getTilesToDraw: () => 'lastDrawn' in item ? item.lastDrawn : [],
+  });
+  const stack = [...captures, entrance];
+  const target = { x: f.background.width, y: f.background.height };
+  if (resize) {
+    f.background.width = 300;
+    f.background.height = 150;
+    f.below._calculateCanvasSize = () => target;
+  }
+  const paint = vi.fn(function(this: any, items: any[]) {
+    if (this.canvas.width !== target.x || this.canvas.height !== target.y) {
+      this.canvas.width = target.x;
+      this.canvas.height = target.y;
+    }
+    f.render.call(this, items);
+    ctx.clearRect(0, 0, f.background.width, f.background.height);
+    source.__drawViewport(this.context, entrance, this.viewport);
+  });
+  const draw = () => f.pass.draw(stack, paint);
+  const alpha = () => ctx.getImageData(961, 501, 1, 1).data[3];
+  try {
+    expect(source.canReuseEntrancePixels(ctx, entrance, f.below.viewport)).toBe(false);
+    draw(); draw(); draw();
+    expect(alpha()).toBe(255);
+    expect(paint).toHaveBeenCalledOnce();
+    expect(entrance.getTilesToDraw).not.toHaveBeenCalled();
+    expect(source.canReuseEntrancePixels(ctx, entrance, f.below.viewport)).toBe(true);
+    expect(source.canReuseEntrancePixels({}, entrance, f.below.viewport)).toBe(false);
+    expect(source.canReuseEntrancePixels(ctx, { ...entrance }, f.below.viewport)).toBe(false);
+    expect(source.canReuseEntrancePixels(ctx, entrance, { ...f.below.viewport })).toBe(false);
+    visible = false;
+    draw(); draw();
+    expect(alpha()).toBe(0);
+    expect(paint).toHaveBeenCalledTimes(3);
+    visible = true;
+    draw(); draw();
+    expect(paint).toHaveBeenCalledTimes(4);
+    expect(alpha()).toBe(255);
+    bounds.x += 13;
+    draw(); draw();
+    expect(alpha()).toBe(0);
+    expect(paint).toHaveBeenCalledTimes(5);
+    pieces[1].osdY += 1;
+    draw(); draw();
+    expect(paint).toHaveBeenCalledTimes(7);
+    pieces[1].osdY -= 1;
+    draw(); draw();
+    expect(paint).toHaveBeenCalledTimes(8);
+    art.set(key, createCanvas(8, 8) as unknown as ImageBitmap);
+    draw(); draw();
+    expect(paint).toHaveBeenCalledTimes(10);
+    art.set(key, crop as unknown as ImageBitmap);
+    draw(); draw();
+    expect(paint).toHaveBeenCalledTimes(11);
+    source.destroy();
+    draw(); draw();
+    expect(paint).toHaveBeenCalledTimes(13);
+    expect(release).toHaveBeenCalledOnce();
+  } finally { source.destroy(); f.pass.destroy(); }
+});
+
+
+it.each(['wrong size', 'lost', 'cheap', 'loading', 'wrong canvas'] as const)(
+  'never reuses an ineligible first draw after startup sizing: %s', reason => {
+    const f = fixture();
+    const area = { x: -960, y: -500, width: 1920, height: 1002 };
+    const target = { x: f.background.width, y: f.background.height }, pixels = {};
+    f.background.width = 300; f.background.height = 150;
+    f.viewer.isAnimating = () => false;
+    let first = true;
+    f.ctx.isContextLost = () => first && reason === 'lost';
+    f.capture.getFullyLoaded = () => !first || reason !== 'loading';
+    if (reason === 'cheap') f.cost(2);
+    Object.assign(f.below, { canvas: reason === 'wrong canvas' ? f.sky : f.background, context: f.ctx,
+      getDataToDraw: () => pixels, _calculateCanvasSize: () => target });
+    Object.assign(f.below.viewport, { getBounds: () => area });
+    Object.assign(f.capture, { getRotation: () => 0, getTilesToDraw: () => f.capture.lastDrawn });
+    const paint = vi.fn(function(this: any, items: any[]) {
+      f.background.width = target.x - Number(first && reason === 'wrong size');
+      f.background.height = target.y;
+      f.render.call(this, items);
+    });
+    try {
+      f.pass.draw([f.capture], paint);
+      first = false;
+      if (reason === 'wrong size') f.background.width = target.x;
+      Object.assign(f.below, { canvas: f.background });
+      f.cost(26);
+      f.pass.draw([f.capture], paint);
+      f.pass.draw([f.capture], paint);
+      expect(paint).toHaveBeenCalledTimes(2);
+    } finally { f.pass.destroy(); }
+  });
+
+it('warms the first filtered pan after an expensive initial resize without repainting the same background', () => {
+  filtered.mockReturnValue(true);
+  const f = fixture(), pixels = {}, area = { x: 0, y: 0, width: 3840, height: 2082 };
+  f.viewer.isAnimating = () => false;
+  const schedule = vi.fn(() => 19), cancel = vi.fn();
+  vi.stubGlobal('requestIdleCallback', schedule);
+  vi.stubGlobal('cancelIdleCallback', cancel);
+  vi.stubGlobal('WebGL2RenderingContext', class {});
+  vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(8);
+  Object.assign(f.below, { canvas: f.background, context: f.ctx, getDataToDraw: () => pixels,
+    _calculateCanvasSize: () => ({ x: area.width, y: area.height }) });
+  Object.assign(f.below.viewport, { getBounds: () => area });
+  for (const item of f.items) Object.assign(item, {
+    opacity: 1, getRotation: () => 0, getTilesToDraw: () => 'lastDrawn' in item ? item.lastDrawn : [],
+  });
+  Object.assign(f.items[3], { getDrawArea: () => area, getBounds: () => area, getFullyLoaded: () => true });
+  Object.assign(f.items[3].source, { canReuseBiomePixels: () => true });
+  const render = vi.fn(() => {
+    f.background.width = area.width;
+    f.background.height = area.height;
+    f.render.call(f.below, f.items);
+  });
+  f.pass.draw(f.items, render);
+  expect(schedule).toHaveBeenCalledOnce();
+  f.pass.draw(f.items, render);
+  expect(render).toHaveBeenCalledOnce();
+  expect(schedule).toHaveBeenCalledOnce();
+  f.pass.destroy();
+  expect(cancel).toHaveBeenCalledWith(19);
 });

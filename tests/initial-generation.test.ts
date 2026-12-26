@@ -4,8 +4,8 @@ import { parseURL } from '../src/data_sources/url';
 import { NIGHTMARE_DEFAULT_SEED } from '../src/data_sources/tile_data';
 import { fetchDailySeed, fetchPreviousDailySeed } from '../src/data_sources/daily_seed';
 import { beginDynamicRequest, generationToken } from '../src/initial-daily';
-import { generationSettings, startInitialGeneration, takeInitialGeneration } from '../src/initial-generation';
-import { getCachedGeneration } from '../src/telescope/tile-cache';
+import { checkEditedSeed, generationSettings, startInitialGeneration, takeInitialGeneration } from '../src/initial-generation';
+import { checkGenerationMiss, getCachedGeneration } from '../src/telescope/tile-cache';
 import { prepareScenePixelInputs } from '../src/telescope/prepared-scene-pixels';
 import { initTelescope, prewarmParallelWorlds } from '../src/telescope/telescope-adapter';
 import { encodePillarFlags, PILLAR_FLAG_ORDER } from '../src/pillars-unlocks';
@@ -15,7 +15,7 @@ vi.mock('../src/data_sources/daily_seed', () => ({
   fetchDailySeed: vi.fn(async () => 100), fetchPreviousDailySeed: vi.fn(async () => 99),
 }));
 vi.mock('../src/telescope/prepared-scene-pixels', () => ({ prepareScenePixelInputs: vi.fn() }));
-vi.mock('../src/telescope/tile-cache', () => ({ getCachedGeneration: vi.fn() }));
+vi.mock('../src/telescope/tile-cache', () => ({ checkGenerationMiss: vi.fn(), getCachedGeneration: vi.fn() }));
 vi.mock('../src/telescope/telescope-cache-version', () => ({ TELESCOPE_VERSION: 'current' }));
 vi.mock('../src/telescope/telescope-adapter', () => ({ initTelescope: vi.fn(async () => {}), prewarmParallelWorlds: vi.fn() }));
 
@@ -58,6 +58,45 @@ it.each(['stale', null])('warms only immutable live inputs on a %s cache receipt
   expect(read).not.toHaveBeenCalled();
   expect(localStorage.getItem('noitamap-telescope-version')).toBe(version);
   expect(localStorage.getItem('noitamap-unlocks')).toBeNull();
+});
+
+it('starts the cold Firefox link with the scanners after excluding published maps and a previous camera', async () => {
+  const desktop = vi.spyOn(await import('../src/telescope/parallel-pipeline'), 'useParallelPipeline').mockReturnValue(true);
+  const firefox = vi.spyOn(await import('../src/telescope/opening-camera'), 'canRestoreOpeningTerrain').mockReturnValue(true);
+  const warm = vi.spyOn(await import('../src/telescope/instant-terrain-backend'), 'prewarmInstantTerrain')
+    .mockResolvedValue(true);
+  vi.stubGlobal('WebGL2RenderingContext', class {});
+  vi.stubGlobal('Worker', class {});
+  vi.doMock('../src/telescope/terrain-shader-prewarm', () => ({}));
+  try {
+    await start('m=dy&se=42'); // Current version still checks the live cache.
+    localStorage.clear();
+    await start('m=regular-main-branch&se=42');
+    await start('m=dy&se=100');
+    await start('m=dy&se=99');
+    await start('m=dngp&ng=1&se=42');
+    await start('m=dy&se=42&terrain-presentation=worker');
+    sessionStorage.setItem(previousTerrain, JSON.stringify(['world', 8192, 42]));
+    await start('m=dy&se=42');
+    sessionStorage.clear();
+    firefox.mockReturnValue(false);
+    await start('m=dy&se=42');
+    firefox.mockReturnValue(true);
+    desktop.mockReturnValue(false);
+    await start('m=dy&se=42');
+    desktop.mockReturnValue(true);
+    await vi.dynamicImportSettled();
+    expect(warm).not.toHaveBeenCalled();
+    vi.mocked(prewarmParallelWorlds).mockClear();
+    await start('m=dy&se=42');
+    await vi.dynamicImportSettled();
+    expect(warm).toHaveBeenCalledOnce();
+    expect(vi.mocked(prewarmParallelWorlds).mock.invocationCallOrder[0]).toBeLessThan(warm.mock.invocationCallOrder[0]);
+  } finally {
+    desktop.mockRestore(); firefox.mockRestore(); warm.mockRestore();
+    vi.unstubAllGlobals();
+    vi.doUnmock('../src/telescope/terrain-shader-prewarm');
+  }
 });
 
 it('leaves fresh Daily and unknown previous publications to the main request', async () => {
@@ -205,3 +244,50 @@ it('primes immutable room textures only for a matching desktop reload and ignore
     vi.doUnmock('../src/telescope/terrain-scenes');
   }
 });
+
+it('uses a local miss only once, after a pause on the final seed, without starting a world', async () => {
+  vi.useFakeTimers();
+  try {
+    const target = {}, key = '42-all|p-';
+    history.replaceState(null, '', '/?m=dy&u=all');
+    const before = location.href, owner = generationToken;
+    vi.mocked(checkGenerationMiss).mockResolvedValueOnce(true);
+    checkEditedSeed(target, 41);
+    await vi.advanceTimersByTimeAsync(45);
+    checkEditedSeed(target, 42);
+    await vi.advanceTimersByTimeAsync(79);
+    expect(checkGenerationMiss).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(checkGenerationMiss).toHaveBeenCalledExactlyOnceWith(key);
+    expect(location.href).toBe(before);
+    expect(generationToken).toBe(owner);
+    expect(initTelescope).not.toHaveBeenCalled();
+    const token = beginDynamicRequest();
+    expect(takeInitialGeneration({}, token, key)).toBe(getCachedGeneration);
+    expect(await takeInitialGeneration(target, token, key)(key)).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    expect(takeInitialGeneration(target, token, key)).toBe(getCachedGeneration);
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(['legacy hit', 'storage error', 'in flight', 'instant submit', 'superseded', 'expired', 'daily', 'changed save'])(
+  'leaves the validated read in charge for %s', async reason => {
+    vi.useFakeTimers();
+    try {
+      const target = {}, test = vi.mocked(checkGenerationMiss);
+      history.replaceState(null, '', '/?m=dy&u=AQAAAAA');
+      const key = '42-' + generationSettings(false, true).unlockKey;
+      if (reason === 'storage error') test.mockRejectedValueOnce(new Error('unavailable'));
+      else if (reason === 'in flight') test.mockReturnValueOnce(new Promise<boolean>(() => {}));
+      else if (reason !== 'instant submit') test.mockResolvedValueOnce(reason !== 'legacy hit');
+      checkEditedSeed(target, 42);
+      if (reason !== 'instant submit') await vi.advanceTimersByTimeAsync(80);
+      if (reason === 'expired') await vi.advanceTimersByTimeAsync(1001);
+      if (reason === 'superseded') beginDynamicRequest();
+      const nextKey = reason === 'daily' ? key + '|daily-loadout-v1' : reason === 'changed save' ? key + '|lm' : key;
+      expect(takeInitialGeneration(target, beginDynamicRequest(), nextKey)).toBe(getCachedGeneration);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(test).toHaveBeenCalledTimes(reason === 'instant submit' ? 0 : 1);
+      expect(localStorage.getItem('noitamap-unlocks')).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });

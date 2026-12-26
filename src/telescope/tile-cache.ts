@@ -8,7 +8,7 @@ import { serializeTileLayer, restoreTileLayer, type CachedTileLayer } from "./ti
 import { telescopeCacheKey } from "./cache-identity";
 import { obsoleteBakedSnapshot, snapshotRenderIds, snapshotWorldRenderIds } from "./baked-placements";
 import { readReportInventorySnapshot, type ReportInventorySnapshot } from "../report-inventory";
-import { expireGenerationCache, GENERATION_READ_WAIT_MS, matchesGenerationProof, readGenerationCache,
+import { generationMissing, expireGenerationCache, GENERATION_READ_WAIT_MS, matchesGenerationProof, readGenerationCache,
   writeGenerationCache, type GenerationProof, type PackedSnapshot } from './generation-cache-records';
 /**
  * tile-cache.ts
@@ -87,6 +87,11 @@ export interface CachedGeneration {
 }
 
 const expiring = new Map<string, Promise<void>>();
+
+// Some restricted browsing contexts expose indexedDB but throw on access.
+function hasIndexedDB(): boolean {
+  try { return typeof indexedDB !== "undefined"; } catch { return false; }
+}
 
 function openDB(): Promise<IDBDatabase> {
   return storage.open(GENERATION_READ_WAIT_MS);
@@ -188,6 +193,13 @@ export function readAheadGeneration(identity: PreviousGeneration, signal: AbortS
     cancelIdleCallback(idle);
     if (owner === epoch) discardPrevious();
   };
+}
+
+export async function checkGenerationMiss(cacheKey: string) {
+  if (!hasIndexedDB()) return false;
+  const db = await openDB();
+  return generationMissing(storage, db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME),
+    telescopeCacheKey(cacheKey, true));
 }
 
 /**
@@ -521,7 +533,7 @@ export interface CachedSceneBitmap {
 }
 
 export async function getCachedSceneBitmap(key: string): Promise<CachedSceneBitmap | null> {
-  if (typeof indexedDB === "undefined") return null;
+  if (!hasIndexedDB()) return null;
   try {
     const db = await openDB();
     const tx = db.transaction(SCENE_BITMAP_STORE_NAME, "readonly");
@@ -541,7 +553,7 @@ export async function getCachedSceneBitmap(key: string): Promise<CachedSceneBitm
  * single-key lookups in browsers with high per-transaction overhead (Brave, FF).
  */
 export async function getCachedSceneBitmapsBulk(keys: string[]): Promise<Map<string, CachedSceneBitmap>> {
-  if (typeof indexedDB === "undefined") return new Map();
+  if (!hasIndexedDB()) return new Map();
   const result = new Map<string, CachedSceneBitmap>();
   if (keys.length === 0) return result;
   try {
@@ -589,7 +601,7 @@ export async function getCachedBiomeRendersForKey(cacheKey: string): Promise<Map
 }
 
 export async function getCachedSceneBitmapKeys(): Promise<Set<string>> {
-  if (typeof indexedDB === "undefined") return new Set();
+  if (!hasIndexedDB()) return new Set();
   try {
     const db = await openDB();
     const tx = db.transaction(SCENE_BITMAP_STORE_NAME, "readonly");
@@ -603,17 +615,58 @@ export async function getCachedSceneBitmapKeys(): Promise<Set<string>> {
   }
 }
 
-export async function cacheSceneBitmap(key: string, blob: Blob, width: number, height: number): Promise<void> {
-  if (typeof indexedDB === "undefined") return;
+async function writeSceneBitmaps(entries: CachedSceneBitmap[]): Promise<void> {
+  if (!entries.length || !hasIndexedDB()) return;
   try {
     const db = await openDB();
-    const entry: CachedSceneBitmap = { key: SCENE_BITMAP_PREFIX + key, blob, width, height, timestamp: Date.now() };
     const tx = db.transaction(SCENE_BITMAP_STORE_NAME, "readwrite");
     const store = tx.objectStore(SCENE_BITMAP_STORE_NAME);
-    store.put(entry);
-    store.delete(key);
+    for (const entry of entries) {
+      store.put({ ...entry, key: SCENE_BITMAP_PREFIX + entry.key });
+      store.delete(entry.key);
+    }
     await storage.complete(tx);
   } catch (e) {
     warnCacheFailure("[TileCache] Failed to cache scene bitmap:", e);
   }
+}
+
+export async function cacheSceneBitmap(key: string, blob: Blob, width: number, height: number): Promise<void> {
+  return writeSceneBitmaps([{ key, blob, width, height, timestamp: Date.now() }]);
+}
+
+// Worker encodes stream in while other worlds are still scanning. An
+// individual transaction per blob would block foreground reads on this
+// same store. Collect only this layout's writes until attachment.
+export function createSceneBitmapBatch() {
+  let entries: CachedSceneBitmap[] | undefined = [];
+  let bytes = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let finish!: () => void;
+  const committed = new Promise<void>(resolve => { finish = resolve; });
+
+  function flush() {
+    if (entries) {
+      clearTimeout(timer);
+      void writeSceneBitmaps(entries).then(finish, finish);
+      entries = undefined;
+    }
+    return committed;
+  }
+
+  function write(key: string, blob: Blob, width: number, height: number) {
+    if (!hasIndexedDB()) return Promise.resolve();
+    if (!entries) return cacheSceneBitmap(key, blob, width, height);
+    if (entries.length >= 48 || bytes + blob.size > 2 * 1024 * 1024) {
+      void flush();
+      return cacheSceneBitmap(key, blob, width, height);
+    }
+    // A cancelled generation or an alternate renderer may never attach.
+    if (!entries.length) timer = setTimeout(flush, 500);
+    entries.push({ key, blob, width, height, timestamp: Date.now() });
+    bytes += blob.size;
+    return committed;
+  }
+
+  return { write, flush };
 }

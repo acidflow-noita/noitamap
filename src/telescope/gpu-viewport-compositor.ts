@@ -3,6 +3,7 @@ import { TerrainFrameCache } from './terrain-frame-cache';
 import { preparedWorldPart, readWorldPart, saveWorldParts } from "./prepared-world-cache";
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 import { renderWorkerViewport, terrainViewportBands, terrainViewportStrips } from './terrain-viewport-compositor';
+export { createTerrainViewportCompositor } from './terrain-viewport-compositor';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-metadata';
 import { createGenerationCheckpoint } from './generation-task';
 import { linkTerrainProgram } from './terrain-shader-program';

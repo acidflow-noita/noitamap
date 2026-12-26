@@ -124,6 +124,19 @@ it('preserves wrapped Wang lookups, warped coordinates and all hit statuses when
   expect(first.coord0).not.toBe(second.coord0);
 });
 
+it('distinguishes adjacent winter snow and air at the bitmap grid threshold', async () => {
+  const { terrain } = await prior;
+  const winter = biomes.find(b => b.color === 0xd6d8e3)!;
+  expect(winter.t0.gridKey).toBe('$biome_winter');
+  const worldSeed = 88888;
+  for (const resolver of [terrain, surface]) {
+    const cfg = resolver.topo0Config(winter), phase = resolver.surfaceNoisePhase(worldSeed);
+    // The CPU resolver returns -1 when no band matched. The shader maps that to air.
+    const ids = [-5878, -5877].map(x => resolver.resolveTopo0Pixel(winter, cfg, phase, x, 8546, { worldSeed }));
+    expect(ids).toEqual([19, -1]);
+  }
+});
+
 it('matches corrected surface heights, cave ratios, modifiers and material weights for all biome records', async () => {
   const { terrain } = await prior;
   expect(surface.K0).toEqual(terrain.K0);

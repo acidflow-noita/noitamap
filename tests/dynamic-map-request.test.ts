@@ -97,6 +97,29 @@ describe('independent live-map startup work', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it.each([false, true])('starts the renderer after worker dispatch on a desktop miss (cancel=%s)', async cancel => {
+    vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+    vi.mocked(fetchDailySeed).mockResolvedValue(100);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('Worker', class { postMessage() {} terminate() {} addEventListener() {} });
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8, maxTouchPoints: 0 });
+    const artwork = barrier(), layout = barrier(), nextTask = barrier();
+    vi.stubGlobal('scheduler', { yield: () => nextTask.promise });
+    vi.mocked(initTelescope).mockImplementation(options => options?.presentationOnly ? artwork.promise : Promise.resolve());
+    vi.mocked(generateDynamicMap).mockReturnValueOnce(layout.promise.then(() => generated));
+    const viewer = {};
+    const request = runDynamicMap(42, false, { viewer });
+    try {
+      await vi.waitFor(() => expect(generateDynamicMap).toHaveBeenCalledOnce());
+      expect(prewarmInstantTerrain).not.toHaveBeenCalled();
+      if (cancel) clearDynamicMap(viewer);
+      nextTask.resolve();
+      if (!cancel) await vi.waitFor(() => expect(prewarmInstantTerrain).toHaveBeenCalledOnce());
+    } finally { artwork.resolve(); layout.resolve(); nextTask.resolve(); await request; }
+    expect(prewarmInstantTerrain).toHaveBeenCalledTimes(cancel ? 0 : 1);
+    if (cancel) expect(renderGenerationResult).not.toHaveBeenCalled();
+  });
+
   it('queues a desktop seed lookup before the repaint and rejects a late cache hit', async () => {
     vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
     vi.mocked(fetchDailySeed).mockResolvedValue(100);

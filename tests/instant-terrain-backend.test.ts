@@ -2,7 +2,9 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest";
 
 const liquidSetup = vi.hoisted(() => ({ probe: vi.fn(), ids: vi.fn() }));
 vi.mock('../src/telescope/parallel-pipeline', () => ({ useParallelPipeline: () => true, pipelineBudget: () => ({ helpers: 3 }) }));
-vi.mock('../src/telescope/direct-terrain-capability', () => ({ probeDirectTerrainContext: liquidSetup.probe }));
+vi.mock(import('../src/telescope/direct-terrain-capability'), async original => ({
+  ...await original(), probeDirectTerrainContext: liquidSetup.probe,
+}));
 vi.mock('../src/telescope/liquid-surfaces', () => ({ loadLiquidMaterialIds: liquidSetup.ids }));
 
 vi.mock("../src/telescope/terrain-shader-prewarm", () => ({

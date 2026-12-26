@@ -525,8 +525,69 @@ describe("derived terrain cache schema migration", () => {
       return req;
     });
     vi.stubGlobal("indexedDB", { open, deleteDatabase: remove });
-    return { records, open, remove, stale, sceneKey };
+    return { records, open, remove, stale, sceneKey, db };
   }
+
+  it("queues an entrance behind foreground reads, commits one transaction and preserves late writes", async () => {
+    vi.resetModules();
+    const { db, records, sceneKey } = legacyDatabase(14);
+    const { createSceneBitmapBatch, getCachedSceneBitmapsBulk, getCachedSceneBitmap } = await import("../src/telescope/tile-cache");
+    const transactions = vi.spyOn(db, "transaction");
+    const batch = createSceneBitmapBatch();
+    const left = new Blob(["left"]), right = new Blob(["right"]);
+    const one = batch.write(sceneKey, left, 11, 12);
+    const two = batch.write("right", right, 13, 14);
+    expect(transactions).not.toHaveBeenCalled();
+    const read = getCachedSceneBitmapsBulk([sceneKey, "right"]);
+    await Promise.all([batch.flush(), batch.flush(), one, two]);
+    expect((await read).size).toBe(0);
+    expect(transactions.mock.calls).toEqual([["pixel_scene_bitmaps", "readonly"], ["pixel_scene_bitmaps", "readwrite"]]);
+    expect(records.get("pixel_scene_bitmaps")?.has(sceneKey)).toBe(false);
+    expect(await getCachedSceneBitmap(sceneKey)).toMatchObject({ key: sceneKey, blob: left, width: 11, height: 12 });
+    expect(await getCachedSceneBitmap("right")).toMatchObject({ key: "right", blob: right, width: 13, height: 14 });
+    await batch.write("late", left, 12, 13);
+    expect(await getCachedSceneBitmap("late")).toMatchObject({ key: "late", blob: left });
+  });
+
+  it("settles pending and late scene writes when browser storage becomes inaccessible", async () => {
+    vi.resetModules();
+    const { db, sceneKey } = legacyDatabase(14);
+    const { createSceneBitmapBatch, getCachedSceneBitmapsBulk, getCachedSceneBitmap } = await import("../src/telescope/tile-cache");
+    const transactions = vi.spyOn(db, "transaction");
+    const batch = createSceneBitmapBatch(), blob = new Blob(["room"]);
+    const pending = batch.write(sceneKey, blob, 1, 1);
+    Object.defineProperty(globalThis, "indexedDB", {
+      configurable: true, get() { throw new DOMException("Storage denied", "SecurityError"); },
+    });
+    await Promise.all([batch.flush(), pending, batch.write("late", blob, 1, 1)]);
+    expect(await getCachedSceneBitmap(sceneKey)).toBeNull();
+    expect(await getCachedSceneBitmapsBulk([sceneKey])).toEqual(new Map());
+    expect(transactions).not.toHaveBeenCalled();
+  });
+
+  it("bounds pending tiles and flushes if a generation never attaches", async () => {
+    vi.resetModules();
+    const { db } = legacyDatabase(14);
+    const { createSceneBitmapBatch, getCachedSceneBitmap } = await import("../src/telescope/tile-cache");
+    const transactions = vi.spyOn(db, "transaction");
+    const batch = createSceneBitmapBatch(), blob = new Blob(["tile"]);
+    vi.useFakeTimers();
+    try {
+      const pending = batch.write("abandoned", blob, 1, 1);
+      await vi.advanceTimersByTimeAsync(499);
+      expect(transactions).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(await getCachedSceneBitmap("abandoned")).toMatchObject({ blob });
+      const overflow = createSceneBitmapBatch();
+      await Promise.all(Array.from({ length: 49 }, (_, i) => overflow.write(String(i), blob, 1, 1)));
+      expect(transactions.mock.calls.filter(args => args[1] === "readwrite")).toHaveLength(3);
+      expect(await getCachedSceneBitmap("48")).toMatchObject({ blob });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.each([4, 8, 11, 12, 13])("removes all stale derived entries when upgrading v%s, then retains corrected scene pixels", async oldVersion => {
     vi.resetModules();

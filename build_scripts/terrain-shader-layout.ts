@@ -225,5 +225,17 @@ ${overlay}
     if (entry != 0u) materialTexel(int(entry), w, outColor);` + source.slice(end);
 
   // Only compact GLSL. Other modules also import the generic filter helper.
-  return source.slice(0, fs) + source.slice(fs).replace(/\/\/[^\n]*/g, '').replace(/^[ \t]+/gm, '').replace(/\n+/g, '\n');
+  source = source.slice(0, fs) + source.slice(fs).replace(/\/\/[^\n]*/g, '').replace(/^[ \t]+/gm, '').replace(/\n+/g, '\n');
+
+  // The 512-pixel grid repeats through negative world coordinates. A
+  // signed shift rounds down and the low bits give a positive remainder.
+  // Keep generic division for arbitrary texture dimensions and tile sizes.
+  if (!source.includes('const int CHUNK = 512;') || !source.includes('const int TRUE_CHUNK_MODULUS = 70;'))
+    throw Error('Review changed terrain chunk dimensions');
+  change('int bits = -int(uint(a) >> 31);', 'int bits = a >> 31;', 2);
+  change(/fdiv\(([^,;\n]+), CHUNK\)/g, '(($1) >> 9)', 17);
+  change(/pmod\(([^,;\n]+), CHUNK\)/g, '(($1) & 511)', 12);
+  // Reducing modulo an even width never changes the parity bit.
+  change('parity(pmod(((sx) >> 9), TRUE_CHUNK_MODULUS),', 'parity(((sx) >> 9),');
+  return source;
 }

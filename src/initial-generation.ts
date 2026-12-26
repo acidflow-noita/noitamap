@@ -1,5 +1,6 @@
 import { prepareScenePixelInputs } from './telescope/prepared-scene-pixels';
-import { openingKey, primeOpeningCamera } from './telescope/opening-camera';
+import { mayUseDirectTerrain } from './telescope/direct-terrain-capability';
+import { canRestoreOpeningTerrain, openingKey, primeOpeningCamera } from './telescope/opening-camera';
 import type { AppOSD } from './app_osd';
 import { fetchDailySeed, fetchPreviousDailySeed } from './data_sources/daily_seed';
 import { dynamicGameMode, isDynamicMap, NIGHTMARE_DEFAULT_SEED, type DynamicGameMode, type MapName } from './data_sources/tile_data';
@@ -12,11 +13,11 @@ import { isInstantTerrainEnabled, shouldUseBakedTerrain } from './renderer_setti
 import { isLocalBakeView } from './telescope/baked-dzi-loader';
 import { initTelescope, prewarmParallelWorlds } from './telescope/telescope-adapter';
 import { TELESCOPE_VERSION } from './telescope/telescope-cache-version';
-import { getCachedGeneration } from './telescope/tile-cache';
+import { checkGenerationMiss, getCachedGeneration } from './telescope/tile-cache';
 import { GENERATION_READ_WAIT_MS } from './telescope/generation-cache-records';
 import { useParallelPipeline } from './telescope/parallel-pipeline';
 import { telescopeCacheKey } from './telescope/cache-identity';
-import { preloadPreviousTerrain, previousTerrainHint } from './telescope/instant-terrain-backend';
+import { preloadPreviousTerrain, previousTerrainHint, prewarmInstantTerrain } from './telescope/instant-terrain-backend';
 import { roomArtwork, roomMaterials } from './telescope/room-inputs';
 import { provenance as sceneRevision } from 'virtual:noitamap-telescope-asset-identity';
 import { decodeUnlocks, getUnlocksFromURL, getUrlUnlockKind } from './unlocks';
@@ -41,6 +42,29 @@ export function generationSettings(forceAll: boolean, preview = false) {
   const pillarKey = pillarFlags ? 'p' + pillarFlags.length + ':' + pillarFlags.slice().sort().join(',') : 'p-';
   const unlockKey = (unlocks ? unlocks.sort().join(',') : 'all') + (lightMode ? '|lm' : '') + '|' + pillarKey;
   return { unlocks, lightMode, pillarFlags, unlockKey };
+}
+
+type Draft = { request: number; key?: string; until?: number; timer?: ReturnType<typeof setTimeout> };
+const drafts = new WeakMap<object, Draft>();
+
+/** A large background repaint can delay even an empty IndexedDB response by
+ * a full frame. Check local key existence when typing pauses. Never start a
+ * scan or read a snapshot here. Hits always follow the ordinary validated read. */
+export function checkEditedSeed(viewer: object, seed: number) {
+  clearTimeout(drafts.get(viewer)?.timer);
+  const draft: Draft = { request: generationToken + 1 };
+  drafts.set(viewer, draft);
+  draft.timer = setTimeout(async () => {
+    if (drafts.get(viewer) !== draft || generationToken + 1 !== draft.request || document.hidden) return;
+    try {
+      const key = generationCacheKey(seed, generationSettings(false, true).unlockKey, false, 'normal');
+      const until = performance.now() + 1000;
+      if (await checkGenerationMiss(key) && drafts.get(viewer) === draft) {
+        draft.key = key;
+        draft.until = until;
+      }
+    } catch { /* Storage is optional. Submit still does a normal lookup. */ }
+  }, 80);
 }
 
 type ObserveTerrain = NonNullable<Parameters<typeof getCachedGeneration>[1]>;
@@ -110,7 +134,17 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
   if (localStorage.getItem('noitamap-telescope-version') !== TELESCOPE_VERSION) {
     // The normal request will invalidate this stale cache. Its side worlds can
     // load seed-independent templates now, coalescing with the foreground job.
-    if (!isLightMode()) prewarmParallelWorlds();
+    if (!isLightMode()) {
+      prewarmParallelWorlds();
+      // A stale receipt cannot restore a saved camera. Fetch the shader
+      // alongside the scanners, while the toolbar starts on its own path.
+      if (mode === 'normal' && !level && canRestoreOpeningTerrain() && useParallelPipeline() &&
+          !previousTerrainSeed(seed) && mayUseDirectTerrain()) {
+        void import('./telescope/terrain-shader-prewarm').then(() => {
+          if (generationToken === token) void prewarmInstantTerrain();
+        }).catch(() => {}); // The foreground renderer can retry a failed import.
+      }
+    }
     return;
   }
   const key = cacheKey();
@@ -137,5 +171,10 @@ export function takeInitialGeneration(viewer: object, token: number, key: string
   const candidate = initial.get(viewer);
   initial.delete(viewer);
   clearTimeout(candidate?.expiry);
+  const draft = drafts.get(viewer);
+  drafts.delete(viewer);
+  clearTimeout(draft?.timer);
+  if (!candidate && draft?.request === token && draft.key === key && draft.until && performance.now() < draft.until)
+    return async () => null;
   return candidate?.token === token && candidate.key === key ? candidate.read : getCachedGeneration;
 }

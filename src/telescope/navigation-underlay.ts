@@ -1,3 +1,4 @@
+import { rasterState } from './transition-backdrop';
 import { NearestTiles } from './nearest-tiles';
 import { desktopInput } from './desktop-input';
 import { FilteredTiles } from './filtered-tiles';
@@ -31,6 +32,8 @@ function filteredCanvas(viewer: object) {
  * separately during navigation. Stationary and mixed views use CanvasDrawer. */
 export class NavigationUnderlay {
   private slow = 0;
+  private resting?: unknown[];
+  private forget = () => { this.resting = undefined; };
   private map?: any;
   private stack?: HTMLDivElement;
   private sky?: HTMLCanvasElement;
@@ -65,6 +68,7 @@ export class NavigationUnderlay {
   private start = () => { this.starting = true; };
 
   constructor(private below: any, private background: HTMLCanvasElement) {
+    background.addEventListener('contextrestored', this.forget);
     below.viewer.addHandler?.('animation-start', this.start);
     below.viewer.addHandler?.('viewport-change', this.change);
   }
@@ -81,6 +85,7 @@ export class NavigationUnderlay {
   }
 
   destroy() {
+    this.background.removeEventListener('contextrestored', this.forget);
     this.below.viewer.removeHandler?.('animation-start', this.start);
     this.below.viewer.removeHandler?.('viewport-change', this.change);
     this.clear();
@@ -124,17 +129,23 @@ export class NavigationUnderlay {
       if (tiles) {
         map._prepareNewFrame = () => tiles.begin();
         map._drawTile = (tile: any, item: any, sketch: boolean, ...rest: any[]) => {
-          if (sketch) return this.below._drawTile.call(map, tile, item, sketch, ...rest);
+          // Only the seeded detail is a single, additive, opaque black
+          // layer. Other OSD sketches keep their original raster path.
+          const sky = sketch && !this.transition && item.source?.__seededSkyDetail && oneToOnePixels() &&
+            map.sketchContext?.imageSmoothingEnabled === false && item.compositeOperation === 'lighter' &&
+            tiles.canFitSky(item.lastDrawn?.length);
+          if (sketch && !sky) return this.below._drawTile.call(map, tile, item, sketch, ...rest);
           if (!tile.loaded || tile.opacity !== 1 || tile.hasTransparency || tile.flipped || rest[0] || rest[1])
             throw Error('Unexpected tile transform');
           const rendered = map.getDataToDraw(tile);
           if (!rendered) return;
           const image = rendered.canvas, ratio = OpenSeadragon.pixelDensityRatio || 1;
-          context.save();
-          try { map._raiseTileDrawingEvent(item, context, tile, rendered); }
-          finally { context.restore(); }
+          const target = sky ? map.sketchContext : context;
+          target.save();
+          try { map._raiseTileDrawingEvent(item, target, tile, rendered); }
+          finally { target.restore(); }
           tiles.add(image, tile.position.x * ratio, tile.position.y * ratio, tile.size.x * ratio, tile.size.y * ratio,
-            Math.min(image.width, tile.sourceBounds?.width ?? Infinity), Math.min(image.height, tile.sourceBounds?.height ?? Infinity));
+            Math.min(image.width, tile.sourceBounds?.width ?? Infinity), Math.min(image.height, tile.sourceBounds?.height ?? Infinity), sky);
         };
       }
       if (!this.filtered) map._drawTile = (tile: any, item: any, sketch: boolean, ...rest: any[]) => {
@@ -151,6 +162,7 @@ export class NavigationUnderlay {
         } finally { context.restore(); }
       };
       map.blendSketch = (options: any) => {
+        if (tiles?.completeSky?.(options.bounds)) return;
         if (this.combine || options.compositeOperation !== 'lighter' || !options.bounds)
           return this.below.blendSketch.call(map, options);
         const image: HTMLCanvasElement = map.sketchCanvas;
@@ -308,11 +320,25 @@ export class NavigationUnderlay {
       !tile.flipped && tile.opacity === 1 && !tile.hasTransparency);
   }
 
+  private paintBase(items: any[], original: Raster, remember: boolean) {
+    const t = performance.now();
+    original.call(this.below, items);
+    const elapsed = performance.now() - t;
+    if (remember && elapsed >= 4) this.resting = rasterState(this.below, items, false, true)?.state;
+    return elapsed;
+  }
+
   draw(items: any[], original: Raster) {
+    const prior = this.resting;
+    this.resting = undefined;
     const vp = this.below.viewport, starting = this.starting, changed = this.cameraChanged;
     this.cameraChanged = false;
     this.starting = false;
-    const { width, height } = this.background;
+    // A new canvas still has its default dimensions. CanvasDrawer owns
+    // sizing and sampling. Use its target size for eligibility and check
+    // the actual size after drawing before retaining any state.
+    if (!this.below._calculateCanvasSize) return original.call(this.below, items);
+    const { x: width, y: height } = this.below._calculateCanvasSize();
     const pixels = width * height, scale = vp.getZoom(true) * width;
     // One extra screen canvas, bounded to 32 MiB of RGBA. The optional
     // desktop tile cache has its own limit. The sky sketch belongs to OSD.
@@ -321,11 +347,12 @@ export class NavigationUnderlay {
     const screen = this.accelerated ?? this.map?.canvas;
     if (screen && (!eligible || width !== screen.width || height !== screen.height)) this.clear();
     if (!eligible) return original.call(this.below, items);
-    const expected = this.below._calculateCanvasSize();
-    if (expected.x !== width || expected.y !== height) {
-      this.clear();
-      return original.call(this.below, items);
-    }
+    const lower = !this.transition && !this.visible && this.below.canvas === this.background;
+    // CanvasDrawer must size the real background before we can split the
+    // view. Keep measuring this paint so it can warm the first pan even if
+    // subsequent stationary frames reuse it.
+    const resizing = width !== this.background.width || height !== this.background.height;
+    if (resizing) this.clear();
     // Only the known neutral sky, opaque captures and additive sky in
     // that order can share the sky sketch. Keep custom layers on OSD.
     const large = pixels > 4 * 1024 * 1024;
@@ -345,7 +372,7 @@ export class NavigationUnderlay {
       (vp.getZoom(true) !== vp.getZoom(false) || vp.getCenter(true).x !== vp.getCenter(false).x
         || vp.getCenter(true).y !== vp.getCenter(false).y);
     if (moving) this.cancelWarmup();
-    if (ready && moving && (this.slow >= 2 || (this.filtered && large))) {
+    if (!resizing && ready && moving && (this.slow >= 2 || (this.filtered && large))) {
       const map = this.prepare(width, height);
       if (map && !map.context.isContextLost?.() && !map.sketchContext?.isContextLost?.()) {
         if (!this.visible) {
@@ -374,16 +401,28 @@ export class NavigationUnderlay {
         return;
       }
     }
+    // The lower canvas survives terrain attachment and marker redraws.
+    // Reuse only its own complete, stationary frame. Motion, split passes
+    // and sources with a pending draw always go through CanvasDrawer.
+    const resting = lower && !moving && (!resizing || !changed);
+    if (!resizing && resting && prior) {
+      const state = rasterState(this.below, items, true, true)?.state;
+      if (state && state.length === prior.length && state.every((v, i) => v === prior[i])) {
+        this.resting = prior;
+        return;
+      }
+    }
     if (this.visible) this.hide();
-    const t = performance.now();
-    original.call(this.below, items);
+    const elapsed = this.paintBase(items, original, resting);
     // Wait for repeated expensive paints. Below 11 ms the ordinary path
     // left room for the foreground. On very large surfaces the extra
     // browser composition only paid off above about 5 ms per megapixel.
     if (ready) {
-      const slow = performance.now() - t > (this.filtered ? 11 : Math.max(11, pixels / 210000));
+      const slow = elapsed > (this.filtered ? 11 : Math.max(11, pixels / 210000));
       this.slow = Math.max(0, Math.min(3, this.slow + (slow ? 1 : -1)));
-      if (slow && this.filtered && large && !moving && !this.map) this.warmup(layers.slice(0, split - 1), width, height);
+      if (slow && this.filtered && large && !moving && !this.map &&
+          width === this.background.width && height === this.background.height)
+        this.warmup(layers.slice(0, split - 1), width, height);
     }
   }
 
@@ -402,6 +441,7 @@ export class NavigationUnderlay {
   }
 
   clear() {
+    this.resting = undefined;
     this.starting = this.cameraChanged = false;
     this.cancelWarmup();
     this.hide();

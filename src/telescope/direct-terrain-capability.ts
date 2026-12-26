@@ -1,9 +1,13 @@
 /** Present the resident world directly. Keep the worker renderer for browsers
  * without a display context and for the explicit worker diagnostic. */
+export function mayUseDirectTerrain(): boolean {
+  return typeof WebGL2RenderingContext !== 'undefined' && typeof Worker !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    new URLSearchParams(globalThis.location?.search ?? '').get('terrain-presentation') !== 'worker';
+}
+
 function probe(): any | undefined {
-  if (typeof WebGL2RenderingContext === 'undefined' || typeof Worker === 'undefined' || typeof document === 'undefined') return;
-  const preference = new URLSearchParams(globalThis.location?.search ?? '').get('terrain-presentation');
-  if (preference === 'worker') return;
+  if (!mayUseDirectTerrain()) return;
   const canvas = document.createElement('canvas');
   const attributes: WebGLContextAttributes = { alpha: true, antialias: false, depth: false,
     stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: true,

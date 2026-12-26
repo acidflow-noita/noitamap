@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { settledScenes } from '../src/telescope/settled-scenes';
+import { beginSceneTransfer, settledScenes } from '../src/telescope/settled-scenes';
 
 function fixture(revision = () => 0) {
   vi.useFakeTimers();
@@ -7,11 +7,13 @@ function fixture(revision = () => 0) {
   const ctx = { canvas: { width: 1200, height: 740 }, globalAlpha: 1,
     getTransform: () => ({ ...matrix }), save: vi.fn(), resetTransform: vi.fn(),
     drawImage: vi.fn(), clearRect: vi.fn(), restore: vi.fn() } as unknown as CanvasRenderingContext2D;
-  const targets: { width: number; height: number; drawImage: ReturnType<typeof vi.fn>; lost?: () => void }[] = [];
+  const targets: { width: number; height: number; lostContext: boolean; clearRect: ReturnType<typeof vi.fn>; drawImage: ReturnType<typeof vi.fn>; lost?: () => void }[] = [];
   vi.stubGlobal('OffscreenCanvas', class {
+    lostContext = false;
+    clearRect = vi.fn();
     drawImage = vi.fn();
     constructor(public width: number, public height: number) { targets.push(this); }
-    getContext() { return { setTransform: vi.fn(), clearRect: vi.fn(), drawImage: this.drawImage }; }
+    getContext() { return { setTransform: vi.fn(), clearRect: this.clearRect, drawImage: this.drawImage, isContextLost: () => this.lostContext }; }
     lost?: () => void;
     addEventListener(_: string, lost: () => void) { this.lost = lost; }
   });
@@ -117,3 +119,27 @@ it('discards an incomplete border repair and leaves the cleared pass ready for a
   expect(redraw).toHaveBeenCalledOnce();
   expect(targets[0].width).toBe(0);
 });
+
+it.each(['abort', 'other drawer', 'resize', 'lost', 'failed clear', 'ordinary clear', 'not switching', 'asynchronous'])(
+  'uses a fresh scene target after %s', reason => {
+    const { layer, ctx, targets } = fixture();
+    const drawer = {};
+    if (reason === 'asynchronous') {
+      layer.prepare(ctx, true, () => () => true);
+      vi.runAllTimers();
+    } else layer.onClearSurface(ctx, () => layer.capture(ctx), drawer);
+    const release = reason === 'not switching' ? undefined : beginSceneTransfer(drawer);
+    if (reason === 'failed clear') targets[0].clearRect.mockImplementationOnce(() => { throw Error('lost'); });
+    layer.clear(reason !== 'ordinary clear');
+    if (reason === 'lost') targets[0].lostContext = true;
+    if (reason === 'abort') release?.();
+    if (reason === 'resize') ++ctx.canvas.width;
+    const next = settledScenes(vi.fn());
+    next.onClearSurface(ctx, () => next.capture(ctx), reason === 'other drawer' ? {} : drawer);
+    release?.();
+    expect(targets).toHaveLength(2);
+    expect(targets[0].width).toBe(0);
+    expect(targets[1].width).toBe(ctx.canvas.width);
+    next.clear();
+  },
+);

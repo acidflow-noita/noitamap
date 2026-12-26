@@ -100,6 +100,7 @@ import {
   cacheBiomeRender,
   getCachedSceneBitmap,
   cacheSceneBitmap,
+  createSceneBitmapBatch,
   getCachedSceneBitmapKeys,
   getCachedSceneBitmapsBulk,
   getCachedBiomeRendersForKey,
@@ -1626,7 +1627,10 @@ function entranceLayers(part: PixelScene) {
 // The mountain stamps need the final Wang layout but no spawn results.
 // Start them while the world workers scan. Failed or evicted preparations
 // fall back to normal scene composition at attachment.
-const pendingEntrances = new WeakMap<object, Promise<void>>();
+const pendingEntrances = new WeakMap<object, {
+  ready: Promise<void>;
+  writes?: ReturnType<typeof createSceneBitmapBatch>;
+}>();
 type SceneBatch = {
   config: string;
   selection: SceneSelection;
@@ -1676,7 +1680,7 @@ function compiledScenes(result: GenerationResult): SceneSelection | undefined {
  * of the other two worlds and their POIs. Start disk reads and expensive
  * placement-specific painting immediately. The display still acquires its
  * own leases and can repaint anything missing or evicted. */
-export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], seed: number, current: () => boolean) {
+export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], seed: number, current: () => boolean, liveSwitch = false) {
   if (!current() || !pixelSceneConfig.enabled ||
       (pixelSceneConfig.skipFn && pixelSceneConfig.skipFn !== defaultSceneFilter)) return;
   const artists = sceneArtists();
@@ -1686,6 +1690,7 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
   let plan = pendingArtwork.get(layers);
   if (!plan) pendingArtwork.set(layers, plan = { keys: new Map(), jobs: new Map() });
   const { keys, jobs: work } = plan;
+  const persist = pendingEntrances.get(layers)?.writes?.write ?? cacheSceneBitmap;
   const unique = new Map<string, PixelScene>();
   const artwork: PixelScene[] = [];
   for (const scene of visible) {
@@ -1718,14 +1723,18 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
       // remains available to a reload or a return to a saved generation.
       const record = key === scene.key && preparedSceneArt(scene, pixelSceneConfig);
       if (record) packed.push([key, scene, record]);
-      else if (scene.variantKey?.split('&').some(part => part && !part.startsWith('biome='))) work.set(key, null);
+      // On a new seed the ordinary painters are already resident. Reserve
+      // plain misses for the first placement in world order too. A handful
+      // of tiny paintings must not wait on the previous map's disk queue.
+      else if ((liveSwitch && key === scene.key) ||
+          scene.variantKey?.split('&').some(part => part && !part.startsWith('biome='))) work.set(key, null);
       else reads.push(key);
       continue;
     }
     if (preparedSceneArt(scene, pixelSceneConfig)) continue;
     const active = () => current() && key === separateArtKey(scene, seed);
     const job = artists.paint(scene, seed, pixelSceneConfig, active, undefined,
-      (blob, w, h) => cacheSceneBitmap(key, blob, w, h)).then(result => {
+      (blob, w, h) => persist(key, blob, w, h)).then(result => {
       if (!result) return;
       if (!active()) { result.bitmap.close(); return; }
       liveSceneBitmaps.adopt(key, result.bitmap).release();
@@ -1762,6 +1771,9 @@ function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, curre
   entranceBackdrops.prime(layout.worldSize, layout.worldCenter, layout.biomeData.pixels);
   const tiles = minesEntranceTiles(layout);
   const artists = tiles.length && layout.parallelWorlds?.length > 1 && useRenderPerfGeneration() ? sceneArtists() : undefined;
+  const stream = layout.gameMode === 'normal' && !layout.ngPlus && !layout.dailySeed && useParallelPipeline();
+  const writes = artists && stream ? createSceneBitmapBatch() : undefined;
+  const persistTile = writes?.write ?? cacheSceneBitmap;
   let input: ReturnType<typeof entranceInput> | undefined;
   const work = prepareAssetJobs(tiles, async scene => {
     if (!current()) return;
@@ -1770,9 +1782,8 @@ function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, curre
     if (cached) { cached.release(); return; }
     const persist = async (blob: Blob, w: number, h: number) => {
       if (current() && key === sceneRenderKey(scene, layout.seed) + '|undressed')
-        await cacheSceneBitmap(key, blob, w, h);
+        await persistTile(key, blob, w, h);
     };
-    const stream = layout.gameMode === 'normal' && !layout.ngPlus && !layout.dailySeed && useParallelPipeline();
     const grid = artists && await (input ??= entranceInput(layout, tiles, stream ? getPixelSceneData : undefined)
       .catch(() => undefined));
     if (!current()) return;
@@ -1789,7 +1800,7 @@ function prepareEntrance(layout: import('./mines-entrance').EntranceWorld, curre
   }).catch(error => {
     if (current()) console.warn('[Scene art] Retrying entrance on attachment', error);
   });
-  pendingEntrances.set(layout.tileLayers, work);
+  pendingEntrances.set(layout.tileLayers, { ready: work, writes });
 }
 
 function sceneFilterConfig(result: Pick<GenerationResult, 'worldCacheKey'>) {
@@ -2279,7 +2290,9 @@ async function buildSceneBitmaps(
     let fallbackCount = 0;
     let missingCount = 0;
     const underway = separateEdges ? selection?.jobs : undefined;
-    const entrances = detailOnTop && memory ? pendingEntrances.get(worldResult.tileLayers) : undefined;
+    const entrance = detailOnTop && memory ? pendingEntrances.get(worldResult.tileLayers) : undefined;
+    const entrances = entrance?.ready;
+    const persist = entrance?.writes?.write ?? cacheSceneBitmap;
     const demand = keyArr.filter(([key, scene]) =>
       !(underway?.has(key) || (selection?.keys && scene.entranceParts && entrances)));
     const [idx, bulkSceneCache] = keyArr.length ? await Promise.all([
@@ -2309,7 +2322,7 @@ async function buildSceneBitmaps(
       if (composited.kind === 'fallback') fallbackCount++;
       else compositeCount++;
       if (composited.blob) {
-        cacheSceneBitmap(rk, composited.blob, composited.width, composited.height).catch(e =>
+        persist(rk, composited.blob, composited.width, composited.height).catch(e =>
           console.warn('[OSD Bridge] cacheSceneBitmap failed:', rk, e)
         );
       }
@@ -2346,7 +2359,7 @@ async function buildSceneBitmaps(
         const art = await openPreparedArt(record);
         if (art) {
           remember(rk, art.bitmap);
-          if (current()) void cacheSceneBitmap(rk, art.blob, record.width, record.height);
+          if (current()) void persist(rk, art.blob, record.width, record.height);
           compositeCount++;
           return;
         }
@@ -2374,7 +2387,7 @@ async function buildSceneBitmaps(
           if (!current() || acquire(rk)) return;
         }
         const art = await artists.paint(isSkyOrHellRoom(scene.key) ? await withGrid(scene) : scene, result.seed, pixelSceneConfig, current, undefined,
-          hasEarlyMaterialGrid(worldResult) ? (blob, w, h) => cacheSceneBitmap(rk, blob, w, h) : undefined);
+          hasEarlyMaterialGrid(worldResult) ? (blob, w, h) => persist(rk, blob, w, h) : undefined);
         if (!current()) { art?.bitmap.close(); return; }
         if (art) rememberPainted(rk, art);
         else retry.push(entry);
@@ -2389,6 +2402,9 @@ async function buildSceneBitmaps(
       if (retry.length && current()) await prepareAssetJobs(retry, load);
     } else await prepareAssetJobs(keyArr, load, background);
     await roomWork;
+    // Streamed encodes do not hold a painting slot. Start one optional
+    // write after reads and foreground artwork, without delaying display.
+    void entrance?.writes?.flush();
     if (!current()) {
       release();
       return null;
@@ -2480,7 +2496,7 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
     })]);
     if (currentGenerationId !== generationId) { release(); return; }
     const tiles = createPixelSceneTileSource({ items, bitmapByKey, generationId, maxCacheBytes: 4 * 1024 * 1024,
-      releaseBitmaps: release, canDraw });
+      releaseBitmaps: release, canDraw, entranceBackdrop: !!canDraw });
     tiles.source.getTileUrl = (level: number, x: number, y: number) => `mines-backdrop://${generationId}/${level}/${x}/${y}`;
     await attachSceneTiles(viewer, generationId, tiles);
   } catch (error) { release(); throw error; }

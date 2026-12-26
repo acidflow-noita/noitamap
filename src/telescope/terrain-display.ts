@@ -1,5 +1,6 @@
 import { NavigationUnderlay } from './navigation-underlay';
 import type { InstantTerrainViewportPlan, ViewportTerrainBounds } from './instant-terrain-viewport';
+import { retirePainter, takePainter } from './settled-scenes';
 import { NavigationSprites } from './navigation-sprites';
 
 declare const OpenSeadragon: any;
@@ -62,7 +63,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     if (spriteDrawer) {
       const target = spriteDrawer.canvas;
       target.removeEventListener('contextrestored', restoreSprites);
-      target.width = target.height = 0;
+      if (!dispose || !retirePainter(drawer, spriteDrawer.context)) target.width = target.height = 0;
       spriteDrawer = undefined;
     }
     background.remove(); terrain?.remove(); terrain = undefined;
@@ -130,9 +131,11 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
       // then present 1:1 on the original OSD surface for snapshots and input.
       if (typeof OffscreenCanvas === 'undefined') return paint();
       if (!spriteDrawer) {
-        const target = new OffscreenCanvas(1, 1);
-        const context = target.getContext('2d', { willReadFrequently: true });
+        const reused = drawer._updateImageSmoothingEnabled && takePainter(drawer, top.width, top.height);
+        const target = reused?.canvas ?? new OffscreenCanvas(1, 1);
+        const context = reused?.context ?? target.getContext('2d', { willReadFrequently: true });
         if (!context) return paint();
+        if (reused) drawer._updateImageSmoothingEnabled(context);
         target.addEventListener('contextrestored', restoreSprites);
         spriteDrawer = Object.assign(Object.create(drawer), {
           _renderingTarget: target, context, sketchCanvas: null, sketchContext: null,
@@ -141,7 +144,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
       if (spriteDrawer.context.isContextLost?.()) return paint();
       const first = above[0]?.source;
       if (typeof first?.__paintSceneSurface === 'function') {
-        first.__paintSceneSurface(spriteDrawer.context, () => original.call(spriteDrawer, above));
+        first.__paintSceneSurface(spriteDrawer.context, () => original.call(spriteDrawer, above), drawer);
       } else original.call(spriteDrawer, above);
       this._prepareNewFrame();
       this.context.save();

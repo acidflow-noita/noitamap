@@ -19,8 +19,13 @@ export function planFor(m: DOMMatrix, width: number, height: number, screen: { w
   // coordinates, including the extra rows just below the screen. One exact
   // bitmap then also covers a pan. Never translate a settled Firefox draw.
   const expanded = (w + left) * (h + top);
+  // At 4K the exact visible bitmap can already exceed six megapixels.
+  // Let a small extension cover the world in one pass, still within one
+  // screen and the combined area of the two original rasters. Keep the
+  // ordinary world-size and low-resolution limits.
+  const sharedLimit = Math.max(6 * 1024 * 1024, Math.min(8 * 1024 * 1024, screen.width * screen.height));
   if (share && wholeWorld && left >= 0 && top >= 0 && w + left <= 4096 && h + top <= 4096 &&
-      expanded <= Math.min(6 * 1024 * 1024, vw * vh + w * h)) {
+      expanded <= Math.min(sharedLimit, vw * vh + w * h)) {
     const view: Plan = { width: w + left, height: h + top, matrix: [a, b, c, d, e, f] };
     return { view, world: view };
   }
