@@ -16,6 +16,7 @@ import { resolveLocalPro } from "./build_scripts/local-pro.ts";
 import { ignoreTaskScratch } from "./build_scripts/vite-watch.ts";
 import { resolve } from "node:path";
 import { workerChunks } from "./build_scripts/vite-worker-chunks.ts";
+import { mapInputsPlugin } from "./build_scripts/vite-map-inputs.ts";
 
 import fs from "node:fs";
 
@@ -84,6 +85,7 @@ export default defineConfig({
     format: "es",
     plugins: () => [
       workerChunks(import.meta.dirname), codeCacheKey(), worldArchivePlugin, dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs),
+      mapInputsPlugin(),
       telescopeScenesPlugin(import.meta.dirname, sceneInputs), generatorInputsPlugin(),
       reviewed ? generatorBoundary(true) : browserTelescopePlugin(),
       terrainBitsPlugin(), packedTerrainTexturesPlugin(import.meta.dirname), atlasChunksPlugin(import.meta.dirname),
@@ -106,6 +108,7 @@ export default defineConfig({
   plugins: [
     guessrAssetsPlugin(import.meta.dirname),
     deliveryPlugin(),
+    mapInputsPlugin(),
     localeAssetsPlugin(import.meta.dirname),
     dataArchivesPlugin(import.meta.dirname, runtimeAssetInputs),
     telescopeScenesPlugin(import.meta.dirname, sceneInputs),

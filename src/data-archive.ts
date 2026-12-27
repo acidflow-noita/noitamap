@@ -145,6 +145,12 @@ export async function getZip(key = 'main', silent = false, paths?: string | read
   }
 }
 
+/** Start a foreground page while its consumer loads. The normal file reader
+ * joins the verified request and still owns retries and fallback. */
+export function primeAssetPage(page: AssetPage): void {
+  void readPage(page, getBaseUrl()).catch(() => {});
+}
+
 /** Fetch exactly the page a foreground generation would use, including its
  * length and digest checks. A verified disk write is the download checkpoint. */
 export async function warmAssetPage(page: AssetPage, base: string): Promise<void> {

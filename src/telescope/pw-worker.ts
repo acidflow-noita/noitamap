@@ -6,6 +6,8 @@ import { preparePageIDs } from './generation-page';
 import { prepareWorldKernel } from './world-kernel';
 import { packWorldPOIs } from './worker-results';
 import { loadWangTemplates } from "./wang-templates";
+import { primeAssetPage } from '../data-archive';
+import { wangPage } from 'virtual:noitamap-telescope-templates';
 import { installPreparedScenes, prepareSceneInputs } from './prepared-scenes';
 import { installWorkerScenes } from "./worker-scenes";
 import { scanWorldSpawns } from "./scan-world-spawns";
@@ -73,8 +75,10 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
     // must never hold up the JavaScript path or the side-world scanners.
     void prepareWorldKernel();
     if (e.data.eagerLayout && e.data.fullPixels && e.data.prepareOnly) {
-      // Start the immutable template inputs before the scanner waits
-      // for palettes and scenes. Neither of these two modules runs the RNG.
+      // Only the layout owner consumes this page. Overlap its verified
+      // download with the template modules, without starting another scan.
+      if (wangPage && typeof DecompressionStream === 'function' &&
+          new Uint8Array(new Uint32Array([1]).buffer)[0] === 1) primeAssetPage(wangPage.pages[0]);
       loadingTemplates = Promise.all([
         import("noita-telescope-full-pixels/generator_config.js"),
         import("noita-telescope-full-pixels/png_sanitizer.js"),

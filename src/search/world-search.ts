@@ -139,6 +139,7 @@ export class WorldSearch {
       if (!this.closed) this.worker.postMessage({ type: 'save', world: this.world, receipt: result });
     });
   }
+  get pending(): boolean { return this.query !== undefined && this.matches === undefined; }
   search(terms: string[]): Uint32Array | undefined {
     const query = JSON.stringify(terms);
     if (query !== this.query) {

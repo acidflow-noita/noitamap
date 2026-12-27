@@ -1,5 +1,4 @@
 import { NollaPrng } from '../worldgen/nolla';
-import catalog from './assets/effects.json';
 import data from './placements.json';
 
 export interface PortalPlacement {
@@ -21,7 +20,9 @@ export interface PortalSeed {
   poisByPW?: Record<string, Array<{ item?: string; x: number; y: number }>>;
   parallelWorlds?: number[];
 }
-const entities: Record<string, string> = Object.fromEntries(Object.keys(catalog.effects).map(entity => [entity,
+// The placement index already lists every portal. Keep particle and sprite
+// definitions in the animation worker.
+const entities: Record<string, string> = Object.fromEntries(Object.keys(data.entities).map(entity => [entity,
   entity === 'teleport_liquid_powered' ? 'holy_mountain' : entity === 'teleport_meditation_cube_return' ? 'meditation'
     : entity === 'teleport_hourglass_return' ? 'eye_room' : entity]));
 const byKey = new Map(data.recipes.flatMap(rule => rule.keys.map(key => [key, rule] as const)));

@@ -89,6 +89,7 @@ describe('verified portal placement',()=>{
     expect(p).toMatchObject([{entity:'mystery_teleport_back',x:19*512+256,y:8*512+56}]);
   });
   it('covers every registered visual and explicitly records portals with no verified fixed anchor',()=>{
+    expect(Object.keys(rules.entities).sort()).toEqual(Object.keys(catalog.effects).sort());
     for(const rule of rules.recipes)for(const point of rule.points)expect(catalog.effects).toHaveProperty(point.entity);
     expect(rules.notPlaced).toHaveProperty('teleport_teleroom');
     expect(rules.notPlaced).toHaveProperty('teleport_ending_victory');

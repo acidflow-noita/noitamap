@@ -21,9 +21,9 @@
 #unifiedSearchResultsOverlay {
   position: absolute;
   z-index: 1050;
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
+  background: var(--surface-1);
+  color: var(--text);
+  --text-faint: var(--text-muted);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-pop);
@@ -155,7 +155,7 @@
 }
 
 #unifiedSearchResults .list-group-item.search-result-active {
-  background-color: oklch(1 0 0 / 0.06);
+  background-color: var(--surface-2);
   outline: none;
 }
 

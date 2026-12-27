@@ -621,6 +621,7 @@ export class UnifiedSearch extends EventEmitter2 {
   private searchWorld?: string;
   private stagedPOIs?: DynamicPOI[];
   private worldSearch?: WorldSearch;
+  private focusAfterQuery = false;
   private dynamicIndex: any = null; // FlexSearch.Document index for dynamic POIs
   private dynamicPOIMap: Map<string, DynamicPOI> = new Map(); // fast id→POI lookup
   private indexingState: "idle" | "indexing" | "ready" = "idle";
@@ -756,6 +757,7 @@ export class UnifiedSearch extends EventEmitter2 {
     });
 
     const debounced = debounce(100, () => this.updateSearchResults());
+    this.searchInput.addEventListener("blur", () => { this.focusAfterQuery = false; });
 
     // never submit the form
     this.form.addEventListener("submit", (ev) => {
@@ -780,11 +782,15 @@ export class UnifiedSearch extends EventEmitter2 {
           case "ArrowDown":
             ev.preventDefault();
             ev.stopPropagation();
-            this.searchResults.focusNext();
+            // Enter the current query's rows even if the key beats the worker.
+            if (this.lastSearchText !== this.searchInput.value) this.updateSearchResults();
+            if (this.searchInput.value && this.worldSearch?.pending) this.focusAfterQuery = true;
+            else this.searchResults.focusNext();
             return;
           case "ArrowUp":
             ev.preventDefault();
             ev.stopPropagation();
+            this.focusAfterQuery = false;
             this.searchResults.focusPrevious();
             return;
         }
@@ -797,7 +803,12 @@ export class UnifiedSearch extends EventEmitter2 {
       this.clearAlchemyIfActive();
       // Manual typing invalidates the pillar-search re-translation binding.
       this.activeQueryRebuild = null;
-      debounced();
+      this.focusAfterQuery = false;
+      // Worker lookups already discard superseded queries. Only coalesce
+      // synchronous index and nearest-neighbour scans on the page thread.
+      if (this.worldSearch && this.indexingState === "ready" && this.searchInput.value)
+        this.updateSearchResults();
+      else debounced();
     });
 
     this.searchResults.on("blur", () => {
@@ -1109,6 +1120,7 @@ export class UnifiedSearch extends EventEmitter2 {
 
   /** Build a FlexSearch Document index over the dynamic POI array for fast text queries. */
   private rebuildDynamicIndex(pois: DynamicPOI[], useWorker = true, labels?: CompiledLabels): void {
+    this.focusAfterQuery = false;
     const previous = this.worldSearch;
     this.worldSearch = undefined;
     this.cancelDynamicIndex?.();
@@ -1119,7 +1131,14 @@ export class UnifiedSearch extends EventEmitter2 {
 
     let worldSearch: WorldSearch | undefined;
     if (useWorker && pois.length > 256 && typeof Worker !== "undefined") {
-      const refresh = () => { this.lastSearchText = "__force__"; this.updateSearchResults(); };
+      const refresh = () => {
+        if (this.worldSearch !== worldSearch) return;
+        const focus = this.focusAfterQuery && this.searchInput.value === this.lastSearchText;
+        this.focusAfterQuery = false;
+        this.lastSearchText = "__force__";
+        this.updateSearchResults();
+        if (focus && document.activeElement === this.searchInput) this.searchResults.focusNext();
+      };
       const fallback = () => {
         if (this.worldSearch === worldSearch) this.rebuildDynamicIndex(pois, false);
       };
@@ -1688,7 +1707,7 @@ export class UnifiedSearch extends EventEmitter2 {
       let slots: Uint32Array | undefined;
       if (this.worldSearch) {
         slots = this.worldSearch.search(orTerms);
-        if (!slots) { this.searchResults.setIndexingPlaceholder(); return; }
+        if (!slots) { this.searchResults.setIndexingPlaceholder("query"); return; }
         matched = this.dynamicPOIs;
       } else if (this.dynamicIndex) {
         // Query the FlexSearch index for matching POI ids with a high limit (default is 100)

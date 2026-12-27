@@ -236,6 +236,7 @@ export class UnifiedSearchResults extends EventEmitter2 {
   }
 
   private clearResults(hide: boolean = true) {
+    this.wrapper.removeAttribute("aria-busy");
     this.currentElement = null;
     this.elementByTarget.clear();
     this.lastSortedOrder = "";
@@ -259,42 +260,24 @@ export class UnifiedSearchResults extends EventEmitter2 {
     return Array.from(this.elementByTarget.keys());
   }
 
-  /** Show a "search is being indexed" placeholder with skeleton loaders. */
-  setIndexingPlaceholder(): void {
-    if (this.wrapper.firstElementChild?.classList.contains('placeholder-wave')) return;
-    this.clearResults(false);
-
-    // Render 6 skeleton rows mimicking real search result items
-    for (let i = 0; i < 6; i++) {
-      const li = document.createElement("li");
-      li.className = "list-group-item search-result d-flex align-items-center placeholder-wave pe-none";
-      li.setAttribute('aria-hidden', 'true');
-
-      // Skeleton icon
-      const iconSkel = document.createElement("span");
-      iconSkel.className = "btn btn-sm disabled placeholder col-1 me-2 flex-shrink-0";
-      li.appendChild(iconSkel);
-
-      // Skeleton text lines
-      const textCol = document.createElement("div");
-      textCol.className = "d-grid gap-2 flex-fill";
-
-      const line1 = document.createElement("span");
-      line1.className = `placeholder placeholder-sm col-${[8, 7, 10, 7, 6, 8][i]}`;
-      textCol.appendChild(line1);
-
-      const line2 = document.createElement("span");
-      line2.className = `placeholder placeholder-xs col-${[5, 4, 6, 4, 3, 5][i]}`;
-      textCol.appendChild(line2);
-
-      li.appendChild(textCol);
-      this.wrapper.appendChild(li);
+  /** A query uses an already-built index. Leave the previous rows in place
+   * until its reply arrives, but make them impossible to select. */
+  setIndexingPlaceholder(phase: "index" | "query" = "index"): void {
+    if (phase === "query") {
+      if (this.wrapper.hasAttribute("aria-busy")) return;
+      this.wrapper.setAttribute("aria-busy", "true");
+      this.setActive(null);
+      this.elementByTarget.clear();
+      this.targetByElement = new WeakMap();
+      for (const row of this.wrapper.children) row.setAttribute("inert", "");
+      return;
     }
-
-    // "Indexing" notice at the bottom
+    if (this.wrapper.firstElementChild?.classList.contains("search-indexing-notice")) return;
+    this.clearResults(false);
     const notice = document.createElement("li");
     notice.className = "search-indexing-notice";
-    notice.innerHTML = `<span class="spinner-border spinner-border-sm fg-secondary" role="status"></span><span>Loading data…</span>`;
+    notice.setAttribute("role", "status");
+    notice.textContent = i18next.t("search.indexing", "Loading data…");
     this.wrapper.appendChild(notice);
   }
 
