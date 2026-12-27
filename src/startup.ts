@@ -45,12 +45,12 @@ export function measureMapReload(viewer: any): void {
   frame = requestAnimationFrame(sample);
 }
 
-/** Reveal after the resolved map controls and event handlers are installed.
+/** Enable the visible controls once their event handlers are installed.
  * Locale downloads, terrain generation and auth must remain independent. */
 export function finishNavbarStartup(): void {
   const navbar = document.querySelector<HTMLElement>('.mapNavbar');
   if (!navbar) return;
-  navbar.querySelector('.navbar-startup')?.remove();
+  navbar.querySelector('.navbar-toggler')?.removeAttribute('inert');
   navbar.querySelector('#map-menu-controls')?.removeAttribute('inert');
   navbar.removeAttribute('data-navbar-loading');
   navbar.setAttribute('aria-busy', 'false');
@@ -72,7 +72,6 @@ export function startWhenReady(start: () => Promise<void>, onError: (error: unkn
 
 export function showStartupFailure(error: unknown, message = 'Noitamap could not start. Reload the page to try again.', retryLabel = 'Reload page'): void {
   console.error('[Noitamap] Startup failed:', error);
-  document.querySelector('.navbar-startup')?.remove();
   document.querySelector('.mapNavbar')?.setAttribute('aria-busy', 'false');
   document.getElementById('loadingIndicator')?.style.setProperty('display', 'none');
   document.getElementById('map-loading-strip')?.classList.remove('visible', 'fade-out');

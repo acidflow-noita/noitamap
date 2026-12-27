@@ -145,13 +145,13 @@
     <title>Noita Map</title>
     <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
     <style>
-      /* Keep the unfinished toolbar hidden even before Vite loads its CSS. */
+      /* Show the real toolbar immediately. The map determines which secondary
+         controls are available and which belong in the More menu. */
       .mapNavbar { position: relative; min-block-size: 65px; }
-      .mapNavbar[data-navbar-loading] .navbar-controls,
-      .mapNavbar[data-navbar-loading] .navbar-toggler { visibility: hidden; }
-      .navbar-startup { display: none; position: absolute; inset-block: 0; inset-inline: 4.5rem 1rem; align-items: center; gap: .5rem; pointer-events: none; }
-      .mapNavbar[data-navbar-loading] .navbar-startup { display: flex; }
-      .navbar-startup > .placeholder { max-inline-size: 12rem; }
+      .mapNavbar[data-navbar-loading] #map-menu-controls > #map-selector { flex-basis: 10.25rem; }
+      .mapNavbar[data-navbar-loading] #languageSelectorButton { inline-size: 3.5rem; justify-content: center; }
+      .mapNavbar[data-navbar-loading] #mapSettingsDropdown { order: 1; }
+      .mapNavbar[data-navbar-loading] :is(#shareButton, #biome-boundaries-ui-wrapper, #overlay-selector) { display: none; }
     </style>
     <meta name="gitlab-dast-validation" content="26d164aa-5aa7-4b60-bb61-e10a81376df5" />
     <meta name="description" content="Ultrafast superzoom map for Noita. Map for the video game Noita." />
@@ -170,9 +170,22 @@
     <link rel="preconnect" href="https://daily-middle.acidflow.stream" crossorigin />
     <link rel="preconnect" href="https://daily-right.acidflow.stream" crossorigin />
     <script data-cfasync="false">
-      // Resolve published seed identities during parsing. Only a Daily route needs manifests.
+      // Fetch the toolbar during parsing without starting another app on mod handoff.
       (() => {
         const params = new URLSearchParams(location.search);
+        const preload = urls => {
+          for (const href of urls) {
+            const link = document.createElement("link");
+            link.rel = "modulepreload";
+            link.crossOrigin = "anonymous";
+            link.fetchPriority = "low";
+            link.setAttribute("data-live-hint", "");
+            link.href = href;
+            document.head.appendChild(link);
+          }
+        };
+        if (!params.has("src")) preload(/* map-ui */[]);
+        // Resolve published seed identities. Only a Daily route needs manifests.
         const map = params.get("m");
         // Match the Classic lock and live-only marker settings before fetching tiles.
         if (params.get("cl") === "1" || params.get("sf") === "1" || params.get("cr") === "0") return;
@@ -220,15 +233,7 @@
               seed !== Number(cached) && seed !== Number(previous) &&
               params.get("w") !== "1" && !params.has("src") && !params.has("ng") &&
               !params.has("bake") && !params.has("terrain-presentation")) {
-            for (const href of /* initial-generation */[]) {
-              const link = document.createElement("link");
-              link.rel = "modulepreload";
-              link.crossOrigin = "anonymous";
-              link.fetchPriority = "low";
-              link.setAttribute("data-live-hint", "");
-              link.href = href;
-              document.head.appendChild(link);
-            }
+            preload(/* initial-generation */[]);
           }
           return;
         }
@@ -468,13 +473,9 @@
               style="width: 41px; height: 49px"
             />
           </a>
-          <div class="navbar-startup placeholder-wave" aria-hidden="true">
-            <span class="placeholder col-3"></span>
-            <span class="placeholder col-5"></span>
-            <span class="placeholder col-2"></span>
-          </div>
           <button
             class="btn-icon navbar-toggler"
+            inert
             type="button"
             data-bs-toggle="drawer"
             data-bs-target="#collapsibleMapMenu"
@@ -528,8 +529,13 @@
                     class="form-control form-control-sm combobox-toggle"
                     type="button"
                     aria-expanded="false"
+                    aria-label="Language"
                   >
-                    <span class="combobox-value"><span class="flag-icon flag-icon-us"></span></span>
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                      <circle cx="8" cy="8" r="7" />
+                      <ellipse cx="8" cy="8" rx="3" ry="7" />
+                      <path d="M1 8h14" />
+                    </svg>
                   </button>
                   <div class="menu" id="languageLinksList" aria-labelledby="languageSelectorButton">
                     <span class="menu-text fg-secondary">Loading languages...</span>
@@ -1002,7 +1008,7 @@
         </div>
       </nav>
     </div>
-    <i id="loadingIndicator" class="bi bi-arrow-repeat loadingIndicator spinningIcon fg-info"></i>
+    <i id="loadingIndicator" class="bi bi-arrow-repeat loadingIndicator spinningIcon fg-info" style="display: none"></i>
     <div id="coordinates-hover"></div>
     <div id="coordinate" class="coordinate">
       <div class="coordinate-content"></div>

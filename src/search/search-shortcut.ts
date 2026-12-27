@@ -1,4 +1,3 @@
-import './search-shortcut.css';
 import * as bootstrap from '../bootstrap';
 
 export type SearchShortcut = { updateHint(label: string): void; dispose(): void };

@@ -15,7 +15,6 @@ async function openViewer(mount: HTMLElement, versions: ReturnType<typeof startM
   if (map === 'dynamic-main-branch') measureMapReload(osd.viewer);
   try {
     await osd.openBaseMap(map, pos, versions);
-    document.getElementById('loadingIndicator')?.style.setProperty('display', 'none');
     return { osd, map };
   } catch (error) {
     osd.viewer.destroy();
@@ -37,6 +36,7 @@ startWhenReady(async () => {
       !route.dailySeed && !route.ngPlus && isInstantTerrainEnabled()) warmOpeningWorkers(route.seed);
   const live = route.seed !== undefined && !route.dailySeed && isDynamicMap(versions.mapName)
     ? import('./initial-generation') : undefined;
+  const ui = import('./main');
   const opening = openViewer(mount, versions, route.pos).catch(error => {
     console.warn('[Noitamap] Map failed to open, falling back to regular-main-branch:', error);
     return openViewer(mount, startMapVersionCheck('regular-main-branch'), route.pos);
@@ -47,6 +47,6 @@ startWhenReady(async () => {
     void live.then(api => api.startInitialGeneration(route, opening, token))
       .catch(() => {}); // Optional lookup; normal startup still checks the cache.
   }
-  const [{ initializeMapUI, reportMapStartupFailure }, opened] = await Promise.all([import('./main'), opening]);
+  const [{ initializeMapUI, reportMapStartupFailure }, opened] = await Promise.all([ui, opening]);
   await initializeMapUI(opened.osd, opened.map, route, daily).catch(reportMapStartupFailure);
 }, showStartupFailure);

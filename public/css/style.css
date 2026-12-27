@@ -661,6 +661,10 @@ body.toggle-hidden div.osOverlayHighlight {
   #map-menu-controls {
     flex-wrap: nowrap !important;
   }
+  /* Keep More and Settings anchored as the map-specific controls arrive. */
+  #map-menu-controls > #more-menu {
+    margin-inline-start: auto !important;
+  }
 }
 
 @media (max-width: 1023.98px) {

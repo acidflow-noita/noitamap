@@ -261,7 +261,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     changelog?.setMapReady(ready);
   }
   // Bundled English is usable immediately. A slow selected-language download
-  // must not hold the viewer or the entire toolbar behind its placeholder.
+  // must not block the viewer or toolbar.
   void initializeTranslations().then(() => {
     updateTranslations();
     changelog = initializeMapChangelog();

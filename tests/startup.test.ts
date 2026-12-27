@@ -16,9 +16,12 @@ describe('navbar startup', () => {
     return navbar;
   }
 
-  it('keeps parser-time controls inert until the complete toolbar is ready', () => {
+  it('ships the real toolbar and enables it when the handlers are ready', () => {
     const navbar = mount();
     const controls = navbar.querySelector('#map-menu-controls')!;
+    const toggler = navbar.querySelector('.navbar-toggler')!;
+    expect(navbar.querySelector('.placeholder-wave')).toBeNull();
+    expect(toggler.hasAttribute('inert')).toBe(true);
     expect(navbar.hasAttribute('data-navbar-loading')).toBe(true);
     expect(controls.hasAttribute('inert')).toBe(true);
     const button = document.createElement('button');
@@ -29,17 +32,17 @@ describe('navbar startup', () => {
     expect(navbar.hasAttribute('data-navbar-loading')).toBe(false);
     expect(controls.hasAttribute('inert')).toBe(false);
     expect(navbar.getAttribute('aria-busy')).toBe('false');
-    expect(navbar.querySelector('.navbar-startup')).toBeNull();
+    expect(toggler.hasAttribute('inert')).toBe(false);
     button.click(); expect(click).toHaveBeenCalledOnce();
   });
 
-  it('stops the placeholder on failure without revealing the unfinished static controls', () => {
+  it('keeps the controls inert and offers a retry on failure', () => {
     const navbar = mount();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     showStartupFailure(new Error('Map setup failed'), 'Noitamap could not start.', 'Reload page');
     expect(navbar.hasAttribute('data-navbar-loading')).toBe(true);
     expect(navbar.querySelector('#map-menu-controls')!.hasAttribute('inert')).toBe(true);
-    expect(navbar.querySelector('.navbar-startup')).toBeNull();
+    expect(navbar.querySelector('.navbar-toggler')!.hasAttribute('inert')).toBe(true);
     expect(navbar.getAttribute('aria-busy')).toBe('false');
     expect(document.querySelector('#startup-error button')!.textContent).toBe('Reload page');
   });

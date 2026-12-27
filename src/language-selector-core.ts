@@ -1,6 +1,5 @@
 import i18next, { currentLanguage, languageLocale, SUPPORTED_LANGUAGES, type SupportedLanguage } from './i18n';
 import Combobox, { setupComboboxToggle } from './bootstrap-combobox';
-import '../public/css/language-selector.css';
 
 export interface LanguageSelectorOptions {
   button: HTMLButtonElement;

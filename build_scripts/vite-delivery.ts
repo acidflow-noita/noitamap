@@ -65,12 +65,13 @@ export function deliveryPlugin(): Plugin {
       if (!enabled) return html;
       html = html.replace(pinnedCode, '$1$2?delivery=2"');
       if (bundle && resolve(filename) === resolve(config.root, 'index.html')) {
-        // The viewer imports this facade after handoff. Fetch just its static
-        // JS closure alongside the viewer, without executing an optional fork.
+        // Download the toolbar alongside the viewer. Execution still belongs
+        // to map-entry after handoff. Only follow static JS dependencies.
         const entry = Object.values(bundle).find(file => file.type === 'chunk' && file.name === 'map-entry');
         if (entry?.type === 'chunk') {
+          const ui = entry.dynamicImports.find(name => /^build\/main-[\w-]+\.js$/.test(name));
           const initial = entry.dynamicImports.find(name => /^build\/initial-generation-[\w-]+\.js$/.test(name));
-          const seen = new Set(entry.imports);
+          const seen = new Set<string>();
           const urls: string[] = [];
           const visit = (name: string) => {
             if (seen.has(name)) return;
@@ -80,6 +81,11 @@ export function deliveryPlugin(): Plugin {
             urls.push('/' + name);
             file.imports.forEach(visit);
           };
+          visit(entry.fileName);
+          urls.length = 0; // Vite already preloads the viewer from the HTML.
+          if (ui) visit(ui);
+          html = html.replace('/* map-ui */[]', JSON.stringify(urls));
+          urls.length = 0; // Hint only additional files on live seed links.
           if (initial) {
             visit(initial);
             // Rolldown can emit a facade in front of the shared shader. Only
