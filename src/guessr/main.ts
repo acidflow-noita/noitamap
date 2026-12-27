@@ -8,6 +8,7 @@ import { mountAccountMenu } from './account-menu';
 import { updateSubmit, submitHelp } from './submit-control';
 import { roundProgress } from './round-progress';
 import { readPvpResume, leaveSavedPvp, forgetPvp } from './pvp-resume';
+import { pvpViewer } from './pvp-identity';
 import "./game.css";
 import Dialog from "bootstrap/js/dist/dialog.js";
 import { initializeGuessrChangelog, allowGuessrChangelog, showGuessrChangelog } from './changelog';
@@ -41,6 +42,7 @@ import {
   type PracticeSession,
 } from "./practice";
 import { MapBoard } from "./map-board";
+import { warmDemoBoard } from "./reference-map";
 import { mapPinIcon } from './map-pin';
 import { attachClueControls, clueShortcutHelp } from "./clue-view";
 import { guessBackTarget, guessRouteUrl, readGuessRoute, type GuessPane } from './routes';
@@ -397,8 +399,8 @@ async function openPvpGame(): Promise<void> {
   save(); streamUI?.suspend(); view = 'stream';
   const main = shell();
   try {
-    const [{ mountStreamPicker }, { pvpViewer }, { StreamResultArchive }] = await Promise.all([
-      import('./stream-picker'), import('./pvp-identity'), import('./stream-result-archive'),
+    const [{ mountStreamPicker }, { StreamResultArchive }] = await Promise.all([
+      import('./stream-picker'), import('./stream-result-archive'),
     ]);
     if (!main.isConnected) return;
     const id = readGuessRoute(new URL(location.href)).game;
@@ -418,6 +420,7 @@ async function startPractice(): Promise<void> {
   if (busy) return;
   busy = true;
   try {
+    warmDemoBoard();
     imageSession = await imageGameRequest<ImageGameState>("/sessions", {});
     imageClue = newClueProgress();
     imageGuess = null;
@@ -1636,10 +1639,13 @@ if (!isGuessrAvailable(location.hostname, import.meta.env.DEV)) {
       if (provider === 'twitch') await auth.loginTwitch();
       else await auth.login();
     }
-    await initializeGuessrTranslations();
-    initializeGuessrChangelog();
-    const config = await imageGameRequest<ImageGameConfig>("/config");
     const route = readGuessRoute(new URL(location.href)), pane = route.pane;
+    if (pane === 'practice') warmDemoBoard();
+    const [, config] = await Promise.all([
+      initializeGuessrTranslations(),
+      imageGameRequest<ImageGameConfig>("/config"),
+    ]);
+    initializeGuessrChangelog();
     historyReplace(guessRouteUrl(pane, location.href, route));
     pack = { ...config, seed: 0, places: [] };
     streamUI = new StreamUI({

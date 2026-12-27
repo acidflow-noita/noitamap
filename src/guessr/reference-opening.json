@@ -1,0 +1,19 @@
+{
+  "time": 0.08932195603847504,
+  "elapsed": 0.007499989587813616,
+  "frame": 300,
+  "noGradient": true,
+  "type": "clear",
+  "precipitation": null,
+  "fog": 0.5848661065101624,
+  "clouds": 0,
+  "fogTarget": 0.5848661065101624,
+  "cloudsTarget": 0,
+  "startCloud1Y": 34.5,
+  "startCloud2Y": 81.69999694824219,
+  "cloud1Y": 48.79916000366211,
+  "cloud2Y": 77.41545867919922,
+  "cloudDrift": -27.115280151367188,
+  "cloudLayer1Y": 70.81784057617188,
+  "cloudLayer2Y": 119.51246643066406
+}

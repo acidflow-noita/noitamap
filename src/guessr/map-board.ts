@@ -1,7 +1,8 @@
 import { type Bounds, type Point, within } from "./rules";
 import type { Pack } from "./rules";
 import OpenSeadragon from "openseadragon";
-import { PIXEL_MAP_DRAW_OPTIONS } from "../osd-pixel-rendering";
+import { PIXEL_MAP_DRAW_OPTIONS } from "../pixel-map-options";
+import { referenceLayer } from "./reference-map";
 import { constrainMapView, frameMap, frameMarkers, frameReplayMap } from "./map-framing";
 import { bindAttribute, bindText } from "./i18n";
 import { twitchColor } from './player-color';
@@ -74,6 +75,7 @@ export class MapBoard {
       mount.className = "map-tiles";
       element.append(mount);
       const tilesRoot = map.tiles.replace(/\/?$/, '/');
+      const reference = referenceLayer(bounds, map, tilesRoot);
       const viewer = this.tiles = OpenSeadragon({
         element: mount,
         showNavigationControl: false,
@@ -84,7 +86,9 @@ export class MapBoard {
         autoResize: false,
         preserveViewport: true,
         drawer: "canvas",
-        maxImageCacheCount: 32,
+        crossOriginPolicy: reference ? "Anonymous" : false,
+        // A high-density board can show 35 detail tiles at once.
+        maxImageCacheCount: reference && element.clientWidth * OpenSeadragon.pixelDensityRatio > 1136 ? 64 : 32,
         // Allow a second attempt during a short round even when the first
         // connection stalls without returning a response.
         timeout: 5000,
@@ -93,7 +97,11 @@ export class MapBoard {
         maxZoomPixelRatio: 70,
         animationTime: 0,
         ...PIXEL_MAP_DRAW_OPTIONS,
+        // Daily overviews are served by the pinned map alongside the detail tiles.
+        immediateRender: !reference || !!reference.overview,
       });
+      reference?.schedule(viewer);
+      if (reference) viewer.addHandler('tile-invalidated', reference.sky);
       const failed = new Set<OpenSeadragon.Tile>();
       const retrying = new WeakSet<OpenSeadragon.Tile>();
       const pending = new WeakMap<OpenSeadragon.Tile, OpenSeadragon.ImageJob>();
@@ -144,13 +152,17 @@ export class MapBoard {
           height: map.height,
           tileSize: map.tileSize,
           tileOverlap: map.overlap,
-          minLevel: 0,
+          minLevel: reference?.level ?? 0,
           maxLevel: map.maxLevel,
+          ...reference?.sizes,
           getTileUrl: (level: number, x: number, y: number) =>
-            `${tilesRoot}${level}/${x}_${y}.webp`,
+            reference?.overview && level === reference.level ? reference.overview : `${tilesRoot}${level}/${x}_${y}.webp`,
           downloadTileStart(job: OpenSeadragon.ImageJob) {
             // A cached HTTP error or undecodable image can outlive a reload.
             if (viewer.isDestroyed()) return job.fail('Guess map closed', null);
+            if (reference?.decodedOverview && job.tile.level === reference.level && !retrying.has(job.tile))
+              return job.finish(reference.decodedOverview, null, 'image');
+            reference?.prepare(job.tile);
             if (retrying.has(job.tile)) job.src = job.tile.getUrl() + '?retry=' + Date.now();
             pending.set(job.tile, job);
             OpenSeadragon.TileSource.prototype.downloadTileStart.call(this, job);

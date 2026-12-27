@@ -8,7 +8,8 @@ export interface ConnectionDiagnostic {
   transport?: 'coordinator' | 'twitch';
 }
 const KEY = 'noitamap-guessr-connection-diagnostics-v1';
-const events: (ConnectionDiagnostic & { at: string })[] = [];
+type DiagnosticRecord = ConnectionDiagnostic & { at: string };
+let events: DiagnosticRecord[] | undefined;
 const names = new Set(['socket-close', 'keepalive-timeout', 'game-update-timeout', 'subscription-failed', 'subscription-revoked',
   'send-failed', 'broadcast-retry', 'broadcast-failed', 'connected', 'guess-map-failed', 'guess-map-retry']);
 function safeRecord(value: any): ConnectionDiagnostic & { at: string } | null {
@@ -20,16 +21,18 @@ function safeRecord(value: any): ConnectionDiagnostic & { at: string } | null {
   if (value.transport === 'coordinator' || value.transport === 'twitch') record.transport = value.transport;
   return record;
 }
-try {
-  const saved = localStorage.getItem(KEY);
-  if (saved && saved.length <= 16_000) {
-    const parsed = JSON.parse(saved);
-    if (Array.isArray(parsed)) for (const value of parsed.slice(-60)) {
-      const record = safeRecord(value); if (record) events.push(record);
+// Opening a board doesn't need a synchronous read of the previous error log.
+function readDiagnostics(): DiagnosticRecord[] | undefined {
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved && saved.length <= 16_000) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return parsed.slice(-60).map(safeRecord).filter(record => record !== null);
     }
-  }
-} catch { /* Storage is optional. */ }
+  } catch { /* Storage is optional. */ }
+}
 export function connectionDiagnostic(value: ConnectionDiagnostic): void {
+  events ??= readDiagnostics() ?? [];
   const record: ConnectionDiagnostic & { at: string } = { at: new Date().toISOString(), event: value.event };
   if (Number.isSafeInteger(value.status)) record.status = value.status;
   if (typeof value.code === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value.code)) record.code = value.code;
@@ -39,13 +42,7 @@ export function connectionDiagnostic(value: ConnectionDiagnostic): void {
   try { localStorage.setItem(KEY, JSON.stringify(events)); } catch { /* Diagnostics never block play. */ }
 }
 export function connectionDiagnostics(): unknown[] {
-  try {
-    const old = localStorage.getItem(KEY);
-    if (old && old.length <= 16_000) {
-      const parsed = JSON.parse(old);
-      if (Array.isArray(parsed)) return parsed.slice(-60).map(safeRecord).filter(Boolean);
-    }
-  } catch { /* Storage is optional. */ }
+  events = readDiagnostics() ?? events ?? [];
   return events.map(event => ({ ...event }));
 }
 if (typeof window !== 'undefined') Object.assign(window, { __noitaGuessrConnectionDiagnostics: connectionDiagnostics });

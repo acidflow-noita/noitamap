@@ -1,5 +1,6 @@
 import { gameApiOrigin } from './api';
-import type { ParallelConnection } from './parallel-connection';
+import { ParallelConnection } from './parallel-connection';
+import { pvpViewer } from './pvp-identity';
 import { validStreamRoundCount } from './stream-types';
 
 const key = 'noitamap-guessr-pvp-resume-v1';
@@ -24,7 +25,6 @@ export function forgetPvp(id: string): void {
 }
 export async function leaveSavedPvp(saved: PvpResume): Promise<void> {
   const origin = gameApiOrigin(); if (!origin) throw Error('1v1 is not available on this site yet.');
-  const [{ pvpViewer }, { ParallelConnection }] = await Promise.all([import('./pvp-identity'), import('./parallel-connection')]);
   const viewer = await pvpViewer(); let connection: ParallelConnection | undefined;
   try {
     await viewer.ready;

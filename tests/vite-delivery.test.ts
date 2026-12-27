@@ -62,6 +62,7 @@ it("starts all static toolbar imports together after handoff and leaves optional
   expect(mapPreloads("build/other-abc12345.js", deps, host)).toEqual([]);
   expect(mapPreloads(host.hostId, deps, { hostType: "html", hostId: "index.html" })).toEqual(deps);
   expect(mapPreloads(host.hostId, deps, { hostType: "html", hostId: "guess/index.html" })).toEqual([]);
+  expect(mapPreloads("build/guessr-abc12345.js", deps, { hostType: "html", hostId: "guess/index.html" })).toEqual(deps);
 });
 
 describe("production delivery output", () => {

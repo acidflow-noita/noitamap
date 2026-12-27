@@ -2,7 +2,6 @@ import { roundProgress } from './round-progress';
 import { replayLegend } from './release-features';
 import { iconLabel } from './control-icons';
 import scoreTableSortCss from './score-table-sort.css?raw';
-import topographySvg from '../../public/guessr/topography.svg?raw';
 import { bindAttribute, bindText, formatGuessrNumber, guessrLocale, tr } from "./i18n";
 import type { StreamResult } from "./stream-types";
 import { playerColor } from './player-color';
@@ -77,7 +76,9 @@ export function streamResultsView(result: StreamResult, viewerId?: string, onBac
   const menu = el('div', '', 'stream-results-menu');
   if (share) menu.append(share.element);
   const download = el('button', 'Save results as a web page', 'btn btn-outline theme-secondary'); download.type = 'button';
-  download.onclick = () => downloadStreamResult(result, 'html');
+  // Only the standalone report needs an embedded copy of the page background.
+  const background = import('../../public/guessr/topography.svg?raw').then(m => m.default, () => '');
+  download.onclick = async () => downloadStreamResult(result, 'html', await background);
   bindAttribute(download, 'title', 'Open the saved web page in a browser to search and sort every player’s scores offline.');
   const json = el('button', 'Save scores as a JSON file', 'btn btn-outline theme-secondary'); json.type = 'button';
   json.onclick = () => downloadStreamResult(result, 'json');
@@ -222,7 +223,7 @@ function playerCount(total:number) {
 }
 /** A single file with embedded data, styling, filtering and sorting; no network,
  * framework, login, API credentials or session tokens are needed to read it. */
-export function streamResultHtml(result: StreamResult): string {
+export function streamResultHtml(result: StreamResult, topographySvg = ''): string {
   result = streamResultNames(result);
   const host = result.players.find(player => player.id === result.host.id)!;
   const json = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c')
@@ -265,11 +266,12 @@ export function streamResultHtml(result: StreamResult): string {
 export function downloadStreamResult(
   result: StreamResult,
   format: "html" | "json",
+  background?: string,
 ): void {
   result = streamResultNames(result);
   const data =
     format === "html"
-      ? streamResultHtml(result)
+      ? streamResultHtml(result, background)
       : JSON.stringify(result, null, 2);
   const url = URL.createObjectURL(
     new Blob([data], {

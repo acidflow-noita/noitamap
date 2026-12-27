@@ -249,7 +249,10 @@ export default defineConfig({
             { name: "map-viewer", test: /\/src\/(?:app_osd|opening-workers|initial-daily|renderer_settings|util|data_sources\/url)\.ts$/, priority: 155 },
             { name: "tab-coordinator", test: /\/src\/tab-coordinator\.ts$/, priority: 180 },
             // Both pages use the timeout and pixel draw settings without starting a map viewer.
-            { name: "startup", test: /\/src\/startup\.ts$/, priority: 170 },
+            { name: "startup", test: /\/src\/(?:startup|pixel-map-options)\.ts$/, priority: 171 },
+            // Group just the initial quiz imports. The optional routes and
+            // export/sky assets still load only when requested.
+            { name: "quiz", test: /\/src\/guessr\/(?:lobby|image-game|stream-ui|map-board|daily-share-data)\.ts$/, priority: 10 },
             { name: "i18n", test: /\/src\/(?:i18n\.ts|locales\/en\/translation\.json)$/, priority: 45 },
             { name: "module-preload", test: /vite\/preload-helper\.js$/, priority: 200 },
             // World layout, equipment, portals and scanners share one PRNG per realm.
@@ -280,7 +283,7 @@ export default defineConfig({
             // Combine the small static imports already needed by each opening
             // path. The initial viewer, explicit live route and full UI remain
             // separate. In particular, avoid preloading both Telescope forks.
-            { name: "ui-common", test: /\/src\/(?:bootstrap-combobox|bootstrap|poll-contract|shared-ui-translations|language-selector-core|guessr-availability|release-notes)\.ts$/, priority: 132, includeDependenciesRecursively: false },
+            { name: "ui-common", test: /\/src\/(?:bootstrap-combobox|bootstrap|poll-contract|shared-ui-translations|language-selector-core|guessr-availability|release-notes)\.ts$|\/public\/css\/language-selector\.css$/, priority: 132, includeDependenciesRecursively: false },
             { name: "marker-ui", test: /\/src\/telescope\/(?:poi-biome|poi-inventory|poi-containers|entity-canonical|poi-mimics|static-terrain-mask|viewport-art|edge-patch-cache)\.ts$/, priority: 140, includeDependenciesRecursively: false },
             { name: "viewport-layers", test: /\/src\/telescope\/(?:terrain-viewport-compositor|gpu-viewport-compositor|instant-terrain-clip|terrain-gpu-ready)\.ts$/, priority: 138, includeDependenciesRecursively: false },
             // A baked Daily can draw missing shop shelves without loading

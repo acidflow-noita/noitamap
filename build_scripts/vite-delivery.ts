@@ -23,7 +23,12 @@ const preloadRoots = /^build\/(?:main|room-art|room-materials|initial-generation
  * Load room dependencies together only when a view requests its painter.
  * Optional features, workers and generator forks stay behind their imports. */
 export function mapPreloads(file: string, dependencies: string[], { hostType, hostId }: { hostType: string; hostId: string }) {
-  if (hostType === "html") return hostId === "index.html" ? dependencies : [];
+  if (hostType === "html") {
+    // Start the board, translations and controls together without pulling
+    // the world generator or optional result exports into the Guessr page.
+    if (hostId === "guess/index.html" && /^build\/guessr-[^/]+\.js$/.test(file)) return dependencies;
+    return hostId === "index.html" ? dependencies : [];
+  }
   return preloadRoots.test(file) ? dependencies : [];
 }
 

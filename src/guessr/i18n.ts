@@ -5,7 +5,7 @@ import { GUESSR_REUSED_TRANSLATIONS, resolveReusedGuessrTranslation } from './re
 import { AREA_BIOME_MAP_FALLBACKS, formatGuessrAreaLabel } from './area-labels';
 
 const NAMESPACE = 'guessr';
-const resources = import.meta.glob<Record<string, string>>('./locales/*.json', { import: 'default' });
+const resources = import.meta.glob<Record<string, string>>(['./locales/*.json', '!./locales/en.json'], { import: 'default' });
 export type TranslationValues = Record<string, string | number>;
 type TranslationSource = string | (() => string);
 type BindingValues = TranslationValues | (() => TranslationValues);
