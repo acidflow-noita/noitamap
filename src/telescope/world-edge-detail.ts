@@ -63,7 +63,6 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   const main = createPixelTerrainOwnership(result.tileLayers, result.biomeData.pixels, result.biomeData.pixels,
     GENERATOR_CONFIG, result.worldSize, result.biomeData.ngPlusWallCells);
   planes.set(0, Promise.resolve(main));
-  const borders = createMountainTerrainBorders(main, result.parallelWorlds, load, protect, redraw);
   // Keep sparse world pixels for the seed's lifetime. Only the decoded canvas
   // cache is evicted; returning never calls the material generator a second time.
   const cached = new Map<string, EdgePixels | null>();
@@ -80,6 +79,16 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       inlineEdges: inlineEdges && !!field.lattice,
       layers: field.lattice ? undefined : result.tileLayers.map(serializeTileLayer) });
   }
+  const borders = createMountainTerrainBorders(main, result.parallelWorlds, load, protect, redraw,
+    async (field, x, y, cells) => {
+      if (!pool || !field.lattice || workerFailed || disposed) return;
+      try {
+        const window = edgeLatticeWindow(field.lattice, field.worldSize, x, y, 512, 512);
+        const request = { x, y, width: 512, height: 512, window, border: cells };
+        const { materials } = await pool.render(context(field), request, lifetime.signal, () => 0);
+        if (materials instanceof Int32Array && materials.length === cells.length) return materials;
+      } catch { /* Retain the local sampler if the worker is unavailable. */ }
+    });
   let warmed = false;
   function warm() {
     if (disposed || warmed || !pool || !result.worldCacheKey) return;
@@ -288,6 +297,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     return region;
   }
   function prepare(area: Bounds, displayWidth: number, displayHeight: number, currentSeed = () => true): Promise<void> {
+    if (inlineEdges && pool && !disposed && currentSeed()) borders.prepare(area);
     const region = regionFor(area, displayWidth, displayHeight);
     if (disposed || !region || contains(complete, region)) { preparation = undefined; return nothingPending; }
     if (preparation && contains(preparation.area, region)) {
@@ -347,9 +357,11 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     }
     return false;
   }
+  // Only this coordinator schedules work. Tile sources just need the painter.
+  const painter: Omit<typeof borders, 'prepare'> = borders;
   return {
     bounds,
-    borders,
+    borders: painter,
     hasVisibleDetail(area: Bounds, scale: number, budget = 0) {
       return scale <= 1 / reduction ? drawVisible(overview, size * reduction, area, undefined, budget)
         : drawVisible(published, size, area, undefined, budget);

@@ -17,12 +17,24 @@ export async function createWorkerEdgeRaster(seed: number, worldSize: number, pi
     return dy * grid.cols + dx;
   }
   const field = { seed, worldSize, biomeData: { pixels } };
-  const materialAt = 'layers' in source
-    ? createWorldMaterialSampler({ ...field, tileLayers: source.layers }, undefined, true)
+  const sampler = (uniform: boolean) => 'layers' in source
+    ? createWorldMaterialSampler({ ...field, tileLayers: source.layers }, undefined, uniform)
     : createWorldGridSampler(field, { cval: (x, y) => grid.cov[index(x, y)],
-      mval: (x, y) => grid.mat[index(x, y)] }, (cx, cy) => source.covered[cy * worldSize + cx], true);
+      mval: (x, y) => grid.mat[index(x, y)] }, (cx, cy) => source.covered[cy * worldSize + cx], uniform);
+  const materialAt = sampler(true);
+  let exact: typeof materialAt | undefined;
+  function sampleBorder(x: number, y: number, window: typeof grid, cells: Uint32Array) {
+    grid = window;
+    const at = exact ??= sampler(false);
+    const ids = new Int32Array(cells.length);
+    for (let i = 0; i < cells.length; i++) {
+      const offset = cells[i] & 0x3ffff;
+      ids[i] = at(x + (offset & 511), y + (offset >>> 9));
+    }
+    return ids;
+  }
   const readMaterials = createEdgeMaterialReader(materialAt);
-  return async (x: number, y: number, width: number, height: number, window: typeof grid, scenes: SceneGrid[], current: () => boolean) => {
+  const render = async (x: number, y: number, width: number, height: number, window: typeof grid, scenes: SceneGrid[], current: () => boolean) => {
     grid = window;
     const pad = EDGE_DECAL_HALO, stride = width + 2 * pad, rows = height + 2 * pad;
     const materials = new Int16Array(stride * rows);
@@ -39,4 +51,5 @@ export async function createWorkerEdgeRaster(seed: number, worldSize: number, pi
     }
     return image;
   };
+  return Object.assign(render, { sampleBorder });
 }

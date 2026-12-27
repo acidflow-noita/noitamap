@@ -266,6 +266,8 @@ export default defineConfig({
             { name: "scan-core", test: /\/src\/worldgen\/encounters\/(?:perk-table|perks)\.ts$|\/src\/worldgen\/wands\/(?:groups|actions|guns|generate|potions|potion-materials)\.ts$|\/src\/worldgen\/(?:scenes\/selection|spawn-grid|spawn-scanner|tile-layout|static-placements|static-scenes|static-items|spawn-callbacks|enemy-callbacks|room-placements|chest-placements)\.ts$|\/src\/worldgen\/wands\/(?:tables|spells|altars)\.js$|\/src\/telescope\/(?:spawn-projection|wang-region|wang-layout|enemy-placement|wang-scan|spawn-lookups|enemy-tables|scene-corners)\.ts$/, priority: 143, includeDependenciesRecursively: false },
             // Group by entry graph. Rendering owns shared inputs, and the
             // local scanner is loaded only when the page actually needs it.
+            // Keep the standalone shader link independent of the atlas, tables and room painter.
+            { name: "terrain-shader-prewarm", test: /\/src\/telescope\/terrain-shader-prewarm\.ts$/, priority: 139 },
             { name: "full-art", test: /\/src\/worldgen\/full-art\.ts$/, priority: 90 },
             { name: "classic-art", test: /\/src\/worldgen\/classic-art\.ts$/, priority: 88 },
             { name: "full-scanner", test: /\/src\/worldgen\/full-scanner\.ts$/, priority: 80 },

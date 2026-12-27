@@ -64,6 +64,35 @@ export function deliveryPlugin(): Plugin {
     async transformIndexHtml(html, { bundle, filename }) {
       if (!enabled) return html;
       html = html.replace(pinnedCode, '$1$2?delivery=2"');
+      if (bundle && resolve(filename) === resolve(config.root, 'index.html')) {
+        // The viewer imports this facade after handoff. Fetch just its static
+        // JS closure alongside the viewer, without executing an optional fork.
+        const entry = Object.values(bundle).find(file => file.type === 'chunk' && file.name === 'map-entry');
+        if (entry?.type === 'chunk') {
+          const initial = entry.dynamicImports.find(name => /^build\/initial-generation-[\w-]+\.js$/.test(name));
+          const seen = new Set(entry.imports);
+          const urls: string[] = [];
+          const visit = (name: string) => {
+            if (seen.has(name)) return;
+            seen.add(name);
+            const file = bundle[name];
+            if (file?.type !== 'chunk' || !/^build\/[\w-]+\.js$/.test(name)) return;
+            urls.push('/' + name);
+            file.imports.forEach(visit);
+          };
+          if (initial) {
+            visit(initial);
+            // Rolldown can emit a facade in front of the shared shader. Only
+            // hint isolated modules, never the rest of the full-art tree.
+            const shaders = Object.keys(bundle).filter(name => /^build\/terrain-shader-prewarm-[\w-]+\.js$/.test(name));
+            if (shaders.every(name => {
+              const file = bundle[name];
+              return file.type === 'chunk' && file.imports.every(dep => shaders.includes(dep) || seen.has(dep));
+            })) shaders.forEach(visit);
+          }
+          html = html.replace('/* initial-generation */[]', JSON.stringify(urls));
+        }
+      }
       if (html.includes('src="/auth-bootstrap.js"')) {
         const script = await readFile(resolve(config.root, 'public/auth-bootstrap.js'), 'utf8');
         // Start mod transfer just after the redirect scrubber. The viewer

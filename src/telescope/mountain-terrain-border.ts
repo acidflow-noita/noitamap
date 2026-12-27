@@ -14,7 +14,8 @@ type Patch = { x: number; y: number; bitmap?: ImageBitmap; pending?: Promise<voi
  * between those layers and the authored scene artwork. */
 export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: number[],
   world: () => Promise<SceneEdgeWorld>, protectedArt: () => Promise<ReturnType<typeof createStaticTerrainMask>>,
-  redraw: () => void) {
+  redraw: () => void,
+  sample?: (field: SceneEdgeWorld, x: number, y: number, cells: Uint32Array) => Promise<Int32Array | undefined>) {
   const patches: Patch[] = [];
   for (const cell of owner.mountainStubs ?? []) for (const pw of worlds) {
     patches.push({ x: ((cell % owner.width) + pw * owner.width) * 512 - owner.width * 256,
@@ -59,11 +60,16 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   let ready: ReturnType<typeof resources> | undefined;
   async function render(patch: Patch) {
     const [field, protect, { color, backgrounds }] = await Promise.all([world(), protectedArt(), ready ??= resources()]);
-    const data = new ImageData(512, 512), checkpoint = createGenerationCheckpoint();
+    if (disposed || !field.current()) return;
     const positions = owner.mountainEdges?.(patch.x, patch.y);
-    const paintCell = (offset: number, id: number) => {
+    // Only sample covered pixels. A worker can compute the material IDs while
+    // the viewer composites the rest of the map, using the same world grid.
+    const ids = positions?.length && sample ? await sample(field, patch.x, patch.y, positions) : undefined;
+    if (disposed || !field.current()) return;
+    const data = new ImageData(512, 512), checkpoint = createGenerationCheckpoint();
+    const paintCell = (offset: number, id: number, sampled?: number) => {
       const x = patch.x + (offset & 511), y = patch.y + (offset >>> 9);
-      const material = field.materialAt(x, y);
+      const material = sampled ?? field.materialAt(x, y);
       if (material < 0) return;
       const background = backgrounds.get(owner.names[id]);
       const back = background ? textureColor(background, x + owner.width * 256, y - WORLD_TOP) : 0;
@@ -73,7 +79,7 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
       for (let i = 0; i < positions.length;) {
         if (disposed || !field.current()) return;
         const end = Math.min(i + 256, positions.length);
-        for (; i < end; i++) paintCell(positions[i] & 0x3ffff, positions[i] >>> 18);
+        for (; i < end; i++) paintCell(positions[i] & 0x3ffff, positions[i] >>> 18, ids?.[i]);
         const pause = checkpoint(); if (pause) await pause;
       }
     } else {
@@ -104,6 +110,10 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
   }
   return {
     get revision() { return revision; },
+    prepare(area: Bounds) {
+      for (const patch of patches) if (!patch.pending && overlaps(patch, area))
+        void load(patch).catch(() => {}); // The viewport can retry a failed read.
+    },
     regions: patches.map(({ x, y }) => ({ left: x, top: y, right: x + 512, bottom: y + 512 })),
     contains(area: Bounds) { return patches.some(p => overlaps(p, area)); },
     ready(area: Bounds) { return patches.every(p => p.bitmap || !overlaps(p, area)); },

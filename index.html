@@ -107,6 +107,7 @@
         }
         window.addEventListener('error', event => {
           const asset = event.target;
+          if (asset?.hasAttribute?.('data-live-hint')) return; // The actual import owns recovery.
           if (asset?.matches?.('script[type="module"][src],link[rel="modulepreload"][href]')) void recover(asset.src || asset.href);
         }, true);
         function failedImport(error, state) {
@@ -209,8 +210,26 @@
           // A pinned custom view needs both identities after their short
           // cache expires. Keep the reads independent, including on F5.
           if (!cached) read(identity, "no-store");
-          if (cached !== pinned && !cachedSeed("previous"))
+          const previous = cached !== pinned && cachedSeed("previous");
+          if (cached !== pinned && !previous)
             read("https://daily-seed.acidflow.stream/previous_seed.txt", "no-store");
+          // Only the standard three-world seed route. These hints start no
+          // workers, renderer or game assets before the normal route checks.
+          const seed = Number(pinned);
+          if (params.has("se") && seed > 0 && seed <= 0xffffffff &&
+              seed !== Number(cached) && seed !== Number(previous) &&
+              params.get("w") !== "1" && !params.has("src") && !params.has("ng") &&
+              !params.has("bake") && !params.has("terrain-presentation")) {
+            for (const href of /* initial-generation */[]) {
+              const link = document.createElement("link");
+              link.rel = "modulepreload";
+              link.crossOrigin = "anonymous";
+              link.fetchPriority = "low";
+              link.setAttribute("data-live-hint", "");
+              link.href = href;
+              document.head.appendChild(link);
+            }
+          }
           return;
         }
         if (!cached) read(identity, "no-store");

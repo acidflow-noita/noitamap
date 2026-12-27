@@ -95,6 +95,11 @@ self.onmessage = async ({ data }) => {
       }
       active.add(id);
       if (edges) {
+        if (data.border instanceof Uint32Array) {
+          const materials = edges.sampleBorder(x, y, data.window, data.border);
+          self.postMessage({ id, type: 'tile', materials }, [materials.buffer]);
+          return;
+        }
         const image = await edges(x, y, width, height, data.window, data.scenes, () => !cancelled.has(id));
         if (cancelled.has(id)) self.postMessage({ id, type: 'cancelled' });
         else self.postMessage({ id, type: 'tile', width, height, pixels: image.buffer }, [image.buffer]);
