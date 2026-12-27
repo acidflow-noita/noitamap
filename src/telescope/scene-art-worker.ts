@@ -31,7 +31,28 @@ void inputs.catch(() => {}); // A worker may be created before its first job.
 type StampPlans = import('./mountain-stamp-materials').MountainStampPlans;
 let plans: StampPlans | undefined;
 let entranceWorld: { id: number; worldSize: number; biomeData: { pixels: Uint32Array }; tileLayers: TileLayer[]; plans?: StampPlans } | undefined;
-self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true }>) => {
+
+// Firefox can synchronously wait on the page in both getImageData and
+// convertToBlob. Hold only a bounded set of small, already painted canvases.
+let encoding: Promise<void> | undefined, release: (() => void) | undefined;
+let heldPixels = 0, heldCount = 0;
+function afterPaints(pixels: number) {
+  if (!(pixels > 0 && heldPixels + pixels <= 1024 * 1024) || heldCount >= 16) return;
+  heldPixels += pixels;
+  heldCount++;
+  return encoding ??= new Promise<void>(resolve => {
+    const timeout = setTimeout(() => release?.(), 500);
+    release = () => {
+      clearTimeout(timeout);
+      heldPixels = heldCount = 0;
+      encoding = release = undefined;
+      resolve();
+    };
+  });
+}
+
+self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true } | { encode: true }>) => {
+  if ('encode' in data) { release?.(); return; }
   if ('prepare' in data) {
     void prepareWorldKernel();
     void inputs.then(() => Promise.allSettled([
@@ -64,8 +85,10 @@ self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true }>) 
       world.plans = plans ??= new MountainStampPlans();
     }
     const publish: import('./scene-bitmap-storage').PublishBitmap | undefined = data.stream ? (bitmap, width, height, kind) => {
-      self.postMessage({ id, result: { bitmap, width, height, kind, blob: null }, encoding: true }, { transfer: [bitmap] });
+      const pause = entrance || data.imageOnly ? undefined : afterPaints(width * height);
+      self.postMessage({ id, result: { bitmap, width, height, kind, blob: null }, encoding: true, deferred: !!pause }, { transfer: [bitmap] });
       published = true;
+      return pause;
     } : undefined;
     const result = entrance
       ? await renderEntranceTile({ ...scene, imgElement: new Uint8Array(), entranceParts: entrance.parts }, part => ({

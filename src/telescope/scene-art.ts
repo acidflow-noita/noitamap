@@ -125,7 +125,7 @@ export async function compositeSceneBitmap(
     ctx.putImageData(image, 0, 0);
     const bitmap = await createImageBitmap(canvas);
     // The published bitmap is independent of the canvas used for storage.
-    publish?.(bitmap, scene.width, scene.height, 'composite');
+    if (publish) await publish(bitmap, scene.width, scene.height, 'composite');
     let blob: Blob | null = null;
     try { if (!config.imageOnly) blob = await encodeSceneBitmap(ctx); }
     catch (error) { console.warn("[OSD Bridge] Scene encoding failed:", key, error); }
@@ -300,7 +300,7 @@ export async function compositeSceneBitmap(
   if (visualData) draw(visualData, !hasBg && !hasMid);
 
   const bitmap = await createImageBitmap(canvas);
-  publish?.(bitmap, cw, ch, kind);
+  if (publish) await publish(bitmap, cw, ch, kind);
   let blob: Blob | null = null;
   try {
     if (!config.imageOnly) blob = await encodeSceneBitmap(ctx);

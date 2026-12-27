@@ -93,6 +93,15 @@ function startSnapshot(viewer: object, token: number, key: string, provisional =
   }, GENERATION_READ_WAIT_MS);
 }
 
+/** Firefox spends most of a cold load linking the display program. A
+ * previous camera or a current cache receipt gets first chance to restore. */
+export function coldDesktopLink(seed: number) {
+  if (!canRestoreOpeningTerrain() || !useParallelPipeline() ||
+      previousTerrainSeed(seed) || !mayUseDirectTerrain()) return false;
+  try { return localStorage.getItem('noitamap-telescope-version') !== TELESCOPE_VERSION; }
+  catch { return false; }
+}
+
 /** Called after mod-tab handoff, in parallel with the toolbar import.
  * The real request still resolves its full identity and owns every draw. */
 export async function startInitialGeneration(route: URLState, opening: Promise<{ osd: AppOSD; map: MapName }>, token: number) {
@@ -139,14 +148,9 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
     // load seed-independent templates now, coalescing with the foreground job.
     if (!isLightMode()) {
       prewarmParallelWorlds();
-      // A stale receipt cannot restore a saved camera. Fetch the shader
-      // alongside the scanners, while the toolbar starts on its own path.
-      if (mode === 'normal' && !level && canRestoreOpeningTerrain() && useParallelPipeline() &&
-          !previousTerrainSeed(seed) && mayUseDirectTerrain()) {
-        void import('./telescope/terrain-shader-prewarm').then(() => {
-          if (generationToken === token) void prewarmInstantTerrain();
-        }).catch(() => {}); // The foreground renderer can retry a failed import.
-      }
+      // The backend already imports the shader and shares its link with
+      // the foreground request even if the toolbar takes ownership mid-import.
+      if (mode === 'normal' && !level && coldDesktopLink(seed)) void prewarmInstantTerrain();
     }
     return;
   }

@@ -34,7 +34,7 @@ import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParall
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
 import { preloadTerrainModules, prewarmInstantTerrain, primeTerrainRestore, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
 import { UNLOCK_KEYS } from "./unlocks";
-import { checkEditedSeed, generationCacheKey, generationSettings, takeInitialGeneration } from "./initial-generation";
+import { checkEditedSeed, coldDesktopLink, generationCacheKey, generationSettings, takeInitialGeneration } from "./initial-generation";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
 import { isLightMode } from "./light-mode";
 import { isConstrainedConnection } from './map-connection';
@@ -682,6 +682,14 @@ async function runDynamicMapRequest(
     const assetsReady = earlyInit
       ? earlyInit.then(failure => { if (failure) throw failure.error; })
       : prepareArtwork();
+    // Toolbar startup can claim the request before startInitialGeneration
+    // finishes its Daily checks. Overlap the same cold link with cache
+    // invalidation. Artwork and storage have both been dispatched above.
+    if (instant && !changingWorld && !isDaily && !lightMode && gameMode === 'normal' &&
+        !ngPlus && coldDesktopLink(seed)) {
+      prewarmParallelWorlds();
+      startGraphics();
+    }
     void assetsReady.then(startGraphics, () => {}); // The request below owns the failure.
     // A cache miss can start the generator and side workers while artwork is
     // loading. A usable stored HD map only needs presentation.

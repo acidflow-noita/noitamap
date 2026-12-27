@@ -27,6 +27,7 @@ interface Slot {
   worker: Worker;
   pending: Map<number, Job>;
   layout?: number;
+  deferred?: boolean;
 }
 
 /** The existing bounded bitmap preparation loop is the only producer.
@@ -63,6 +64,7 @@ export class SceneArtPool {
           }
           clearTimeout(job.timer);
           slot.pending.delete(data.id);
+          if (data.deferred) slot.deferred = true;
           if (job.current()) {
             if (data.encoding && job.persist) {
               this.saving.set(data.id, job);
@@ -72,6 +74,11 @@ export class SceneArtPool {
           }
           else { data.result?.bitmap?.close(); job.done(); }
           this.pump();
+          if (slot.deferred && !slot.pending.size && !this.closed) {
+            slot.deferred = false;
+            try { slot.worker.postMessage({ encode: true }); }
+            catch { /* The painter also releases on timeout. */ }
+          }
         };
         slot.worker.onerror = event => { event.preventDefault(); this.fail(event.message); };
         slot.worker.onmessageerror = () => this.fail('Invalid scene worker message');

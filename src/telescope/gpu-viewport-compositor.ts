@@ -169,35 +169,50 @@ void main() {
   // Only masks containing this pixel centre can contribute. At a chunk
   // boundary the last texel of the preceding chunk can win an exact tie.
   lo = max(lo, cell - ivec2(equal(delta & 511, ivec2(0))));
-  for (int y = lo.y; y <= cell.y; y++) for (int x = lo.x; x <= cell.x; x++) {
-    uvec4 entry = chunk(ivec2(x, y));
-    int start = int(entry.y), count = int(entry.z);
-    for (int n = 0; n < count; n++) {
-      // Two aligned RGBA texels hold a mask rectangle and its bit-plane metadata.
-      int meta = int(word(start + n));
-      uvec4 shape = recordAt(meta >> 2);
-      vec2 at = uintBitsToFloat(shape.xy) - vec2(u_originInt);
-      ivec2 size = ivec2(shape.zw);
-      vec2 overlap = max(vec2(0.0), min(world + halfPixel, at + vec2(size)) - max(world - halfPixel, at));
-      if (overlap.x == 0.0 || overlap.y == 0.0) continue;
-      // A scene spanning several bins is visited only at its nearest bin.
-      ivec2 nearest = (u_originInt + ivec2(floor(clamp(world, at, at + vec2(size) - 0.001))) - u_gridOrigin) / 512;
-      if (nearest != ivec2(x, y)) continue;
-      vec2 source = world - at;
-      if (any(lessThan(source, vec2(0.0))) || any(greaterThan(source, vec2(size)))) continue;
-      // Canvas nearest sampling chooses the lower pixel at exact ties.
-      ivec2 sampleAt = ivec2(ceil(source)) - 1;
-      if (any(lessThan(sampleAt, ivec2(0)))) continue;
-      int bit = sampleAt.y * size.x + sampleAt.x;
-      uvec4 mask = recordAt((meta >> 2) + 1);
-      if ((bit >> 5) >= int(mask.y)) continue;
-      if ((word(int(mask.x) + (bit >> 5)) & (1u << uint(bit & 31))) == 0u) continue;
-      // Preserve Canvas rectangle coverage and integer premultiplied blending.
-      vec2 axes = floor(min(vec2(1.0), overlap / u_scale) * 256.0 + 0.5);
-      float coverage = min(255.0, floor(axes.x * axes.y / 256.0)) / 255.0;
-      uvec4 product = uvec4(round(color * 255.0)) * uint(round(255.0 * (1.0 - coverage))) + 128u;
-      color = vec4((product + (product >> 8u)) >> 8u) / 255.0;
+  // Walk the same bins in row order with one mask cursor. Nested
+  // loops here make the first program link expensive on Windows ANGLE.
+  // Almost every pixel can reuse the chunk already fetched above.
+  ivec2 bin = lo;
+  uvec4 entry = bin == cell ? info : chunk(bin);
+  int cursor = int(entry.y), remaining = int(entry.z);
+  while (true) {
+    if (remaining <= 0) {
+      if (bin.x < cell.x) bin.x++;
+      else {
+        if (bin.y >= cell.y) break;
+        bin = ivec2(lo.x, bin.y + 1);
+      }
+      entry = bin == cell ? info : chunk(bin);
+      cursor = int(entry.y);
+      remaining = int(entry.z);
+      continue;
     }
+    // Two aligned RGBA texels hold a mask rectangle and its bit-plane metadata.
+    int meta = int(word(cursor));
+    cursor++;
+    remaining--;
+    uvec4 shape = recordAt(meta >> 2);
+    vec2 at = uintBitsToFloat(shape.xy) - vec2(u_originInt);
+    ivec2 size = ivec2(shape.zw);
+    vec2 overlap = max(vec2(0.0), min(world + halfPixel, at + vec2(size)) - max(world - halfPixel, at));
+    if (overlap.x == 0.0 || overlap.y == 0.0) continue;
+    // A scene spanning several bins is visited only at its nearest bin.
+    ivec2 nearest = (u_originInt + ivec2(floor(clamp(world, at, at + vec2(size) - 0.001))) - u_gridOrigin) / 512;
+    if (nearest != bin) continue;
+    vec2 source = world - at;
+    if (any(lessThan(source, vec2(0.0))) || any(greaterThan(source, vec2(size)))) continue;
+    // Canvas nearest sampling chooses the lower pixel at exact ties.
+    ivec2 sampleAt = ivec2(ceil(source)) - 1;
+    if (any(lessThan(sampleAt, ivec2(0)))) continue;
+    int bit = sampleAt.y * size.x + sampleAt.x;
+    uvec4 mask = recordAt((meta >> 2) + 1);
+    if ((bit >> 5) >= int(mask.y)) continue;
+    if ((word(int(mask.x) + (bit >> 5)) & (1u << uint(bit & 31))) == 0u) continue;
+    // Preserve Canvas rectangle coverage and integer premultiplied blending.
+    vec2 axes = floor(min(vec2(1.0), overlap / u_scale) * 256.0 + 0.5);
+    float coverage = min(255.0, floor(axes.x * axes.y / 256.0)) / 255.0;
+    uvec4 product = uvec4(round(color * 255.0)) * uint(round(255.0 * (1.0 - coverage))) + 128u;
+    color = vec4((product + (product >> 8u)) >> 8u) / 255.0;
   }
 }`;
 
