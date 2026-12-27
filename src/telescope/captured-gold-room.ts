@@ -43,36 +43,32 @@ export function capturedGoldRepairPixels(
   const { width, height } = scene;
   if (width !== raw.width + 2 * EDGE_REACH || height !== raw.height + 2 * EDGE_REACH)
     throw new Error('Captured gold room dimensions changed');
-  const distance = new Uint16Array(width * height).fill(EDGE_REACH + 1);
-  for (let y = 0; y < raw.height; y++) for (let x = 0; x < raw.width; x++) {
-    const i = (y * raw.width + x) * 4, p = raw.imgElement;
-    if (p[i + 3] && (p[i] || p[i + 1] || p[i + 2]))
-      distance[(y + EDGE_REACH) * width + x + EDGE_REACH] = 0;
-  }
-  // Chebyshev distance includes diagonal edge stamps; two linear sweeps avoid
-  // checking a 41x41 neighbourhood for every output pixel.
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const i = y * width + x;
-    if (x) distance[i] = Math.min(distance[i], distance[i - 1] + 1);
-    if (y) distance[i] = Math.min(distance[i], distance[i - width] + 1,
-      x ? distance[i - width - 1] + 1 : EDGE_REACH + 1,
-      x + 1 < width ? distance[i - width + 1] + 1 : EDGE_REACH + 1);
-  }
-  for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) {
-    const i = y * width + x;
-    if (x + 1 < width) distance[i] = Math.min(distance[i], distance[i + 1] + 1);
-    if (y + 1 < height) distance[i] = Math.min(distance[i], distance[i + width] + 1,
-      x ? distance[i + width - 1] + 1 : EDGE_REACH + 1,
-      x + 1 < width ? distance[i + width + 1] + 1 : EDGE_REACH + 1);
-  }
+  // In padded coordinates a source at (x,y) covers [x,x+40] × [y,y+40].
+  // Track the last covered column in this row and the end of the most
+  // recent interval in each column. This is the same square dilation as
+  // a Chebyshev distance test, including touches at diagonal corners.
+  const end = new Uint32Array(width);
   const out = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const p = y * width + x;
-    if (distance[p] > EDGE_REACH) continue;
-    const tx = ((scene.x + x) % texture.width + texture.width) % texture.width;
-    const ty = ((scene.y + y) % texture.height + texture.height) % texture.height;
-    const t = (ty * texture.width + tx) * 4;
-    out.set(texture.data.subarray(t, t + 4), p * 4);
+  const p = raw.imgElement, { data, width: tw, height: th } = texture;
+  const start = ((scene.x % tw) + tw) % tw;
+  for (let y = 0; y < height; y++) {
+    const row = (((scene.y + y) % th + th) % th) * tw;
+    let tx = start, right = -1;
+    for (let x = 0; x < width; x++) {
+      if (y < raw.height && x < raw.width) {
+        const i = (y * raw.width + x) * 4;
+        if (p[i + 3] && (p[i] || p[i + 1] || p[i + 2])) right = x + 2 * EDGE_REACH;
+      }
+      if (x <= right) end[x] = y + 2 * EDGE_REACH + 1;
+      if (y < end[x]) {
+        const t = (row + tx) * 4, offset = (y * width + x) * 4;
+        out[offset] = data[t];
+        out[offset + 1] = data[t + 1];
+        out[offset + 2] = data[t + 2];
+        out[offset + 3] = data[t + 3];
+      }
+      if (++tx === tw) tx = 0;
+    }
   }
   return out;
 }

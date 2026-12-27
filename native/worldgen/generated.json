@@ -24,7 +24,7 @@
     "src/trap_mounts.rs": "bebeaa277da8f806eceff0b606bc61b68eeeb4460c32e1e10057971e2bb6ba60",
     "src/wang.rs": "7983766d5a5e29dbf8ac830b8b91a81abb793cce1ebe7d93bfd72b485016be6b",
     "src/wang_finish.rs": "ecc0da52bd09227077ce87e8dcb8c09ff931349f023668d069b3b323c3709fe3",
-    "src/wang_scan.rs": "d44ae8114c8c1f3d3f954b3b55828f1a06ed47028eb07818524135678f131e78"
+    "src/wang_scan.rs": "b6e44e44d713f3dcda50ca5a061e2f29c2051267ee16664cf5cbe3fc32eeab62"
   },
-  "wasm": "adbf458bbc564b99bb4af81de177a85719542e03dc9ab8c9c5e96e657f80bdc1"
+  "wasm": "f8164de3d9778dafe8583815c5d67aa909846ca0c51877ce911a64c5887fe78f"
 }

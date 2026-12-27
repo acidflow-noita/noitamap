@@ -18,7 +18,8 @@ type Settings = { type: 'start'; streaming?: boolean; overview?: OverviewHint; a
   worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean;
   lukki?: LukkiInput; traps?: TrapInput; spells?: SpellInput };
 type Inputs = { type: 'inputs'; inputs: MessagePort[]; worlds: number[]; seed: number; center: number; skip: boolean; atlas?: Settings['atlas'] };
-type Request = Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas'] }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[]; scenes?: LukkiInput['scenes']; trapScenes?: LukkiInput['scenes']; spellScenes?: LukkiInput['scenes'] };
+type Terrain = { type: 'terrain'; seed: number; grid: NonNullable<TrapInput['grid']> };
+type Request = Terrain | Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas']; useTerrain?: boolean }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[]; scenes?: LukkiInput['scenes']; trapScenes?: LukkiInput['scenes']; spellScenes?: LukkiInput['scenes'] };
 let settings: Settings;
 const items: MarkerItem[] = [];
 let records = new MarkerRecords();
@@ -27,7 +28,16 @@ let failed = false;
 type PreparedTraps = ReturnType<typeof import('./trap-mounts').prepareTrapMounts>;
 let preparedTraps: Promise<PreparedTraps | undefined> | undefined;
 let spellFloor: ReturnType<typeof prepareSpellFloor> | undefined;
-let incoming: { request: Inputs; atlas: Settings['atlas']; work: ReturnType<typeof readScans> } | undefined;
+let incoming: { request: Inputs; atlas: Settings['atlas']; work: ReturnType<typeof readScans>;
+  terrain?: { grid: Terrain['grid']; ready: Promise<PreparedTraps | undefined> } } | undefined;
+
+
+function prepareMounts(grid: NonNullable<TrapInput['grid']>, scans: NonNullable<typeof incoming>) {
+  return Promise.all([scans.work, import('./trap-mounts')]).then(([{ projection }, api]) => {
+    if (projection.trapRows.length && worldKernel()?.trap_mounts)
+      return api.prepareTrapMounts(grid, scans.atlas, projection.positionView(), projection.trapRows);
+  }).catch(() => undefined);
+}
 
 async function readScans(source: Inputs, atlas: Settings['atlas']) {
   const groups: PackedMarkers['groups'] = [];
@@ -100,24 +110,28 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const work = readScans(data, atlas);
       void work.catch(() => {}); // Joined after the page validates its inventory.
       incoming = { request: data, work, atlas };
+    } else if (data.type === 'terrain') {
+      if (!incoming || incoming.request.skip || data.seed !== incoming.request.seed || incoming.terrain)
+        throw Error('Unexpected marker layout');
+      incoming.terrain = { grid: data.grid, ready: prepareMounts(data.grid, incoming) };
     } else if (data.type === 'start') {
       const atlas = data.atlas ?? incoming?.atlas ?? settings?.atlas;
       if (!atlas) throw new Error('Missing marker atlas');
       settings = { ...data, atlas };
+      preparedTraps = undefined;
+      if (data.useTerrain) {
+        if (!incoming?.terrain || settings.skipCreatures || settings.traps || data.seed !== incoming.request.seed ||
+            incoming.terrain.grid.worldSize !== data.worldSize)
+          throw Error('Mismatched marker layout');
+        settings.traps = { grid: incoming.terrain.grid };
+        preparedTraps = incoming.terrain.ready;
+      }
       spellFloor = settings.spells && prepareSpellFloor(settings.spells);
       void spellFloor?.catch(() => {}); // Joined at finish after scene masks arrive.
       if (settings.lukki?.layers.length || settings.traps) void prepareWorldKernel();
-      // Fetch these while projecting the groups. The finish step awaits
-      // the same modules only if it actually encounters a trap.
-      if (settings.traps) {
-        const loading = import('./trap-mounts');
-        const grid = settings.traps.grid;
-        if (incoming && grid) {
-          preparedTraps = Promise.all([incoming.work, loading]).then(([{ projection }, api]) => {
-            if (projection.trapRows.length && worldKernel()?.trap_mounts)
-              return api.prepareTrapMounts(grid, atlas, projection.positionView(), projection.trapRows);
-          }).catch(() => undefined);
-        } else void loading.catch(() => {});
+      if (settings.traps && !preparedTraps) {
+        if (incoming && settings.traps.grid) preparedTraps = prepareMounts(settings.traps.grid, incoming);
+        else void import('./trap-mounts').catch(() => {});
       }
       if (settings.traps?.archives) void import('./trap-archive').catch(() => {});
       // The ordinary page feed can write the same ordered table directly.

@@ -195,16 +195,22 @@ export async function readGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, cacheKey: string,
   onHeader?: (header: Readonly<T>, groups?: [string, number][]) => void,
   ahead?: ReadAhead<T>, saved?: PackedSnapshot<T>,
+  accepts?: (entry: Readonly<T>) => boolean,
 ): Promise<T | undefined> {
   const store = saved ? undefined : db.transaction(storeName, 'readonly').objectStore(storeName);
   const header = saved ? saved.header :
     await storage.read<Header<T> | undefined>(store!.get(key(cacheKey, -1)), GENERATION_READ_WAIT_MS);
   if (ahead && (!header?.nonce || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(header.nonce) ||
       header.pageItems !== PAGE_ITEMS || header.timestamp !== header.value?.timestamp)) return;
-  if (!header?.format) return store && storage.read<T | undefined>(store.get(cacheKey), GENERATION_READ_WAIT_MS);
+  if (!header?.format) {
+    const legacy = store && await storage.read<T | undefined>(store.get(cacheKey), GENERATION_READ_WAIT_MS);
+    return legacy && accepts && !accepts(legacy) ? undefined : legacy;
+  }
   if ((header.format !== FORMAT && header.format !== COMPACT) || header.value?.cacheKey !== cacheKey || !Array.isArray(header.arrays)
     || !Number.isSafeInteger(header.pageItems) || header.pageItems < 1) return;
   const value = header.value;
+  // Reject obsolete inputs before requesting POI pages or publishing a preview.
+  if (accepts && !accepts(value)) return;
   if (ahead && (header.arrays.length > 128 || !ahead.accepts(value) || !ahead.fits(header))) return;
   if (!value.poisByPW || !value.pixelScenesByPW) return;
   const counts = { poisByPW: new Map<string, number>(), pixelScenesByPW: new Map<string, number>() };

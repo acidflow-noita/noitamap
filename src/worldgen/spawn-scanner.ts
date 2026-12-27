@@ -213,7 +213,7 @@ function scanSites(rules: SiteRules, map: MapData, sites: SpawnSite[] | Projecte
     }
   }
 
-  visitTileSites(sites, ng, pw, plane, mode, visit);
+  visitTileSites(sites, ng, pw, plane, mode, visit, accept);
   // Explicit scene callbacks append to the current breadth-first wave.
   // Ordinary callbacks discovered inside those scenes run in the next wave.
   for (cycle = 1; scenes.length && cycle <= lastCycle; cycle++) {

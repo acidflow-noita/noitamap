@@ -81,7 +81,7 @@ export type DailyPotion = (seed: number, mode: string) => POI;
 
 export function appendStaticItems(pois: StaticItem[], seed: number, ng: number, shift: number, plane: number,
   mode: string, daily: boolean, perks: Perks, full: boolean, generate: GenerateWand,
-  dailyPotion: DailyPotion, settings: SceneOptions) {
+  dailyPotion: DailyPotion, settings: SceneOptions & { scanDate?: SceneOptions['date'] }) {
   const regular = ng === 0 && mode !== 'nightmare';
   const center = shift === 0 && plane === 0;
   if (center && regular) {
@@ -116,9 +116,9 @@ export function appendStaticItems(pois: StaticItem[], seed: number, ng: number, 
     }
   }
   if (ng !== 0) return;
-  // Regular starts use local calendar time. Daily potion rolls use the
-  // generator's calendar, which can be explicitly frozen by the native bake.
-  pois.push(rollStartingLoadout(seed, daily, mode, dailyPotion, daily ? settings.date : undefined));
+  // Native bakes retain the generator calendar. A regular scan captures
+  // local time once, while independent callers still default to local time.
+  pois.push(rollStartingLoadout(seed, daily, mode, dailyPotion, daily ? settings.date : settings.scanDate));
   if (mode === 'nightmare' && plane === 0) {
     for (const x of [703, 747, 791]) {
       const item = generate(seed, 0, x, -94, 'wand_level_02');

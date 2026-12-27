@@ -1,3 +1,4 @@
+import { retryVertex, singleEvaluation } from "./terrain-retry-shader";
 import { TERRAIN_FS, TERRAIN_VS } from "virtual:instant-terrain-shaders";
 import { linkTerrainProgram } from "./terrain-shader-program";
 
@@ -66,7 +67,7 @@ function initializeTerrainContext(renderer: any): boolean {
 export function prewarmTerrainShader(renderer: any): Promise<void> {
   const existing = pending.get(renderer);
   if (existing) return existing;
-  const warm = warmShader(renderer).finally(() => {
+  const warm = warmShader(renderer, renderer.directTerrain === true).finally(() => {
     // Keep only in-flight compilation. A restored context has no program and
     // must not reuse a resolved promise from the context it replaced.
     if (pending.get(renderer) === warm) pending.delete(renderer);
@@ -75,29 +76,40 @@ export function prewarmTerrainShader(renderer: any): Promise<void> {
   return warm;
 }
 
-async function warmShader(renderer: any) {
+async function warmShader(renderer: any, direct: boolean): Promise<void> {
   if (!initializeTerrainContext(renderer))
     throw new Error(renderer.failed || "WebGL2 unavailable");
   const gl = renderer.gl;
   if (renderer.program) return;
+  const sparse = direct && typeof navigator !== "undefined" &&
+    /\bWindows NT\b.*\bFirefox\/\d/.test(navigator.userAgent) &&
+    !/Android|iPhone|iPad|Mobile|Tablet|Windows Phone/i.test(navigator.userAgent) &&
+    typeof gl.drawArraysInstanced === "function" &&
+    gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096;
   const started = performance.now();
   const program = gl.createProgram();
   try {
     // We only arrive here on a new or restored context without a program.
-    await linkTerrainProgram(gl, program, TERRAIN_VS, TERRAIN_FS, { initializeCanvas: true });
+    const vertex = sparse ? retryVertex(TERRAIN_VS) : TERRAIN_VS;
+    const fragment = sparse ? singleEvaluation(TERRAIN_FS) : TERRAIN_FS;
+    await linkTerrainProgram(gl, program, vertex, fragment, { initializeCanvas: true });
     const uniforms: Record<string, any> = {};
-    for (const match of TERRAIN_FS.matchAll(
+    for (const match of (sparse ? vertex + "\n" + fragment : fragment).matchAll(
       /uniform\s+(?:(?:highp|mediump|lowp)\s+)?\w+\s+(\w+)\s*;/g,
     ))
       uniforms[match[1]] = gl.getUniformLocation(program, match[1]);
     const error = gl.getError();
     if (error)
       throw new Error(`Terrain shader warmup failed: 0x${error.toString(16)}`);
+    if (sparse && !(uniforms.u_retryTex && uniforms.u_retryBake &&
+        uniforms.u_retrySize && uniforms.u_retryLiquidStart))
+      throw new Error("Terrain support uniforms unavailable");
     renderer.program = program;
     renderer.uniforms = uniforms;
     renderer.shaderWarmupMs = performance.now() - started;
   } catch (error) {
     gl.deleteProgram(program);
+    if (sparse && !gl.isContextLost()) return warmShader(renderer, false);
     throw error;
   }
 }

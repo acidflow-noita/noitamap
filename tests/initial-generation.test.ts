@@ -122,7 +122,7 @@ it('starts the same-tab snapshot during revalidation without publishing a seed o
     const pending = start('m=dy&se=42&u=AQAAAAA');
     await Promise.resolve();
     const key = '42-sea_lava|p-';
-    expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function));
+    expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function), expect.any(String));
     expect(prepareScenePixelInputs).not.toHaveBeenCalled();
     expect(initTelescope).not.toHaveBeenCalled();
     expect(prewarmParallelWorlds).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ it('starts the exact NG+ read while controls load and passes the same pending sn
     return new Promise(resolve => { complete = resolve; });
   });
   await start('m=dngp&se=42&u=AQAAAAA&p=' + flags + '&ng=7');
-  expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function));
+  expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function), expect.any(String));
   await vi.waitFor(() => expect(initTelescope).toHaveBeenCalledExactlyOnceWith({ presentationOnly: true }));
   expect(fetchPreviousDailySeed).not.toHaveBeenCalled();
   expect(prewarmParallelWorlds).not.toHaveBeenCalled();
@@ -192,7 +192,7 @@ it('forwards a late header to its owner, including on a custom Nightmare seed', 
   await start('m=nightmare-dynamic-main-branch&se=0&u=none');
   const key = '0-|p-|nightmare-wang-v3|snowchasm-items-v1';
   expect(fetchDailySeed).not.toHaveBeenCalled();
-  expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function));
+  expect(read).toHaveBeenCalledExactlyOnceWith(key, expect.any(Function), expect.any(String));
   const notify = vi.fn();
   const restoring = takeInitialGeneration(viewer, beginDynamicRequest(), key)(key, notify);
   report({ seed: 0, gameMode: 'nightmare', ngPlus: 0 });
@@ -207,6 +207,22 @@ it('never reads if another request wins during Daily discovery or the viewer fal
   await pending;
   await startInitialGeneration(parseURL(), Promise.resolve({ osd: viewer, map: 'regular-main-branch' }), generationToken);
   expect(read).not.toHaveBeenCalled();
+});
+
+it('drops an early snapshot and its pending marker header if the season changes before handoff', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 26, 23, 59, 59));
+    read.mockImplementationOnce(async (_, notify) => { notify?.({ seed: 42, ngPlus: 0, skyStartedAt: 1 }); return {}; });
+    await start('m=dy&se=42');
+    expect(read).toHaveBeenCalledOnce();
+    vi.setSystemTime(new Date(2026, 11, 27));
+    const key = '42-all|p-', notify = vi.fn();
+    const selected = takeInitialGeneration(viewer, beginDynamicRequest(), key);
+    expect(selected).toBe(getCachedGeneration);
+    expect(await selected(key, notify)).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
 });
 
 it('discards the early snapshot for a different viewer, key or request owner', async () => {

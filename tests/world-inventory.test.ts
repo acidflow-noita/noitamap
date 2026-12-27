@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { assembleInventory, encodeInventory, sendInventoryPages, type WorldPacket } from '../src/telescope/world-inventory';
 import { assignPoiIds } from '../src/telescope/poi-ids';
-import { ProjectedMembers } from '../src/telescope/projected-members';
+import { visitProjection } from '../src/telescope/spawn-projection';
+import { InventoryEnemies, ProjectedMembers } from '../src/telescope/projected-members';
 import { GenerationBudget } from '../src/telescope/parallel-pipeline';
 import type { POI } from '../src/telescope/telescope-adapter';
 import { projectCompiledSearch } from '../src/telescope/compiled-search';
@@ -162,4 +163,52 @@ it('stops a unique label run when the source is invalid or replaced', () => {
   expect(table.repeatRun([-1, -1, 0], 2, 3)).toBe(2);
   expect(table.repeatRun([-1, -1, 1, 1, -1, 1], 2, 6)).toBe(4);
   expect(table.finish().groups).toEqual(Int32Array.of(-1, 1, 1, 1));
+});
+
+it('retains projected member order, offsets and biome remaps through packed pages and a short raw tail', async () => {
+  const indices = Uint32Array.of(3, 11, 11, 0x80000003, 2 << 16, 0, 0, 515, 0x80000403, (1 << 16) + 1, 0);
+  const jitter = new Float32Array(indices.buffer);
+  jitter[5] = 1.25; jitter[6] = -0.75; jitter[10] = 2.5;
+  const input = {
+    indices, slots: ['', 'vault'], species: ['sheep', 'rat'], biomes: ['snowcave', 'vault'],
+    rows: Int32Array.of(~0, 91, -21, 0, 1, 201, 100, 1, 1, 312, -20, 0),
+    compactEnemies: 'inventory' as const,
+  };
+  const rows: POI[] = [], reference: POI[] = [];
+  for (let i = 0; i < 342; i++) {
+    const shift = -35840 + i;
+    visitProjection(input, 0, shift, 0, site => {
+      expect(site.enemies).toBeUndefined();
+      rows.push({ type: 'item', item: 'wand', x: site.x, y: site.y });
+    }, group => rows.push(group));
+    reference.push({
+      type: 'enemies', items: [
+        { type: 'entity', entity: 'sheep', x: shift + 97.25, y: -14.75 },
+        { type: 'entity', entity: 'sheep', x: shift + 95.25, y: -16.75 },
+      ], x: shift + 91, y: -21, biome: 'vault', originalBiome: 'snowcave', originalX: shift + 91, originalY: -21,
+    }, { type: 'item', item: 'wand', x: shift + 201, y: 100 }, {
+      type: 'enemies', items: [{ type: 'entity', entity: 'rat', x: shift + 319.5, y: -12.5 }],
+      x: shift + 312, y: -20, biome: 'vault',
+    });
+  }
+  const { pages, transfer } = encodeInventory('-1,0', rows);
+  expect(pages).toHaveLength(2);
+  expect(Array.isArray(pages[0])).toBe(false);
+  expect(Array.isArray(pages[1])).toBe(true);
+  const ids = pages.map(preparePageIDs);
+  const packet = structuredClone({ pw: -1, count: rows.length, pages, ids, pixelScenes: [] }, { transfer });
+  await assignPoiIds({ '-1,0': reference }, new AbortController().signal);
+  const result = await assembleInventory([packet], () => {});
+  expect(result.poisByPW['-1,0']).toStrictEqual(reference);
+});
+
+it('keeps a repeated native group aliased when the raw page fallback is required', () => {
+  const group = new InventoryEnemies('rat', 1, Float32Array.of(0.25), 0, 17, 81, 'cave');
+  const { pages } = encodeInventory('0,0', Array(64).fill(group));
+  const raw = pages[0] as POI[];
+  expect(Array.isArray(raw)).toBe(true);
+  expect(raw[1]).toBe(raw[0]);
+  expect(raw[0]).not.toBeInstanceOf(InventoryEnemies);
+  expect(raw[0].items[0]).toMatchObject({ type: 'entity', entity: 'rat', x: 22.25, y: 86.25 });
+  expect(raw[0].id).toBe('d-pw_0_0_enemies_17_81_0');
 });

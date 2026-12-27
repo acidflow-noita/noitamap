@@ -1274,3 +1274,63 @@ it.each(['lost', 'absent reset', 'failed reset', 'oversize', 'mismatch', 'unclai
     if (eligible) expect(canvas.width).toBe(0);
   },
 );
+
+it('prepares the lower pass once after GPU submission without attaching or publishing an early frame', async () => {
+  const transition = await import('../src/telescope/transition-backdrop');
+  const prepare = vi.spyOn(transition, 'prepareTransitionBase');
+  const canvas = document.createElement('canvas');
+  let submit!: () => boolean, finish!: () => void;
+  const f = fixture(undefined, undefined, {
+    display: true, liveReady: () => true,
+    liveFrame: () => canvas,
+    openLive: start => { submit = start; return new Promise<boolean>(resolve => { finish = () => resolve(true); }); },
+  });
+  try {
+    f.draw();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(submit()).toBe(true);
+    f.draw(); f.draw(); await drain();
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(canvas.isConnected).toBe(false);
+    expect(f.firstPaint).not.toHaveBeenCalled();
+    expect(f.layer.source.canPresentTerrain()).toBe(false);
+    expect(restingSurfaces(f.drawer)).toBeUndefined();
+    finish(); await drain(); f.draw(); await drain();
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(canvas.isConnected).toBe(true);
+    expect(f.firstPaint).toHaveBeenCalledExactlyOnceWith(canvas);
+  } finally { prepare.mockRestore(); }
+});
+
+it.each(['aborted', 'disposed', 'fallback', 'failed', 'never submitted'])(
+  'never attaches a detached terrain or publishes it when the GPU opening is %s', async reason => {
+    const transition = await import('../src/telescope/transition-backdrop');
+    const prepare = vi.spyOn(transition, 'prepareTransitionBase');
+    const canvas = document.createElement('canvas');
+    let submit!: () => boolean, finish!: () => void;
+    let live = true;
+    const f = fixture(undefined, undefined, {
+      display: true, liveReady: () => live, liveFrame: () => canvas,
+      openLive: start => {
+        submit = start;
+        return new Promise<boolean>((resolve, reject) => {
+          finish = () => reason === 'failed' ? reject(new Error('driver failure')) :
+            resolve(reason === 'aborted' || reason === 'disposed');
+        });
+      },
+    });
+    try {
+      if (reason !== 'never submitted') expect(submit()).toBe(true);
+      if (reason === 'aborted') f.lifetime.abort();
+      if (reason === 'disposed') f.remove(f.item);
+      live = false;
+      finish(); await drain();
+      f.draw(); await drain();
+      expect(prepare).not.toHaveBeenCalled();
+      expect(canvas.isConnected).toBe(false);
+      expect(f.firstPaint).not.toHaveBeenCalled();
+      expect(f.layer.source.canPresentTerrain()).toBe(false);
+      expect(restingSurfaces(f.drawer)).toBeUndefined();
+    } finally { prepare.mockRestore(); }
+  },
+);

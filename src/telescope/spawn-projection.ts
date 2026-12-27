@@ -1,13 +1,13 @@
 import { isCompiledScan } from './scene-corners';
 import { worldKernel, type WorldKernel } from './world-kernel';
 import { enemyTables, type EnemyPlan } from './enemy-tables';
-import { ProjectedMembers } from './projected-members';
+import { InventoryEnemies, ProjectedMembers } from './projected-members';
 
 type Table = Record<string, readonly { funcName: string; active?: boolean }[]>;
 type Packet = { biomes: string[]; rows: Int32Array };
 type Biomes = { pixels: Uint32Array; heavenPixels: Uint32Array; hellPixels: Uint32Array };
 export type ProjectedSpawns = Packet & {
-  indices: Uint32Array; slots: string[]; species?: string[]; compactEnemies?: boolean;
+  indices: Uint32Array; slots: string[]; species?: string[]; compactEnemies?: boolean | 'inventory';
 };
 const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 const used = new WeakSet<WorldKernel>();
@@ -114,7 +114,7 @@ type Site = {
 
 /** The visitor consumes a site synchronously and never retains its row. */
 export function visitProjection(projection: ProjectedSpawns, plane: number, shiftX: number,
-  shiftY: number, visit: (row: Site) => void) {
+  shiftY: number, visit: (row: Site) => void, emit?: (row: InventoryEnemies) => void) {
   const { rows, biomes, indices, slots } = projection;
   const jitter = new Float32Array(indices.buffer, indices.byteOffset, indices.length);
   const site: Site = { sourceBiome: '', x: 0, y: 0, spawnFunctionIndex: 0,
@@ -122,6 +122,23 @@ export function visitProjection(projection: ProjectedSpawns, plane: number, shif
   const begin = plane < 0 ? 3 : indices[plane], end = indices[plane + 1];
   for (let p = begin; p < end; p++) {
     const tag = indices[p], i = ((tag & 0x7fffffff) >>> 9) * 4, flag = rows[i];
+    // Only the native direct bit proves the callback biome and the final
+    // biome agree. Wobbling edge probes and all ordinary callers still visit
+    // the scanner, which owns their remaps and scene recursion.
+    if (emit && projection.compactEnemies === 'inventory' && (tag & 0x80000000) && (tag & 1)) {
+      const word = indices[p + 1], count = word >>> 16;
+      const source = biomes[flag < 0 ? ~flag : flag], biome = slots[(tag >>> 1) & 255];
+      const entity = projection.species?.[word & 65535];
+      if (typeof source === 'string' && typeof biome === 'string' && biome &&
+          typeof entity === 'string' && count > 0 && count <= 16 && p + count + 1 < end) {
+        const x = rows[i + 1] + shiftX, y = rows[i + 2] + shiftY;
+        const row = new InventoryEnemies(entity, count, jitter, p + 2, x, y, biome);
+        if (source !== biome) { row.originalBiome = source; row.originalX = x; row.originalY = y; }
+        emit(row);
+        p += count + 1;
+        continue;
+      }
+    }
     site.sourceBiome = biomes[flag < 0 ? ~flag : flag];
     site.x = rows[i + 1] + shiftX;
     site.y = rows[i + 2] + shiftY;

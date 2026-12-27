@@ -10,6 +10,8 @@ export function queryLiquidMaterials(renderer: any, resources: { setPlane(plane:
     Math.abs(rect.x0) > 0x3fffffff || Math.abs(rect.y0) > 0x3fffffff || rect.w < 1 || rect.h < 1 || rect.w > 256 || rect.h > 256 ||
     rect.w !== rects[0].w || rect.h !== rects[0].h)) throw new Error('Invalid liquid material query');
   if (!renderer.engineReady || renderer.contextLost) return Promise.resolve(null);
+  if (renderer.uniforms?.u_retryTex)
+    for (const rect of rects) renderer.ensureTerrainSpan(rect.x0, rect.w);
   resources.setPlane(plane);
   const gl: WebGL2RenderingContext = renderer.gl;
   gl.useProgram(renderer.program);

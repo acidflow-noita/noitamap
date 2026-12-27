@@ -1,4 +1,6 @@
 import { provenance as sceneRevision } from "virtual:noitamap-telescope-asset-identity";
+import { getDateAndTime } from './worldgen/generation-settings';
+import { generationSeason, seasonalRevision } from './worldgen/generation-season';
 import { telescopeCacheKey } from "./telescope/cache-identity";
 import { warmMarkerWorker, discardMarkerWorker } from './telescope/marker-worker-client';
 import { sceneArtists, releaseSceneArtists } from './telescope/scene-art-client';
@@ -233,12 +235,14 @@ export function ensureSeedCached(seed: number, isDaily: boolean): Promise<boolea
   const gameMode = currentGameMode, ngPlus = currentNGPlus;
   const daily = isDaily && gameMode === "normal";
   const key = generationCacheKey(seed, `all${lightMode ? "|lm" : ""}|p-`, daily, gameMode, ngPlus);
-  const existing = pendingSeedCaches.get(key);
+  const calendar = getDateAndTime(), season = generationSeason(calendar);
+  const pendingKey = seasonalRevision(key, season);
+  const existing = pendingSeedCaches.get(pendingKey);
   if (existing) return existing;
 
   const run = (async (): Promise<boolean> => {
     try {
-      if (await getCachedGeneration(key)) return true;
+      if (await getCachedGeneration(key, undefined, season)) return true;
     } catch {
       /* cache read failed - fall through and regenerate */
     }
@@ -247,6 +251,7 @@ export function ensureSeedCached(seed: number, isDaily: boolean): Promise<boolea
       return generateDynamicMap({
         workerLayout: typeof Worker !== "undefined",
         seed,
+        calendar,
         ngPlus,
         dailySeed: daily,
         gameMode,
@@ -267,10 +272,10 @@ export function ensureSeedCached(seed: number, isDaily: boolean): Promise<boolea
       return false;
     })
     .finally(() => {
-      pendingSeedCaches.delete(key);
+      pendingSeedCaches.delete(pendingKey);
     });
 
-  pendingSeedCaches.set(key, run);
+  pendingSeedCaches.set(pendingKey, run);
   return run;
 }
 
@@ -347,13 +352,16 @@ async function runDynamicMapRequest(
   if (gameMode === "nightmare" && parseURL().dailySeed) updateURLWithSeed(seed, false);
   const ngPlus = gameMode === "nightmare" ? 0 : opts.ngPlus ?? 0;
   const modeChanged = currentGameMode !== gameMode || ngPlus !== currentNGPlus;
+  const calendar = getDateAndTime(), season = generationSeason(calendar);
+  const seasonChanged = !!lastResult?.tileLayers?.length && !!lastResult.calendar &&
+    generationSeason(lastResult.calendar) !== season;
   const changingWorld = currentSeed !== null && (modeChanged || seed !== currentSeed);
   if (modeChanged || seed !== currentSeed || !skySelectedAt) {
     skySelectedAt = Date.now();
   }
   const modeSky = skyMode(gameMode, ngPlus);
   clearOpeningCamera(viewer);
-  beginAltSeed(seed, gameMode, ngPlus);
+  beginAltSeed(seed, gameMode, ngPlus, calendar);
   opts.onMapReplacementStart?.();
   if (myToken !== generationToken) return null;
 
@@ -417,7 +425,7 @@ async function runDynamicMapRequest(
   // A daily button can leave a forced live preview of the very same seed.
   // Its baked/live route is part of presentation identity, not the geometry
   // cache key: the existing pixels must not suppress the baked-map probe.
-  if (!modeChanged && seed === currentSeed && unlockKey === currentUnlocksKey && isDaily === currentIsDaily
+  if (!modeChanged && !seasonChanged && seed === currentSeed && unlockKey === currentUnlocksKey && isDaily === currentIsDaily
     && currentAllowsBaked === !noBaked && dynamicRendered && hasDynamicOverlays()) {
     console.log(`[DynamicMap] Seed ${seed} is already active with same unlocks, skipping redundant render.`);
     // Still re-emit POIs so search is populated (it may have been cleared)
@@ -639,7 +647,7 @@ async function runDynamicMapRequest(
     } else {
     const instant = isInstantTerrainEnabled();
     const worldIdentity = (started?: number) => instant ? JSON.stringify([
-      telescopeCacheKey(cacheKey, true), sceneRevision, started ?? "legacy",
+      telescopeCacheKey(cacheKey, true), seasonalRevision(sceneRevision, season), started ?? "legacy",
     ]) : undefined;
     const skyStartedAt = skySelectedAt ?? Date.now();
     const worldCacheKey = worldIdentity(skyStartedAt);
@@ -658,9 +666,9 @@ async function runDynamicMapRequest(
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
     let restoreAllowed = true, cancelRestore: (() => void) | undefined, cancelPresentation: (() => void) | undefined;
-    const readGeneration = takeInitialGeneration(viewer, myToken, cacheKey);
+    const readGeneration = takeInitialGeneration(viewer, myToken, cacheKey, season);
     const cacheReady = ensureTelescopeCacheVersion().then(() => !instant
-      ? getCachedGeneration(cacheKey)
+      ? getCachedGeneration(cacheKey, undefined, season)
       : readGeneration(cacheKey, header => {
           if (header.seed !== seed || (header.gameMode ?? 'normal') !== gameMode || header.ngPlus !== ngPlus) return;
           recentScenes?.onGenerationHeader();
@@ -670,7 +678,7 @@ async function runDynamicMapRequest(
           startGraphics();
           cancelRestore = primeTerrainRestore(id, seed, signal);
           cancelPresentation = primeCachedPresentation(viewer, id, signal, header);
-        }));
+        }, season));
     const assetsReady = earlyInit
       ? earlyInit.then(failure => { if (failure) throw failure.error; })
       : prepareArtwork();
@@ -726,13 +734,14 @@ async function runDynamicMapRequest(
       t = performance.now();
       window.dispatchEvent(new CustomEvent("biomeGenerationProgress", { detail: { percentage: 0 } }));
       console.log(`[DynamicMap] Generating seed ${seed} (unlocks: ${unlocks ? unlocks.length + "/" + UNLOCK_KEYS.length : "all"})...`);
-      const generation = generateDynamicMap({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
+      const generation = generateDynamicMap({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, calendar, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
         onInventory: parallel ? inventory => { compiled = inventory; } : undefined,
         markerPorts: parallel ? (order, center) => (markerScans = connectMarkerScans(seed, center, order, signal))?.ports : undefined,
         onSceneBatch: parallel ? (layers, scenes) =>
           prepareWorldArtwork(layers, scenes, seed, () => myToken === generationToken, liveSwitch) : undefined,
         onTerrainReady: isInstantTerrainEnabled() && !bakedData?.probe.baked ? terrain => {
           if (myToken !== generationToken) return;
+          markerScans?.terrain(terrain);
           void prepareInstantTerrainResources({ ...terrain, worldCacheKey }, () => myToken === generationToken,
             { ...terrain, dailySeed: isDaily }).catch(error =>
             console.warn("[DynamicMap] Early terrain preparation unavailable:", error));
@@ -849,7 +858,10 @@ async function runDynamicMapRequest(
     }
     await backgroundReady;
     if (myToken !== generationToken) return null;
-    await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, cacheKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain, recentScenes, freshPages,
+    // The viewport PNG and approximate composites use a separate key from
+    // the world upload. Keep the live terrain pass on the same scan revision.
+    const renderKey = bakedDZIs ? cacheKey : seasonalRevision(cacheKey, season);
+    await renderGenerationResult(viewer as any, result, unlocks, isDaily, onFirstPaint, renderKey, bakedDZIs, bakedAlreadyPainted, bakedDecorations, false, runStarted, restoreTerrain, recentScenes, freshPages,
       parallel ? inventory : undefined);
     if (myToken !== generationToken) return null;
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);

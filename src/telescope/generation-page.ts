@@ -1,4 +1,4 @@
-import { ProjectedMembers } from './projected-members';
+import { InventoryEnemies, ProjectedMembers } from './projected-members';
 
 /** Most full-world pages are creature placements or scene rectangles. Each
  * common record uses nine 64-bit words. Positions retain their exact precision.
@@ -135,6 +135,7 @@ export function packGenerationPage(values: unknown[], world: string, offset: num
   };
   const packed = new Set<object>(), other: unknown[] = [];
   const children: number[] = [];
+  let pageToken: object | undefined;
   const prefix = 'd-pw_' + world.replaceAll(',', '_') + '_enemies_';
   for (let i = 0; i < values.length; ++i) {
     const row = values[i] as Record<string, unknown>, start = i * STRIDE;
@@ -142,7 +143,8 @@ export function packGenerationPage(values: unknown[], world: string, offset: num
       other.push(row);
       continue;
     }
-    if (packed.has(row)) return values;
+    const direct = generated && row instanceof InventoryEnemies;
+    if (direct ? !row.claim(pageToken ??= {}) : packed.has(row)) return values;
     if (!generated && row.imgData === null && typeof row.width === 'number' && typeof row.height === 'number'
         && typeof row.name === 'string' && typeof row.key === 'string' && typeof row.variantKey === 'string'
         && shape(row, SCENE)) {
@@ -158,15 +160,16 @@ export function packGenerationPage(values: unknown[], world: string, offset: num
     }
     // On a scan worker, canonical IDs are implicit in the immutable row's
     // final position. Only unusual records need their own ID strings here.
-    const projected = generated && row.items instanceof ProjectedMembers ? row.items : undefined;
+    const projected = direct ? row : generated && row.items instanceof ProjectedMembers ? row.items : undefined;
     if (row.type === 'enemies' && typeof row.biome === 'string' &&
         (projected || (Array.isArray(row.items) && Object.keys(row.items).length === row.items.length))) {
       const items = row.items as any[], original = typeof row.originalBiome === 'string';
+      const count = projected?.length ?? items.length;
       const id = generated ? '' : spawnID(prefix, row.x, row.y, offset + i);
       let valid = (!original || (typeof row.originalX === 'number' && typeof row.originalY === 'number'))
-        && items.length > 0 && items.length <= MAX_CHILDREN
-        && (generated ? shape(row, original ? RAW_ORIGINAL : RAW_SPAWN)
-          : shape(row, original ? ORIGINAL : SPAWN) && row.id === id);
+        && count > 0 && count <= MAX_CHILDREN
+        && (direct || (generated ? shape(row, original ? RAW_ORIGINAL : RAW_SPAWN)
+          : shape(row, original ? ORIGINAL : SPAWN) && row.id === id));
       for (let j = 0; valid && !projected && j < items.length; j++) {
         const child = items[j];
         valid = Object.hasOwn(items, j) && child?.type === 'entity' && typeof child.entity === 'string'
@@ -174,10 +177,10 @@ export function packGenerationPage(values: unknown[], world: string, offset: num
           && (generated ? shape(child, RAW_ENTITY) : shape(child, ENTITY) && child.id === childID(id, child.x, child.y, j));
       }
       if (valid) {
-        if (packed.has(items)) return values;
+        if (!direct && packed.has(items)) return values;
         if (projected) {
           const entity = intern(projected.entity);
-          if (items.length === 1) {
+          if (count === 1) {
             const delta = projected.offsets[projected.start];
             data[start] = 1 + entity;
             data[start + 3] = row.x + 5 + delta;
@@ -185,8 +188,8 @@ export function packGenerationPage(values: unknown[], world: string, offset: num
           } else {
             data[start] = GROUP;
             data[start + 3] = children.length;
-            data[start + 4] = items.length;
-            for (let j = 0; j < items.length; j++) {
+            data[start + 4] = count;
+            for (let j = 0; j < count; j++) {
               const delta = projected.offsets[projected.start + j];
               children.push(entity, row.x + 5 + delta, row.y + 5 + delta);
             }
@@ -217,7 +220,7 @@ export function packGenerationPage(values: unknown[], world: string, offset: num
           data[start + 7] = row.originalY as number;
         }
         data[start + 8] = intern(row.biome);
-        packed.add(row); packed.add(items);
+        if (!direct) { packed.add(row); packed.add(items); }
         continue;
       }
     }

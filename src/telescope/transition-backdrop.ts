@@ -11,6 +11,7 @@ type CreateUnderlay = (drawer: any) => Underlay | undefined;
 type Pass = {
   enable: (signal: AbortSignal, create?: CreateUnderlay) => () => void;
   defer: (publish: () => void) => boolean;
+  stage: (target: any, items: any[]) => void;
 };
 const installed = new WeakMap<object, Pass>();
 
@@ -64,6 +65,29 @@ export function rasterState(drawer: any, items: any[], update: boolean, lower = 
   return background ? { state, visibleSky } : undefined;
 }
 
+function baseState(drawer: any, base: any[], update: boolean) {
+  if (base.some((item, i) => item.opacity !== 1 || (i && !item.source?.__staticBackground) ||
+      item.source?.__seededSkyDetail || item.source?.__drawViewport || item._croppingPolygons ||
+      item.placeholderFillStyle || (item.compositeOperation && item.compositeOperation !== 'source-over'))) return;
+  const state = rasterState(drawer, base, update)?.state;
+  if (!state) return;
+  for (const item of base) for (const { tile } of item.lastDrawn) {
+    const b = tile.sourceBounds;
+    state.push(b?.x, b?.y, b?.width, b?.height, tile.hasTransparency);
+  }
+  return state;
+}
+function sameBase(prior: unknown[], next?: unknown[]) {
+  return next && prior.length === next.length && prior.every((value, i) => value === next[i]);
+}
+
+/** While the GL fence and artwork are pending, let CanvasDrawer paint its
+ * static layers on the incoming lower canvas. No pixels or storage are
+ * copied to the visible transition. Revalidate before drawing the sky. */
+export function prepareTransitionBase(drawer: any, target: any, items: any[]) {
+  installed.get(drawer)?.stage(target, items);
+}
+
 /** Install before terrain-display takes ownership of the drawer. Its
  * separate lower and upper passes always draw, as does the first map. */
 export function installTransitionBackdrop(viewer: any) {
@@ -78,7 +102,43 @@ export function installTransitionBackdrop(viewer: any) {
     underlay = undefined;
   };
   let previous: ReturnType<typeof rasterState>;
-  const reset = () => { previous = undefined; };
+  let staged: { target: any; state: unknown[]; count: number } | undefined;
+  const discard = () => {
+    staged?.target.canvas.removeEventListener('contextlost', discard);
+    staged?.target.canvas.removeEventListener('contextrestored', discard);
+    staged = undefined;
+  };
+  const reset = () => { previous = undefined; discard(); };
+  const stage = (target: any, items: any[]) => {
+    const { canvas, viewport } = drawer;
+    const pixels = canvas.width * canvas.height;
+    if (!owner || !previous?.visibleSky || staged || underlay?.visible ||
+        pixels < 1500000 || pixels > 8 * 1024 * 1024 || target.canvas.parentElement ||
+        (typeof document !== 'undefined' && document.hidden) || !target._drawTiles ||
+        viewport.getZoom(true) !== viewport.getZoom(false)) return;
+    const from = viewport.getCenter(true), to = viewport.getCenter(false);
+    if (from.x !== to.x || from.y !== to.y) return;
+    const count = items.findIndex(item => item.source?.__seededSkyDetail);
+    if (count < 2 || !items[0].source?.__seededSkyOverview) return;
+    const base = items.slice(0, count);
+    const start = baseState(drawer, base, true);
+    if (!start) return;
+    const request = owner;
+    try { draw.call(target, base); }
+    catch {
+      // A detached pass is optional. Clear any incomplete OSD drawing
+      // state and let the normal mounted draw produce the whole frame.
+      if (!target.canvas.parentElement) {
+        target.canvas.width = target.canvas.height = 1;
+        target.sketchCanvas = target.sketchContext = null;
+      }
+      return;
+    }
+    if (request !== owner || target.canvas.parentElement || !sameBase(start, baseState(target, base, false))) return;
+    staged = { target, state: start, count };
+    target.canvas.addEventListener('contextlost', discard);
+    target.canvas.addEventListener('contextrestored', discard);
+  };
   const enable = (signal: AbortSignal, create?: CreateUnderlay) => {
     owner?.cancel();
     underlay ??= create?.(drawer);
@@ -133,7 +193,13 @@ export function installTransitionBackdrop(viewer: any) {
     if (!owner || this !== drawer) {
       // The newly attached terrain display owns its own lower surface.
       if (underlay) releaseUnderlay();
+      const base = staged;
       if (owner) reset();
+      if (base && base.target === this && items.length >= base.count &&
+          sameBase(base.state, baseState(this, items.slice(0, base.count), true))) {
+        for (let i = base.count; i < items.length; i++) if (items[i].opacity !== 0) this._drawTiles(items[i]);
+        return;
+      }
       return draw.call(this, items);
     }
     if (reuse(items)) {
@@ -156,7 +222,7 @@ export function installTransitionBackdrop(viewer: any) {
   };
   drawer.canvas.addEventListener('contextrestored', reset);
   viewer.addHandler?.('before-destroy', releaseUnderlay);
-  installed.set(drawer, { enable, defer: publish => owner?.defer(publish) ?? false });
+  installed.set(drawer, { enable, stage, defer: publish => owner?.defer(publish) ?? false });
 }
 
 export function beginTransitionBackdrop(viewer: any, signal: AbortSignal, create?: CreateUnderlay) {

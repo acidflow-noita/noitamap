@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { generationCacheDB } from './helpers/generation-cache-db';
+import { generationSeason } from '../src/worldgen/generation-season';
 
 let idle: () => Promise<void>;
 let fixture: ReturnType<typeof generationCacheDB>;
@@ -16,7 +17,7 @@ function generated() {
     tileLayers: [{ biomeName: 'mine', buffer: new Uint8Array([9, 1]), validChunks: new Set(['2,3']),
       chunkBasePos: { x: 2, y: 3 } }],
     biomeData: { w: 70, h: 48, pixels: new Uint32Array(70 * 48).fill(453), orbs: [{ x: 4, y: 5 }] },
-    calendar: { month: 4, day: 8 },
+    calendar: { month: new Date().getMonth() + 1, day: new Date().getDate() },
     poisByPW: { '0,0': [{ type: 'chest', x: 13, y: 24,
       items: [{ type: 'wand', x: 14, y: 33, cards: ['LIGHT'], missing: undefined, value: NaN }] }] },
     pixelScenesByPW: { '0,0': [{ x: 0, y: 9, width: 5, height: 7, key: 'mine', name: 'mine', variantKey: 'v1' }] },
@@ -40,6 +41,79 @@ afterEach(() => {
   performance.clearMarks(used);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it.each([
+  [2, 14, 2, 14], [3, 29, 4, 4], [4, 30, 5, 1],
+  [6, 19, 6, 25], [8, 24, 8, 24], [12, 24, 12, 26],
+])('uses the same live POIs only within the event beginning %i/%i', async (month, day, endMonth, endDay) => {
+  const first = new Date(2026, month - 1, day, 12), last = new Date(2026, endMonth - 1, endDay, 12);
+  const before = new Date(2026, month - 1, day - 1, 12), after = new Date(2026, endMonth - 1, endDay + 1, 12);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(before);
+    expect(generationSeason()).toBe('');
+    await api.cacheGeneration(key, 42, generated());
+    vi.setSystemTime(first);
+    expect(generationSeason()).not.toBe('');
+    const notify = vi.fn();
+    expect(await api.getCachedGeneration(key, notify)).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+    await api.cacheGeneration(key, 42, generated());
+    vi.setSystemTime(last);
+    expect((await api.getCachedGeneration(key))?.calendar).toEqual({ month, day });
+    vi.setSystemTime(after);
+    expect(generationSeason()).toBe('');
+    const range = vi.spyOn(IDBKeyRange, 'bound');
+    expect(await api.getCachedGeneration(key, notify)).toBeNull();
+    expect(range).not.toHaveBeenCalled(); // No POI page requests.
+    expect(notify).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(['packed', 'full'])('does not publish a prior %s header across local Christmas midnight', async mode => {
+  if (mode === 'packed') vi.stubGlobal('navigator', { hardwareConcurrency: 8, maxTouchPoints: 0 });
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 26, 23, 59, 59));
+    await api.cacheGeneration(key, 42, mode === 'packed' ? packedWorld() : generated());
+    api.readAheadGeneration(previous(), new AbortController().signal);
+    await idle();
+    expect(marked(ready)).toBe(1);
+    vi.setSystemTime(new Date(2026, 11, 27));
+    const notify = vi.fn();
+    expect(await api.getCachedGeneration(key, notify)).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+    expect(marked(used)).toBe(0);
+    api.readAheadGeneration(previous(), new AbortController().signal);
+    await idle();
+    expect(marked(ready)).toBe(1); // A new idle read rejects the same stale entry.
+  } finally { vi.useRealTimers(); }
+});
+
+it('rejects a live scan stamped with an earlier page-load season by an older client', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 26, 23, 59));
+    await api.cacheGeneration(key, 42, { ...generated(), calendar: { month: 12, day: 23 } });
+    vi.setSystemTime(new Date(2026, 11, 27));
+    expect(await api.getCachedGeneration(key)).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it('keeps ordinary snapshots across days and published metadata on its original calendar', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 20, 12));
+    await api.cacheGeneration(key, 42, generated());
+    vi.setSystemTime(new Date(2026, 11, 27, 12));
+    expect((await api.getCachedGeneration(key))?.calendar).toEqual({ month: 12, day: 20 });
+    await api.cacheGeneration(key, 42, { ...generated(), tileLayers: [], dailySeed: true,
+      calendar: { month: 12, day: 26 } });
+    const notify = vi.fn();
+    expect((await api.getCachedGeneration(key, notify))?.calendar).toEqual({ month: 12, day: 26 });
+    expect(notify).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
 });
 
 it('hands one independent snapshot to one owner, preserving nested POIs, pixels and scene variants', async () => {
@@ -90,7 +164,8 @@ it('omits oversized preview hints without making ordinary cache restoration depe
 });
 
 it('checks the exact committed write, including a same-millisecond replacement in another tab', async () => {
-  vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+  const stamp = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(stamp);
   await api.cacheGeneration(key, 42, generated());
   api.readAheadGeneration(previous(), new AbortController().signal);
   await idle();

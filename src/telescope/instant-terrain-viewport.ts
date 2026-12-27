@@ -287,7 +287,7 @@ export function createInstantTerrainViewport(options: {
   let drawNumber = 0;
   let frame: Frame | undefined;
   let restoring = !!options.restoreFrame;
-  let directOpening = false;
+  let directOpening = false, submitted = false;
   let saved: Awaited<ReturnType<NonNullable<typeof options.openingFrame>>>;
   let savedVersion = 0, waitingForCamera = false, surfaceLost = false;
   function cameraPending(value: boolean) {
@@ -992,7 +992,7 @@ export function createInstantTerrainViewport(options: {
       markFirstDraw(current.canvas);
     }
     return current;
-  });
+  }, () => submitted && !painted && !saved && !destroyed && !failed && !signal.aborted);
   source.destroy = () => {
     if (destroyed) return;
     destroyed = true;
@@ -1041,7 +1041,11 @@ export function createInstantTerrainViewport(options: {
           osd.forceRedraw?.();
         }).catch(() => { /* A failed cache lookup does not affect the live path. */ });
       }
-      void options.openLive(() => !!prepareDisplay(vp)).then(direct => {
+      void options.openLive(() => {
+        submitted = !!prepareDisplay(vp);
+        return submitted;
+      }).then(direct => {
+        submitted = false;
         if (signal.aborted || destroyed || failed) return;
         if (direct || !painted) detachSaved();
         directOpening = direct;

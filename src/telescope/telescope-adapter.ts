@@ -7,6 +7,7 @@ import { bottomElevatorColumns } from "./terrain-elevator";
 import { changedNGPlusWalls } from "./terrain-metadata";
 import { changedNGPlusSurfaceCells } from "./ng-plus-surface-layout";
 import { loadWorldArt, type WorldArt } from '../worldgen/art';
+import { getDateAndTime } from '../worldgen/generation-settings';
 import { loadWorldScanner, applyWorldUnlocks } from '../worldgen/scanner';
 import { bindSceneInputs, getPixelSceneData } from './scene-inputs';
 export { getPixelSceneData, getPixelSceneImgElement, ensurePixelSceneData, getAllPixelSceneKeys,
@@ -145,6 +146,8 @@ export interface GenerateOptions {
   /** The layout already owns all materials at these final coordinates. */
   onSceneBatch?: (layers: TileLayer[], scenes: PixelScene[]) => void;
   seed: number;
+  /** Capture one local day for a live lookup and all of its scans. */
+  calendar?: ReturnType<typeof getDateAndTime>;
   /** A terrain patch retains the original sky clock independently of the game calendar. */
   skyStartedAt?: number;
   /** Obsolete background work stops at the existing task/checkpoint boundaries. */
@@ -395,6 +398,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   presentation?: Promise<unknown>): Promise<GenerationResult> {
   opts.signal?.throwIfAborted(); // A request can be cancelled while queued.
   const skyStartedAt = opts.skyStartedAt ?? Date.now();
+  const calendar = opts.calendar ?? getDateAndTime();
   const seed = opts.seed;
   const ngPlus = opts.ngPlus ?? 0;
   const dailySeed = opts.dailySeed ?? false;
@@ -411,6 +415,8 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
     const rules = await loadWorldScanner(useRenderPerfGeneration());
     opts.signal?.throwIfAborted();
     applyWorldUnlocks(rules, dailySeed, opts.unlocks);
+    // The page can stay open longer than the season in which its assets loaded.
+    art.updateSettings({}, calendar);
     return rules;
   };
 
@@ -436,7 +442,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   // from the compact asset pack while the main thread initializes, avoiding
   // hundreds of MB of main-thread structured cloning per seed.
   const basicInput = (pw: number) => ({
-    biomeData, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes: false, dailySeed,
+    biomeData, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes: false, dailySeed, calendar,
   });
   const baseRequest = (pw: number) => ({
     ...basicInput(pw), unlocks: dailySeed || opts.unlocks == null ? null : opts.unlocks, fullPixels: useRenderPerfGeneration(),
@@ -451,7 +457,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
   if (opts.workerLayout) {
     try {
       const input = { pw: 0, fullPixels: useRenderPerfGeneration(),
-        pixels: biomeData.pixels, w, h, seed, ngPlus, gameMode, prepareSnapshot: !!opts.onInventory };
+        pixels: biomeData.pixels, w, h, seed, ngPlus, gameMode, calendar, prepareSnapshot: !!opts.onInventory };
       if (compile) {
         const order = [0, ...backgroundWorlds];
         early = workerPool.startCompiledLayout(input, order.map(compileInput), opts.signal,
@@ -522,7 +528,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
       const eyes = eyeMessages(world);
       opts.onInventory(inventory);
       performance.mark?.('noitamap.world.compiled');
-      return { ...world, skyStartedAt, startingLoadoutVersion: 1, calendar: { ...art.appSettings.date },
+      return { ...world, skyStartedAt, startingLoadoutVersion: 1, calendar: { ...calendar },
         tileLayers, eyes, poisByPW: inventory.poisByPW, pixelScenesByPW: inventory.pixelScenesByPW };
     } catch (error) {
       opts.signal?.throwIfAborted();
@@ -589,7 +595,7 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
     seed,
     gameMode,
     dailySeed,
-    calendar: { ...art.appSettings.date },
+    calendar: { ...calendar },
     skyStartedAt,
     startingLoadoutVersion: 1,
     ngPlus,

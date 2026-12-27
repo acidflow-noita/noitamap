@@ -25,6 +25,8 @@
 
 import { generateDynamicMap, type GenerationResult } from "./telescope/telescope-adapter";
 import { assignPoiIds } from "./telescope/poi-ids";
+import { getDateAndTime } from "./worldgen/generation-settings";
+import { generationSeason } from "./worldgen/generation-season";
 import { limitMainWorldPOIs } from "./telescope/world-coverage";
 import { getUnlocksFromURL, getUrlUnlockKind } from "./unlocks";
 import { getSunUnlocks } from "./sun-unlocks";
@@ -52,15 +54,21 @@ let viewListeners: Array<(v: UnlockDescriptor) => void> = [];
 let lastSeedSeen: number | null = null;
 let lastMode: DynamicGameMode = "normal";
 let lastNGPlus = 0;
+let primaryCalendar: ReturnType<typeof getDateAndTime> | undefined;
 
 /** Bind speculative work to the requested seed before any network lookup or
  * primary generation wait. A completed same-seed variant remains reusable. */
-export function beginAltSeed(seed: number, gameMode: DynamicGameMode = "normal", ngPlus = 0): void {
-  if (lastSeedSeen === seed && lastMode === gameMode && lastNGPlus === ngPlus) return;
+export function beginAltSeed(seed: number, gameMode: DynamicGameMode = "normal", ngPlus = 0,
+  calendar?: ReturnType<typeof getDateAndTime>): void {
+  // Unlock toggles belong to the displayed generation, even if the user
+  // opens them after midnight. Only a new primary request can change season.
+  if (lastSeedSeen === seed && lastMode === gameMode && lastNGPlus === ngPlus &&
+      (!calendar || generationSeason(primaryCalendar) === generationSeason(calendar))) return;
   if (lastSeedSeen !== null) resetAltCache();
   lastSeedSeen = seed;
   lastMode = gameMode;
   lastNGPlus = ngPlus;
+  primaryCalendar = calendar ?? getDateAndTime();
 }
 
 /** True if the page was opened with a `?u=<base64>` URL parameter — i.e. the
@@ -246,6 +254,7 @@ function ensureVariant(seed: number, isDaily: boolean, desc: UnlockDescriptor): 
     ngPlus: lastNGPlus,
     gameMode: lastMode,
     dailySeed: isDaily,
+    calendar: primaryCalendar,
     unlocks: descriptorToUnlocks(desc),
     // Pillars track real achievements, independent of the spell-unlock toggle.
     pillarFlags: getPillarFlagsFromURL(),
@@ -321,6 +330,7 @@ export function resetAltCache(): void {
   pendingDescriptors.clear();
   readyListeners = [];
   lastSeedSeen = null;
+  primaryCalendar = undefined;
 }
 
 // Debug

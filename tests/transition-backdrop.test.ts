@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { beginTransitionBackdrop, installTransitionBackdrop, synchronizeSky } from '../src/telescope/transition-backdrop';
+import { beginTransitionBackdrop, installTransitionBackdrop, prepareTransitionBase, synchronizeSky } from '../src/telescope/transition-backdrop';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -211,4 +211,105 @@ it('disposes the transition once when the live terrain drawer takes over', () =>
   events.dispatchEvent(new Event('before-destroy'));
   expect(underlay.draw).toHaveBeenCalledOnce();
   expect(underlay.destroy).toHaveBeenCalledOnce();
+});
+
+function transitionLayers() {
+  const f = fixture();
+  const neutral = { ...f.item, source: { __seededSkyOverview: true } };
+  const oldSky = { ...f.item, source: { __seededSkyOverview: true, __seededSkyDetail: true }, compositeOperation: 'lighter' };
+  const sky = { ...oldSky, source: { ...oldSky.source } };
+  const hidden = { ...oldSky, opacity: 0 };
+  const entrance = { source: { __pixelScenes: true }, opacity: 1 };
+  const target = Object.assign(Object.create(f.drawer), {
+    canvas: Object.assign(new EventTarget(), { width: 1920, height: 1080 }),
+    context: { imageSmoothingEnabled: false, isContextLost: vi.fn(() => false) },
+    _drawTiles: vi.fn(),
+  });
+  const before = [neutral, f.item, oldSky];
+  const next = [neutral, f.item, hidden, sky, entrance];
+  Object.assign(f.drawer.viewport, { getCenter: () => ({ x: 0, y: 1 }) });
+  f.drawer.draw(before);
+  const stage = () => prepareTransitionBase(f.drawer, target, before);
+  return { ...f, target, next, before, neutral, sky, entrance, stage };
+}
+
+it('paints only neutral pixels on the detached lower canvas and always draws the actual sky and entrance', () => {
+  const f = transitionLayers();
+  const publish = vi.fn();
+  expect(synchronizeSky(f.viewer, publish)).toBe(true);
+  f.stage(); f.stage();
+  expect(f.draw).toHaveBeenCalledTimes(2);
+  expect(f.draw.mock.contexts[1]).toBe(f.target);
+  expect(f.draw).toHaveBeenLastCalledWith([f.neutral, f.item]);
+  expect(f.target._drawTiles).not.toHaveBeenCalled();
+  f.drawer.draw(f.before);
+  expect(publish).not.toHaveBeenCalled();
+  f.events.dispatchEvent(new Event('terrain-frame-ready'));
+  expect(publish).toHaveBeenCalledOnce();
+  f.drawer.draw.call(f.target, f.next);
+  expect(f.target._drawTiles.mock.calls).toEqual([[f.sky], [f.entrance]]);
+  expect(f.draw).toHaveBeenCalledTimes(2);
+  f.drawer.draw.call(f.target, f.next);
+  expect(f.draw).toHaveBeenCalledTimes(3);
+  expect(f.draw).toHaveBeenLastCalledWith(f.next);
+  f.release();
+});
+
+it.each(['changed pixels', 'changed tile', 'changed crop', 'pending tile', 'changed camera', 'resized',
+  'restore', 'lost', 'loss event', 'blend', 'replacement', 'other target', 'abort', 'new request', 'end', 'order', 'partial'])(
+  'falls back to the complete OSD pass after %s', reason => {
+    const f = transitionLayers();
+    f.stage();
+    expect(f.draw).toHaveBeenCalledTimes(2);
+    let next = f.next, target = f.target;
+    switch (reason) {
+      case 'changed pixels': f.drawer.getDataToDraw.mockReturnValue({}); break;
+      case 'changed tile': f.tile.cacheKey = 'new'; break;
+      case 'changed crop': Object.assign(f.tile, { sourceBounds: { width: 321 } }); break;
+      case 'pending tile': f.tile.processing = true; break;
+      case 'changed camera': f.area.x += 0.02; break;
+      case 'resized': target.canvas.width++; break;
+      case 'restore': target.canvas.dispatchEvent(new Event('contextrestored')); break;
+      case 'loss event': target.canvas.dispatchEvent(new Event('contextlost')); break;
+      case 'lost': target.context.isContextLost.mockReturnValue(true); break;
+      case 'blend': Object.assign(f.item, { compositeOperation: 'lighter' }); break;
+      case 'replacement': f.neutral.source = { ...f.neutral.source }; break;
+      case 'other target': target = Object.create(target); break;
+      case 'abort': f.controller.abort(); break;
+      case 'new request': beginTransitionBackdrop(f.viewer, new AbortController().signal); break;
+      case 'end': f.release(); break;
+      case 'order': next = [f.item, f.neutral, f.sky]; break;
+      case 'partial': f.item.opacity = 0.75; break;
+    }
+    f.drawer.draw.call(target, next);
+    expect(f.draw).toHaveBeenCalledTimes(3);
+    expect(f.draw).toHaveBeenLastCalledWith(next);
+    expect(f.target._drawTiles).not.toHaveBeenCalled();
+    f.release();
+  });
+
+it.each(['attached', 'moving', 'missing', 'overlay', 'retired', 'wrong size'])(
+  'leaves the detached painter untouched when %s', reason => {
+    const f = transitionLayers();
+    switch (reason) {
+      case 'attached': f.target.canvas.parentElement = {}; break;
+      case 'moving': Object.assign(f.drawer.viewport, { getCenter: (current: boolean) => ({ x: current ? 1 : 0, y: 0 }) }); break;
+      case 'missing': f.item.getFullyLoaded.mockReturnValue(false); break;
+      case 'overlay': Object.assign(f.item.source, { __drawViewport() {} }); break;
+      case 'retired': f.release(); break;
+      case 'wrong size': f.canvas.width = 310; break;
+    }
+    f.stage();
+    expect(f.draw).toHaveBeenCalledOnce();
+    f.release();
+  });
+
+it('does not retain any partial state if optional detached drawing fails', () => {
+  const f = transitionLayers();
+  f.draw.mockImplementationOnce(() => { throw new Error('allocation unavailable'); });
+  expect(f.stage).not.toThrow();
+  f.drawer.draw.call(f.target, f.next);
+  expect(f.draw).toHaveBeenLastCalledWith(f.next);
+  expect(f.target._drawTiles).not.toHaveBeenCalled();
+  f.release();
 });

@@ -1,3 +1,4 @@
+import { prepareTransitionBase } from './transition-backdrop';
 import { NavigationUnderlay } from './navigation-underlay';
 import type { InstantTerrainViewportPlan, ViewportTerrainBounds } from './instant-terrain-viewport';
 import { retirePainter, takePainter } from './settled-scenes';
@@ -16,7 +17,7 @@ export type MapSurfaces = {
   background: HTMLCanvasElement; terrain: HTMLCanvasElement; top: HTMLCanvasElement;
   transform: string; plan?: InstantTerrainViewportPlan;
 };
-type Display = { sources: Map<any, PrepareFrame>; snapshot?: DrawMapSurface; surfaces?: MapSurfaces; dispose: () => void };
+type Display = { sources: Map<any, { prepare: PrepareFrame; staging?: () => boolean }>; snapshot?: DrawMapSurface; surfaces?: MapSurfaces; dispose: () => void };
 const displays = new WeakMap<object, Display>();
 
 /** Capture the same ordered surfaces as the browser, in the drawer's pixel coordinates. */
@@ -40,6 +41,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   const sprites = !drawer.drawRaster && drawer.viewer ? new NavigationSprites(drawer.viewer) : undefined;
   const backdrop = sprites ? new NavigationUnderlay(below, background) : undefined;
   let terrain: TerrainSurface | undefined;
+  let attempted = false;
   let spriteDrawer: any;
   const restoreSprites = () => drawer.viewer?.forceRedraw();
   // Switching from a baked Daily creates a second 2D canvas below live
@@ -90,12 +92,24 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   // Keep one hook per drawer, including while an old seed and its replacement
   // coexist. Reuse the same lower and upper canvases for the whole generation.
   function draw(this: any, items: any[]) {
-    let index = items.length, frame: Frame | undefined;
+    let index = items.length, frame: Frame | undefined, staging = false;
     while (index-- > 0) {
       const item = items[index];
-      if (item.opacity > 0 && (frame = display.sources.get(item.source)?.(this.viewport, attach))) break;
+      const entry = item.opacity > 0 && display.sources.get(item.source);
+      if (!entry) continue;
+      frame = entry.prepare(this.viewport, attach);
+      if (frame) break;
+      staging ||= !!entry.staging?.();
     }
-    if (!frame) { if (terrain) hide(); return original.call(this, items); }
+    if (!frame) {
+      if (terrain) { staging = false; hide(); }
+      const result = original.call(this, items);
+      if (staging && !attempted && !backgroundLost && !background.parentElement) {
+        attempted = true;
+        prepareTransitionBase(drawer, below, items);
+      }
+      return result;
+    }
     const { plan, canvas, bounds } = frame;
     const vp = this.viewport;
     const point = (x: number, y: number) => {
@@ -178,12 +192,12 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
 
 /** Present the resident world through WebGL without a synchronous readback
  * into Canvas2D. OSD owns the camera and the order of all the map artwork. */
-export function installTerrainDisplay(osd: any, source: any, prepare: PrepareFrame) {
+export function installTerrainDisplay(osd: any, source: any, prepare: PrepareFrame, staging?: () => boolean) {
   const drawer = osd.drawer, top = drawer.canvas as HTMLCanvasElement | undefined;
   if (!top?.parentElement) return;
   const display = displays.get(drawer) ?? createDisplay(drawer, top);
   if (!display) return;
-  display.sources.set(source, prepare);
+  display.sources.set(source, { prepare, staging });
   return () => {
     display.sources.delete(source);
     if (!display.sources.size) display.dispose();

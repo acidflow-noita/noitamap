@@ -229,6 +229,22 @@ describe('POI refresh after background unlock generation', () => {
     expect(f.rebuildAltLayers).not.toHaveBeenCalled();
   });
 
+  it('retains the primary calendar for toggles and retires the old variant on a seasonal refresh', async () => {
+    const f = await fixture();
+    const day = { year: 2026, month: 12, day: 25, hour: 23, minute: 59, second: 59 };
+    f.beginAltSeed(92, 'normal', 0, day);
+    await f.prewarmAlt(92, false);
+    expect(generate.mock.calls[0][0].calendar).toEqual(day);
+    const first = f.getAltResult('none', 92);
+    expect(first).not.toBeNull();
+    f.beginAltSeed(92, 'normal', 0, { ...day, day: 26 });
+    expect(f.getAltResult('none', 92)).toBe(first);
+    f.beginAltSeed(92, 'normal', 0, { ...day, day: 27 });
+    expect(f.getAltResult('none', 92)).toBeNull();
+    await f.requestVariant('none');
+    expect(generate.mock.calls.at(-1)![0].calendar.day).toBe(27);
+  });
+
   it('cancels old prewarming before dispatch and stops its remaining descriptors', async () => {
     const f = await fixture('&u=AQAAAAA');
     const old = f.prewarmAlt(92, false);

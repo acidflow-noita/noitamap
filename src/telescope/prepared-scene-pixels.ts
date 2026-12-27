@@ -102,7 +102,7 @@ function image(record: ScenePixelRuns) {
 
 /** The painter consumes some visual pixels when tinting liquid cells. Each
  * request expands into a new buffer, leaving the shared pack immutable. */
-export function preparedArtLayer(key: string, kind: 'visual' | 'background', path: string, preserveAlpha: boolean) {
+export function preparedArtLayer(key: string, kind: 'visual' | 'background' | 'border', path: string, preserveAlpha: boolean) {
   const layer = ready?.[key]?.art?.[kind];
   if (!layer || layer.path !== path || layer.preserveAlpha !== preserveAlpha) return;
   try { return image(layer); }

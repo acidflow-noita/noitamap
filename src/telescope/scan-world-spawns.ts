@@ -2,20 +2,27 @@ import type { ProjectedSpawns } from "./spawn-projection";
 import { lowerPlaneSpawnInputs } from "./terrain-elevator";
 import type { POI, PixelScene } from "./telescope-adapter";
 
+type Calendar = ReturnType<typeof import('../worldgen/generation-settings').getDateAndTime>;
 type World = {
+  calendar?: Calendar;
   biomeData: any; tileSpawns: any[] | ProjectedSpawns; seed: number; ngPlus: number; pw: number; gameMode: string;
   perks: Record<string, unknown>; skipCosmeticScenes: boolean; dailySeed: boolean; elevatorColumns: number[];
 };
 type Scanner = {
+  updateSettings: (input: Record<string, unknown>, calendar: Calendar) => void;
   scanSpawnFunctions: (...args: any[]) => any; getSpecialPoIs: (...args: any[]) => POI[];
   addStaticPixelScenes: (...args: any[]) => any;
 };
 
 /** Scan the surface, sky and hell in RNG order for this horizontal world. */
 export async function scanWorldSpawns(
-  { biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns }: World,
-  { scanSpawnFunctions, getSpecialPoIs, addStaticPixelScenes }: Scanner, checkpoint?: () => Promise<void>,
+  { biomeData, tileSpawns, seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns, calendar }: World,
+  { scanSpawnFunctions, getSpecialPoIs, addStaticPixelScenes, updateSettings }: Scanner, checkpoint?: () => Promise<void>,
 ) {
+  // A local fallback shares settings with the renderer. Its first draw can
+  // refresh the clock during layout or a yield between vertical planes.
+  // Workers already own isolated settings and omit the local calendar here.
+  if (calendar) updateSettings({}, calendar);
   const scanResults = scanSpawnFunctions(biomeData, tileSpawns, seed, ngPlus, pw, 0, skipCosmeticScenes, perks, gameMode);
   const specialPOIs = getSpecialPoIs(biomeData, seed, ngPlus, pw, 0, perks, gameMode);
   const staticResults = addStaticPixelScenes(seed, ngPlus, pw, 0, biomeData, false, perks, dailySeed, gameMode);
@@ -35,6 +42,7 @@ export async function scanWorldSpawns(
   const verticalPois: POI[] = [];
   for (const pvt of [-1, 1]) {
     await checkpoint?.();
+    if (calendar) updateSettings({}, calendar);
     const vtSpecial = getSpecialPoIs(biomeData, seed, ngPlus, pw, pvt, perks, gameMode);
     if (vtSpecial && vtSpecial.length > 0) {
       verticalPois.push(...vtSpecial);

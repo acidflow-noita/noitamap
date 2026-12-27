@@ -268,3 +268,47 @@ it('retries a feed that did not receive every group in order', async () => {
   expect(workers.release).toHaveBeenCalledOnce();
   expect(value.items.length).toBeGreaterThan(512);
 });
+
+it.each(['same', 'replaced', 'skip', 'cancel'])('uses an early terrain grid only for its own scan (%s)', async action => {
+  const { setSkipCreatures } = await import('../src/skip-creatures');
+  setSkipCreatures(action === 'skip');
+  const result = world(), pages = sharePOIPages(result.poisByPW), controller = new AbortController();
+  result.tileLayers = [{ biomeName: 'crypt', buffer: new Uint8Array(3 * 8 * 8), validChunks: new Set(),
+    width: 8, minX: 0, minY: 0 }] as unknown as GenerationResult['tileLayers'];
+  const scans = api.connectMarkerScans(result.seed, result.worldCenter, [0, -1, 1], controller.signal)!;
+  scans.terrain({ ...result, seed: 123 });
+  expect(messages).toHaveLength(1);
+  scans.terrain(result);
+  scans.terrain(result);
+  expect(messages.filter(m => m.type === 'terrain')).toHaveLength(action === 'skip' ? 0 : 1);
+  if (action === 'cancel') {
+    controller.abort();
+    expect(terminate).toHaveBeenCalledOnce();
+    expect(scans.claim()).toBeUndefined();
+    for (const port of scans.ports) port.close();
+    return;
+  }
+  if (action === 'replaced') result.tileLayers = [...result.tileLayers];
+  await assignPoiIds(result.poisByPW, controller.signal);
+  for (const [index, [key, rows]] of Object.entries(result.poisByPW).entries()) {
+    const packet = [];
+    for (let i = 0; i < rows.length; i += PAGE_ITEMS) packet.push(pages(key, i));
+    const port = scans.ports[index];
+    port.onmessage = () => port.close();
+    port.postMessage({ seed: result.seed, pw: parseInt(key), pages: packet, count: rows.length });
+  }
+  const feed = api.startMarkerFeed(result, controller.signal, pages, undefined, scans);
+  scans.cancel();
+  await assignPoiIds(result.poisByPW, controller.signal, feed);
+  const first = await api.buildMarkerIndex(result, controller.signal, pages);
+  const begin = messages.find(m => m.type === 'start');
+  expect(!!begin.useTerrain).toBe(action === 'same');
+  expect(!!begin.traps?.grid).toBe(action === 'replaced');
+  const usual = await api.buildMarkerIndex(result, controller.signal, sharePOIPages(result.poisByPW));
+  expect(first.items).toStrictEqual(usual.items);
+  expect(first.table!.references).toStrictEqual(usual.table!.references);
+  expect(first.table!.coordinates).toStrictEqual(usual.table!.coordinates);
+  expect(new Uint8Array(first.index.data)).toStrictEqual(new Uint8Array(usual.index.data));
+  expect(terminate).not.toHaveBeenCalled();
+  controller.abort();
+});

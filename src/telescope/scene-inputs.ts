@@ -4,7 +4,6 @@ import { biomeShopVisualPath, isSkyOrHellRoom } from './terrain-metadata';
 import { roomMaterialPixels } from './scene-colors';
 import { decodePngToRgba } from './png-decode';
 import { joinScenePixelInputs, restorePreparedScenePixels } from './prepared-scene-pixels';
-import { useRenderPerfGeneration } from '../renderer_settings';
 
 let PIXEL_SCENE_DATA: any;
 let ensureScenePixels: any;
@@ -47,7 +46,10 @@ export async function ensurePixelSceneData(
   // Keep one-off room images temporary so the entire archive cannot expand.
   const room = isSkyOrHellRoom(key);
   const data = source && temporaryPixels && !biomeShopVisualPath(key) && !room ? { ...source } : source;
-  if (data && ensureScenePixels && useRenderPerfGeneration() && !ArrayBuffer.isView(data.imgElement)) {
+  // Only the full catalogue has a lazy material decoder. Its painting
+  // workers already load the verified runs, even though they have no
+  // window or renderer setting. Leave the original decoder as fallback.
+  if (data && ensureScenePixels && !ArrayBuffer.isView(data.imgElement)) {
     const pending = joinScenePixelInputs(); if (pending) await pending;
     restorePreparedScenePixels(key, data);
   }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
 import { createTerrainViewportCompositor, terrainViewportStrips, type TerrainViewportPlan } from '../src/telescope/terrain-viewport-compositor';
+import { createGPUViewportCompositor } from '../src/telescope/gpu-viewport-compositor';
 import { WORLD_HEIGHT, WORLD_TOP, type TerrainOwnership, type VerticalPlane } from '../src/telescope/terrain-policy';
 import type { StaticTerrainMask } from '../src/telescope/static-terrain-mask';
 
@@ -147,3 +148,55 @@ describe('atomic terrain viewport compositor', () => {
     compositor.dispose();
   });
 });
+
+it.each(['exact', 'incomplete', 'unpreserved', 'resize', 'drawing buffer', 'not mounted', 'new camera',
+  'intervening render', 'intervening present', 'other browser', 'initially mounted', 'other plan', 'lost'])(
+  'keeps only a preserved, unmodified first Firefox presentation when %s', async reason => {
+    const canvas = { width: 1, height: 1, isConnected: reason === 'initially mounted' };
+    const view = plan(0, 0, 3, 1);
+    const shaded = new Uint8Array([0, 0, 0, 0, 23, 101, 42, 128, 220, 194, 2, 255]);
+    const pixels = new Uint8Array(shaded.length);
+    const gl = {
+      MAX_TEXTURE_SIZE: 1, TEXTURE0: 2, TEXTURE_2D: 3,
+      DRAW_FRAMEBUFFER: 4, READ_FRAMEBUFFER_BINDING: 6, DRAW_FRAMEBUFFER_BINDING: 7,
+      COLOR_ATTACHMENT0: 8, NEAREST: 9, FRAMEBUFFER_COMPLETE: 10, drawingBufferWidth: 3, drawingBufferHeight: 1,
+      getParameter: (key: number) => key === 1 ? 4096 : null,
+      getContextAttributes: () => ({ preserveDrawingBuffer: reason !== 'unpreserved' }),
+      isContextLost: () => reason === 'lost' && canvas.isConnected,
+      createTexture: vi.fn(() => ({})), createFramebuffer: vi.fn(() => ({})),
+      bindFramebuffer() {}, framebufferTexture2D() {}, copyTexSubImage2D() {},
+      checkFramebufferStatus: vi.fn(() => reason === 'incomplete' ? 0 : 10),
+      drawArrays: vi.fn(() => pixels.set(shaded)),
+      activeTexture() {}, bindTexture() {}, texParameteri() {}, texImage2D() {}, clearBufferfv() {},
+      getUniformLocation() {}, uniform1i() {}, uniform2i() {}, uniform2f() {}, uniform1f() {},
+      viewport() {}, useProgram() {}, deleteFramebuffer() {}, deleteTexture() {},
+    };
+    const gpu = await createGPUViewportCompositor({ canvas, gl }, { owners: [], masks: [], center: 35 },
+      view, new AbortController().signal, { data: new Uint32Array(4), columns: 1, rows: 1, left: 0, top: 0 },
+      { program: {} as WebGLProgram });
+    const input = { setPlane() {}, render: vi.fn(() => canvas) };
+    vi.stubGlobal('navigator', { userAgent: reason === 'other browser' ? 'WebKit' : 'Windows Firefox/162' });
+    try {
+      gpu.present(input, view);
+      if (reason === 'intervening render') gpu.render(input, { ...view, x: 5000 });
+      if (reason === 'intervening present') gpu.present(input, { ...view, x: 5000 });
+      if (reason === 'resize') canvas.width++;
+      if (reason === 'drawing buffer') gl.drawingBufferHeight++;
+      canvas.isConnected = reason !== 'not mounted';
+      const next = reason === 'new camera' ? { ...view, x: 5000 } : reason === 'other plan' ? { ...view } : view;
+      gl.drawArrays.mockClear();
+      if (reason !== 'exact') pixels.fill(0);
+      if (reason === 'lost') {
+        expect(() => gpu.present(input, next)).toThrow('Terrain GPU context lost');
+        expect(gl.drawArrays).not.toHaveBeenCalled();
+        return;
+      }
+      expect(gpu.present(input, next)).toBe(canvas);
+      expect(pixels).toEqual(shaded);
+      expect(gl.drawArrays).toHaveBeenCalledTimes(reason === 'exact' ? 0 : 1);
+      if (reason === 'exact') {
+        gpu.present(input, view);
+        expect(gl.drawArrays).toHaveBeenCalledOnce();
+      }
+    } finally { vi.unstubAllGlobals(); gpu.dispose(); }
+  });

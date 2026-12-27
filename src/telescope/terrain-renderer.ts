@@ -249,7 +249,8 @@ export class GLTerrainRenderer {
     // Other passes reuse these texture units. Sampler assignments, however,
     // belong to the program and need only be issued after a new link.
     for (let i = 0; i < samplers.length; i++) {
-      const [name, key, fallback] = samplers[i];
+      const [name, key, fallback] = (u.u_retryTex && i === 1)
+        ? ['u_retryTex', 'retry', 'palette'] as const : samplers[i];
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, t[key] ?? t[fallback]);
       if (this.assigned !== program) gl.uniform1i(u[name], i);
@@ -269,10 +270,32 @@ export class GLTerrainRenderer {
     gl.uniform1f(u.u_surfacePhase, this.surfacePhase);
   }
 
+  /** The sparse domain is a performance optimization. The ordinary program
+   * can still sample every original texture after an unsupported request. */
+  useRegularTerrain() {
+    const { gl, program, uniforms } = this;
+    if (!program || !uniforms.u_retryTex) return;
+    const plane = gl.getUniform(program, uniforms.u_verticalPlane!);
+    const row = gl.getUniform(program, uniforms.u_liquidRow!);
+    const regular = link(gl);
+    this.program = regular.program;
+    this.uniforms = regular.uniforms;
+    gl.useProgram(regular.program);
+    gl.uniform1i(regular.uniforms.u_verticalPlane, plane);
+    gl.uniform1i(regular.uniforms.u_liquidRow, row);
+    gl.deleteProgram(program);
+  }
+
+  ensureTerrainSpan(x: number, length: number) {
+    // Include a conservative float32 camera rounding margin.
+    const limit = this.mapWidth * 1280 - 8;
+    if (this.uniforms.u_retryTex && !(x >= -limit && x + length < limit)) this.useRegularTerrain();
+  }
+
   render(view: View) {
     const { width, height, camX, camY, camZ, target } = view;
     if (!this.ready || width <= 0 || height <= 0 || !(camZ > 0)) return null;
-    const { gl, canvas, uniforms: u } = this;
+    const { gl, canvas } = this;
     if (!target && (canvas.width !== width || canvas.height !== height)) {
       canvas.width = width;
       canvas.height = height;
@@ -281,6 +304,8 @@ export class GLTerrainRenderer {
     // conversion. A crop changes gl_FragCoord, never the camera or zoom.
     const x = camX - ((view.sampleWidth ?? width) / 2) / camZ - this.centerPx + view.pw * 512 * this.mapWidth;
     const y = camY - ((view.sampleHeight ?? height) / 2) / camZ + WORLD_TOP + view.pwVertical * WORLD_HEIGHT;
+    if (this.uniforms.u_retryTex) this.ensureTerrainSpan(x + (view.sampleOffsetX ?? 0) / camZ, width / camZ);
+    const u = this.uniforms;
     const ix = Math.floor(x), iy = Math.floor(y), vx = target?.x ?? 0, vy = target?.y ?? 0;
     gl.viewport(vx, vy, width, height);
     if (!target) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }

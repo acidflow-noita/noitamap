@@ -36,6 +36,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('updates a reused scanner with each owning request’s frozen calendar', async () => {
+  const { send, modules } = await worker();
+  const update = vi.spyOn(modules, 'updateSettings');
+  const before = { year: 2026, month: 12, day: 26, hour: 23, minute: 59, second: 59 };
+  const after = { ...before, day: 27, hour: 0, minute: 0, second: 0 };
+  await send({ requestId: 1, prepareOnly: true, calendar: before });
+  await send({ requestId: 2, prepareOnly: true, calendar: after });
+  expect(update.mock.calls).toEqual([[expect.any(Object), before], [expect.any(Object), after]]);
+});
+
 it('runs Wang decoding alongside worker setup and joins the in-flight template exactly once', async () => {
   const { send, host, modules } = await worker();
   let loaded!: (image: object) => void, release!: () => void;

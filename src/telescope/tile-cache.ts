@@ -6,6 +6,7 @@ import { storage, STORE_NAME, RENDER_STORE_NAME, SCENE_BITMAP_STORE_NAME, MAX_AG
 import { warnCacheFailure } from "./cache-storage";
 import { serializeTileLayer, restoreTileLayer, type CachedTileLayer } from "./tile-layer-cache";
 import { telescopeCacheKey } from "./cache-identity";
+import { generationSeason } from '../worldgen/generation-season';
 import { obsoleteBakedSnapshot, snapshotRenderIds, snapshotWorldRenderIds } from "./baked-placements";
 import { readReportInventorySnapshot, type ReportInventorySnapshot } from "../report-inventory";
 import { generationMissing, expireGenerationCache, GENERATION_READ_WAIT_MS, matchesGenerationProof, readGenerationCache,
@@ -153,6 +154,19 @@ function discardPrevious() {
   clearTimeout(expire);
 }
 
+// Published snapshots contain metadata only. Their archived loadout and
+// encounter tables stay tied to the publication, regardless of the local day.
+function fitsSeason(entry: Readonly<CachedGeneration>, season = generationSeason()) {
+  if (!entry.tileLayers?.length || entry.bakedPublication) return true;
+  const c = entry.calendar;
+  // Older tabs saved the page's opening day even when a later scan used
+  // a different season. Discard ambiguous live records conservatively.
+  const saved = new Date(entry.timestamp);
+  return !!c && Number.isInteger(c.month) && c.month >= 1 && c.month <= 12 &&
+    Number.isInteger(c.day) && c.day >= 1 && c.day <= 31 && generationSeason(c) === season &&
+    Number.isFinite(saved.getTime()) && generationSeason({ month: saved.getMonth() + 1, day: saved.getDate() }) === season;
+}
+
 /** Read A once from its committed cache during idle time after B finished.
  * The caller owns neither the snapshot nor any of its mutable subobjects.
  * Never block a fast switch on a pending background read. */
@@ -174,6 +188,7 @@ export function readAheadGeneration(identity: PreviousGeneration, signal: AbortS
         accepts: header => header.seed === identity.seed && header.ngPlus === identity.ngPlus &&
           header.gameMode === identity.gameMode && header.skyStartedAt === identity.skyStartedAt &&
           header.isNGP === (identity.ngPlus > 0) && header.dailySeed === false && !header.bakedPublication &&
+          fitsSeason(header) &&
           Array.isArray(header.tileLayers) && header.tileLayers.length > 0 &&
           Array.isArray(header.parallelWorlds) && header.parallelWorlds.length > 1 &&
           header.biomeDataPixels instanceof ArrayBuffer && Number.isSafeInteger(header.timestamp) &&
@@ -311,10 +326,12 @@ type GenerationPreview = Pick<CachedGeneration, 'seed' | 'skyStartedAt' | 'gameM
  */
 export async function getCachedGeneration(cacheKey: string,
   onTerrain?: (identity: GenerationPreview) => void,
+  season = generationSeason(),
 ): Promise<any | null> {
   cacheKey = telescopeCacheKey(cacheKey);
   try {
     const db = await openDB();
+    const accepts = (entry: Readonly<CachedGeneration>) => fitsSeason(entry, season);
     const notify = (header: Readonly<CachedGeneration>, groups?: [string, number][]) => {
       if (!onTerrain || header.bakedPublication || !header.tileLayers?.length ||
           !(Date.now() - header.timestamp <= MAX_AGE_MS)) return;
@@ -345,7 +362,8 @@ export async function getCachedGeneration(cacheKey: string,
       discardPrevious();
       const owner = epoch;
       const store = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME);
-      if (await matchesGenerationProof(storage, store, cacheKey, snapshot.proof).catch(() => false) && owner === epoch) {
+      if (accepts('packed' in snapshot ? snapshot.packed.header.value : snapshot.entry) &&
+          await matchesGenerationProof(storage, store, cacheKey, snapshot.proof).catch(() => false) && owner === epoch) {
         if ('packed' in snapshot) {
           entry = await readGenerationCache(storage, db, STORE_NAME, cacheKey, notify, undefined, snapshot.packed);
         } else {
@@ -355,7 +373,8 @@ export async function getCachedGeneration(cacheKey: string,
         if (entry) performance.mark?.('noitamap.generation.previous-used');
       }
     }
-    entry ??= await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey, onTerrain && notify);
+    entry ??= await readGenerationCache<CachedGeneration>(storage, db, STORE_NAME, cacheKey, onTerrain && notify,
+      undefined, undefined, accepts);
 
     if (!entry || obsoleteBakedSnapshot(entry.bakedPublication)) return null;
     if (Date.now() - entry.timestamp > MAX_AGE_MS) {

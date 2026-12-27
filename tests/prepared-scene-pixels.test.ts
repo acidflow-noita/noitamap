@@ -4,6 +4,7 @@ import { encodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
 import { readMapAsset } from '../src/asset-transfer';
 
 const fixture = vi.hoisted(() => ({ fetch: vi.fn(), packs: { pixels: { url: '/pixels.bin.gz', scenes: 2, bytes: 0 } } }));
+vi.mock('../src/data-archive', () => ({ getDataZip: vi.fn() }));
 vi.mock('virtual:noitamap-scene-assets', () => ({ provenance: 'revision', packs: fixture.packs }));
 vi.mock('../src/telescope/immutable-assets', () => ({ immutableTelescopeAssets: {
   fetchBytes: async (...args: unknown[]) => {
@@ -24,6 +25,29 @@ beforeEach(() => { vi.resetModules(); fixture.fetch.mockReset(); });
 afterEach(() => vi.restoreAllMocks());
 
 describe('optional prepared scene pixels', () => {
+  it('paints from the material pack in a worker without a window and keeps catalogue copies temporary', async () => {
+    const bytes = pack();
+    fixture.fetch.mockResolvedValue(new Response(bytes.buffer as ArrayBuffer));
+    const { prepareScenePixelInputs } = await import('../src/telescope/prepared-scene-pixels');
+    await prepareScenePixelInputs(true);
+    const { bindSceneInputs, ensurePixelSceneData } = await import('../src/telescope/scene-inputs');
+    const original = { width: 8, height: 8, imgElement: null };
+    const readImage = vi.fn();
+    const ensureScenePixels = (scene: typeof original) => { if (!scene.imgElement) readImage(); };
+    bindSceneInputs({ PIXEL_SCENE_DATA: { one: original, absent: original }, ensureScenePixels }, {}, true);
+    vi.stubGlobal('window', undefined);
+    try {
+      const first = await ensurePixelSceneData('one');
+      expect(first.imgElement).toEqual(pixels);
+      expect(original.imgElement).toBeNull();
+      first.imgElement[0] = 0;
+      expect((await ensurePixelSceneData('one')).imgElement).toEqual(pixels);
+      expect(readImage).not.toHaveBeenCalled();
+      await ensurePixelSceneData('absent');
+      expect(readImage).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('coalesces loading, expands only requested scenes and preserves already loaded pixels', async () => {
     const bytes = pack(); fixture.fetch.mockResolvedValue(new Response(bytes.buffer as ArrayBuffer));
     const m = await import('../src/telescope/prepared-scene-pixels');

@@ -122,7 +122,7 @@ describe('URL seed request ownership', () => {
       const result = await pipeline.runDynamicMapFromURL({ viewer: {}, ngPlus: route.ngPlus });
       expect(result).toMatchObject({ seed, ngPlus: level, isNGP: true, worldSize: 64 });
       expect(generateDynamicMap).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ seed, gameMode: 'normal', ngPlus: level }));
-      expect(getCachedGeneration).toHaveBeenCalledWith(expect.stringContaining(`|ng-plus-${level}`));
+      expect(getCachedGeneration).toHaveBeenCalledWith(expect.stringContaining(`|ng-plus-${level}`), undefined, expect.any(String));
       if (slot) expect(probeBakedDZIs).toHaveBeenCalledExactlyOnceWith(slot, seed, undefined, expect.any(Function));
       else expect(probeBakedDZIs).not.toHaveBeenCalled();
     } finally { pipeline.clearDynamicMap({}); frame.mockRestore(); }
@@ -382,7 +382,7 @@ describe('URL seed request ownership', () => {
       vi.mocked(shouldUseBakedTerrain).mockReturnValue(true);
       await pipeline.runDynamicMap(today, false, { viewer: {}, gameMode: 'nightmare' });
       expect(generateDynamicMap).toHaveBeenCalledWith(expect.objectContaining({ seed: today, gameMode: 'nightmare', dailySeed: false }));
-      expect(getCachedGeneration).toHaveBeenCalledWith(expect.stringContaining('|nightmare'));
+      expect(getCachedGeneration).toHaveBeenCalledWith(expect.stringContaining('|nightmare'), undefined, expect.any(String));
       expect(vi.mocked(getCachedGeneration).mock.calls.at(-1)![0]).not.toBe(normal);
       expect(probeBakedDZIs).not.toHaveBeenCalled();
       expect(fetchDailySeed).not.toHaveBeenCalled();

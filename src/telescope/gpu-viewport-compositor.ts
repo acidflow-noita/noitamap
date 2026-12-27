@@ -325,7 +325,9 @@ export async function createGPUViewportCompositor(
       if (renderer.canvas.width !== plan.pixelWidth) renderer.canvas.width = plan.pixelWidth;
       if (renderer.canvas.height !== plan.pixelHeight) renderer.canvas.height = plan.pixelHeight;
     }
+    let detached: { plan: TerrainViewportPlan; texture: WebGLTexture; canvas: HTMLCanvasElement } | undefined;
     function begin(plan: TerrainViewportPlan) {
+      detached = undefined;
       if (disposed) throw new DOMException('Terrain view disposed', 'AbortError');
       if (plan.pixelWidth > maximum || plan.pixelHeight > maximum) throw new Error('Terrain viewport exceeds GPU capacity');
       // Resizing can synchronously wait for all prior GPU commands. Set up
@@ -444,6 +446,10 @@ export async function createGPUViewportCompositor(
       present(resources: Resources, plan: TerrainViewportPlan) {
         if (disposed) throw new DOMException('Terrain view disposed', 'AbortError');
         const cached = views.get(plan);
+        const mounted = detached?.plan === plan && detached.texture === cached?.texture &&
+          detached.canvas === renderer.canvas && renderer.canvas.isConnected === true;
+        detached = undefined;
+        if (mounted && gl.isContextLost()) throw new Error('Terrain GPU context lost');
         if (cached?.texture) {
           // An optional texture allocation can fail on low-memory adapters.
           // Only synchronize on a real return visit, once per retained view.
@@ -453,6 +459,15 @@ export async function createGPUViewportCompositor(
           }
           cached.checked = true;
           views.reserve(plan);
+          // Firefox can present the preserved default buffer from the original
+          // complete draw. A cached camera alone cannot prove that buffer is
+          // still current. Any intervening draw, resize or lost context must
+          // take the regular path. Keep WebKit's connected repaint intact.
+          if (mounted && renderer.canvas.width === plan.pixelWidth && renderer.canvas.height === plan.pixelHeight &&
+              gl.drawingBufferWidth === plan.pixelWidth && gl.drawingBufferHeight === plan.pixelHeight &&
+              gl.getContextAttributes()?.preserveDrawingBuffer && !gl.isContextLost()) {
+            return renderer.canvas as CanvasImageSource;
+          }
           sizeOutput(plan);
           return composite(plan, cached.texture);
         }
@@ -472,6 +487,8 @@ export async function createGPUViewportCompositor(
           gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, frameWidth, frameHeight);
         } catch { gl.deleteTexture(texture); views.remove(plan); return frame; }
         view.texture = texture;
+        if (renderer.canvas.isConnected === false && typeof navigator !== 'undefined' &&
+            /Windows.*Firefox\//.test(navigator.userAgent)) detached = { plan, texture, canvas: renderer.canvas };
         return frame;
       },
       async renderBitmap(resources: Resources, plan: TerrainViewportPlan, checkpoint: () => Promise<void>) {

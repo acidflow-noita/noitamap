@@ -293,3 +293,27 @@ it("releases a failed compilation and permits a successful retry", async () => {
   expect(gpu.gl.deleteShader).toHaveBeenCalledTimes(4);
   expect(gpu.renderer.program).not.toBeNull();
 });
+
+it.each([
+  ['Windows NT 10.0; Win64; x64', 'Firefox/145.0', true, true],
+  ['Windows NT 10.0; Win64; x64', 'Firefox/145.0', false, false],
+  ['Windows NT 10.0; Mobile', 'Firefox/145.0', true, false],
+  ['Windows NT 10.0; Tablet', 'Firefox/145.0', true, false],
+  ['Windows NT 10.0; Android', 'Firefox/145.0', true, false],
+  ['Linux x86_64', 'Firefox/145.0', true, false],
+  ['Windows NT 10.0', 'Chrome/145.0', true, false],
+] as const)('reserves the shader check for desktop direct terrain on %s %s (direct %s)',
+  async (system, browser, directTerrain, eligible) => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (' + system + ') ' + browser });
+    const gpu = renderer();
+    const getParameter = vi.fn(() => 16384);
+    Object.assign(gpu.gl, { getParameter, drawArraysInstanced: vi.fn() });
+    // The synthetic shader lacks the required expressions. Eligible programs
+    // must abandon the alternate link and still compile the ordinary one.
+    const page = { ...gpu.renderer, directTerrain };
+    await prewarmTerrainShader(page);
+    expect(getParameter).toHaveBeenCalledTimes(eligible ? 1 : 0);
+    expect(gpu.gl.deleteProgram).toHaveBeenCalledTimes(eligible ? 1 : 0);
+    expect(gpu.gl.linkProgram).toHaveBeenCalledOnce();
+    expect(page.uniforms?.u_verticalPlane).toBeTruthy();
+  });

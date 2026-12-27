@@ -7,7 +7,10 @@ import { applyFlatLiquidArt } from '../src/telescope/scene-liquid-art';
 import { flattenOpaqueLayers, type SceneArt } from '../src/telescope/scene-art-pack';
 import { decodeScenePixelRuns, encodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
 import { decodeScenePng, getScenePngIndex, exitCapsuleBackgrounds, resolveScenePath } from '../src/telescope/scene-png';
-import { biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout } from '../src/telescope/terrain-metadata';
+import { decodePngToRgba } from '../src/telescope/png-decode';
+import { GOLD_ROOM_KEY } from '../src/telescope/captured-gold-room';
+import { PIXEL_SCENE_BIOME_MAP } from '../src/worldgen/full-pools';
+import { NG_PLUS_WALL_TEXTURE, biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout } from '../src/telescope/terrain-metadata';
 
 const maxBytes = 256 * 1024;
 
@@ -46,7 +49,24 @@ type Paint = (name: string, source: Raw['imgElement'], biome: string) => Uint8Ar
  * Large or position-specific scenes stay on their ordinary painting path. */
 export async function prepareSceneArt(materials: Record<number, number>, paint: Paint) {
   const [index, zip] = await Promise.all([getScenePngIndex(), getDataZip()]);
-  return async (key: string, raw: Raw) => {
+  // Rolled fills reuse the same ornament and backdrop but change the
+  // material underneath. Keep both layers for those rooms even if their
+  // default artwork can be flattened into a single PNG.
+  const variants = new Set<string>();
+  type Lists = Record<string, readonly { name: string; color_material?: unknown }[] | undefined>;
+  for (const groups of Object.values(PIXEL_SCENE_BIOME_MAP) as Lists[]) {
+    for (const entries of Object.values(groups))
+      for (const entry of entries ?? []) if (entry.color_material) variants.add(entry.name);
+  }
+  return async (key: string, raw: Raw): Promise<SceneArt | undefined> => {
+    if (key === GOLD_ROOM_KEY) {
+      const file = zip?.file(NG_PLUS_WALL_TEXTURE);
+      if (file) {
+        const { data, width, height } = decodePngToRgba(await file.async('arraybuffer'));
+        const record = encode(data, width, height);
+        if (record) return { border: { ...record, path: NG_PLUS_WALL_TEXTURE, preserveAlpha: true } };
+      }
+    }
     const slash = key.indexOf('/'), biome = key.slice(0, slash), name = key.slice(slash + 1);
     if (slash < 1 || questMoonEffect(key) || pixelSceneConfig.skipNames.has(name) ||
         pixelSceneConfig.skipBiomes.has(biome) || key === 'general/orbroom' || biomeShopVisualPath(key) ||
@@ -84,7 +104,8 @@ export async function prepareSceneArt(materials: Record<number, number>, paint: 
           const pixels = decoded.palette ? convertIndexedToRgb(decoded) : decoded.data;
           if (decoded.width !== width || decoded.height !== height || pixels.length !== result.length ||
               pixels.some((v, i) => v !== result[i])) throw Error('Prepared scene PNG differs: ' + key);
-          return { flat: { width, height, bytes } };
+          const flat = { width, height, bytes };
+          return variants.has(name) ? { flat, background: art.background, visual: art.visual } : { flat };
         }
       }
     }

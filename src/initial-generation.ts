@@ -1,4 +1,5 @@
 import { prepareScenePixelInputs } from './telescope/prepared-scene-pixels';
+import { generationSeason, seasonalRevision } from './worldgen/generation-season';
 import { mayUseDirectTerrain } from './telescope/direct-terrain-capability';
 import { canRestoreOpeningTerrain, openingKey, primeOpeningCamera } from './telescope/opening-camera';
 import type { AppOSD } from './app_osd';
@@ -68,16 +69,18 @@ export function checkEditedSeed(viewer: object, seed: number) {
 }
 
 type ObserveTerrain = NonNullable<Parameters<typeof getCachedGeneration>[1]>;
-type Candidate = { token: number; key: string; read: typeof getCachedGeneration; expiry?: ReturnType<typeof setTimeout> };
+type Candidate = { token: number; key: string; season: ReturnType<typeof generationSeason>;
+  read: typeof getCachedGeneration; expiry?: ReturnType<typeof setTimeout> };
 const initial = new WeakMap<object, Candidate>();
 
 function startSnapshot(viewer: object, token: number, key: string, provisional = false) {
   let header: Parameters<ObserveTerrain>[0] | undefined, observer: ObserveTerrain | undefined;
+  const season = generationSeason();
   const pending = getCachedGeneration(key, identity => {
     header = identity;
     observer?.(identity);
-  });
-  const candidate: Candidate = { token: token + 1, key, read: (_, notify) => {
+  }, season);
+  const candidate: Candidate = { token: token + 1, key, season, read: (_, notify) => {
     if (header) notify?.(header);
     else observer = notify;
     return pending;
@@ -112,7 +115,7 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
     startSnapshot(opened.osd, token, started, true);
     // The foreground request can take ownership before the Daily probes
     // finish. Decode the matching camera now, without displaying it.
-    const hint = previousTerrainHint(telescopeCacheKey(started, true), sceneRevision);
+    const hint = previousTerrainHint(telescopeCacheKey(started, true), seasonalRevision(sceneRevision));
     if (hint) primeOpeningCamera(opened.osd, openingKey(hint.world));
   }
   if (mode === 'normal') {
@@ -149,7 +152,7 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
   }
   const key = cacheKey();
   if (mode === 'normal' && !level && !isLightMode() && useParallelPipeline()) {
-    const prior = preloadPreviousTerrain(seed, telescopeCacheKey(key, true), sceneRevision);
+    const prior = preloadPreviousTerrain(seed, telescopeCacheKey(key, true), seasonalRevision(sceneRevision));
     if (prior) {
       opened.osd.viewer?.staticBackgroundResidency?.prioritizeRestore?.();
       primeOpeningCamera(opened.osd, openingKey(prior));
@@ -167,7 +170,7 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
 
 /** An initial snapshot belongs to the first request only. A handoff, mode
  * change or other replacement must do its own lookup. */
-export function takeInitialGeneration(viewer: object, token: number, key: string) {
+export function takeInitialGeneration(viewer: object, token: number, key: string, season = generationSeason()) {
   const candidate = initial.get(viewer);
   initial.delete(viewer);
   clearTimeout(candidate?.expiry);
@@ -176,5 +179,6 @@ export function takeInitialGeneration(viewer: object, token: number, key: string
   clearTimeout(draft?.timer);
   if (!candidate && draft?.request === token && draft.key === key && draft.until && performance.now() < draft.until)
     return async () => null;
-  return candidate?.token === token && candidate.key === key ? candidate.read : getCachedGeneration;
+  return candidate?.token === token && candidate.key === key && candidate.season === season
+    ? candidate.read : getCachedGeneration;
 }

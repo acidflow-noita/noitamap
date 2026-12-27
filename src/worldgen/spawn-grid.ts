@@ -81,11 +81,11 @@ function passesAxis(position: number, offset: number) {
 /** The native packet has already passed the chunk and elevator gates.
  * A single temporary row is sufficient for ordinary, unprojected sites. */
 export function visitTileSites(sites: SpawnSite[] | ProjectedSpawns, ng: number, pw: number, plane: number,
-  mode: string, visit: (site: ScanSite) => void) {
+  mode: string, visit: (site: ScanSite) => void, emit?: (row: POI) => void) {
   const width = getWorldSize(ng > 0, mode);
   const dx = pw * (width * 512 - (ng > 0 || mode === 'nightmare' ? 8 : 0));
   const dy = plane * PLANE_STRIDE;
-  if (!Array.isArray(sites)) return visitProjection(sites, plane, dx, dy, visit);
+  if (!Array.isArray(sites)) return visitProjection(sites, plane, dx, dy, visit, emit);
   const row: ScanSite = { sourceBiome: '', x: 0, y: 0, spawnFunctionIndex: 0, openPath: undefined, fromPixelScene: false };
   for (const site of sites) {
     const x = site.x + dx, y = site.y + dy;

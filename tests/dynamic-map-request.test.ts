@@ -44,7 +44,7 @@ describe('dynamic map request invalidation before daily lookup', () => {
     const daily = pendingSeed(), onMapReplacementStart = vi.fn(), onLoadingChange = vi.fn();
     vi.mocked(fetchDailySeed).mockReturnValueOnce(daily.promise);
     const pending = runDynamicMap(42, false, { viewer: {}, onMapReplacementStart, onLoadingChange });
-    expect(beginAltSeed).toHaveBeenCalledWith(42, 'normal', 0);
+    expect(beginAltSeed).toHaveBeenCalledWith(42, 'normal', 0, expect.objectContaining({ day: expect.any(Number) }));
     expect(vi.mocked(beginAltSeed).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(fetchDailySeed).mock.invocationCallOrder[0]);
     expect(onMapReplacementStart).toHaveBeenCalledOnce();
@@ -155,6 +155,31 @@ describe('independent live-map startup work', () => {
       pages.resolve();
       expect(await opening).toBeNull();
       expect(renderGenerationResult).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('refreshes the same live seed and its marker identity only on a local seasonal boundary', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
+      vi.mocked(hasDynamicOverlays).mockReturnValue(true);
+      vi.mocked(fetchDailySeed).mockResolvedValue(100);
+      vi.mocked(generateDynamicMap).mockImplementation(async ({ seed, calendar, skyStartedAt }) =>
+        ({ ...generated, seed, calendar, skyStartedAt }));
+      const viewer = {};
+      vi.setSystemTime(new Date(2026, 11, 25, 12));
+      const first = await runDynamicMap(195331, false, { viewer });
+      vi.setSystemTime(new Date(2026, 11, 26, 23, 59));
+      expect(await runDynamicMap(195331, false, { viewer })).toBe(first);
+      vi.setSystemTime(new Date(2026, 11, 27));
+      const next = await runDynamicMap(195331, false, { viewer });
+      expect(next?.calendar).toMatchObject({ month: 12, day: 27 });
+      expect(first?.worldCacheKey).toBeDefined();
+      expect(next?.worldCacheKey).not.toBe(first?.worldCacheKey);
+      const frames = vi.mocked(renderGenerationResult).mock.calls;
+      expect(frames[0][5]).not.toBe(frames[1][5]);
+      expect(next?.skyStartedAt).toBe(first?.skyStartedAt);
+      expect(generateDynamicMap).toHaveBeenCalledTimes(2);
     } finally { vi.useRealTimers(); }
   });
 

@@ -356,6 +356,7 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps, coordinate?: LinkCoord
           if (!replacement || replacement.gl.isContextLost()) throw new Error('Lost startup WebGL context');
           probe = slot.probe = replacement;
         }
+        probe.directTerrain = true;
         slot.linkingLimit = probe.gl.getParameter(probe.gl.MAX_TEXTURE_SIZE);
         publishLimit(slot.linkingLimit);
         if (coordinate && !probe.gl.getExtension?.('KHR_parallel_shader_compile')) {
@@ -825,7 +826,7 @@ export async function prepareInstantTerrain(
         resourceMs: plane === 0 ? base.resourceMs : 0,
         shaderWarmupMs: base.shaderWarmupMs,
         gl: base.renderer?.gl,
-        program: base.renderer?.program,
+        get program() { return base.renderer?.program; },
         setPlane(value: VerticalPlane) {
           if (value !== -1 && value !== 0 && value !== 1)
             throw new Error("Invalid terrain plane");

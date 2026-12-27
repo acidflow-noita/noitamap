@@ -45,6 +45,8 @@ import {
   getWorldSize,
 } from "noita-telescope-full-pixels/utils.js";
 import { prewarmTerrainShader } from "./terrain-shader-prewarm";
+import { checkTerrainArithmetic } from "./terrain-retry-witness";
+import { retryPlan, bakeTerrainRetries, stackedChunk } from "./terrain-retry-field";
 import { setTerrainPlane } from "./instant-terrain-plane";
 import type { VerticalPlane } from "./terrain-policy";
 import { createPlaneOwnership } from './terrain-policy';
@@ -300,7 +302,9 @@ export class SharedInstantTerrainResources {
               });
         const textures = {
           indirection: own(createIndirectionTexture(gl, indirection)),
-          chunk: own(createChunkTexture(gl, legacy)),
+          chunk: own(createChunkTexture(gl, renderer.uniforms?.u_retryTex
+            ? { width, height: BIOME_MAP_HEIGHT * 2, chunk: stackedChunk(legacy.chunk, legacy.fg) }
+            : legacy)),
           fg: own(createForegroundTexture(gl, legacy)),
           fgMat: own(
             createFillMaterialTexture(
@@ -328,6 +332,31 @@ export class SharedInstantTerrainResources {
       this.setPlane(0);
       if (!renderer.engineReady || gl.getError())
         throw new Error("Shared terrain resources unavailable");
+      if (renderer.uniforms?.u_retryTex) {
+        try {
+          if (renderer.centerPx !== width * 256 || BIOME_MAP_HEIGHT !== 48) throw Error('Unsupported map geometry');
+          const field = retryPlan({ columns: width, chunks: engine.chunk, table: liquids.data,
+            tableWidth: liquids.width, liquidRow: liquids.liquidRow, maxSize: maxTextureSize(gl) });
+          checkTerrainArithmetic(renderer);
+          const retry = own(bakeTerrainRetries({
+            field, renderer, activate: plane => { this.setPlane(plane); return renderer.textures; },
+          }));
+          for (const layer of this.planes.values()) layer.textures.retry = retry;
+          this.commonUploads++;
+        } catch {
+          current();
+          // Setup may abort before its own error check (e.g. an incomplete
+          // renderbuffer after allocation failure). The original textures
+          // passed getError() above. Keep their fallback check separate.
+          for (let i = 0; i < 8 && gl.getError(); i++) {
+            if (gl.isContextLost()) throw Error("Shared terrain context lost");
+          }
+          renderer.useRegularTerrain();
+          this.liquidUniform = renderer.uniforms.u_liquidRow;
+        }
+        this.setPlane(0);
+        if (!renderer.engineReady || gl.getError()) throw Error('Terrain support initialization failed');
+      }
       renderer.buildMs = performance.now() - started;
       this.builds++;
       return true;
@@ -350,7 +379,7 @@ export class SharedInstantTerrainResources {
     this.renderer.engineChunkModes = resources.chunks;
     this.renderer.engineChunkWidth = this.renderer.mapWidth;
     setTerrainPlane(this.renderer, plane);
-    this.renderer.gl.uniform1i(this.liquidUniform, this.liquidRow);
+    this.renderer.gl.uniform1i(this.renderer.uniforms?.u_liquidRow ?? this.liquidUniform, this.liquidRow);
   }
 
   render(view: any) {

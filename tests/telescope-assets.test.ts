@@ -92,7 +92,9 @@ describe("repaired asset paths use real authored pixels", () => {
       const file = await readTelescopeAsset(path);
       expect(file, path).not.toBeNull();
       const bytes = await file!.arrayBuffer();
-      expect(new Uint8Array(bytes), path).toEqual(expected);
+      // Comparing typed arrays recursively can spend most of this archive test
+      // enumerating numeric keys. Compare every compressed byte in one pass.
+      expect(Buffer.from(bytes).equals(expected), path).toBe(true);
       const image = decodePngToRgba(bytes);
       expect(image.width * image.height, path).toBeGreaterThan(1);
     }
@@ -145,7 +147,7 @@ describe("repaired asset paths use real authored pixels", () => {
       const bytes = await (
         await getFromZipFirst(`../data/pixel_scenes/${path}`)
       ).arrayBuffer();
-      expect(new Uint8Array(bytes), path).toEqual(expected);
+      expect(Buffer.from(bytes).equals(expected), path).toBe(true);
       const image = decodePngToRgba(bytes),
         record = metadata[`general/${name}`];
       expect([image.width, image.height], path).toEqual([

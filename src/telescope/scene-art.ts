@@ -7,7 +7,7 @@ import { pitPart, pitBackground } from './nightmare-lava-pit';
 import { applyFlatLiquidArt } from './scene-liquid-art';
 import { encodeSceneBitmap } from './scene-bitmap-storage';
 import { GOLD_ROOM_KEY, GOLD_ROOM_REPAIR_KEY, capturedGoldRepairPixels } from './captured-gold-room';
-import { biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout } from './terrain-metadata';
+import { NG_PLUS_WALL_TEXTURE, biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout } from './terrain-metadata';
 import { decodePngToRgba } from './png-decode';
 import { getPixelSceneImgElement, ensurePixelSceneData, recolorPixelSceneForBiome, recolorPixelScene,
   MATERIAL_COLOR_CONVERSION } from './scene-inputs';
@@ -109,10 +109,14 @@ export async function compositeSceneBitmap(
   }
   if (key === GOLD_ROOM_REPAIR_KEY) {
     const raw = await ensurePixelSceneData(GOLD_ROOM_KEY, { art: false });
-    const file = (await getDataZip('render'))?.file('data/materials_gfx/rock_hard_border.png');
-    if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement) || !file)
+    let texture: import('./terrain-backgrounds').TerrainTexture | undefined =
+      preparedArtLayer(GOLD_ROOM_KEY, 'border', NG_PLUS_WALL_TEXTURE, true);
+    if (!texture) {
+      const file = (await getDataZip('render'))?.file(NG_PLUS_WALL_TEXTURE);
+      if (file) texture = decodePngToRgba(await file.async('arraybuffer'));
+    }
+    if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement) || !texture)
       throw new Error('Missing captured gold room repair data');
-    const texture = decodePngToRgba(await file.async('arraybuffer'));
     const pixels = capturedGoldRepairPixels(raw, texture, { ...scene, x: scene.x ?? 0, y: scene.y ?? 0 });
     const canvas = new OffscreenCanvas(scene.width, scene.height);
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -120,8 +124,10 @@ export async function compositeSceneBitmap(
     image.data.set(pixels);
     ctx.putImageData(image, 0, 0);
     const bitmap = await createImageBitmap(canvas);
+    // The published bitmap is independent of the canvas used for storage.
+    publish?.(bitmap, scene.width, scene.height, 'composite');
     let blob: Blob | null = null;
-    try { blob = await encodeSceneBitmap(ctx); }
+    try { if (!config.imageOnly) blob = await encodeSceneBitmap(ctx); }
     catch (error) { console.warn("[OSD Bridge] Scene encoding failed:", key, error); }
     canvas.width = canvas.height = 0;
     return { bitmap, blob, width: scene.width, height: scene.height, kind: 'composite' };
@@ -179,7 +185,7 @@ export async function compositeSceneBitmap(
       const { paintSceneEdges } = await import('./scene-material-edges');
       await paintSceneEdges(image.data, placed, source, await world());
     }
-    if ((publish || config.imageOnly) && !bgData) midPixels = image;
+    if (publish || (config.imageOnly && !bgData)) midPixels = image;
     else midBitmap = await createImageBitmap(image);
   } else if (wantMid && waterCave) {
     // Always use the raw source, not a legacy scene instance's flat recolor.
@@ -188,7 +194,9 @@ export async function compositeSceneBitmap(
     const { paintWaterCaveScene } = await import('./watercave-scene');
     const pixels = await paintWaterCaveScene({ ...scene, x: scene.x ?? 0, y: scene.y ?? 0 },
       { data: raw.imgElement, width: raw.width, height: raw.height, skipEdgeTextures: raw.skipEdgeTextures }, wantBg, await world?.());
-    midBitmap = await imgElementToBitmap(pixels, raw.width, raw.height);
+    if (publish && (pixels instanceof Uint8Array || pixels instanceof Uint8ClampedArray))
+      midPixels = new ImageData(sceneBitmapColors(pixels), raw.width, raw.height);
+    else midBitmap = await imgElementToBitmap(pixels, raw.width, raw.height);
   } else if (wantMid) {
     const arr =
       scene.imgElement instanceof Uint8Array || scene.imgElement instanceof Uint8ClampedArray ? scene.imgElement : null;
@@ -225,7 +233,9 @@ export async function compositeSceneBitmap(
         recolored = baseImg;
         console.warn('[OSD Bridge] Failed to recolor pixel scene:', scene.key, e);
       }
-      midBitmap = await imgElementToBitmap(recolored, scene.width, scene.height);
+      if (publish && (recolored instanceof Uint8Array || recolored instanceof Uint8ClampedArray))
+        midPixels = new ImageData(sceneBitmapColors(recolored), scene.width, scene.height);
+      else midBitmap = await imgElementToBitmap(recolored, scene.width, scene.height);
     } else if (scene.imgElement) {
       midBitmap = await imgElementToBitmap(scene.imgElement, scene.width, scene.height);
     }
@@ -270,20 +280,24 @@ export async function compositeSceneBitmap(
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.imageSmoothingEnabled = false;
 
-  let bgBmp: ImageBitmap | null = null;
-  let visBmp: ImageBitmap | null = null;
-  if (bgData) {
-    bgBmp = await createImageBitmap(bgData);
-    ctx.drawImage(bgBmp, 0, 0);
-  }
-  // On a new transparent canvas these are already the first layer's
-  // exact RGBA bytes. No intermediate bitmap or decode task is needed.
-  if (midPixels) ctx.putImageData(midPixels, 0, 0);
+  // The worker already has the original pixels. A draw onto another CPU
+  // surface avoids round trips to the main thread for each layer. Keep
+  // source-over blending with the same browser implementation.
+  const draw = (source: ImageData, first: boolean) => {
+    if (first) {
+      ctx.putImageData(source, 0, 0);
+      return;
+    }
+    const scratch = new OffscreenCanvas(source.width, source.height);
+    try {
+      scratch.getContext('2d', { willReadFrequently: true })!.putImageData(source, 0, 0);
+      ctx.drawImage(scratch, 0, 0);
+    } finally { scratch.width = scratch.height = 0; }
+  };
+  if (bgData) draw(bgData, true);
+  if (midPixels) draw(midPixels, !bgData);
   else if (midBitmap) ctx.drawImage(midBitmap, 0, 0);
-  if (visualData) {
-    visBmp = await createImageBitmap(visualData);
-    ctx.drawImage(visBmp, 0, 0);
-  }
+  if (visualData) draw(visualData, !hasBg && !hasMid);
 
   const bitmap = await createImageBitmap(canvas);
   publish?.(bitmap, cw, ch, kind);
@@ -294,9 +308,7 @@ export async function compositeSceneBitmap(
     console.warn("[OSD Bridge] Scene encoding failed:", key, e);
   }
 
-  if (bgBmp) bgBmp.close();
   if (midBitmap) midBitmap.close();
-  if (visBmp) visBmp.close();
   canvas.width = canvas.height = 0;
 
   return { bitmap, blob, width: cw, height: ch, kind };

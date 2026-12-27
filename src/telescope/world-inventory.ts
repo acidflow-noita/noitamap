@@ -1,7 +1,7 @@
 import type { GenerationResult, POI, PixelScene } from './telescope-adapter';
 import { GENERATION_PAGE_STRIDE, PAGE_ITEMS, packGenerationPage, unpackGenerationPage, type GenerationPage, type SharedPOIPages } from './generation-page';
 import { assignId } from './poi-ids';
-import { ProjectedMembers } from './projected-members';
+import { InventoryEnemies, ProjectedMembers } from './projected-members';
 import { createGenerationCheckpoint } from './generation-task';
 
 export type WorldPacket = {
@@ -27,10 +27,17 @@ export function encodeInventory(world: string, pois: POI[]) {
     }
     // For an unpackable page (including an alias), stamp every original
     // record in place, with the same path used by cached and Daily maps.
+    let expanded: Map<InventoryEnemies, POI> | undefined;
     for (let i = 0; i < rows.length; ++i) {
       if (!Array.isArray(page) && page.data[GENERATION_PAGE_STRIDE * i]) continue;
-      const poi = rows[i];
-      if (poi.items instanceof ProjectedMembers) poi.items = poi.items.expand(poi.x, poi.y);
+      let poi = rows[i];
+      if (poi instanceof InventoryEnemies) {
+        const prior = expanded?.get(poi);
+        if (prior) { rows[i] = prior; continue; }
+        const value = poi.materialize();
+        (expanded ??= new Map()).set(poi, value);
+        poi = rows[i] = value;
+      } else if (poi.items instanceof ProjectedMembers) poi.items = poi.items.expand(poi.x, poi.y);
       assignId(poi, prefix, offset + i);
     }
     pages.push(page);

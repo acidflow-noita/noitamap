@@ -100,7 +100,7 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
       excludeTaikasauva: false,
       excludeEdgeCases: false,
       showEnemies: true,
-    });
+    }, e.data.calendar);
 
     if (e.data.kind === "layout") {
       phase = "generating the world layout";
@@ -184,7 +184,7 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
     const projected = rules.projectWorkerSpawns?.(
       tileSpawns, biomeData, pw, ngPlus > 0 || gameMode === "nightmare", elevatorColumns, seed, ngPlus,
     );
-    if (projected && e.data.compactEnemies) projected.compactEnemies = true;
+    if (projected && e.data.compactEnemies) projected.compactEnemies = e.data.kind === 'compile' ? 'inventory' : true;
     const { pois: combinedPois, pixelScenes, surfaceSceneCount } = await scanWorldSpawns(
       { biomeData, tileSpawns: projected ?? unpackWorkerSpawns(tileSpawns), seed, ngPlus, pw, gameMode, perks, skipCosmeticScenes, dailySeed, elevatorColumns },
       rules,

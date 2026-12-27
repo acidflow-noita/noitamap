@@ -23,6 +23,7 @@ import { primeWorldPart, readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type MarkerTable, type PackedMarkers } from './marker-records';
 import { prepareSpellFloor, settleCard, spellInput, spellRooms } from './spell-input';
 import { trapInput, trapRooms } from './trap-input';
+import { trapCoverageInput } from './trap-coverage-input';
 import { lukkiInput } from './lukki-input';
 import { lukkiScenes } from './lukki-scenes';
 import { worldKernel } from './world-kernel';
@@ -156,7 +157,25 @@ export function connectMarkerScans(seed: number, center: number, worlds: number[
     slot.worker.postMessage({ type: 'inputs', inputs, worlds, seed, center, skip,
       atlas: slot.atlas === atlas ? undefined : atlas }, inputs);
     slot.atlas = atlas;
-    return { ports: links.map(pair => pair.port2), cancel, claim() {
+    type Layout = Pick<GenerationResult, 'seed' | 'worldSize' | 'tileLayers' | 'biomeData'>;
+    let sent: Layout | undefined;
+    return { ports: links.map(pair => pair.port2), cancel,
+      // Regular generation owns immutable Wang layers. Let the marker
+      // worker prepare the trap masks as soon as the ordered scans finish.
+      terrain(layout: Layout) {
+        if (!slot || sent || skip || layout.seed !== seed || signal.aborted) return;
+        try {
+          const grid = trapCoverageInput(layout);
+          if (!grid) return;
+          slot.worker.postMessage({ type: 'terrain', seed, grid });
+          sent = { seed: layout.seed, worldSize: layout.worldSize, tileLayers: layout.tileLayers, biomeData: layout.biomeData };
+        } catch { /* A normal start can still send the grid. */ }
+      },
+      matches(result: GenerationResult) {
+        return !!sent && sent.seed === result.seed && sent.worldSize === result.worldSize &&
+          sent.tileLayers === result.tileLayers && sent.biomeData === result.biomeData;
+      },
+      claim() {
       if (skip !== isSkipCreatures() || atlas !== cachedAtlas) return;
       return release();
     }};
@@ -201,12 +220,13 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
       const traps = trapInput(result, skipCreatures), spells = spellInput(result);
       const spiders = lukkiScenes(result, lukki), mounts = trapRooms(result, traps);
       const cards = spellRooms(result, spells);
+      const useTerrain = direct && traps?.grid && scans?.matches(result);
       const rooms = spiders || mounts || cards ? Promise.all([spiders, mounts, cards]) : undefined;
       void rooms?.catch(abort);
       worker.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed,
         worldCenter: result.worldCenter, worldSize: result.worldSize, worldCacheKey: result.worldCacheKey,
         part, persistent: mayRetainMarkerWorker(), skipCreatures, groups: sizes, streaming: true,
-        lukki, traps, spells, overview: painting?.hint }, painting ? [painting.hint.port] : []);
+        lukki, ...(useTerrain ? { useTerrain: true } : { traps }), spells, overview: painting?.hint }, painting ? [painting.hint.port] : []);
       const finished = new Promise<{ packed: PackedMarkers; overview?: Overview }>((resolve, reject) => {
         controller.signal.onabort = () => reject(controller.signal.reason);
         worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);

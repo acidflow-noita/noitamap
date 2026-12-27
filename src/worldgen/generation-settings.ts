@@ -38,7 +38,7 @@ export function createGenerationSettings(full: boolean) {
       renderEverything: false, checkerboardUnpainted: true, biomeBoundaryContour: false, pixelSceneBitmapBudgetMB: 512 }),
   };
 
-  function updateSettings(input: Values) {
+  function updateSettings(input: Values, scanDate?: ReturnType<typeof getDateAndTime>) {
     if (!input || typeof input !== 'object') return;
     const flags = Object.hasOwn(input, 'spellFlags') ? input.spellFlags : null;
     const spells = flags ?? appSettings.spellFlags ?? [];
@@ -47,7 +47,11 @@ export function createGenerationSettings(full: boolean) {
       merge(layers, input.renderLayers as Values);
     }
     merge(appSettings, input);
-    appSettings.date = getDateAndTime();
+    // One scan can cross midnight while waiting for the layout. Its workers
+    // and regular starting loadout must use the same local day as its owner.
+    appSettings.date = scanDate ?? getDateAndTime();
+    if (scanDate) appSettings.scanDate = scanDate;
+    else delete appSettings.scanDate;
     appSettings.spellFlags = spells;
     if (!full) return;
     appSettings.renderLayers = layers;
