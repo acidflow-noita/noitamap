@@ -9,15 +9,24 @@ declare const OpenSeadragon: any;
 // its whole world, including the overlap at the left and middle joins.
 const level = 9;
 const images = new Map([
-  ['regular-bg-v1-1797317045', { url: left, width: 142 }],
-  ['regular-bg-v1-1797316979', { url: middle, width: 142 }],
-  ['regular-bg-v1-1797317053', { url: right, width: 140 }],
+  ['regular-bg-v1-1797317045', { url: left, width: 142, world: 0 }],
+  ['regular-bg-v1-1797316979', { url: middle, width: 142, world: 1 }],
+  ['regular-bg-v1-1797317053', { url: right, width: 140, world: 2 }],
 ]);
 type Group = { members: { tile: any; current: () => boolean }[]; waiting: boolean; timeout?: ReturnType<typeof setTimeout> };
 type Frame = { version: string; group: Group; ready: Promise<HTMLImageElement> };
 const frames = new WeakMap<object, Frame>();
 const openings = new WeakMap<object, Group>();
 const bases = new WeakMap<object, any>();
+const previews = new WeakMap<object, { version: string; query: string }>();
+
+/** A provisional query may become the confirmed version of the same
+ * capture. A different publication must get its own loading artwork. */
+export function templeOverviewWorld(source: any) {
+  const entry = previews.get(source);
+  if (entry && (source.queryParams === entry.query || source.queryParams === '?v=' + entry.version))
+    return images.get(entry.version)?.world;
+}
 
 async function decode(url: string, width: number) {
   const image = new Image();
@@ -58,6 +67,7 @@ export function prepareRegularOverviews(sources: { tileSource: any }[]) {
  * tile. Never insert a tile into a different publication or a reset image. */
 export function seedRegularOverview(item: any, version?: string) {
   const source = item.source, frame = frames.get(source);
+  previews.delete(source);
   if (!frame) return false;
   frames.delete(source);
   const { group } = frame;
@@ -65,6 +75,7 @@ export function seedRegularOverview(item: any, version?: string) {
     group.waiting = false;
     return false;
   }
+  previews.set(source, { version: frame.version, query: source.queryParams });
   const tile = item._getTile(0, 0, level, OpenSeadragon.now(), source.getNumTiles(level));
   if (!tile.exists || tile.loaded || tile.loading || item._tryFindTileCacheRecord(tile)) {
     group.waiting = false;

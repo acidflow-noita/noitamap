@@ -286,6 +286,19 @@ export class SpriteRenderer {
     this.layers.delete(batch);
   }
 
+  /** Keep the program and its uniform locations. Drop even the small
+   * live patch, which may still reference a previous room's pixels. */
+  resetForTransfer() {
+    const gl = this.gl;
+    if (!this.overlay || !gl || !this.program || gl.isContextLost()) return false;
+    for (const batch of this.layers.keys()) this.release(batch);
+    this.patch = undefined;
+    this.projected = undefined;
+    this.failed = new WeakSet();
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    return true;
+  }
+
   destroy() {
     this.canvas.removeEventListener('webglcontextlost', this.lost);
     this.canvas.removeEventListener('webglcontextrestored', this.restored);

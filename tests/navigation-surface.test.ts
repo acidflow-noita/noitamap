@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { beginSceneTransfer, retireSprites, takeSprites } from '../src/telescope/settled-scenes';
 import { SpriteRenderer } from '../src/telescope/sprite-batch';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -22,7 +23,7 @@ function overlay() {
     get drawingBufferWidth() { return failed ? 0 : canvas.width; },
     get drawingBufferHeight() { return canvas.height; },
     getError: () => 0, NO_ERROR: 0, isContextLost: () => lost,
-    deleteProgram() {}, deleteTexture() {}, deleteBuffer() {}, getExtension() {},
+    deleteProgram: vi.fn(), deleteTexture: vi.fn(), deleteBuffer: vi.fn(), getExtension() {},
   };
   vi.stubGlobal('document', { createElement: () => canvas });
   const ctx = {
@@ -43,7 +44,7 @@ function overlay() {
   };
 }
 
-it('keeps original sprite samples, snapshot offsets and uniforms across WebGL context restoration', () => {
+it('keeps original sprite samples, snapshot offsets and uniforms across WebGL restoration and seed changes', () => {
   const f = overlay();
   expect(f.copy()).toBe(true);
   expect([f.canvas.width, f.canvas.height]).toEqual([1344, 576]);
@@ -57,12 +58,24 @@ it('keeps original sprite samples, snapshot offsets and uniforms across WebGL co
   expect(f.redraw).toHaveBeenCalledTimes(2);
   expect(f.copy()).toBe(true);
   expect(f.gl.uniform2f).toHaveBeenLastCalledWith('viewportOrigin2', 795, -1319);
-  f.renderer.projected = undefined;
+  const drawer = {}, finish = beginSceneTransfer(drawer);
+  expect(retireSprites(drawer, f.renderer)).toBe(true);
+  expect(f.gl.deleteTexture).toHaveBeenCalledOnce();
+  expect(f.gl.deleteBuffer).toHaveBeenCalledOnce();
+  expect(takeSprites({})).toBeUndefined();
+  expect(takeSprites(drawer)).toBe(f.renderer);
+  expect(takeSprites(drawer)).toBeUndefined();
+  finish();
+  expect(f.gl.deleteProgram).not.toHaveBeenCalled();
   expect(f.copy()).toBe(true);
   expect([f.canvas.width, f.canvas.height]).toEqual([3840, 2082]);
   expect(f.gl.uniform2f).toHaveBeenLastCalledWith('viewportOrigin2', 0, 0);
   expect(f.ctx.drawImage).toHaveBeenLastCalledWith(f.canvas, 0, 0);
-  f.renderer.destroy();
+  const cancel = beginSceneTransfer(drawer);
+  expect(retireSprites(drawer, f.renderer)).toBe(true);
+  cancel();
+  expect(takeSprites(drawer)).toBeUndefined();
+  expect(f.gl.deleteProgram).toHaveBeenCalledOnce();
 });
 
 it('declines an incomplete backing store or a visible edge outside the projected area', () => {

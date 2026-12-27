@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { regularBackdrop } from '../build_scripts/regular-background';
+import { templeOverview } from '../build_scripts/regular-temple-overview.mjs';
+import sharp from 'sharp';
 import { getTileData } from '../src/data_sources/tile_data';
 import { installRegularBackground } from '../src/regular-background/capture';
 import { backdropCells, firstLevel, gridWidth, hellTemples, includesTemple, regularCaptureColumn, stampBackdrop } from '../src/regular-background/tiles';
@@ -101,6 +103,11 @@ it('bakes only the two Hell structures and preserves the underlying live backgro
     }
   }
   expect(footprints.size).toBe(45);
+  const preview = templeOverview(await prepared);
+  const { data, info } = await sharp(resolve(root, 'src/regular-background/overview/temples.webp'))
+    .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  expect([info.width, info.height]).toEqual([preview.width, preview.height]);
+  expect(data.equals(preview.data)).toBe(true);
   for (let i = 0; i < grid.length; i++)
     if (!footprints.has(i) && grid[i] !== temples.grid[i]) throw Error('Unexpected temple square ' + i);
   for (const t of hellTemples) {

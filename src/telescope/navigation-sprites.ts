@@ -1,5 +1,6 @@
 import { SpriteRenderer, type SpriteBatch } from './sprite-batch';
 import { fitSurface, oneToOnePixels, placeSurface } from './navigation-surface';
+import { retireSprites, takeSprites } from './settled-scenes';
 import { flyingToPOI } from '../poi-flight';
 
 // Batches are immutable across pans. Some outer markers extend beyond the
@@ -248,7 +249,8 @@ export class NavigationSprites {
       this.layers.set(scene.source, a);
       this.layers.set(markers.source, b);
       this.initial = true;
-      this.renderer ??= new SpriteRenderer(() => this.viewer.forceRedraw(), true);
+      const viewer = this.viewer;
+      this.renderer ??= takeSprites(viewer.drawer) ?? new SpriteRenderer(() => viewer.forceRedraw(), true);
       this.warmup(a, b);
     }
     const current = vp.getCenter(true), target = vp.getCenter(false);
@@ -300,7 +302,7 @@ export class NavigationSprites {
   reset() {
     this.clear();
     this.renderer?.surface.remove();
-    this.renderer?.destroy();
+    if (this.renderer && !retireSprites(this.viewer.drawer, this.renderer)) this.renderer.destroy();
     this.renderer = undefined;
   }
 

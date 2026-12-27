@@ -1,4 +1,23 @@
-import { chunk, hellTemples, includesTemple } from './tiles';
+import { chunk, firstLevel, hellTemples, includesTemple, overlap } from './tiles';
+import { templeOverviewWorld } from './overview';
+
+// Levels 9–12 share a 10 KB sheet of the exact changed cells. Copy the
+// original tile once, including its DZI gutters, without a pixel readback.
+function stampPreview(base: HTMLCanvasElement, sheet: HTMLImageElement, world: number, tile: any) {
+  const canvas = document.createElement('canvas');
+  canvas.width = base.width;
+  canvas.height = base.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || ctx.isContextLost?.()) return;
+  ctx.drawImage(base, 0, 0);
+  const size = 2 ** (tile.level - firstLevel);
+  const left = Math.max(0, tile.x * chunk - overlap), top = Math.max(0, tile.y * chunk - overlap);
+  for (const [i, t] of hellTemples.entries()) {
+    ctx.drawImage(sheet, (world * 6 + i * 3) * size, (size - 2) * 3, t.w * size, t.h * size,
+      t.x * size - left, t.y * size - top, t.w * size, t.h * size);
+  }
+  return ctx;
+}
 
 /** The same DZI address can show either the loading art or the plain Hell
  * backdrop under live terrain. Never mutate an OSD cache record, wait for a
@@ -8,7 +27,9 @@ export function showLoadingTemples(viewer: any) {
   if (drawer?.getType?.() !== 'canvas' || !drawer.getDataToDraw) return;
   const original = drawer.getDataToDraw;
   const variants = new WeakMap<object, HTMLImageElement>();
+  const copies = new WeakMap<object, { base: HTMLCanvasElement; ctx: CanvasRenderingContext2D }>();
   const pending = new Set<HTMLImageElement>();
+  let sheet: HTMLImageElement | undefined, failed = false;
   let closed = false;
   function finish() {
     if (closed) return;
@@ -48,6 +69,32 @@ export function showLoadingTemples(viewer: any) {
     const area = item.getDrawArea(), cols = source.width / chunk;
     if (!area || !hellTemples.some(t => area.x * cols < t.x + t.w && (area.x + area.width) * cols > t.x &&
         area.y * cols < t.y + t.h && (area.y + area.height) * cols > t.y)) return normal;
+    const world = tile.level >= 9 && tile.level <= 12 ? templeOverviewWorld(source) : undefined;
+    if (world !== undefined && !failed) {
+      if (!sheet) {
+        const image = sheet = new Image();
+        pending.add(image);
+        image.decoding = 'async';
+        image.onload = image.onerror = () => {
+          pending.delete(image);
+          failed = image.naturalWidth !== 288 || image.naturalHeight !== 90;
+          if (!closed) viewer.forceRedraw();
+        };
+        image.src = new URL('./overview/temples.webp', import.meta.url).href;
+      }
+      if (pending.has(sheet)) return normal;
+      const copy = copies.get(tile);
+      if (copy && copy.base === normal.canvas && !copy.ctx.isContextLost?.()) return copy.ctx;
+      try {
+        const ctx = stampPreview(normal.canvas, sheet, world, tile);
+        if (ctx) {
+          copies.set(tile, { base: normal.canvas, ctx });
+          ctx.canvas.addEventListener('contextlost', () => copies.delete(tile), { once: true });
+          return ctx;
+        }
+      } catch { /* A discarded surface can use the published tile. */ }
+      failed = true;
+    }
     const variant = new Image();
     variants.set(tile, variant);
     pending.add(variant);

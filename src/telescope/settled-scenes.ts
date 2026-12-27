@@ -1,10 +1,13 @@
-type Surface = { canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D };
-const switching = new WeakMap<object, { spare?: Surface; painter?: Surface }>();
+import type { SpriteRenderer } from './sprite-batch';
 
-/** A regular seed change can reuse the allocation for one clipped scene.
- * No scene pixels, painters, event listeners or work cross generations. */
+type Surface = { canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D };
+type Transfer = { spare?: Surface; painter?: Surface; sprites?: SpriteRenderer };
+const switching = new WeakMap<object, Transfer>();
+
+/** Share cleared drawing surfaces and the linked navigation program only
+ * with the next seed on this drawer. A cancelled switch drops every spare. */
 export function beginSceneTransfer(drawer: object) {
-  const slot: { spare?: Surface; painter?: Surface } = {};
+  const slot: Transfer = {};
   switching.set(drawer, slot);
   return () => {
     if (switching.get(drawer) === slot) switching.delete(drawer);
@@ -12,7 +15,24 @@ export function beginSceneTransfer(drawer: object) {
     slot.spare = undefined;
     if (slot.painter) slot.painter.canvas.width = slot.painter.canvas.height = 0;
     slot.painter = undefined;
+    slot.sprites?.destroy();
+    slot.sprites = undefined;
   };
+}
+
+export function retireSprites(drawer: object, sprites: SpriteRenderer) {
+  const slot = switching.get(drawer);
+  if (!slot || slot.sprites || !sprites.resetForTransfer()) return false;
+  slot.sprites = sprites;
+  return true;
+}
+
+export function takeSprites(drawer: object) {
+  const slot = switching.get(drawer);
+  if (!slot) return;
+  const sprites = slot.sprites;
+  slot.sprites = undefined;
+  return sprites;
 }
 
 /** The foreground painter has its own transforms, clips and blends.
