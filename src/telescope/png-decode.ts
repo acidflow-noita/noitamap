@@ -53,6 +53,16 @@ export function decodePngToRgba(buf: ArrayBuffer): RawImageData {
   // Handle 16-bit PNGs by downsampling to 8-bit
   const isU16 = pixels instanceof Uint16Array;
 
+  // fast-png already owns the unfiltered RGBA8 buffer. Reuse it and
+  // normalize invisible pixels, preserving every nonzero alpha verbatim.
+  if (channels === 4 && !isU16 && pixels.byteOffset === 0 &&
+      pixels.byteLength === pixels.buffer.byteLength && pixels.length === width * height * 4) {
+    const rgba = new Uint8ClampedArray(pixels.buffer);
+    const words = new Uint32Array(pixels.buffer);
+    for (let i = 0; i < words.length; i++) if (!rgba[i * 4 + 3]) words[i] = 0;
+    return { data: rgba, width, height };
+  }
+
   const rgba = new Uint8ClampedArray(width * height * 4);
 
   for (let i = 0; i < width * height; i++) {
