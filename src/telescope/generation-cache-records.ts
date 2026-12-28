@@ -50,11 +50,11 @@ const range = (cacheKey: string, first = -1, last = Number.MAX_SAFE_INTEGER) =>
 /** Generated inputs stay owned by the completed generation. Slice only the
  * page being saved; never stringify or clone the entire POI graph first. */
 export function* generationCacheRecords<T extends GenerationEntry>(entry: T, shared?: SharedPOIPages,
-  sharedScenes?: SharedPOIPages): Generator<Page | Header<T>> {
+  sharedScenes?: SharedPOIPages, prepared?: LayerRuns): Generator<Page | Header<T>> {
   const arrays: ArrayPlan[] = [];
   const value = { ...entry };
-  const pack = entry.bakedPublication ? undefined : startLayerPacking(entry.tileLayers);
-  let layerRuns: LayerRuns | undefined;
+  const pack = entry.bakedPublication || prepared ? undefined : startLayerPacking(entry.tileLayers);
+  let layerRuns = prepared;
   let page = 0;
   for (const section of sections) {
     const read = section === 'poisByPW' ? shared : sharedScenes;
@@ -69,6 +69,11 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T, sha
       }
     }
   }
+  // A compact reader expands at most one chunk per page. If a sparse
+  // inventory cannot carry the prepared layout, abort this worker write
+  // and let the owner retry from its intact layers.
+  if (prepared && (entry.bakedPublication || !startLayerRestore(entry.tileLayers, prepared, page)))
+    throw new Error('Incompatible packed snapshot layout');
   const header: Header<T> = { cacheKey: key(entry.cacheKey, -1), timestamp: entry.timestamp,
     format: FORMAT, pageItems: PAGE_ITEMS, value, arrays };
   if (layerRuns && entry.tileLayers) {
@@ -86,6 +91,7 @@ export function* generationCacheRecords<T extends GenerationEntry>(entry: T, sha
 export async function writeGenerationCache<T extends GenerationEntry>(
   storage: OptionalCacheDatabase, db: IDBDatabase, storeName: string, entry: T, validSince = 0,
   nonce?: string, shared?: SharedPOIPages, writeDepth = WRITE_DEPTH, sharedScenes?: SharedPOIPages,
+  prepared?: LayerRuns,
 ): Promise<boolean> {
   const transaction = db.transaction(storeName, 'readwrite');
   const complete = storage.complete(transaction);
@@ -103,7 +109,7 @@ export async function writeGenerationCache<T extends GenerationEntry>(
     }
     await storage.read(store.delete(range(entry.cacheKey)));
     const pending: Promise<unknown>[] = [];
-    for (const record of generationCacheRecords(entry, shared, sharedScenes)) {
+    for (const record of generationCacheRecords(entry, shared, sharedScenes, prepared)) {
       if (nonce && 'format' in record) {
         // Sort the witness between the header and page 0. All writers, even
         // older ones, remove it when replacing or expiring this generation.

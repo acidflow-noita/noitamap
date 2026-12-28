@@ -65,6 +65,9 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
       return;
     }
     if (e.data.spawnInput) {
+      // Either side scanner can become the snapshot writer. Load the module
+      // while waiting for spawn rows, without opening the database yet.
+      if (e.data.prepareSnapshot) void import('./snapshot-storage').catch(() => {});
       phase = 'receiving layout';
       const packet = await readLayoutRows(e.data.spawnInput, e.data.seed);
       e.data.tileSpawns = packet.spawns;
@@ -141,7 +144,9 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
       }
       const packed = compact ? packWorkerLayout(layers, fills) : undefined;
       if (fills?.length && !packed) throw Error('Unsupported generated fill layout');
-      const snapshot = e.data.prepareSnapshot ? layoutSnapshot(seed, packed?.layers ?? layers, packed?.fills) : undefined;
+      let packSnapshot: (() => void) | undefined;
+      const snapshot = e.data.prepareSnapshot ? layoutSnapshot(seed, packed?.layers ?? layers, packed?.fills,
+        prepare => { packSnapshot = prepare; }) : undefined;
       if (packed) transfer.add(packed.fills.entries.buffer);
       self.postMessage({ success: true, requestId: e.data.requestId, pw, layers: packed?.layers ?? layers,
         ...(packed && { packedFills: packed.fills }), spawns, snapshot },
@@ -150,8 +155,11 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
         // Re-enter normal setup to install this world's unlock and seed
         // settings. Do not wait for the page to process the layout reply.
         const { requestId, compactEnemies, compactScenes } = e.data;
-        return generateParallelWorld({ data: { ...e.data.follow, requestId, compactEnemies, compactScenes,
+        await generateParallelWorld({ data: { ...e.data.follow, requestId, compactEnemies, compactScenes,
           tileSpawns: spawns, elevatorColumns: elevators } } as MessageEvent);
+        // Both foreground packets are out. Compress only the cache copy
+        // while the page and the side workers prepare the first frame.
+        packSnapshot?.();
       }
       return;
     }

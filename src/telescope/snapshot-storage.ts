@@ -49,9 +49,10 @@ export type SnapshotPacket = ReturnType<typeof packedSnapshot>;
 export async function writePackedSnapshot({ entry, pages, nonce, scenes, inputs }: SnapshotPacket) {
   // Claim the four worker packets only after their ports have arrived.
   // Validate the full set before opening the single write transaction.
-  const source = inputs && await readSnapshotInputs(inputs, entry);
+  const [db, source] = await Promise.all([
+    storage.open(GENERATION_READ_WAIT_MS), inputs && readSnapshotInputs(inputs, entry),
+  ]);
   if (source) entry.tileLayers = source.layers;
-  const db = await storage.open(GENERATION_READ_WAIT_MS);
   const reader = (groups: Map<string, GenerationPage[]>, counts: Record<string, unknown[]>): SharedPOIPages => (world, offset) => {
     const page = groups.get(world)?.[offset / PAGE_ITEMS];
     const length = Math.min(PAGE_ITEMS, counts[world].length - offset);
@@ -61,5 +62,6 @@ export async function writePackedSnapshot({ entry, pages, nonce, scenes, inputs 
   };
   const placements = source?.scenes ?? scenes;
   return writeGenerationCache(storage, db, STORE_NAME, entry, Date.now() - MAX_AGE_MS, nonce,
-    reader(source?.pages ?? pages, entry.poisByPW), 16, placements && reader(placements, entry.pixelScenesByPW));
+    reader(source?.pages ?? pages, entry.poisByPW), 16, placements && reader(placements, entry.pixelScenesByPW),
+    source?.runs);
 }

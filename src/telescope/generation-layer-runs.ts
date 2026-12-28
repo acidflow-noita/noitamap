@@ -67,6 +67,17 @@ export function startLayerPacking(layers?: GenerationLayer[]) {
   };
 }
 
+/** A finished layout worker can produce all chunks in one turn. Keep the
+ * same chunk boundaries and format as the page-by-page storage writer. */
+export function packLayoutRuns(layers: GenerationLayer[]) {
+  const advance = startLayerPacking(layers);
+  if (!advance) return;
+  for (let offset = 0; offset < MAX_BYTES; offset += PIXELS * 3) {
+    const runs = advance();
+    if (runs) return runs;
+  }
+}
+
 /** Expand independent buffers in page-sized turns. Check sizes before any
  * allocation, then validate each block and the checksum before publication. */
 export function startLayerRestore(layers: GenerationLayer[] | undefined, runs: LayerRuns | undefined,

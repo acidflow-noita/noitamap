@@ -1,4 +1,5 @@
 import { packScenePages, type GenerationPage } from './generation-page';
+import { packLayoutRuns, type LayerRuns } from './generation-layer-runs';
 import { serializeTileLayer, type CachedTileLayer } from './tile-layer-cache';
 import { unpackWorkerLayout, type WorkerFills } from './worker-layout';
 import type { PixelScene, TileLayer } from './telescope-adapter';
@@ -6,7 +7,7 @@ import type { PixelScene, TileLayer } from './telescope-adapter';
 /** One sealed message per producer. Only the receiving ends cross the page
  * thread. A different generation, even of the same seed, has its own ports. */
 export type SnapshotInputs = { layout: MessagePort; worlds: MessagePort[]; layers: number };
-type Layout = { seed: number; layers: CachedTileLayer[]; fills?: WorkerFills };
+type Layout = { seed: number; layers: CachedTileLayer[]; fills?: WorkerFills; runs?: LayerRuns };
 type World = { seed: number; world: string; count: number; scenes: number;
   pages: GenerationPage[]; art: GenerationPage[] };
 
@@ -24,7 +25,8 @@ function queue(value: Layout | World, transfer: ArrayBuffer[]) {
   return port2;
 }
 
-export function layoutSnapshot(seed: number, source: TileLayer[], fills?: WorkerFills) {
+export function layoutSnapshot(seed: number, source: TileLayer[], fills?: WorkerFills,
+  afterScan?: (prepare: () => void) => void) {
   try {
     const layers = source.map(serializeTileLayer);
     const transfer = layers.flatMap(layer => layer.buffer ? [layer.buffer] : []);
@@ -33,7 +35,25 @@ export function layoutSnapshot(seed: number, source: TileLayer[], fills?: Worker
       transfer.push(entries.buffer);
       fills = { ...fills, entries };
     }
-    return queue({ seed, layers, fills }, transfer);
+    const packet: Layout = { seed, layers, fills };
+    if (fills && afterScan) {
+      const packed = fills;
+      afterScan(() => {
+        try {
+          // The cache hashes layer lengths in world order, including the
+          // empty fill slots. Keep the smaller fill table for transport.
+          const ordered = unpackWorkerLayout(layers, packed);
+          const runs = ordered && packLayoutRuns(ordered);
+          if (!runs) return;
+          const metadata = layers.map(layer => ({ ...layer, buffer: null }));
+          const buffers = [packed.entries.buffer, runs.lengths.buffer, ...runs.chunks.map(c => c.buffer)];
+          transfer.splice(0, transfer.length, ...buffers as ArrayBuffer[]);
+          packet.layers = metadata;
+          packet.runs = runs;
+        } catch { /* Retain the ordinary uncompressed packet on failure. */ }
+      });
+    }
+    return queue(packet, transfer);
   } catch { return; } // Storage is optional, including in restricted workers.
 }
 
@@ -95,5 +115,5 @@ export async function readSnapshotInputs(inputs: SnapshotInputs, entry: {
     pages.set(world, source.pages);
     scenes.set(world, source.art);
   }
-  return { layers, pages, scenes };
+  return { layers, pages, scenes, runs: layout.runs };
 }
