@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { build } from 'vite';
+import { decodeDictionary } from '../src/i18n';
 import { localeAssetsPlugin } from '../build_scripts/vite-locales';
 import { compactTelescopeTranslations, telescopeBrowserPlugin } from '../build_scripts/vite-telescope-browser';
 
@@ -32,8 +33,9 @@ describe('locale assets', () => {
       const source = JSON.parse(await readFile(resolve(root, `src/locales/${language}/translation.json`), 'utf8'));
       const asset = output.find(file => file.fileName.startsWith(`build/locale-${language}-`));
       expect(asset, language).toBeDefined();
-      expect(JSON.parse(String(asset!.source))).toEqual(source);
-      expect(String(asset!.source)).toBe(JSON.stringify(source));
+      expect(decodeDictionary(String(asset!.source)), language).toEqual(source);
+      if (language === 'en') expect(String(asset!.source)).toBe(JSON.stringify(source));
+      else expect(Buffer.byteLength(String(asset!.source))).toBeLessThan(Buffer.byteLength(JSON.stringify(source)));
       expect(code).toContain(asset!.fileName.slice('build/'.length));
     }
     expect(Buffer.byteLength(code)).toBeLessThan(5000);

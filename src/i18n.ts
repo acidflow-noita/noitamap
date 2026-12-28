@@ -57,6 +57,22 @@ export function registerTranslationNamespace(
   if (i18next.isInitialized) i18next.addResourceBundle('en', namespace, englishResource);
 }
 
+/** Match the sorted keys in the build. Restore real strings, including
+ * empty ones, before i18next or the search index sees the dictionary. */
+export function decodeDictionary(source: string): ResourceKey {
+  const dictionary = JSON.parse(source);
+  if (!dictionary.gameContent) return dictionary;
+  for (const [section, labels] of Object.entries(dictionary.gameContent)) {
+    if (!Array.isArray(labels)) continue;
+    const original = english.gameContent[section as keyof typeof english.gameContent] as Record<string, string>;
+    const keys = Object.keys(original).sort();
+    if (labels.length !== keys.length || labels.some(value => value !== null && typeof value !== 'string'))
+      throw Error('Invalid game labels for ' + section);
+    dictionary.gameContent[section] = Object.fromEntries(keys.map((key, i) => [key, labels[i] ?? original[key]]));
+  }
+  return dictionary;
+}
+
 async function loadDictionary(language: string, namespace: string): Promise<ResourceKey> {
   if (!Object.hasOwn(SUPPORTED_LANGUAGES, language)) throw Error('Unsupported language');
   if (namespace !== 'translation') {
@@ -70,7 +86,7 @@ async function loadDictionary(language: string, namespace: string): Promise<Reso
     signal: AbortSignal.timeout(STARTUP_REQUEST_TIMEOUT_MS),
   });
   if (!response.ok) throw Error('Translation request failed (' + response.status + ')');
-  return JSON.parse(await response.text());
+  return decodeDictionary(await response.text());
 }
 
 const translationBackend: BackendModule = {

@@ -5,6 +5,24 @@ import type { Plugin } from "vite";
 const PUBLIC_ID = "virtual:noitamap-locales";
 const RESOLVED_ID = "\0noitamap-locales";
 
+/** English is already in the page. For flat, matching game dictionaries,
+ * send just the values in a deterministic order. A null means an identical
+ * English value. Leave partial dictionaries and nested sections untouched. */
+function compactGameLabels(source: string, english?: Record<string, Record<string, string>>) {
+  const dictionary = JSON.parse(source);
+  if (english && dictionary.gameContent) {
+    for (const [section, original] of Object.entries(english)) {
+      const values = dictionary.gameContent[section];
+      if (!values || Array.isArray(values) || typeof values !== 'object') continue;
+      const keys = Object.keys(original).sort();
+      if (!keys.length || keys.length !== Object.keys(values).length ||
+          !keys.every(key => Object.hasOwn(values, key) && typeof values[key] === 'string')) continue;
+      dictionary.gameContent[section] = keys.map(key => values[key] === original[key] ? null : values[key]);
+    }
+  }
+  return JSON.stringify(dictionary);
+}
+
 /** Emit complete, compact dictionaries with content hashes. Only the active
  * language and its fallback are requested; source dictionaries stay readable. */
 export function localeAssetsPlugin(root: string) {
@@ -28,6 +46,9 @@ export function localeAssetsPlugin(root: string) {
       const entries = readdirSync(directory, { withFileTypes: true })
         .filter(entry => entry.isDirectory())
         .sort((a, b) => a.name.localeCompare(b.name));
+      const english = production
+        ? JSON.parse(readFileSync(resolve(directory, 'en/translation.json'), 'utf8')).gameContent
+        : undefined;
       const urls = entries.map(({ name: language }) => {
         const path = resolve(directory, language, "translation.json");
         this.addWatchFile(path);
@@ -38,7 +59,7 @@ export function localeAssetsPlugin(root: string) {
         const reference = this.emitFile({
           type: "asset",
           name: `locale-${language}.json`,
-          source: JSON.stringify(JSON.parse(readFileSync(path, "utf8"))),
+          source: compactGameLabels(readFileSync(path, "utf8"), language === 'en' ? undefined : english),
         });
         return `${JSON.stringify(language)}:import.meta.ROLLUP_FILE_URL_${reference}`;
       });
