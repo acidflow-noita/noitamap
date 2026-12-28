@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { decode, encode } from 'fast-png';
 import { expect, it } from 'vitest';
-import { packMarkerSheet, type MarkerAtlas } from '../build_scripts/marker-sheet';
+import { unpackMarkerAtlas } from '../src/telescope/marker-sheet';
+import { packMarkerAtlas, packMarkerSheet, type MarkerAtlas } from '../build_scripts/marker-sheet';
 import JSZip from 'jszip';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { decodePngToRgba } from '../src/telescope/png-decode';
@@ -75,6 +76,8 @@ it('checks the marker PNG chunk CRCs and repeats the same bytes for the same lay
   const first = packMarkerSheet(png, atlas)!;
   const second = packMarkerSheet(png, atlas)!;
   expect(first.sheet.equals(second.sheet)).toBe(true);
+  const packed = JSON.stringify(packMarkerAtlas(first.atlas));
+  expect(JSON.stringify(unpackMarkerAtlas(JSON.parse(packed)))).toBe(JSON.stringify(first.atlas));
   const raw = decode(first.sheet, { checkCrc: true });
   expect(raw.depth).toBe(8);
   expect(raw.channels).toBe(4);

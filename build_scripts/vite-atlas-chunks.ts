@@ -3,7 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from "node:path";
 import type { Plugin } from "vite";
-import { packMarkerSheet, type MarkerAtlas } from './marker-sheet.ts';
+import { packMarkerAtlas, packMarkerSheet, type MarkerAtlas } from './marker-sheet.ts';
 
 const ATLAS = "\0noitamap-sprite-atlas";
 const PART = "\0noitamap-sprite-atlas-part-";
@@ -122,7 +122,7 @@ async function readAtlas(path: string, sheetPath: string, production: boolean) {
     const webp = await sharp(fallback).webp({ lossless: true, exact: true, effort: 3 }).toBuffer();
     if (webp.length < fallback.length) sheet = webp;
   }
-  const json = packed ? Buffer.from(JSON.stringify(atlas)) : original;
+  const json = packed ? Buffer.from(JSON.stringify(packMarkerAtlas(atlas))) : original;
   return {
     json, sheet, fallback, packed: !!packed, parts: partitionAtlas(atlas),
     icons: toolbarIcons(fallback, atlas),

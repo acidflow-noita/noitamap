@@ -1,3 +1,31 @@
+import type { AtlasEntry } from './marker-projection';
+
+type PackedAtlas = [
+  string[], number[], number[], number[], number[],
+  ({ anims?: number } | null)[], Record<string, unknown>[][],
+];
+
+/** Development and the split-script fallback still use the canonical map.
+ * Give each sprite its own animation objects, as in that original JSON. */
+export function unpackMarkerAtlas(data: Record<string, AtlasEntry> | PackedAtlas): Record<string, AtlasEntry> {
+  if (!Array.isArray(data)) return data;
+  const [keys, dx, dy, widths, heights, extras, animations] = data;
+  if (![dx, dy, widths, heights, extras].every(column => column.length === keys.length))
+    throw Error('Incomplete marker atlas');
+  const atlas: Record<string, AtlasEntry> = Object.create(null);
+  let x = 0, y = 0;
+  for (let i = 0; i < keys.length; i++) {
+    x += dx[i];
+    y += dy[i];
+    const extra = extras[i];
+    const entry = { x, y, w: widths[i], h: heights[i], ...extra };
+    if (extra?.anims !== undefined)
+      Object.assign(entry, { anims: animations[extra.anims].map(frame => ({ ...frame })) });
+    atlas[keys[i]] = entry;
+  }
+  return atlas;
+}
+
 export type MarkerSheet = HTMLImageElement | ImageBitmap;
 
 // Ask the browser to keep the lossless color bytes on decode. Chromium's

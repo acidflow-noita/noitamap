@@ -6,7 +6,7 @@
  */
 
 import Flatbush from "flatbush";
-import { decodePackedSheet, rememberMarkerSheet, type MarkerSheet } from './marker-sheet';
+import { unpackMarkerAtlas, decodePackedSheet, rememberMarkerSheet, type MarkerSheet } from './marker-sheet';
 import { startOverview } from './marker-art';
 import type { Overview } from './marker-overview';
 import { markerBuffers, markerTransfer } from './marker-transfer';
@@ -102,7 +102,7 @@ export async function loadMarkerAtlas(): Promise<Record<string, AtlasEntry>> {
   if (cachedAtlas) return cachedAtlas;
   return atlasLoading ??= immutableTelescopeAssets.fetchBytes('marker-atlas', markerAtlasRevision,
     signal => fetch(revisionedAssetUrl(markerAtlasUrl, markerAtlasRevision), { cache: 'force-cache', signal }))
-  .then(bytes => JSON.parse(new TextDecoder().decode(bytes)))
+  .then(bytes => unpackMarkerAtlas(JSON.parse(new TextDecoder().decode(bytes))))
   .catch(async () => (await import("../data/atlas.json")).default)
   .then(atlas => {
     cachedAtlas = atlas;

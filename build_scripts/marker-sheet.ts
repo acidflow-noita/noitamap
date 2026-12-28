@@ -3,6 +3,30 @@ import { decode } from 'fast-png';
 import { crc32, deflateRawSync, deflateSync } from 'node:zlib';
 
 export type MarkerAtlas = Record<string, { x: number; y: number; w: number; h: number }>;
+/** Put the small rectangle deltas together for HTTP compression. Keep the
+ * full metadata for every alias, sharing only identical animation lists. */
+export function packMarkerAtlas(atlas: MarkerAtlas) {
+  const dx: number[] = [], dy: number[] = [], widths: number[] = [], heights: number[] = [];
+  const extras = [], animations = [], seen = new Map<string, number>();
+  let lastX = 0, lastY = 0;
+  for (const { x, y, w, h, ...rest } of Object.values(atlas)) {
+    dx.push(x - lastX);
+    dy.push(y - lastY);
+    lastX = x;
+    lastY = y;
+    widths.push(w);
+    heights.push(h);
+    const extra: Record<string, unknown> = rest;
+    if (Array.isArray(extra.anims)) {
+      const key = JSON.stringify(extra.anims);
+      if (!seen.has(key)) seen.set(key, animations.push(extra.anims) - 1);
+      extra.anims = seen.get(key);
+    }
+    extras.push(Object.keys(extra).length ? extra : null);
+  }
+  return [Object.keys(atlas), dx, dy, widths, heights, extras, animations];
+}
+
 type Frame = { x: number; y: number; w: number; h: number; data: Buffer };
 
 /** Transparent gaps and repeated sprites favor unfiltered bytes, while
