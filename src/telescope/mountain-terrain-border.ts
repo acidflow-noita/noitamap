@@ -5,9 +5,36 @@ import type { createStaticTerrainMask } from './static-terrain-mask';
 import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrain-backgrounds';
 import { writeRGBA } from './terrain-scenes';
 import { prepareWorldKernel } from './world-kernel';
+import { readWorldParts, saveWorldParts } from './prepared-world-cache';
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
 type Patch = { x: number; y: number; bitmap?: ImageBitmap; pending?: Promise<void> };
+type BorderCache = { world: string; prefix: string; restore: boolean };
+const patchKey = (p: Patch) => p.x + ',' + p.y;
+
+// A patch only has pixels in its outer 42 rows/columns. Store the final
+// post-mask colors verbatim, without a lossy image encode or a 1 MiB copy.
+function pack(data: ImageData) {
+  const pixels = new Uint32Array(data.data.buffer);
+  let count = 0;
+  for (let i = 0; i < pixels.length; i++) if (pixels[i]) count++;
+  const packed = new Uint32Array(count * 2);
+  for (let i = 0, j = 0; i < pixels.length; i++) if (pixels[i]) {
+    packed[j++] = i;
+    packed[j++] = pixels[i];
+  }
+  return packed;
+}
+
+function unpack(packed: Uint32Array) {
+  if (!(packed instanceof Uint32Array) || packed.length % 2 || packed.length > 2 * (512 * 512 - 429 * 429)) return;
+  const data = new ImageData(512, 512), pixels = new Uint32Array(data.data.buffer);
+  for (let i = 0; i < packed.length; i += 2) {
+    if (packed[i] >= pixels.length || (i && packed[i] <= packed[i - 2])) return;
+    pixels[packed[i]] = packed[i + 1];
+  }
+  return data;
+}
 
 /** The fast viewer draws its generated terrain and its biome backgrounds in
  * separate rectangular layers. Restore both in the narrow native Mines border
@@ -15,16 +42,28 @@ type Patch = { x: number; y: number; bitmap?: ImageBitmap; pending?: Promise<voi
 export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: number[],
   world: () => Promise<SceneEdgeWorld>, protectedArt: () => Promise<ReturnType<typeof createStaticTerrainMask>>,
   redraw: () => void,
-  sample?: (field: SceneEdgeWorld, x: number, y: number, cells: Uint32Array) => Promise<Int32Array | undefined>) {
+  sample?: (field: SceneEdgeWorld, x: number, y: number, cells: Uint32Array) => Promise<Int32Array | undefined>,
+  cache?: BorderCache) {
   const patches: Patch[] = [];
   for (const cell of owner.mountainStubs ?? []) for (const pw of worlds) {
     patches.push({ x: ((cell % owner.width) + pw * owner.width) * 512 - owner.width * 256,
       y: Math.floor(cell / owner.width) * 512 + WORLD_TOP });
   }
-  // This resolver also runs in the page, which cannot see a worker's Wasm
-  // instance. Overlap compilation with atlas and grid loading. Never stall
-  // a draw on an optional module if the network or CSP blocks it.
-  if (patches.length && owner.mountainEdges) void prepareWorldKernel();
+  // All neighboring worlds share one read. The existing world key and
+  // scene filter identify the source, including which art was protected.
+  const saved = cache?.restore && patches.length
+    ? readWorldParts<Uint32Array>(cache.world, cache.prefix, patches.map(patchKey)) : undefined;
+  let fresh = new Map<string, Uint32Array>();
+  function save(patch: Patch, data: ImageData) {
+    if (!cache || typeof indexedDB === 'undefined') return;
+    fresh.set(patchKey(patch), pack(data));
+    // Group simultaneously visible patches into one background write.
+    if (fresh.size === 1) void Promise.allSettled(patches.map(p => p.pending)).then(() => {
+      void saveWorldParts(cache.world, cache.prefix, fresh);
+      fresh = new Map();
+    });
+  }
+  if (!saved && patches.length && owner.mountainEdges) void prepareWorldKernel();
   let disposed = false, revision = 0;
   // During wide navigation the border remains below the GPU scene layer.
   // Reduce it with the stationary painter's nearest samples, then copy 1:1.
@@ -58,7 +97,21 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
     return { color: terrainMaterialColors(atlas), backgrounds };
   };
   let ready: ReturnType<typeof resources> | undefined;
+  async function publish(patch: Patch, data: ImageData, field?: SceneEdgeWorld) {
+    const bitmap = await createImageBitmap(data);
+    if (disposed || (field && !field.current())) bitmap.close();
+    else { patch.bitmap = bitmap; revision++; redraw(); }
+  }
   async function render(patch: Patch) {
+    if (saved) {
+      const key = patchKey(patch), hits = await saved;
+      if (disposed) return;
+      const packed = hits.get(key);
+      hits.delete(key);
+      const data = packed && unpack(packed);
+      if (data) return publish(patch, data);
+      if (owner.mountainEdges) void prepareWorldKernel();
+    }
     const [field, protect, { color, backgrounds }] = await Promise.all([world(), protectedArt(), ready ??= resources()]);
     if (disposed || !field.current()) return;
     const positions = owner.mountainEdges?.(patch.x, patch.y);
@@ -94,9 +147,9 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
       }
     }
     protect.clear(data.data, patch.x, patch.y, 512, 512, 'both');
-    const bitmap = await createImageBitmap(data);
-    if (disposed || !field.current()) bitmap.close();
-    else { patch.bitmap = bitmap; revision++; redraw(); }
+    if (disposed || !field.current()) return;
+    save(patch, data);
+    return publish(patch, data, field);
   }
   const overlaps = (p: Patch, a: Bounds) => p.x < a.right && p.x + 512 > a.left && p.y < a.bottom && p.y + 512 > a.top;
   function load(patch: Patch) {

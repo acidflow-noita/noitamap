@@ -184,6 +184,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   // same bandwidth. Camera requests always bypass this background queue.
   let releaseOverview: (() => void) | undefined;
   let restoring = false;
+  let wideOpening = false;
   const navbar = document.querySelector('.mapNavbar[data-navbar-loading]');
   if (navbar && typeof MutationObserver !== 'undefined') {
     const events = ['pointerdown', 'wheel', 'keydown', 'touchstart'];
@@ -193,18 +194,31 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       clearTimeout(timer);
       observer.disconnect();
       for (const name of events) window.removeEventListener(name, resume, true);
-      viewer.removeHandler('terrain-ready', resume);
+      viewer.removeHandler('terrain-ready', ready);
+      viewer.removeHandler('tile-load-failed', resume);
       schedule();
     };
     releaseOverview = resume;
-    // A failed toolbar load must never strand the reserved images.
-    const timer = setTimeout(resume, 2600);
+    // The baked renderer can signal terrain-ready before the last
+    // transparent tiles are drawn. Leave those requests a head start.
+    const ready = () => {
+      if (!wideOpening) { resume(); return; }
+      clearTimeout(timer);
+      timer = setTimeout(resume, 750);
+    };
+    // A slow download can outlast toolbar startup. Bound the wait even
+    // if generation fails. Input and missing tiles release it immediately.
+    let timer = setTimeout(() => {
+      if (wideOpening) timer = setTimeout(resume, 9000);
+      else resume();
+    }, 2600);
     const observer = new MutationObserver(() => {
-      if (!restoring && !navbar.hasAttribute('data-navbar-loading')) resume();
+      if (!restoring && !wideOpening && !navbar.hasAttribute('data-navbar-loading')) resume();
     });
     observer.observe(navbar, { attributes: true, attributeFilter: ['data-navbar-loading'] });
     for (const name of events) window.addEventListener(name, resume, { capture: true, passive: true });
-    viewer.addHandler('terrain-ready', resume);
+    viewer.addHandler('terrain-ready', ready);
+    viewer.addHandler('tile-load-failed', resume);
   }
 
   function pump(): void {
@@ -218,10 +232,14 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     for (const [tile, item] of destination) {
       if (item._imageLoader.canAcceptNewJob?.() === false) break;
       const mask = item.source.__seededSkyDetail;
-      // The bounded overview tiles are already queued below. Start visible
-      // ones together so OSD sees their loading coverage and skips downloading
-      // another resolution for the same pixels.
-      if (mask ? masks >= 4 : captures >= 8 && !pinned.has(tile)) continue;
+      // One level above the pinned overviews a whole Regular map needs
+      // 45 tiles, plus another 45 for a baked overlay. Start the
+      // visible set together so OSD sees loading coverage and skips both
+      // intermediate levels. The one-tile fallback stays in the queue.
+      const wide = releaseOverview && !mask && (item.source.__staticBackground || item.source.__bakedDzi) &&
+        tile.level === item.source.getClosestLevel() + 3;
+      if (wide) wideOpening = true;
+      if (mask ? masks >= 4 : captures >= (wide ? 96 : 8) && !pinned.has(tile)) continue;
       destination.delete(tile);
       if (!tile.exists || tile.loaded || tile.loading || item._tryFindTileCacheRecord(tile)) continue;
       if (mask) masks++; else captures++;
@@ -299,7 +317,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
           const size = Math.ceil(bounds.width) * Math.ceil(bounds.height) * 4;
           levelBytes += size;
           candidates.push({ item, tile: item._getTile(x, y, level, OpenSeadragon.now(), count),
-            bytes: size, secondary: source.__staticBackground && level > cutoff });
+            bytes: size, secondary: (source.__staticBackground || wideOpening) && level > cutoff });
         }
         if (bytes + levelBytes > maxBytes) continue;
         bytes += levelBytes;

@@ -9,7 +9,6 @@ import type { SampledLattice } from './world-material-sampler';
 import Flatbush from 'flatbush';
 
 const worldSampler = loadOnce(() => import('./world-material-sampler'));
-const materialGrid = loadOnce(() => import('./instant-terrain-backend').then(api => api.getWorldMaterialGrid));
 
 export type SceneGrid = ReturnType<typeof sceneMaterialGrid> & { clip?: {x:number; y:number; width:number; height:number} };
 export type EdgePlacement = TerrainScene & { entranceOrigin?: {x: number; y: number} };
@@ -35,12 +34,10 @@ export function stampWorldMaterialTile(field: EdgeField, materials: Int16Array, 
 
 export async function createSceneEdgeWorld(result: GenerationResult, current = () => true,
   placements: EdgePlacement[] = [], load?: (scene: EdgePlacement) => Promise<SceneGrid | undefined>,
-  waitForUpload = true): Promise<SceneEdgeWorld> {
-  const [{ createWorldMaterialSampler }, lattice] = await Promise.all([
-    worldSampler(),
-    result.worldCacheKey ? materialGrid().then(read => read(result, waitForUpload))
-      .catch(() => undefined) : undefined,
-  ]);
+  grid?: Promise<SampledLattice | undefined>): Promise<SceneEdgeWorld> {
+  // The viewer already owns the grid reader. Keep its GL backend out of
+  // this shared painter and avoid a second import before sampling.
+  const [{ createWorldMaterialSampler }, lattice] = await Promise.all([worldSampler(), grid]);
   // Index placements, not decoded images. A close-up only needs the rooms
   // touching its halo, even when the seed has thousands of repeated scenes.
   const index = placements.length ? new Flatbush(placements.length) : null;

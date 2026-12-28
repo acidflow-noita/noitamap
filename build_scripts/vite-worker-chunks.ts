@@ -29,8 +29,11 @@ const plans = {
     ['approx', /\/src\/worldgen\/classic-scanner\.ts$/],
   ],
   'scene-art-worker': [
-    ['scene-tables', /\/lib\/noita-telescope-vm\/js\/(?:pixel_scene_generation|settings|potion_config)\.js$|\/src\/worldgen\/(?:full-scene-data|full-settings|generation-settings|materials\/full)\.ts$/],
-    ['scene-edges', /\/src\/telescope\/(?:scene-paint|scene-texture-entry|scene-material-edges|watercave-scene|terrain-backgrounds|terrain-scenes|scene-material-grid|terrain-material-atlas|terrain-material-table|terrain-material-colors)\.ts$/],
+    // Keep both namespace adapters with the files they expose. Otherwise
+    // each painter waits for two tiny scripts before it can load the tables
+    // and the edge sampler, even when those modules are already cached.
+    ['scene-tables', /virtual:noitamap-worker\/inputs$|\/lib\/noita-telescope-vm\/js\/(?:pixel_scene_generation|settings|potion_config)\.js$|\/src\/worldgen\/(?:full-scene-data|full-settings|generation-settings|materials\/full)\.ts$/],
+    ['scene-edges', /virtual:noitamap-worker\/detail$|\/src\/telescope\/(?:scene-paint|scene-texture-entry|scene-material-edges|watercave-scene|terrain-backgrounds|terrain-scenes|scene-material-grid|terrain-material-atlas|terrain-material-table|terrain-material-colors)\.ts$/],
   ],
   'instant-terrain-worker': [
     // Prewarm can run while archives are unavailable. Restore needs only

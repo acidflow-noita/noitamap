@@ -80,9 +80,10 @@ it('exposes only the decoded terrain and original grid for the confirmed world a
   expect(restored.current()).toBe(true);
   expect(restored.image).toBe(f.imgs()[1]);
   expect(restored.plan).toEqual(plan);
+  for (const event of ['resize', 'pan', 'zoom', 'viewport-change']) f.raise(event);
+  expect(restored.current()).toBe(true);
   f.geometry.x++;
   expect(restored.current()).toBe(false);
-  f.geometry.x--;
   f.raise('pan');
   expect(restored.current()).toBe(false);
   expect(openingTerrain(f.osd, 'run')).toBeUndefined();
@@ -323,6 +324,10 @@ it.each(['pan','zoom','flip','resize','rotate','viewport-change','map-change-sta
     const f = fixture();
     await f.save(); await f.show();
     expect(f.imgs()).toHaveLength(3);
+    if (event === 'pan') f.geometry.x++;
+    if (event === 'zoom') f.geometry.zoom *= 2;
+    if (event === 'resize') f.layers.top.width++;
+    if (event === 'viewport-change') f.geometry.y++;
     f.raise(event);
     expect(f.imgs()).toHaveLength(0);
     expect(f.revoke).toHaveBeenCalledTimes(3);

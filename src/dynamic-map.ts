@@ -65,6 +65,7 @@ import {
   prepareInstantTerrainResources,
   prepareWorldArtwork,
   prewarmMapPresentation,
+  prewarmGeneratedSceneModules,
   primeCachedPresentation,
 } from "./telescope/telescope-osd-bridge";
 import { probeBakedDZIs, isLocalBakeView, type BakedDziProbeResult, type BakedSky, type WorldRenderIds } from "./telescope/baked-dzi-loader";
@@ -709,7 +710,14 @@ async function runDynamicMapRequest(
         if (instant) {
           parallel = !lightMode && !isDaily && gameMode === 'normal' && !ngPlus &&
             !bakedData?.probe.baked && useParallelPipeline();
-          if (parallel) finishInputSample = observeGenerationInput(signal);
+          if (parallel) {
+            finishInputSample = observeGenerationInput(signal);
+            // Cold room and border imports depend on the artwork archive.
+            // Start them alongside layout after a confirmed cache miss.
+            if (!changingWorld) void assetsReady.then(() => {
+              if (myToken === generationToken && !signal.aborted) prewarmGeneratedSceneModules();
+            }).catch(() => {});
+          }
           preloadTerrainModules(parallel ? seed : undefined);
           if (!lightMode) { sceneArtists(); warmMarkerWorker(); }
         }

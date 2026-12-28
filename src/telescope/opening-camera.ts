@@ -42,19 +42,21 @@ const maxPixels = 7 * 1024 * 1024;
 function viewPixelLimit() {
   return useParallelPipeline() ? 10 * 1024 * 1024 : maxPixels;
 }
-const cameraEvents = ['pan', 'zoom', 'rotate', 'flip', 'resize', 'viewport-change', 'map-source-version-change'];
+const projectionEvents = ['pan', 'zoom', 'resize', 'viewport-change'];
+const invalidateEvents = ['rotate', 'flip', 'map-source-version-change'];
+const cameraEvents = [...projectionEvents, ...invalidateEvents];
 const retireEvents = ['map-change-start', 'before-destroy'];
 
 // The projection belongs to one physical viewport. Never stretch it to a
 // different route, position, pixel density, rotation or static publication.
-function cameraKey(osd: any, world: string) {
+function cameraKey(osd: any, world: string, checkTarget = false) {
   const vp = osd.viewport, canvas = osd.drawer?.canvas;
   if (!world || !vp?.getCenter || !canvas?.width || !canvas.height) return;
   const center = vp.getCenter(true), size = vp.getContainerSize();
   // OSD can report animation as static tiles blend on F5. That makes
   // the underlying canvas unsuitable for saving, but the saved camera
   // is still exact when the current and target projections agree.
-  if (osd.isAnimating?.()) {
+  if (checkTarget || osd.isAnimating?.()) {
     const target = vp.getCenter(false);
     if (!target || center.x !== target.x || center.y !== target.y ||
         vp.getZoom(true) !== vp.getZoom(false) || vp.getRotation?.(true) !== vp.getRotation?.(false)) return;
@@ -240,13 +242,21 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
     container?.remove();
     prepared.cancel();
     releasePlane?.();
-    for (const name of [...cameraEvents, ...retireEvents]) osd.removeHandler(name, close);
+    for (const name of projectionEvents) osd.removeHandler(name, checkCamera);
+    for (const name of [...invalidateEvents, ...retireEvents]) osd.removeHandler(name, close);
     signal.removeEventListener('abort', close);
+  };
+  // OSD's first layout can emit resize, pan, zoom and viewport-change
+  // for the same projection, even after the saved image has been mounted.
+  // Check the target too. A real pan can start before isAnimating is true.
+  const checkCamera = () => {
+    if (key !== cameraKey(osd, world, true)) close();
   };
   const entry: Opening = { close, world, key };
   opening.set(osd, entry);
   signal.addEventListener('abort', close, { once: true });
-  for (const name of [...cameraEvents, ...retireEvents]) osd.addHandler(name, close);
+  for (const name of projectionEvents) osd.addHandler(name, checkCamera);
+  for (const name of [...invalidateEvents, ...retireEvents]) osd.addHandler(name, close);
   try {
     const decoded = await prepared.images;
     if (!decoded) return close();
@@ -255,7 +265,7 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
     const needsSurface = terrain.style.imageRendering === 'auto';
     const pending = needsSurface && pendingLink?.();
     if (pending && !closed) await pending;
-    if (closed || key !== cameraKey(osd, world)) return close();
+    if (closed || key !== cameraKey(osd, world, true)) return close();
     const surface = needsSurface ? displayTerrain(terrain) : undefined;
     if (needsSurface && !surface) return close();
     surface?.addEventListener('webglcontextlost', close, { once: true });

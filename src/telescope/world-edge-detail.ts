@@ -88,7 +88,9 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         const { materials } = await pool.render(context(field), request, lifetime.signal, () => 0);
         if (materials instanceof Int32Array && materials.length === cells.length) return materials;
       } catch { /* Retain the local sampler if the worker is unavailable. */ }
-    });
+    }, result.worldCacheKey && partPrefix ? {
+      world: result.worldCacheKey, prefix: 'mountain-v1/' + partPrefix, restore: !newWorld,
+    } : undefined);
   let warmed = false;
   function warm() {
     if (disposed || warmed || !pool || !result.worldCacheKey) return;

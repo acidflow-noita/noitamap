@@ -398,6 +398,21 @@ export async function prepareInstantTerrainResources(
   }
 }
 
+/** Begin the imports normally reached in sequence by the room painter and
+ * mountain border, plus the edge texture. Each consumer still owns its
+ * seed, material grid, atlas initialization and error handling. */
+export function prewarmGeneratedSceneModules() {
+  if (!pixelSceneConfig.enabled || isGLTerrainEnabled()) return;
+  void Promise.allSettled([
+    sceneGeometry(), roomArtwork(), roomMaterials(),
+    import('../worldgen/full-scene-data'), import('./scene-paint'),
+    import('./terrain-material-colors'), import('./terrain-material-atlas'),
+    // Let the shared, versioned texture cache fill before the first
+    // worker reaches the entrance stamp. The painter validates the bytes.
+    import('../worldgen/terrain-assets').then(api => api.fetchWorldAsset('../data/edge_atlas.bin')),
+  ]);
+}
+
 /** Start independent presentation downloads alongside generation. */
 export function prewarmMapPresentation(gameMode = "normal", capturedBackground = false): Promise<PromiseSettledResult<unknown>[]> {
   const instant = isInstantTerrainEnabled();
@@ -1849,7 +1864,7 @@ async function worldEdgesFor(result: GenerationResult, current: () => boolean, r
     if (!style.mid) return;
     return sceneMaterialGrid(isSkyOrHellRoom(scene.key) ? await withGrid(scene) : scene, { width: raw.width, height: raw.height, data: raw.imgElement,
       skipEdgeTextures: !!raw.skipEdgeTextures, visualArt: style.visual ? raw.visualArt : null });
-  }, waitForUpload);
+  }, result.worldCacheKey ? getWorldMaterialGrid(result, waitForUpload).catch(() => undefined) : undefined);
 }
 
 /**
