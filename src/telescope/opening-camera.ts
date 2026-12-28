@@ -224,12 +224,14 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
   if (primed && primed.key !== key) primed.cancel();
   const prepared = primed?.key === key ? primed : decodeCamera(key, osd.drawer.canvas);
   let closed = false, container: HTMLDivElement | undefined;
+  let releasePlane: (() => void) | undefined;
   const close = () => {
     if (closed) return;
     closed = true;
     opening.delete(osd);
     container?.remove();
     prepared.cancel();
+    releasePlane?.();
     for (const name of [...cameraEvents, ...retireEvents]) osd.removeHandler(name, close);
     signal.removeEventListener('abort', close);
   };
@@ -258,6 +260,14 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
       container.append(images[0], surface ?? terrain, images[2]);
       osd.canvas.insertBefore(container, osd.overlaysContainer ?? null);
       performance.mark?.('noitamap.generated-view.restored');
+    }
+    if (surface && !container && grid) {
+      // At large resolutions the terrain is stored alone. The drawer
+      // adopts it during a real draw, then clears this opening. Navigation,
+      // cancellation and context loss also run close() and release the wait.
+      return { mounted: new Promise<boolean>(resolve => {
+        releasePlane = () => resolve(surface.isConnected);
+      }) };
     }
     return !!surface && !!container;
   } catch { close(); }

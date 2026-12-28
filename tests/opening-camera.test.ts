@@ -130,17 +130,22 @@ it('starts a cold link without waiting for a camera on a miss', async () => {
 });
 
 it('lets the browser present a GPU preview before a blocking link', async () => {
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Windows NT 10.0) Gecko/20100101 Firefox/163.0' });
   const f = fixture(), queue = openingCameraQueue();
   const camera = await import('../src/telescope/opening-camera');
-  vi.spyOn(camera, 'showOpeningCamera').mockResolvedValueOnce(true);
+  const decode = pendingStep();
+  vi.spyOn(camera, 'showOpeningCamera').mockImplementationOnce(async () => { await decode.promise; return true; });
   const start = vi.fn(async () => {});
   let paint!: FrameRequestCallback;
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { paint = callback; return 1; });
   queue.show(f.osd, 'run', f.lifetime.signal);
   const linked = queue.link(start);
-  await vi.advanceTimersByTimeAsync(10);
+  await vi.advanceTimersByTimeAsync(190);
   expect(start).not.toHaveBeenCalled();
-  paint(10);
+  decode.finish();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(start).not.toHaveBeenCalled();
+  paint(191);
   expect(start).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
   await linked;
@@ -397,11 +402,30 @@ it.each([2560, 3840])('keeps a %i-wide camera inside the budget with no partial 
   expect(f.layers.terrain.toBlob).toHaveBeenCalledOnce();
   expect(f.layers.top.toBlob).not.toHaveBeenCalled();
   expect(f.layers.background.toBlob).not.toHaveBeenCalled();
-  await f.show();
+  [...entries.values()][0].meta.smoothing = 'auto';
+  const gl = mockUpload(), queue = openingCameraQueue(), link = vi.fn(async () => {});
+  vi.mocked(HTMLCanvasElement.prototype.getContext)
+    .mockReturnValueOnce(gl as unknown as WebGL2RenderingContext)
+    .mockReturnValueOnce({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(callback, 16));
+  queue.show(f.osd, 'run', f.lifetime.signal);
+  const linked = queue.link(link);
+  await vi.advanceTimersByTimeAsync(360);
+  expect(link).not.toHaveBeenCalled();
   expect(f.imgs()).toHaveLength(0);
   const frame = openingTerrain(f.osd, 'run')!;
   expect(frame.plan).toEqual(plan);
   expect(frame.current()).toBe(true);
+  expect(frame.image.isConnected).toBe(false);
+  if (width === 2560) {
+    f.osd.canvas.append(frame.image);
+    clearOpeningCamera(f.osd);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(link).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20);
+  } else await vi.advanceTimersByTimeAsync(200); // Bounded even if the drawer rejects the plane.
+  expect(link).toHaveBeenCalledOnce();
+  await linked;
   f.lifetime.abort();
   expect(frame.current()).toBe(false);
 });

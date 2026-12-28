@@ -787,6 +787,35 @@ export function createInstantTerrainViewport(options: {
     }
     return true;
   };
+  // A saved camera can be ready while Firefox stops animation frames
+  // during shader linking. The GPU fence can also resolve just after OSD
+  // updated. Give either source a draw in the next task. A natural draw
+  // cancels it, and only the attached source can signal the first paint.
+  function scheduleOpeningDraw() {
+    if (painted || openingTimer !== undefined) return;
+    openingTimer = setTimeout(() => {
+      openingTimer = undefined;
+      if (!saved && !directOpening) return;
+      if (destroyed || signal.aborted || failed || painted || !osd.isOpen?.()) return;
+      // A spring target can change before OSD reports animation, and
+      // blending tiles also count as animation at a still camera.
+      const live = vp.getBounds(true), target = vp.getBounds(false);
+      const scale = vp.getContainerSize().x / live.width;
+      const drift = Math.max(Math.abs(live.x - target.x), Math.abs(live.y - target.y),
+        Math.abs(live.width - target.width), Math.abs(live.height - target.height));
+      if (live.degrees !== target.degrees || !(scale > 0 && drift * scale < .01)) return;
+      const world = osd.world;
+      for (let i = 0; i < world.getItemCount(); ++i) {
+        if (world.getItemAt(i)?.source !== source) continue;
+        try {
+          world.update(true);
+          world.draw();
+          osd.raiseEvent?.('update-viewport', {});
+        } catch (error) { fail(error); }
+        return;
+      }
+    }, 0);
+  }
   function markFirstDraw(firstImage: CanvasImageSource, key?: string) {
     if (!painted && !signal.aborted) {
       painted = true;
@@ -1039,6 +1068,7 @@ export function createInstantTerrainViewport(options: {
           savedVersion = version;
           saved.image.addEventListener('webglcontextlost', loseSavedSurface, { once: true });
           osd.forceRedraw?.();
+          scheduleOpeningDraw();
         }).catch(() => { /* A failed cache lookup does not affect the live path. */ });
       }
       void options.openLive(() => {
@@ -1055,30 +1085,7 @@ export function createInstantTerrainViewport(options: {
           stats.renderMs += performance.now() - start;
           osd.raiseEvent?.('terrain-frame-ready');
           osd.forceRedraw?.();
-          // The GPU fence often resolves inside rAF after OSD has already
-          // updated. Give a complete stationary map a draw in the next task.
-          // A natural draw cancels this task. Only that same source's actual
-          // canvas draw can mark it painted, including in a background tab.
-          if (!painted) openingTimer = setTimeout(() => {
-            if (destroyed || signal.aborted || failed || painted || !osd.isOpen?.()) return;
-            // A spring target can change before OSD reports animation, and
-            // blending tiles also count as animation at a still camera.
-            const live = vp.getBounds(true), target = vp.getBounds(false);
-            const scale = vp.getContainerSize().x / live.width;
-            const drift = Math.max(Math.abs(live.x - target.x), Math.abs(live.y - target.y),
-              Math.abs(live.width - target.width), Math.abs(live.height - target.height));
-            if (live.degrees !== target.degrees || !(scale > 0 && drift * scale < .01)) return;
-            const world = osd.world;
-            for (let i = 0; i < world.getItemCount(); ++i) {
-              if (world.getItemAt(i)?.source !== source) continue;
-              try {
-                world.update(true);
-                world.draw();
-                osd.raiseEvent?.('update-viewport', {});
-              } catch (error) { fail(error); }
-              return;
-            }
-          }, 0);
+          scheduleOpeningDraw();
         } else startRestore();
         refresh();
       }).catch(fail);

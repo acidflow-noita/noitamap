@@ -178,10 +178,16 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     return { ...f, saved, canvas, current, ready, fence, plan };
   }
   it('uses only matching, drawn terrain with current artwork, then swaps to the live camera after the fence', async () => {
+    vi.useFakeTimers();
+    cleanups.push(() => vi.useRealTimers());
     const f = restoring();
+    Object.assign(f.world, { draw: vi.fn(f.draw), update: vi.fn() });
+    f.viewer.isOpen = () => true;
     await drain();
     expect(f.firstPaint).not.toHaveBeenCalled();
-    f.draw(); await drain();
+    // Firefox can stop issuing animation frames while linking.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.world.draw).toHaveBeenCalledOnce();
     expect(f.firstPaint).toHaveBeenCalledExactlyOnceWith(f.saved);
     expect(f.saved.isConnected).toBe(true);
     expect(f.saved.style.transform).toContain('-2');
