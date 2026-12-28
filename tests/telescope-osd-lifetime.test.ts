@@ -79,7 +79,7 @@ describe('terrain presentation lifetime', () => {
 
   it('opens an empty published scene list and creates the hover index only while debugging', async () => {
     const source = readFileSync('src/telescope/telescope-osd-bridge.ts', 'utf8');
-    const start = source.indexOf('async function registerPixelSceneHoverDebug(');
+    const start = source.indexOf('function registerPixelSceneHoverDebug(');
     const js = transpileModule(source.slice(start, source.indexOf('\n}', start) + 2),
       { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
     const window: any = {}, document = { getElementById: () => ({ style: {} }) };
@@ -87,13 +87,16 @@ describe('terrain presentation lifetime', () => {
     const add = new Function('window', 'document', 'Flatbush', js + '\nreturn registerPixelSceneHoverDebug;')(window, document, Flatbush);
     const built = vi.spyOn(Flatbush.prototype, 'finish');
     try {
-      await add({ canvas }, { pixelScenesByPW: { '0,0': [{ x: 0, y: 1, width: 8, height: 7, key: 'altar' }] } });
+      const read = vi.fn(() => [{ x: 0, y: 1, width: 8, height: 7, key: 'altar' }]);
+      add({ canvas }, { pixelScenesByPW: { get '0,0'() { return read(); } } });
+      expect(read).not.toHaveBeenCalled();
       expect(built).not.toHaveBeenCalled();
       window.__pixelSceneHover(true);
       window.__pixelSceneHover(true);
+      expect(read).toHaveBeenCalledOnce();
       expect(built).toHaveBeenCalledOnce();
       const listener = canvas.addEventListener.mock.calls[0][1];
-      await add({ canvas }, { pixelScenesByPW: { '0,0': [] } });
+      add({ canvas }, { pixelScenesByPW: { '0,0': [] } });
       expect(canvas.removeEventListener).toHaveBeenCalledWith('mousemove', listener);
       window.__pixelSceneHover(true);
       expect(built).toHaveBeenCalledOnce();

@@ -2682,11 +2682,9 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
  * index from result.pixelScenesByPW so it works on BAKED/daily seeds too, where
  * addPixelScenes is skipped (scenes are pre-rendered into the DZI pixels).
  */
-async function registerPixelSceneHoverDebug(viewer: OSDViewer, result: GenerationResult): Promise<void> {
+function registerPixelSceneHoverDebug(viewer: OSDViewer, { pixelScenesByPW }: GenerationResult): void {
   // Detach from the previous viewer before replacing its helper.
   if ((window as any).__psHoverHandler) (window as any).__pixelSceneHover?.(false);
-  const allScenes = Object.values(result.pixelScenesByPW).flat().filter(Boolean) as any[];
-  const items = allScenes.map(s => ({ osdX: s.x, osdY: s.y, w: s.width, h: s.height, sceneKey: s.key }));
 
   (window as any).__pixelSceneHover = (enable: boolean) => {
     const handlerKey = '__psHoverHandler';
@@ -2701,12 +2699,13 @@ async function registerPixelSceneHoverDebug(viewer: OSDViewer, result: Generatio
       }
       return;
     }
-    // Some publications have no scene metadata. Only pay to build a debug
-    // index when the helper is enabled and there are rectangles to insert.
-    if (!items.length || (window as any)[handlerKey]) return;
+    if ((window as any)[handlerKey]) return;
+    // Keep the published arrays. Only a debug session needs a flat list.
+    const items = Object.values(pixelScenesByPW).flat().filter(Boolean);
+    if (!items.length) return;
     const index = new Flatbush(items.length);
     for (const item of items) {
-      index.add(item.osdX, item.osdY, item.osdX + item.w, item.osdY + item.h);
+      index.add(item.x, item.y, item.x + item.width, item.y + item.height);
     }
     index.finish();
     const handler = (event: MouseEvent) => {
@@ -2714,7 +2713,7 @@ async function registerPixelSceneHoverDebug(viewer: OSDViewer, result: Generatio
       const hits = index.search(vp.x, vp.y, vp.x, vp.y);
       const el = document.getElementById('__ps-debug-tooltip')!;
       if (hits.length > 0) {
-        const names = hits.map((i: number) => items[i]?.sceneKey).filter(Boolean);
+        const names = hits.map((i: number) => items[i]?.key).filter(Boolean);
         if (names.length > 0) {
           el.textContent = names.join('\n');
           el.style.left = event.clientX + 12 + 'px';
@@ -5570,7 +5569,7 @@ export async function renderGenerationResult(
 
     // Pixel-scene hover debug (__pixelSceneHover) — register unconditionally so it
     // works on baked/daily seeds where addPixelScenes is skipped.
-    await registerPixelSceneHoverDebug(viewer, result);
+    registerPixelSceneHoverDebug(viewer, result);
     if (currentGenerationId !== generationId) return;
 
     const attachMarkers = async () => {
