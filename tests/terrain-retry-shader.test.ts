@@ -35,7 +35,13 @@ describe('direct terrain shader', () => {
     expect(source.indexOf(sub)).toBeGreaterThan(entry);
     expect(source.indexOf(tail)).toBeGreaterThan(source.indexOf(sub));
     expect(shader).toContain(source.slice(entry, source.indexOf(sub) + sub.length));
-    expect(shader.endsWith(source.slice(source.indexOf(tail)))).toBe(true);
+    const colour = source.lastIndexOf('if (mat >= 0) {');
+    expect(colour).toBeGreaterThan(source.indexOf(tail));
+    expect(shader).toContain(source.slice(source.indexOf(tail), colour));
+    expect(shader).toContain('if (mat == 0) return;');
+    expect(shader).toContain('if (mat > 0) entry = engMaterialEntry(mat);');
+    expect(shader).toContain('else entry = resolveOverlay(w, wFold);');
+    expect(shader.match(/materialTexel\(int\(entry\), w, outColor\)/g)).toHaveLength(1);
   });
 
   it('retains the material and coverage rounding boundaries found by the GPU comparison', async () => {

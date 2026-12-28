@@ -162,7 +162,30 @@ mat = 158;
       s = once(s, dot + factor.repeat(4), weight === "d5b" ? "qaRound(" + product + ")" : product);
     }
   }
-  return useEdgeMasks(s);
+  return shareMaterialFilter(useEdgeMasks(s));
+}
+
+// ANGLE inlines the entire zoom filter at each call site. Both the
+// engine and the overlay can instead return one atlas entry. Zero means
+// the branch has already supplied its flat colour (or transparent air).
+function shareMaterialFilter(s: string) {
+  s = once(s, 'void engMaterialColor(int mat, ivec2 w) {', 'uint engMaterialEntry(int mat) {');
+  s = once(s, 'if (u_matDetail && entry > 0u) { materialTexel(int(entry), w, outColor); return; }',
+    'if (u_matDetail && entry > 0u) return entry;');
+  const flat = 'outColor = vec4(vec3(mc.yzw) / 255.0 * a, a);';
+  s = once(s, flat, flat + '\nreturn 0u;');
+  s = once(s, 'int mat = -1;\nbool mine', 'bool mine');
+  s = once(s, 'if (u_engineTerrain) {', 'int mat = -1;\nif (u_engineTerrain) {');
+  return once(s, `if (mat >= 0) {
+if (mat > 0) engMaterialColor(mat, w);
+return;
+}
+}
+uint entry = resolveOverlay(w, wFold);`, `if (mat == 0) return;
+}
+uint entry;
+if (mat > 0) entry = engMaterialEntry(mat);
+else entry = resolveOverlay(w, wFold);`);
 }
 
 // The physical pixel coordinates are converted to the cave grid before
