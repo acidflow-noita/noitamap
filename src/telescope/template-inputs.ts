@@ -1,5 +1,5 @@
 import templates, { packedTemplates, wangPage } from 'virtual:noitamap-telescope-templates';
-import { AssetCatalog } from '../data-archive';
+import { AssetCatalog, inflatePage } from '../data-archive';
 import { telescopePathToZipPath } from './telescope-asset-paths';
 import { getFromZipFirst as readOriginal } from './zip-extraction-shim';
 import { maxWangPageBytes, sharedWangPage, type WangPage } from './wang-page';
@@ -66,21 +66,7 @@ async function inflateWang(index: WangPage) {
       !Number.isSafeInteger(size) || size < 1 || size > maxWangPageBytes) throw Error('Invalid Wang page');
   const source = new AssetCatalog({ version: 1, pages: index.pages, entries: { wang: [0, 0, index.pages[0].bytes] } });
   const compressed = await source.file('wang')!.async('blob');
-  const reader = compressed.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  const bytes = new Uint8Array(size);
-  let at = 0;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    if (value.length > size - at) {
-      await reader.cancel();
-      throw Error('Unexpected Wang page size');
-    }
-    bytes.set(value, at);
-    at += value.length;
-  }
-  if (at !== size) throw Error('Incomplete Wang page');
-  return bytes.buffer;
+  return inflatePage(compressed, size);
 }
 
 // A single source page supplies the layout batch. Each decoded image owns

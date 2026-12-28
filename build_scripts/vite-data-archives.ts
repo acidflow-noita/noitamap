@@ -78,7 +78,12 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
           page !== prepared.manifests.cards && (!prepared.manifests.render || page !== prepared.manifests.main));
         const ordered = new Map([...manifests, ...prepared.warmPages].map(page => [page.file, page]));
         const warm = [...ordered.values()], packed = prepared.wang;
-        const pages = warm.filter(page => !packed?.replaced.has(page.file)).map(page => JSON.stringify(page));
+        const pages = warm.filter(page => !packed?.replaced.has(page.file)).map(page => {
+          const { indexed, ...original } = page;
+          return indexed
+            ? `(typeof DecompressionStream === 'function' ? ${JSON.stringify(indexed.page)} : ${JSON.stringify(original)})`
+            : JSON.stringify(page);
+        });
         if (packed) {
           // Emit common descriptors only once. Older browsers warm the PNGs
           // they will actually use instead of storing both representations.

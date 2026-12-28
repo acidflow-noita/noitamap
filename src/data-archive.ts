@@ -4,7 +4,10 @@ import { isCardAsset, isRenderAsset } from './data_sources/render-archive.mjs';
 import { assetManifests, openingAssets } from "virtual:noitamap-asset-pages";
 import { ImmutableTelescopeAssets } from "./telescope/immutable-assets";
 
-export interface AssetPage { file: string; revision: string; bytes: number }
+export interface AssetPage {
+  file: string; revision: string; bytes: number;
+  indexed?: { width: number; height: number; colors: number; page: AssetPage };
+}
 interface AssetIndex {
   version: 1;
   pages: AssetPage[];
@@ -48,10 +51,45 @@ async function readPage(page: AssetPage, base: string, priority: RequestPriority
   });
 }
 
+/** Inflate into an exact, caller-bounded allocation. Reject extra output. */
+export async function inflatePage(compressed: Blob, size: number) {
+  const reader = compressed.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value.length > size - at) {
+      await reader.cancel();
+      throw Error('Unexpected asset page size');
+    }
+    bytes.set(value, at);
+    at += value.length;
+  }
+  if (at !== size) throw Error('Incomplete asset page');
+  return bytes.buffer;
+}
+
 class AssetEntry {
   readonly dir = false;
   constructor(readonly name: string, private page: AssetPage, private offset: number,
     private length: number, private base: string) {}
+  async indexedPixels() {
+    const packed = this.page.indexed;
+    if (!packed || this.offset || this.length !== this.page.bytes || typeof DecompressionStream !== 'function') return;
+    const { width, height, colors, page } = packed;
+    if (width !== 512 || height !== 256 || !Number.isInteger(colors) || colors < 1 || colors > 256) return;
+    try {
+      const data = await inflatePage(new Blob([await readPage(page, this.base)]), colors * 4 + width * height);
+      const palette = new Uint32Array(data, 0, colors), indices = new Uint8Array(data, colors * 4);
+      const pixels = new Uint32Array(indices.length);
+      for (let i = 0; i < pixels.length; i++) {
+        if (indices[i] >= colors) return;
+        pixels[i] = palette[indices[i]];
+      }
+      return { width, height, data: new Uint8ClampedArray(pixels.buffer) };
+    } catch { /* Fall back to the original PNG on an unavailable or damaged page. */ }
+  }
   async async<T extends keyof EntryOutputs>(type: T): Promise<EntryOutputs[T]> {
     const bytes = await readPage(this.page, this.base);
     const mime = this.name.endsWith('.png') ? 'image/png'

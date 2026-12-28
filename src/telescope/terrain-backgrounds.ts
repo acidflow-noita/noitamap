@@ -26,7 +26,8 @@ export async function loadTerrainBackgrounds(
       texture = (async () => {
         const file = archive.file(path);
         if (!file) throw new Error(`Missing biome background: ${path}`);
-        return decodePngToRgba(await file.async("arraybuffer"));
+        const pixels = await file.indexedPixels?.();
+        return pixels ?? decodePngToRgba(await file.async("arraybuffer"));
       })().catch(error => {
         textures.delete(path);
         throw error;

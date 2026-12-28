@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { decode } from 'fast-png';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import JSZip from 'jszip';
@@ -117,6 +119,32 @@ async function backgroundImage(source) {
   } catch { return source; }
 }
 
+// The Mines border samples this texture on the CPU. Keep the original
+// archive page for general reads, with a smaller exact pixel representation
+// for browsers that can inflate it without running a PNG decoder.
+function indexedBackdrop(bytes) {
+  if (bytes.length < 64 || bytes.readUInt32BE(16) !== 512 || bytes.readUInt32BE(20) !== 256 ||
+      bytes[24] !== 8 || bytes[25] !== 6) return;
+  const { width, height, data } = decode(bytes);
+  if (data.length !== width * height * 4) return;
+  const palette = new Map();
+  const indices = Buffer.alloc(width * height);
+  const rgba = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  for (let i = 0; i < indices.length; i++) {
+    const color = rgba.readUInt32LE(i * 4);
+    if ((color >>> 24) !== 255) return;
+    if (!palette.has(color)) {
+      if (palette.size === 256) return;
+      palette.set(color, palette.size);
+    }
+    indices[i] = palette.get(color);
+  }
+  const table = Buffer.alloc(palette.size * 4);
+  for (const [color, i] of palette) table.writeUInt32LE(color, i * 4);
+  const compressed = gzipSync(Buffer.concat([table, indices]), { level: 9 });
+  if (compressed.length < bytes.length) return { compressed, width, height, colors: palette.size };
+}
+
 async function prepare(sources, backgroundFiles) {
   const backgroundPage = Promise.all(backgroundFiles.map(backgroundImage));
   const assets = new Map();
@@ -143,6 +171,13 @@ async function prepare(sources, backgroundFiles) {
         offset += content.length;
       }
       const descriptor = add(Buffer.concat(files.map(([, bytes]) => bytes), offset), 'bin');
+      if (group === 'coalmine-background' && files.length === 1) {
+        const packed = indexedBackdrop(files[0][1]);
+        if (packed) {
+          const { compressed, ...shape } = packed;
+          descriptor.indexed = { ...shape, page: add(compressed, 'bin') };
+        }
+      }
       index.pages.push(descriptor);
       // Mines devices and Vault labs have placement-specific variants. A
       // cached default scene alone cannot supply the art for a new seed.

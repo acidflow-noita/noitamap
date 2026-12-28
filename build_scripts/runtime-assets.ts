@@ -4,6 +4,7 @@ export interface RuntimeAsset {
   file: string;
   revision: string;
   bytes: number;
+  indexed?: { width: number; height: number; colors: number; page: RuntimeAsset };
 }
 export interface RuntimeAssetIndex {
   version: 1;

@@ -89,16 +89,28 @@ it.each(['short', 'long', 'offset', 'truncated', 'oversize', 'dimensions'])('rej
   expect(requests.at(-1)).toBe(state.default.pages[state.default.entries[name][0]].file);
 });
 
-it('decodes every Wang channel exactly and keeps one packed receipt instead of duplicate original pages', async () => {
+it('decodes Wang and Mines pixels exactly and warms only the chosen pages', async () => {
   const { preparedWang, requests, loaders } = await fixture();
-  const { wang } = await inputs.read();
+  const { wang, assets, manifests } = await inputs.read();
   const names = Object.keys(state.wangPage.entries);
   expect(names).toContain('data/wang_tiles/coalmine.png');
   expect(names).toContain('data/wang_tiles/static/watchtower_fg.png');
   expect(names).not.toContain('data/wang_tiles/winter_caves.png');
   const images = await Promise.all(names.map(name => preparedWang('../' + name)));
   expect(requests).toEqual([state.wangPage.pages[0].file]);
+  const { AssetCatalog } = await import('../src/data-archive');
+  const { decodePngToRgba } = await import('../src/telescope/png-decode');
+  const index: RuntimeAssetIndex = JSON.parse(assets.get(manifests.render.file)!.toString());
+  const path = 'data/weather_gfx/background_coalmine.png';
+  const original = index.pages[index.entries[path][0]], packed = original.indexed!.page;
+  const file = new AssetCatalog(index).file(path)!;
+  const mine = await file.indexedPixels();
+  expect(requests.at(-1)).toBe(packed.file);
+  expect(packed.bytes).toBeLessThan(original.bytes);
+  const expected = decodePngToRgba(await file.async('arraybuffer'));
+  expect(Buffer.from(mine!.data).equals(Buffer.from(expected.data))).toBe(true);
   vi.stubGlobal('DecompressionStream', undefined);
+  expect(await file.indexedPixels()).toBeUndefined();
   for (const loader of loaders) for (const [i, name] of names.entries()) {
     const original = await loader('../' + name, { bitmap: false });
     expect([images[i]?.width, images[i]?.height]).toEqual([original.width, original.height]);
@@ -109,6 +121,10 @@ it('decodes every Wang channel exactly and keeps one packed receipt instead of d
   const warm = new Function('DecompressionStream', code.replaceAll('export const', 'const') +
     '\nreturn warmPages.map(page => page.file);');
   const compact = warm(compressed), fallback = warm(undefined);
+  expect(compact).toContain(packed.file);
+  expect(compact).not.toContain(original.file);
+  expect(fallback).toContain(original.file);
+  expect(fallback).not.toContain(packed.file);
   expect(compact).toContain(state.wangPage.pages[0].file);
   expect(fallback).not.toContain(state.wangPage.pages[0].file);
   for (const file of wang!.replaced) {
