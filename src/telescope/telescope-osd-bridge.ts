@@ -2293,23 +2293,26 @@ async function buildSceneBitmaps(
     const entrance = detailOnTop && memory ? pendingEntrances.get(worldResult.tileLayers) : undefined;
     const entrances = entrance?.ready;
     const persist = entrance?.writes?.write ?? cacheSceneBitmap;
-    const demand = keyArr.filter(([key, scene]) =>
-      !(underway?.has(key) || (selection?.keys && scene.entranceParts && entrances)));
-    const [idx, bulkSceneCache] = keyArr.length ? await Promise.all([
-      getScenePngIndex(), getCachedSceneBitmapsBulk(demand.map(([key]) => key)),
-      detailOnTop && memory ? joinScenePixelInputs() : undefined,
-    ]) : [undefined, new Map()];
-
-    // A burst of fifty cached decodes/recolors could monopolize the UI thread.
-    // Share bounded foreground preparation with real task yields between slices.
+    // The lossless catalogue already holds many of the PNGs a saved
+    // layout needs. Only look up missing images. An in-flight catalogue
+    // can still finish in parallel with the ordinary bulk read.
+    const pixels = detailOnTop && memory && keyArr.length ? joinScenePixelInputs() : undefined;
     const prepared = new Map<string, NonNullable<ReturnType<typeof preparedSceneArt>>>();
-    if (separateEdges) {
+    const collect = () => {
+      if (!separateEdges) return;
       for (const [key, scene] of keyArr) {
-        if (scene.entranceParts || bulkSceneCache.has(key)) continue;
+        if (scene.entranceParts) continue;
         const record = preparedSceneArt(scene, pixelSceneConfig);
         if (record) prepared.set(key, record);
       }
-    }
+    };
+    if (!pixels) collect();
+    const demand = keyArr.filter(([key, scene]) =>
+      !(prepared.has(key) || underway?.has(key) || (selection?.keys && scene.entranceParts && entrances)));
+    const [idx, bulkSceneCache] = await Promise.all([
+      demand.length ? getScenePngIndex() : undefined, getCachedSceneBitmapsBulk(demand.map(([key]) => key)), pixels,
+    ]);
+    if (pixels) collect();
     const artists = separateEdges && worldResult.parallelWorlds?.length > 1 &&
       keyArr.some(([key, scene]) => !scene.entranceParts && !bulkSceneCache.has(key) && !prepared.has(key))
       ? sceneArtists() : undefined;
@@ -2359,7 +2362,7 @@ async function buildSceneBitmaps(
         const art = await openPreparedArt(record);
         if (art) {
           remember(rk, art.bitmap);
-          if (current()) void persist(rk, art.blob, record.width, record.height);
+          // Optional copies for future visits belong to the idle prefetch.
           compositeCount++;
           return;
         }
@@ -2367,7 +2370,7 @@ async function buildSceneBitmaps(
       }
       if (isSkyOrHellRoom(scene.key)) scene = await withGrid(scene);
       const composited = scene.entranceParts ? await renderEntranceTile(scene, entranceLayers, worldResult, detailOnTop ? undefined : await edgeWorld())
-        : await compositeSceneBitmap(scene.key, scene, idx!, result.seed, detailOnTop ? undefined : edgeWorld);
+        : await compositeSceneBitmap(scene.key, scene, idx ?? await getScenePngIndex(), result.seed, detailOnTop ? undefined : edgeWorld);
       rememberPainted(rk, composited);
     };
     const load = ([rk, scene]: [string, PixelScene]) => loadBitmap(rk, scene, bulkSceneCache.get(rk));

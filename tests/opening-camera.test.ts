@@ -430,6 +430,27 @@ it.each([2560, 3840])('keeps a %i-wide camera inside the budget with no partial 
   expect(frame.current()).toBe(false);
 });
 
+it('keeps a full 1440p desktop camera and falls back to the original terrain when its PNGs exceed the storage limit', async () => {
+  const f = fixture();
+  vi.stubGlobal('Worker', class {});
+  vi.stubGlobal('OffscreenCanvas', class {});
+  vi.stubGlobal('navigator', { hardwareConcurrency: 8, maxTouchPoints: 0, userAgent: 'Windows Firefox/163.0' });
+  for (const layer of [f.layers.background, f.layers.top]) {
+    layer.width = 2560; layer.height = 1440;
+  }
+  Object.assign(f.layers, { plan: { x: 0, y: 0, scale: 1, pixelWidth: 12, pixelHeight: 6 } });
+  await f.save();
+  expect([...entries.values()][0].meta.planes).toHaveLength(3);
+  f.geometry.x++;
+  f.layers.top.toBlob = fn => fn(new Blob([new Uint8Array(12 * 1024 * 1024)]));
+  f.raise('animation-finish');
+  await vi.advanceTimersByTimeAsync(200);
+  const next = [...entries.values()][1];
+  expect(next.meta.planes).toEqual([{ width: 12, height: 6, bytes: 10 }]);
+  expect(next.blob.size).toBe(10);
+  f.lifetime.abort();
+});
+
 it('will not save incomplete backgrounds or a viewport over budget', async () => {
   const f = fixture();
   f.osd.staticBackgroundResidency.cameraReady.mockReturnValue(false);

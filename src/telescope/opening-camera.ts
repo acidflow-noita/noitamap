@@ -1,6 +1,7 @@
 import { isSkipCreatures } from '../skip-creatures';
 import { isSpoilerFree } from '../spoiler-free';
 import { MapImageCache } from './map-image-cache';
+import { useParallelPipeline } from './parallel-pipeline';
 import type { MapSurfaces } from './terrain-display';
 
 export function openingKey(world: string) {
@@ -35,6 +36,12 @@ type Opening = {
 };
 const opening = new WeakMap<object, Opening>();
 const maxPixels = 7 * 1024 * 1024;
+// A 1440p view needs two screen-sized images and the native terrain
+// plane. Allow up to 40 MiB decoded on capable desktops, retaining the
+// individual terrain limit and the 12 MiB compressed storage budget.
+function viewPixelLimit() {
+  return useParallelPipeline() ? 10 * 1024 * 1024 : maxPixels;
+}
 const cameraEvents = ['pan', 'zoom', 'rotate', 'flip', 'resize', 'viewport-change', 'map-source-version-change'];
 const retireEvents = ['map-change-start', 'before-destroy'];
 
@@ -99,7 +106,8 @@ function valid(snapshot: Snapshot, bytes: number, target: HTMLCanvasElement) {
     size += plane.bytes;
     pixels += plane.width * plane.height;
   }
-  return pixels <= maxPixels && size === bytes && bytes <= budget;
+  const terrain = snapshot.planes[snapshot.planes.length === 3 ? 1 : 0];
+  return terrain.width * terrain.height <= maxPixels && pixels <= viewPixelLimit() && size === bytes && bytes <= budget;
 }
 
 /** An IMG can use a different minification filter. Reuse the
@@ -315,9 +323,8 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
       ? { x: p.x, y: p.y, scale: p.scale } : undefined;
     if ((terrain.style.opacity && terrain.style.opacity !== '1') || terrain.width * terrain.height > maxPixels) return;
     let layers = [background, terrain, top];
-    if (layers.reduce((sum, c) => sum + c.width * c.height, 0) > maxPixels) {
-      // At 1440p and 4K the two full-size OSD surfaces alone exceed the
-      // budget. Save the native terrain only, without scaling any layer.
+    if (layers.reduce((sum, c) => sum + c.width * c.height, 0) > viewPixelLimit()) {
+      // When the full view exceeds our budget, keep the native grid.
       if (!grid || !canRestoreOpeningTerrain()) return;
       layers = [terrain];
     }
@@ -343,7 +350,11 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
       const images = await Promise.all(layers.map(png));
       if (dead || osd.isAnimating?.() || key !== cameraKey(osd, world)) return;
       images.forEach((image, i) => planes[i].bytes = image.size);
-      const blob = new Blob(images);
+      let blob = new Blob(images);
+      if (blob.size > budget && images.length === 3 && grid && canRestoreOpeningTerrain()) {
+        meta.planes = [planes[1]];
+        blob = images[1];
+      }
       if (!valid(meta, blob.size, top)) return;
       last = key;
       await cache.put(key, blob, meta, saved);

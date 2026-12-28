@@ -55,8 +55,10 @@ self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true } | 
   if ('encode' in data) { release?.(); return; }
   if ('prepare' in data) {
     void prepareWorldKernel();
+    // The terrain atlas and entrance stamps have no dependency on the
+    // placement catalogue. Start these reads while the catalogue opens.
+    void primeEntrancePainter().catch(() => {});
     void inputs.then(() => Promise.allSettled([
-      primeEntrancePainter(),
       // These two fixed textures back every Regular layout. Keep the
       // original masked painter and resolve placements only after Generate.
       import('./watercave-scene').then(api => api.loadWaterCaveBackground()),

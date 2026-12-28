@@ -30,7 +30,7 @@ const plans = {
   ],
   'scene-art-worker': [
     ['scene-tables', /\/lib\/noita-telescope-vm\/js\/(?:pixel_scene_generation|settings|potion_config)\.js$|\/src\/worldgen\/(?:full-scene-data|full-settings|generation-settings|materials\/full)\.ts$/],
-    ['scene-edges', /\/src\/telescope\/(?:scene-material-edges|watercave-scene|terrain-backgrounds|terrain-scenes|scene-material-grid|terrain-material-atlas|terrain-material-table|terrain-material-colors)\.ts$/],
+    ['scene-edges', /\/src\/telescope\/(?:scene-paint|scene-texture-entry|scene-material-edges|watercave-scene|terrain-backgrounds|terrain-scenes|scene-material-grid|terrain-material-atlas|terrain-material-table|terrain-material-colors)\.ts$/],
   ],
   'instant-terrain-worker': [
     // Prewarm can run while archives are unavailable. Restore needs only
