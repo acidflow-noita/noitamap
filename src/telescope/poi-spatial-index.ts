@@ -6,7 +6,7 @@
  */
 
 import Flatbush from "flatbush";
-import { rememberMarkerSheet } from './marker-sheet';
+import { decodePackedSheet, rememberMarkerSheet, type MarkerSheet } from './marker-sheet';
 import { startOverview } from './marker-art';
 import type { Overview } from './marker-overview';
 import { markerBuffers, markerTransfer } from './marker-transfer';
@@ -17,7 +17,7 @@ import type { GenerationResult } from "./telescope-adapter";
 import { applySpoilerFree, isSpoilerFree } from "../spoiler-free";
 import { isSkipCreatures } from "../skip-creatures";
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
-import { url as markerAtlasUrl, revision as markerAtlasRevision, sheetUrl, sheetRevision } from 'virtual:noitamap-marker-atlas';
+import { url as markerAtlasUrl, revision as markerAtlasRevision, sheetUrl, fallbackSheetUrl, sheetRevision } from 'virtual:noitamap-marker-atlas';
 
 import { primeWorldPart, readWorldPart } from './prepared-world-cache';
 import { restoreMarkers, type MarkerTable, type PackedMarkers } from './marker-records';
@@ -47,26 +47,31 @@ export interface MarkerIndex {
 }
 
 export interface MarkerData extends MarkerIndex {
-  spritesheet: HTMLImageElement;
+  spritesheet: MarkerSheet;
 }
 
 // ─── Spritesheet + Atlas cache ──────────────────────────────────────────────
 
-let cachedSpritesheet: HTMLImageElement | null = null;
+let cachedSpritesheet: MarkerSheet | null = null;
 let cachedAtlas: Record<string, AtlasEntry> | null = null;
-let spritesheetLoading: Promise<HTMLImageElement> | null = null;
+let spritesheetLoading: Promise<MarkerSheet> | null = null;
 let atlasLoading: Promise<Record<string, AtlasEntry>> | null = null;
 
-async function loadSpritesheet(): Promise<HTMLImageElement> {
+async function loadSpritesheet(): Promise<MarkerSheet> {
   if (cachedSpritesheet) return cachedSpritesheet;
   return spritesheetLoading ??= (async () => {
     const source = sheetUrl;
     let local: string | undefined, png: Blob | undefined;
     try {
-      png = await immutableTelescopeAssets.fetchBlob('marker-spritesheet', sheetRevision,
+      const blob = await immutableTelescopeAssets.fetchBlob('marker-spritesheet', sheetRevision,
         signal => fetch(source, { cache: 'force-cache', signal }));
+      if (fallbackSheetUrl) {
+        cachedSpritesheet = await decodePackedSheet(blob);
+        return cachedSpritesheet;
+      }
+      png = blob;
       local = URL.createObjectURL(png);
-    } catch { /* Sites restricting fetch can still permit same-origin images. */ }
+    } catch { /* A blocked fetch or unsupported bitmap decoder can still use the PNG. */ }
     const image = (url: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image();
       // Firefox can fire load with the entire sheet still compressed. A
@@ -85,7 +90,7 @@ async function loadSpritesheet(): Promise<HTMLImageElement> {
           cachedSpritesheet = await image(local);
           rememberMarkerSheet(cachedSpritesheet, png);
         } catch { cachedSpritesheet = await image(source); }
-      } else cachedSpritesheet = await image(source);
+      } else cachedSpritesheet = await image(fallbackSheetUrl ?? source);
       return cachedSpritesheet;
     } finally {
       if (local) URL.revokeObjectURL(local);
@@ -510,7 +515,7 @@ export function drawSpriteToCanvas(
     const drawX = rootCenterX - l_ox * rootScale;
     const drawY = rootCenterY - l_oy * rootScale;
 
-    const paint = (sheet: HTMLImageElement) => ctx!.drawImage(sheet, entry.x, entry.y, srcW, srcH, drawX, drawY, drawW, drawH);
+    const paint = (sheet: MarkerSheet) => ctx!.drawImage(sheet, entry.x, entry.y, srcW, srcH, drawX, drawY, drawW, drawH);
     if (cachedSpritesheet) paint(cachedSpritesheet);
     else void loadSpritesheet().then(paint).catch(() => {});
   }
@@ -545,12 +550,12 @@ export function getAtlas(): Record<string, AtlasEntry> | null {
   return cachedAtlas;
 }
 
-export function getSpritesheet(): HTMLImageElement | null {
+export function getSpritesheet(): MarkerSheet | null {
   return cachedSpritesheet;
 }
 
 export async function loadSpritesheetAndAtlas(): Promise<{
-  spritesheet: HTMLImageElement;
+  spritesheet: MarkerSheet;
   atlas: Record<string, AtlasEntry>;
 }> {
   const [spritesheet, atlas] = await Promise.all([loadSpritesheet(), loadMarkerAtlas()]);

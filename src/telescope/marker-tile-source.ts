@@ -145,7 +145,8 @@ export function createMarkerTileSource(markerData: MarkerData, canDraw?: () => b
       for (let id = 0; id < markerCount; id++) markerSprites(id, 0, 0, 1, 0, emit);
     }
     if (renderer) spoiler = isSpoilerFree();
-    return { vertices: values.subarray(0, used), width: spritesheet.naturalWidth, height: spritesheet.naturalHeight,
+    return { vertices: values.subarray(0, used), width: 'naturalWidth' in spritesheet ? spritesheet.naturalWidth : spritesheet.width,
+      height: 'naturalHeight' in spritesheet ? spritesheet.naturalHeight : spritesheet.height,
       atlas: [{ get image() { return markerSheetSource(spritesheet); }, x: 0, y: 0 }] };
   }
   let destroyed = false;

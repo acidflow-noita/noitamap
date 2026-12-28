@@ -108,16 +108,24 @@ function toolbarIcons(sheet: Buffer, atlas: MarkerAtlas) {
   }));
 }
 
-function readAtlas(path: string, sheetPath: string, production: boolean) {
+async function readAtlas(path: string, sheetPath: string, production: boolean) {
   const original = readFileSync(path), png = readFileSync(sheetPath);
   const source = JSON.parse(original.toString()) as MarkerAtlas;
   const packed = production ? packMarkerSheet(png, source) : undefined;
   const atlas = packed?.atlas ?? source;
-  const sheet = packed?.sheet ?? png;
+  const fallback = packed?.sheet ?? png;
+  // Keep the packed PNG as a same-layout fallback. Only the selected
+  // asset is requested, including by the Daily cache worker.
+  let sheet = fallback;
+  if (packed) {
+    const { default: sharp } = await import('sharp');
+    const webp = await sharp(fallback).webp({ lossless: true, exact: true, effort: 3 }).toBuffer();
+    if (webp.length < fallback.length) sheet = webp;
+  }
   const json = packed ? Buffer.from(JSON.stringify(atlas)) : original;
   return {
-    json, sheet, packed: !!packed, parts: partitionAtlas(atlas),
-    icons: toolbarIcons(sheet, atlas),
+    json, sheet, fallback, packed: !!packed, parts: partitionAtlas(atlas),
+    icons: toolbarIcons(fallback, atlas),
     revision: createHash('sha256').update(json).digest('hex'),
     sheetRevision: createHash('sha256').update(sheet).digest('hex'),
   };
@@ -144,7 +152,7 @@ export function atlasChunksPlugin(root: string) {
       )
         return ATLAS;
     },
-    load(this: {
+    async load(this: {
       addWatchFile(file: string): void;
       emitFile(asset: { type: 'asset'; name: string; source: Uint8Array }): string;
     }, id: string) {
@@ -158,17 +166,19 @@ export function atlasChunksPlugin(root: string) {
       const a = statSync(path), b = statSync(sheetPath);
       const stamp = [root, production, a.mtimeMs, a.size, b.mtimeMs, b.size].join('/');
       if (cached?.stamp !== stamp) cached = { stamp, value: readAtlas(path, sheetPath, production) };
-      const { parts: chunks, sheet, json, packed, revision, sheetRevision, icons } = cached.value;
+      const { parts: chunks, sheet, fallback, json, packed, revision, sheetRevision, icons } = await cached.value;
       if (id === '\0' + markerAtlas) {
         const { collected, ...filters } = icons;
         const asset = (name: string, source: Uint8Array) =>
           'import.meta.ROLLUP_FILE_URL_' + this.emitFile({ type: 'asset', name, source });
+        const webp = fallback !== sheet;
         const files = packed
-          ? `export const url = ${asset('atlas.json', json)}, sheetUrl = ${asset('markers.png', sheet)};`
+          ? `export const url = ${asset('atlas.json', json)}, sheetUrl = ${asset(webp ? 'markers.webp' : 'markers.png', sheet)};`
           : `export {default as url} from ${JSON.stringify(path + '?url&no-inline')};
              export const sheetUrl = './assets/spritesheet.png?v=${sheetRevision}';`;
         return `${files}
           export const revision = ${JSON.stringify(revision)};
+          export const fallbackSheetUrl = ${webp ? asset('markers.png', fallback) : 'undefined'};
           export const sheetRevision = ${JSON.stringify(sheetRevision)};
           export const collectedOrbIcon = ${JSON.stringify(collected)};
           const embedded = ${JSON.stringify(startupIcons(root, file => this.addWatchFile(file)))};

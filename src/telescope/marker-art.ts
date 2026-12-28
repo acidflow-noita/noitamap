@@ -1,4 +1,4 @@
-import { copyMarkerSheet } from './marker-sheet';
+import { copyMarkerSheet, type MarkerSheet } from './marker-sheet';
 import { useParallelPipeline } from './parallel-pipeline';
 import { planFor, type Plan, type Request } from './marker-plan';
 import type { MarkerTable } from './marker-records';
@@ -12,9 +12,9 @@ function same(a: Plan | undefined, b: Plan) {
 
 // Only a completed painter can lend its CPU copy of the immutable sprite
 // sheet to another seed. Never enqueue a new seed behind an old draw.
-let idle: { worker: Worker; sheet: HTMLImageElement; expiry: ReturnType<typeof setTimeout> } | undefined;
+let idle: { worker: Worker; sheet: MarkerSheet; expiry: ReturnType<typeof setTimeout> } | undefined;
 
-function takePainter(sheet: HTMLImageElement) {
+function takePainter(sheet: MarkerSheet) {
   if (!idle) return;
   const previous = idle;
   idle = undefined;
@@ -23,7 +23,7 @@ function takePainter(sheet: HTMLImageElement) {
   previous.worker.terminate();
 }
 
-function retainPainter(worker: Worker, sheet: HTMLImageElement) {
+function retainPainter(worker: Worker, sheet: MarkerSheet) {
   if (idle) { worker.terminate(); return; }
   const retire = () => {
     if (idle?.worker !== worker) return;
@@ -37,7 +37,7 @@ function retainPainter(worker: Worker, sheet: HTMLImageElement) {
 
 /** A real seed edit can pay for the worker's first software copy while
  * the user types. Its next message uses the same ordered worker inbox. */
-export async function warmMarkerPainter(sheet: HTMLImageElement, signal: AbortSignal) {
+export async function warmMarkerPainter(sheet: MarkerSheet, signal: AbortSignal) {
   if (idle || signal.aborted || typeof createImageBitmap !== 'function') return;
   const bitmap = await copyMarkerSheet(sheet);
   if (idle || signal.aborted) { bitmap.close(); return; }
@@ -52,7 +52,7 @@ export async function warmMarkerPainter(sheet: HTMLImageElement, signal: AbortSi
 type FirstPaint = {
   worker: Worker; reply?: MessageEvent; overview: Overview;
 };
-type Take = (sheet: HTMLImageElement, plan: Request) => FirstPaint | undefined;
+type Take = (sheet: MarkerSheet, plan: Request) => FirstPaint | undefined;
 const prepared = new WeakMap<MarkerTable, Take>();
 
 function exact(a: Plan | undefined, b: Plan | undefined) {
@@ -63,7 +63,7 @@ function exact(a: Plan | undefined, b: Plan | undefined) {
 /** Give a fresh desktop marker projection one direct route to the usual
  * painter. Nothing becomes visible until the owning table and the actual
  * OSD camera have both been checked. A discarded hint owns no cache data. */
-export function startOverview(viewer: any, sheet: HTMLImageElement, signal: AbortSignal) {
+export function startOverview(viewer: any, sheet: MarkerSheet, signal: AbortSignal) {
   const osd = viewer?.viewer ?? viewer, vp = osd?.viewport, drawer = osd?.drawer;
   if (!vp || signal.aborted || drawer?.getType?.() !== 'canvas' || drawer.getSpriteRenderer ||
       vp.getRotation(true) || vp.getFlip() || !drawer.context?.getTransform().isIdentity ||
@@ -126,7 +126,7 @@ export function startOverview(viewer: any, sheet: HTMLImageElement, signal: Abor
 /** At overview zoom the entire marker layer fits in one bounded image. The
  * worker paints every sprite in world order. Close views keep native sprites.
  * Each bitmap carries its actual world transform, including rotation/flip. */
-export function createMarkerArt(width: number, height: number, sheet: HTMLImageElement,
+export function createMarkerArt(width: number, height: number, sheet: MarkerSheet,
   buildCommands: (signal: AbortSignal) => Promise<Float64Array>, redraw: () => void, share = useParallelPipeline(),
   initial?: { table: MarkerTable; use(overview: Overview): void }) {
   const lifetime = new AbortController();
