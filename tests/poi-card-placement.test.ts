@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { availablePOICardRect, mountPOICardPlacement, planPOICardPlacement, type CardRect } from '../src/telescope/poi-card-placement';
+import { availablePOICardRect, markerCardAnchor, mountPOICardPlacement, planPOICardPlacement, type CardAnchor, type CardRect } from '../src/telescope/poi-card-placement';
 
 const rect = (left: number, top: number, right: number, bottom: number): CardRect => ({ left, top, right, bottom });
 const overlaps = (a: CardRect, b: CardRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -47,6 +47,8 @@ describe('visible map area for POI cards', () => {
     for (const [available, selected] of [
       [rect(0, 76, 1280, 800), rect(180, 330, 220, 370)],
       [rect(0, 76, 390, 844), rect(175, 402, 215, 442)],
+      [rect(0, 78, 844, 375), rect(352, 208, 440, 282)],
+      [rect(0, 78, 667, 320), rect(277, 181, 352, 244)],
     ]) {
       const p = planPOICardPlacement(available, selected, 448, 1200);
       expect(overlaps(rect(p.left, p.top, p.left + p.width, p.top + p.maxHeight), selected)).toBe(false);
@@ -69,12 +71,12 @@ describe('card placement ownership and updates', () => {
   afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); document.body.replaceChildren(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
   const tick = async () => { await Promise.resolve(); vi.advanceTimersByTime(20); await Promise.resolve(); };
 
-  function mount() {
+  function mount(anchor: CardAnchor = { x: 200, y: 280 }, naturalHeight = 530.625) {
     const canvas = document.createElement('div'), card = document.createElement('div');
     const body = document.createElement('div');
     card.append(body);
     document.body.append(canvas, card);
-    let canvasBounds = new DOMRect(0, 76, 1200, 724), naturalHeight = 530.625, current = true;
+    let canvasBounds = new DOMRect(0, 76, 1200, 724), current = true;
     canvas.getBoundingClientRect = () => canvasBounds;
     Object.defineProperty(canvas, 'clientWidth', { get: () => canvasBounds.width });
     Object.defineProperty(canvas, 'clientHeight', { get: () => canvasBounds.height });
@@ -96,7 +98,7 @@ describe('card placement ownership and updates', () => {
       addHandler: (name: string, cb: () => void) => { if (!handlers.has(name)) handlers.set(name, new Set()); handlers.get(name)!.add(cb); },
       removeHandler: (name: string, cb: () => void) => handlers.get(name)?.delete(cb),
     };
-    const cleanup = mountPOICardPlacement(card, { viewer, anchor: { x: 200, y: 280 }, isCurrent: () => current, scrollContainer: body });
+    const cleanup = mountPOICardPlacement(card, { viewer, anchor, isCurrent: () => current, scrollContainer: body });
     cleanups.push(cleanup);
     return { canvas, card, body, visual, viewport, cleanup, measurements,
       emit: (name: string) => { for (const cb of [...handlers.get(name) ?? []]) cb(); },
@@ -106,6 +108,22 @@ describe('card placement ownership and updates', () => {
     };
   }
   const bounds = (card: HTMLElement) => card.getBoundingClientRect();
+
+  it('keeps the Mines shop spells and shelf clear when the report targets the room center', async () => {
+    const x = 1295, y = 662;
+    const previewItems = [-46, -22, 2, 26, 50].map(dx => ({ type: 'item', item: 'spell', x: x + dx, y: y + 28 }));
+    const poi = { type: 'shop', biome: 'coalmine', x, y, previewItems };
+    const anchor = markerCardAnchor({ poi, pw: 0, osdX: x, osdY: y, spriteKey: '', w: 16, h: 16 });
+    const f = mount(anchor, 143);
+    f.shrink();
+    for (const scale of [1.5, -2]) {
+      f.viewport.pixelFromPoint.mockImplementation(p => ({ x: 195 + (p.x - x) * scale, y: 384 + (p.y - y) * scale }));
+      f.emit('viewport-change'); await tick();
+      // Slots settle at y+33. The shelf art reaches y+50, inclusive.
+      const far = 460 + 51 * scale;
+      expect(overlaps(bounds(f.card), rect(75, Math.min(460, far), 315, Math.max(460, far)))).toBe(false);
+    }
+  });
 
   it('tracks the reduced visual viewport and its offset while an existing card stays open', async () => {
     const f = mount(); f.shrink(); await tick();

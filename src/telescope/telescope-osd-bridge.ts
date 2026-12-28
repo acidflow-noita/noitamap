@@ -27,7 +27,7 @@ import { particleIcon, type ParticleIconPOI } from '../portals/icons';
 import { canOpenPOIFromCanvas, drawingOwnsMapPointer, onDrawingMapOwnershipChange } from "../drawing/poi-interaction";
 import { onProSidebarIntent } from "../pro-sidebar-intent";
 import { isDropOverlayActive } from '../drop-overlay';
-import { mountPOICardPlacement, type CardAnchor } from './poi-card-placement';
+import { markerCardAnchor, mountPOICardPlacement, type CardAnchor } from './poi-card-placement';
 import { POICardLifecycle, type POICardOwner, type POICardRequest } from './poi-card-lifecycle';
 import Flatbush from "flatbush";
 import { CONTAINER_TYPES } from "./poi-containers";
@@ -3073,7 +3073,7 @@ function showMarkerTooltip(item: MarkerItem, viewer: any, request = poiCards.beg
   tooltipEl.className = 'marker-tooltip';
   const rootKey = Array.isArray(item.spriteKey) ? item.spriteKey[0] : item.spriteKey;
   const sprite = getAtlas()?.[rootKey];
-  const anchor = { x: item.osdX, y: item.osdY, width: item.w, height: item.h, offsetX: sprite?.ox, offsetY: sprite?.oy };
+  const anchor = markerCardAnchor(item, sprite);
 
   // Top controls container — in normal flow, pushed to right
   const topBar = document.createElement('div');

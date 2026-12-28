@@ -1,5 +1,8 @@
 import { uncoveredReportMapRect, type ReportPanelBounds } from '../report-map-highlights';
 import { readCameraMatrix } from '../portals/geometry';
+import type { AtlasEntry, MarkerItem } from './marker-projection';
+import { getPoiPreviewItems } from './poi-inventory';
+import { settledRoomSpell } from './settled-spells';
 
 declare const OpenSeadragon: any;
 export type CardRect = ReportPanelBounds;
@@ -7,6 +10,27 @@ export interface CardAnchor { x: number; y: number; width?: number; height?: num
 const width = (r: CardRect) => r.right - r.left;
 const height = (r: CardRect) => r.bottom - r.top;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
+
+/** The report targets the room center. Biome shops have no parent sprite:
+ * reserve the actual spell row and its shelf as well as the target ring. */
+export function markerCardAnchor(item: MarkerItem, sprite?: AtlasEntry): CardAnchor {
+  const { poi, osdX: x, osdY: y, w, h } = item;
+  if (poi.type !== 'shop') return { x, y, width: w, height: h, offsetX: sprite?.ox, offsetY: sprite?.oy };
+
+  // The ordinary 17px shelf fits under the 20×20 spell cards. The Vault's
+  // shop_visual.png has wider supports extending 35px below the cards.
+  const vault = poi.biome === 'vault';
+  let left = x - w / 2, top = y - h / 2, right = left + w, bottom = top + h;
+  for (const slot of getPoiPreviewItems(poi) ?? []) {
+    if (slot?.item !== 'spell' || slot.ignore || !Number.isFinite(slot.x) || !Number.isFinite(slot.y)) continue;
+    const card = settledRoomSpell(poi, slot);
+    left = Math.min(left, card.x - (vault ? 21 : 10));
+    right = Math.max(right, card.x + (vault ? 23 : 10));
+    top = Math.min(top, card.y - 19);
+    bottom = Math.max(bottom, card.y + 1 + (vault ? 35 : 17));
+  }
+  return { x, y, width: right - left, height: bottom - top, offsetX: x - left, offsetY: y - top };
+}
 
 /** Client coordinates: the visible canvas, excluding the actual report bounds
  * whether the report is a sidebar, floating panel or bottom sheet. */
@@ -41,6 +65,15 @@ export function planPOICardPlacement(available: CardRect, marker: CardRect, card
     { left: x, top: Math.max(a.top, aboveBottom - h), maxHeight: Math.min(h, aboveBottom - a.top) },
   ].filter(p => p.left >= a.left && p.left + w <= a.right && p.top >= a.top && p.maxHeight >= Math.min(112, h));
   const fit = candidates.find(p => p.maxHeight >= h) ?? candidates.sort((l, r) => r.maxHeight - l.maxHeight)[0];
+  // On a short landscape screen the full-width card can block the entire
+  // target. Let its controls wrap on the wider side before covering it.
+  if (!fit || (fit.maxHeight < h && cardHeight <= height(a))) {
+    const left = marker.left - gap - a.left, right = a.right - marker.right - gap;
+    const sideWidth = Math.max(left, right);
+    if (sideWidth >= 224 && sideWidth < w) {
+      return { left: right >= left ? a.right - sideWidth : a.left, top: a.top, width: sideWidth, maxHeight: height(a) };
+    }
+  }
   return { ...(fit ?? { left: x, top: y, maxHeight: a.bottom - y }), width: w };
 }
 
