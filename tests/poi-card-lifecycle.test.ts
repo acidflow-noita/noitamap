@@ -140,13 +140,13 @@ describe('POI card navigation ownership and cancellation', () => {
     expect(cards.owner).toBeUndefined();
   });
 
-  it.each(['toggle', 'item'])('lets a focused open dropdown %s consume Escape before the POI card', target => {
-    document.body.innerHTML = '<button id="toggle" data-bs-toggle="menu" aria-expanded="true">World</button>'
+  it.each(['menu', 'combobox', 'item'])('lets a focused open %s consume Escape before the POI card', target => {
+    document.body.innerHTML = `<button id="toggle" data-bs-toggle="${target === 'menu' ? 'menu' : 'combobox'}" aria-expanded="true">World</button>`
       + '<div class="menu show"><button id="item">Main</button></div>';
     cards = new POICardLifecycle(() => seed, vi.fn());
     cards.begin('report');
     const capture = (event: KeyboardEvent) => { cards.handleEscape(event); };
-    const item = document.getElementById(target)!;
+    const item = document.getElementById(target === 'item' ? 'item' : 'toggle')!;
     const dropdownKey = vi.fn((event: KeyboardEvent) => event.preventDefault());
     item.addEventListener('keydown', dropdownKey);
     document.addEventListener('keydown', capture, true);

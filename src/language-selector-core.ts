@@ -33,7 +33,7 @@ function flagImage(flag: string, lazy = false): HTMLImageElement {
 /** One Bootstrap combobox for the map and Guessr, sharing saved preferences. */
 export function mountLanguageSelector(options: LanguageSelectorOptions): { refresh: () => void; destroy: () => void } {
   const { button, menu } = options;
-  button.parentElement?.classList.add('language-selector');
+  button.parentElement?.classList.add('language-selector', 'map-combobox');
   const value = setupComboboxToggle(button, menu.id);
   // Bootstrap rewrites the value text when the menu opens and closes.
   // Keep the flag separate so the toggle never expands to a language name.

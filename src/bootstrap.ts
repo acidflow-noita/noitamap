@@ -6,6 +6,7 @@ import Menu from 'bootstrap/js/dist/menu.js';
 import BootstrapPopover from 'bootstrap/js/dist/popover.js';
 import Tooltip from 'bootstrap/js/dist/tooltip.js';
 import Toast from 'bootstrap/js/dist/toast.js';
+import Combobox, { setupComboboxToggle } from './bootstrap-combobox';
 
 export { Dialog, Drawer, Menu, Tooltip, Toast };
 
@@ -56,5 +57,8 @@ export class ProDropdown extends Menu {
 }
 
 export function installProBootstrapBridge(): void {
-  (window as any).bootstrap = { Dialog, Drawer, Menu, Popover, Tooltip, Toast, Dropdown: ProDropdown };
+  (window as any).bootstrap = {
+    Dialog, Drawer, Menu, Popover, Tooltip, Toast, Dropdown: ProDropdown,
+    Combobox, setupComboboxToggle,
+  };
 }

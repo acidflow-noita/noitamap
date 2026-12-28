@@ -20,7 +20,7 @@ export class POICardLifecycle {
     // Bootstrap's focused dropdown is the top interaction layer. Its own
     // key handler closes the menu and returns focus before the card closes.
     if (event.target instanceof Element && event.target.closest(
-      '.menu.show, [data-bs-toggle="menu"][aria-expanded="true"]',
+      '.menu.show, :is([data-bs-toggle="menu"], [data-bs-toggle="combobox"])[aria-expanded="true"]',
     )) return false;
     // Bootstrap also preventDefault()s Escape on an already closed toggle,
     // without consuming it. Allow that next Escape to dismiss the card.
