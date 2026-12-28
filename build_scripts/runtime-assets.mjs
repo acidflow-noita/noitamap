@@ -172,10 +172,14 @@ async function prepare(sources, backgroundFiles) {
       }
       const data = Buffer.concat(files.map(([, bytes]) => bytes), offset);
       const descriptor = add(data, 'bin');
-      // Several entrance and shop PNGs contain repeated editor metadata.
-      // Keep the original file ranges and cache keys, even for older clients.
-      if ((group === 'variable-scenes' || group === 'mountain-entrance') &&
-          data.length >= 16 * 1024 && data.length <= 512 * 1024) {
+      // Mines devices and Vault labs have placement-specific variants. A
+      // cached default scene alone cannot supply the art for a new seed.
+      const variants = group === 'scene-art' && files.some(([name]) =>
+        /^data\/biome_impl\/(?:coalmine\/|vault\/lab)/.test(name));
+      const shared = sharedGroups.has(group) || variants;
+      // Several shared PNGs contain repeated editor metadata. Keep the
+      // original file ranges and cache keys, even for older clients.
+      if (shared && data.length >= 16 * 1024 && data.length <= 512 * 1024) {
         const compressed = gzipSync(data, { level: 9 });
         if (compressed.length + 4096 < data.length) descriptor.gzip = add(compressed, 'bin');
       }
@@ -187,11 +191,7 @@ async function prepare(sources, backgroundFiles) {
         }
       }
       index.pages.push(descriptor);
-      // Mines devices and Vault labs have placement-specific variants. A
-      // cached default scene alone cannot supply the art for a new seed.
-      const variants = group === 'scene-art' && files.some(([name]) =>
-        /^data\/biome_impl\/(?:coalmine\/|vault\/lab)/.test(name));
-      if (sharedGroups.has(group) || variants) warm.set(descriptor.file, descriptor);
+      if (shared) warm.set(descriptor.file, descriptor);
     };
     // Retain each original 2 MiB boundary for unrelated files. A page with
     // no render inputs then keeps its URL and existing browser cache entry.
