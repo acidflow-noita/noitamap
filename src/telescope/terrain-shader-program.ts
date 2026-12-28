@@ -3,7 +3,9 @@
 export async function linkTerrainProgram(
   gl: WebGL2RenderingContext, program: WebGLProgram,
   vertex: string, fragment: string,
-  { signal, initializeCanvas = false }: { signal?: AbortSignal; initializeCanvas?: boolean } = {},
+  { signal, initializeCanvas = false, statusAfter }: {
+    signal?: AbortSignal; initializeCanvas?: boolean; statusAfter?: Promise<void>;
+  } = {},
 ): Promise<void> {
   const parallel = gl.getExtension?.('KHR_parallel_shader_compile');
   const shaders: WebGLShader[] = [];
@@ -31,6 +33,9 @@ export async function linkTerrainProgram(
     if (parallel || fence) {
       const started = performance.now();
       gl.flush();
+      // Firefox can block on LINK_STATUS for a *different* program linking
+      // on this context, even when our own fence has already signaled.
+      if (statusAfter) await statusAfter;
       for (;;) {
         signal?.throwIfAborted();
         if (parallel) {

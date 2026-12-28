@@ -268,11 +268,11 @@ export interface ViewportProgram {
 
 /** A direct display already has a WebGL context. Link the clipping pass
  * only on its blank startup canvas, before the first texture upload. */
-export function prewarmViewportProgram(gl: WebGL2RenderingContext, shared: ViewportProgram) {
+export function prewarmViewportProgram(gl: WebGL2RenderingContext, shared: ViewportProgram, statusAfter?: Promise<void>) {
   if (shared.released || shared.program || shared.warming) return;
   const program = gl.createProgram();
   if (!program) return;
-  shared.warming = linkTerrainProgram(gl, program, vertex, fragment, { initializeCanvas: true }).then(() => {
+  shared.warming = linkTerrainProgram(gl, program, vertex, fragment, { initializeCanvas: true, statusAfter }).then(() => {
     if (!shared.released && !gl.isContextLost()) shared.program = program;
   }).catch(() => {
     // A missing or restored context gets the normal retry on first draw.

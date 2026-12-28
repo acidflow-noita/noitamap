@@ -1,5 +1,6 @@
 import { shareWorldKernel } from './world-kernel';
 import { loadOnce } from './load-once';
+import { canRestoreOpeningTerrain } from './opening-camera';
 import { getDataZip } from '../data-archive';
 import { loadWorldArt } from '../worldgen/art';
 import { openingWorker, previousTerrain } from '../opening-workers';
@@ -21,6 +22,12 @@ import { createGenerationCheckpoint } from './generation-task';
 import type { TerrainViewportInputs, TerrainViewportPlan } from './terrain-viewport-compositor';
 
 const viewportCompositor = loadOnce(() => import('./gpu-viewport-compositor'));
+
+// A matching reload may need clipping during the camera decode. Importing
+// the module alone neither creates a context nor starts a render.
+export function preloadOpeningClip() {
+  void viewportCompositor().catch(() => {});
+}
 const sharedTerrain = loadOnce(() => import('./shared-instant-terrain'));
 const liquidSurfaces = loadOnce(() => import('./liquid-surfaces'));
 const gpuReady = loadOnce(() => import('./terrain-gpu-ready'));
@@ -361,7 +368,18 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps, coordinate?: LinkCoord
         slot.linkingLimit = probe.gl.getParameter(probe.gl.MAX_TEXTURE_SIZE);
         publishLimit(slot.linkingLimit);
         if (coordinate && !probe.gl.getExtension?.('KHR_parallel_shader_compile')) {
+          // Firefox can use the blank display while the saved camera decodes.
+          // The long terrain link must still wait for the preview to present.
+          const restore = slot.restore;
+          let waiting = true;
+          if (restore && canRestoreOpeningTerrain()) {
+            void viewportCompositor().then(api => {
+              if (waiting && !slot.released && slot.restore === restore && slot.probe === probe && !probe.gl.isContextLost())
+                api.prewarmViewportProgram(probe.gl, slot.viewportProgram ??= {}, slot.warm);
+            }).catch(() => {}); // The normal warmup below can retry.
+          }
           await coordinate(() => {
+            waiting = false;
             if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
             return prewarmTerrainShader(probe);
           });
@@ -389,6 +407,9 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps, coordinate?: LinkCoord
         });
         return;
       } catch (error) {
+        // An early clipping program belongs to this context only.
+        if (slot.viewportProgram) slot.viewportProgram.released = true;
+        slot.viewportProgram = undefined;
         slot.direct = false;
         slot.restore?.cancel();
         if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');

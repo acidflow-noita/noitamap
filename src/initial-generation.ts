@@ -18,7 +18,7 @@ import { checkGenerationMiss, getCachedGeneration } from './telescope/tile-cache
 import { GENERATION_READ_WAIT_MS } from './telescope/generation-cache-records';
 import { useParallelPipeline } from './telescope/parallel-pipeline';
 import { telescopeCacheKey } from './telescope/cache-identity';
-import { preloadPreviousTerrain, previousTerrainHint, prewarmInstantTerrain } from './telescope/instant-terrain-backend';
+import { preloadOpeningClip, preloadPreviousTerrain, previousTerrainHint, prewarmInstantTerrain } from './telescope/instant-terrain-backend';
 import { roomArtwork, roomMaterials } from './telescope/room-inputs';
 import { provenance as sceneRevision } from 'virtual:noitamap-telescope-asset-identity';
 import { decodeUnlocks, getUnlocksFromURL, getUrlUnlockKind } from './unlocks';
@@ -125,7 +125,10 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
     // The foreground request can take ownership before the Daily probes
     // finish. Decode the matching camera now, without displaying it.
     const hint = previousTerrainHint(telescopeCacheKey(started, true), seasonalRevision(sceneRevision));
-    if (hint) primeOpeningCamera(opened.osd, openingKey(hint.world));
+    if (hint) {
+      primeOpeningCamera(opened.osd, openingKey(hint.world));
+      if (canRestoreOpeningTerrain() && mayUseDirectTerrain()) preloadOpeningClip();
+    }
   }
   if (mode === 'normal') {
     if (await fetchDailySeed() === seed || generationToken !== token) return;
