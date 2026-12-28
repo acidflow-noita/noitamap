@@ -26,7 +26,7 @@ import { setupDropOverlay } from "./drop-overlay";
 import { createProLoader } from "./pro-loader";
 import { registerTabHandoff } from "./tab-coordinator";
 import { createModNavigation } from './mod-navigation';
-import { createDynamicUI, updateDynamicUIVisibility, setDynamicUISeed, setDynamicUIBusy, createLoadingStripProgress, hideLoadingStrip } from "./dynamic_ui";
+import { createDynamicUI, updateDynamicUIVisibility, setDynamicUISeed, setDynamicUIBusy, createLoadingStripProgress } from "./dynamic_ui";
 import {
   runDynamicMapFromURL,
   prepareSeedEntry,
@@ -607,7 +607,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
           unifiedSearch.discardPreparedPOIs();
           stagedSearch = undefined;
         }
-        loadingProgress.settle();
+        // A successful renderer may still owe its final marker event.
+        // A failed request has no remaining owner for the strip.
+        if (getCompletedDynamicSeed() === null) loadingProgress.cancel();
+        else loadingProgress.settle();
       }
       assetWarmup.changed();
     },
@@ -638,8 +641,6 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       if (isLoading) {
         loadingProgress.show();
         unifiedSearch.setIndexingState('indexing');
-      } else {
-        hideLoadingStrip();
       }
     },
     onSeedResolved: (seed: number, isDaily: boolean) => {
