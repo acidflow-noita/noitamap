@@ -1,4 +1,13 @@
 import type { TerrainViewportPlan } from './terrain-viewport-compositor';
+import { desktopInput } from './desktop-input';
+
+/** Reserve at most 16 MiB of RGBA pixels for revisiting old touch cameras.
+ * The current display and its sampling grid are independent of this cache. */
+export function touchTerrainBudget(): number | undefined {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
+  if (!navigator.maxTouchPoints && !window.matchMedia?.('(pointer: coarse)').matches) return;
+  if (!desktopInput(navigator)) return 4 * 1024 * 1024;
+}
 
 type View = { texture?: WebGLTexture; checked: boolean };
 const pixels = (plan: TerrainViewportPlan) => plan.pixelWidth * plan.pixelHeight;
@@ -10,7 +19,7 @@ export class TerrainFrameCache {
   private views = new Map<TerrainViewportPlan, View>();
   private retained = 0;
   constructor(readonly maximum: number, private release: (texture: WebGLTexture) => void,
-    readonly budget = 16 * 1024 * 1024) {}
+    readonly budget = touchTerrainBudget() ?? 16 * 1024 * 1024) {}
 
   get(plan: TerrainViewportPlan) { return this.views.get(plan); }
 

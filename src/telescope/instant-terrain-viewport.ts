@@ -1,4 +1,4 @@
-import type { TerrainFrameCache } from './terrain-frame-cache';
+import { touchTerrainBudget, type TerrainFrameCache } from './terrain-frame-cache';
 import { installTerrainDisplay } from './terrain-display';
 import { releaseTerrainImage } from "./terrain-frame";
 import type { WorldEdgeDetail } from "./world-edge-detail";
@@ -313,7 +313,8 @@ export function createInstantTerrainViewport(options: {
   const screenPixels = screen ? screen.x * screen.y * density() ** 2 : 0;
   // Nearby full-resolution cameras and their enclosing levels must coexist
   // across a reversal. Size the budget to the display with a hard upper bound.
-  const maxRetainedPixels = Math.max(0, options.maxRetainedPixels ??
+  const touchBudget = touchTerrainBudget();
+  const maxRetainedPixels = Math.max(0, options.maxRetainedPixels ?? touchBudget ??
     Math.min(24 * 1024 * 1024, Math.max(8 * 1024 * 1024, screenPixels * 20)));
   Object.defineProperties(stats, {
     retainedFrames: { enumerable: true, get: () => evicted.size + retained.length },
@@ -876,7 +877,7 @@ export function createInstantTerrainViewport(options: {
     const y = Math.min(plan.y, destination.y - growth * focus - margin);
     const end = Math.max(plan.y + plan.height, destination.y + destination.height + growth * (1 - focus) + margin);
     const full = planArea({ x: bounds.x, y, width: bounds.width, height: end - y }, bounds, scale);
-    if (!full || pixelsOf(full) > Math.min(13 * 1024 * 1024, pixelsOf(plan) * 1.44) ||
+    if (!full || pixelsOf(full) > Math.min(touchBudget ?? 13 * 1024 * 1024, pixelsOf(plan) * 1.44) ||
         Math.max(full.pixelWidth, full.pixelHeight) > Math.min(8192, cache.maximum)) return;
     return { ...full, temporaryView: true };
   }
@@ -930,6 +931,12 @@ export function createInstantTerrainViewport(options: {
       planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
         width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!,
       prior, bounds);
+    if (touchBudget && region !== cached && pixelsOf(region) > touchBudget) {
+      // Drop speculative margins before growing the live textures. A large
+      // camera still gets every visible pixel, without old zooms alongside it.
+      region = coverage;
+      if (pixelsOf(region) > touchBudget) cache?.clear();
+    }
     if (next && region !== cached) {
       if (pixelsOf(region) > 14 * 1024 * 1024 || Math.max(region.pixelWidth, region.pixelHeight) > 8192)
         region = planArea(visible, bounds, Math.max(1, Math.floor(pitch)))!;

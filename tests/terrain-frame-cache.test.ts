@@ -37,3 +37,18 @@ it('ignores padding and oversized frames and still selects the closest acceptabl
   expect(cache.covering(crisp, 1)).toBe(crisp);
   expect(cache.covering(wide, 1)).toBeUndefined();
 });
+
+it('limits reusable touch textures without shrinking the requested camera', () => {
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+  vi.stubGlobal('navigator', { maxTouchPoints: 5 });
+  try {
+    const release = vi.fn(), cache = new TerrainFrameCache(8192, release);
+    const phone = { ...frame(0), width: 1170, height: 2340, pixelWidth: 1170, pixelHeight: 2340 };
+    expect(cache.budget * 4).toBe(16 * 1024 * 1024);
+    const first = {} as WebGLTexture;
+    cache.reserve(phone)!.texture = first;
+    cache.reserve({ ...phone, scale: 2, width: 2340, height: 4680 });
+    expect(release).toHaveBeenCalledExactlyOnceWith(first);
+    expect(cache.reserve({ ...phone, width: 2340, pixelWidth: 2340 })).toBeUndefined();
+  } finally { vi.unstubAllGlobals(); }
+});
