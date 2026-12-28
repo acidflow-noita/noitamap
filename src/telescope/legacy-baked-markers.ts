@@ -16,6 +16,24 @@ export function legacyBakedMarkerData(data: MarkerIndex, mimicVersions?: Record<
   physicsVersions?: Record<number, number>, creatureVersions?: Record<number, number>,
   settledCards?: readonly number[], wandVersions?: Record<number, number>,
   templeVersions?: Record<number, number>): MarkerIndex | null {
+  // Modern bakes need no repair layer. Check the compact world references
+  // and sprite dictionary before materializing every interactive marker.
+  const table = data.table;
+  if (table && settledCards && mimicVersions && physicsVersions && creatureVersions && wandVersions && templeVersions) {
+    const worlds = new Set<number>();
+    for (let i = 0; i < table.references.length; i += 6) worlds.add(table.references[i]);
+    let creature = 1;
+    for (const sprite of table.sprites) {
+      const frame = data.atlas[Array.isArray(sprite) ? sprite[0] : sprite];
+      if (frame?.multipart) creature = Math.max(creature, frame.multipartVersion ?? 1);
+    }
+    const current = (v: number, required: number) => Number.isSafeInteger(v) && v >= required;
+    if ([...worlds].every(pw => settledCards.includes(pw) &&
+        current(mimicVersions[pw], MIMIC_SPRITES_VERSION) && current(creatureVersions[pw], creature) &&
+        current(physicsVersions[pw], Math.max(SCALE_STONES_VERSION, PHYSICS_SPRITES_VERSION)) &&
+        current(wandVersions[pw], WAND_POSITION_VERSION) &&
+        current(templeVersions[pw], Math.max(PACIFIST_CHEST_VERSION, TEMPLE_FIXTURE_VERSION)))) return null;
+  }
   const rewards = new Set<string>();
   const source = data.items;
   let items = source.filter(item => {

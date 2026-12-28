@@ -12,8 +12,31 @@ type Pass = {
   enable: (signal: AbortSignal, create?: CreateUnderlay) => () => void;
   defer: (publish: () => void) => boolean;
   stage: (target: any, items: any[]) => void;
+  covered?: (items: any[]) => boolean;
 };
 const installed = new WeakMap<object, Pass>();
+
+/** A lossless Daily image can have transparent edges. Hide the underlying
+ * canvas until a complete draw replaces it. OSD must still select its tiles
+ * every frame so loading, blending and cache eviction proceed normally. */
+export function coverDailyCanvas(viewer: any, image: HTMLImageElement) {
+  const { drawer } = viewer, pass = installed.get(drawer);
+  const { style } = drawer.canvas, visibility = style.visibility;
+  style.visibility = 'hidden';
+  let skipped = false;
+  const covered = (items: any[]) => {
+    skipped = image.isConnected && (items.length < 8 ||
+      items.some(item => item.opacity !== 1 || (item.getDrawArea() && !item.getFullyLoaded())));
+    if (skipped) for (const item of items) if (item.opacity) item.getTilesToDraw();
+    return skipped;
+  };
+  if (pass) pass.covered = covered;
+  return () => {
+    if (pass?.covered === covered) pass.covered = undefined;
+    if (style.visibility === 'hidden') style.visibility = visibility;
+    if (skipped) viewer.forceRedraw();
+  };
+}
 
 export function rasterState(drawer: any, items: any[], update: boolean, lower = false) {
   const { canvas, viewport, context } = drawer;
@@ -188,8 +211,9 @@ export function installTransitionBackdrop(viewer: any) {
     const state = rasterState(drawer, items, true)?.state;
     return !!state && state.length === prior.length && state.every((value, i) => value === prior[i]);
   };
+  const pass: Pass = { enable, stage, defer: publish => owner?.defer(publish) ?? false };
   drawer.draw = function(this: any, items: any[]) {
-    if (!owner && this === drawer && drawBakedFlight(drawer, items, draw)) return;
+    if (!owner && this === drawer && (pass.covered?.(items) || drawBakedFlight(drawer, items, draw))) return;
     if (!owner || this !== drawer) {
       // The newly attached terrain display owns its own lower surface.
       if (underlay) releaseUnderlay();
@@ -222,7 +246,7 @@ export function installTransitionBackdrop(viewer: any) {
   };
   drawer.canvas.addEventListener('contextrestored', reset);
   viewer.addHandler?.('before-destroy', releaseUnderlay);
-  installed.set(drawer, { enable, stage, defer: publish => owner?.defer(publish) ?? false });
+  installed.set(drawer, pass);
 }
 
 export function beginTransitionBackdrop(viewer: any, signal: AbortSignal, create?: CreateUnderlay) {

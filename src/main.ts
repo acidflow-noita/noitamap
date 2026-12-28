@@ -13,6 +13,7 @@ import { getCachedDailyComparisonTarget, getCachedDailySeed, getCachedDailySeedI
 import { getPOIDisplayName } from "./telescope/poi-display-name";
 import { getPOIBiomeDescription } from "./data_sources/biome-names";
 import { getCachedGeneration } from "./telescope/tile-cache";
+import { loadMarkerAtlas } from "./telescope/poi-spatial-index";
 import { limitMainWorldPOIs } from "./telescope/world-coverage";
 import { telescopeSearchUrl } from './search/telescope-link';
 import i18next, { initializeTranslations, STARTUP_MESSAGES, SUPPORTED_LANGUAGES } from "./i18n";
@@ -251,6 +252,9 @@ export function reportMapStartupFailure(error: unknown): void {
 }
 
 export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState: URLState, initialDaily?: InitialDaily) {
+  // Overlap the hit-test atlas with the toolbar. The Daily renderer joins
+  // this same request after discovery, without fetching the sprite sheet.
+  if (initialDaily) void loadMarkerAtlas().catch(() => {});
   // Locale loading and the first usable map can finish in either order.
   // Never put release notes on the viewer or generation promise chain.
   let changelog: ReturnType<typeof initializeMapChangelog>;
@@ -663,7 +667,8 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
         ? stagedSearch.filtered : searchPOIs(pois, skip);
       stagedSearch = undefined;
       _currentDynamicPOIs = filtered;
-      unifiedSearch.setDynamicPOIs(filtered, getLastGenerationResult()?.worldCacheKey);
+      const generation = getLastGenerationResult();
+      unifiedSearch.setDynamicPOIs(filtered, generation?.poiCacheKey ?? generation?.worldCacheKey);
       unifiedSearch.setIndexingState('ready');
       // If we had a search query, trigger it now that dynamic POIs are indexed
       if (initialSearchQuery) {

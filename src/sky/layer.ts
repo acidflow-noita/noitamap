@@ -2,6 +2,7 @@ import { getTileData } from "../data_sources/tile_data";
 import { isLightMode } from "../light-mode";
 import type { SkySetup } from "./sky-worker";
 import { attachSkyImage } from "./overview-layer";
+import { skyOverviewRect } from './overview';
 import { startSkyFiles } from './opening-art';
 import type { attachWeather } from './weather-layer';
 import { localWeatherOptions } from './weather-options';
@@ -203,7 +204,7 @@ function createSkySession(viewer: any, mode: SkyMode, detail: boolean, previous?
       background?.();
       background = attachSkyImage(viewer, data.background, captures);
     } else if (data.overview) {
-      const current = selection;
+      const current = selection, fallback = data.fallback;
       pending = attachSkyImage(viewer, data.overview, captures, rect => {
         if (disposed || (current !== selection && current !== displayed?.selection))
           return Promise.reject(new DOMException('Sky replaced', 'AbortError'));
@@ -220,7 +221,8 @@ function createSkySession(viewer: any, mode: SkyMode, detail: boolean, previous?
         overviewReady = true;
         if (mode === 'ng-plus') (viewer.viewer ?? viewer).raiseEvent?.('seeded-sky-presented');
         void startWeather();
-      });
+      }, () => !disposed && !fallback && current === selection && current === displayed?.selection &&
+        overviewReady && !pending && Math.floor((session.setup?.weatherAt ?? 0) / hourMs) === Math.floor(Date.now() / hourMs));
     } else if (data.ready) {
       rain = data.rain;
       void startWeather();
@@ -256,7 +258,13 @@ function createSkySession(viewer: any, mode: SkyMode, detail: boolean, previous?
       // A static panorama is a valid fallback only for matching weather.
       if (overviewUrl && weatherType(setup, setup.startedAt) !== weatherType(setup, weatherAt)) overviewUrl = undefined;
       session.setup = { ...setup, weatherAt };
-      worker.postMessage({ type: 'start', setup: session.setup, selection, ...(overviewUrl && { overviewUrl }) });
+      // An unpositioned Daily has no URL zoom at prime time. The viewer has
+      // now fitted the map, so start the detailed mask with the panorama.
+      const osd = viewer.viewer ?? viewer;
+      const detail = overviewUrl && (osd.viewport?.getZoom?.(true) ?? 0) *
+        (osd.drawer?.canvas?.width ?? 0) * skyOverviewRect.step > 1;
+      worker.postMessage({ type: 'start', setup: session.setup, selection, ...(overviewUrl && { overviewUrl }),
+        ...(detail && { detail: true }) });
       scheduleWeather();
     },
   };

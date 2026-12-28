@@ -2,6 +2,8 @@ import { isSkipCreatures } from '../skip-creatures';
 import { isSpoilerFree } from '../spoiler-free';
 import { MapImageCache } from './map-image-cache';
 import { useParallelPipeline } from './parallel-pipeline';
+import { coverDailyCanvas } from './transition-backdrop';
+import type { BakedDziProbeOk } from './baked-dzi-loader';
 import type { MapSurfaces } from './terrain-display';
 
 export function openingKey(world: string) {
@@ -27,7 +29,8 @@ interface Snapshot {
 }
 
 const budget = 12 * 1024 * 1024;
-const cache = new MapImageCache<Snapshot>('noitamap-opening-camera', budget);
+type PublishedView = { daily: true; width: number; height: number };
+const cache = new MapImageCache<Snapshot | PublishedView>('noitamap-opening-camera', budget);
 type Opening = {
   close: () => void;
   world: string;
@@ -169,7 +172,7 @@ function decodeCamera(key: string, target: HTMLCanvasElement) {
   };
   const images = (async () => {
     const entry = await cache.get(key);
-    if (closed || !entry || !valid(entry.meta, entry.blob.size, target)) return;
+    if (closed || !entry || !entry.meta || 'daily' in entry.meta || !valid(entry.meta, entry.blob.size, target)) return;
     const { planes, transform, clip, smoothing } = entry.meta;
     let offset = 0;
     const images = await Promise.all(planes.map(async ({ bytes, width, height }, index) => {
@@ -380,4 +383,133 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
   for (const name of retireEvents) osd.addHandler(name, dispose);
   for (const name of events) osd.addHandler(name, queue);
   queue();
+}
+
+// Only the three static captures, their three published overlays and both
+// sky layers belong in a saved Daily. Extra artwork can depend on the save.
+function dailyFrameState(osd: any) {
+  const count = osd.world.getItemCount();
+  if (count > 8) return 'incompatible';
+  let ready = count === 8;
+  let background = 0, baked = 0, sky = 0, light = 0;
+  for (let i = 0; i < count; i++) {
+    const layer = osd.world.getItemAt(i), src = layer.source;
+    if (src.__staticBackground) background++;
+    else if (src.__bakedDzi) baked++;
+    else if (src.__seededSkyDetail) {
+      light++;
+      if (layer.opacity !== 1 || !src.__completeSky?.()) ready = false;
+    } else if (src.__seededSkyOverview) sky++;
+    else return 'incompatible';
+    if ((!src.__seededSkyDetail && layer.opacity !== 1) || src.__drawViewport || layer._croppingPolygons ||
+        layer.getClip?.() || layer.getFlip?.() || layer.getRotation?.(true)) return 'incompatible';
+    if (ready && layer.getDrawArea() && (!layer.getFullyLoaded() || !layer.lastDrawn?.length ||
+        !layer.lastDrawn.every(({ tile }: any) => tile.loaded && !tile.processing && tile.opacity === 1))) ready = false;
+  }
+  if (background > 3 || baked > 3 || sky > 1 || light > 1) return 'incompatible';
+  const residency = osd.staticBackgroundResidency;
+  return ready && residency?.images === 6 && residency.cameraComplete(true) ? 'ready' : 'loading';
+}
+
+/** One lossless image of a verified, stationary Daily. Keep it separate
+ * from live terrain planes. The actual renderer still owns readiness. */
+export function openDailyView(viewer: any, publication: string, bake: BakedDziProbeOk, signal: AbortSignal) {
+  const osd = viewer.viewer ?? viewer, drawer = osd.drawer, canvas = drawer?.canvas;
+  if (!useParallelPipeline() || signal.aborted || document.hidden || typeof indexedDB === 'undefined' ||
+      !viewer.confirmedBackground || !canvas?.toBlob || !osd.canvas?.insertBefore ||
+      drawer.getType?.() !== 'canvas' || drawer.drawRaster || bake.prefix !== 'daily' ||
+      !bake.fullPixelsBaked || !bake.decorationsBaked || !bake.skyStartedAt || bake.placements.length !== 3 ||
+      !bake.placements.every((p, i) => p.pw === i - 1 && !p.pvt && p.neutralMoons && p.publication && p.tileIndex &&
+        !p.legacyScaleStones && !p.legacyStatueCenters && !p.legacyCrystalGhosts?.length)) return;
+
+  const identity = JSON.stringify([publication, bake.skyStartedAt, bake.skyOverviewUrl,
+    bake.placements.map(p => [p.publication, p.tileIndex!.sha256, p.x, p.y, p.width])]);
+  const world = openingKey(identity);
+  let key: string | undefined, preview: HTMLImageElement | undefined;
+  let uncover: (() => void) | undefined;
+  let closed = false, verified = false, complete = false;
+  const same = () => !closed && !document.hidden && !signal.aborted && world === openingKey(identity) &&
+    key === cameraKey(osd, world, true) && !drawer.context?.isContextLost?.();
+  function close() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    preview?.remove();
+    uncover?.();
+    signal.removeEventListener('abort', close);
+    osd.world.removeHandler('add-item', attach);
+    osd.world.removeHandler('remove-item', close);
+    osd.removeHandler('update-viewport', drawn);
+    for (const name of projectionEvents) osd.removeHandler(name, check);
+    for (const name of [...invalidateEvents, ...retireEvents]) osd.removeHandler(name, close);
+  }
+  function check() { if (key && !same()) close(); }
+  async function save() {
+    if (!key || !same() || osd.isAnimating?.() || dailyFrameState(osd) !== 'ready') return;
+    const saved = Date.now(), { width, height } = canvas;
+    const blob = await png(canvas);
+    if (same() && blob.type === 'image/png' && blob.size <= budget)
+      await cache.put(key, blob, { daily: true, width, height }, saved);
+  }
+  function drawn() {
+    if (!key || closed) return;
+    if (!same()) return close();
+    const state = dailyFrameState(osd);
+    if (state === 'incompatible') return close();
+    if (state !== 'ready') return;
+    complete = true;
+    if (preview) return close();
+    if (!verified) return;
+    osd.removeHandler('update-viewport', drawn);
+    clearTimeout(timer);
+    timer = setTimeout(() => void save().catch(() => {}).finally(close), 220);
+  }
+  async function restore() {
+    if (closed) return;
+    if (dailyFrameState(osd) === 'incompatible') return close();
+    if (key) return;
+    // OSD attaches the overlays asynchronously, after publication discovery.
+    const layers = Array.from({ length: osd.world.getItemCount() }, (_, i) => osd.world.getItemAt(i).source);
+    if (layers.filter(src => src.__bakedDzi && src.queryParams).length !== 3 ||
+        layers.filter(src => src.__staticBackground && src.queryParams).length !== 3) return;
+    key = cameraKey(osd, world, true);
+    if (!key || canvas.width * canvas.height > maxPixels) return close();
+    const entry = await cache.get(key);
+    if (complete || !same() || !entry || entry.blob.type !== 'image/png' || entry.blob.size > budget ||
+        !entry.meta || !('daily' in entry.meta) || entry.meta.width !== canvas.width || entry.meta.height !== canvas.height) return;
+    const image = new Image();
+    image.draggable = false;
+    image.alt = '';
+    image.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    const url = URL.createObjectURL(entry.blob);
+    try {
+      image.src = url;
+      await image.decode();
+      if (complete || !same() || dailyFrameState(osd) !== 'loading' ||
+          image.naturalWidth !== canvas.width || image.naturalHeight !== canvas.height) return;
+      osd.canvas.insertBefore(image, osd.overlaysContainer ?? null);
+      preview = image;
+      uncover = coverDailyCanvas(osd, image);
+      performance.mark?.('noitamap.daily-view.restored');
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function attach() { queueMicrotask(() => void restore().catch(close)); }
+  let timer = setTimeout(close, 5000);
+  signal.addEventListener('abort', close, { once: true });
+  for (const name of retireEvents) osd.addHandler(name, close);
+  // Do not let provisional background versions validate a previous view.
+  void viewer.confirmedBackground.then((confirmed: boolean) => {
+    if (closed || !confirmed) return close();
+    for (const name of invalidateEvents) osd.addHandler(name, close);
+    for (const name of projectionEvents) osd.addHandler(name, check);
+    osd.addHandler('update-viewport', drawn);
+    osd.world.addHandler('add-item', attach);
+    osd.world.addHandler('remove-item', close);
+    attach();
+  }).catch(close);
+  return (confirmed: boolean) => {
+    if (!confirmed) return close();
+    verified = true;
+    if (complete) drawn();
+  };
 }

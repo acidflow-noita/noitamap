@@ -288,10 +288,10 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
 async function prepareMarkerItems(result: GenerationResult, atlas: Record<string, AtlasEntry>, signal?: AbortSignal, cacheWorld: MarkerCache = false) {
   const groups = Object.entries(result.poisByPW);
   const skipCreatures = isSkipCreatures();
-  const { worldSize, worldCenter, worldCacheKey } = result;
+  const { worldSize, worldCenter } = result;
+  const worldCacheKey = result.poiCacheKey ?? result.worldCacheKey;
   const groupSizes = groups.map(([key, pois]): [string, number] => [key, pois.length]);
   const part = markerPart(groupSizes, skipCreatures);
-  const checkpoint = createGenerationCheckpoint(signal, yieldMapTask);
   const feed = markerFeeds.get(result);
   if (feed && typeof cacheWorld === 'function') {
     markerFeeds.delete(result);
@@ -312,6 +312,10 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
       catch (error) { signal?.throwIfAborted(); console.warn('[POISpatialIndex] Invalid stored markers', error); }
     }
   }
+  // The disk lookup and the worker each yield independently. Start the
+  // eight-millisecond input budget when the main thread has work to do.
+  const yieldTask = result.poiCacheKey ? undefined : yieldMapTask;
+  const checkpoint = createGenerationCheckpoint(signal, yieldTask);
   const portals = collectPortals(result);
   const lukki = lukkiInput(result, skipCreatures);
   const traps = trapInput(result, skipCreatures), spells = spellInput(result);
@@ -336,6 +340,9 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
       active.postMessage({ type: 'start', atlas: slot.atlas === atlas ? undefined : atlas, seed: result.seed, worldCenter, worldSize, worldCacheKey,
         part: cacheWorld ? part : undefined, persistent: mayRetainMarkerWorker(), skipCreatures, groups: groupSizes,
         lukki, traps, spells });
+      // Published inventories can use full ID-stamped pages, just like
+      // the live page feed. Short final pages retain their original offsets.
+      const batchSize = result.poiCacheKey ? PAGE_ITEMS : 256;
       for (const [group, [key, pois]] of groups.entries()) {
         const pw = parseInt(key);
         for (let offset = 0; offset < pois.length;) {
@@ -350,9 +357,9 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
               continue;
             }
           }
-          const batch = markerTransfer(pois.slice(offset, offset + 256), key, offset);
+          const batch = markerTransfer(pois.slice(offset, offset + batchSize), key, offset);
           active.postMessage({ type: 'group', pw, group, offset, batch }, markerBuffers(batch));
-          offset += 256;
+          offset += batchSize;
         }
       }
       const [scenes, trapScenes, spellScenes] = await rooms;
@@ -362,7 +369,7 @@ async function prepareMarkerItems(result: GenerationResult, atlas: Record<string
       slot.atlas = atlas;
       releaseMarkerWorker(slot);
       worker = undefined;
-      return await restoreMarkers(packed, groups, checkpoint);
+      return await restoreMarkers(packed, groups, createGenerationCheckpoint(signal, yieldTask));
     } catch (error) {
       signal?.throwIfAborted();
       console.warn('[POISpatialIndex] Falling back to local marker preparation', error);

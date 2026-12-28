@@ -201,7 +201,7 @@
         if (params.get("cl") === "1") return;
         const map = params.get("m") ?? params.get("map");
         if (![null, "dy", "dynamic-main-branch"].includes(map)) return;
-        const daily = !location.search || ["1", "true"].includes(params.get("ds"));
+        const daily = !location.search || (params.size === 1 && map !== null) || ["1", "true"].includes(params.get("ds"));
         const pinned = params.get("se");
         if (!daily && !/^\d+$/.test(pinned ?? "")) return;
         const seed = Number(pinned);
@@ -253,6 +253,9 @@
           return;
         }
         if (!cached) read(identity, "no-store");
+        preload(/* daily-generation */[]);
+        // Adopted once by the ordinary map version check after tab handoff.
+        for (const url of /* daily-background */[]) read(url, "no-store");
         const manifests = () => {
           for (const world of ["middle", "left", "right"])
             read("https://daily-" + world + ".acidflow.stream/manifest.json", "default");

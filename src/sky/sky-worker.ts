@@ -22,7 +22,7 @@ type Request =
   | WeatherRequest
   | { type: 'prime'; mode: SkyMode; receiving?: boolean; detail?: boolean }
   | ({ type: 'files' } & SkyFiles)
-  | { type: 'start'; setup: SkySetup; selection: number; overviewUrl?: string }
+  | { type: 'start'; setup: SkySetup; selection: number; overviewUrl?: string; detail?: boolean }
   | { type: 'release'; selection: number }
   | { type: 'paint'; rect: MatteRect; id: number; selection: number };
 
@@ -144,6 +144,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       return;
     }
     if (data.type === 'start') {
+      if (data.detail) void loadMatte().catch(() => {});
       const { seed, ngPlus, startedAt } = data.setup;
       selection = data.selection;
       const current = selection;
@@ -155,18 +156,30 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       void painter.catch(() => {});
       skies.set(current, { painter, cachePrefix });
       self.postMessage({ ready: true, rain: state.precipitation, selection: current });
+      // On a published Daily the same worker revision, world clock and
+      // weather can reuse the overview while the neutral capture loads.
+      const overviewKey = data.overviewUrl && cachePrefix + '/overview/' + data.overviewUrl;
+      const prior = overviewKey ? cache?.read(overviewKey) : undefined;
       const { rgb, alpha } = await loadCapture();
-      if (current !== selection) return;
+      const ready = await prior;
+      if (current !== selection) { ready?.close(); return; }
       const { width, height } = skyOverviewRect;
-      let canvas: OffscreenCanvas;
+      if (ready && ready.width === width && ready.height === height) {
+        self.postMessage({ overview: ready, selection: current }, { transfer: [ready] });
+        return;
+      }
+      ready?.close();
+      let canvas: OffscreenCanvas, fallback = false;
       try {
         const draw = await painter;
         if (current !== selection) return;
         canvas = paintedCanvas(draw(skyOverviewRect, alpha), width, height, true);
+        if (overviewKey) void cache?.remember(overviewKey, canvas);
       } catch (error) {
         // Published older skies include the neutral foreground. Subtract it
         // before using the bake as light above the original capture.
         if (!data.overviewUrl) throw error;
+        fallback = true;
         const baked = await bakedOverview(data.overviewUrl, seed);
         if (current !== selection) { baked.close(); return; }
         canvas = new OffscreenCanvas(width, height);
@@ -180,7 +193,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       }
       if (current !== selection) return;
       const overview = canvas.transferToImageBitmap();
-      self.postMessage({ overview, selection: current }, { transfer: [overview] });
+      self.postMessage({ overview, selection: current, fallback }, { transfer: [overview] });
       return;
     }
     const { rect, id, selection: owner } = data;

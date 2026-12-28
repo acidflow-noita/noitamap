@@ -3,6 +3,7 @@ import { NG_PLUS_MAP, type MapName } from './data_sources/tile_data';
 import { dailyMapPrefix } from './telescope/daily-bake-status';
 import type { URLState } from './data_sources/url';
 import { fetchDailySeed } from './data_sources/daily_seed';
+import { bakedImages } from './telescope/baked-tile-cache';
 import { isLightMode } from './light-mode';
 import { shouldUseBakedTerrain } from './renderer_settings';
 import { showSeededSky, skyStartTime } from './sky/layer';
@@ -41,12 +42,12 @@ export function startInitialDaily(route: URLState, opening: Promise<{ osd: AppOS
   const initial = window.__noitamapInitialDaily;
   if (mapName === 'dynamic-main-branch' && initial?.manifests) initial.owner = requestLifetime.signal;
   const today = fetchDailySeed();
-  // Start both reader modules during publication discovery. The actual
-  // world data is still requested only after its manifests are validated.
-  void Promise.allSettled([
-    import('./telescope/baked-generation'),
-    import('./telescope/starting-equipment/loadout.js'),
-  ]);
+  // Both the tiles and metadata need this database. Open it once while the
+  // manifests are in flight, before either consumer starts its first read.
+  bakedImages.prime();
+  // Fetch the reader and its static imports during publication discovery.
+  // World data still waits for validation of the manifests.
+  void import('./telescope/baked-generation').catch(() => {});
   const prefix = dailyMapPrefix('daily', mapName === NG_PLUS_MAP ? 1 : 0);
   const startSky = (seed: number, sky: BakedSky, generatedAt?: string) => {
     void opening.then(({ osd, map }) => {

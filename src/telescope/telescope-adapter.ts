@@ -98,6 +98,8 @@ export interface PixelScene {
 
 export interface GenerationResult {
   worldCacheKey?: string;
+  /** Verified publication for marker ordinals and search only. Never a live terrain key. */
+  poiCacheKey?: string;
   /** Optional Sage snapshot shipped with a baked daily. */
   sage?: unknown;
   /** Validated selected-seed counts shipped with a daily bake. */

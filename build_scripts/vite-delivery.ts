@@ -16,7 +16,7 @@ export function codeCacheKey(): Plugin {
   };
 }
 
-const preloadRoots = /^build\/(?:main|room-art|room-materials|initial-generation|full-art|classic-art|full-scanner|classic-scanner|scene-texture-entry|pixel-scene-tile-source|terrain-shader-prewarm|terrain-backgrounds|terrain-scenes|scene-material-grid|scene-material-edges|world-material-sampler|shared-instant-terrain|terrain-viewport-compositor|gpu-viewport-compositor|liquid-surfaces|terrain-gpu-ready)-[^/]+\.js$/;
+const preloadRoots = /^build\/(?:main|baked-generation|room-art|room-materials|initial-generation|full-art|classic-art|full-scanner|classic-scanner|scene-texture-entry|pixel-scene-tile-source|terrain-shader-prewarm|terrain-backgrounds|terrain-scenes|scene-material-grid|scene-material-edges|world-material-sampler|shared-instant-terrain|terrain-viewport-compositor|gpu-viewport-compositor|liquid-surfaces|terrain-gpu-ready)-[^/]+\.js$/;
 
 /** Vite supplies only the static dependencies of the selected import. Fetch
  * all the compact toolbar groups together once the viewer owns the tab.
@@ -71,7 +71,7 @@ export function deliveryPlugin(): Plugin {
         if (entry?.type === 'chunk') {
           const ui = entry.dynamicImports.find(name => /^build\/main-[\w-]+\.js$/.test(name));
           const initial = entry.dynamicImports.find(name => /^build\/initial-generation-[\w-]+\.js$/.test(name));
-          const seen = new Set<string>();
+          let seen = new Set<string>();
           const urls: string[] = [];
           const visit = (name: string) => {
             if (seen.has(name)) return;
@@ -85,6 +85,7 @@ export function deliveryPlugin(): Plugin {
           urls.length = 0; // Vite already preloads the viewer from the HTML.
           if (ui) visit(ui);
           html = html.replace('/* map-ui */[]', JSON.stringify(urls));
+          const common = new Set(seen);
           urls.length = 0; // Hint only additional files on live seed links.
           if (initial) {
             visit(initial);
@@ -97,6 +98,18 @@ export function deliveryPlugin(): Plugin {
             })) shaders.forEach(visit);
           }
           html = html.replace('/* initial-generation */[]', JSON.stringify(urls));
+          seen = common;
+          urls.length = 0;
+          const daily = Object.keys(bundle).find(name => /^build\/baked-generation-[\w-]+\.js$/.test(name));
+          if (daily) visit(daily);
+          html = html.replace('/* daily-generation */[]', JSON.stringify(urls));
+          if (html.includes('/* daily-background */[]')) {
+            const tiles = JSON.parse(await readFile(resolve(config.root, 'src/data/tilesources.json'), 'utf8'));
+            const dailyWorlds: { url: string; versionHint?: string | null }[] = tiles['dynamic-main-branch'];
+            const versions = new Set(dailyWorlds.filter(t => t.versionHint !== null)
+              .map(t => new URL('/currentVersion.txt', t.url).href));
+            html = html.replace('/* daily-background */[]', JSON.stringify([...versions]));
+          }
         }
       }
       if (html.includes('src="/auth-bootstrap.js"')) {

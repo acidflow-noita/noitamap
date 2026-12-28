@@ -310,7 +310,11 @@ export async function fetchBakedGeneration(
     packs?: BakedDziProbeOk['generationPacks'];
     signal?: AbortSignal;
   } = {},
-): Promise<(GenerationResult & { worldRenderIds?: WorldRenderIds; worldPublishedAt?: WorldRenderIds }) | null> {
+): Promise<(GenerationResult & {
+  worldRenderIds?: WorldRenderIds;
+  worldPublishedAt?: WorldRenderIds;
+  verifiedDaily?: boolean;
+}) | null> {
   if (signal?.aborted) return null;
   const download = (url: string, idleMs: number) => readMapAsset(
     transfer => fetch(url, { signal: transfer, priority: 'high' }),
@@ -318,6 +322,7 @@ export async function fetchBakedGeneration(
     { signal, idleMs },
   );
   try {
+    const verified = new Set<World>();
     const files = await Promise.all(
       worlds.map(async (w) => {
         const url = originFor(prefix, w) + "/generation.json";
@@ -350,9 +355,18 @@ export async function fetchBakedGeneration(
           const read = async (blob: Blob) => {
             const file = validated(await readGenerationPack(blob, info));
             const pw = { left: -1, middle: 0, right: 1 }[w];
-            return file?.renderId === renderId && file.generatedAt === expectedTime &&
-              file.parallelWorlds?.includes(pw) && Array.isArray(file.poisByPW?.[pw + ',0']) &&
-              Array.isArray(file.pixelScenesByPW?.[pw + ',0']) ? file : null;
+            if (!file || file.renderId !== renderId || file.generatedAt !== expectedTime ||
+                !file.parallelWorlds?.includes(pw) || !Array.isArray(file.poisByPW?.[pw + ',0']) ||
+                !Array.isArray(file.pixelScenesByPW?.[pw + ',0'])) return null;
+            // Marker records point into ordered POI arrays. Only modern, verified
+            // one-world packs can share them. JSON and calendar repairs stay uncached.
+            if (prefix === 'daily' && file.startingLoadoutVersion === 1 && file.placementVersion === 1 &&
+                file.dailySeed === true && file.gameMode === 'normal' && file.ngPlus === 0 &&
+                !file.isNGP && file.worldSize === 70 && file.worldCenter === 35 &&
+                file.biomeDataW === 70 && file.biomeDataH === 48 && file.parallelWorlds.length === 1 &&
+                Object.keys(file.poisByPW).length === 1 && Object.keys(file.pixelScenesByPW).length === 1)
+              verified.add(w);
+            return file;
           };
           const hit = await bakedImages.get(part, owner);
           if (signal?.aborted) return null;
@@ -396,7 +410,8 @@ export async function fetchBakedGeneration(
     if (signal?.aborted || !slices.length || slices.length !== worlds.length) return null;
     const worldRenderIds = Object.fromEntries(slices.map((file, i) => [worlds[i], file.renderId]));
     const worldPublishedAt = Object.fromEntries(slices.map((file, i) => [worlds[i], file.generatedAt]));
-    return { ...hydrateBakedGeneration(slices, prefix !== "nightmare"), worldRenderIds, worldPublishedAt };
+    const verifiedDaily = verified.size === 3 && worlds.length === 3;
+    return { ...hydrateBakedGeneration(slices, prefix !== "nightmare"), worldRenderIds, worldPublishedAt, verifiedDaily };
   } catch (e) {
     if (!signal?.aborted) console.warn("[baked-generation] fetch failed:", e);
     return null;

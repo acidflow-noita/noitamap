@@ -1,4 +1,5 @@
 import json from '../data/tilesources.json';
+import { takeInitialDailyResponse } from './daily_seed';
 import { STARTUP_REQUEST_TIMEOUT_MS } from '../startup';
 
 export type TileData = {
@@ -96,7 +97,8 @@ async function fetchPublishedVersion(origin: string): Promise<string | undefined
   let signal: AbortSignal | undefined;
   try {
     signal = AbortSignal.timeout(STARTUP_REQUEST_TIMEOUT_MS);
-    const response = await fetch(new URL('/currentVersion.txt', origin), { cache: 'no-store', signal });
+    const url = new URL('/currentVersion.txt', origin);
+    const response = await (takeInitialDailyResponse(url.href) ?? fetch(url, { cache: 'no-store', signal }));
     if (response.status !== 200) throw new Error(`Fetch failed: ${response.status} ${response.statusText}`);
     const version = (await response.text()).trim();
     if (!validVersion.test(version)) throw new Error('Invalid map version response');

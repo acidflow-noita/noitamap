@@ -110,8 +110,9 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     return Math.max(item.savedCutOffLevel, source.minLevel, source.maxLevel - downsample);
   }
   function visitCamera(current: boolean, visit: (item: any, level: number, x: number, y: number) => boolean,
-    incomingSky = false) {
-    for (const item of cameraImages) {
+    incomingSky = false, includeBaked = false) {
+    const layers = includeBaked ? new Set([...cameraImages, ...images.keys()]) : cameraImages;
+    for (const item of layers) {
       const source = item.source;
       if (incomingSky ? (!source.__seededSkyDetail || item.opacity) : !item.opacity) continue;
       const area = current ? item.getDrawArea() : item.getLoadArea();
@@ -369,8 +370,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     prioritizeRestore() { restoring = true; },
     // A failed tile no longer blocks navigation, but a coarser fallback
     // underneath it cannot count as complete detail in a measurement.
-    cameraComplete: () => visitCamera(true, (item, level, x, y) =>
-      !!item.tilesMatrix[level]?.[x]?.[y]?.loaded),
+    cameraComplete: (includeBaked = false) => visitCamera(true, (item, level, x, y) =>
+      !!item.tilesMatrix[level]?.[x]?.[y]?.loaded, false, includeBaked),
     get images() { return images.size; }, get tiles() { return pinned.size; },
     get readyTiles() { return [...pinned].filter(tile => tile.loaded).length; },
     get reservedBytes() { return bytes; },

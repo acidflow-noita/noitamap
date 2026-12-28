@@ -5,7 +5,7 @@ import { telescopeCacheKey } from "./telescope/cache-identity";
 import { warmMarkerWorker, discardMarkerWorker } from './telescope/marker-worker-client';
 import { sceneArtists, releaseSceneArtists } from './telescope/scene-art-client';
 import { primeEntranceLookup } from './telescope/mines-entrance';
-import { clearOpeningCamera, saveOpeningCamera, openingKey } from './telescope/opening-camera';
+import { openDailyView, clearOpeningCamera, saveOpeningCamera, openingKey } from './telescope/opening-camera';
 import { openingCameraQueue } from './telescope/opening-camera-queue';
 import { restingSurfaces } from './telescope/terrain-display';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
@@ -41,12 +41,14 @@ import { isConstrainedConnection } from './map-connection';
 import { skyMode } from './sky/modes';
 import { clearSeededSky, showSeededSky, skyStartTime, setWeatherTerrain } from "./sky/layer";
 import { createScenePrefetchGate } from "./telescope/scene-prefetch-gate";
+import { backgroundAssetYield } from './telescope/background-idle';
 import { createGenerationCheckpoint, yieldGenerationTask, yieldMapTask } from './telescope/generation-task';
 import { projectCompiledSearch, type CompiledLabels } from './telescope/compiled-search';
 import { appendSearchPOI, type WorldPOI } from './telescope/poi-inventory';
 import { assignPoiIds } from './telescope/poi-ids';
 import { limitMainWorldPOIs } from './telescope/world-coverage';
-import { connectMarkerScans, loadMarkerAtlas, loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
+import { primeSearchText } from './search/world-search';
+import { connectMarkerScans, primeMarkerRecords, loadMarkerAtlas, loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
 import { warmMarkerPainter } from './telescope/marker-art';
 import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
 import { beginTransitionBackdrop } from './telescope/transition-backdrop';
@@ -459,6 +461,7 @@ async function runDynamicMapRequest(
   // The initial viewer may already have queued the validated Daily layers.
   // Every other route probes here before starting the live renderer.
   let bakedAlreadyPainted = false;
+  let dailyView: ReturnType<typeof openDailyView>;
   // ?nb=1 disables the baked fast path entirely. The bake page uses it so a
   // re-bake of an already-deployed seed still runs a real local generation
   // (the export hooks need live tileLayers, which the baked path never has).
@@ -537,6 +540,15 @@ async function runDynamicMapRequest(
       };
       const generationPromise = packs ? readMetadata(publishedRevision, times).catch(() => null)
         : needsRevision ? null : readMetadata(String(seed)).catch(() => null);
+      // Start the optional dictionary read during metadata transfer. Adoption
+      // waits for all three packs and the ordinary label + inventory checks.
+      const key = isDaily && prefix === 'daily' && !lightMode && !unlocks && !isLocalBakeView() &&
+        packs?.left && packs.middle && packs.right
+        ? JSON.stringify(['daily-pois-v1', import.meta.url, seed, seasonalRevision(sceneRevision, season),
+          packs.left.sha256, packs.middle.sha256, packs.right.sha256])
+        : undefined;
+      const closeSearch = key ? primeSearchText(key, signal) : undefined;
+      if (key && initialDaily) dailyView = openDailyView(viewer, key, probe, signal);
       // Baked tiles already contain the sprites. Start just the hit-test
       // atlas and the index worker alongside the published POI data.
       if (myToken === generationToken) {
@@ -563,8 +575,16 @@ async function runDynamicMapRequest(
           generation = matchingMetadata(await readMetadata(publishedRevision || probe.placements[0]?.bust || String(seed), times));
         }
       }
+      if (key && generation?.verifiedDaily && myToken === generationToken && !signal.aborted) {
+        generation.poiCacheKey = key;
+        primeMarkerRecords(key, Object.entries(generation.poisByPW).map(([k, rows]) => [k, rows.length]), signal);
+      } else {
+        closeSearch?.();
+        dailyView?.(false);
+      }
       return { probe, generation };
     } catch (e) {
+      dailyView?.(false);
       console.warn("[DynamicMap] baked-DZI probe threw:", e);
       return null;
     }
@@ -817,20 +837,9 @@ async function runDynamicMapRequest(
         if (myToken === generationToken) return save();
       }, () => {}) : save();
     }
-    if (bakedData?.generation && bakedData.probe.baked) {
-      // Offline reports use these same deep-link IDs. Snapshot the completed
-      // data only once per verified set of world publications.
-      const regions = bakedData.probe.placements.map(p => p.publication);
-      const publication = regions.length && regions.every(Boolean) ? JSON.stringify(regions) : undefined;
-      // A fresh private profile has no version marker. Finish any required
-      // invalidation before saving this Daily so a later live seed can reuse
-      // the same cache without erasing the freshly written snapshot.
-      void ensureTelescopeCacheVersion().then(() => cacheGeneration(cacheKey, seed, result, publication)).catch(() => {});
-    }
-
     // Start the search worker during artwork preparation. Only the current
     // generation may stage results, and only a completed render publishes.
-    const world = result.worldCacheKey;
+    const world = result.poiCacheKey ?? result.worldCacheKey;
     let prepared: DynamicPOI[] | undefined;
     const stageSearch = async () => {
       if (compiled) {
@@ -889,6 +898,22 @@ async function runDynamicMapRequest(
     if (myToken !== generationToken) return null;
     console.log(`[DynamicMap] Render: ${((performance.now() - t) / 1000).toFixed(2)}s`);
     lastResult = result;
+    dailyView?.(!!result.poiCacheKey);
+    if (bakedData?.generation && bakedData.probe.baked) {
+      // Offline reports use these same deep-link IDs. Snapshot the completed
+      // data only once per verified set of world publications.
+      const regions = bakedData.probe.placements.map(p => p.publication);
+      const publication = regions.length && regions.every(Boolean) ? JSON.stringify(regions) : undefined;
+      // A fresh private profile has no version marker. Finish any required
+      // invalidation before saving this Daily so a later live seed can reuse
+      // the same cache without erasing the freshly written snapshot.
+      void ensureTelescopeCacheVersion().then(async () => {
+        // Packing the offline snapshot competes with the first camera draw.
+        if (result.poiCacheKey) await backgroundAssetYield(signal);
+        if (myToken === generationToken) await cacheGeneration(cacheKey, seed, result, publication);
+      }).catch(() => {});
+    }
+
     if (!isDaily && result.worldCacheKey && !bakedData?.probe.baked) {
       const id = openingKey(result.worldCacheKey);
       saveOpeningCamera(viewer, id, signal, () => {
@@ -953,6 +978,7 @@ async function runDynamicMapRequest(
 
     return result;
   } catch (err) {
+    dailyView?.(false);
     if (myToken === generationToken) clearOpeningCamera(viewer);
     if (myToken === generationToken && (err as Error)?.name !== "AbortError") {
       console.error("[DynamicMap] Pipeline failed:", err);

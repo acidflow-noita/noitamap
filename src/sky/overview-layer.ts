@@ -21,7 +21,7 @@ function captureBounds(viewer: any, captures: Captures) {
 /** The neutral foreground is an ordinary opaque fallback underneath the captures.
  * Only the light contributed by the selected sky is drawn above those captures. */
 export function attachSkyImage(viewer: any, bitmap: ImageBitmap, captures: Captures, paint?: Paint,
-  presented?: () => void) {
+  presented?: () => void, current?: () => boolean) {
   const rect = skyOverviewRect;
   const id = ++nextId;
   let item: any, disposed = false, published = false;
@@ -45,6 +45,8 @@ export function attachSkyImage(viewer: any, bitmap: ImageBitmap, captures: Captu
     source.getLevelScale = (level: number) => 2 ** (level - maxLevel);
     source.__seededSkyOverview = true;
     source.__seededSkyDetail = !!paint;
+    let fallback = false;
+    source.__completeSky = () => published && !disposed && !fallback && current?.();
     source.hasTransparency = () => false;
     source.getTileUrl = (level: number, x: number, y: number) => `sky-${id}/${level}/${x}_${y}`;
     function tileRect(tile: any): MatteRect {
@@ -103,6 +105,7 @@ export function attachSkyImage(viewer: any, bitmap: ImageBitmap, captures: Captu
       } catch (error) {
         if (job.userData.aborted) return;
         if (!image) { finishRemoved(job); return; }
+        fallback = true;
         job.finish(overview(r), null, 'context2d');
         if (!(error instanceof DOMException && error.name === 'AbortError')) retryDetail(job.tile);
       } finally { detail?.close(); }

@@ -20,6 +20,7 @@ export class MapImageCache<T> {
       if (trackOwners) db.createObjectStore('links').createIndex('key', 'key');
     });
   }
+  prime() { void this.db.open().catch(() => {}); }
   private stores() {
     return this.trackOwners ? ['images', 'usage', 'links'] : ['images', 'usage'];
   }

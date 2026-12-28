@@ -345,6 +345,7 @@ export class AppOSD {
 
   private cacheBustHandler?: any;
   private cacheBustRevision = 0;
+  confirmedBackground?: Promise<boolean>;
   private bindCacheBustHandler(check: VersionCheck): void {
     if (this.mapName === null) throw new Error('this.mapName should not be null');
     if (this.cacheBustHandler) this.world.removeHandler('add-item', this.cacheBustHandler);
@@ -448,6 +449,8 @@ export class AppOSD {
       void request.then(version => refresh(origin, version))
         .catch(error => console.warn('[OSD] Map version refresh failed:', error));
     }
+    this.confirmedBackground = Promise.all(pending.values()).then(
+      versions => !!active() && versions.length === 3 && versions.every(Boolean), () => false);
   }
 
   async setMap(mapName: MapName, pos?: ZoomPos): Promise<void> {
