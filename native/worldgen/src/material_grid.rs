@@ -110,13 +110,18 @@ impl Encoder<'_> {
                 self.texture[at..at + 4].copy_from_slice(&(id as f32).to_le_bytes());
             }
             let n = pixels.len().min(STRIPE - x % STRIPE);
-            // Single pixels and full stripes can use fixed-size stores.
+            // Fixed stores at both ends cover every length in one stripe.
+            // They can overlap because both write the same palette index.
+            const { assert!(STRIPE <= 8) }
+            let color = *entry;
             if n == 1 {
-                pixels[0] = *entry;
-            } else if n == STRIPE {
-                pixels[..STRIPE].copy_from_slice(&[*entry; STRIPE]);
+                pixels[0] = color;
+            } else if n < 4 {
+                pixels[..2].copy_from_slice(&[color; 2]);
+                pixels[n - 2..n].copy_from_slice(&[color; 2]);
             } else {
-                pixels[..n].fill(*entry);
+                pixels[..4].copy_from_slice(&[color; 4]);
+                pixels[n - 4..n].copy_from_slice(&[color; 4]);
             }
             pixels = &mut pixels[n..];
             x += n;
