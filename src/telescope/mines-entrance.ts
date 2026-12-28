@@ -1,6 +1,6 @@
 import { serializeTileLayer, type CachedTileLayer } from './tile-layer-cache';
 import { loadOnce } from './load-once';
-import { encodeSceneBitmap } from './scene-bitmap-storage';
+import { encodeSceneBitmap, encodeScenePixels } from './scene-bitmap-storage';
 import type { GenerationResult, PixelScene } from './telescope-adapter';
 import type { ScenePixels, TerrainSceneSource } from './terrain-scenes';
 import { decodePngToRgba } from './png-decode';
@@ -322,8 +322,16 @@ export async function renderEntranceTile(tile: PixelScene, layers: Layers, resul
   return !world || world.current() ? entranceBitmap(width, height, pixels, persist, publish) : null;
 }
 
-async function entranceBitmap(width: number, height: number, pixels: Uint8ClampedArray, persist?: PersistEntrance,
+async function entranceBitmap(width: number, height: number, pixels: Uint8ClampedArray<ArrayBuffer>, persist?: PersistEntrance,
   publish?: import('./scene-bitmap-storage').PublishBitmap) {
+  // The streamed painter already owns the final RGBA. Decode fresh and
+  // cached entrances from the same ImageData, without a canvas readback.
+  if (publish && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined') {
+    const bitmap = await createImageBitmap(new ImageData(pixels, width, height));
+    await publish(bitmap, width, height, 'composite');
+    const blob = await encodeScenePixels(pixels).catch(() => null);
+    return { bitmap, blob, width, height, kind: 'composite' as const };
+  }
   const canvas = new OffscreenCanvas(width, height);
   let saving = false;
   const release = () => { canvas.width = canvas.height = 0; };

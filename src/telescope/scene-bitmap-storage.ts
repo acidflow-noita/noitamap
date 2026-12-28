@@ -23,17 +23,22 @@ export async function encodeSceneBitmap(ctx: OffscreenCanvasRenderingContext2D):
   const { data } = ctx.getImageData(0, 0, width, height);
   for (let i = 3; i < data.length; i += 4) {
     if (!data[i] || data[i] === 255) continue;
-    const raw = new Blob([data], { type: rgba });
-    if (typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined') {
-      try {
-        const stream = raw.stream().pipeThrough(new CompressionStream('deflate'));
-        const packed = await new Response(stream).blob();
-        if (packed.size < raw.size) return packed.slice(0, packed.size, deflated);
-      } catch { /* The raw samples are already usable. */ }
-    }
-    return raw;
+    return encodeScenePixels(data);
   }
   return canvas.convertToBlob({ type: 'image/png' });
+}
+
+/** Cache RGBA directly when the painter already has its exact source pixels. */
+export async function encodeScenePixels(data: Uint8ClampedArray<ArrayBuffer>) {
+  const raw = new Blob([data], { type: rgba });
+  if (typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined') {
+    try {
+      const stream = raw.stream().pipeThrough(new CompressionStream('deflate'));
+      const packed = await new Response(stream).blob();
+      if (packed.size < raw.size) return packed.slice(0, packed.size, deflated);
+    } catch { /* The raw samples are already usable. */ }
+  }
+  return raw;
 }
 
 export async function decodeSceneBitmap({ blob, width, height }: { blob: Blob; width: number; height: number }) {
