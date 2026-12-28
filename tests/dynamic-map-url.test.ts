@@ -284,6 +284,9 @@ describe('URL seed request ownership', () => {
     const real = await vi.importActual<typeof import('../src/telescope/baked-generation')>('../src/telescope/baked-generation');
     vi.mocked(fetchBakedGeneration).mockImplementation(real.fetchBakedGeneration);
     const cachedTime = Date.UTC(2026, 11, 1, 6), publishedTime = Date.UTC(2026, 11, 1, 7);
+    // The atlas loads alongside publication metadata. Only the three
+    // world URLs and their retries belong to the generation fixture.
+    const atlas = vi.spyOn(await import('../src/telescope/poi-spatial-index'), 'loadMarkerAtlas').mockResolvedValue({});
     const requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = new URL(String(input)), revision = url.searchParams.get('v'), initial = revision === String(seed);
       const world = ['left', 'middle', 'right'].indexOf(url.hostname.slice(prefix.length + 1).split('.')[0]) - 1;
@@ -294,6 +297,7 @@ describe('URL seed request ownership', () => {
     const pipeline = await import('../src/dynamic-map');
     try {
       const result = await pipeline.runDynamicMap(seed, true, { viewer });
+      expect(atlas).toHaveBeenCalledOnce();
       const versions = requests.mock.calls.map(([input]) => new URL(String(input)).searchParams.get('v'));
       const published = worldRenderIds ? Object.values(worldRenderIds) : Array(3).fill(manifest);
       expect(versions).toEqual([...Array(3).fill(String(seed)), ...(expected === 'initial' ? [] : published)]);
@@ -310,6 +314,7 @@ describe('URL seed request ownership', () => {
     } finally {
       pipeline.clearDynamicMap(viewer);
       requests.mockRestore();
+      atlas.mockRestore();
       vi.mocked(fetchBakedGeneration).mockReset();
       sky.mockRestore();
       frame.mockRestore();
