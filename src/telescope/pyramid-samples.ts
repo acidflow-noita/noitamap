@@ -20,12 +20,14 @@ const wrap = (n: number, limit: number) => (n % limit + limit) % limit;
  * The columns and lookup coordinates remain absolute. */
 function sampleInput(grid: TerrainSamples, columns: number[], x0: number, y0: number,
   center: number, engine?: WorldKernel) {
-  const { GW, GH, mat, cov } = grid;
-  if (GW < size || GH < size || (!grid.sparse && mat.length !== GW * GH) || cov.length !== mat.length ||
-      !columns.length || columns.length > 64) return;
+  const { GW, GH } = grid;
+  if (GW < size || GH < size || !columns.length || columns.length > 64) return;
   const length = 512 + area * 6 + params.byteLength + columns.length * 4;
   const ptr = engine ? engine.input_ptr(length) : 0;
   if (engine && (!ptr || ptr % 4)) return;
+  // input_ptr may grow the same Wasm memory as the borrowed grid.
+  const { mat, cov } = grid;
+  if ((!grid.sparse && mat.length !== GW * GH) || cov.length !== mat.length) return;
   const memory = engine ? engine.memory.buffer : new ArrayBuffer(length);
   const permutations = new Uint8Array(memory, ptr, 512);
   permutations.set(PERM_CLASSIC);

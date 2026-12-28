@@ -163,10 +163,12 @@ self.onmessage = ({ data }) => {
           // A direct upload request arrives only after the lookup missed,
           // or when a new generation has a new, unique sky start time.
           terrainLookup: 'miss', indexed: true, cave: { seed, texture: sinHash }, liquidMaterialIds: gen.liquidMaterialIds,
-          parallelPlants: gen.parallelPlants, publishGrid,
+          // This queue owns GRID until plants, liquids and the disk snapshot
+          // are finished. Only the indexed texture leaves the worker.
+          parallelPlants: gen.parallelPlants, publishGrid, borrowGrid: !!publishGrid,
           lut: { recolorMaterials: true, clearSpawnPixels: true }, generatorConfig: GENERATOR_CONFIG,
         }, data.limit);
-        if (token !== latestToken) throw new DOMException('Obsolete terrain preparation', 'AbortError');
+        if (token !== latestToken || cancelled.has(id)) throw new DOMException('Obsolete terrain preparation', 'AbortError');
         activeToken = token;
         // The matching request rejoins the early texture to the final upload.
         const engine = gridSent ? { ...upload.engine, lattice: undefined } : upload.engine;

@@ -174,7 +174,7 @@ it('only sends complete Pyramid windows and retries rejected helpers on the fini
     const early = earlyPlantScan(seed, biomeData.pixels, 3)!;
     const compiled = compileMaterialGrid(layers, GENERATOR_CONFIG, 70, 48, await fork, {
       ...engine, material_grid_copy(...args) { copies++; return engine.material_grid_copy(...args); },
-    }, early)!;
+    }, early, undefined, 'borrowed')!;
     expect(batches).toBe(2);
     expect(dispatched).toBeGreaterThan(0);
     expect(dispatched).toBeLessThan(copies);
@@ -184,8 +184,13 @@ it('only sends complete Pyramid windows and retries rejected helpers on the fini
       const reference = pyramidJob(seed, compiled.lattice, job.x, job.y, 70)!;
       compare(new Uint8Array(job.input), new Uint8Array(reference.input));
     }
-    // The early Wasm views cannot be used after the next memory growth.
+    // A helper retry after an atlas allocation needs fresh views of both planes.
+    const before = compiled.lattice;
+    const cov = before.cov.slice(), mat = before.mat.slice();
+    expect(before.cov.buffer).toBe(engine.memory.buffer);
     engine.memory.grow(1);
+    compare(before.cov, cov);
+    compare(before.mat, mat);
     const expected = await terrainPlants(seed, 70, 'normal', false, biomeData, compiled.lattice);
     expect(await terrainPlants(seed, 70, 'normal', false, biomeData, compiled.lattice, 3, early.started))
       .toEqual(expected);

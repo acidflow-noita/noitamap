@@ -82,7 +82,7 @@ function collectLiquidRuns(kernel: WorldKernel, ids: Set<number>) {
  * supplied grids continue through the validating encoder. */
 export function compileMaterialGrid(layers: Layer[], config: Record<string, { color?: number }>,
   width: number, height: number, tables: MaterialTables, kernel = worldKernel(), early?: EarlyGridRead,
-  liquidIds?: Set<number>) {
+  liquidIds?: Set<number>, lifetime: 'owned' | 'borrowed' = 'owned') {
   if (!kernel || !('claimedChunks' in tables) || width !== 70 || height !== 48) return;
   const GW = sample(width), GH = sample(height);
   const chunkCovered = new Uint8Array(width * height);
@@ -93,9 +93,13 @@ export function compileMaterialGrid(layers: Layer[], config: Record<string, { co
       if (!layer.buffer) continue;
       const ox = sample(layer.minX), oy = sample(layer.minY);
       if (!Number.isSafeInteger(ox) || !Number.isSafeInteger(oy)) return;
-      const claims = [];
+      const claims: { left: number; top: number; source: number; cols: number; rows: number; y: number }[] = [];
       let first = false;
-      for (const [x, y] of tables.claimedChunks(layer, width, height)) {
+      // A region can enumerate its own chunks in flood-fill order. Merge
+      // touching rectangles in that region only, retaining layer priority.
+      const chunks = tables.claimedChunks(layer, width, height).slice();
+      chunks.sort(([ax, ay], [bx, by]) => ay - by || ax - bx);
+      for (const [x, y] of chunks) {
         if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= width || y < 0 || y >= height) return;
         const left = Math.max(sample(x), ox), right = Math.min(sample(x+1), ox + layer.width);
         const top = Math.max(sample(y), oy), bottom = Math.min(sample(y+1), oy + layer.mapH);
@@ -104,8 +108,13 @@ export function compileMaterialGrid(layers: Layer[], config: Record<string, { co
         if (chunkCovered[cell]) overlap = true;
         if (early?.priority[cell]) first = true;
         chunkCovered[cell] = 1;
-        claims.push({ left, top, source: (top - oy) * layer.width + left - ox,
-          cols: right - left, rows: bottom - top, y });
+        const last = claims[claims.length - 1];
+        if (last && last.y === y && last.left + last.cols === left) {
+          last.cols += right - left;
+        } else {
+          claims.push({ left, top, source: (top - oy) * layer.width + left - ox,
+            cols: right - left, rows: bottom - top, y });
+        }
       }
       if (claims.length) jobs.push({ layer, claims, first });
       if (first) pending++;
@@ -138,11 +147,30 @@ export function compileMaterialGrid(layers: Layer[], config: Record<string, { co
     const upload = readMaterialGrid(kernel, input, rows, count, GW, GW * GH, tokens);
     if (!upload) return;
     const liquidRuns = liquidIds && collectLiquidRuns(kernel, liquidIds);
-    // Later atlas and plant calls may grow Wasm memory. Retain only the
-    // claimed samples for those readers, leaving all world-size copies out.
-    const planes = new Uint8Array(kernel.memory.buffer, input + ranges.byteLength, count * 6).slice();
-    const lattice: TerrainSamples = { GW, GH, chunkCovered, sparse: { ranges, index },
-      cov: new Float32Array(planes.buffer, 0, count), mat: new Uint16Array(planes.buffer, count * 4, count) };
+    // The serial terrain worker consumes these samples before the next
+    // material_grid_begin. Its other Wasm calls can grow memory and detach
+    // both views, but the grid's allocation and offsets stay fixed.
+    const memory = kernel.memory, offset = input + ranges.byteLength;
+    const shared = { GW, GH, chunkCovered, sparse: { ranges, index } };
+    let lattice: TerrainSamples;
+    if (lifetime === 'borrowed') {
+      let cov = new Float32Array(memory.buffer, offset, count);
+      let mat = new Uint16Array(memory.buffer, offset + count * 4, count);
+      lattice = { ...shared,
+        get cov() {
+          if (!cov.length) cov = new Float32Array(memory.buffer, offset, count);
+          return cov;
+        },
+        get mat() {
+          if (!mat.length) mat = new Uint16Array(memory.buffer, offset + count * 4, count);
+          return mat;
+        },
+      };
+    } else {
+      const planes = new Uint8Array(memory.buffer, offset, count * 6).slice();
+      lattice = { ...shared, cov: new Float32Array(planes.buffer, 0, count),
+        mat: new Uint16Array(planes.buffer, count * 4, count) };
+    }
     performance.mark?.('noitamap.worldgen.claims');
     return { lattice, upload, liquidRuns };
   } catch { /* The source RGB buffers remain available to the reference path. */ }

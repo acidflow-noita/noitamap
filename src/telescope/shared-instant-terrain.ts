@@ -79,7 +79,7 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
   const early = compile ? earlyPlantScan(opts.seed ?? 0, biomeData.pixels, opts.parallelPlants) : undefined;
   const native = compile
     ? compileMaterialGrid(layers, opts.generatorConfig ?? {}, width, BIOME_MAP_HEIGHT,
-        latticeTables as MaterialTables, undefined, early, liquidIds)
+        latticeTables as MaterialTables, undefined, early, liquidIds, opts.borrowGrid ? 'borrowed' : 'owned')
     : undefined;
   const engine = native
     ? { lattice: native.lattice, chunk: buildPlaneEngineChunks(biomeData.pixels, native.lattice.chunkCovered),
@@ -87,9 +87,12 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
     : buildEngineResources(layers, biomeData, opts.generatorConfig ?? {}, width);
   onLattice?.(engine.lattice, native?.upload);
   // Only a successful sparse compile can reuse its early samples.
-  const plants = terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice,
+  const scanPlants = () => terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice,
     opts.parallelPlants, native ? early?.started : undefined);
-  if (!Array.isArray(plants)) void plants.catch(() => {}); // The atlas can fail before the join.
+  // Early helpers already own their sample windows. Attach retries that
+  // read the borrowed grid only once atlas and liquid setup has succeeded.
+  const plants = native && opts.borrowGrid ? undefined : scanPlants();
+  if (plants && !Array.isArray(plants)) void plants.catch(() => {});
   const resources = buildTerrainResources(layers, biomeData, { isNGP, gameMode, maxTextureSize: limit, lut: opts.lut });
   const elevatorColumns = bottomElevatorColumns(layers, biomeData.pixels, width);
   const owners = ([-1, 0, 1] as const).map(plane => {
@@ -104,7 +107,7 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
   flagWaterShores(engine.chunk, owners[1]);
   const liquids = packLiquidSurfaces(buildEngineTable(opts.seed ?? 0),
     findLiquidSurfaces(engine.lattice, liquidIds, width, 0, native?.liquidRuns), owners.map(o => o.owners), width, limit);
-  insertPlantRows(liquids, await plants, CEILING_PLANT_ID, limit);
+  insertPlantRows(liquids, await (plants ?? scanPlants()), CEILING_PLANT_ID, limit);
   // The palette lookup closure is only used while building the atlas above.
   const { indexOf: _lookup, ...palette } = resources.palette;
   return { resources: { ...resources, palette }, engine, elevatorColumns, hellRims: owners[2].hellRims, liquids };
