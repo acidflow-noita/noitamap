@@ -213,6 +213,21 @@ export class NavigationSprites {
     this.show(false);
   }
 
+  private bindLayers(scene: any, markers: any) {
+    const a = scene.navigationBatch?.(), b = markers.navigationBatch?.();
+    if (!a || !b) { this.clear(); return false; }
+    if (this.layers.get(scene) !== a || this.layers.get(markers) !== b) {
+      this.clear();
+      this.layers.set(scene, a);
+      this.layers.set(markers, b);
+      this.initial = true;
+      const viewer = this.viewer;
+      this.renderer ??= takeSprites(viewer.drawer) ?? new SpriteRenderer(() => viewer.forceRedraw(), true);
+      this.warmup(a, b);
+    }
+    return true;
+  }
+
   draw(ctx: CanvasRenderingContext2D, items: any[], draw: () => void, exact = draw, scratch?: OffscreenCanvasRenderingContext2D,
     direct = false) {
     const vp = this.viewer.viewport;
@@ -242,22 +257,27 @@ export class NavigationSprites {
       } else this.clear();
       return native();
     }
-    const a = scene.source.navigationBatch?.(), b = markers.source.navigationBatch?.();
-    if (!a || !b) { this.clear(); return native(); }
-    if (this.layers.get(scene.source) !== a || this.layers.get(markers.source) !== b) {
-      this.clear();
-      this.layers.set(scene.source, a);
-      this.layers.set(markers.source, b);
-      this.initial = true;
-      const viewer = this.viewer;
-      this.renderer ??= takeSprites(viewer.drawer) ?? new SpriteRenderer(() => viewer.forceRedraw(), true);
-      this.warmup(a, b);
-    }
     const current = vp.getCenter(true), target = vp.getCenter(false);
     const atTarget = vp.getZoom(true) === vp.getZoom(false) && current.x === target.x && current.y === target.y;
-    // OSD also announces an animation when a layer opens. If the worker
-    // already painted this exact camera, leave atlas uploads for idle time.
-    if (this.initial && atTarget && wide && markers.source.hasMarkerFrame?.(ctx, markers, vp)) return native();
+    // An opening layer can signal an OSD animation at a stationary camera.
+    // When its exact bitmap exists, even packing the navigation vertices
+    // can wait. Claim the linked renderer before the seed handoff ends.
+    const opening = !this.layers.size && atTarget && wide &&
+      typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function';
+    if (opening && markers.source.hasMarkerFrame?.(ctx, markers, vp)) {
+      this.renderer ??= takeSprites(this.viewer.drawer);
+      this.cancelWarmup();
+      const a = scene.source, b = markers.source;
+      const prepare = (deadline: IdleDeadline) => {
+        if (deadline.timeRemaining() < 3) { this.idle = requestIdleCallback(prepare); return; }
+        this.idle = undefined;
+        this.bindLayers(a, b);
+      };
+      this.idle = requestIdleCallback(prepare);
+      return native();
+    }
+    if (!this.bindLayers(scene.source, markers.source)) return native();
+    if (!opening && this.initial && atTarget && wide && markers.source.hasMarkerFrame?.(ctx, markers, vp)) return native();
     this.initial = false;
     const settled = !this.navigating && !this.viewer.isAnimating?.() && atTarget;
     // A new resting camera may require tens of thousands of Canvas calls.

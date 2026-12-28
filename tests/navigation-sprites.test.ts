@@ -81,11 +81,24 @@ it('uses the opening bitmap only at its exact camera, even during an OSD layer a
   expect(exact).toHaveBeenCalledWith(f.ctx, f.items[1], f.viewer.viewport);
   expect(f.fallback).toHaveBeenCalledTimes(2);
   expect(gl.draw).not.toHaveBeenCalled();
+  f.idle(.5);
+  for (const item of f.items) expect(item.source.navigationBatch).not.toHaveBeenCalled();
   exact.mockReturnValue(false);
   f.draw();
+  f.idle();
+  for (const item of f.items) expect(item.source.navigationBatch).toHaveBeenCalledOnce();
   expect(gl.draw).toHaveBeenCalledTimes(2);
   expect(gl.surface.style.visibility).toBe('visible');
+  f.overlay.reset();
+  exact.mockReturnValue(true);
+  f.draw();
+  f.idle();
+  for (const item of f.items) expect(item.source.navigationBatch).toHaveBeenCalledTimes(2);
+  f.overlay.reset();
+  f.draw();
   f.overlay.destroy();
+  f.idle();
+  for (const item of f.items) expect(item.source.navigationBatch).toHaveBeenCalledTimes(2);
 });
 
 it('keeps both layers projected until their new camera is ready, even across a temporary terrain gap', () => {
