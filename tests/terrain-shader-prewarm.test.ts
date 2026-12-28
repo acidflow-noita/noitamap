@@ -301,7 +301,8 @@ it.each([
   ['Windows NT 10.0; Tablet', 'Firefox/145.0', true, false],
   ['Windows NT 10.0; Android', 'Firefox/145.0', true, false],
   ['Linux x86_64', 'Firefox/145.0', true, false],
-  ['Windows NT 10.0', 'Chrome/145.0', true, false],
+  ['Windows NT 10.0', 'Chrome/145.0', true, true],
+  ['Linux x86_64', 'Chrome/145.0', true, false],
 ] as const)('reserves the shader check for desktop direct terrain on %s %s (direct %s)',
   async (system, browser, directTerrain, eligible) => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (' + system + ') ' + browser });

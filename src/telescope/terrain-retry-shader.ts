@@ -32,7 +32,7 @@ void main() {
 }`;
 }
 
-export function singleEvaluation(input: string) {
+export function singleEvaluation(input: string, chromium = false) {
   let s=input;
   {
     // Stack the two original RGBA8UI chunk arrays. Keep every original
@@ -138,6 +138,29 @@ mat = 158;
   s = once(s, "wx * 0.05243442", "qaRound(wx * 0.05243442)");
   s = once(s, "wy * 0.05243442", "qaRound(wy * 0.05243442)");
   s = once(s, "a = a + 10.0; a = a * t; a = a * t; a = a * t;", "a = a + 10.0; a = qaRound(a * t); a = a * t; a = a * t;");
+  // Match Windows Chromium's original octave rotation, cave interpolation
+  // and material blend. The middle corner rounds before the other two
+  // contributions are accumulated. These boundaries affect material IDs.
+  if (chromium) {
+    for (const product of [
+      "M1 * y", "-M0 * y", "(t2p.y * matWeight) * mn",
+      "csCorner(x1, y1, classicGradient(ivec2(ii + i1, jj + j1)))",
+      "((n1 + n0) + n2) * 40.0",
+    ]) s = once(s, product, "qaRound(" + product + ")");
+    // Keep the four successive multiplies in source order. Replacing
+    // them with two squarings shifts some densities across -0.25.
+    for (const [dot, weight] of [
+      ["(edge.y * d9 + edge.x * d10)", "d5"],
+      ["(edge.y * e3 + edge.x * e7)", "d5b"],
+      ["(edge.y * e4 + edge.x * e11)", "d3"],
+    ]) {
+      const factor = " * " + weight;
+      let product = dot;
+      for (let i = 0; i < 3; i++) product = "qaRound(" + product + factor + ")";
+      product += factor;
+      s = once(s, dot + factor.repeat(4), weight === "d5b" ? "qaRound(" + product + ")" : product);
+    }
+  }
   return s;
 }
 

@@ -47,6 +47,11 @@ describe('direct terrain shader', () => {
     // Reassociating the final products of fade5 moved the material near
     // (-3179, 377) across a 0.95 threshold on Windows Firefox.
     expect(shader).toContain('a = a + 10.0; a = qaRound(a * t);');
+    const chromium = singleEvaluation(source, true);
+    expect(chromium).toContain('qaRound(M1 * y)');
+    expect(chromium).toContain('float n1 = qaRound(csCorner(x1, y1,');
+    expect(chromium).toContain('dmid = qaRound(qaRound(qaRound(qaRound((edge.y * e3 + edge.x * e7)');
+    expect(shader).not.toContain('qaRound(M1 * y)');
   });
 
   it('rejects an unrecognized source before attempting the alternative link', async () => {

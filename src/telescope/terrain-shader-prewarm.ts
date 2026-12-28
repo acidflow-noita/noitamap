@@ -81,9 +81,11 @@ async function warmShader(renderer: any, direct: boolean): Promise<void> {
     throw new Error(renderer.failed || "WebGL2 unavailable");
   const gl = renderer.gl;
   if (renderer.program) return;
-  const sparse = direct && typeof navigator !== "undefined" &&
-    /\bWindows NT\b.*\bFirefox\/\d/.test(navigator.userAgent) &&
-    !/Android|iPhone|iPad|Mobile|Tablet|Windows Phone/i.test(navigator.userAgent) &&
+  const ua = globalThis.navigator?.userAgent ?? "";
+  const chromium = /\bChrome\/\d/.test(ua);
+  const sparse = direct && /\bWindows NT\b/.test(ua) &&
+    (chromium || /\bFirefox\/\d/.test(ua)) &&
+    !/Android|iPhone|iPad|Mobile|Tablet|Windows Phone/i.test(ua) &&
     typeof gl.drawArraysInstanced === "function" &&
     gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096;
   const started = performance.now();
@@ -91,7 +93,7 @@ async function warmShader(renderer: any, direct: boolean): Promise<void> {
   try {
     // We only arrive here on a new or restored context without a program.
     const vertex = sparse ? retryVertex(TERRAIN_VS) : TERRAIN_VS;
-    const fragment = sparse ? singleEvaluation(TERRAIN_FS) : TERRAIN_FS;
+    const fragment = sparse ? singleEvaluation(TERRAIN_FS, chromium) : TERRAIN_FS;
     await linkTerrainProgram(gl, program, vertex, fragment, { initializeCanvas: true });
     const uniforms: Record<string, any> = {};
     for (const match of (sparse ? vertex + "\n" + fragment : fragment).matchAll(
@@ -104,6 +106,7 @@ async function warmShader(renderer: any, direct: boolean): Promise<void> {
     if (sparse && !(uniforms.u_retryTex && uniforms.u_retryBake &&
         uniforms.u_retrySize && uniforms.u_retryLiquidStart))
       throw new Error("Terrain support uniforms unavailable");
+    renderer.chromiumTerrain = sparse && chromium;
     renderer.program = program;
     renderer.uniforms = uniforms;
     renderer.shaderWarmupMs = performance.now() - started;

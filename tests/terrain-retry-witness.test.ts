@@ -23,7 +23,7 @@ function fixture() {
 }
 
 describe('direct terrain arithmetic check', () => {
-  it('checks all four pixels once per linked program, including after restoration', () => {
+  it('checks the selected pixels once per linked program, including after restoration', () => {
     const { renderer, calls } = fixture();
     checkTerrainArithmetic(renderer);
     checkTerrainArithmetic(renderer);
@@ -32,6 +32,9 @@ describe('direct terrain arithmetic check', () => {
     renderer.program = {} as WebGLProgram;
     checkTerrainArithmetic(renderer);
     expect(calls.readPixels).toHaveBeenCalledTimes(2);
+    const chromium = { ...renderer, program: {} as WebGLProgram, chromiumTerrain: true };
+    checkTerrainArithmetic(chromium);
+    expect(calls.readPixels.mock.lastCall?.[2]).toBe(8);
   });
 
   it.each([0, 4, 8, 12, 5, 10, 15])('rejects a divergent byte at %i without caching success', bad => {
