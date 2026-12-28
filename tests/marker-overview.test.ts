@@ -6,7 +6,7 @@ import type { MarkerTable } from '../src/telescope/marker-records';
 
 afterEach(() => vi.unstubAllGlobals());
 
-function harness() {
+function harness(loading = false) {
   const workers: { terminate: () => void; postMessage: () => void; onmessage: (event: any) => void }[] = [];
   vi.stubGlobal('Worker', class {
     terminate = vi.fn();
@@ -31,7 +31,7 @@ function harness() {
     getCenter: () => ({ x: -2000, y: 1000 }), getMargins: () => ({ left: 10, top: 2, right: 30 }),
   };
   const viewer = { viewport, drawer: { context, getType: () => 'canvas' } };
-  const waiting = startOverview(viewer, sheet, controller.signal)!;
+  const waiting = startOverview(viewer, loading ? Promise.resolve(sheet) : sheet, controller.signal)!;
   const bounds = { originX: -55000, originY: -38000, bboxWidth: 109000, bboxHeight: 75000, data: new ArrayBuffer(1) };
   const plan = overviewPlan(waiting.hint.camera, bounds)!;
   const table = { rotated: new Uint8Array([1, 0]) } as MarkerTable;
@@ -45,7 +45,8 @@ function harness() {
 }
 
 it.each(['before', 'after'])('uses a matching worker image that arrives %s the validated projection', async timing => {
-  const h = harness();
+  const h = harness(timing === 'after');
+  await vi.waitFor(() => expect(h.workers[0].postMessage).toHaveBeenCalledOnce());
   const m = h.context.getTransform();
   expect(m.e).toBe(90);
   expect(m.f).toBe(34);
@@ -67,6 +68,7 @@ it.each(['before', 'after'])('uses a matching worker image that arrives %s the v
 
 it.each(['camera', 'rotation', 'cancel'])('discards obsolete overview pixels on %s and keeps native commands', async change => {
   const h = harness();
+  await vi.waitFor(() => expect(h.workers[0].postMessage).toHaveBeenCalledOnce());
   h.reply();
   if (change === 'rotation') h.overview.rotated[0] = 0;
   h.waiting.attach(h.table, h.overview);

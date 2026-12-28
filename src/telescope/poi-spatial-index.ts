@@ -219,8 +219,9 @@ export function startMarkerFeed(result: GenerationResult, signal: AbortSignal, p
       const direct = scans?.claim();
       const slot = direct ?? takeMarkerWorker();
       const worker = leased = slot.worker;
-      if (viewer && cachedSpritesheet && !isSpoilerFree()) {
-        try { painting = startOverview(viewer, cachedSpritesheet, signal); } catch { /* Optional overview. */ }
+      const sheet = cachedSpritesheet ?? spritesheetLoading;
+      if (viewer && sheet && !isSpoilerFree()) {
+        try { painting = startOverview(viewer, sheet, signal); } catch { /* Optional overview. */ }
       }
       const lukki = lukkiInput(result, skipCreatures);
       const traps = trapInput(result, skipCreatures), spells = spellInput(result);

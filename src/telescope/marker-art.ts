@@ -63,7 +63,7 @@ function exact(a: Plan | undefined, b: Plan | undefined) {
 /** Give a fresh desktop marker projection one direct route to the usual
  * painter. Nothing becomes visible until the owning table and the actual
  * OSD camera have both been checked. A discarded hint owns no cache data. */
-export function startOverview(viewer: any, sheet: MarkerSheet, signal: AbortSignal) {
+export function startOverview(viewer: any, sourceSheet: MarkerSheet | Promise<MarkerSheet>, signal: AbortSignal) {
   const osd = viewer?.viewer ?? viewer, vp = osd?.viewport, drawer = osd?.drawer;
   if (!vp || signal.aborted || drawer?.getType?.() !== 'canvas' || drawer.getSpriteRenderer ||
       vp.getRotation(true) || vp.getFlip() || !drawer.context?.getTransform().isIdentity ||
@@ -77,7 +77,11 @@ export function startOverview(viewer: any, sheet: MarkerSheet, signal: AbortSign
   const { port1, port2 } = new MessageChannel();
   const hint: OverviewHint = { port: port1, camera: { width, height, x: bounds.x, y: bounds.y, scale, density,
     cx: center.x, cy: center.y, left, top } };
-  const resident = takePainter(sheet);
+  // A cold load can finish layout before the sprite download. Let the
+  // projection worker queue commands on the port while the sheet arrives.
+  const available = sourceSheet instanceof Promise ? undefined : sourceSheet;
+  const resident = available && takePainter(available);
+  let submitted: MarkerSheet | undefined;
   const worker = resident ?? new Worker(new URL('./marker-art-worker.ts', import.meta.url), { type: 'module' });
   let reply: MessageEvent | undefined, closed = false;
   let owner: MarkerTable | undefined;
@@ -102,10 +106,14 @@ export function startOverview(viewer: any, sheet: MarkerSheet, signal: AbortSign
   worker.onmessage = event => { reply = event; if (event.data.error) cancel(); };
   worker.onerror = worker.onmessageerror = cancel;
   void (async () => {
-    const bitmap = resident ? undefined : await copyMarkerSheet(sheet);
+    const loaded = available ?? await sourceSheet;
+    if (closed) return;
+    const bitmap = resident ? undefined : await copyMarkerSheet(loaded);
     if (closed) { bitmap?.close(); return; }
-    try { worker.postMessage({ port: port2, sheet: bitmap }, bitmap ? [port2, bitmap] : [port2]); }
-    catch { bitmap?.close(); cancel(); }
+    try {
+      worker.postMessage({ port: port2, sheet: bitmap }, bitmap ? [port2, bitmap] : [port2]);
+      submitted = loaded;
+    } catch { bitmap?.close(); cancel(); }
   })().catch(cancel);
   return { hint, cancel, attach(table: MarkerTable, overview?: Overview) {
     if (closed) return;
@@ -113,7 +121,9 @@ export function startOverview(viewer: any, sheet: MarkerSheet, signal: AbortSign
         table.rotated.some((value, i) => value !== overview.rotated[i])) return cancel();
     owner = table;
     prepared.set(table, (source, plan) => {
-      if (closed || source !== sheet || !exact(overview.plan.view, plan.view) || !exact(overview.plan.world, plan.world)) {
+      // Never adopt a worker still copying the sheet. The ordinary draw
+      // can win that race and needs its own live command channel.
+      if (closed || source !== submitted || !exact(overview.plan.view, plan.view) || !exact(overview.plan.world, plan.world)) {
         cancel();
         return;
       }
