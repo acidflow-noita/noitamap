@@ -25,7 +25,7 @@ import { prepareSpellFloor, settleCard, spellInput, spellRooms } from './spell-i
 import { trapInput, trapRooms } from './trap-input';
 import { trapCoverageInput } from './trap-coverage-input';
 import { lukkiInput } from './lukki-input';
-import { lukkiScenes } from './lukki-scenes';
+import { loadPlacementPixels, lukkiScenes } from './lukki-scenes';
 import { worldKernel } from './world-kernel';
 import { collectPortals, preparePortalPlacements } from '../portals/placements';
 import { FIRST_FRAME_SIZE, fixedMarkers, prepareMarkerBounds, projectMarkerGroup, type AtlasEntry, type MarkerItem } from './marker-projection';
@@ -150,6 +150,7 @@ export function connectMarkerScans(seed: number, center: number, worlds: number[
   function cancel() { release()?.worker.terminate(); }
   try {
     slot = takeMarkerWorker();
+    void loadPlacementPixels().catch(() => {}); // Placement retries a failed preload.
     const links = worlds.map(() => new MessageChannel());
     const inputs = links.map(pair => pair.port1);
     signal.addEventListener('abort', cancel, { once: true });

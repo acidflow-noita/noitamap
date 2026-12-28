@@ -1,4 +1,5 @@
 import contacts from './scene-contact-materials.json';
+import { loadOnce } from './load-once';
 import type { ScenePixelRuns } from './scene-pixel-runs';
 import type { GenerationResult, PixelScene } from './telescope-adapter';
 import { latticePitch, type LukkiInput } from './lukki-input';
@@ -75,14 +76,14 @@ export function lukkiScenes(result: GenerationResult, input?: LukkiInput) {
   return placementMasks(nearby, keys);
 }
 
-let pixelReader: typeof import('./prepared-scene-pixels') | undefined;
+// All three placement passes consume the same viewer catalogue. Resolve
+// the module while the world scans are running, including on first use.
+export const loadPlacementPixels = loadOnce(() => import('./prepared-scene-pixels'));
 
 export function placementMasks(nearby: PixelScene[], keys: Set<string>) {
   if (!nearby.length) return;
   return (async () => {
-    // Keep the reader out of the marker worker. Once the viewer has loaded
-    // it, another dynamic import can sit behind an entire canvas redraw.
-    const { joinScenePixelInputs, preparedSceneRuns } = pixelReader ??= await import('./prepared-scene-pixels');
+    const { joinScenePixelInputs, preparedSceneRuns } = await loadPlacementPixels();
     const pending = joinScenePixelInputs();
     if (pending) await pending;
     const masks = new Map<string, Mask>();
