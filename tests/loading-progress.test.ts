@@ -27,10 +27,15 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
-it('does not claim biome generation or a completed download before the map route is known', () => {
-  progress.start(); progress.show();
-  expect(title()).toBe('loading.maps'); expect(status()).toBe(''); expect(widths()).toEqual([0, 0, 0]);
+it('keeps the strip hidden during route lookup even if old progress arrives', () => {
+  progress.start(); progress.setBaked(false); progress.update('generation', 40);
   expect(strip().classList.contains('visible')).toBe(true);
+  progress.start(); progress.show();
+  for (const phase of ['download', 'generation', 'items'] as const) progress.update(phase, 70);
+  expect(strip().classList.contains('visible')).toBe(false);
+  progress.setBaked(false);
+  expect(strip().classList.contains('visible')).toBe(true);
+  expect(title()).toBe('loading.maps'); expect(status()).toBe(''); expect(widths()).toEqual([0, 0, 0]);
 });
 
 it('keeps cache lookup and restored terrain paint labelled as map loading', () => {
@@ -40,7 +45,7 @@ it('keeps cache lookup and restored terrain paint labelled as map loading', () =
   expect(title()).toBe('loading.maps');
   progress.restoreGeneration(); progress.update('generation', 100);
   expect(title()).toBe('loading.maps');
-  progress.start(); progress.update('generation', 30);
+  progress.start(); progress.setBaked(false); progress.update('generation', 30);
   expect(title()).toBe('loading.mapData.generating');
 });
 
@@ -60,17 +65,19 @@ it('keeps earlier live phases filled and weights each segment consistently with 
   expect(status()).toBe('100%'); expect(widths().reduce((a, b) => a + b, 0)).toBeCloseTo(100);
 });
 
-it('shows baked metadata preparation over the whole strip, without generation phases', () => {
-  progress.start(); progress.setBaked(true);
-  progress.update('items', 0); expect(status()).toBe('0%'); expect(widths()).toEqual([0, 0, 0]);
-  progress.update('items', 50); expect(status()).toBe('50%'); expect(widths()).toEqual([0, 0, 50]);
-  progress.update('download', 100); progress.update('generation', 100);
-  expect(status()).toBe('50%'); expect(widths()).toEqual([0, 0, 50]);
-  progress.update('items', 100); expect(status()).toBe('100%'); expect(widths()).toEqual([0, 0, 100]);
-  complete(); expect(strip().classList.contains('visible')).toBe(false);
+it('keeps a published Daily hidden through tile, metadata and late marker events', () => {
+  progress.start(); progress.show(); progress.setBaked(true);
+  for (const phase of ['download', 'generation', 'items'] as const) {
+    for (const value of [0, 50, 100]) {
+      progress.update(phase, value);
+      expect(strip().classList.contains('visible')).toBe(false);
+    }
+  }
+  progress.settle(); progress.update('items', 100);
+  expect(strip().classList.contains('visible')).toBe(false);
 });
 
-it('resets baked progress weighting when the following seed is live', () => {
+it('allows live progress after a baked map', () => {
   progress.start(); progress.setBaked(true); progress.update('items', 50);
   progress.start(); progress.setBaked(false); progress.update('generation', 60);
   expect(title()).toBe('loading.mapData.generating'); expect(status()).toBe('53%');
@@ -83,7 +90,7 @@ it.each(['download', 'generation', 'items'] as const)('ignores %s events when no
 });
 
 it.each(['download', 'generation', 'items'] as const)('ignores %s events on a static map', phase => {
-  progress.start(); progress.setMap('regular-main-branch'); progress.update(phase, 50);
+  progress.start(); progress.setBaked(false); progress.setMap('regular-main-branch'); progress.update(phase, 50);
   expect(strip().classList.contains('visible')).toBe(false);
 });
 
@@ -103,14 +110,14 @@ it('keeps a phase monotonic and rejects non-finite progress', () => {
 });
 
 it('clamps valid numeric progress to the phase bounds', () => {
-  progress.start(); progress.setBaked(true); progress.update('items', -20);
+  progress.start(); progress.setBaked(false); progress.update('download', -20);
   expect(status()).toBe('0%'); expect(widths()).toEqual([0, 0, 0]);
   progress.update('items', 125);
-  expect(status()).toBe('100%'); expect(widths()).toEqual([0, 0, 100]);
+  expect(status()).toBe('100%'); expect(widths()).toEqual([100 / 3, 100 / 3, 100 / 3]);
 });
 
-it.each([false, true])('reserves 100% for completed marker preparation (baked: %s)', baked => {
-  progress.start(); progress.setBaked(baked); progress.update('items', 99.9);
+it('reserves 100% for completed live marker preparation', () => {
+  progress.start(); progress.setBaked(false); progress.update('items', 99.9);
   expect(status()).toBe('99%');
   progress.update('items', 100); expect(status()).toBe('100%');
 });
@@ -129,19 +136,19 @@ it('does not reopen a finished live map for later asset, terrain or duplicate ma
 });
 
 it('ends an unsuccessful request before marker preparation without accepting later background progress', () => {
-  progress.start(); progress.show(); progress.update('download', 100); progress.settle();
+  progress.start(); progress.setBaked(false); progress.show(); progress.update('download', 100); progress.settle();
   vi.advanceTimersByTime(400); progress.update('generation', 100); progress.update('items', 50);
   expect(strip().classList.contains('visible')).toBe(false);
 });
 
 it('does not accept pending marker completion after cancellation', () => {
-  progress.start(); progress.update('items', 50); progress.cancel();
+  progress.start(); progress.setBaked(false); progress.update('items', 50); progress.cancel();
   vi.advanceTimersByTime(400); progress.update('items', 100);
   expect(strip().classList.contains('visible')).toBe(false);
 });
 
 it('keeps a new request visible when an older completed phase still has queued frames', () => {
-  progress.start(); progress.setBaked(true); progress.update('items', 100); frame();
+  progress.start(); progress.setBaked(false); progress.update('items', 100); frame();
   progress.start(); progress.setBaked(false); progress.update('generation', 60);
   frame(); frame(); vi.advanceTimersByTime(1000);
   expect(strip().classList.contains('visible')).toBe(true); expect(status()).toBe('53%');

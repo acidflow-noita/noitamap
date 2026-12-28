@@ -26,7 +26,7 @@ beforeEach(async () => {
   document.body.innerHTML = markup;
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
   ui = await import('../src/dynamic_ui');
-  progress = bindLoadingProgress(ui); progress.start(); progress.setBaked(true);
+  progress = bindLoadingProgress(ui); progress.start(); progress.setBaked(false);
 });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
@@ -79,21 +79,21 @@ it('fades only a completed map immediately and keeps its full bar until hidden',
   expect(strip().classList.contains('fade-out')).toBe(false);
   itemsProgress(100);
   expect(strip().classList.contains('fade-out')).toBe(true);
-  expect(width('items')).toBe('100%');
+  expect(parseFloat(width('items'))).toBeCloseTo(100 / 3);
   expect(frames).toHaveLength(0);
   vi.advanceTimersByTime(119);
   expect(strip().classList.contains('visible')).toBe(true);
-  expect(width('items')).toBe('100%');
+  expect(parseFloat(width('items'))).toBeCloseTo(100 / 3);
   vi.advanceTimersByTime(1);
   expect(strip().classList.contains('visible')).toBe(false);
   for (const phase of ['download', 'generation', 'items']) expect(width(phase)).toBe('0%');
 });
 
 it('lets later item progress supersede a completed fade', () => {
-  itemsProgress(100); frame(); progress.start(); progress.setBaked(true); itemsProgress(50); frame();
+  itemsProgress(100); frame(); progress.start(); progress.setBaked(false); itemsProgress(50); frame();
   vi.advanceTimersByTime(1000);
   expect(strip().classList.contains('visible')).toBe(true);
-  expect(width('items')).toBe('50%');
+  expect(parseFloat(width('items'))).toBeCloseTo(50 / 3);
   itemsProgress(100); frame(); frame(); vi.advanceTimersByTime(400);
   expect(strip().classList.contains('visible')).toBe(false);
 });

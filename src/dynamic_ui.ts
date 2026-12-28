@@ -450,7 +450,6 @@ async function onDailySeedClick(): Promise<void> {
 
     if (seed !== currentSeed || routeChanged) {
       updateURLWithSeed(seed, true);
-      showLoadingStrip();
       await runDynamicMap(seed, true, dynamicOpts);
     } else {
       console.log("[DynamicUI] Daily seed matches current seed, skipping.");
@@ -481,7 +480,6 @@ async function onPrevDailySeedClick(): Promise<void> {
       // Previous daily renders as a daily (all-unlocked, baked DZIs available
       // on the previous-daily-* workers).
       updateURLWithSeed(seed, true);
-      showLoadingStrip();
       await runDynamicMap(seed, true, dynamicOpts);
     } else {
       console.log("[DynamicUI] Previous daily seed matches current seed, skipping.");
@@ -516,7 +514,6 @@ async function onGenerateClick(): Promise<void> {
   const isCurrent = beginToolbarRequest();
   try {
     updateURLWithSeed(seed, false);
-    showLoadingStrip();
     await runDynamicMap(seed, false, { ...dynamicOpts, fromSeedInput: true });
   } catch (e) {
     console.error("[DynamicUI] Generate failed:", e);
@@ -546,6 +543,7 @@ export function setDynamicUIBusy(busy: boolean, fromMap = false): void {
 function beginToolbarRequest(): () => boolean {
   setDynamicUIBusy(true);
   pendingToolbarLookup = true;
+  dismissLoadingStrip();
   const requestId = toolbarRequestId;
   return () => requestId === toolbarRequestId;
 }
@@ -591,12 +589,22 @@ function updateGenerateButtonState(): void {
   }
 }
 
-/** Show a new load, or preserve the phase values when publishing an update. */
-export function showLoadingStrip(reset = true): void {
+function cancelStripFade() {
   loadingStripRevision++;
   clearTimeout(loadingStripHideTimer);
   loadingStripHideTimer = undefined;
   loadingStripHideElement = undefined;
+}
+
+// Switching to a published map must not leave the previous seed fading over it.
+function dismissLoadingStrip() {
+  cancelStripFade();
+  document.getElementById("map-loading-strip")?.classList.remove("visible", "fade-out");
+}
+
+/** Show a new load, or preserve the phase values when publishing an update. */
+export function showLoadingStrip(reset = true): void {
+  cancelStripFade();
   const strip = document.getElementById("map-loading-strip");
   if (!strip) return;
   strip.classList.remove("fade-out");
@@ -619,21 +627,20 @@ type LoadingPhase = 'download' | 'generation' | 'items';
 export function createLoadingStripProgress() {
   const phases: LoadingPhase[] = ['download', 'generation', 'items'];
   let active = false, finished = true;
-  let baked: boolean | undefined;
+  // Only a confirmed live route may own the strip. A typed seed can
+  // resolve to today's or yesterday's publication after the lookup.
+  let live = false, requested = false;
   let restored = false;
   let phase: LoadingPhase | undefined, percentage = 0;
 
   const render = () => {
+    if (!live || pendingToolbarLookup) return;
     showLoadingStrip(false);
     const index = phase ? phases.indexOf(phase) : -1;
-    const itemsOnly = baked === true;
-    const values = phases.map((_, i) => itemsOnly
-      ? (i === 2 && phase === 'items' ? percentage : 0)
-      : (i < index ? 100 : i === index ? percentage : 0));
-    const weight = itemsOnly ? 1 : 3;
+    const values = phases.map((_, i) => i < index ? 100 : i === index ? percentage : 0);
     phases.forEach((name, i) => {
       const bar = document.getElementById(`loading-bar-${name}`);
-      if (bar) bar.style.width = `${values[i] / weight}%`;
+      if (bar) bar.style.width = `${values[i] / phases.length}%`;
     });
     const title = document.getElementById('map-loading-title');
     const key = phase === 'items' ? 'loading.mapData.addingItems'
@@ -642,7 +649,7 @@ export function createLoadingStripProgress() {
     if (title) title.textContent = i18next.t(key);
     const status = document.getElementById('map-loading-status');
     const complete = phase === 'items' && percentage === 100;
-    const overall = Math.round(values.reduce((a, b) => a + b, 0) / weight);
+    const overall = Math.round(values.reduce((a, b) => a + b, 0) / phases.length);
     if (status) status.textContent = phase ? `${complete ? 100 : Math.min(99, overall)}%` : '';
     document.querySelector('.loading-strip-bar-track')?.classList.toggle('indeterminate',
       !phase || (phase !== 'items' && percentage === 100));
@@ -650,7 +657,9 @@ export function createLoadingStripProgress() {
 
   return {
     start() {
-      active = true; finished = false; baked = undefined; restored = false; phase = undefined; percentage = 0;
+      dismissLoadingStrip();
+      active = true; finished = live = requested = restored = false;
+      phase = undefined; percentage = 0;
     },
     restoreGeneration() { restored = true; },
     settle() {
@@ -659,33 +668,26 @@ export function createLoadingStripProgress() {
       if (phase !== 'items') { finished = true; hideLoadingStrip(); }
     },
     cancel() {
-      active = false; finished = true; hideLoadingStrip();
+      active = false; finished = true; dismissLoadingStrip();
     },
     show() {
-      if (active && !finished) render();
+      if (!active || finished) return;
+      requested = true;
+      if (live) render();
     },
     setBaked(value: boolean) {
-      baked = value;
       if (!active || finished) return;
-      if (value && phase !== 'items') {
-        phase = undefined; percentage = 0;
-        for (const name of phases) {
-          const bar = document.getElementById(`loading-bar-${name}`);
-          if (bar) bar.style.width = '0%';
-        }
-        document.querySelector('.loading-strip-bar-track')?.classList.remove('indeterminate');
-        hideLoadingStrip();
-      } else if (document.getElementById('map-loading-strip')?.classList.contains('visible')) render();
+      live = !value;
+      if (value) dismissLoadingStrip();
+      else if (requested) render();
     },
     update(next: LoadingPhase, value: number) {
-      if (!Number.isFinite(value) || finished) return;
+      if (!live || !Number.isFinite(value) || finished) return;
       if (!active && !(phase === 'items' && next === 'items')) return;
-      if (baked === true && next !== 'items') return;
       if (phase && phases.indexOf(next) < phases.indexOf(phase)) return;
       const nextPercentage = Math.min(100, Math.max(0, value));
       if (phase === next && nextPercentage < percentage) return;
       phase = next; percentage = nextPercentage;
-      if (next === 'generation') baked = false;
       render();
       if (next === 'items' && percentage === 100) {
         finished = true;
@@ -708,7 +710,7 @@ export function hideLoadingStrip(): void {
 
 function fadeLoadingStrip(complete: boolean): void {
   const strip = document.getElementById("map-loading-strip");
-  if (!strip) return;
+  if (!strip?.classList.contains('visible')) return;
   // Repeated completion signals share this fade; they must not leave cleanup
   // timers behind or extend its duration. A new show cancels it immediately.
   if (loadingStripHideTimer !== undefined && loadingStripHideElement === strip) return;

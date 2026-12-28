@@ -345,7 +345,7 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   }) as EventListener);
 
   window.addEventListener("itemsGenerationProgress", ((e: CustomEvent) => {
-    if (!isDynamicMap(app.getMap())) return;
+    if (!isDynamicMap(app.getMap()) || bakedViewActive) return;
     loadingProgress.update('items', e.detail?.percentage);
   }) as EventListener);
 
@@ -1658,7 +1658,6 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
   const skipCreaturesToggle = document.querySelector<HTMLInputElement>("#skipCreaturesToggle");
   function syncMarkerControls(baked: boolean) {
     bakedViewActive = baked;
-    loadingProgress.setBaked(baked);
     // Both switches remain available on a Daily. Turning one on opens the
     // same seed with live markers because the published sprites are fixed.
     if (spoilerFreeToggle) spoilerFreeToggle.checked = isSpoilerFree();
@@ -1667,7 +1666,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     if (seed && !classicLocked) seed.style.webkitTextSecurity = isSpoilerFree() ? "disc" : "none";
   }
   syncMarkerControls(isBakedSeedView());
-  window.addEventListener("bakedSeedChange", () => syncMarkerControls(isBakedSeedView()));
+  window.addEventListener("bakedSeedChange", () => {
+    syncMarkerControls(isBakedSeedView());
+    loadingProgress.setBaked(bakedViewActive);
+  });
   if (spoilerFreeToggle) {
     spoilerFreeToggle.addEventListener("change", () => {
       setSpoilerFree(spoilerFreeToggle.checked);
