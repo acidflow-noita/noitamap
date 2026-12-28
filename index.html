@@ -171,9 +171,21 @@
     <link rel="preconnect" href="https://daily-right.acidflow.stream" crossorigin />
     <script data-cfasync="false">
       // Fetch the toolbar during parsing without starting another app on mod handoff.
-      (() => {
+      (async () => {
         const params = new URLSearchParams(location.search);
+        // Skip all speculative downloads when a map tab can take this link.
+        // Only the existing BroadcastChannel handshake decides who opens it.
+        const source = params.get("src");
+        if (source === "mod") {
+          try {
+            const initialSearch = location.search;
+            const locks = await navigator.locks?.query();
+            if (!locks?.held || !locks.pending || location.search !== initialSearch || document.readyState === "complete" ||
+              [...locks.held, ...locks.pending].some(lock => lock.name?.startsWith("noitamap-ready:"))) return;
+          } catch { return; }
+        }
         const preload = urls => {
+          if (source !== null && source !== "mod") return;
           for (const href of urls) {
             const link = document.createElement("link");
             link.rel = "modulepreload";
@@ -184,16 +196,25 @@
             document.head.appendChild(link);
           }
         };
-        if (!params.has("src")) preload(/* map-ui */[]);
+        preload(/* map-ui */[]);
         // Resolve published seed identities. Only a Daily route needs manifests.
-        const map = params.get("m");
-        // Match the Classic lock and live-only marker settings before fetching tiles.
-        if (params.get("cl") === "1" || params.get("sf") === "1" || params.get("cr") === "0") return;
-        const daily = !location.search || (["1", "true"].includes(params.get("ds")) &&
-          [null, "dy", "dynamic-main-branch"].includes(map) && !params.has("nb"));
-        const pinned = params.get("se") ?? params.get("seed");
-        const regularSeed = ["dy", "dynamic-main-branch"].includes(map) && !params.has("nb") && /^\d+$/.test(pinned ?? "");
-        if (!daily && !regularSeed) return;
+        if (params.get("cl") === "1") return;
+        const map = params.get("m") ?? params.get("map");
+        if (![null, "dy", "dynamic-main-branch"].includes(map)) return;
+        const daily = !location.search || ["1", "true"].includes(params.get("ds"));
+        const pinned = params.get("se");
+        if (!daily && !/^\d+$/.test(pinned ?? "")) return;
+        const seed = Number(pinned);
+        const desktopSeed = seed > 0 && seed <= 0xffffffff && params.get("w") !== "1" &&
+          !params.has("ng") && !params.has("bake") && !params.has("terrain-presentation");
+        const hintSeed = () => { if (desktopSeed) preload(/* initial-generation */[]); };
+        // These modes always use live terrain. Keep the published tiles and
+        // extra identity requests out of this path.
+        const liveOnly = params.has("nb") || params.get("sf") === "1" || params.get("cr") === "0";
+        if (liveOnly) {
+          hintSeed();
+          return;
+        }
         const responses = new Map(), manifestsPending = new Map();
         const started = Date.now(), day = new Date(started).toISOString().slice(0, 10);
         const cachedSeed = slot => {
@@ -228,13 +249,7 @@
             read("https://daily-seed.acidflow.stream/previous_seed.txt", "no-store");
           // Only the standard three-world seed route. These hints start no
           // workers, renderer or game assets before the normal route checks.
-          const seed = Number(pinned);
-          if (params.has("se") && seed > 0 && seed <= 0xffffffff &&
-              seed !== Number(cached) && seed !== Number(previous) &&
-              params.get("w") !== "1" && !params.has("src") && !params.has("ng") &&
-              !params.has("bake") && !params.has("terrain-presentation")) {
-            preload(/* initial-generation */[]);
-          }
+          if (seed !== Number(cached) && seed !== Number(previous)) hintSeed();
           return;
         }
         if (!cached) read(identity, "no-store");
