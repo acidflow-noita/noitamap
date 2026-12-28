@@ -34,10 +34,12 @@ export function releaseMarkerWorker(slot: Slot) {
 }
 
 /** Start the idle worker alongside layout or verified publication metadata. */
-export function warmMarkerWorker() {
-  if (idle || !mayRetainMarkerWorker()) return;
-  try { releaseMarkerWorker(takeMarkerWorker()); }
-  catch { /* Ordinary projection can fall back on the UI thread. */ }
+export function warmMarkerWorker(mode?: 'generated') {
+  if (!mayRetainMarkerWorker()) return;
+  try {
+    if (!idle) releaseMarkerWorker(takeMarkerWorker());
+    if (mode === 'generated' && idle && !idle.atlas) idle.worker.postMessage({ type: 'modules' });
+  } catch { /* Ordinary projection can fall back on the UI thread. */ }
 }
 
 export function discardMarkerWorker() {

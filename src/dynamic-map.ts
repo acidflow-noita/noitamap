@@ -188,7 +188,10 @@ export function prepareSeedEntry(viewer: any, baked: boolean, seed?: number) {
     if (!baked) {
       if (!sceneArtists(false)) sceneArtists()?.primeEntrance();
       prewarmParallelWorlds();
-      warmMarkerWorker();
+      // A restored display can own a terrain worker that has only ever
+      // read cached textures. Load its generator modules without a seed.
+      preloadTerrainModules();
+      warmMarkerWorker('generated');
       return;
     }
     void initTelescope({ background: true, workerLayout: true }).catch(() => {

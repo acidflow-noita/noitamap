@@ -50,6 +50,7 @@ export class InstantTerrainWorkerClient {
   private pending = new Map<number, Pending>();
   private id = 0;
   failed: unknown = null;
+  modulesRequested = false;
   constructor(
     worker = shareWorldKernel(openingWorker('terrain')),
     private timeoutMs = 30_000,
@@ -315,13 +316,14 @@ export function preloadTerrainModules(seed?: number): void {
     liquidSurfaces(), import('./world-material-sampler')]);
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return;
   try {
-    if (!slot.worker) {
-      slot.worker = new InstantTerrainWorkerClient();
-      void slot.worker.request('modules').catch(() => {});
+    const worker = slot.worker ??= new InstantTerrainWorkerClient();
+    if (!worker.modulesRequested) {
+      worker.modulesRequested = true;
+      void worker.request('modules').catch(() => { worker.modulesRequested = false; });
     }
     // Modifier grids depend on the seed alone. Compute them on the idle
     // terrain thread while the generation worker chooses the Wang tiles.
-    if (seed !== undefined) void slot.worker.request('seed-grids', { seed, helpers: pipelineBudget().helpers }).catch(() => {});
+    if (seed !== undefined) void worker.request('seed-grids', { seed, helpers: pipelineBudget().helpers }).catch(() => {});
   } catch { /* Normal preparation handles unavailable workers. */ }
 }
 

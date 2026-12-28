@@ -19,7 +19,7 @@ type Settings = { type: 'start'; streaming?: boolean; overview?: OverviewHint; a
   lukki?: LukkiInput; traps?: TrapInput; spells?: SpellInput };
 type Inputs = { type: 'inputs'; inputs: MessagePort[]; worlds: number[]; seed: number; center: number; skip: boolean; atlas?: Settings['atlas'] };
 type Terrain = { type: 'terrain'; seed: number; grid: NonNullable<TrapInput['grid']> };
-type Request = Terrain | Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas']; useTerrain?: boolean }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[]; scenes?: LukkiInput['scenes']; trapScenes?: LukkiInput['scenes']; spellScenes?: LukkiInput['scenes'] };
+type Request = { type: 'modules' } | Terrain | Inputs | (Omit<Settings, 'atlas'> & { atlas?: Settings['atlas']; useTerrain?: boolean }) | { type: 'group'; pw: number; group: number; offset: number; batch: MarkerTransfer } | { type: 'finish'; portals: PortalPlacement[]; scenes?: LukkiInput['scenes']; trapScenes?: LukkiInput['scenes']; spellScenes?: LukkiInput['scenes'] };
 let settings: Settings;
 const items: MarkerItem[] = [];
 let records = new MarkerRecords();
@@ -101,6 +101,10 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
   // its error travels back, so a partial table can never reach IndexedDB.
   if (failed) return;
   try {
+    if (data.type === 'modules') {
+      void Promise.allSettled([prepareWorldKernel(), import('./spell-terrain'), import('./trap-mounts')]);
+      return;
+    }
     if (data.type === 'inputs') {
       if (!data.skip) {
         void prepareWorldKernel();
