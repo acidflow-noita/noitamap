@@ -6,6 +6,7 @@ import { ImmutableTelescopeAssets } from "./telescope/immutable-assets";
 
 export interface AssetPage {
   file: string; revision: string; bytes: number;
+  gzip?: AssetPage;
   indexed?: { width: number; height: number; colors: number; page: AssetPage };
 }
 interface AssetIndex {
@@ -37,10 +38,9 @@ function validPage(page: AssetPage): boolean {
 }
 async function readPage(page: AssetPage, base: string, priority: RequestPriority = 'auto'): Promise<ArrayBuffer> {
   if (!validPage(page)) throw new Error('Invalid game asset descriptor');
-  const url = new URL(page.file, base).href;
-  return assets.fetchPage(page.file, page.revision, signal => fetch(url, {
-    cache: 'force-cache', priority, signal,
-  }), async (bytes, status) => {
+  const download = (file: string, signal: AbortSignal) =>
+    fetch(new URL(file, base).href, { cache: 'force-cache', priority, signal });
+  const verify = async (bytes: ArrayBuffer, status: number) => {
     if (status < 200 || status >= 300) throw new Error(`Game asset unavailable: ${page.file} (HTTP ${status})`);
     if (bytes.byteLength !== page.bytes) throw new Error(`Truncated game asset: ${page.file}`);
     if (globalThis.crypto?.subtle) {
@@ -48,7 +48,22 @@ async function readPage(page: AssetPage, base: string, priority: RequestPriority
         byte => byte.toString(16).padStart(2, '0')).join('');
       if (digest !== page.revision) throw new Error(`Game asset content mismatch: ${page.file}`);
     }
-  });
+  };
+  // Both paths share the original page's in-flight request, digest and cache.
+  const packed = page.gzip;
+  if (packed && page.bytes <= 512 * 1024 && packed.bytes > 0 && packed.bytes < page.bytes &&
+      validPage(packed) && typeof DecompressionStream === 'function') {
+    try {
+      return await assets.fetchPage(page.file, page.revision, async (signal, monitor) => {
+        const response = monitor(await download(packed.file, signal));
+        if (!response.ok) throw Error('Compressed game asset unavailable');
+        const blob = await response.blob();
+        if (blob.size !== packed.bytes) throw Error('Invalid compressed game asset size');
+        return new Response(await inflatePage(blob, page.bytes));
+      }, verify);
+    } catch { /* A missing or damaged compressed copy must not block the original. */ }
+  }
+  return assets.fetchPage(page.file, page.revision, signal => download(page.file, signal), verify);
 }
 
 /** Inflate into an exact, caller-bounded allocation. Reject extra output. */

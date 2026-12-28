@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -139,9 +140,10 @@ it('loads the Mines border without fetching the vegetation and unrelated weather
 
 it('keeps on-demand files in the catalog and warms shared scene inputs only once', async () => {
   const root = await fixture();
+  const shopArt = 'shop'.repeat(4096);
   const names = {
     'data/biome_impl/mountain/left_stub_background.png': 'entrance',
-    'data/biome_impl/crypt/shop_visual.png': 'shop',
+    'data/biome_impl/crypt/shop_visual.png': shopArt,
     'data/biome_impl/vault/lab_puzzle_background.png': 'vault lab',
     'data/wang_tiles/crypt.png': 'shared',
     'data/entities/animals/wolf.xml': 'enemy',
@@ -154,11 +156,15 @@ it('keeps on-demand files in the catalog and warms shared scene inputs only once
   const index: RuntimeAssetIndex = JSON.parse(built.assets.get(built.manifests.main.file)!.toString());
   const keys = built.warmPages.map(page => page.file);
   expect(new Set(keys).size).toBe(keys.length);
+  const shop = index.pages[index.entries['data/biome_impl/crypt/shop_visual.png'][0]];
+  const packed = built.assets.get(shop.gzip!.file)!;
+  expect(packed.length).toBeLessThan(shop.bytes);
+  expect(gunzipSync(packed)).toEqual(built.assets.get(shop.file));
   for (const [name, text] of Object.entries(names)) {
     const [id, start, length] = index.entries[name];
     const { file } = index.pages[id];
     expect(built.assets.get(file)!.subarray(start, start + length).toString()).toBe(text);
-    expect(keys.includes(file)).toBe(['entrance', 'shop', 'vault lab', 'shared'].includes(text));
+    expect(keys.includes(file)).toBe(['entrance', shopArt, 'vault lab', 'shared'].includes(text));
   }
 });
 

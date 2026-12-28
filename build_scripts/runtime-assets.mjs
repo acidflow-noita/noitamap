@@ -170,7 +170,15 @@ async function prepare(sources, backgroundFiles) {
         index.entries[name] = [page, offset, content.length];
         offset += content.length;
       }
-      const descriptor = add(Buffer.concat(files.map(([, bytes]) => bytes), offset), 'bin');
+      const data = Buffer.concat(files.map(([, bytes]) => bytes), offset);
+      const descriptor = add(data, 'bin');
+      // Several entrance and shop PNGs contain repeated editor metadata.
+      // Keep the original file ranges and cache keys, even for older clients.
+      if ((group === 'variable-scenes' || group === 'mountain-entrance') &&
+          data.length >= 16 * 1024 && data.length <= 512 * 1024) {
+        const compressed = gzipSync(data, { level: 9 });
+        if (compressed.length + 4096 < data.length) descriptor.gzip = add(compressed, 'bin');
+      }
       if (group === 'coalmine-background' && files.length === 1) {
         const packed = indexedBackdrop(files[0][1]);
         if (packed) {
