@@ -62,6 +62,8 @@ declare global {
     osd: OpenSeadragon.Viewer;
     /** The DOM element that contains the OSD viewer */
     osdElement: HTMLElement;
+    /** Native OSD backing size and optional layered map painter, captured synchronously. */
+    getMapSurface?: () => { canvas: HTMLCanvasElement; draw?: (ctx: CanvasRenderingContext2D) => void } | undefined;
     /** Get current map name */
     getMap: () => string;
     /** Switch to a different map */

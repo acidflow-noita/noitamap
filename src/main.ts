@@ -15,6 +15,7 @@ import { getPOIBiomeDescription } from "./data_sources/biome-names";
 import { getCachedGeneration } from "./telescope/tile-cache";
 import { loadMarkerAtlas } from "./telescope/poi-spatial-index";
 import { limitMainWorldPOIs } from "./telescope/world-coverage";
+import { mapSurfaceSnapshot } from "./telescope/terrain-display";
 import { telescopeSearchUrl } from './search/telescope-link';
 import i18next, { initializeTranslations, STARTUP_MESSAGES, SUPPORTED_LANGUAGES } from "./i18n";
 import { finishNavbarStartup, showStartupFailure } from './startup';
@@ -832,6 +833,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
     createProGiftControls,
     osd: app.osd as unknown as OpenSeadragon.Viewer,
     osdElement: osdRootElement,
+    getMapSurface: () => {
+      const drawer = app.osd.viewer.drawer;
+      return drawer?.canvas ? { canvas: drawer.canvas as HTMLCanvasElement, draw: mapSurfaceSnapshot(drawer) } : undefined;
+    },
     getMap: () => app.getMap(),
     setMap: (mapName: string) => classicLocked ? Promise.resolve() : app.setMap(asMapName(mapName) ?? (mapName as any)),
     updateURLWithSidebar,
