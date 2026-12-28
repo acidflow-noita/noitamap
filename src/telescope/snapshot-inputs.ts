@@ -12,28 +12,28 @@ type World = { seed: number; world: string; count: number; scenes: number;
 
 function queue(value: Layout | World, transfer: ArrayBuffer[]) {
   const { port1, port2 } = new MessageChannel();
-  // The reader moves twice before it starts. Closing its peer immediately
-  // can discard the queued transfer in Firefox. Acknowledge receipt and
-  // bound the sender's lifetime even when the generation is superseded.
+  // Let the empty port reach the storage worker first. Firefox otherwise
+  // relays a multi-megabyte queued packet through the window twice.
   const timeout = setTimeout(() => port1.close(), 5000);
   const close = () => { clearTimeout(timeout); port1.close(); };
-  port1.onmessage = close;
-  try {
-    port1.postMessage(value, transfer);
-    return port2;
-  } catch {
-    close();
-    port2.close();
-    return undefined;
-  }
+  port1.onmessage = event => {
+    if (event.data !== 'read') return;
+    port1.onmessage = close;
+    try { port1.postMessage(value, transfer); } catch { close(); }
+  };
+  return port2;
 }
 
 export function layoutSnapshot(seed: number, source: TileLayer[], fills?: WorkerFills) {
   try {
     const layers = source.map(serializeTileLayer);
-    // The typed fill table is cloned once. Its original buffer still has
-    // to reach the page and terrain worker.
-    return queue({ seed, layers, fills }, layers.flatMap(layer => layer.buffer ? [layer.buffer] : []));
+    const transfer = layers.flatMap(layer => layer.buffer ? [layer.buffer] : []);
+    if (fills) {
+      const entries = fills.entries.slice();
+      transfer.push(entries.buffer);
+      fills = { ...fills, entries };
+    }
+    return queue({ seed, layers, fills }, transfer);
   } catch { return; } // Storage is optional, including in restricted workers.
 }
 
@@ -42,10 +42,18 @@ export function worldSnapshot(seed: number, pw: number, count: number, pages: Ge
     const world = pw + ',0';
     const art = packScenePages({ [world]: scenes })?.get(world);
     if (!art) return;
-    // Keep the original POI buffers for the foreground transfer. Only
-    // the scene projection belongs exclusively to the cache.
-    return queue({ seed, world, count, pages, scenes: scenes.length, art },
-      art.map(page => page.data.buffer as ArrayBuffer));
+    const transfer = art.map(page => page.data.buffer as ArrayBuffer);
+    // The public inventory owns the originals. Keep the independent copies
+    // in this worker until storage requests them or the port expires.
+    const copy = (field: Float64Array) => {
+      const data = field.slice();
+      transfer.push(data.buffer);
+      return data;
+    };
+    const stored = pages.map(p => Array.isArray(p) ? p : {
+      ...p, data: copy(p.data), ...(p.children && { children: copy(p.children) }),
+    });
+    return queue({ seed, world, count, pages: stored, scenes: scenes.length, art }, transfer);
   } catch { return; }
 }
 
@@ -62,6 +70,7 @@ function receive<T>(port: MessagePort) {
       try { port.postMessage(true); } catch { /* The sender can also retire on its own. */ }
       resolve(event.data);
     };
+    try { port.postMessage('read'); } catch { fail(); }
   }).finally(() => port.close());
 }
 

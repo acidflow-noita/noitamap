@@ -47,8 +47,8 @@ export function packedSnapshot(entry: CachedGeneration, shared: SharedPOIPages, 
 export type SnapshotPacket = ReturnType<typeof packedSnapshot>;
 
 export async function writePackedSnapshot({ entry, pages, nonce, scenes, inputs }: SnapshotPacket) {
-  // All four messages are queued before the render thread receives their
-  // ports. Join and verify them before opening the single write transaction.
+  // Claim the four worker packets only after their ports have arrived.
+  // Validate the full set before opening the single write transaction.
   const source = inputs && await readSnapshotInputs(inputs, entry);
   if (source) entry.tileLayers = source.layers;
   const db = await storage.open(GENERATION_READ_WAIT_MS);
