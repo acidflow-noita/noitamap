@@ -163,7 +163,8 @@ export function preparedSceneArt(scene: PlacedScene, settings: {
 
 export async function openPreparedArt(record: FlatSceneArt) {
   try {
-    const blob = new Blob([record.bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' });
+    const type = record.format === 'webp' ? 'image/webp' : 'image/png';
+    const blob = new Blob([record.bytes as Uint8Array<ArrayBuffer>], { type });
     const bitmap = await createImageBitmap(blob);
     if (bitmap.width === record.width && bitmap.height === record.height) return { bitmap, blob };
     bitmap.close();

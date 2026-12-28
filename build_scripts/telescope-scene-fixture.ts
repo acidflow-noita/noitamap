@@ -1,4 +1,5 @@
 import { prepareSceneArt } from './prepare-scene-art';
+import type { FlatSceneArt } from '../src/telescope/scene-art-pack';
 import { roomMaterialPixels } from '../src/telescope/scene-colors';
 import { getDataZip } from "../src/data-archive";
 import { loadWorldArt } from '../src/worldgen/art';
@@ -7,7 +8,8 @@ import { encodeScenePack, decodeScenePack } from "../src/telescope/scene-pack";
 import { encodeScenePixelRuns, decodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
 import { loadTempleMaskPixels, templeExitMask } from '../src/telescope/temple-mask-placements';
 
-export async function bakeScenePack(fullPixels: boolean, provenance: string) {
+export async function bakeScenePack(fullPixels: boolean, provenance: string,
+  encodeFlat: (flat: FlatSceneArt) => Promise<FlatSceneArt>) {
   if (!(await getDataZip()))
     throw new Error("Cannot prepare scenes without data.zip");
   const modules = await loadWorldArt(fullPixels);
@@ -81,6 +83,7 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string) {
       const writes = key.startsWith('mountain/') ? mountainStampWrites : undefined;
       const pixels = new Uint8Array(restored.buffer, restored.byteOffset, restored.byteLength);
       const art = await artFor(key, scene);
+      if (art?.flat) art.flat = await encodeFlat(art.flat);
       data[key] = { ...record, ...await prepareStaticSceneBits(pixels, writes, () => undefined), ...(art && { art }) };
       spawns[key] = [];
       pixelBytes += restored.byteLength;

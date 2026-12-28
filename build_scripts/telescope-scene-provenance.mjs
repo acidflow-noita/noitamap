@@ -14,6 +14,7 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
     "public/pixel_scenes.zip",
     "public/wang_tiles.zip",
     "build_scripts/telescope-scene-fixture.ts",
+    "build_scripts/telescope-scene-worker.mjs",
     "build_scripts/prepare-scene-art.ts",
     "src/telescope/scene-art-pack.ts",
     "src/telescope/scene-colors.ts",

@@ -1,6 +1,6 @@
 import type { ScenePixelRuns } from './scene-pixel-runs';
 
-export type FlatSceneArt = { width: number; height: number; bytes: Uint8Array };
+export type FlatSceneArt = { width: number; height: number; bytes: Uint8Array; format?: 'png' | 'webp' };
 export type SceneLayer = ScenePixelRuns & { path: string; preserveAlpha: boolean };
 export type SceneArt = { background?: SceneLayer; visual?: SceneLayer; border?: SceneLayer; flat?: FlatSceneArt };
 
