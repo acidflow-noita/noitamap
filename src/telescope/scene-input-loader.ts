@@ -9,7 +9,7 @@ function runDecoder(
   bytes: number,
   provenance: string,
   createWorker: () => Worker,
-  progress?: () => void,
+  progress?: (pixels?: Blob) => void,
 ): Promise<WorkerScenes> {
   return new Promise<WorkerScenes>((resolve, reject) => {
     let worker: Worker | undefined,
@@ -34,7 +34,7 @@ function runDecoder(
       watch();
       worker.onmessage = ({ data }) => {
         if (settled) return;
-        if (data?.progress) { watch(); progress?.(); return; }
+        if (data?.progress) { watch(); progress?.(data.pixels); return; }
         if (data?.error || !data?.scenes)
           finish(new Error(String(data?.error || "Missing unpacked scenes")));
         else finish(undefined, data.scenes);
@@ -59,7 +59,7 @@ function runDecoder(
 /** Start the cache lookup inside the decoder. The page can be busy
  * restoring a seed for several frames between each storage callback. */
 export async function loadSceneAssetOffThread(asset: SceneAsset, bytes: number, provenance: string,
-  createWorker: () => Worker, progress?: () => void) {
+  createWorker: () => Worker, progress?: (pixels?: Blob) => void) {
   if (!useParallelPipeline()) return;
   try { return await runDecoder(asset, bytes, provenance, createWorker, progress); }
   catch { return; } // The page can still load an asset denied to workers.

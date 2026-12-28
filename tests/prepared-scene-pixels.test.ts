@@ -25,6 +25,26 @@ beforeEach(() => { vi.resetModules(); fixture.fetch.mockReset(); });
 afterEach(() => vi.restoreAllMocks());
 
 describe('optional prepared scene pixels', () => {
+  it('decodes a shared pixel archive once per painter and falls back on a bad transfer', async () => {
+    const bytes = pack().buffer as ArrayBuffer;
+    fixture.fetch.mockImplementation(async () => new Response(bytes));
+    const page = await import('../src/telescope/prepared-scene-pixels');
+    const source = new Promise<Blob | undefined>(receive => { page.requestScenePixelArchive(receive); });
+    const detached = vi.fn();
+    page.requestScenePixelArchive(detached)?.();
+    vi.resetModules();
+    const painter = await import('../src/telescope/prepared-scene-pixels');
+    const decoded = await painter.prepareScenePixelInputs(true, source);
+    expect(decoded?.one.width).toBe(8);
+    expect(fixture.fetch).toHaveBeenCalledOnce();
+    expect(detached).not.toHaveBeenCalled();
+    vi.resetModules();
+    const next = await import('../src/telescope/prepared-scene-pixels');
+    const fallback = await next.prepareScenePixelInputs(true, Promise.resolve(new Blob(['bad'])));
+    expect(fallback).toEqual(decoded);
+    expect(fixture.fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('paints from the material pack in a worker without a window and keeps catalogue copies temporary', async () => {
     const bytes = pack();
     fixture.fetch.mockResolvedValue(new Response(bytes.buffer as ArrayBuffer));

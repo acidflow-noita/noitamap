@@ -50,6 +50,22 @@ it('starts at most one download per worker and handles refusal before exposing a
   }
 });
 
+it('shares in-flight compilation with a worker but never shares its linear memory', async () => {
+  vi.resetModules();
+  const page = await import('../src/telescope/world-kernel');
+  vi.resetModules();
+  const worker = await import('../src/telescope/world-kernel');
+  const fetch = vi.fn(async () => new Response(wasm));
+  vi.stubGlobal('fetch', fetch);
+  const pending = page.prepareWorldKernel();
+  page.shareWorldKernel({ postMessage(message: unknown) {
+    worker.receiveWorldKernel(message);
+  } } as Worker);
+  expect(await Promise.all([pending, worker.prepareWorldKernel()])).toEqual([true, true]);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(worker.worldKernel()!.memory).not.toBe(page.worldKernel()!.memory);
+});
+
 it('leaves invalid, short or unrepresentable material inputs to the reference path', async () => {
   const api = await kernel;
   const layer = { buffer: new Uint8Array(15), width: 1, mapH: 1 };

@@ -12,7 +12,7 @@ import { placeLukki } from './lukki-poses';
 import type { TrapInput } from './trap-input';
 import { prepareSpellFloor, type SpellInput } from './spell-input';
 import type { LukkiInput } from './lukki-input';
-import { prepareWorldKernel, worldKernel } from './world-kernel';
+import { receiveWorldKernel, prepareWorldKernel, worldKernel } from './world-kernel';
 
 type Settings = { type: 'start'; streaming?: boolean; overview?: OverviewHint; atlas: Record<string, AtlasEntry>; seed: number; worldCenter: number; worldSize: number;
   worldCacheKey?: string; part?: string; persistent?: boolean; groups: PackedMarkers['groups']; skipCreatures: boolean;
@@ -96,6 +96,7 @@ async function joinScans(input: NonNullable<typeof incoming>, settings: Settings
 }
 
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
+  if (receiveWorldKernel(data)) return;
   // A failed lease is always terminated. Ignore any queued finish while
   // its error travels back, so a partial table can never reach IndexedDB.
   if (failed) return;

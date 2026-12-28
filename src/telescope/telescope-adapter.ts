@@ -15,7 +15,7 @@ export { getPixelSceneData, getPixelSceneImgElement, ensurePixelSceneData, getAl
 import { isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
 import { BIOME_DIMENSIONS, getWorldSize, getWorldCenter } from '../worldgen/biome-layout';
 import { layoutForSeed } from '../worldgen/layout';
-import { prepareWorldKernel } from './world-kernel';
+import { prepareWorldKernel, shareWorldKernel } from './world-kernel';
 import { getDataZip } from "../data-archive";
 import { loadOnce } from "./load-once";
 import { ensureTelescopeCacheVersion } from "./telescope-cache-version";
@@ -28,7 +28,7 @@ import { loadWangTemplates } from "./wang-templates";
 import { createGenerationCheckpoint, runGenerationTask, waitForGenerationWork, yieldGenerationTask } from "./generation-task";
 function createWorldPool() {
   const count = typeof window === 'undefined' || !useRenderPerfGeneration() ? 2 : worldScanLimit(globalThis.navigator);
-  return new ParallelWorldWorkerPool(() => new PwWorker(), count);
+  return new ParallelWorldWorkerPool(() => shareWorldKernel(new PwWorker()), count);
 }
 let parallelWorldWorkerPool = createWorldPool();
 export const tryWorldClip: ParallelWorldWorkerPool['tryClip'] = (...args) => parallelWorldWorkerPool.tryClip(...args);

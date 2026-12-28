@@ -1,4 +1,4 @@
-import { prepareWorldKernel } from './world-kernel';
+import { receiveWorldKernel, prepareWorldKernel } from './world-kernel';
 import { restoreTileLayer } from "./tile-layer-cache";
 
 let terrain: Awaited<
@@ -16,6 +16,7 @@ async function openEdges(generation: any) {
 const cancelled = new Set<number>();
 const active = new Set<number>();
 self.onmessage = async ({ data }) => {
+  if (receiveWorldKernel(data)) return;
   const { id, type } = data;
   if (type === 'prepare-edges') {
     void prepareWorldKernel();

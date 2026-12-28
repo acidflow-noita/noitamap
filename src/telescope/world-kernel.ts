@@ -70,11 +70,59 @@ export function activateWorkerKernel(module: WebAssembly.Module): WorldKernel {
   return active.kernel;
 }
 
+// A dedicated worker shares the compiled code, never the page's instance
+// or its linear memory. Give it a private port before its first job. A
+// failed transfer must not enter the job protocol or abort that job.
+export function shareWorldKernel(worker: Worker): Worker {
+  if (!preparation || typeof MessageChannel === 'undefined') return worker;
+  const { port1, port2 } = new MessageChannel();
+  try {
+    worker.postMessage({ worldKernelPort: port2 }, [port2]);
+  } catch {
+    port1.close(); port2.close();
+    return worker;
+  }
+  void preparation.then(() => {
+    try { port1.postMessage(active?.module); }
+    catch { port1.postMessage(undefined); }
+    finally { port1.close(); }
+  });
+  return worker;
+}
+
+let shared: Promise<WebAssembly.Module | undefined> | undefined;
+export function receiveWorldKernel(data: unknown) {
+  const port = (data as { worldKernelPort?: MessagePort })?.worldKernelPort;
+  if (!port) return false;
+  if (preparation || shared) { port.close(); return true; }
+  shared = new Promise(resolve => {
+    const finish = (module?: WebAssembly.Module) => {
+      clearTimeout(timer);
+      port.close();
+      resolve(module);
+    };
+    const timer = setTimeout(finish, 30_000);
+    port.onmessageerror = () => finish();
+    port.onmessage = event => finish(event.data);
+  });
+  return true;
+}
+
 /** This is an optimization. A network failure, older embedded browser or a
  * policy that blocks WebAssembly must still use the exact reference path. */
 export function prepareWorldKernel(): Promise<boolean> {
   return preparation ??= (async () => {
     if (typeof WebAssembly !== 'object' || typeof fetch !== 'function') return false;
+    if (shared) {
+      const module = await shared;
+      shared = undefined;
+      if (module) {
+        try {
+          activateWorkerKernel(module);
+          return true;
+        } catch { /* Keep the normal download and reference path. */ }
+      }
+    }
     try {
       const url = new URL('./worldgen.wasm', import.meta.url);
       const bytes = await readMapAsset(signal => fetch(url, { cache: 'force-cache', signal }),

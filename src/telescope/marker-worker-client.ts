@@ -1,3 +1,4 @@
+import { shareWorldKernel } from './world-kernel';
 import MarkerIndexWorker from './marker-index-worker?worker';
 import { desktopInput } from './desktop-input';
 import type { AtlasEntry } from './marker-projection';
@@ -18,7 +19,7 @@ export function takeMarkerWorker(): Slot {
   const next = idle;
   idle = undefined;
   clearTimeout(expiry);
-  return next ?? { worker: new MarkerIndexWorker(), epoch };
+  return next ?? { worker: shareWorldKernel(new MarkerIndexWorker()), epoch };
 }
 
 export function releaseMarkerWorker(slot: Slot) {

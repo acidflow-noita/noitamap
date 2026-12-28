@@ -1,3 +1,4 @@
+import { shareWorldKernel } from './world-kernel';
 import type { EntranceInput } from './mines-entrance';
 import type { PixelScene } from './telescope-adapter';
 import type { compositeSceneBitmap, pixelSceneConfig } from './scene-art';
@@ -26,6 +27,7 @@ type Job = {
 interface Slot {
   worker: Worker;
   pending: Map<number, Job>;
+  cancelArchive?: () => void;
   layout?: number;
   deferred?: boolean;
 }
@@ -46,6 +48,20 @@ export class SceneArtPool {
       for (let i = 0; i < size; ++i) {
         const slot: Slot = { worker: create(), pending: new Map() };
         slot.worker.onmessage = ({ data }) => {
+          if (data?.requestScenePixels) {
+            const send = (scenePixels?: Blob) => {
+              if (this.closed) return;
+              try { slot.worker.postMessage({ scenePixels }); }
+              catch {
+                try { slot.worker.postMessage({ scenePixels: undefined }); }
+                catch { /* The painter also has a bounded local fallback. */ }
+              }
+            };
+            void import('./prepared-scene-pixels').then(api => {
+              if (!this.closed) slot.cancelArchive = api.requestScenePixelArchive(send);
+            }, () => send());
+            return;
+          }
           // The worker can return the rendered pixels before PNG encoding.
           // Encoding never owns a painting slot or a published ImageBitmap.
           if (data.encoded) {
@@ -157,6 +173,7 @@ export class SceneArtPool {
     this.saving.clear();
     for (const job of this.jobs.splice(0)) job.done();
     for (const slot of this.slots.splice(0)) {
+      slot.cancelArchive?.();
       for (const job of slot.pending.values()) {
         clearTimeout(job.timer);
         job.done();
@@ -177,7 +194,7 @@ export function sceneArtists(create = true) {
   if (!cores || (cores < 6 && !parallel) || (memory !== undefined && memory < 8) || (!parallel && navigator.maxTouchPoints > 0)) return;
   const painters = cores < 6 ? 1 : parallel && cores >= 16 ? 3 : 2;
   return pool ??= new SceneArtPool(painters,
-    () => new Worker(new URL('./scene-art-worker.ts', import.meta.url), { type: 'module' }), parallel);
+    () => shareWorldKernel(new Worker(new URL('./scene-art-worker.ts', import.meta.url), { type: 'module' })), parallel);
 }
 
 export function releaseSceneArtists() {

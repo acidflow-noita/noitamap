@@ -3,7 +3,7 @@ import { packWorkerLayout, type FillBatch } from './worker-layout';
 import { packWorkerScenes, slimWorkerScene } from './worker-scene-transfer';
 import { layoutSnapshot, worldSnapshot } from './snapshot-inputs';
 import { preparePageIDs } from './generation-page';
-import { prepareWorldKernel } from './world-kernel';
+import { receiveWorldKernel, prepareWorldKernel } from './world-kernel';
 import { packWorldPOIs } from './worker-results';
 import { loadWangTemplates } from "./wang-templates";
 import { primeAssetPage } from '../data-archive';
@@ -22,6 +22,7 @@ let loadingTemplates: Promise<void> | undefined;
 
 let pendingGeneration = Promise.resolve();
 self.onmessage = (e) => {
+  if (receiveWorldKernel(e.data)) return;
   const pending = pendingGeneration.then(() => generateParallelWorld(e));
   pendingGeneration = pending.catch(() => {});
   return pending;

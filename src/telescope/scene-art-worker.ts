@@ -7,14 +7,25 @@ import { bindSceneInputs, ensurePixelSceneData, getAllPixelSceneKeys } from './s
 import { biomeShopVisualPath, isSkyOrHellRoom } from './terrain-metadata';
 import { compositeSceneBitmap, getScenePngIndex } from './scene-art';
 import type { ArtRequest } from './scene-art-client';
-import { prepareWorldKernel } from './world-kernel';
+import { receiveWorldKernel, prepareWorldKernel } from './world-kernel';
+
+let receivePixels: ((blob?: Blob) => void) | undefined;
+let pixelDeadline: ReturnType<typeof setTimeout> | undefined;
+function deliverPixels(blob?: Blob) {
+  clearTimeout(pixelDeadline);
+  receivePixels?.(blob);
+  receivePixels = undefined;
+}
 
 async function initialize() {
+  const source = new Promise<Blob | undefined>(resolve => { receivePixels = resolve; });
+  try { self.postMessage({ requestScenePixels: true }); }
+  catch { deliverPixels(); }
   const [scenes, potions, settings, paths] = await Promise.all([
     import('../worldgen/full-scene-data'),
     import('noita-telescope-full-pixels/potion_config.js'),
     import('noita-telescope-full-pixels/settings.js'),
-    getScenePngIndex(), prepareScenePixelInputs(true),
+    getScenePngIndex(), prepareScenePixelInputs(true, source),
   ]);
   settings.updateSettings({ clearSpawnPixels: true, recolorMaterials: true,
     enableEdgeNoise: true, fixHolyMountainEdgeNoise: true, skipCosmeticScenes: false,
@@ -51,7 +62,9 @@ function afterPaints(pixels: number) {
   });
 }
 
-self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true } | { encode: true }>) => {
+self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true } | { encode: true } | { scenePixels: Blob | undefined }>) => {
+  if (receiveWorldKernel(data)) return;
+  if ('scenePixels' in data) { deliverPixels(data.scenePixels); return; }
   if ('encode' in data) { release?.(); return; }
   if ('prepare' in data) {
     void prepareWorldKernel();
@@ -67,6 +80,9 @@ self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true } | 
     ])).catch(() => {});
     return;
   }
+  // Start the watchdog only on actual demand. A missing hand-off can use
+  // the original URL before the pool's ten-second job deadline.
+  if (receivePixels && !pixelDeadline) pixelDeadline = setTimeout(deliverPixels, 5000);
   let published = false;
   try {
     const { scene, seed, id, entrance } = data;

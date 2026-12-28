@@ -30,15 +30,49 @@ export function preparedSceneMask(key: string, scene: { width: number; height: n
 
 let progress = -Infinity;
 
+// The decoder and every painter have separate in-memory caches. Keep one
+// immutable archive per page, including across pool replacement and reseeds.
+type Receiver = (archive?: Blob) => void;
+const waiting = new Set<Receiver>();
+let archive: Blob | undefined;
+function publishArchive(blob?: Blob) {
+  archive = blob;
+  for (const receive of waiting) receive(blob);
+  waiting.clear();
+}
+
+export function requestScenePixelArchive(receive: Receiver) {
+  if (archive) { receive(archive); return; }
+  waiting.add(receive);
+  void prepareScenePixelInputs().then(() => {
+    // A decoder without Blob support can still return a usable catalogue.
+    if (waiting.size) publishArchive(archive);
+  });
+  return () => { waiting.delete(receive); };
+}
+
 /** Optional fast path: the original PNG decoder remains available if this
  * asset cannot load. A failure is shared, never retried once per scene. */
-export function prepareScenePixelInputs(inline = false): Promise<Record<string, ScenePixelRuns> | null> {
+export function prepareScenePixelInputs(inline = false, source?: Promise<Blob | undefined>): Promise<Record<string, ScenePixelRuns> | null> {
   return pending ??= (async () => {
     const pack = packs.pixels;
     const key = 'prepared-scenes/pixels', url = revisionedAssetUrl(pack.url, provenance);
+    if (inline && source) {
+      try {
+        const blob = await source;
+        if (blob) {
+          const result = await unpackSceneInputs(await blob.arrayBuffer(), pack.bytes, provenance);
+          if (result.fullPixels && Object.keys(result.data).length === pack.scenes)
+            return ready = result.data as Record<string, ScenePixelRuns>;
+        }
+      } catch { /* Missing or malformed transfers use the ordinary asset path. */ }
+    }
     if (!inline) {
       const scenes = await loadSceneAssetOffThread({ key, url, fullPixels: true, scenes: pack.scenes },
-        pack.bytes, provenance, () => openingWorker('pixels'), () => { progress = performance.now(); });
+        pack.bytes, provenance, () => openingWorker('pixels'), pixels => {
+          progress = performance.now();
+          if (pixels instanceof Blob) publishArchive(pixels);
+        });
       if (scenes) return ready = scenes.data as Record<string, ScenePixelRuns>;
     }
     const data = await immutableTelescopeAssets.fetchBytes(key, provenance,
@@ -48,6 +82,7 @@ export function prepareScenePixelInputs(inline = false): Promise<Record<string, 
         return monitor(response, inline ? undefined : time => { progress = time; });
       });
     progress = performance.now();
+    if (!inline) publishArchive(new Blob([data]));
     const result = inline
       ? await unpackSceneInputs(data, pack.bytes, provenance)
       : await loadSceneInputsOffThread(data, pack.bytes, provenance, () => openingWorker('pixels'));
@@ -56,6 +91,7 @@ export function prepareScenePixelInputs(inline = false): Promise<Record<string, 
     ready = result.data as Record<string, ScenePixelRuns>;
     return ready;
   })().catch(error => {
+    if (!inline) publishArchive();
     console.warn('[Telescope] Prepared scene pixels unavailable; using original PNGs:', error);
     return null;
   });

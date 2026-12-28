@@ -1,4 +1,4 @@
-import { prepareWorldKernel } from './world-kernel';
+import { receiveWorldKernel, prepareWorldKernel } from './world-kernel';
 import { caveWalker } from './cave-walker';
 import { sineTable } from './terrain-cave-cache';
 import { primePyramidWorkers } from './pyramid-workers';
@@ -98,6 +98,7 @@ const viewportModule = loadOnce(() => import('./gpu-viewport-compositor'));
 let grids: { seed: number; texture: import('./terrain-cave-cache').SeedTexture } | undefined;
 
 self.onmessage = ({ data }) => {
+  if (receiveWorldKernel(data)) return;
   const { id, type, token } = data;
   if (type === 'modules') {
     // Never make another seed, a restore or cancellation wait in the queue.

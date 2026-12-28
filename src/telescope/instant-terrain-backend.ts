@@ -1,3 +1,4 @@
+import { shareWorldKernel } from './world-kernel';
 import { loadOnce } from './load-once';
 import { getDataZip } from '../data-archive';
 import { loadWorldArt } from '../worldgen/art';
@@ -43,7 +44,7 @@ export class InstantTerrainWorkerClient {
   private id = 0;
   failed: unknown = null;
   constructor(
-    worker = openingWorker('terrain'),
+    worker = shareWorldKernel(openingWorker('terrain')),
     private timeoutMs = 30_000,
     private renderTimeoutMs = Math.min(timeoutMs, INSTANT_RENDER_TIMEOUT_MS),
   ) {

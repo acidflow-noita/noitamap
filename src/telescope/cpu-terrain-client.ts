@@ -1,3 +1,4 @@
+import { shareWorldKernel } from './world-kernel';
 import { serializeTileLayer } from "./tile-layer-cache";
 import {
   TerrainWorkerPool,
@@ -10,9 +11,9 @@ export function sharedCpuTerrainPool(edgeBudget?: number) {
   pool ??= new TerrainWorkerPool(
     terrainWorkerLimit(),
     () =>
-      new Worker(new URL("./cpu-terrain-worker.ts", import.meta.url), {
+      shareWorldKernel(new Worker(new URL("./cpu-terrain-worker.ts", import.meta.url), {
         type: "module",
-      }),
+      })),
   );
   if (edgeBudget) pool.allowEdgeWorkers(edgeBudget);
   return pool;
