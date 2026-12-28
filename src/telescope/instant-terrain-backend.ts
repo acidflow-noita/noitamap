@@ -368,7 +368,10 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps, coordinate?: LinkCoord
         } else await prewarmTerrainShader(probe);
         if (slot.released) throw new DOMException('Terrain backend released', 'AbortError');
         slot.main = probe; slot.bareMain = true;
-        if (slot.restore || slot.prepared) void viewportCompositor().then(api => {
+        // A slow download can leave the world pending after the first
+        // link. Submit clipping while the display is still blank, too.
+        // Waiting for placement can leave a link-only fence idle in Firefox.
+        void viewportCompositor().then(api => {
           if (!slot.released && slot.bareMain && slot.main === probe && !probe.gl.isContextLost())
             api.prewarmViewportProgram(probe.gl, slot.viewportProgram ??= {});
         }).catch(() => {});
