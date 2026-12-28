@@ -33,11 +33,12 @@ export function compileOverview(packed: PackedMarkers, atlas: Record<string, Atl
   const { coordinates: coords, references: refs, sprites, bounds } = packed;
   const count = refs.length / 6, rotated = new Uint8Array(count);
   for (const i of turns) rotated[i] = 1;
+  // Resolve each sprite dictionary entry once. Poses, mounts and other
+  // layered sprites still run through the common projection below.
+  const singles = sprites.map(key => typeof key === 'string' ? atlas[key] : undefined);
+  const layers = sprites.map(markerLayerCapacity);
   let capacity = 0;
-  for (let i = 4; i < refs.length; i += 6) {
-    const key = sprites[refs[i]];
-    capacity += markerLayerCapacity(key);
-  }
+  for (let i = 4; i < refs.length; i += 6) capacity += layers[refs[i]];
   const data = new Float64Array(capacity * 7), offsets = new Uint32Array(count + 1);
   let used = 0;
   const emit: DrawSprite = (sx, sy, w, h, x, y, _dw, _dh, turn) => {
@@ -47,9 +48,18 @@ export function compileOverview(packed: PackedMarkers, atlas: Record<string, Atl
   for (let i = 0; i < count; i++) {
     offsets[i] = used;
     const j = i * 6;
-    drawMarkerLayers(atlas, sprites[refs[j + 4]], false, !!rotated[i],
-      coords[j + 2], coords[j + 3], coords[j], coords[j + 1],
-      bounds.originX, bounds.originY, 0, 0, 1, 0, emit);
+    const key = refs[j + 4], entry = singles[key];
+    // A single, same-sized sprite has no relative frame offset. Preserve
+    // the full layer calculation for animation crops, mounts and limbs.
+    if (entry && entry.w === coords[j + 2] && entry.h === coords[j + 3] && entry.w >= 0 && entry.h >= 0) {
+      const x = coords[j] - bounds.originX - (entry.ox ?? entry.w / 2);
+      const y = coords[j + 1] - bounds.originY - (entry.oy ?? entry.h / 2);
+      emit(entry.x, entry.y, entry.w, entry.h, x, y, entry.w, entry.h, !!rotated[i]);
+    } else {
+      drawMarkerLayers(atlas, sprites[key], false, !!rotated[i],
+        coords[j + 2], coords[j + 3], coords[j], coords[j + 1],
+        bounds.originX, bounds.originY, 0, 0, 1, 0, emit);
+    }
   }
   offsets[count] = used;
   return { commands: data.subarray(0, used), offsets, rotated };
@@ -62,8 +72,9 @@ export function sendOverview(hint: OverviewHint, packed: PackedMarkers, atlas: R
     if (!plan?.world) return;
     const output = compileOverview(packed, atlas, turns);
     // Keep the page's native copy. The painter owns its copy for subsequent views.
-    hint.port.postMessage({ commands: output.commands, view: plan.view,
-      world: plan.view === plan.world ? undefined : plan.world });
+    const commands = output.commands.slice();
+    hint.port.postMessage({ commands, view: plan.view,
+      world: plan.view === plan.world ? undefined : plan.world }, [commands.buffer]);
     return { ...output, plan };
   } catch { return; }
 }
