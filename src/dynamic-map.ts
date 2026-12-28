@@ -746,7 +746,11 @@ async function runDynamicMapRequest(
             }).catch(() => {});
           }
           preloadTerrainModules(parallel ? seed : undefined);
-          if (!lightMode) { sceneArtists(); warmMarkerWorker(); }
+          if (!lightMode) {
+            const artists = sceneArtists();
+            if (parallel && !changingWorld) artists?.primeEntrance('rooms');
+            warmMarkerWorker();
+          }
         }
         prewarmParallelWorlds(lightMode ? [0] : undefined);
       }

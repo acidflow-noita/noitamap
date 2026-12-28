@@ -62,22 +62,31 @@ function afterPaints(pixels: number) {
   });
 }
 
-self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: true } | { encode: true } | { scenePixels: Blob | undefined }>) => {
+self.onmessage = async ({ data }: MessageEvent<ArtRequest | { prepare: 'all' | 'rooms' } | { encode: true } | { scenePixels: Blob | undefined }>) => {
   if (receiveWorldKernel(data)) return;
   if ('scenePixels' in data) { deliverPixels(data.scenePixels); return; }
   if ('encode' in data) { release?.(); return; }
   if ('prepare' in data) {
     void prepareWorldKernel();
-    // The terrain atlas and entrance stamps have no dependency on the
-    // placement catalogue. Start these reads while the catalogue opens.
-    void primeEntrancePainter().catch(() => {});
-    void inputs.then(() => Promise.allSettled([
-      // These two fixed textures back every Regular layout. Keep the
-      // original masked painter and resolve placements only after Generate.
+    // On a cold opening the page is already fetching the large entrance
+    // textures. Starting them again in each worker races that first read.
+    if (data.prepare === 'rooms') {
+      // One shelf uses the same archive lookup and page as the other
+      // biome shops. Keep its PNG decoder off the critical path too.
+      void Promise.allSettled([
+        import('./scene-material-edges'), import('../worldgen/png-reader'),
+        import('./telescope-assets').then(api =>
+          api.readTelescopeAsset('../data/pixel_scenes/coalmine/shop_visual.png')),
+      ]);
+    } else void primeEntrancePainter().catch(() => {});
+    // The cave textures are fixed. Only the masks need the catalogue.
+    void Promise.allSettled([
       import('./watercave-scene').then(api => api.loadWaterCaveBackground()),
       import('./terrain-backgrounds').then(api => api.loadTerrainBackgrounds(['friend_1'])),
-      ...getAllPixelSceneKeys().filter(biomeShopVisualPath).map(key => ensurePixelSceneData(key)),
-    ])).catch(() => {});
+    ]);
+    void inputs.then(() => Promise.allSettled(
+      getAllPixelSceneKeys().filter(biomeShopVisualPath).map(key => ensurePixelSceneData(key)),
+    )).catch(() => {});
     return;
   }
   // Start the watchdog only on actual demand. A missing hand-off can use

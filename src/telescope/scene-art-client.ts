@@ -103,9 +103,9 @@ export class SceneArtPool {
     } catch (error) { this.fail(error); }
   }
 
-  primeEntrance() {
+  primeEntrance(prepare: 'all' | 'rooms' = 'all') {
     for (const slot of this.slots) {
-      try { slot.worker.postMessage({ prepare: true }); }
+      try { slot.worker.postMessage({ prepare }); }
       catch { /* Real paint requests retain the ordinary fallback. */ }
     }
   }

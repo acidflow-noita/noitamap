@@ -105,9 +105,10 @@ it('keeps a visible room in memory only and discards its late bitmap after repla
 it('warms the three independent painters without claiming a placement job', async () => {
   const { pool, slots } = setup(3, true);
   pool.primeEntrance();
-  for (const slot of slots) expect(slot.sent).toEqual([{ prepare: true }]);
+  pool.primeEntrance('rooms');
+  for (const slot of slots) expect(slot.sent).toEqual([{ prepare: 'all' }, { prepare: 'rooms' }]);
   const jobs = slots.map(() => pool.paint(room, 7, settings, () => true));
-  for (const slot of slots) slot.reply(1);
+  for (const slot of slots) slot.reply(2);
   expect((await Promise.all(jobs)).every(art => art?.bitmap)).toBe(true);
   pool.dispose();
 });
