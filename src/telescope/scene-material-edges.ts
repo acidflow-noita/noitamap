@@ -38,15 +38,19 @@ export async function createSceneEdgeWorld(result: GenerationResult, current = (
   // The viewer already owns the grid reader. Keep its GL backend out of
   // this shared painter and avoid a second import before sampling.
   const [{ createWorldMaterialSampler }, lattice] = await Promise.all([worldSampler(), grid]);
-  // Index placements, not decoded images. A close-up only needs the rooms
-  // touching its halo, even when the seed has thousands of repeated scenes.
-  const index = placements.length ? new Flatbush(placements.length) : null;
-  for (const s of placements) index!.add(s.x, s.y, s.x + s.width, s.y + s.height);
-  index?.finish();
+  // Overview borders only sample materials. Index the scene halo on the
+  // first close-up, preserving the input order for overlapping stamps.
+  let index: Flatbush | undefined;
   const grids = new Map<number, Promise<SceneGrid | undefined>>();
   return { lattice, seed: result.seed, worldSize: result.worldSize, biomeData: result.biomeData,
     materialAt: createWorldMaterialSampler(result, lattice), current,
     async nearby(x, y, w, h, local) {
+      if (!index && placements.length) {
+        const built = new Flatbush(placements.length);
+        for (const s of placements) built.add(s.x, s.y, s.x + s.width, s.y + s.height);
+        built.finish();
+        index = built;
+      }
       const ids = index?.search(x, y, x + w, y + h).sort((a, b) => a - b) ?? [];
       const ordered: SceneGrid[] = [];
       const used = new Set<SceneGrid>();

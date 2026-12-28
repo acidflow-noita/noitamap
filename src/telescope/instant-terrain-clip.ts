@@ -35,10 +35,9 @@ export function createInstantClip(
   owners: Pick<TerrainOwnership, 'width' | 'owners'>[],
   masks: StaticTerrainMask[],
 ) {
-  const index = masks.length ? new Flatbush(masks.length) : null;
-  for (const mask of masks)
-    index!.add(mask.x, mask.y, mask.x + mask.width, mask.y + mask.height);
-  index?.finish();
+  // Direct GPU views query ownership but clip with their own packed texture.
+  // Build the spatial index only when a software tile actually draws.
+  let index: Flatbush | undefined;
   const bitmaps = new Map<string, HTMLCanvasElement | OffscreenCanvas>();
   const identities = new WeakMap<Uint8Array, number>();
   let nextIdentity = 0;
@@ -147,6 +146,12 @@ export function createInstantClip(
       ctx.save();
       ctx.globalCompositeOperation = "destination-out";
       ctx.imageSmoothingEnabled = false;
+      if (!index && masks.length) {
+        const built = new Flatbush(masks.length);
+        for (const mask of masks) built.add(mask.x, mask.y, mask.x + mask.width, mask.y + mask.height);
+        built.finish();
+        index = built;
+      }
       for (const id of index?.search(
         x,
         y,
@@ -221,6 +226,7 @@ export function createInstantClip(
     dispose() {
       for (const canvas of bitmaps.values()) canvas.width = canvas.height = 0;
       bitmaps.clear();
+      index = undefined;
       bytes = 0;
     },
   };
