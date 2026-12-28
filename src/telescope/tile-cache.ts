@@ -654,34 +654,37 @@ export async function cacheSceneBitmap(key: string, blob: Blob, width: number, h
   return writeSceneBitmaps([{ key, blob, width, height, timestamp: Date.now() }]);
 }
 
-// Worker encodes stream in while other worlds are still scanning. An
-// individual transaction per blob would block foreground reads on this
-// same store. Collect only this layout's writes until attachment.
+// Separate pre-attachment entrance writes from worker encodes that arrive
+// after the first paint. Keep each wave behind one bounded transaction.
 export function createSceneBitmapBatch() {
-  let entries: CachedSceneBitmap[] | undefined = [];
+  let entries: CachedSceneBitmap[] = [];
   let bytes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let finish!: () => void;
-  const committed = new Promise<void>(resolve => { finish = resolve; });
+  let committed = Promise.resolve();
+  let delay = 500; // A cancelled generation might never attach.
 
   function flush() {
-    if (entries) {
+    delay = 32; // Late PNGs usually arrive in a burst over a few frames.
+    if (entries.length) {
       clearTimeout(timer);
       void writeSceneBitmaps(entries).then(finish, finish);
-      entries = undefined;
+      entries = [];
+      bytes = 0;
     }
     return committed;
   }
 
   function write(key: string, blob: Blob, width: number, height: number) {
     if (!hasIndexedDB()) return Promise.resolve();
-    if (!entries) return cacheSceneBitmap(key, blob, width, height);
     if (entries.length >= 48 || bytes + blob.size > 2 * 1024 * 1024) {
       void flush();
       return cacheSceneBitmap(key, blob, width, height);
     }
-    // A cancelled generation or an alternate renderer may never attach.
-    if (!entries.length) timer = setTimeout(flush, 500);
+    if (!entries.length) {
+      committed = new Promise<void>(resolve => { finish = resolve; });
+      timer = setTimeout(flush, delay);
+    }
     entries.push({ key, blob, width, height, timestamp: Date.now() });
     bytes += blob.size;
     return committed;

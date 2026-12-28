@@ -545,7 +545,9 @@ describe("derived terrain cache schema migration", () => {
     expect(records.get("pixel_scene_bitmaps")?.has(sceneKey)).toBe(false);
     expect(await getCachedSceneBitmap(sceneKey)).toMatchObject({ key: sceneKey, blob: left, width: 11, height: 12 });
     expect(await getCachedSceneBitmap("right")).toMatchObject({ key: "right", blob: right, width: 13, height: 14 });
-    await batch.write("late", left, 12, 13);
+    await Promise.all([batch.write("late", left, 12, 13), batch.write("later", right, 14, 15)]);
+    expect(transactions.mock.calls.filter(args => args[1] === "readwrite")).toHaveLength(2);
+    expect(await getCachedSceneBitmap("later")).toMatchObject({ key: "later", blob: right });
     expect(await getCachedSceneBitmap("late")).toMatchObject({ key: "late", blob: left });
   });
 
