@@ -4,6 +4,11 @@ import { serializeTileLayer, type CachedTileLayer } from './tile-layer-cache';
 import { unpackWorkerLayout, type WorkerFills } from './worker-layout';
 import type { PixelScene, TileLayer } from './telescope-adapter';
 
+// Windows Firefox can keep Generate busy after first paint while the large
+// layout packet reaches storage. In Chromium the writer usually finishes
+// before paint already, and earlier compression competes with that frame.
+export const overlapSnapshot = /Windows.*Firefox\//.test(globalThis.navigator?.userAgent ?? '');
+
 /** One sealed message per producer. Only the receiving ends cross the page
  * thread. A different generation, even of the same seed, has its own ports. */
 export type SnapshotInputs = { layout: MessagePort; worlds: MessagePort[]; layers: number };

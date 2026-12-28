@@ -2,7 +2,7 @@ import { OptionalCacheDatabase } from './cache-storage';
 import { GENERATION_READ_WAIT_MS, writeGenerationCache } from './generation-cache-records';
 import { GENERATION_PAGE_STRIDE, PAGE_ITEMS, type GenerationPage, type SharedPOIPages } from './generation-page';
 import type { CachedGeneration } from './tile-cache';
-import { readSnapshotInputs, type SnapshotInputs } from './snapshot-inputs';
+import { overlapSnapshot, readSnapshotInputs, type SnapshotInputs } from './snapshot-inputs';
 
 const DB_NAME = "noitamap-telescope";
 const DB_VERSION = 14; // invalidate scene pixels/geometry derived from raw asset fallbacks
@@ -49,10 +49,12 @@ export type SnapshotPacket = ReturnType<typeof packedSnapshot>;
 export async function writePackedSnapshot({ entry, pages, nonce, scenes, inputs }: SnapshotPacket) {
   // Claim the four worker packets only after their ports have arrived.
   // Validate the full set before opening the single write transaction.
-  const [db, source] = await Promise.all([
-    storage.open(GENERATION_READ_WAIT_MS), inputs && readSnapshotInputs(inputs, entry),
+  const [opening, source] = await Promise.all([
+    overlapSnapshot && inputs ? storage.open(GENERATION_READ_WAIT_MS) : undefined,
+    inputs && readSnapshotInputs(inputs, entry),
   ]);
   if (source) entry.tileLayers = source.layers;
+  const db = opening ?? await storage.open(GENERATION_READ_WAIT_MS);
   const reader = (groups: Map<string, GenerationPage[]>, counts: Record<string, unknown[]>): SharedPOIPages => (world, offset) => {
     const page = groups.get(world)?.[offset / PAGE_ITEMS];
     const length = Math.min(PAGE_ITEMS, counts[world].length - offset);

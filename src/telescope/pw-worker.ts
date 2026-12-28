@@ -1,7 +1,7 @@
 import { markCompiledScan } from './scene-corners';
 import { packWorkerLayout, type FillBatch } from './worker-layout';
 import { packWorkerScenes, slimWorkerScene } from './worker-scene-transfer';
-import { layoutSnapshot, worldSnapshot } from './snapshot-inputs';
+import { layoutSnapshot, overlapSnapshot, worldSnapshot } from './snapshot-inputs';
 import { preparePageIDs } from './generation-page';
 import { receiveWorldKernel, prepareWorldKernel } from './world-kernel';
 import { packWorldPOIs } from './worker-results';
@@ -67,7 +67,7 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
     if (e.data.spawnInput) {
       // Either side scanner can become the snapshot writer. Load the module
       // while waiting for spawn rows, without opening the database yet.
-      if (e.data.prepareSnapshot) void import('./snapshot-storage').catch(() => {});
+      if (overlapSnapshot && e.data.prepareSnapshot) void import('./snapshot-storage').catch(() => {});
       phase = 'receiving layout';
       const packet = await readLayoutRows(e.data.spawnInput, e.data.seed);
       e.data.tileSpawns = packet.spawns;
@@ -146,7 +146,7 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
       if (fills?.length && !packed) throw Error('Unsupported generated fill layout');
       let packSnapshot: (() => void) | undefined;
       const snapshot = e.data.prepareSnapshot ? layoutSnapshot(seed, packed?.layers ?? layers, packed?.fills,
-        prepare => { packSnapshot = prepare; }) : undefined;
+        overlapSnapshot ? prepare => { packSnapshot = prepare; } : undefined) : undefined;
       if (packed) transfer.add(packed.fills.entries.buffer);
       self.postMessage({ success: true, requestId: e.data.requestId, pw, layers: packed?.layers ?? layers,
         ...(packed && { packedFills: packed.fills }), spawns, snapshot },
