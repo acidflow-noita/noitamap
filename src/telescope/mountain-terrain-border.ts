@@ -112,13 +112,19 @@ export function createMountainTerrainBorders(owner: TerrainOwnership, worlds: nu
       if (data) return publish(patch, data);
       if (owner.mountainEdges) void prepareWorldKernel();
     }
-    const [field, protect, { color, backgrounds }] = await Promise.all([world(), protectedArt(), ready ??= resources()]);
-    if (disposed || !field.current()) return;
-    const positions = owner.mountainEdges?.(patch.x, patch.y);
-    // Only sample covered pixels. A worker can compute the material IDs while
-    // the viewer composites the rest of the map, using the same world grid.
-    const ids = positions?.length && sample ? await sample(field, patch.x, patch.y, positions) : undefined;
-    if (disposed || !field.current()) return;
+    // Material IDs need the Wang field alone. Let the workers sample them
+    // while the captured-art masks and color textures finish loading.
+    const [geometry, protect, { color, backgrounds }] = await Promise.all([
+      world().then(async field => {
+        if (disposed || !field.current()) return;
+        const positions = owner.mountainEdges?.(patch.x, patch.y);
+        const ids = positions?.length && sample ? await sample(field, patch.x, patch.y, positions) : undefined;
+        return { field, positions, ids };
+      }),
+      protectedArt(), ready ??= resources(),
+    ]);
+    if (!geometry || disposed || !geometry.field.current()) return;
+    const { field, positions, ids } = geometry;
     const data = new ImageData(512, 512), checkpoint = createGenerationCheckpoint();
     const paintCell = (offset: number, id: number, sampled?: number) => {
       const x = patch.x + (offset & 511), y = patch.y + (offset >>> 9);
