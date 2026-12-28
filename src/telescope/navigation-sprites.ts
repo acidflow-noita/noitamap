@@ -246,6 +246,12 @@ export class NavigationSprites {
     // The atlas has one transparent pixel between entries. Below half size
     // the sample at an antialiased edge can reach beyond that gutter.
     const native = scale <= .5 ? exact : draw;
+    // Plain Canvas layers have no navigation batches. Keep their native
+    // repaint independent of the spring camera and any pending idle work.
+    if (!scene.source.navigationBatch || !markers.source?.navigationBatch || !vp.getCenter) {
+      this.clear();
+      return native();
+    }
     const wide = canvas.width * canvas.height >= BATCH_AREA * scale * scale;
     if (scale > 0.15 && (!wide || scale > .28)) {
       // A single wheel burst can cross this boundary repeatedly. Keep the
