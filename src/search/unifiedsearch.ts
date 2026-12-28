@@ -1504,7 +1504,13 @@ export class UnifiedSearch extends EventEmitter2 {
         this.cancelDynamicIndex = undefined;
         if (worldSearch) {
           worldSearch.finish(complete, receipt);
-          startDigest?.();
+          // Only future reloads need the ordered ID fingerprint. Keep its
+          // large serialization out of the turn publishing the live index.
+          if (startDigest && typeof requestIdleCallback === 'function') {
+            requestIdleCallback(() => {
+              if (this.worldSearch === worldSearch) startDigest?.();
+            }, { timeout: 500 });
+          } else startDigest?.();
         } else publish();
       }
     };
@@ -1529,7 +1535,7 @@ export class UnifiedSearch extends EventEmitter2 {
     const locale = i18next.resolvedLanguage || i18next.language;
     if (worldSearch && this.stagedPOIs && this.searchWorld && locale && typeof indexedDB !== 'undefined') {
       // A fresh seed needs the fingerprint only to save its dictionary.
-      // Snapshot the IDs now, then hash them while the worker indexes.
+      // Snapshot IDs now. A cache lookup still needs the fingerprint immediately.
       const afterBuild = worldSearch.preparing ? undefined : new Promise<void>(resolve => { startDigest = resolve; });
       // The production module URL fingerprints label code and its imports,
       // including translations, independently of the deployment date.
