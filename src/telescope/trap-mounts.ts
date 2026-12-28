@@ -2,6 +2,7 @@ import type { AtlasEntry, MarkerItem, MarkerLayers } from './marker-projection';
 import type { PackedMarkers } from './marker-records';
 import type { StaticTerrainMask } from './static-terrain-mask';
 import type { TrapInput } from './trap-input';
+import { loadTrapArchive, type TrapArchive as Archive } from './trap-archive';
 import { trapCoverage, trapLattice } from './trap-coverage';
 import { batchTrapMounts, type TrapStamp } from './trap-batch';
 import { worldKernel } from './world-kernel';
@@ -38,7 +39,7 @@ function roomAir(rooms: StaticTerrainMask[], x: number, y: number) {
 
 type Job = TrapStamp & { key: string; row: number; stencil: number[]; saved?: Uint8Array };
 type Positions = Pick<PackedMarkers, 'coordinates' | 'references' | 'sprites' | 'patches'>;
-type Archive = import('./trap-archive').TrapArchive;
+export { loadTrapArchive };
 
 /** A direct scan already owns all creature positions by the time terrain is
  * transferred. Calculate the Wang placements while the room masks load.
@@ -96,7 +97,7 @@ type Prepared = ReturnType<typeof prepareTrapMounts>;
 // Consecutive rows using the same material merge up to a texture wrap.
 export async function placeTrapMounts(input: TrapInput, rooms: StaticTerrainMask[] | undefined, atlas: Atlas,
   data: PackedMarkers | MarkerItem[], rows?: number[], engine = worldKernel(), prepared?: Prepared) {
-  const archives = input.archives ? input.archives.map((await import('./trap-archive')).readTrapArchive) : undefined;
+  const archives = input.archives ? input.archives.map(await loadTrapArchive()) : undefined;
   const { jobs, read } = prepared ?? prepareTrapMounts(input.grid, atlas, data, rows, engine, archives);
   const clear = trapCoverage(input.grid, read);
   const index = roomGrid(rooms ?? []);

@@ -132,9 +132,9 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       if (settings.lukki?.layers.length || settings.traps) void prepareWorldKernel();
       if (settings.traps && !preparedTraps) {
         if (incoming && settings.traps.grid) preparedTraps = prepareMounts(settings.traps.grid, incoming);
+        else if (settings.traps.archives) void import('./trap-mounts').then(m => m.loadTrapArchive()).catch(() => {});
         else void import('./trap-mounts').catch(() => {});
       }
-      if (settings.traps?.archives) void import('./trap-archive').catch(() => {});
       // The ordinary page feed can write the same ordered table directly.
       // Keep the standalone cached-bounds path when it has a separate key.
       if (!incoming && (data.streaming || data.part || !data.worldCacheKey)) {

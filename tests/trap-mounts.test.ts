@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { decode } from 'fast-png';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { drawMarkerLayers, markerLayerCapacity } from '../src/telescope/marker-layers';
 import { projectMarkerGroup, touchesMarker, type AtlasEntry, type MarkerLayers } from '../src/telescope/marker-projection';
@@ -9,7 +9,7 @@ import { restoreMarkers } from '../src/telescope/marker-records';
 import { placeTrapMounts } from '../src/telescope/trap-mounts';
 import { legacyBakedMarkerData } from '../src/telescope/legacy-baked-markers';
 import { trapInput } from '../src/telescope/trap-input';
-import { readTrapArchive } from '../src/telescope/trap-archive';
+import { loadTrapArchive } from '../src/telescope/trap-archive';
 import { footholdMask } from '../src/telescope/lukki-scenes';
 import { encodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
 import { decodePngToRgba } from '../src/telescope/png-decode';
@@ -51,8 +51,15 @@ it('fills the two five-pixel gaps in crypt/pit, preserving the existing bricks, 
   const field = { worldSize: 70, layers: [{ minX: 37, minY: 36, biomeName: 'crypt', width: 104,
     validChunks: new Set(['37,36','38,36','37,37','38,37']), buffer: new Uint8Array(104*108*3) }] };
   await placeTrapMounts({ grid: field }, [mask], atlas, fresh);
-  await placeTrapMounts({ archives }, undefined, atlas, items);
-  const read = readTrapArchive(daily)!;
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    new Response(readFileSync('src/telescope/legacy-traps.json', 'utf8')));
+  try {
+    await placeTrapMounts({ archives }, undefined, atlas, items);
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    request.mockRestore();
+  }
+  const read = (await loadTrapArchive())(daily)!;
   for (const [index, item] of items.entries()) {
     const { osdX: x, osdY: y, spriteKey, w, h } = item;
     expect([x,y,item.poi.id]).toEqual([1421, roots[index].items[0].y, 'trap-' + y]);

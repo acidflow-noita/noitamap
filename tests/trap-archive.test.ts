@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { readTrapArchive } from '../src/telescope/trap-archive';
+import { readFileSync } from 'node:fs';
+import { createTrapReader } from '../src/telescope/trap-archive';
 import { snapshotRenderIds } from '../src/telescope/baked-placements';
-import catalog from '../src/telescope/legacy-traps.json';
+
+const catalog = JSON.parse(readFileSync('src/telescope/legacy-traps.json', 'utf8'));
+const readTrapArchive = createTrapReader(catalog);
 
 const daily = 'regular-491315506-full-pixel-v21-instant-gold-cavern-a6b55f3862780aca-cpu';
 const previous = 'regular-494368878-full-pixel-v21-instant-gold-cavern-a6b55f3862780aca-cpu';
