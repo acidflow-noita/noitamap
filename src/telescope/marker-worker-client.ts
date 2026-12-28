@@ -33,7 +33,7 @@ export function releaseMarkerWorker(slot: Slot) {
   expiry = setTimeout(retire, 15000);
 }
 
-/** Only called on a real live generation miss, while the layout starts. */
+/** Start the idle worker alongside layout or verified publication metadata. */
 export function warmMarkerWorker() {
   if (idle || !mayRetainMarkerWorker()) return;
   try { releaseMarkerWorker(takeMarkerWorker()); }

@@ -93,7 +93,7 @@ async function loadSpritesheet(): Promise<HTMLImageElement> {
   })().finally(() => { spritesheetLoading = null; });
 }
 
-async function loadAtlas(): Promise<Record<string, AtlasEntry>> {
+export async function loadMarkerAtlas(): Promise<Record<string, AtlasEntry>> {
   if (cachedAtlas) return cachedAtlas;
   return atlasLoading ??= immutableTelescopeAssets.fetchBytes('marker-atlas', markerAtlasRevision,
     signal => fetch(revisionedAssetUrl(markerAtlasUrl, markerAtlasRevision), { cache: 'force-cache', signal }))
@@ -410,7 +410,7 @@ export async function buildMarkerData(result: GenerationResult, signal?: AbortSi
 /** Baked markers still need their hit targets but do not need a second copy
  * of the sheet that painted them. */
 export async function buildMarkerIndex(result: GenerationResult, signal?: AbortSignal, cacheWorld: MarkerCache = false): Promise<MarkerIndex> {
-  const atlas = await loadAtlas();
+  const atlas = await loadMarkerAtlas();
   signal?.throwIfAborted();
   const projection = await prepareMarkerItems(result, atlas, signal, cacheWorld);
   signal?.throwIfAborted();
@@ -545,6 +545,6 @@ export async function loadSpritesheetAndAtlas(): Promise<{
   spritesheet: HTMLImageElement;
   atlas: Record<string, AtlasEntry>;
 }> {
-  const [spritesheet, atlas] = await Promise.all([loadSpritesheet(), loadAtlas()]);
+  const [spritesheet, atlas] = await Promise.all([loadSpritesheet(), loadMarkerAtlas()]);
   return { spritesheet, atlas };
 }

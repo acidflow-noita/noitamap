@@ -41,6 +41,12 @@ export function startInitialDaily(route: URLState, opening: Promise<{ osd: AppOS
   const initial = window.__noitamapInitialDaily;
   if (mapName === 'dynamic-main-branch' && initial?.manifests) initial.owner = requestLifetime.signal;
   const today = fetchDailySeed();
+  // Start both reader modules during publication discovery. The actual
+  // world data is still requested only after its manifests are validated.
+  void Promise.allSettled([
+    import('./telescope/baked-generation'),
+    import('./telescope/starting-equipment/loadout.js'),
+  ]);
   const prefix = dailyMapPrefix('daily', mapName === NG_PLUS_MAP ? 1 : 0);
   const startSky = (seed: number, sky: BakedSky, generatedAt?: string) => {
     void opening.then(({ osd, map }) => {

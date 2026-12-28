@@ -46,7 +46,7 @@ import { projectCompiledSearch, type CompiledLabels } from './telescope/compiled
 import { appendSearchPOI, type WorldPOI } from './telescope/poi-inventory';
 import { assignPoiIds } from './telescope/poi-ids';
 import { limitMainWorldPOIs } from './telescope/world-coverage';
-import { connectMarkerScans, loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
+import { connectMarkerScans, loadMarkerAtlas, loadSpritesheetAndAtlas, startMarkerFeed } from './telescope/poi-spatial-index';
 import { warmMarkerPainter } from './telescope/marker-art';
 import { observeGenerationInput, useParallelPipeline } from './telescope/parallel-pipeline';
 import { beginTransitionBackdrop } from './telescope/transition-backdrop';
@@ -537,6 +537,12 @@ async function runDynamicMapRequest(
       };
       const generationPromise = packs ? readMetadata(publishedRevision, times).catch(() => null)
         : needsRevision ? null : readMetadata(String(seed)).catch(() => null);
+      // Baked tiles already contain the sprites. Start just the hit-test
+      // atlas and the index worker alongside the published POI data.
+      if (myToken === generationToken) {
+        void loadMarkerAtlas().catch(() => {});
+        if (!lightMode) warmMarkerWorker();
+      }
       const matchingMetadata = (data: Awaited<typeof generationPromise>) => {
         for (const world of worlds) {
           const expected = typeof publishedRevision === "string" ? publishedRevision : publishedRevision?.[world];
@@ -637,7 +643,8 @@ async function runDynamicMapRequest(
     // Keep old daily records out of this lookup without clearing terrain assets.
     let cacheKey = generationCacheKey(seed, unlockKey, isDaily, gameMode, ngPlus);
 
-    if (bakedData?.probe.baked || lightMode) { releaseSceneArtists(); discardMarkerWorker(); }
+    if (bakedData?.probe.baked || lightMode) releaseSceneArtists();
+    if (lightMode || (bakedData?.probe.baked && !bakedData.generation)) discardMarkerWorker();
     if (bakedData?.generation) {
       result = bakedData.generation;
       // Daily/previous-daily artifacts remain daily even when ds=1 was omitted.
