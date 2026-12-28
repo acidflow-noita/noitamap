@@ -499,6 +499,7 @@ export function cancelPendingDynamicTerrain(): void {
  */
 export function clearDynamicOverlays(viewer: any, keepBiomeBackgrounds = false): void {
   resetPOICardContext(viewer);
+  loadedSceneGroups = undefined;
   suspendedMarkerContext = null;
   clearLiquidWobble();
   clearPortalAnimations();
@@ -1398,8 +1399,8 @@ const defaultSceneFilter = pixelSceneConfig.skipFn;
 // Expose to console for debug toggling
 (window as any).__pixelSceneConfig = pixelSceneConfig;
 
-/** Last loaded scene list for debug introspection */
-let _lastLoadedScenes: Array<{ name: string; key: string; x: number; y: number; category: string | null }> = [];
+/** Use the published groups directly. Summarize them only on console request. */
+let loadedSceneGroups: GenerationResult['pixelScenesByPW'] | undefined;
 
 /** Debug panel (off by default, call window.__pixelSceneDebug() to open) */
 (window as any).__pixelSceneDebug = () => {
@@ -1437,23 +1438,28 @@ let _lastLoadedScenes: Array<{ name: string; key: string; x: number; y: number; 
 
 /** List all loaded pixel scenes, grouped by category */
 (window as any).__pixelSceneList = () => {
-  if (_lastLoadedScenes.length === 0) {
+  const byCategory = new Map<string, { count: number; names: Map<string, number> }>();
+  let total = 0;
+  for (const group of Object.values(loadedSceneGroups ?? {})) {
+    for (const scene of group) {
+      const category = getSceneCategory(scene) || 'uncategorized';
+      let bucket = byCategory.get(category);
+      if (!bucket) byCategory.set(category, bucket = { count: 0, names: new Map() });
+      ++total;
+      ++bucket.count;
+      bucket.names.set(scene.name, (bucket.names.get(scene.name) ?? 0) + 1);
+    }
+  }
+  if (!total) {
     console.log('[Pixel Scenes] No scenes loaded yet. Generate a seed first.');
     return;
   }
-  const byCategory = new Map<string, typeof _lastLoadedScenes>();
-  for (const s of _lastLoadedScenes) {
-    const cat = s.category || 'uncategorized';
-    if (!byCategory.has(cat)) byCategory.set(cat, []);
-    byCategory.get(cat)!.push(s);
-  }
-  console.group(`%c[Pixel Scenes] ${_lastLoadedScenes.length} scenes loaded`, 'color: #0af; font-weight: bold');
+  console.group(`%c[Pixel Scenes] ${total} scenes loaded`, 'color: #0af; font-weight: bold');
   for (const [cat, scenes] of byCategory) {
     const enabled = pixelSceneConfig.categories[cat] !== false;
-    console.group(`${cat} (${scenes.length}) ${enabled ? '✓' : '✗ DISABLED'}`);
-    const uniqueNames = [...new Set(scenes.map(s => s.name))].sort();
-    for (const name of uniqueNames) {
-      const count = scenes.filter(s => s.name === name).length;
+    console.group(`${cat} (${scenes.count}) ${enabled ? '✓' : '✗ DISABLED'}`);
+    for (const name of [...scenes.names.keys()].sort()) {
+      const count = scenes.names.get(name);
       const skipped = pixelSceneConfig.skipNames.has(name);
       console.log(`  ${skipped ? '✗' : '✓'} ${name} (×${count})${skipped ? ' [SKIPPED]' : ''}`);
     }
@@ -2592,22 +2598,6 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
 
   const { pixelScenesByPW } = result;
 
-  const allScenes = Object.values(pixelScenesByPW).flat();
-
-  // Debug: check for specific expected scenes
-  const debugNames = new Set(['friendroom', 'cavern', 'side_cavern_left', 'side_cavern_right']);
-  const found = allScenes.filter(s => s && debugNames.has(s.name));
-  if (found.length > 0) {
-    console.log(
-      `[OSD Bridge] Found expected scenes:`,
-      found.map(s => `${s.name} (${s.key}) at (${s.x},${s.y})`)
-    );
-  } else {
-    console.log(
-      `[OSD Bridge] Missing expected scenes: friendroom, cavern, side_cavern_*. Telescope may not be generating them.`
-    );
-  }
-
   const detailOnTop = !!worldResult.tileLayers.length && !isGLTerrainEnabled();
   const bitmapWork = prepared?.work ?? buildSceneBitmaps(result, generationId, sceneDecorations(result, !isGLTerrainEnabled()), detailOnTop, worldResult);
   const current = () => currentGenerationId === generationId;
@@ -2628,16 +2618,9 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
   const { validScenes, bitmapByKey } = built;
   if (validScenes.length === 0 && !detailOnTop) { built.release(); return; }
 
-  // Populate debug scene list for __pixelSceneList()
-  _lastLoadedScenes = allScenes.map(s => ({
-    name: s.name,
-    key: s.key,
-    x: s.x,
-    y: s.y,
-    category: getSceneCategory(s),
-  }));
-
-  console.log(`[OSD Bridge] Pixel scenes: ${allScenes.length} total, ${validScenes.length} valid`);
+  loadedSceneGroups = pixelScenesByPW;
+  const total = Object.values(pixelScenesByPW).reduce((n, group) => n + group.length, 0);
+  console.log(`[OSD Bridge] Pixel scenes: ${total} total, ${validScenes.length} valid`);
 
   const items: SceneTileItem[] = [];
   for (const scene of validScenes) {
@@ -5499,18 +5482,18 @@ export async function renderGenerationResult(
     } else {
       // Native terrain paints repeated temples. Keep their coarse template
       // overlays only when using the approximate renderer, including fallback.
-      const sceneResult = isGLTerrainEnabled() || awaitingTerrainDraw ? {
-        ...result,
-        pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW).map(([key, scenes]) =>
-          [key, scenes.filter(scene => !isRepeatedTempleTemplate(scene)
-            && (!isGLTerrainEnabled() || scene.key.startsWith('static_tile/')))])),
-      } : result;
       if (awaitingTerrainDraw && preparedScenes) {
         scenesAttached = true; // addPixelScenes now owns both resources, including on failure.
         await addPixelScenes(viewer, preparedScenes.result, generationId, preparedScenes, result, canDrawScenes, restoreTerrain);
       } else {
         // Unsupported GPU paths still need their repeated temple templates.
         // Finish/release the subset first; the decoded cache reuses its art.
+        const sceneResult = isGLTerrainEnabled() || awaitingTerrainDraw ? {
+          ...result,
+          pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW).map(([key, scenes]) =>
+            [key, scenes.filter(scene => !isRepeatedTempleTemplate(scene)
+              && (!isGLTerrainEnabled() || scene.key.startsWith('static_tile/')))])),
+        } : result;
         if (preparedScenes) await preparedScenes.work;
         discardPreparedScenes();
         await addPixelScenes(viewer, sceneResult, generationId, undefined, result, awaitingTerrainDraw ? canDrawScenes : undefined);
