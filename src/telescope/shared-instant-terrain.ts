@@ -46,7 +46,7 @@ import {
 } from "noita-telescope-full-pixels/utils.js";
 import { prewarmTerrainShader } from "./terrain-shader-prewarm";
 import { checkTerrainArithmetic } from "./terrain-retry-witness";
-import { retryPlan, bakeTerrainRetries, stackedChunk } from "./terrain-retry-field";
+import { retryPlan, bakeTerrainRetries, stackedEdgeChunk } from "./terrain-retry-field";
 import { setTerrainPlane } from "./instant-terrain-plane";
 import type { VerticalPlane } from "./terrain-policy";
 import { createPlaneOwnership } from './terrain-policy';
@@ -306,7 +306,7 @@ export class SharedInstantTerrainResources {
         const textures = {
           indirection: own(createIndirectionTexture(gl, indirection)),
           chunk: own(createChunkTexture(gl, renderer.uniforms?.u_retryTex
-            ? { width, height: BIOME_MAP_HEIGHT * 2, chunk: stackedChunk(legacy.chunk, legacy.fg) }
+            ? stackedEdgeChunk(legacy.chunk, legacy.fg, width, plane, chunks)
             : legacy)),
           fg: own(createForegroundTexture(gl, legacy)),
           fgMat: own(

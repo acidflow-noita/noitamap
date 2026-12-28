@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('noita-telescope-full-pixels/engine_resolve/engine_data.js', () => ({ MATERIAL_NAMES_BY_ID: [] }));
 import { packLiquidSurfaces } from '../src/telescope/gpu-liquid-surfaces';
 import { LIQUID_SURFACE_REACH } from '../src/telescope/liquid-surfaces';
-import { retryPlan, stackedChunk } from '../src/telescope/terrain-retry-field';
+import { retryPlan, stackedEdgeChunk } from '../src/telescope/terrain-retry-field';
 
 describe('terrain retry support field', () => {
   function empty(columns = 70) {
@@ -12,10 +12,25 @@ describe('terrain retry support field', () => {
     };
   }
 
-  it('preserves every foreground byte and ordinary lookup row', () => {
-    const a = new Uint8Array([17, 0, 255, 41]);
-    const b = new Uint8Array([1, 0, 0, 251]);
-    expect([...stackedChunk(a, b)]).toEqual([...a, ...b]);
+  it('keeps both original layers and resolves ordered neighbours across the seam', () => {
+    const w = 64, cells = w * 48;
+    const a = new Uint8Array(cells * 4), b = new Uint8Array(a.length).fill(251);
+    const engine = new Uint16Array(cells);
+    // At (0,1), northeast prefers north, and west wraps around to 63.
+    a.set([0, 1, 0, 4], 0);
+    a.set([2, 0, 0, 0], (w + 1) * 4);
+    a.set([0, 0, 3, 2], (2 * w - 1) * 4);
+    engine[0] = engine[2 * w - 1] = 1024;
+    const { height, chunk } = stackedEdgeChunk(a, b, w, 0, engine);
+    expect(height).toBe(146);
+    expect(chunk.subarray(0, a.length)).toEqual(a);
+    expect(chunk.subarray(a.length, a.length * 2)).toEqual(b);
+    const start = 98 * w * 4;
+    // Bits in row order NW,N,NE,W,E,SW,S,SE. North blocks overlay
+    // noise and the western exception suppresses each western direction.
+    expect([...chunk.subarray(start, start + 3)]).toEqual([0x2f, 0x90, 0x29]);
+    const repeated = stackedEdgeChunk(b, b, w, 1, new Uint16Array(cells));
+    expect(repeated.chunk.subarray(a.length * 2).some(Boolean)).toBe(false);
   });
 
   it('rejects unsuitable layouts before creating a target', () => {

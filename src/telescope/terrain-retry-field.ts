@@ -170,11 +170,79 @@ export function bakeTerrainRetries({ renderer, field, activate }: BakeOptions): 
   }
 }
 
-/** Preserve the first 48 original rows and all foreground bytes. The
- * regular program can ignore the appended rows if the field is ineligible. */
-export function stackedChunk(chunk: Uint8Array, foreground: Uint8Array): Uint8Array {
-  const result = new Uint8Array(chunk.length + foreground.length);
-  result.set(chunk);
-  result.set(foreground, chunk.length);
-  return result;
+// Rows 0..47 and 48..95 retain the original chunk and foreground
+// bytes for the plain renderer. The next 50 rows hold one bit per
+// direction for the engine, overlay and exception checks. Include the
+// two exterior rows because a neighbour lookup clamps AFTER offsetting.
+export function stackedEdgeChunk(
+  chunk: Uint8Array, foreground: Uint8Array, width: number, plane: Plane, engine: Uint16Array,
+) {
+  const rows = 48, height = rows * 3 + 2;
+  if (chunk.length !== width * rows * 4 || foreground.length !== chunk.length || engine.length !== width * rows)
+    throw Error('Unexpected terrain edge layout');
+  const packed = new Uint8Array(width * height * 4);
+  packed.set(chunk);
+  packed.set(foreground, chunk.length);
+  const at = (x: number, y: number) => Math.max(0, Math.min(rows - 1, y)) * width +
+    (x < 0 ? width - 1 : x === width ? 0 : x);
+  function different(a: number, b: number) {
+    a *= 4;
+    b *= 4;
+    return chunk[a] !== chunk[b] || chunk[a + 1] !== chunk[b + 1] || chunk[a + 2] !== chunk[b + 2];
+  }
+  const flag = (i: number) => chunk[i * 4 + 3];
+  const planeY = plane * rows;
+  // The upper and lower planes repeat one colour row. Coverage can
+  // still change per cell, so only share masks if all edge flags match.
+  let repeat = plane !== 0;
+  for (let i = width; repeat && i < engine.length; i++) {
+    repeat = ((engine[i] ^ engine[i - width]) & 1024) === 0 &&
+      !different(i, i - width) && flag(i) === flag(i - width);
+  }
+  // Up-right tests vertical before horizontal. All other corners try
+  // horizontal first. The original shader tests a diagonal only last.
+  function neighbor(x: number, y: number, dx: number, dy: number) {
+    const base = at(x, y);
+    const h = at(x + dx, y);
+    const v = at(x, y + dy);
+    if (dx === 1 && dy === -1 && different(base, v)) return 2;
+    if (different(base, h)) return 1;
+    if (different(base, v)) return 2;
+    return dx && dy && different(base, at(x + dx, y + dy)) ? 3 : 0;
+  }
+  // Row-major NW,N,NE,W,E,SW,S,SE matches prepareEdges in the shader.
+  let dst = chunk.length * 2;
+  for (let row = -1; row <= rows; row++) {
+    if (repeat && row >= 0) {
+      packed.copyWithin(dst, dst - width * 4, dst);
+      dst += width * 4;
+      continue;
+    }
+    const raw = row + planeY;
+    const clamped = Math.max(0, Math.min(rows - 1, raw));
+    for (let x = 0; x < width; x++) {
+      const home = flag(at(x, raw));
+      let engineMask = 0, overlayMask = 0, ignoredMask = 0, bit = 1;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const probe = neighbor(x, raw, dx, dy);
+        if (probe && (engine[at(x + (probe & 1 ? dx : 0), row + (probe & 2 ? dy : 0))] & 1024)) engineMask |= bit;
+        if (!(home & 2)) {
+          if ((dx && (flag(at(x + dx, raw)) & 2)) || (dy && (flag(at(x, raw + dy)) & 2))) {
+            ignoredMask |= bit;
+          } else if (!(home & 4)) {
+            const overlay = clamped === raw ? probe : neighbor(x, clamped, dx, dy);
+            if (overlay && !(flag(at(x + (overlay & 1 ? dx : 0), clamped + (overlay & 2 ? dy : 0))) & 4))
+              overlayMask |= bit;
+          }
+        }
+        bit <<= 1;
+      }
+      packed[dst++] = engineMask;
+      packed[dst++] = overlayMask;
+      packed[dst++] = ignoredMask;
+      dst++; // Unused alpha channel.
+    }
+  }
+  return { width, height, chunk: packed };
 }

@@ -77,7 +77,7 @@ if (u_retryBake) w = ivec2(gl_FragCoord.xy) + v_retry.xy;`);
   const body=part(s,'ivec2 originalW = w;', 'uint physicalInfo;');
   s=once(s,body,`int plantRow = 0;
 ivec3 liquid = ivec3(0);
-if (!u_retryBake) liquid = nmLiquidSurface(w, plantRow);
+
 int mat = -1;
 bool mine = false;
 `);
@@ -91,6 +91,7 @@ float code = v_retry.z > 0 ? (mat == v_retry.z ? 1.0 : 0.0) :
 outColor = vec4(code, 0.0, 0.0, 1.0);
 return;
 }
+liquid = nmLiquidSurface(w, plantRow);
 if (mat != 0) {
 if (mat == liquid.y && w.y < liquid.x) mat = 0;
 } else if (liquid.y != 0 && w.y >= liquid.x && nmLiquidOwned(ivec2(w.x, liquid.z)) && retryLiquid(w)) {
@@ -161,7 +162,7 @@ mat = 158;
       s = once(s, dot + factor.repeat(4), weight === "d5b" ? "qaRound(" + product + ")" : product);
     }
   }
-  return s;
+  return useEdgeMasks(s);
 }
 
 // The physical pixel coordinates are converted to the cave grid before
@@ -180,4 +181,68 @@ export function roundCarveInput(source: string) {
   return source.replace(declaration,
     'float qaRound(float v) { return uintBitsToFloat(floatBitsToUint(v) ^ (uint(u_retryLiquidStart) >> 31)); }\n'+declaration)
     .replace(call,'engCarveVN(qaRound('+x+'), qaRound('+y+'), smoothMode)');
+}
+
+// The original shader checks the same ordered neighbours for every pixel
+// near a chunk boundary. Use the uploaded masks for those comparisons.
+// Keep the distinct truncation (engine) and floor (overlay) rules when
+// both paths use the same continuous noise displacement.
+function useEdgeMasks(s: string) {
+  if (!s.includes('const int CHUNK = 512;') || !s.includes('const int BAND = 42;'))
+    throw Error('Unsupported terrain edge geometry');
+  const cut = (a: string, b: string, replacement: string) => {
+    s = once(s, part(s, a, b), replacement);
+  };
+  cut('int wobbledParity(', 'int rasterChunk(', '');
+  cut('void biomeAt(', 'vec2 classicGradient(', `ivec2 edgeDir, edgeChunk, edgeOrigin;
+uint edgeMask;
+uvec4 edgeRules;
+vec2 warpedWorld;
+void prepareEdges(ivec2 w) {
+ivec2 s = w + ivec2(u_centerPx, u_baseY);
+ivec2 sub = s & 511;
+edgeChunk = s >> 9;
+edgeOrigin = ivec2(pmod(edgeChunk.x, u_mapWidth), clamp(edgeChunk.y, 0, u_maxRow));
+edgeDir = ivec2(greaterThan(sub, ivec2(470))) - ivec2(lessThan(sub, ivec2(42)));
+int bit = edgeDir.x + 3 * edgeDir.y + 4;
+edgeMask = 0u;
+if (bit == 4) return;
+edgeMask = 1u << (bit - int(bit > 4));
+int row = clamp(edgeChunk.y - u_verticalPlane * 48, -1, 48);
+edgeRules = texelFetch(u_chunkTex, ivec2(edgeOrigin.x, 97 + row), 0);
+if (((edgeRules.x | edgeRules.y) & edgeMask) == 0u) return;
+float k = magicNoise(float(s.x) * 0.05, float(s.y) * 0.05);
+float offCol = sin(float(s.y) * 0.005) * 30.0 + k * 11.0;
+float offRow = cos(float(s.x) * 0.005) * 30.0 + k * 11.0;
+warpedWorld = vec2(offCol + float(s.x), offRow + float(s.y));
+}
+void overlayBiome(int wx, int wy, out ivec2 pos, out bool ignored) {
+pos = edgeOrigin;
+ignored = false;
+if (!u_edgeNoise || edgeMask == 0u) return;
+if ((edgeRules.z & edgeMask) != 0u) {
+ignored = true;
+return;
+}
+if ((edgeRules.y & edgeMask) == 0u) return;
+ivec2 changed = ((ivec2(floor(warpedWorld)) >> 9) ^ edgeChunk) & 1;
+ivec2 q = pos + changed * edgeDir;
+q = ivec2(pmod(q.x, u_mapWidth), clamp(q.y, 0, u_maxRow));
+uint flags = texelFetch(u_chunkTex, q, 0).a;
+if ((flags & 4u) != 0u) return;
+if ((flags & 2u) != 0u) ignored = true;
+else pos = q;
+}
+`);
+  cut('void engProbe(', 'void engMaterialColor(', `uint engResolveCell(ivec2 w, out uint physicalInfo) {
+physicalInfo = engInfoAt(edgeChunk.x, edgeChunk.y);
+if ((physicalInfo & 1024u) == 0u || edgeMask == 0u || (edgeRules.x & edgeMask) == 0u) return physicalInfo;
+ivec2 q = ivec2(warpedWorld) >> 9;
+uint info = engInfoAt(q.x, q.y);
+return (info & 1024u) == 0u ? physicalInfo : info;
+}
+`);
+  s = once(s, 'int pwX = fdiv(w.x + u_centerPx, u_worldSizeX);',
+    'prepareEdges(w);\nint pwX = fdiv(w.x + u_centerPx, u_worldSizeX);');
+  return s;
 }

@@ -21,6 +21,10 @@ describe('direct terrain shader', () => {
     expect(shader).not.toContain('u_fgTex');
     expect(shader).not.toContain('pass < 5');
     expect(shader).not.toContain('grassProbe');
+    expect(shader).toContain('prepareEdges(w);');
+    expect(shader).not.toContain('engProbe(');
+    expect(shader).toContain('ivec2(floor(warpedWorld)) >> 9');
+    expect(shader).toContain('ivec2(warpedWorld) >> 9');
     expect(shader).toContain('if (u_retryBake) w = ivec2(gl_FragCoord.xy) + v_retry.xy;');
     expect(shader).toContain('flat in highp ivec3 v_retry;');
     expect(retryVertex(vertex)).toContain('flat out highp ivec3 v_retry;');
@@ -58,6 +62,7 @@ describe('direct terrain shader', () => {
     const { TERRAIN_FS: source } = await shaderModule();
     expect(() => singleEvaluation(source.replace('base * PK_SCALAR', 'PK_SCALAR * base'))).toThrow();
     expect(() => singleEvaluation(source.replace('if (pass == 0)', 'if (0 == pass)'))).toThrow();
+    expect(() => singleEvaluation(source.replace('BAND = 42', 'BAND = 43'))).toThrow();
     expect(() => singleEvaluation(source + '\nfloat duplicate = base * PK_V0;')).toThrow();
   });
 });
