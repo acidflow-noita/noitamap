@@ -45,9 +45,13 @@ function resources() {
 
 describe('atomic terrain viewport compositor', () => {
   it('renders all nine regions in at most three GPU draws without reading pixels back', () => {
-    const compositor = createTerrainViewportCompositor({ owners: [owner(), owner(), owner()], masks: [], center: 35 });
+    const masks = vi.fn(() => []);
+    const compositor = createTerrainViewportCompositor({ owners: [owner(), owner(), owner()], get masks() { return masks(); }, center: 35 });
+    expect(masks).not.toHaveBeenCalled();
+    expect(surfaces).toHaveLength(0);
     const renderer = resources();
     const result = compositor.render(renderer, plan(-53760, WORLD_TOP - WORLD_HEIGHT, 210, 144, 512));
+    expect(masks).toHaveBeenCalledOnce();
     expect(renderer.render).toHaveBeenCalledTimes(3);
     expect(renderer.setPlane.mock.calls.map(call => call[0])).toEqual([-1, 0, 1]);
     for (const canvas of surfaces) expect(canvas.getContext('2d').getImageData).not.toHaveBeenCalled();

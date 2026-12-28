@@ -86,9 +86,7 @@ export async function renderWorkerViewport(plan: TerrainViewportPlan,
   } finally { surface.width = surface.height = 0; }
 }
 
-/** Runs in the GPU worker. Mask expansion, clipping and all-plane composition
- * finish there before a single transferable frame reaches the UI thread. */
-export function createTerrainViewportCompositor(inputs: TerrainViewportInputs) {
+function createRaster(inputs: TerrainViewportInputs) {
   const clip = createInstantClip(inputs.owners, inputs.masks);
   const surface = terrainSurface();
   const scratch = terrainSurface();
@@ -97,6 +95,13 @@ export function createTerrainViewportCompositor(inputs: TerrainViewportInputs) {
   // the viewer on software adapters, particularly when the camera resizes.
   const output = terrain2D(surface, { willReadFrequently: true });
   const context = terrain2D(scratch, { willReadFrequently: true });
+  return { clip, surface, scratch, output, context };
+}
+
+/** Direct GPU presentation uses its own packed masks. Build this second
+ * index and the two canvases only for a software frame or a weather read. */
+export function createTerrainViewportCompositor(inputs: TerrainViewportInputs) {
+  let raster: ReturnType<typeof createRaster> | undefined;
   function reset(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number) {
     const canvas = ctx.canvas;
     if (canvas.width === width && canvas.height === height) ctx.clearRect(0, 0, width, height);
@@ -110,6 +115,7 @@ export function createTerrainViewportCompositor(inputs: TerrainViewportInputs) {
       if (![plan.x, plan.y, plan.scale, plan.pixelWidth, plan.pixelHeight].every(Number.isFinite)
         || plan.scale <= 0 || !Number.isInteger(plan.pixelWidth) || !Number.isInteger(plan.pixelHeight)
         || plan.pixelWidth < 1 || plan.pixelHeight < 1) throw new Error('Invalid terrain viewport');
+      const { clip, surface, scratch, output, context } = raster ??= createRaster(inputs);
       reset(output, plan.pixelWidth, plan.pixelHeight);
       output.imageSmoothingEnabled = false;
       for (const { plane, offsetY, view } of terrainViewportStrips(plan, inputs.center)) {
@@ -124,6 +130,9 @@ export function createTerrainViewportCompositor(inputs: TerrainViewportInputs) {
       return surface;
     },
     dispose() {
+      if (!raster) return;
+      const { clip, surface, scratch } = raster;
+      raster = undefined;
       clip.dispose();
       surface.width = surface.height = scratch.width = scratch.height = 0;
     },
