@@ -9,9 +9,21 @@ vi.mock('../src/liquids/mask-worker-client', () => ({ LiquidMaskWorkerClient: cl
   paint = io.paint; crop = io.crop; destroy = io.destroy; settle = io.settle;
 } }));
 vi.mock('../src/liquids/live-source', () => ({ createLiveLiquidSource: io.live }));
-import { LiquidMaskProvider } from '../src/liquids/mask-provider';
+import { LiquidMaskProvider, supportsDragWindow } from '../src/liquids/mask-provider';
+import { liquidDragWindow, liquidBoundsContain } from '../src/liquids/geometry';
 import { LiveMaskWindow } from '../src/liquids/live-mask-window';
 import { packOpeningBlocks, unpackOpeningBlocks } from '../src/liquids/opening-blocks';
+
+it('leads a wide diagonal pan while preserving padded support and declining oversized views', () => {
+  const current = { x: -1423, y: 1482, width: 1788, height: 921 };
+  const prior = { ...current, x: current.x - 64, y: current.y - 49 };
+  const next = liquidDragWindow(prior, current, supportsDragWindow);
+  expect(liquidBoundsContain(next.view, { ...current, x: current.x + 256, y: current.y + 196 })).toBe(true);
+  expect(liquidBoundsContain(next.view, next.needed)).toBe(true);
+  expect(supportsDragWindow(next.view)).toBe(true);
+  const wide = { ...current, width: 3800 };
+  expect(liquidDragWindow({ ...wide, x: wide.x + 100 }, wide, supportsDragWindow).view).toBe(wide);
+});
 
 const water = new LiquidMaskIndex(decodeLiquidMask(gunzipSync(readFileSync(
   new URL('../src/liquids/assets/holy-mountain-water.bin.gz', import.meta.url)))));

@@ -54,6 +54,13 @@ function measuredWindow(view: MaskBounds) {
   }
 }
 
+// A wider drag may fit after aligning to 16-cell pages. Preserve at
+// least 64 cells of offscreen support on each side, including upstream.
+export function supportsDragWindow(view: MaskBounds) {
+  const region = measuredWindow(view);
+  return !!region && region.bounds.width - region.coverage.width >= 128;
+}
+
 type SpillSources = Pick<LiquidMaskInputs, 'labFloors' | 'liveBasins'>;
 
 // Include upstream material when entering a spill from below. The Water

@@ -4,7 +4,7 @@ import { portalLinking } from '../portals/startup';
 import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidDragWindow, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds, visibleWetBounds } from './geometry';
 import { loadLiquidModule } from './load-module';
 import type { MaskBounds } from './mask-index';
-import { fitsLiveWindow, LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
+import { fitsLiveWindow, LiquidMaskProvider, supportsDragWindow, type LiquidMaskInputs } from './mask-provider';
 import type { ViewLiquidMask } from './mask-worker-client';
 import type { LiquidRenderer } from './renderer.mjs';
 import { LiquidSnapshot } from './snapshot';
@@ -220,7 +220,7 @@ export class LiquidOverlay {
         if (this.preparing) this.cancelNavigation(current);
         return;
       }
-      const { view, needed } = liquidDragWindow(prior, target);
+      const { view, needed } = liquidDragWindow(prior, target, supportsDragWindow);
       const covered = (area: MaskBounds) => this.covers(area) || (this.provider.readyFor?.(area) &&
         ((!this.knownMask && this.state === 'no-visible-liquids') || !this.enabled || this.media?.matches));
       if (this.preparing) {

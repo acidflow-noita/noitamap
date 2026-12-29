@@ -40,7 +40,8 @@ export function liquidBoundsOverlap(a: MaskBounds, b: MaskBounds) {
 // Direct drags have no future OSD destination. Request a strip ahead of
 // each advancing edge, then renew it only as the camera nears that edge.
 // Keep the entire current view within the solver's padded cell budget.
-export function liquidDragWindow(previous: MaskBounds | undefined, current: MaskBounds) {
+export function liquidDragWindow(previous: MaskBounds | undefined, current: MaskBounds,
+  fits: (area: MaskBounds) => boolean) {
   if (!previous || !liquidBoundsOverlap(previous, current)) return { view: current, needed: current };
   const expand = (frames: number, limit: number) => {
     const lead = (d: number) => Math.max(0, Math.min(limit, d * frames));
@@ -54,6 +55,13 @@ export function liquidDragWindow(previous: MaskBounds | undefined, current: Mask
     const ahead = expand(frames, 1024);
     if (ahead.width * ahead.height > 2_000_000) continue;
     return { view: ahead, needed: expand(Math.ceil(frames * .58), 672) };
+  }
+  // At low magnification the current camera alone can nearly fill the
+  // usual two-million-cell target. Use the provider's exact padded budget
+  // before giving up the lead on every input and restarting the same work.
+  for (const frames of [5, 4, 3, 2]) {
+    const ahead = expand(frames, 1024);
+    if (fits(ahead)) return { view: ahead, needed: expand(Math.ceil(frames * .58), 672) };
   }
   return { view: current, needed: current };
 }
