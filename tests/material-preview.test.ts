@@ -101,6 +101,22 @@ it('fills submerged air pockets from the free surface beside a buried grain with
   expect(next.slice(at(20, 16), at(25, 16)).every(v => v === water)).toBe(true);
 });
 
+it('levels a pool into a rock recess while keeping its unmeasured bed intact', async () => {
+  const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));
+  const cells = new Uint16Array(bounds.width * bounds.height).fill(wall);
+  for (let y = 2; y < 20; y++) cells.fill(y < 6 ? air : liquid, at(4, y), at(23, y));
+  cells[at(7, 20)] = 0;
+  cells[at(23, 13)] = air;
+  cells[at(23, 14)] = liquid;
+  const next = cells.slice();
+  for (const word of (await solve(cells, bounds, bounds, kind, air))!) next[word & 0x3fffff] = word >>> 22;
+  expect(next[at(23, 13)]).toBe(liquid);
+  expect(next[at(7, 19)]).toBe(liquid);
+  expect(next[at(7, 20)]).toBe(0);
+  expect(next.filter(c => c === liquid)).toHaveLength(cells.filter(c => c === liquid).length);
+});
+
 it('lets water slide past a trapped grain only if both diagonal exits are supported', async () => {
   const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
   vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));

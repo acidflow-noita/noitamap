@@ -260,6 +260,9 @@ impl Window {
     fn spill(&mut self, from: usize, id: u16, moves: usize) -> Result<Option<usize>, ()> {
         let w = self.width;
         let mut to = from;
+        if self.cells[from + w] == 0 {
+            return Ok(Some(from));
+        }
         let mut drift = 0;
         let mut horizontal = 0.0f32;
         let profile = self.profiles[id as usize];
@@ -388,7 +391,8 @@ impl Window {
     }
 
     // A buried ore vein need not veto a spill across the opposite bank.
-    // Require a known bed and preserve unsupported neighboring grains.
+    // Freeze liquid touching unknown support. A covered cell there
+    // can still carry a measured surface. Keep exposed edges protected.
     fn measured(&self, id: u16) -> bool {
         let w = self.width;
         for &i in &self.group {
@@ -397,7 +401,7 @@ impl Window {
             }
             let below = i + w;
             let v = self.cells[below];
-            if v == 0
+            if (v == 0 && self.cells[i - w] != id)
                 || (self.phase(v) == GRAIN
                     && !self.pinned(below, v, id, 3)
                     && (below - 1..=below + 1)
@@ -685,10 +689,13 @@ impl Window {
                 at += w;
             }
             at = i - w;
-            while at >= top * w
-                && self.cells[at] == self.air
-                && self.cells[at - w] == self.air
-                && self.can_drain(at, id)
+            while at >= top * w && self.cells[at] == self.air
+                // Refill the last air cell under a ledge or a grain
+                // from the same connected body. Keep unknown edges dry.
+                && self.neighbors(at).iter().all(|&p| {
+                    let v = self.cells[p];
+                    v == self.air || v == id || matches!(self.phase(v), SOLID | GRAIN)
+                })
             {
                 if self.queue.len() >= MAX_BODY {
                     return;
