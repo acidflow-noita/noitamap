@@ -213,11 +213,10 @@ export class SharedInstantTerrainResources {
         gameMode = opts.gameMode ?? "normal";
       const width = getWorldSize(isNGP, gameMode);
       const { resources, engine, elevatorColumns, hellRims, liquids: prepared } = opts.upload ?? await buildSharedTerrainUpload(layers, biomeData, opts, maxTextureSize(gl));
-      // Keep the chunk ownership and plant rows. Only the optional views skip
-      // the old surface correction. A cached upload belongs to the whole seed.
+      // The solver and its fallback both start at the authored liquid level.
+      // Only the explicit raw comparison should show noise-warped surfaces.
       const windowUniform = renderer.uniforms?.u_previewBounds;
-      const showInitial = (materialPreview === 'settled' && windowUniform) ||
-        (materialPreview === 'initial' && renderer.directTerrain);
+      const showInitial = materialPreview === 'initial' && renderer.directTerrain;
       const liquids = showInitial ? { ...prepared, data: prepared.data.slice() } : prepared;
       if (liquids !== prepared) {
         const start = liquids.liquidRow * liquids.width * 4;

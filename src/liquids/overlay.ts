@@ -251,7 +251,8 @@ export class LiquidOverlay {
     this.preparing = signal; this.preparingBounds = bounds; this.phase = 'preparing-mask';
     if (!this.presented) this.state = 'preparing';
     try {
-      const mask = await this.provider.prepare(bounds, signal, partial => this.acceptMask(partial, signal));
+      const mask = await this.provider.prepare(bounds, signal, partial => this.acceptMask(partial, signal),
+        !this.enabled || !!this.media?.matches);
       if (signal.aborted || this.destroyed) return;
       if (this.generated && settleMaterials && this.materialsReady())
         this.osd.raiseEvent?.('material-mask-ready', {});

@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { decodeLiquidMask } from '../src/liquids/mask-codec';
 import { LiquidMaskIndex, cropLiquidMask } from '../src/liquids/mask-index';
-const io = vi.hoisted(() => ({ paint: vi.fn(), crop: vi.fn(), destroy: vi.fn(), live: vi.fn() }));
+const io = vi.hoisted(() => ({ paint: vi.fn(), crop: vi.fn(), destroy: vi.fn(), live: vi.fn(), settle: vi.fn(), solving: false }));
+vi.mock('../src/liquids/simulation/mode', () => ({ get settleMaterials() { return io.solving; } }));
 vi.mock('../src/liquids/mask-worker-client', () => ({ LiquidMaskWorkerClient: class {
-  paint = io.paint; crop = io.crop; destroy = io.destroy;
+  paint = io.paint; crop = io.crop; destroy = io.destroy; settle = io.settle;
 } }));
 vi.mock('../src/liquids/live-source', () => ({ createLiveLiquidSource: io.live }));
 import { LiquidMaskProvider } from '../src/liquids/mask-provider';
@@ -13,29 +14,46 @@ import { LiveMaskWindow } from '../src/liquids/live-mask-window';
 
 const water = new LiquidMaskIndex(decodeLiquidMask(gunzipSync(readFileSync(
   new URL('../src/liquids/assets/holy-mountain-water.bin.gz', import.meta.url)))));
+const captured = new LiquidMaskIndex(decodeLiquidMask(gunzipSync(readFileSync(
+  new URL('../src/liquids/assets/static-mask.bin.gz', import.meta.url)))));
 const view = { x: -600, y: 1380, width: 240, height: 140 };
+const portal = { x: -950, y: 2518, width: 400, height: 225 };
+const middle = { x: -17920, width: 35840 };
+const sidecar = { url: 'https://daily.test/liquid-mask.bin', bytes: 123, sha256: 'a'.repeat(64) };
+function wet(mask: typeof view & { pixels: Uint8Array }, x: number, y: number) {
+  return x >= mask.x && x < mask.x + mask.width && y >= mask.y && y < mask.y + mask.height
+    ? mask.pixels[(y - mask.y) * mask.width + x - mask.x] : 0;
+}
 beforeEach(() => {
   vi.clearAllMocks();
-  io.paint.mockImplementation(async (bounds: any) => {
-    const pixels = new Uint8Array(bounds.width * bounds.height); water.paint(pixels, bounds); return pixels;
+  io.solving = false;
+  io.paint.mockImplementation(async (bounds: typeof view, [{ url }]) => {
+    const pixels = new Uint8Array(bounds.width * bounds.height);
+    if (url === sidecar.url) {
+      // Simulate a sidecar overlapping the lower pool, including its dry holes.
+      if (bounds.y === 1280) for (let y = 1402; y < 1480; y++)
+        pixels.fill(255, (y - bounds.y) * bounds.width - 512 - bounds.x, (y - bounds.y) * bounds.width - 388 - bounds.x);
+      else pixels[(2640 - bounds.y) * bounds.width - 759 - bounds.x] = 255;
+    } else (url.includes('static-mask.bin.gz') ? captured : water).paint(pixels, bounds);
+    return pixels;
   });
   io.crop.mockImplementation(async (bounds: any, pixels: Uint8Array, exclusions: any) => cropLiquidMask(pixels, bounds, exclusions));
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('Holy Mountain water source', () => {
-  it('returns the same complete water mask for live, old baked and sidecar-equipped maps, without generation or sidecar requests', async () => {
+  it('keeps the exact lower pool, including dry holes, on static and old/new baked maps', async () => {
     const masks = [];
-    for (const extras of [{ live: { seed: 42, scenes: [], loadScene: vi.fn() } },
-      { baked: [{ pw: 0 }] }, { baked: [{ pw: 0, liquidMask: { url: 'https://daily.test/liquid-mask.bin' } }] }]) {
-      const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions: () => [], ...extras });
+    for (const baked of [undefined, [middle], [{ ...middle, liquidMask: sidecar }]]) {
+      const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions: () => [], baked });
       const mask = await provider.prepare(view, new AbortController().signal);
       expect(mask).toMatchObject({ complete: true, coverage: expect.objectContaining({ x: -768, y: 1280 }) });
       masks.push(mask); provider.destroy();
     }
     expect(masks[0]).toEqual(masks[1]); expect(masks[1]).toEqual(masks[2]);
     expect(io.live).not.toHaveBeenCalled();
-    for (const [, sources] of io.paint.mock.calls) {
+    expect(io.paint).toHaveBeenCalledTimes(4);
+    for (const [, sources] of io.paint.mock.calls.slice(0, 3)) {
       expect(sources).toHaveLength(1);
       expect(sources[0]).toMatchObject({ url: expect.stringContaining('holy-mountain-water.bin.gz'), bytes: expect.any(Number),
         sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
@@ -56,15 +74,42 @@ describe('Holy Mountain water source', () => {
   });
   it.each([
     { x: -500, y: 1300, width: 30, height: 20 }, // same aligned block, water still outside view
-    { x: 585, y: 984, width: 367, height: 240 }, // upper basin and portal cup
     { x: 526, y: 1943, width: 200, height: 200 }, // generated liquid
-    { x: -4096, y: 13312, width: 512, height: 512 }, // lava lake
-    { x: -14848, y: 512, width: 512, height: 512 }, // captured lake
-  ])('does no mask IO for other liquids at $x,$y', async bounds => {
+  ])('does no mask IO for unrelated central views at $x,$y', async bounds => {
     const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions: () => [] });
     expect(await provider.prepare(bounds, new AbortController().signal)).toBeNull();
     expect(io.paint).not.toHaveBeenCalled(); expect(io.live).not.toHaveBeenCalled();
     provider.destroy(); expect(io.destroy).not.toHaveBeenCalled();
+  });
+  it('uses the reviewed regular portal, cup, oil basin and distant lakes only after opening', async () => {
+    const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions: () => [] });
+    const signal = new AbortController().signal;
+    expect(await provider.prepare(portal, signal, undefined, true)).toBeNull();
+    expect(io.paint).not.toHaveBeenCalled();
+    const mask = (await provider.prepare(portal, signal))!;
+    expect(io.paint.mock.calls[0][1][0]).toMatchObject({ url: expect.stringContaining('static-mask.bin.gz'),
+      bytes: 435258, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect([2544, 2550, 2580, 2640, 2740].map(y => wet(mask, -760, y))).toEqual([0, 255, 255, 0, 255]);
+    const oil = (await provider.prepare({ x: 585, y: 984, width: 367, height: 240 }, signal))!;
+    expect([1008, 1010, 1198, 1199].map(y => wet(oil, 759, y))).toEqual([0, 255, 0, 0]);
+    expect(wet(oil, 776, 1199)).toBe(255);
+    for (const [x, y] of [[-4096, 13312], [-14848, 512]])
+      expect(await provider.prepare({ x, y, width: 512, height: 512 }, signal)).not.toBeNull();
+    provider.destroy();
+  });
+  it('removes only unpreserved baked overlaps, loading each visible sidecar once', async () => {
+    const signal = new AbortController().signal;
+    for (const liquidMask of [undefined, sidecar, { ...sidecar, preservesCapturedFluids: true }]) {
+      const placement = { ...middle, liquidMask };
+      const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions: () => [],
+        baked: [placement, placement, { x: 17920, width: 35840, liquidMask: { ...sidecar, url: 'other-world' } }] });
+      const mask = (await provider.prepare(portal, signal))!;
+      expect(wet(mask, -760, 2550)).toBe(liquidMask && 'preservesCapturedFluids' in liquidMask ? 255 : 0);
+      expect(wet(mask, -760, 2580)).toBe(255);
+      expect(wet(mask, -759, 2640)).toBe(liquidMask ? 255 : 0);
+      provider.destroy();
+    }
+    expect(io.paint).toHaveBeenCalledTimes(5);
   });
   it('does no mask IO for unsupported base maps', async () => {
     const provider = new LiquidMaskProvider({ capture: null, exclusions: () => [] });
@@ -99,6 +144,59 @@ describe('generated liquid windows', () => {
   const generated = () => ({ seed: 1152407443, scenes: [], loadScene: vi.fn() });
   const camera = { x: -430, y: 1909, width: 850, height: 436 };
   type Block = { bounds: typeof view; pixels: Uint8Array };
+  it('keeps the full view when GPU tile rounding alone would drop the material pass', async () => {
+    io.solving = true;
+    const lab = { x: -4698, y: 47, width: 2184, height: 1090 };
+    const points = [[lab.x, lab.y], [-4096, 256], [lab.x + lab.width - 1, lab.y + lab.height - 1]];
+    const paintBlocks = async (blocks: (Block & { cells: Uint16Array })[]) => {
+      for (const { bounds: b, pixels, cells } of blocks) for (const [x, y] of points) {
+        if (x < b.x || x >= b.x + 256 || y < b.y || y >= b.y + 256) continue;
+        const i = (y - b.y) * 256 + x - b.x;
+        pixels[i] = 255;
+        cells[i] = 42;
+      }
+      return true;
+    };
+    io.live.mockResolvedValue({ preview: async () => true, paintBlocks, stats: () => ({}) });
+    io.settle.mockResolvedValue(undefined);
+    const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [] });
+    const mask = (await provider.prepare(lab, new AbortController().signal))!;
+    const [b, cells] = io.settle.mock.calls[0];
+    expect((b.width + 2) * (b.height + 2)).toBeLessThanOrEqual(3_000_000);
+    for (const [x, y] of points) {
+      expect(cells[(y - b.y) * b.width + x - b.x]).toBe(42);
+      expect(wet(mask, x, y)).toBe(255);
+    }
+    provider.destroy();
+  });
+  it('adds the captured portal after the solve, without changing cached live edits or marker holes', async () => {
+    io.solving = true;
+    const upper = { ...portal, height: 132 }; // Keep lower rooms outside the solver margin.
+    const signal = new AbortController().signal;
+    const preview = vi.fn(async () => true);
+    io.live.mockResolvedValue({ preview, paintBlocks: async () => true, wet: (id: number) => id === 2 ? 255 : 0, stats: () => ({}) });
+    io.settle.mockImplementation(async (bounds: typeof view) => ({
+      pages: Uint16Array.of(1), edits: Uint32Array.of((2 << 22) | ((2640 - bounds.y) * bounds.width - 759 - bounds.x)),
+    }));
+    let holes: typeof view[] = [];
+    const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', generated, exclusions: () => holes });
+    expect(await provider.prepare(upper, signal, undefined, true)).toBeNull();
+    expect(io.paint).not.toHaveBeenCalled();
+    expect(provider.readyFor(upper)).toBe(true);
+    const progress = vi.fn();
+    const mask = (await provider.prepare(upper, signal, progress))!;
+    expect(progress.mock.calls[0][0]).toMatchObject({ x: -759, y: 2640, width: 1, height: 1, complete: false });
+    expect(wet(mask, -760, 2550)).toBe(255);
+    expect(wet(mask, -759, 2640)).toBe(255);
+    holes = [{ x: -760, y: 2550, width: 2, height: 91 }];
+    const cut = (await provider.prepare(upper, signal))!;
+    expect(wet(cut, -760, 2550) + wet(cut, -759, 2640)).toBe(0);
+    holes = [];
+    io.paint.mockRejectedValueOnce(new Error('unavailable'));
+    expect(await provider.prepare(upper, signal)).toMatchObject({ x: -759, y: 2640, width: 1, height: 1, complete: false });
+    expect(io.settle).toHaveBeenCalledOnce();
+    provider.destroy();
+  });
   it('restores matching wet cells and pages on return, and discards them with the generation', async () => {
     const preview = vi.fn(async (_: typeof view, pages: Uint16Array) => !!pages);
     const paintBlocks = vi.fn(async () => true);

@@ -12,9 +12,13 @@ type SavedWindow = { pages: Uint16Array; edits: number; pixels: Uint8Array | nul
 const SAVED_BYTES = 4 * 1024 * 1024;
 const windowKey = (b: MaskBounds) => [b.x, b.y, b.width, b.height].join(',');
 
-function copyBlock(target: Raster, block: Raster, width: number, at: number) {
-  for (let i = 0; i < BLOCK * BLOCK; i += BLOCK, at += width)
-    target.set(block.subarray(i, i + BLOCK), at);
+function copyBlock(target: Raster, block: Raster, bounds: MaskBounds, x: number, y: number) {
+  const dx = x - bounds.x, dy = y - bounds.y;
+  const left = Math.max(0, -dx), right = Math.min(BLOCK, bounds.width - dx);
+  const top = Math.max(0, -dy), bottom = Math.min(BLOCK, bounds.height - dy);
+  let at = (dy + top) * bounds.width + dx + left;
+  for (let row = top; row < bottom; row++, at += bounds.width)
+    target.set(block.subarray(row * BLOCK + left, row * BLOCK + right), at);
 }
 
 /** Lazily owned by one generated overlay. Keep dry entries too, so neither
@@ -106,13 +110,12 @@ export class LiveMaskWindow {
     const cells = preview && new Uint16Array(bounds.width * bounds.height);
     let pixels: Uint8Array | null = null;
     const copy = (x: number, y: number, tile: Uint8Array | null, codes?: Uint16Array) => {
-      const at = (y - bounds.y) * bounds.width + x - bounds.x;
-      if (tile) copyBlock(pixels ??= new Uint8Array(bounds.width * bounds.height), tile, bounds.width, at);
-      if (codes && cells) copyBlock(cells, codes, bounds.width, at);
+      if (tile) copyBlock(pixels ??= new Uint8Array(bounds.width * bounds.height), tile, bounds, x, y);
+      if (codes && cells) copyBlock(cells, codes, bounds, x, y);
     };
     const missing: MaskBounds[] = [];
-    for (let y = bounds.y; y < bounds.y + bounds.height; y += BLOCK)
-      for (let x = bounds.x; x < bounds.x + bounds.width; x += BLOCK) {
+    for (let y = Math.floor(bounds.y / BLOCK) * BLOCK; y < bounds.y + bounds.height; y += BLOCK)
+      for (let x = Math.floor(bounds.x / BLOCK) * BLOCK; x < bounds.x + bounds.width; x += BLOCK) {
         if (domain && (x < domain.x || x >= domain.x + domain.width || y < domain.y || y >= domain.y + domain.height)) continue;
         const key = x + ',' + y, tile = this.tiles.get(key);
         if (tile === undefined) missing.push({ x, y, width: BLOCK, height: BLOCK });

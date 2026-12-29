@@ -2,6 +2,9 @@ import { LiquidMaskWorkerClient, takeOpeningWorker } from './mask-worker-client'
 import type { ViewLiquidMask } from './mask-worker-client';
 import { assertMaskBounds, type MaskBounds } from './mask-index';
 import { liquidBoundsContain } from './geometry';
+import { clearCapturedFluids } from './captured-reservations';
+import type { BakedDziPlacement } from '../telescope/baked-dzi-loader';
+import type { MaskAsset } from './mask-worker';
 import type { LiveLiquidInput } from './live-source';
 import type { LiveMaskWindow } from './live-mask-window';
 import { settleMaterials } from './simulation/mode';
@@ -9,6 +12,7 @@ import type { DynamicMapName } from '../data_sources/tile_data';
 import { artifact as regularAsset, pools as regularPools } from './holy-mountain-water.json';
 import { artifact as plusAsset, pools as plusPools } from './holy-mountain-water-ng-plus.json';
 import { artifact as nightmareAsset, pools as nightmarePools } from './holy-mountain-water-nightmare.json';
+import { artifact as staticAsset } from './static-sources.json';
 
 const masks = {
   'dynamic-main-branch': { artifact: regularAsset, pools: regularPools, url: new URL('./assets/holy-mountain-water.bin.gz', import.meta.url).href },
@@ -18,27 +22,33 @@ const masks = {
 const BLOCK = 256;
 const MAX_LIVE_PIXELS = 48 * BLOCK * BLOCK; // At most 3 MiB for a live mask, including edge padding.
 
-function aligned(view: MaskBounds, pad = 0) {
-  const x = Math.floor((view.x - pad) / BLOCK) * BLOCK;
-  const y = Math.floor((view.y - pad) / BLOCK) * BLOCK;
-  return { x, y, width: Math.ceil((view.x + view.width + pad - x) / BLOCK) * BLOCK,
-    height: Math.ceil((view.y + view.height + pad - y) / BLOCK) * BLOCK };
+function aligned(view: MaskBounds, pad = 0, step = BLOCK) {
+  const x = Math.floor((view.x - pad) / step) * step;
+  const y = Math.floor((view.y - pad) / step) * step;
+  return { x, y, width: Math.ceil((view.x + view.width + pad - x) / step) * step,
+    height: Math.ceil((view.y + view.height + pad - y) / step) * step };
 }
 
 export function fitsLiveWindow(view: MaskBounds) {
-  const { width, height } = aligned(view);
+  const { width, height } = windowFor(view, settleMaterials).bounds;
   return width * height <= MAX_LIVE_PIXELS;
 }
 
-// A pile on a block seam needs its off-screen support. Don't promise reuse
-// of the outer margin itself, or a small pan could expose a truncated pile.
+// Keep offscreen support for pools and piles. A 4K viewport can fit in the
+// solver yet exceed its budget when rounded out to full GPU read blocks.
+// Trim the assembly to page boundaries, keeping the original tiles reusable.
 function windowFor(view: MaskBounds, settle: boolean) {
   if (settle) {
-    const pad = 64;
-    const bounds = aligned(view, pad);
-    if ((bounds.width + 2) * (bounds.height + 2) <= 3_000_000) {
-      return { bounds, coverage: { x: bounds.x + pad, y: bounds.y + pad,
-        width: bounds.width - pad * 2, height: bounds.height - pad * 2 } };
+    for (const pad of [128, 96, 64, 32, 16, 0]) {
+      const outer = aligned(view, pad);
+      if (outer.width * outer.height > 64 * BLOCK * BLOCK) continue;
+      for (const step of [BLOCK, 64, 16]) {
+        const bounds = step === BLOCK ? outer : aligned(view, pad, step);
+        if ((bounds.width + 2) * (bounds.height + 2) <= 3_000_000) {
+          return { bounds, coverage: { x: bounds.x + pad, y: bounds.y + pad,
+            width: bounds.width - pad * 2, height: bounds.height - pad * 2 } };
+        }
+      }
     }
   }
   const bounds = aligned(view);
@@ -46,8 +56,44 @@ function windowFor(view: MaskBounds, settle: boolean) {
 }
 export interface LiquidMaskInputs {
   capture: DynamicMapName | null;
+  baked?: readonly Pick<BakedDziPlacement, 'x' | 'width' | 'liquidMask'>[];
   generated?(): LiveLiquidInput | undefined;
   exclusions(bounds: MaskBounds): readonly MaskBounds[];
+}
+
+// Skip the large regular capture for the usual dry central cameras. In this
+// strip only altar tops/cups and the separately loaded lower pools are wet.
+// The six altar bands run from 15 px above the biome edge to 192 px below.
+function needsStaticMask({ x, y, width, height }: MaskBounds) {
+  if (y + height <= -5632 || y >= 41984 || x + width <= -53760 || x >= 53760) return false;
+  if (x < -2560 || x + width > 2048 || y < (x >= -1024 ? 0 : 179) || y + height > 12288) return true;
+  return [1024, 2560, 4608, 6144, 8192, 10240].some(edge => y < edge + 192 && y + height > edge - 15);
+}
+
+const staticMask = { url: new URL('./assets/static-mask.bin.gz', import.meta.url).href,
+  bytes: staticAsset.bytes, sha256: staticAsset.sha256 };
+
+function merge(target: Uint8Array, source: Uint8Array) {
+  // Complete worker/window buffers, one bitwise union per four pixels.
+  const words = source.length >>> 2;
+  const out = new Uint32Array(target.buffer, target.byteOffset, words);
+  const input = new Uint32Array(source.buffer, source.byteOffset, words);
+  for (let i = 0; i < words; i++) out[i] |= input[i];
+  for (let i = words * 4; i < source.length; i++) target[i] |= source[i];
+}
+
+// An authoritative pool rectangle includes its dry cutouts too.
+function applyPools(pools: readonly MaskBounds[], bounds: MaskBounds, target: Uint8Array | Uint16Array, restore?: Uint8Array) {
+  for (const pool of pools) {
+    const left = Math.max(0, pool.x - bounds.x), right = Math.min(bounds.width, pool.x + pool.width - bounds.x);
+    const bottom = Math.min(bounds.height, pool.y + pool.height - bounds.y);
+    if (right <= left) continue;
+    for (let row = Math.max(0, pool.y - bounds.y); row < bottom; row++) {
+      const start = row * bounds.width;
+      if (restore) target.set(restore.subarray(start + left, start + right), start + left);
+      else target.fill(0, start + left, start + right);
+    }
+  }
 }
 
 /** Captured pools also work on static and published maps. Only a generated
@@ -59,6 +105,7 @@ export class LiquidMaskProvider {
   // before markers exist. Animation masks must use the final marker cutouts.
   private settled?: { bounds: MaskBounds; coverage: MaskBounds; pixels: Uint8Array | null };
   private generatedPending = false;
+  private loaded = new Set<string>();
   private destroyed = false;
   private preparations = 0;
   private lastPrepareMs = 0;
@@ -88,24 +135,81 @@ export class LiquidMaskProvider {
     return this.live?.clearPreview(signal);
   }
 
+  // The opening solve and its cache contain only generated data and the small
+  // authoritative pools. Supplemental masks belong to the animation crop.
+  private async compose(view: MaskBounds, bounds: MaskBounds, coverage: MaskBounds, primary: Uint8Array | null,
+    signal: AbortSignal, complete: boolean, onProgress?: (mask: ViewLiquidMask) => void) {
+    const assets = new Map<string, MaskAsset>();
+    if (this.inputs.capture === 'dynamic-main-branch') {
+      if (needsStaticMask(view)) assets.set(staticMask.url, staticMask);
+      else if (needsStaticMask(coverage)) coverage = view;
+    }
+    const baked = this.inputs.baked?.filter(p => p.x < bounds.x + bounds.width && p.x + p.width > bounds.x) ?? [];
+    for (const { liquidMask, x, width } of baked) if (liquidMask) {
+      if (x < view.x + view.width && x + width > view.x) assets.set(liquidMask.url, liquidMask);
+      else coverage = view;
+    }
+    if (!primary && !assets.size) return null;
+    // A newer camera can replace this.settled while the asset is loading.
+    // The old window may still be owned by the live mask cache.
+    const retained = primary && this.settled?.pixels === primary;
+    const worker = this.worker ??= new LiquidMaskWorkerClient();
+    if (primary && onProgress && [...assets.keys()].some(url => !this.loaded.has(url))) {
+      const partial = await worker.crop(bounds, primary.slice(), this.inputs.exclusions(bounds), signal);
+      signal.throwIfAborted();
+      if (this.destroyed) return null;
+      if (partial) onProgress({ ...partial, complete: false });
+    }
+    let extra: Uint8Array | undefined;
+    for (const asset of assets.values()) {
+      let pixels: Uint8Array;
+      try {
+        pixels = await worker.paint(bounds, [asset], signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (this.destroyed || (error as Error)?.name === 'AbortError') return null;
+        // A missing sidecar must not take away the other verified sources.
+        this.loaded.delete(asset.url);
+        complete = false;
+        continue;
+      }
+      signal.throwIfAborted();
+      if (this.destroyed) return null;
+      this.loaded.add(asset.url);
+      if (asset === staticMask && baked.length)
+        clearCapturedFluids(pixels, bounds, baked.filter(p => !p.liquidMask?.preservesCapturedFluids));
+      if (extra) merge(extra, pixels);
+      else extra = pixels;
+    }
+    if (extra && primary) {
+      if (this.inputs.capture) applyPools(masks[this.inputs.capture].pools, bounds, extra);
+      merge(extra, primary);
+    }
+    // crop transfers its buffer and cuts marker holes. Never give it a
+    // retained window or mutate one when adding the supplemental sources.
+    const pixels = extra ?? (retained ? primary.slice() : primary);
+    if (!pixels) return null;
+    const mask = await worker.crop(bounds, pixels, this.inputs.exclusions(bounds), signal);
+    signal.throwIfAborted();
+    return mask && !this.destroyed ? { ...mask, coverage, complete } : null;
+  }
+
   async prepare(view: MaskBounds, signal: AbortSignal, onProgress?: (mask: ViewLiquidMask) => void, opening = false): Promise<ViewLiquidMask | null> {
     signal.throwIfAborted();
-    if (this.destroyed || (!this.inputs.capture && !this.inputs.generated)) return null;
+    if (this.destroyed || (!this.inputs.capture && !this.inputs.generated && !this.inputs.baked?.some(p => p.liquidMask))) return null;
     if (this.settled && this.readyFor(view)) {
       const { pixels, bounds, coverage } = this.settled;
-      if (!pixels || opening) return null;
-      const mask = await this.worker!.crop(bounds, pixels.slice(), this.inputs.exclusions(bounds), signal);
-      signal.throwIfAborted();
-      return mask && !this.destroyed ? { ...mask, coverage, complete: true } : null;
+      return opening ? null : this.compose(view, bounds, coverage, pixels, signal, true, onProgress);
     }
     this.settled = undefined;
     const started = performance.now();
     const { bounds, coverage } = windowFor(view, !!this.inputs.generated && settleMaterials);
-    const { x, y } = bounds;
     assertMaskBounds(bounds); this.preparations++;
     const generated = bounds.width * bounds.height <= MAX_LIVE_PIXELS ? this.inputs.generated : undefined;
     const asset = this.inputs.capture && masks[this.inputs.capture];
-    const area = generated ? bounds : view;
+    const supplemental = !opening && (this.inputs.baked?.some(p => p.liquidMask) ||
+      (this.inputs.capture === 'dynamic-main-branch' && needsStaticMask(view)));
+    const area = generated || supplemental ? bounds : view;
     const pools = asset?.pools.filter(pool => pool.x < area.x + area.width && pool.y < area.y + area.height &&
       pool.x + pool.width > area.x && pool.y + pool.height > area.y) ?? [];
     this.generatedPending = false;
@@ -115,16 +219,17 @@ export class LiquidMaskProvider {
       await this.live.clearPreview(signal);
       signal.throwIfAborted();
     }
-    if (!generated && !pools.length) return null;
+    if (!generated && !pools.length && !supplemental) return null;
     const worker = () => this.worker ??= new LiquidMaskWorkerClient();
     const fixed = asset && pools.length ? await worker().paint(bounds,
       [{ url: asset.url, bytes: asset.artifact.bytes, sha256: asset.artifact.sha256 }], signal) : null;
     signal.throwIfAborted();
     let pixels = fixed;
     if (generated) {
-      if (fixed && onProgress && !this.live) {
+      if (!opening && fixed && onProgress && !this.live) {
         const partial = await worker().crop(bounds, fixed.slice(), this.inputs.exclusions(bounds), signal);
         signal.throwIfAborted();
+        if (this.destroyed) return null;
         if (partial) onProgress({ ...partial, complete: false });
       }
       try {
@@ -137,44 +242,32 @@ export class LiquidMaskProvider {
         }
         // Keep every captured pool rectangle out of the simulation, including
         // dry holes. Restore its exact wet mask after any generated edits.
-        const captured = (target: Uint8Array | Uint16Array, restore?: Uint8Array) => {
-          for (const pool of pools) {
-            const left = Math.max(0, pool.x - x), right = Math.min(bounds.width, pool.x + pool.width - x);
-            const bottom = Math.min(bounds.height, pool.y + pool.height - y);
-            for (let row = Math.max(0, pool.y - y); row < bottom; row++) {
-              const start = row * bounds.width;
-              if (restore) target.set(restore.subarray(start + left, start + right), start + left);
-              else target.fill(0, start + left, start + right);
-            }
-          }
-        };
         const live = await this.live?.read(bounds, signal, cells => {
-          if (fixed) captured(cells);
+          if (fixed) applyPools(pools, bounds, cells);
           return worker().settle(bounds, cells, signal);
         }, opening);
         signal.throwIfAborted();
         if (this.destroyed) return null;
         this.generatedPending = live === undefined;
         if (live) {
-          if (fixed) captured(live, fixed);
-          pixels = live;
+          pixels = fixed ? live.slice() : live;
+          if (fixed) applyPools(pools, bounds, pixels, fixed);
         }
       } catch (error) {
         signal.throwIfAborted();
         if (this.destroyed || (error as Error)?.name === 'AbortError') return null;
         // A missing optional GPU read must leave captured water usable.
-        if (!fixed) throw error;
+        if (!fixed && !supplemental) throw error;
+        this.generatedPending = true;
       }
     }
     if (generated && settleMaterials && this.live?.settled && !this.generatedPending)
       this.settled = { pixels, bounds, coverage };
-    if (!pixels || opening) { this.lastPrepareMs = performance.now() - started; return null; }
-    if (this.settled) pixels = pixels.slice();
-    const mask = await worker().crop(bounds, pixels, this.inputs.exclusions(bounds), signal);
-    signal.throwIfAborted(); this.lastPrepareMs = performance.now() - started;
     // Do not reuse a wide, capture-only crop when zooming in to a live view.
     const complete = !this.inputs.generated || (!!generated && !this.generatedPending);
-    return mask && !this.destroyed ? { ...mask, coverage, complete } : null;
+    const mask = opening ? null : await this.compose(view, bounds, coverage, pixels, signal, complete, onProgress);
+    this.lastPrepareMs = performance.now() - started;
+    return mask;
   }
   stats() { return { preparations: this.preparations, capturedMask: this.inputs.capture !== null, capture: this.inputs.capture,
     generatedPending: this.generatedPending, ...this.live?.stats(), lastPrepareMs: this.lastPrepareMs }; }
