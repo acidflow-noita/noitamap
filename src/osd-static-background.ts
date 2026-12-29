@@ -1,4 +1,5 @@
 declare const OpenSeadragon: any;
+import { desktopInput } from './telescope/desktop-input';
 import type { FlightCamera } from './poi-flight';
 
 type Entry = { item: any; tile: any; bytes: number; recent?: boolean; secondary?: boolean };
@@ -186,6 +187,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   let releaseOverview: (() => void) | undefined;
   let restoring = false;
   let wideOpening = false;
+  const desktop = typeof navigator !== 'undefined' && desktopInput(navigator);
   const navbar = document.querySelector('.mapNavbar[data-navbar-loading]');
   if (navbar && typeof MutationObserver !== 'undefined') {
     const events = ['pointerdown', 'wheel', 'keydown', 'touchstart'];
@@ -240,7 +242,11 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       const wide = releaseOverview && !mask && (item.source.__staticBackground || item.source.__bakedDzi) &&
         tile.level === item.source.getClosestLevel() + 3;
       if (wide) wideOpening = true;
-      if (mask ? masks >= 4 : captures >= (wide ? 96 : 8) && !pinned.has(tile)) continue;
+      // If OSD sees gaps in the opening detail it queues intermediate
+      // levels across the same area. Start up to one desktop loader batch
+      // of visible tiles first. Leave interactive and mobile budgets alone.
+      const limit = wide ? 96 : desktop && releaseOverview && item.source.__staticBackground ? 16 : 8;
+      if (mask ? masks >= 4 : captures >= limit && !pinned.has(tile)) continue;
       destination.delete(tile);
       if (!tile.exists || tile.loaded || tile.loading || item._tryFindTileCacheRecord(tile)) continue;
       if (mask) masks++; else captures++;
