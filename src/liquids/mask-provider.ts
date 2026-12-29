@@ -73,6 +73,10 @@ export class LiquidMaskProvider {
     return !!this.settled && liquidBoundsContain(this.settled.coverage, view);
   }
 
+  canRestore(view: MaskBounds) {
+    return !!this.live?.canRestore(windowFor(view, true).bounds);
+  }
+
   snapshotReady(view: MaskBounds | null) {
     // A wide camera only shows the regular terrain. Never wait for a solve
     // it cannot request, but do wait for any old close-up patch to clear.

@@ -8,6 +8,9 @@ const BLOCK = 256;
 const CACHE_LIMIT = 64; // At most 4 MiB of unmasked pixels per active generation.
 type Source = Awaited<ReturnType<typeof createLiveLiquidSource>>;
 type Raster = Uint8Array | Uint16Array;
+type SavedWindow = { pages: Uint16Array; edits: number; pixels: Uint8Array | null; bytes: number };
+const SAVED_BYTES = 4 * 1024 * 1024;
+const windowKey = (b: MaskBounds) => [b.x, b.y, b.width, b.height].join(',');
 
 function copyBlock(target: Raster, block: Raster, width: number, at: number) {
   for (let i = 0; i < BLOCK * BLOCK; i += BLOCK, at += width)
@@ -22,6 +25,11 @@ export class LiveMaskWindow {
   // Only a renderer accepting edits retains native codes. Dry blocks can contain
   // powders, so they share the same LRU eviction as wet blocks (8 MiB max).
   private codes?: Map<string, Uint16Array>;
+  // Keep pages and the uncut wet mask together for this generation. Raw tiles alone would still
+  // require running gravity again on every return to a recent camera.
+  private saved = new Map<string, SavedWindow>();
+  private savedBytes = 0;
+  private cacheHits = 0;
   private previewEdits = 0;
   settled = false;
   private previewBounds?: MaskBounds;
@@ -30,6 +38,23 @@ export class LiveMaskWindow {
   private source?: Source;
   private disposed = false;
   constructor(private input: LiveLiquidInput) {}
+
+  canRestore(bounds: MaskBounds) { return this.saved.has(windowKey(bounds)); }
+
+  private remember(bounds: MaskBounds, frame: PreviewFrame, pixels: Uint8Array | null) {
+    const bytes = frame.pages.byteLength + (pixels?.byteLength ?? 0);
+    if (bytes > SAVED_BYTES) return;
+    const key = windowKey(bounds);
+    this.savedBytes -= this.saved.get(key)?.bytes ?? 0;
+    this.saved.delete(key);
+    while (this.savedBytes + bytes > SAVED_BYTES || this.saved.size >= 4) {
+      const oldest = this.saved.keys().next().value!;
+      this.savedBytes -= this.saved.get(oldest)!.bytes;
+      this.saved.delete(oldest);
+    }
+    this.saved.set(key, { pages: frame.pages, edits: frame.edits.length, pixels, bytes });
+    this.savedBytes += bytes;
+  }
 
   async clearPreview(signal: AbortSignal) {
     const bounds = this.previewBounds;
@@ -55,7 +80,29 @@ export class LiveMaskWindow {
     if (!source) { this.pending = undefined; return undefined; }
     const { bounds: domain } = this.input;
     const { preview } = source;
-    if (preview) this.codes ??= new Map();
+    if (preview) {
+      const key = windowKey(bounds), cached = this.saved.get(key);
+      if (cached) {
+        // A GPU upload can fail on context loss. Only expose its matching
+        // wet mask once the original material pages are active again.
+        this.previewBounds = bounds;
+        const applied = await preview(bounds, cached.pages, signal).catch(error => {
+          if ((error as Error)?.name === 'AbortError') throw error;
+          return false;
+        });
+        check();
+        this.saved.delete(key);
+        if (applied) {
+          this.saved.set(key, cached);
+          this.previewEdits = cached.edits;
+          this.settled = true;
+          this.cacheHits++;
+          return cached.pixels;
+        }
+        this.savedBytes -= cached.bytes;
+      }
+      this.codes ??= new Map();
+    }
     const cells = preview && new Uint16Array(bounds.width * bounds.height);
     let pixels: Uint8Array | null = null;
     const copy = (x: number, y: number, tile: Uint8Array | null, codes?: Uint16Array) => {
@@ -75,8 +122,8 @@ export class LiveMaskWindow {
         }
       }
     if (!missing.length && !cells) return pixels;
-    // At startup group the draws behind one GPU fence. During navigation
-    // keep batches small so an input event can preempt the next pair.
+    // After a gesture, submit at most one contiguous GPU strip per batch.
+    // The next strip remains cancellable. Keep mask-only fallback reads small.
     const distance = (b: MaskBounds) => (b.x + (BLOCK - bounds.width) / 2 - bounds.x) ** 2 +
       (b.y + (BLOCK - bounds.height) / 2 - bounds.y) ** 2;
     missing.sort((a, b) => distance(a) - distance(b));
@@ -86,7 +133,7 @@ export class LiveMaskWindow {
       check();
       const first = missing.shift()!;
       const batch = [first];
-      const limit = opening && preview ? OPENING_MATERIAL_BLOCKS : 2;
+      const limit = preview ? (opening ? OPENING_MATERIAL_BLOCKS : 8) : 2;
       for (let i = 0; i < missing.length && batch.length < limit;) {
         if (plane(missing[i]) === plane(first)) batch.push(missing.splice(i, 1)[0]);
         else i++;
@@ -140,6 +187,7 @@ export class LiveMaskWindow {
         if (wet) pixels ??= new Uint8Array(bounds.width * bounds.height);
         if (pixels) pixels[word & 0x3fffff] = wet;
       }
+      if (applied && frame) this.remember(bounds, frame, pixels);
     }
     return pixels;
   }
@@ -148,8 +196,14 @@ export class LiveMaskWindow {
     let cachedBytes = 0;
     for (const tile of this.tiles.values()) cachedBytes += tile?.byteLength ?? 0;
     return { cachedBlocks: this.tiles.size, cachedBytes, liveReady: !!this.source, ...this.source?.stats(),
-      ...(this.codes && { cachedCellBytes: this.codes.size * BLOCK * BLOCK * 2, previewEdits: this.previewEdits }) };
+      ...(this.codes && { cachedCellBytes: this.codes.size * BLOCK * BLOCK * 2, previewEdits: this.previewEdits,
+        cacheHits: this.cacheHits, savedPreviewBytes: this.savedBytes }) };
   }
 
-  destroy() { this.disposed = true; this.tiles.clear(); this.codes?.clear(); this.source = this.pending = undefined; }
+  destroy() {
+    this.disposed = true;
+    this.tiles.clear(); this.codes?.clear();
+    this.saved.clear(); this.savedBytes = 0;
+    this.source = this.pending = undefined;
+  }
 }

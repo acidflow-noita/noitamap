@@ -14,11 +14,14 @@ const IMAGE_CHANGES = ['opacity-change', 'bounds-change', 'clip-change', 'compos
 const FRAME_INTERVAL = 1000 / 30;
 const REFRESH_DELAY = 16;
 const LIVE_SETTLE_DELAY = 180;
+// A completed animation already signaled rest. Allow three frames for a
+// follow-on gesture without adding the full input debounce a second time.
+const FINISHED_SETTLE_DELAY = 50;
 const CONTENT_REFRESH_DELAY = 160;
 interface ReadyFrame { key: string; camera: CameraMatrix; mask: ViewLiquidMask; signal: AbortSignal }
 interface PresentedFrame { key: string; camera: CameraMatrix; crop: MaskBounds }
 export interface LiquidOverlayDeps {
-  provider: Pick<LiquidMaskProvider, 'prepare' | 'stats' | 'destroy'> & Partial<Pick<LiquidMaskProvider, 'clearPreview' | 'readyFor' | 'snapshotReady'>>;
+  provider: Pick<LiquidMaskProvider, 'prepare' | 'stats' | 'destroy'> & Partial<Pick<LiquidMaskProvider, 'clearPreview' | 'readyFor' | 'snapshotReady' | 'canRestore'>>;
   renderer(canvas: HTMLCanvasElement): Pick<LiquidRenderer, 'setSource' | 'render' | 'stats' | 'dispose'>;
   bitmap: typeof createImageBitmap;
 }
@@ -160,7 +163,7 @@ export class LiquidOverlay {
     if (this.presented) this.lastMovement = performance.now();
     this.reproject(camera);
     this.cameraKey = key;
-    // Live queries share the terrain queue. Retire their unfinished pair on
+    // Live queries share the terrain queue. Retire their unfinished batch on
     // any movement, preserving completed blocks and the presented crop.
     const pendingRegion = this.preparingBounds ?? this.ready?.mask.coverage ?? this.ready?.mask;
     if ((this.generated && this.preparing) || (pendingRegion && !liquidBoundsOverlap(pendingRegion, bounds))) this.resetPending();
@@ -185,17 +188,17 @@ export class LiquidOverlay {
     const camera = this.camera(), bounds = liquidViewBounds(camera.matrix, camera.width, camera.height, this.zoomActive)!;
     if (this.ready && this.presented?.key !== camera.key) this.requestCapture();
     if (!this.covers(bounds) || this.provider.stats().generatedPending) {
-      if (this.generated) this.schedulePreparation(bounds);
+      if (this.generated && !this.provider.canRestore?.(bounds)) this.schedulePreparation(bounds, true);
       else void this.prepare();
     } else if (this.captureRequested) this.osd.forceRedraw();
   };
-  private schedulePreparation(bounds?: MaskBounds) {
+  private schedulePreparation(bounds?: MaskBounds, finished = false) {
     if (this.timer !== undefined || this.preparing === this.controller.signal) return;
     const needsReadback = this.generated && !(bounds && this.provider.readyFor?.(bounds));
     this.timer = setTimeout(() => {
       this.timer = undefined;
       if (!this.generated || !this.osd.isAnimating?.()) void this.prepare();
-    }, needsReadback ? LIVE_SETTLE_DELAY : REFRESH_DELAY);
+    }, !needsReadback ? REFRESH_DELAY : finished ? FINISHED_SETTLE_DELAY : LIVE_SETTLE_DELAY);
   }
   private requestExposedPixels(camera: ReturnType<LiquidOverlay['camera']>) {
     if (!this.ready || this.ready.signal.aborted) return;

@@ -9,6 +9,7 @@ vi.mock('../src/liquids/mask-worker-client', () => ({ LiquidMaskWorkerClient: cl
 } }));
 vi.mock('../src/liquids/live-source', () => ({ createLiveLiquidSource: io.live }));
 import { LiquidMaskProvider } from '../src/liquids/mask-provider';
+import { LiveMaskWindow } from '../src/liquids/live-mask-window';
 
 const water = new LiquidMaskIndex(decodeLiquidMask(gunzipSync(readFileSync(
   new URL('../src/liquids/assets/holy-mountain-water.bin.gz', import.meta.url)))));
@@ -98,6 +99,24 @@ describe('generated liquid windows', () => {
   const generated = () => ({ seed: 1152407443, scenes: [], loadScene: vi.fn() });
   const camera = { x: -430, y: 1909, width: 850, height: 436 };
   type Block = { bounds: typeof view; pixels: Uint8Array };
+  it('restores matching wet cells and pages on return, and discards them with the generation', async () => {
+    const preview = vi.fn(async (_: typeof view, pages: Uint16Array) => !!pages);
+    const paintBlocks = vi.fn(async () => true);
+    io.live.mockResolvedValue({ preview, paintBlocks, wet: () => 255, stats: () => ({}) });
+    const live = new LiveMaskWindow({ ...generated(), preview });
+    const signal = new AbortController().signal;
+    const area = { x: 0, y: 0, width: 256, height: 256 };
+    const settle = vi.fn(async () => ({ pages: Uint16Array.of(1), edits: Uint32Array.of((2 << 22) | 5) }));
+    await live.read(area, signal, settle);
+    await live.read({ ...area, x: 256 }, signal, settle);
+    await live.clearPreview(signal);
+    expect((await live.read(area, signal, settle))?.[5]).toBe(255);
+    expect(preview.mock.calls.at(-1)?.[1]).toBe(preview.mock.calls[0][1]);
+    expect(settle).toHaveBeenCalledTimes(2);
+    expect(paintBlocks).toHaveBeenCalledTimes(2);
+    live.destroy();
+    expect(live.canRestore(area)).toBe(false);
+  });
   it('queries only visible pairs, reuses dry blocks and reapplies marker exclusions', async () => {
     const paintBlocks = vi.fn(async (blocks: Block[]) => {
       for (const { bounds, pixels } of blocks) if (bounds.x === -256 && bounds.y === 2048)
