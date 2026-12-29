@@ -422,6 +422,14 @@ impl Window {
         true
     }
 
+    // Within this deposit a cleared site was already checked during
+    // collection or a previous move. Only this material and air can
+    // exchange places, and releases_neighbor keeps foreign grains pinned.
+    #[inline]
+    fn safe_step(&mut self, at: usize, id: u16) -> bool {
+        self.state[at] & (ORIGINAL | ENTERED) != 0 || self.safe(at, id, false)
+    }
+
     fn destination(
         &mut self,
         from: usize,
@@ -429,6 +437,7 @@ impl Window {
         grain: bool,
         moves: usize,
         sliding: bool,
+        wet_bank: bool,
     ) -> Result<Option<usize>, ()> {
         if !grain {
             return self.spill(from, id, moves);
@@ -450,17 +459,24 @@ impl Window {
                     continue;
                 }
                 self.tick()?;
-                if !self.safe(next, id, false) {
+                if !self.safe_step(next, id) {
                     return Ok(None);
                 }
                 if self.cells[next + w] != self.air || self.profiles[id as usize].viscosity >= 100.0
                 {
                     continue;
                 }
-                if !self.safe(next + w, id, false) {
+                if !self.safe_step(next + w, id) {
                     return Ok(None);
                 }
-                if self.can_roll(from, dir, next, id)
+                // Once a wet bank starts to collapse, an exposed grain can
+                // roll down its original bed. Holding a two-cell step here
+                // left an artificial dam between two connected reservoirs.
+                // Keep the dry angle of repose on newly deposited material.
+                let bed = next + 2 * w;
+                let loosened = wet_bank && moves > 0 && self.cells[bed] == id
+                    && self.state[bed] & ORIGINAL != 0;
+                if loosened || self.can_roll(from, dir, next, id)
                     || (sliding && self.steep_bed(from, dir, id).is_some())
                 {
                     to = next + w;
@@ -470,7 +486,7 @@ impl Window {
         }
         if to != from {
             loop {
-                if !self.safe(to, id, false) {
+                if !self.safe_step(to, id) {
                     return Ok(None);
                 }
                 if self.cells[to + w] != self.air {
@@ -801,9 +817,10 @@ impl Window {
         self.queue.extend_from_slice(&self.group);
         // Resolve wet outlets first. Keep the original crest-first order for
         // dry powders, where the sequence matters for the angle of repose.
-        let flowing = !grain || self.group.iter().any(|&i| {
+        let wet_bank = grain && self.group.iter().any(|&i| {
             self.neighbors(i).into_iter().any(|at| self.phase(self.cells[at]) == FLUID)
         });
+        let flowing = !grain || wet_bank;
         if flowing {
             self.queue.sort_unstable();
         } else {
@@ -830,7 +847,7 @@ impl Window {
                 continue;
             }
             self.state[from] = (self.state[from] & !3) | REST;
-            let Some(to) = self.destination(from, id, grain, moves, sliding)? else {
+            let Some(to) = self.destination(from, id, grain, moves, sliding, wet_bank)? else {
                 clear = false;
                 break;
             };
@@ -937,6 +954,9 @@ impl Window {
     // platform. Revisit only deposits with edited liquid cells. Idle areas
     // do no follow-up work. Keep the same work cap for all passes.
     fn finish_spills(&mut self, budget: usize) {
+        // A busy window can need its last pass even after three quarters
+        // of the work is spent. tick() still stops at the shared hard cap
+        // and the in-flight body rolls back on exhaustion.
         self.limit = budget;
         if !self
             .edits
@@ -946,7 +966,7 @@ impl Window {
             return;
         }
         for _ in 0..3 {
-            if self.work >= budget * 3 / 4 {
+            if self.work >= budget {
                 self.partial = true;
                 return;
             }
@@ -970,7 +990,7 @@ impl Window {
                         self.partial = true;
                         return;
                     }
-                    if self.work >= budget * 3 / 4 {
+                    if self.work >= budget {
                         self.partial = true;
                         return;
                     }

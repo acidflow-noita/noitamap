@@ -68,6 +68,26 @@ it('drains a liquid resting on a loose bank without splitting an oversized adjac
   expect(edits.every(word => (word & 255) < 48)).toBe(true);
   expect([settled[bank], settled[bank - 256]]).toEqual([air, air]);
   expect(settled.slice(251 * 256, 251 * 256 + 48)).toContain(liquid);
+
+  // A loose wedge cantilevers over the left edge of the wet shelf.
+  // Once it slumps, some of the reservoir must reach the lower floor.
+  const slope = { x: 0, y: 0, width: 48, height: 34 };
+  const wedge = new Uint16Array(48 * 34).fill(air);
+  for (let y = 0; y < 34; y++) wedge[y * 48 + 2] = wedge[y * 48 + 45] = wall;
+  for (let y = 4; y < 12; y++) {
+    const right = 30 + Math.floor((y - 4) * 0.7);
+    const row = y * 48;
+    wedge.fill(powder, row + 28 - Math.floor((y - 4) * 0.65), row + right);
+    if (y >= 5) wedge.fill(wall, row + 42, row + 44);
+    if (y >= 6) wedge.fill(liquid, row + right, row + 42);
+  }
+  wedge.fill(wall, 12 * 48 + 26, 12 * 48 + 44);
+  wedge.fill(wall, 31 * 48 + 3, 31 * 48 + 45);
+  const result = wedge.slice();
+  for (const word of (await solve(wedge, slope, slope, kind, air))!) result[word & 0x3fffff] = word >>> 22;
+  expect(result.subarray(13 * 48)).toContain(liquid);
+  for (const id of [liquid, powder, wall])
+    expect(result.filter(c => c === id)).toHaveLength(wedge.filter(c => c === id).length);
 });
 
 it('breaks up long steps on a falling powder column without losing grains', async () => {
