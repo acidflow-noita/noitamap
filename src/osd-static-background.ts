@@ -189,20 +189,24 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     if (Math.abs(dx) >= width * .8 || Math.abs(dy) >= height * .8) return;
     const pan = Math.abs(dx) > Math.abs(width - prior.width) / 2 + width / size.x ||
       Math.abs(dy) > Math.abs(height - prior.height) / 2 + height / size.y;
-    sample.expanding = !pan && grow > 1.002 && grow < 1.35;
-    const expanding = sample.expanding && prior.expanding;
+    sample.expanding = grow > 1.002 && grow < 1.35;
     if (pan) { sample.dx = dx; sample.dy = dy; }
-    if (!expanding && (!pan || prior.dx * dx + prior.dy * dy <= 0)) return;
+    const expanding = sample.expanding && prior.expanding;
+    const zoomOnly = expanding && !pan && !prior.dx && !prior.dy;
+    if (!zoomOnly && (!pan || prior.dx * dx + prior.dy * dy <= 0)) return;
     const travel = Math.max(Math.abs(dx), Math.abs(dy));
-    const lead = Math.min(expanding ? 21 : 14, (expanding ? 360 : 270) / Math.max(1, step), 1280 / Math.max(1, travel));
+    const lead = Math.min(zoomOnly ? 21 : 14, (zoomOnly ? 360 : 270) / Math.max(1, step), 1280 / Math.max(1, travel));
     // OSD interpolates zoom (inverse width). Only a steady zoom about
     // the middle half of the screen may borrow a full lower-resolution
     // batch. Limit the extra ring for off-center or large wheel steps.
     const factor = expanding ? 1 / Math.max(1 / 3, 1 - lead * (grow - 1)) : 1;
-    const crossing = expanding && grow < 1.05 && travel * 4 < width - prior.width && width * factor > 2 * size.x;
+    const crossing = zoomOnly && grow < 1.05 && travel * 4 < width - prior.width && width * factor > 2 * size.x;
     const limit = crossing ? 4096 : Math.max(width, size.x * 1.3);
     const ratio = Math.min(factor, limit / width, 2304 / height);
-    const reach = expanding ? Math.min(lead, (ratio - 1) / (1 - 1 / grow)) : lead;
+    // A simultaneous pan advances the center independently of the zoom.
+    // Let the search rectangle expand even when the pointer travels faster
+    // than the expanding viewport edge.
+    const reach = zoomOnly ? Math.min(lead, (ratio - 1) / (1 - 1 / grow)) : lead;
     const slots = crossing ? 16 : expanding || width > 1280 ? 8 : travel > 64 ? 4 : 2;
     if (ahead.size >= slots + 4) return;
     // Include the trailing corner of a diagonal sweep.

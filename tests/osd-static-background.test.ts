@@ -285,6 +285,34 @@ it('leads a sustained desktop drag diagonally by at most two native tiles withou
   }
 });
 
+it('leads the newly exposed row when panning faster than the zoom expands', async () => {
+  const touch = Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints');
+  Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
+  const f = await appFixture(), { viewer } = f, vp = viewer.viewport, residency = viewer.staticBackgroundResidency;
+  try {
+    Object.assign(f.sources[0], { __instantViewport: true, canPresentTerrain: () => true });
+    const move = async (x: number, width: number) => {
+      vp.zoomTo(1 / width, null, true);
+      vp.panTo(new OSD.Point(x, 168), true);
+      residency.prepareCamera();
+      await Promise.resolve(); await Promise.resolve();
+    };
+    await move(168, 192);
+    await vi.waitFor(() => { draw(viewer); expect(residency.cameraComplete()).toBe(true); });
+    f.requests.length = 0;
+    const row = () => f.requests.filter(job => job.tile.level === f.sources[0].maxLevel && job.tile.y === 61);
+    await move(204, 204);
+    expect(row()).toHaveLength(0);
+    await move(240, 216);
+    expect(row().some(job => job.tile.x === 36)).toBe(true);
+    expect(f.requests.length).toBeLessThanOrEqual(8);
+  } finally {
+    if (touch) Object.defineProperty(navigator, 'maxTouchPoints', touch);
+    else Reflect.deleteProperty(navigator, 'maxTouchPoints');
+    f.close();
+  }
+});
+
 it('prepares the next detail level only after sustained desktop zoom out', async () => {
   const touch = Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints');
   Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
