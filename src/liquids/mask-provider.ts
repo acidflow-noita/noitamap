@@ -9,6 +9,7 @@ import type { LiveLiquidInput } from './live-source';
 import type { LiveMaskWindow } from './live-mask-window';
 import { primeMaterials, type OpeningIdentity, type OpeningMaterials } from './opening-cache';
 import { settleMaterials } from './simulation/mode';
+import { LAB_FLOOR_ROWS, type LabFloor } from './lab-floor';
 import type { DynamicMapName } from '../data_sources/tile_data';
 import { artifact as regularAsset, pools as regularPools } from './holy-mountain-water.json';
 import { artifact as plusAsset, pools as plusPools } from './holy-mountain-water-ng-plus.json';
@@ -52,10 +53,29 @@ function measuredWindow(view: MaskBounds) {
   }
 }
 
-function windowFor(view: MaskBounds, settle: boolean) {
+// Include both ends of a spill even if a link opens directly on the
+// receiving floor. Preserve the smaller camera's coverage and cache key
+// rules and never exceed the ordinary live solver limits.
+function includeLabSource(sample: NonNullable<ReturnType<typeof measuredWindow>>, floors?: readonly LabFloor[]) {
+  if (!floors?.length) return sample;
+  const { focus, bounds } = sample;
+  const floor = floors.find(f => f.x < focus.x + focus.width && focus.x < f.x + 512 &&
+    f.y - 512 < focus.y + focus.height && focus.y < f.y + LAB_FLOOR_ROWS);
+  if (!floor) return sample;
+  const top = Math.min(bounds.y, floor.y - 512);
+  const bottom = Math.max(bounds.y + bounds.height, floor.y + BLOCK);
+  if (top === bounds.y && bottom === bounds.y + bounds.height) return sample;
+  const area = { ...bounds, y: top, height: bottom - top };
+  const outer = aligned(area);
+  if ((area.width + 2) * (area.height + 2) <= 3_000_000 && outer.width * outer.height <= 64 * BLOCK * BLOCK)
+    return { ...sample, bounds: area };
+  return sample;
+}
+
+function windowFor(view: MaskBounds, settle: boolean, floors?: readonly LabFloor[]) {
   if (settle) {
     const full = measuredWindow(view);
-    if (full) return full;
+    if (full) return includeLabSource(full, floors);
     // Zooming out past the readback budget used to erase the whole solve.
     // Keep a centered, padded solve until the overview zoom threshold.
     // The outer part still uses the full captured animation mask.
@@ -64,13 +84,14 @@ function windowFor(view: MaskBounds, settle: boolean) {
     const height = Math.max(1, Math.min(3072, Math.floor(view.height * scale)));
     const center = measuredWindow({ x: view.x + Math.floor((view.width - width) / 2),
       y: view.y + Math.floor((view.height - height) / 2), width, height });
-    if (center) return center;
+    if (center) return includeLabSource(center, floors);
   }
   const bounds = aligned(view);
   return { focus: view, bounds, coverage: bounds };
 }
 export interface LiquidMaskInputs {
   capture: DynamicMapName | null;
+  labFloors?: readonly LabFloor[];
   baked?: readonly Pick<BakedDziPlacement, 'x' | 'width' | 'liquidMask'>[];
   generated?(): LiveLiquidInput | undefined;
   openingIdentity?: OpeningIdentity;
@@ -132,7 +153,7 @@ export class LiquidMaskProvider {
     this.worker ??= takeOpeningWorker();
     void import('./live-mask-window').catch(() => {});
     if (view && this.inputs.openingIdentity && settleMaterials && !this.inputs.baked?.length)
-      this.opening = primeMaterials(this.inputs.openingIdentity, windowFor(view, true).bounds);
+      this.opening = primeMaterials(this.inputs.openingIdentity, windowFor(view, true, this.inputs.labFloors).bounds);
   }
 
   readyFor(view: MaskBounds) {
@@ -141,7 +162,7 @@ export class LiquidMaskProvider {
   }
 
   canRestore(view: MaskBounds) {
-    return !!this.live?.canRestore(windowFor(view, true).bounds);
+    return !!this.live?.canRestore(windowFor(view, true, this.inputs.labFloors).bounds);
   }
 
   snapshotReady(view: MaskBounds | null) {
@@ -252,7 +273,7 @@ export class LiquidMaskProvider {
     }
     this.settled = undefined;
     const started = performance.now();
-    const { bounds, coverage } = windowFor(view, !!this.inputs.generated && settleMaterials);
+    const { bounds, coverage } = windowFor(view, !!this.inputs.generated && settleMaterials, this.inputs.labFloors);
     assertMaskBounds(bounds); this.preparations++;
     const generated = bounds.width * bounds.height <= MAX_LIVE_PIXELS ? this.inputs.generated : undefined;
     const asset = this.inputs.capture && masks[this.inputs.capture];

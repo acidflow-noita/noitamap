@@ -20,6 +20,7 @@ import { createPlaneOwnership, WORLD_HEIGHT, WORLD_TOP } from "../src/telescope/
 import { decodePngToRgba } from "../src/telescope/png-decode";
 import { staticSceneBits } from "../src/telescope/static-terrain-mask";
 import { GENERATOR_CONFIG } from "../lib/noita-telescope-vm/js/generator_config.js";
+import { labFloors, activeLabFloors, LAB_FLOOR_ROWS } from "../src/liquids/lab-floor";
 const material = (name: string) => MATERIAL_NAMES_BY_ID.indexOf(name);
 const water = material("water"), lava = material("lava"), blood = material("blood"), rock = material("rock_static_wet");
 const B = 256, bounds = { x: -1024, y: WORLD_TOP, width: B, height: B };
@@ -132,6 +133,36 @@ describe("live liquid occupancy from real scene material grids", () => {
     expect([...wet]).toEqual([0, 255, 0]);
     source!.clipCaptured({ ...below, width: 3, height: 1 }, wet.fill(255));
     expect([...wet]).toEqual([255, 255, 255]);
+  });
+
+  it("reads the lab floor down to the last displaced row and leaves stamped parallel walls untouched", async () => {
+    const pixels = new Uint32Array(70 * 48), chunk = 16 * 70 + 30;
+    pixels[chunk - 70] = GENERATOR_CONFIG.liquidcave.color;
+    pixels[chunk] = pixels[chunk + 1] = GENERATOR_CONFIG.solid_wall.color;
+    pixels[chunk - 69] = GENERATOR_CONFIG.watercave.color;
+    const floors = labFloors(pixels, [-1, 0, 1], GENERATOR_CONFIG);
+    const owners = new Int16Array(pixels.length).fill(-1);
+    expect(activeLabFloors(floors, owners, [])).toHaveLength(0);
+    owners[chunk - 70] = owners[chunk - 69] = 0;
+    const cave = { x: -2048, y: 0, width: 512, height: 1139 };
+    expect(activeLabFloors(floors, owners, [cave]).filter(f => f.waterCave)).toMatchObject([{ x: -2048, y: 1024 }]);
+    clip.owners[1] = { width: 70, owners };
+    clip.labFloors = activeLabFloors(floors, owners, [{ ...floors[0], width: 1, height: 1 }]);
+    expect(clip.labFloors.map((f: { x: number }) => f.x)).toEqual([-2560, 35840 - 2560]);
+    const end = LAB_FLOOR_ROWS * B;
+    mocks.materials.mockResolvedValueOnce([bytes(0, { [end - 1]: water, [end]: water, [end + B]: water })]);
+    const source = await createLiveLiquidSource({ seed: 55, biomePixels: pixels, scenes: [],
+      preview: async () => true, loadScene: async () => null });
+    const block = { bounds: { ...bounds, x: -2304, y: 1024 }, pixels: new Uint8Array(B * B), cells: new Uint16Array(B * B) };
+    await source!.paintBlocks([block], signal());
+    expect(block.cells[0]).toBe(1);
+    expect(block.pixels[end - 1]).toBe(255);
+    expect(block.pixels.subarray(end).some(Boolean)).toBe(false);
+    expect(block.cells[end]).toBe(FIXED_BOUNDARY);
+    expect(block.cells[end + B]).toBe(0);
+    const oldCapture = new Uint8Array(6).fill(255);
+    source!.clipCaptured({ x: -2049, y: 1024 + LAB_FLOOR_ROWS - 1, width: 3, height: 2 }, oldCapture);
+    expect([...oldCapture]).toEqual([0, 255, 255, 255, 255, 255]);
   });
 
   it("reads the temple ceiling across a room and wall seam without filling air or painting the room", async () => {

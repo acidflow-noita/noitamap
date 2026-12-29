@@ -1,6 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import JSZip from 'jszip';
+import sharp from 'sharp';
+import { LAB_FLOOR_ROWS } from '../src/liquids/lab-floor.ts';
 import { liquidMaterialIds } from '../src/liquids/materials.ts';
 import { cellGlowColor } from '../src/portals/suns/runtime/material-glow.mjs';
 import { MATERIAL_NAMES_BY_ID, MATERIAL_FLAT_ALPHA_BY_ID, WANG_COLOR_TO_ID } from '../lib/noita-telescope-vm/js/engine_resolve/engine_data.js';
@@ -85,7 +87,22 @@ for (const [id, name] of MATERIAL_NAMES_BY_ID.entries()) {
   }
   if (cell.platform_type > 0 || cell.cell_type === 'solid' || cell.liquid_sand) spellSupports.push(id);
 }
+// The lab's background repeats at the chunk pitch. Store its edge as
+// two-bit indices and four RGB words in the existing clipping texture.
+const labPixels = await sharp(resolve(root, 'public/biome_bg/background_cave_04_alt.png'))
+  .extract({ left: 0, top: 0, width: 512, height: LAB_FLOOR_ROWS }).ensureAlpha().raw().toBuffer();
+const labPalette: number[] = [], labIndices = Buffer.alloc(LAB_FLOOR_ROWS * 512 / 4);
+for (let p = 0; p < labPixels.length / 4; p++) {
+  if (labPixels[p * 4 + 3] !== 255) throw Error('Transparent lab floor background');
+  const color = labPixels.readUIntLE(p * 4, 3);
+  let slot = labPalette.indexOf(color);
+  if (slot < 0) slot = labPalette.push(color) - 1;
+  if (slot >= 4) throw Error('Lab background exceeds the two-bit palette');
+  labIndices[p >> 2] |= slot << ((p & 3) * 2);
+}
+if (labPalette.length !== 4) throw Error('Unexpected lab background palette');
 for (const [file, data] of [
+  ['lab-floor.json', { palette: labPalette, indices: labIndices.toString('base64') }],
   ['scene-liquid-palette.json', { ids: [...ids], flat }],
   ['scene-contact-materials.json', contacts],
   ['spell-supports.json', spellSupports],

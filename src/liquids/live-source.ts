@@ -2,6 +2,7 @@ import Flatbush from 'flatbush';
 import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
 import { OPENING_MATERIAL_BLOCKS } from '../telescope/liquid-material-query';
 import { FIXED_BOUNDARY } from './simulation/boundary';
+import { LAB_FLOOR_ROWS } from './lab-floor';
 import { templeBasins, templeFloors, templeRoofs } from './simulation/temple-roofs';
 import { canSettleMaterials, getInstantLiquidClipping, resolveInstantLiquidMaterials } from '../telescope/instant-terrain-backend';
 import { loadLiquidMaterialIds } from '../telescope/liquid-surfaces';
@@ -170,9 +171,12 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       if (owner) for (let x = bounds.x; x < right;) {
         const endX = Math.min(right, (Math.floor(x / 512) + 1) * 512);
         const chunk = chunkAt(x, y, owner.width, plane);
-        if (owner.owners[chunk] >= 0) {
-          const ids = maskIndex?.search(x, y, endX - 1, endY - 1) ?? [];
-          for (let row = y; row < endY; row++) {
+        const floor = owner.owners[chunk] < 0 && clip!.labFloors?.find(f =>
+          x >= f.x && x < f.x + 512 && y >= f.y && y < f.y + LAB_FLOOR_ROWS);
+        if (owner.owners[chunk] >= 0 || floor) {
+          const limit = floor ? Math.min(endY, floor.y + LAB_FLOOR_ROWS) : endY;
+          const ids = maskIndex?.search(x, y, endX - 1, limit - 1) ?? [];
+          for (let row = y; row < limit; row++) {
             const base = (row - bounds.y) * bounds.width - bounds.x;
             if (!ids.length) { pixels.fill(0, base + x, base + endX); continue; }
             for (let at = base + x; at < base + endX; at++) {
@@ -200,7 +204,8 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
     current(signal);
     if (!blocks.length || blocks.length > (preview ? OPENING_MATERIAL_BLOCKS : 2)) throw new Error('Invalid liquid batch');
     const plane = geometry(blocks[0].bounds), owner = clip!.owners[plane + 1];
-    const terrain = [];
+    const terrain: Block[] = [];
+    const floorBlocks: Block[] = [];
     for (const block of blocks) {
       const { bounds, pixels, cells } = block;
       if (geometry(bounds) !== plane || pixels.length !== 256 * 256 || (cells && cells.length !== pixels.length))
@@ -211,6 +216,10 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       else if (cells && plane === 0 && basin?.below(bounds)) {
         await paintTerrain(block);
         current(signal);
+      } else if (cells && plane === 0 && clip!.labFloors?.some(f =>
+          f.y === bounds.y && f.x <= bounds.x && bounds.x < f.x + 512)) {
+        terrain.push(block);
+        floorBlocks.push(block);
       } else if (cells && plane === 0 && bounds.y % 512 === 0 && owner.owners[chunk - owner.width] >= 0 &&
           input.biomePixels?.length === owner.width * 48 &&
           (input.biomePixels[chunk] & 0xffffff) === (GENERATOR_CONFIG.solid_wall.color & 0xffffff)) {
@@ -243,6 +252,13 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       for (let i = 0; i < terrain.length; i++) {
         current(signal);
         await paintTerrain(terrain[i], result[i]);
+      }
+      // Keep the same strip as the shader, plus one row of solid support.
+      // A 256px read must not expose any more of the captured wall.
+      for (const { pixels, cells } of floorBlocks) {
+        pixels.fill(0, LAB_FLOOR_ROWS * 256);
+        cells!.fill(0, (LAB_FLOOR_ROWS + 1) * 256);
+        cells!.fill(FIXED_BOUNDARY, LAB_FLOOR_ROWS * 256, (LAB_FLOOR_ROWS + 1) * 256);
       }
     }
     for (const block of blocks) {

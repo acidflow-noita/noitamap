@@ -1,6 +1,8 @@
 import { drawTerrainRect } from './terrain-point-draw';
 import { spillRects, type TerrainSpill } from './terrain-spill';
 import { STATIC_WET_FLAG } from '../liquids/simulation/pages';
+import { LAB_FLOOR_ROWS } from '../liquids/lab-floor';
+import lab from './lab-floor.json';
 import { clippingPart } from './viewport-clipping-key';
 import { TerrainFrameCache } from './terrain-frame-cache';
 import { preparedWorldPart, readWorldPart, saveWorldParts } from "./prepared-world-cache";
@@ -125,6 +127,20 @@ async function buildClipping(inputs: TerrainViewportInputs,
   return { data, left, top, columns, rows };
 }
 
+// Append one shared background strip to the private GPU upload. The
+// cached grid remains usable for other draw modes. Zero and one keep
+// their existing meanings. A larger ownership word points to the strip.
+let floorWords: Uint32Array | undefined;
+function floorBackground() {
+  if (floorWords) return floorWords;
+  const indices = atob(lab.indices);
+  const words = new Uint32Array(4 + 32 * LAB_FLOOR_ROWS);
+  words.set(lab.palette);
+  for (let p = 0; p < indices.length; p++)
+    words[4 + (p >> 2)] |= indices.charCodeAt(p) << ((p & 3) * 8);
+  return floorWords = words;
+}
+
 const vertex = `#version 300 es
 void main() {
   vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -184,6 +200,18 @@ void main() {
   uvec4 info = chunk(cell);
   if (info.x == 0u) return;
   color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0);
+  if (info.x > 1u) {
+    ivec2 local = delta & 511;
+    if (local.y >= ${LAB_FLOOR_ROWS}) { color = vec4(0.0); return; }
+    // The generated foreground is premultiplied. Empty cells reveal
+    // the lab backdrop instead of the original rectangular rock tile.
+    int base = int(info.x);
+    uint codes = word(base + 4 + local.y * 32 + (local.x >> 4));
+    uint rgb = word(base + int((codes >> uint((local.x & 15) * 2)) & 3u));
+    vec3 bg = vec3(uvec3(rgb, rgb >> 8u, rgb >> 16u) & 255u) / 255.0;
+    color = vec4(color.rgb + (1.0 - color.a) * bg, 1.0);
+    // Continue through the ordinary material and force-air cutouts.
+  }
   ivec2 sub = (delta & 511) >> ivec2(6, 7);
   if ((info.w & (1u << uint(sub.y * 8 + sub.x))) == 0u || color == vec4(0.0)) return;
   vec2 halfPixel = vec2(u_scale * 0.5);
@@ -263,17 +291,20 @@ function ownedTerrainRects(grid: Awaited<ReturnType<typeof packViewportClipping>
     const y1 = Math.min(height, endPixel(top + (row + 1) * 512 - y));
     let col = firstX;
     while (col < endX && y1 > y0) {
-      if (!data[(row * columns + col) * 4]) { col++; continue; }
+      const owner = data[(row * columns + col) * 4];
+      if (!owner) { col++; continue; }
       const start = col++;
-      while (col < endX && data[(row * columns + col) * 4]) col++;
+      while (col < endX && data[(row * columns + col) * 4] === owner) col++;
+      const bottom = owner === 1 ? y1 : Math.min(y1, endPixel(top + row * 512 + LAB_FLOOR_ROWS - y));
+      if (bottom <= y0) continue;
       const x0 = Math.max(0, startPixel(left + start * 512 - x));
       const x1 = Math.min(width, endPixel(left + col * 512 - x));
       if (x1 <= x0) continue;
       const key = start * (columns + 1) + col;
       const rect = previous.get(key) ?? { x: x0, y: y0, width: x1 - x0, height: 0 };
       if (!rect.height) rects.push(rect);
-      rect.height = y1 - rect.y;
-      runs.set(key, rect);
+      rect.height = bottom - rect.y;
+      if (owner === 1) runs.set(key, rect);
     }
     previous = runs;
   }
@@ -310,7 +341,7 @@ export async function createGPUViewportCompositor(
   prepared?: Awaited<ReturnType<typeof packViewportClipping>>,
   shared?: ViewportProgram,
 ) {
-  const packed = prepared ?? await packViewportClipping(inputs, bounds, signal);
+  const grid = prepared ?? await packViewportClipping(inputs, bounds, signal);
   if (shared?.warming) await shared.warming;
   signal.throwIfAborted();
   const gl: WebGL2RenderingContext = renderer.gl;
@@ -318,9 +349,21 @@ export async function createGPUViewportCompositor(
   // Keep a power-of-two row stride so each packed address uses only
   // shifts and masks, including on smaller adapters.
   const shift = Math.floor(Math.log2(Math.min(1024, maximum)));
-  const width = 1 << shift, height = Math.max(1, Math.ceil(packed.data.length / (width * 4)));
+  const floors = inputs.labFloors;
+  const strip = floors?.length ? floorBackground() : undefined;
+  const words = grid.data.length + (strip?.length ?? 0);
+  const width = 1 << shift, height = Math.max(1, Math.ceil(words / (width * 4)));
   if (width > maximum || height > maximum) throw new Error('Terrain clipping texture exceeds GPU capacity');
-  const payload = new Uint32Array(width * height * 4); payload.set(packed.data);
+  const payload = new Uint32Array(width * height * 4); payload.set(grid.data);
+  if (strip && floors) {
+    payload.set(strip, grid.data.length);
+    for (const floor of floors) {
+      const x = (floor.x - grid.left) / 512, y = (floor.y - grid.top) / 512;
+      if (x >= 0 && x < grid.columns && y >= 0 && y < grid.rows)
+        payload[(y * grid.columns + x) * 4] = grid.data.length;
+    }
+  }
+  const packed = strip ? { ...grid, data: payload } : grid;
   // Only the direct renderer lends the linked program to subsequent
   // worlds on its own context. Every placement texture stays private.
   let borrowed = !!shared?.program;

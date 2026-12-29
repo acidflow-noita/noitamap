@@ -22,6 +22,7 @@ export interface TerrainViewportPlan {
 export interface TerrainViewportInputs {
   worldCacheKey?: string;
   clippingVariant?: string;
+  labFloors?: readonly import('../liquids/lab-floor').LabFloor[];
   owners: Pick<TerrainOwnership, 'width' | 'owners'>[];
   masks: StaticTerrainMask[];
   center: number;

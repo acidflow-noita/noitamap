@@ -1,5 +1,6 @@
 import { waitForGenerationWork } from './generation-task';
 import { materialPreview } from '../liquids/simulation/mode';
+import { activeLabFloors, type LabFloor } from '../liquids/lab-floor';
 import { canRestoreOpeningTerrain, openingKey, openingTerrain, recoverOpeningTerrain } from './opening-camera';
 import { readTerrainView, saveTerrainView, takeSavedTerrainRegion } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
@@ -591,7 +592,8 @@ export function prepareViewportInputs(gen: GLTerrainGeneration, deps: GLTerrainD
       deps.GENERATOR_CONFIG, width, gen.biomeData.ngPlusWallCells, plane);
     return { width, owners };
   });
-  const inputs = { owners, masks, worldCacheKey: clippingVariant ? gen.worldCacheKey : undefined, clippingVariant,
+  const inputs: import('./terrain-viewport-compositor').TerrainViewportInputs = {
+    owners, masks, worldCacheKey: clippingVariant ? gen.worldCacheKey : undefined, clippingVariant,
     center: deps.getWorldCenter(gen.isNGP, gen.gameMode) };
   if (signal && gen.worldCacheKey) primeViewportClipping(gen, deps, inputs, signal);
   return inputs;
@@ -616,6 +618,7 @@ export async function addInstantTerrain(
   clippingVariant?: string,
   earlyInputs?: Promise<ReturnType<typeof prepareViewportInputs> | undefined>,
   prepareMaterials?: (available: Promise<boolean>, signal: AbortSignal) => Promise<unknown>,
+  labFloors?: readonly LabFloor[],
 ): Promise<boolean> {
   clearInstantTerrain();
   // Comparison frames must never replace a player's saved camera image.
@@ -761,6 +764,10 @@ export async function addInstantTerrain(
     let configuring: Promise<any> | undefined;
     const upload = () => Promise.all([getRenderer(0), getInputs()]).then(([renderer, inputs]) => {
       lifetime.signal.throwIfAborted();
+      // The cached ownership grid is also used without settling. Pass the
+      // extra strips separately to the live compositor and its ID reader.
+      if (labFloors?.length && prepareMaterials && canSettleMaterials(gen.seed))
+        inputs.labFloors = activeLabFloors(labFloors, inputs.owners[1].owners, inputs.masks);
       renderer.registerLiquidClipping?.(inputs);
       return { renderer, inputs };
     });

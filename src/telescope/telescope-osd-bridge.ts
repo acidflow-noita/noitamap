@@ -24,6 +24,7 @@ import type { LiquidMaskInputs } from "../liquids/mask-provider";
 import { materialPreview, settleMaterials } from '../liquids/simulation/mode';
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
 import { capturedWaterMap } from "../liquids/capture-identity";
+import { labFloors } from "../liquids/lab-floor";
 import { createDustAttribution, usesDustAnimation } from "../portals/attribution";
 import { particleIcon, type ParticleIconPOI } from '../portals/icons';
 import { canOpenPOIFromCanvas, drawingOwnsMapPointer, onDrawingMapOwnershipChange } from "../drawing/poi-interaction";
@@ -5420,6 +5421,8 @@ export async function renderGenerationResult(
   let hasPreview = false;
   const liquidInputs: LiquidMaskInputs = {
     capture: capturedWaterMap(result),
+    labFloors: settleMaterials && useInstantTerrain && !bakedDecorations && capturedWaterMap(result) === 'dynamic-main-branch'
+      ? labFloors(result.biomeData.pixels, result.parallelWorlds, GENERATOR_CONFIG) : undefined,
     openingIdentity: !isDaily && !materialPreview && !result.dailySeed && result.worldCacheKey ? () => {
       const config = sceneEdgePrefix(result);
       if (config && currentGenerationId === generationId)
@@ -5528,7 +5531,7 @@ export async function renderGenerationResult(
           void fallbackRender.catch(error => console.error('[OSD Bridge] Terrain fallback failed:', error));
         }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey, filter, earlyInputs,
         settleMaterials && liquidInputs.generated ? (available, signal) =>
-          liquidOpening = prepareLiquidOpening(viewer, liquidInputs, available, signal) : undefined);
+          liquidOpening = prepareLiquidOpening(viewer, liquidInputs, available, signal) : undefined, liquidInputs.labFloors);
     }
     // The viewport may pack geometry while the final marker pages are in
     // flight. Its first draw still waits for artworkReady and the marker join.

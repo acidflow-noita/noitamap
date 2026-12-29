@@ -162,6 +162,19 @@ describe('generated liquid windows', () => {
   const generated = () => ({ seed: 1152407443, scenes: [], loadScene: vi.fn() });
   const camera = { x: -430, y: 1909, width: 850, height: 436 };
   type Block = { bounds: typeof view; pixels: Uint8Array };
+  it('keeps the source above a spill when opening directly on a cave floor', async () => {
+    io.solving = true;
+    io.live.mockResolvedValue({ preview: async () => true, paintBlocks: async () => true, stats: () => ({}) });
+    io.settle.mockResolvedValue(undefined);
+    const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [],
+      labFloors: [{ x: -2560, y: 1024, chunk: 16 * 70 + 30 }] });
+    await provider.prepare({ x: -2200, y: 1010, width: 120, height: 63 }, new AbortController().signal);
+    const [b] = io.settle.mock.calls[0];
+    expect(b.y).toBe(512);
+    expect(b.y + b.height).toBeGreaterThan(1066);
+    provider.destroy();
+  });
+
   it('keeps the full view when GPU tile rounding alone would drop the material pass', async () => {
     io.solving = true;
     const lab = { x: -4698, y: 47, width: 2184, height: 1090 };
