@@ -105,17 +105,34 @@
             state.checking = false;
           }
         }
+        // Let callers claim optional imports before deciding to reload.
+        // Group entry and lazy failures from the same turn in either order.
+        const localRetries = window.__noitamapLocalRetries = new WeakSet();
+        const pending = [];
+        function enqueue(check) {
+          if (startup.cancelled) return;
+          if (startup.checking) return check();
+          if (!pending.length) setTimeout(() => {
+            for (const run of pending.splice(0)) run();
+          }, 0);
+          pending.push(check);
+        }
         window.addEventListener('error', event => {
           const asset = event.target;
           if (asset?.hasAttribute?.('data-live-hint')) return; // The actual import owns recovery.
-          if (asset?.matches?.('script[type="module"][src],link[rel="modulepreload"][href]')) void recover(asset.src || asset.href);
+          if (asset?.matches?.('script[type="module"][src],link[rel="modulepreload"][href]')) {
+            const url = asset.src || asset.href;
+            enqueue(() => recover(url));
+          }
         }, true);
         function failedImport(error, state) {
           const message = error?.message || '';
           if (/dynamically imported module|importing a module script failed|unable to preload css/i.test(message))
             void recover(message.match(/(?:https?:\/\/[^\s"'<>]+)?\/build\/[\w./-]+\.(?:js|css)\b/)?.[0], state);
         }
-        window.addEventListener('vite:preloadError', event => failedImport(event.payload, startup));
+        window.addEventListener('vite:preloadError', ({ payload }) => {
+          enqueue(() => { if (!localRetries.has(payload)) failedImport(payload, startup); });
+        });
         // Optional imports must never reload an active map. Only the
         // submitted generation's terminal error can use this callback.
         window.__noitamapSeedRecovery = signal => {

@@ -1,5 +1,6 @@
 import type { LiquidMaskInputs, LiquidMaskProvider } from './mask-provider';
 import { warmOpeningWorker } from './mask-worker-client';
+import { loadLiquidModule } from './load-module';
 import type { LiquidOverlay } from './overlay';
 import { settleMaterials } from './simulation/mode';
 let overlay: LiquidOverlay | undefined, epoch = 0;
@@ -73,7 +74,8 @@ export function installLiquidWobble(viewer: any, inputs: LiquidMaskInputs,
   if (!animate && !(settleMaterials && inputs.generated)) return;
   const current = epoch;
   state = 'loading';
-  void Promise.all([import('./overlay'), opening]).then(([{ LiquidOverlay }, provider]) => {
+  const module = loadLiquidModule(() => import('./overlay'), () => current === epoch);
+  void Promise.all([module, opening]).then(([{ LiquidOverlay }, provider]) => {
     if (current !== epoch) return;
     overlay = new LiquidOverlay(viewer, inputs, { provider }); state = 'ready';
     if (!animate) overlay.setEnabled(false);

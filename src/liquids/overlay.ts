@@ -2,6 +2,7 @@ import { holdTerrainForJump, mapSurfaceSnapshot } from '../telescope/terrain-dis
 import type { CameraMatrix } from '../portals/geometry';
 import { portalLinking } from '../portals/startup';
 import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds, visibleWetBounds } from './geometry';
+import { loadLiquidModule } from './load-module';
 import type { MaskBounds } from './mask-index';
 import { fitsLiveWindow, LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
 import type { ViewLiquidMask } from './mask-worker-client';
@@ -419,8 +420,13 @@ export class LiquidOverlay {
       if (!this.renderer) {
         let factory = this.rendererFactory;
         if (!factory) {
-          const module = await import('./renderer.mjs');
-          factory = (canvas: HTMLCanvasElement) => new module.LiquidRenderer(canvas);
+          const module = await loadLiquidModule(() => import('./renderer.mjs'), () => !this.destroyed, () => {
+            // A delayed import must not pin an old crop while the user pans.
+            bitmap?.close(); bitmap = undefined;
+          });
+          if (this.destroyed) return;
+          factory = this.rendererFactory = canvas => new module.LiquidRenderer(canvas);
+          if (!bitmap) { this.captureRequested = !!this.ready; return; }
         }
         if (stale()) return;
         this.renderer = factory(this.canvas);

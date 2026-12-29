@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
+import { loadLiquidModule } from '../src/liquids/load-module';
 
 const script = readFileSync('index.html', 'utf8').match(/<script id="map-module-recovery"[^>]*>([\s\S]*?)<\/script>/)![1];
 const install = new Function('window', 'document', 'location', 'navigator', 'sessionStorage', 'fetch', 'DOMParser', script);
@@ -24,6 +25,25 @@ function start(version: string, mime = 'application/javascript') {
   };
   return { dom, fetch, reload, fail, submit };
 }
+
+it('retries a missing optional liquid module without reloading the page', async () => {
+  vi.useFakeTimers();
+  try {
+    const { dom, fetch, reload } = start('next');
+    vi.stubGlobal('__noitamapLocalRetries', (dom as unknown as Window).__noitamapLocalRetries);
+    const payload = new TypeError('error loading dynamically imported module: ' + decoder);
+    const load = vi.fn(async () => 'ready').mockImplementationOnce(async () => {
+      dom.dispatchEvent(Object.assign(new Event('vite:preloadError'), { payload }));
+      throw payload;
+    });
+    const module = loadLiquidModule(load, () => true);
+    await vi.runAllTimersAsync();
+    expect(await module).toBe('ready');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
 
 it('recovers a submitted seed after a temporary missing generator module', async () => {
   vi.useFakeTimers();
