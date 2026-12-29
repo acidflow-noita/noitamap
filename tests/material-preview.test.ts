@@ -51,6 +51,25 @@ it('settles loose grains and liquids on separate shelves and freezes protected d
   expect(kind[liquid]).toBe(4);
 });
 
+it('drains a liquid resting on a loose bank without splitting an oversized adjacent deposit', async () => {
+  const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));
+  const box = { ...bounds, width: 256, height: 256 };
+  const cells = new Uint16Array(box.width * box.height).fill(air);
+  for (let y = 4; y < 200; y++) cells.fill(powder, y * 256 + 60, y * 256 + 240);
+  for (let y = 1; y < 254; y++) cells[y * 256 + 48] = wall;
+  cells.fill(wall, 252 * 256);
+  const bank = 36 * 256 + 20;
+  cells[bank] = powder;
+  cells[bank - 256] = liquid;
+  const edits = (await solve(cells, box, box, kind, air))!;
+  const settled = cells.slice();
+  for (const word of edits) settled[word & 0x3fffff] = word >>> 22;
+  expect(edits.every(word => (word & 255) < 48)).toBe(true);
+  expect([settled[bank], settled[bank - 256]]).toEqual([air, air]);
+  expect(settled.slice(251 * 256, 251 * 256 + 48)).toContain(liquid);
+});
+
 it('breaks up long steps on a falling powder column without losing grains', async () => {
   const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
   vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));

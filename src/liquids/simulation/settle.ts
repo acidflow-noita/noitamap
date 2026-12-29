@@ -1,14 +1,14 @@
 import type { MaskBounds } from '../mask-index';
 import movement from '../../telescope/material-movement.json';
+import { adhesive } from '../../telescope/material-flow.json';
 import { solve } from './solver';
-import { powderKinds } from './powder';
 import { previewPages } from './pages';
 import { FIXED_BOUNDARY, STATIC_AIR } from './boundary';
 
 const kind = new Uint8Array(FIXED_BOUNDARY + 1);
 kind.set(movement);
+for (const code of adhesive) kind[code] = 2;
 kind[FIXED_BOUNDARY] = 2; // Static support.
-const powder = powderKinds(kind);
 const air = kind.indexOf(1);
 const withRooms = kind.slice();
 withRooms[STATIC_AIR] = 1;
@@ -23,11 +23,11 @@ export async function settle(cells: Uint16Array, bounds: MaskBounds,
   cancelled: () => boolean, lighting: boolean): Promise<PreviewFrame | undefined> {
   if (!(cells instanceof Uint16Array)) return;
   // Use the same gravity pass for the displayed terrain and its wet mask.
-  // A clipped ocean can exhaust the work budget. Keep isolated dry piles
-  // in that case without ever passing a partial fluid result to the GPU.
+  // If the work budget runs out, keep complete bodies for this frame
+  // and let the caller exclude that window from persistent reuse.
   const movement = cells.includes(STATIC_AIR) ? withRooms : kind;
   let partial = false;
-  const edits = await solve(cells, bounds, bounds, movement, air, () => { partial = true; return powder; });
+  const edits = await solve(cells, bounds, bounds, movement, air, () => { partial = true; });
   if (!edits || cancelled()) return;
   // The optional light pass mutates its disposable grid. Keep the original
   // ownership only for edited cells so the compositor can draw spills.

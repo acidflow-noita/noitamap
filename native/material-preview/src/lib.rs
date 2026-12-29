@@ -22,7 +22,10 @@ const STATIC_AIR: u16 = 1022;
 const INDEX_BITS: u32 = 22;
 const INDEX_MASK: u32 = (1 << INDEX_BITS) - 1;
 const MAX_CELLS: usize = 3_000_000;
-const MAX_WORK: usize = 2_000_000;
+// A busy pool cannot consume the entire window's budget. Keep room for
+// another connected deposit even in a narrow camera above a deep drop.
+const BODY_WORK: usize = 2_000_000;
+const MAX_WORK: usize = 2 * BODY_WORK;
 const MAX_BODY: usize = 32_768;
 const MAX_BODIES: usize = 1024;
 
@@ -51,6 +54,8 @@ struct Window {
     x_parity: usize,
     prepared: bool,
     work: usize,
+    limit: usize,
+    partial: bool,
     changed: bool,
     group: Vec<usize>,
     queue: Vec<usize>,
@@ -63,6 +68,7 @@ impl Window {
         self.prepared = false;
         self.edits.clear();
         self.work = 0;
+        self.partial = false;
         if w < 3 || h < 3 || w.saturating_mul(h) > MAX_CELLS || !(2..=1024).contains(&n) {
             return 0;
         }
@@ -79,7 +85,7 @@ impl Window {
     #[inline]
     fn tick(&mut self) -> Result<(), ()> {
         self.work += 1;
-        if self.work > MAX_WORK {
+        if self.work > self.limit {
             Err(())
         } else {
             Ok(())
@@ -147,6 +153,9 @@ impl Window {
                     self.group.push(at);
                 }
             } else if self.phase(v) != SOLID
+                // A loose bank can fall alongside liquid. Only air is a
+                // valid destination, so this never overwrites the liquid.
+                && !(self.phase(v) == FLUID && self.phase(id) == GRAIN)
                 && !(self.phase(v) == GRAIN && self.pinned(at, v, id, 3))
             {
                 clear = false;
@@ -736,7 +745,7 @@ impl Window {
     // Once the component is too large to settle, mark the rest visited
     // without keeping its cells in the movement queue or charging other
     // bodies for simulation work. Each new cell is visited exactly once.
-    fn skip_fluid(&mut self, id: u16, visited: usize) {
+    fn skip_body(&mut self, id: u16, visited: usize) {
         self.group.drain(..visited);
         while let Some(i) = self.group.pop() {
             for p in self.neighbors(i) {
@@ -766,11 +775,10 @@ impl Window {
         while k < self.group.len() {
             self.tick()?;
             if self.group.len() > MAX_BODY {
-                if !grain {
-                    self.skip_fluid(id, k);
-                    return Ok(());
-                }
-                return Err(());
+                // Mark the complete component, including the unvisited
+                // frontier. Never let a suffix fall as a separate deposit.
+                self.skip_body(id, k);
+                return Ok(());
             }
             clear &= self.safe(self.group[k], id, true);
             k += 1;
@@ -791,7 +799,16 @@ impl Window {
         self.entered.clear();
         self.queue.clear();
         self.queue.extend_from_slice(&self.group);
-        self.queue.sort_unstable_by(|a, b| b.cmp(a));
+        // Resolve wet outlets first. Keep the original crest-first order for
+        // dry powders, where the sequence matters for the angle of repose.
+        let flowing = !grain || self.group.iter().any(|&i| {
+            self.neighbors(i).into_iter().any(|at| self.phase(self.cells[at]) == FLUID)
+        });
+        if flowing {
+            self.queue.sort_unstable();
+        } else {
+            self.queue.sort_unstable_by(|a, b| b.cmp(a));
+        }
         for &i in &self.queue {
             self.state[i] |= ORIGINAL | QUEUED;
         }
@@ -809,6 +826,9 @@ impl Window {
                 continue;
             };
             self.tick()?;
+            if self.cells[from] != id || self.state[from] & 3 != QUEUED {
+                continue;
+            }
             self.state[from] = (self.state[from] & !3) | REST;
             let Some(to) = self.destination(from, id, grain, moves, sliding)? else {
                 clear = false;
@@ -817,6 +837,23 @@ impl Window {
             if from == to || self.releases_neighbor(from, id) {
                 continue;
             }
+            // A free outlet also drains the column directly above it. The
+            // intermediate cells would just exchange identical material.
+            let mut source = from;
+            if flowing && (!grain || self.cells[from + w] == self.air) {
+                while self.cells[source - w] == id && self.state[source - w] & 3 >= REST {
+                    self.tick()?;
+                    source -= w;
+                }
+                if source != from {
+                    if self.releases_neighbor(source, id) {
+                        source = from;
+                    } else {
+                        self.wake(from);
+                    }
+                }
+            }
+            let from = source;
             self.cells[from] = self.air;
             self.cells[to] = id;
             self.state[from] = (self.state[from] & !3) | DONE;
@@ -899,7 +936,8 @@ impl Window {
     // A new stream may meet an already settled pool or be split by a
     // platform. Revisit only deposits with edited liquid cells. Idle areas
     // do no follow-up work. Keep the same work cap for all passes.
-    fn finish_spills(&mut self) {
+    fn finish_spills(&mut self, budget: usize) {
+        self.limit = budget;
         if !self
             .edits
             .iter()
@@ -908,8 +946,9 @@ impl Window {
             return;
         }
         for _ in 0..3 {
-            if self.work >= MAX_WORK * 3 / 4 {
-                break;
+            if self.work >= budget * 3 / 4 {
+                self.partial = true;
+                return;
             }
             self.changed = false;
             // A contiguous fill plus the sparse changed set is cheaper
@@ -928,10 +967,12 @@ impl Window {
                     self.entered.clear();
                     if self.body(i, id, false).is_err() {
                         self.undo_moves(id);
+                        self.partial = true;
                         return;
                     }
-                    if self.work >= MAX_WORK * 3 / 4 {
-                        break;
+                    if self.work >= budget * 3 / 4 {
+                        self.partial = true;
+                        return;
                     }
                 }
             }
@@ -941,7 +982,7 @@ impl Window {
         }
     }
 
-    fn solve(&mut self, x0: usize, y0: usize, x1: usize, y1: usize) -> Result<(), ()> {
+    fn solve(&mut self, x0: usize, y0: usize, x1: usize, y1: usize) {
         let w = self.width;
         // The host retains the original static air mask to route newly wet
         // pixels through the compositor. The dynamics see normal air.
@@ -963,21 +1004,34 @@ impl Window {
         }
         let mut bodies = 0;
         // Start at the bottom so disconnected lower deposits settle first.
-        for y in (y0..y1).rev() {
+        let budget = MAX_WORK;
+        'scan: for y in (y0..y1).rev() {
             for seed in y * w + x0..y * w + x1 {
                 let id = self.cells[seed];
                 let phase = self.phase(id);
                 if self.state[seed] != 0 || !matches!(phase, GRAIN | FLUID) {
                     continue;
                 }
-                if bodies >= MAX_BODIES {
-                    return Err(());
+                if bodies >= MAX_BODIES || self.work >= budget {
+                    self.partial = true;
+                    break 'scan;
                 }
-                self.body(seed, id, phase == GRAIN)?;
+                // A body publishes no edits until its moves have finished.
+                // On exhaustion roll back just that body. Previously the
+                // caller discarded every settled pool and retried dry grains.
+                self.limit = budget.min(self.work + BODY_WORK);
+                self.entered.clear();
+                if self.body(seed, id, phase == GRAIN).is_err() {
+                    self.undo_moves(id);
+                    self.partial = true;
+                    for &i in self.group.iter().chain(&self.entered) {
+                        self.state[i] = (self.state[i] & CHANGED) | DONE;
+                    }
+                }
                 bodies += 1;
             }
         }
-        self.finish_spills();
+        self.finish_spills(budget);
         for j in 0..self.edits.len() {
             let i = (self.edits[j] & INDEX_MASK) as usize;
             if self.phase(self.cells[i]) == FLUID {
@@ -995,7 +1049,6 @@ impl Window {
             *entry = i | (current << INDEX_BITS);
             previous != current
         });
-        Ok(())
     }
 }
 
@@ -1047,12 +1100,14 @@ pub extern "C" fn settle(
         }
         k.x_parity = parity & 1;
         k.air = air as u16;
-        if k.solve(x, y, right, bottom).is_err() {
-            k.edits.clear();
-            return -1;
-        }
+        k.solve(x, y, right, bottom);
         k.edits.len() as i32
     })
+}
+
+#[no_mangle]
+pub extern "C" fn partial() -> u32 {
+    WINDOW.with_borrow(|k| k.partial as u32)
 }
 
 #[no_mangle]

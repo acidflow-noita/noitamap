@@ -45,6 +45,7 @@ const movement = [0];
 // Zero is reserved for unknown, stationary and protected material codes.
 const profiles = [[0, 0, 0, 0, 0]];
 const byCode = [0];
+const adhesive: number[] = [];
 function flowProfile(cell: typeof cells[number]) {
   const values = [cell.density, cell.liquid_gravity, cell.liquid_flow_speed,
     cell.liquid_damping, cell.liquid_viscosity];
@@ -71,6 +72,11 @@ for (const [id, name] of MATERIAL_NAMES_BY_ID.entries()) {
   if (cell?.id !== name) throw Error('Material order changed at ' + name);
   const motion = motionOf(cell);
   movement.push(motion);
+  // Ceiling-sticking grains stay in place but can support loose material.
+  // Keep this live solver flag independent of baked collision and lighting.
+  if (!motion && cell.type === 'Powder' && cell.liquid_sand === true &&
+      cell.liquid_sticks_to_ceiling === 100 && !cell.lifetime && !cell.is_just_particle_fx)
+    adhesive.push(id + 1);
   byCode.push(motion === 3 || motion === 4 ? flowProfile(cell) : 0);
   if (ids.has(id) && cell.cell_type === 'liquid' && !cell.liquid_sand && cell.gfx_glow > 0) {
     const color = parseInt(cell.gfx_glow_color ?? cell.graphics.color, 16);
@@ -84,7 +90,7 @@ for (const [file, data] of [
   ['scene-contact-materials.json', contacts],
   ['spell-supports.json', spellSupports],
   ['material-movement.json', movement],
-  ['material-flow.json', { profiles, byCode }],
+  ['material-flow.json', { profiles, byCode, adhesive }],
   ['liquid-emission.json', emissions],
 ] as const) {
   const output = resolve(root, 'src/telescope', file);
