@@ -66,6 +66,13 @@ it('shares only confirmed, byte-identical downloads and lets a stalled neighbor 
   expect(await (await fallback).text()).toBe('pixels');
   await vi.advanceTimersByTimeAsync(800);
   await slow;
+
+  source.verified.clear();
+  fetchTile.mockImplementationOnce(delayed(180)).mockImplementationOnce(delayed(500));
+  const original = read(a), retry = read(b);
+  await vi.advanceTimersByTimeAsync(190);
+  expect(await retry).toBe(await original);
+  expect(fetchTile.mock.calls.at(-1)![1]!.signal!.aborted).toBe(true);
 });
 
 function delayed(ms: number) {

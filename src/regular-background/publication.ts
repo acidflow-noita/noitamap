@@ -25,7 +25,7 @@ export function regularPublication(tilesUrl: string) {
     for (const [digest, paths] of Object.entries(tiles))
       for (const path of paths) repeats.set(entry.primary + path + '.webp?v=' + entry.version, digest);
   }
-  return { ...entry, retryAt: 0, repeats, verified: new Map<string, Promise<Blob | undefined>>() };
+  return { ...entry, retryAt: 0, repeats, verified: new Map<string, Blob | Promise<Blob | undefined>>() };
 }
 
 type Publication = NonNullable<ReturnType<typeof regularPublication>>;
@@ -52,10 +52,28 @@ export async function readPublishedTile(entry: Publication, url: string, mirror:
   const digest = cache === 'default' && entry.repeats.get(url);
   if (!digest) return download(entry, url, mirror, cache, outer);
   const known = entry.verified.get(digest);
+  if (known instanceof Blob) return known;
   if (known) {
-    const blob = await known;
+    // Each position can retry independently. A slow first transfer can
+    // still win after the retry starts, without waiting for a second body.
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      let retry: AbortController | undefined;
+      const fetchOwn = () => {
+        if (retry) return;
+        retry = new AbortController();
+        const signal = AbortSignal.any([outer, retry.signal]);
+        void download(entry, url, mirror, cache, signal).then(resolve, reject);
+      };
+      const timer = setTimeout(fetchOwn, 165);
+      void known.then(bytes => {
+        clearTimeout(timer);
+        if (!bytes) return fetchOwn();
+        resolve(bytes);
+        retry?.abort();
+      });
+    });
     outer.throwIfAborted();
-    return blob ?? download(entry, url, mirror, cache, outer);
+    return blob;
   }
   const request = download(entry, url, mirror, cache, outer);
   // The first position decodes immediately. Others can reuse its immutable
@@ -63,16 +81,11 @@ export async function readPublishedTile(entry: Publication, url: string, mirror:
   // At most 16 compressed files of at most 64 KiB per world.
   const result = request.then(blob => blob.size && blob.size <= 65_536
     ? verify(blob, digest) : undefined).catch(() => undefined);
-  let timer: ReturnType<typeof setTimeout>;
-  const available = Promise.race([result, new Promise<undefined>(resolve => {
-    timer = setTimeout(() => resolve(undefined), 165);
-  })]);
   if (entry.verified.size >= 16) entry.verified.delete(entry.verified.keys().next().value!);
-  entry.verified.set(digest, available);
+  entry.verified.set(digest, result);
   void result.then(blob => {
-    clearTimeout(timer);
-    if (entry.verified.get(digest) !== available) return;
-    if (blob) entry.verified.set(digest, result);
+    if (entry.verified.get(digest) !== result) return;
+    if (blob) entry.verified.set(digest, blob);
     else entry.verified.delete(digest);
   });
   return request;
