@@ -147,20 +147,26 @@ impl Window {
     }
 
     // The adjacent cell and the one immediately below it are air. A
-    // deeper drop is free. For a one-row slide the landing needs a bed
-    // of the same powder, not a single speck resting on a shelf.
+    // deeper drop is free. Check support before a one-row slide.
     fn can_roll(&self, from: usize, dir: isize, next: usize, id: u16) -> bool {
         let w = self.width;
         let bed = next + 2 * w;
         if self.cells[bed] == self.air {
             return true;
         }
+        let behind = (from - w).wrapping_add_signed(-dir);
+        if self.phase(self.cells[bed]) == SOLID {
+            // Let a displaced grain finish a steep descent onto the floor,
+            // without spreading an undisturbed layer along a flat shelf.
+            return self.state[from] & ENTERED != 0
+                && self.cells[behind] == id
+                && self.cells[behind - w] == id;
+        }
         if self.cells[bed] != id || self.cells[bed + w] != id {
             return false;
         }
 
         let ahead = bed.wrapping_add_signed(dir);
-        let behind = (from - w).wrapping_add_signed(-dir);
         if self.cells[ahead] == id || self.cells[behind] == self.air {
             return true;
         }
