@@ -170,7 +170,7 @@ export class LiquidMaskProvider {
   }
 
   canRestore(view: MaskBounds) {
-    return !!this.live?.canRestore(windowFor(view, true, this.inputs.labFloors).bounds);
+    return !!this.live?.restoreFor(view, windowFor(view, true, this.inputs.labFloors));
   }
 
   snapshotReady(view: MaskBounds | null) {
@@ -281,7 +281,10 @@ export class LiquidMaskProvider {
     }
     this.settled = undefined;
     const started = performance.now();
-    const { bounds, coverage } = windowFor(view, !!this.inputs.generated && settleMaterials, this.inputs.labFloors);
+    const requested = windowFor(view, !!this.inputs.generated && settleMaterials, this.inputs.labFloors);
+    // Select the region before composing any masks. Terrain pages and
+    // every static cutout must use the saved grid's original coordinates.
+    const { bounds, coverage } = this.live?.restoreFor(view, requested) ?? requested;
     assertMaskBounds(bounds); this.preparations++;
     const generated = bounds.width * bounds.height <= MAX_LIVE_PIXELS ? this.inputs.generated : undefined;
     const asset = this.inputs.capture && masks[this.inputs.capture];
@@ -325,7 +328,7 @@ export class LiquidMaskProvider {
         const live = await this.live?.read(bounds, signal, cells => {
           if (fixed) applyPools(pools, bounds, cells);
           return worker().settle(bounds, cells, signal);
-        }, opening, initial);
+        }, opening, initial, coverage);
         signal.throwIfAborted();
         if (this.destroyed) return null;
         this.generatedPending = live === undefined;

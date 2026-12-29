@@ -259,7 +259,28 @@ describe('generated liquid windows', () => {
     expect(settle).toHaveBeenCalledTimes(2);
     expect(paintBlocks).toHaveBeenCalledTimes(2);
     live.destroy();
-    expect(live.canRestore(area)).toBe(false);
+    expect(live.restoreFor(area, { bounds: area, coverage: area })).toBeUndefined();
+  });
+  it('restores a nearby return from saved coverage without using the gravity margin as a view', async () => {
+    io.solving = true;
+    const signal = new AbortController().signal;
+    const preview = vi.fn(async (_: typeof view, pages: Uint16Array) => !!pages);
+    io.live.mockResolvedValue({ preview, paintBlocks: async () => true, wet: () => 255, stats: () => ({}) });
+    io.settle.mockImplementation(async (b: typeof view) => ({
+      pages: Uint16Array.of(1), edits: Uint32Array.of((2 << 22) | (b.width * 300 + 310)),
+    }));
+    const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [] });
+    const a = { x: -2265, y: 976, width: 224, height: 128 };
+    const nearby = { ...a, x: -2402 };
+    const before = (await provider.prepare(a, signal))!;
+    await provider.prepare({ ...a, x: 138, y: 4562 }, signal);
+    expect(provider.canRestore({ ...a, x: -2450 })).toBe(false);
+    expect(provider.canRestore(nearby)).toBe(true);
+    const after = (await provider.prepare(nearby, signal))!;
+    expect(after).toEqual(before);
+    expect(preview.mock.calls.at(-1)?.[1]).toBe(preview.mock.calls[0][1]);
+    expect(io.settle).toHaveBeenCalledTimes(2);
+    provider.destroy();
   });
   it('queries only visible pairs, reuses dry blocks and reapplies marker exclusions', async () => {
     const paintBlocks = vi.fn(async (blocks: Block[]) => {
