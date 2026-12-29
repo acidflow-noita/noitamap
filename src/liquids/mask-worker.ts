@@ -1,4 +1,6 @@
 import { decodeLiquidMask } from './mask-codec';
+import { settle } from './simulation/settle';
+import { warmSolver } from './simulation/solver';
 import { LiquidMaskIndex, assertMaskBounds, cropLiquidMask } from './mask-index';
 
 export interface MaskAsset { url: string; bytes?: number; sha256?: string }
@@ -41,8 +43,8 @@ async function load(asset: MaskAsset) {
 self.onmessage = async ({ data }) => {
   const { id, type, bounds } = data;
   if (type === 'warm') {
-    // Fetch the page packer and movement table alongside the kernel.
-    void import('./simulation/settle').then(m => m.warmSolver()).catch(() => {});
+    // Keep the WASM download exclusive to generated views.
+    void warmSolver();
     return;
   }
   if (type === 'cancel') { if (active.has(id)) cancelled.add(id); return; }
@@ -59,8 +61,6 @@ self.onmessage = async ({ data }) => {
     } else if (type === 'settle') {
       if (!(data.cells instanceof Uint16Array) || data.cells.length !== bounds.width * bounds.height)
         throw new Error('Invalid material window');
-      const { settle } = await import('./simulation/settle');
-      if (cancelled.has(id)) return;
       const frame = await settle(data.cells, bounds, () => cancelled.has(id), data.lighting === true);
       if (cancelled.has(id)) return;
       self.postMessage({ id, frame }, { transfer: frame ? [frame.edits.buffer, frame.pages.buffer] : [] });

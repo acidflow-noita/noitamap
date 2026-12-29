@@ -1,19 +1,21 @@
 import type { LiquidMaskInputs, LiquidMaskProvider } from './mask-provider';
+import { warmOpeningWorker } from './mask-worker-client';
 import type { LiquidOverlay } from './overlay';
 import { settleMaterials } from './simulation/mode';
 let overlay: LiquidOverlay | undefined, epoch = 0;
 let state = 'disabled';
 
 export function clearLiquidWobble() { epoch++; overlay?.destroy(); overlay = undefined; state = 'disabled'; }
-// The worker and its WASM module are two independent network turns after
-// loading the mask provider. Start them alongside the world on close links.
+// Fetch the worker in parallel with the mask provider and the world. The
+// caller has already ruled out baked maps and light mode.
 export function prewarmLiquidOpening(viewer: any, zoom: number, signal: AbortSignal) {
   if (!settleMaterials || signal.aborted || !Number.isFinite(zoom) || zoom <= 0) return;
   const width = viewer.canvas?.clientWidth, height = viewer.canvas?.clientHeight;
   if (!width || !height || width * zoom < 0.75 || height / width / (zoom * zoom) > 3_000_000) return;
+  try { warmOpeningWorker(signal); } catch { /* Optional worker, retry on demand. */ }
   void import('./geometry').catch(() => {});
   void import('./live-mask-window').catch(() => {});
-  void import('./mask-provider').then(m => m.warmOpeningWorker(signal)).catch(() => {});
+  void import('./mask-provider').catch(() => {});
 }
 
 // Start loading the small material worker while the terrain renderer links.

@@ -9,6 +9,32 @@ export interface ViewLiquidMask extends MaskBounds {
   complete?: boolean;
 }
 
+// This spare has no view, seed or material inputs. Transfer ownership once,
+// or terminate it if a cancelled link never reaches the direct renderer.
+let takeSpare: (() => LiquidMaskWorkerClient) | undefined;
+export function warmOpeningWorker(signal: AbortSignal) {
+  if (signal.aborted || takeSpare) return;
+  const client = new LiquidMaskWorkerClient();
+  const take = () => {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', discard);
+    takeSpare = undefined;
+    return client;
+  };
+  const discard = () => take().destroy();
+  const timer = setTimeout(discard, 10000);
+  signal.addEventListener('abort', discard, { once: true });
+  takeSpare = take;
+  client.warm();
+}
+
+export function takeOpeningWorker() {
+  if (takeSpare) return takeSpare();
+  const client = new LiquidMaskWorkerClient();
+  client.warm();
+  return client;
+}
+
 export class LiquidMaskWorkerClient {
   private worker: Worker;
   private sequence = 0;
