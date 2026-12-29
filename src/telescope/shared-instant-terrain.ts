@@ -15,6 +15,7 @@ import {
   surfaceNoisePhase,
 } from "./terrain-engine";
 import { buildMatColorTable } from "./terrain-material-table";
+import { uploadMaterialLight } from "./terrain-material-light";
 import {
   buildFillMaterialTable,
   buildPaletteMaterialTable,
@@ -252,10 +253,13 @@ export class SharedInstantTerrainResources {
             this.textures.delete(texture);
           }
         }
+        const colors = buildMatColorTable(atlas);
+        const noise = own(createNoiseTexture(gl, buildNoiseTable512()));
+        const matAtlas = own(createMaterialAtlasTexture(gl, atlas));
+        if (windowUniform) uploadMaterialLight(gl, matAtlas, atlas, colors.data);
         this.fixed = { gl, atlas, program: renderer.program, textures: {
-          noise: own(createNoiseTexture(gl, buildNoiseTable512())),
-          matAtlas: own(createMaterialAtlasTexture(gl, atlas)),
-          matMeta: own(createMaterialMetaTexture(gl, atlas, buildMatColorTable(atlas), metaRows)),
+          noise, matAtlas,
+          matMeta: own(createMaterialMetaTexture(gl, atlas, colors, metaRows)),
         } };
       }
       const pairs = opts.upload?.pairs;
