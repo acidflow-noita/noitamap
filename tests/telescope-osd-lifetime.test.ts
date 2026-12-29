@@ -16,7 +16,7 @@ function bridgeLifecycle(dependencies: Record<string, unknown>) {
   dependencies = {
     settleMaterials: false, materialPreview: undefined, capturedWaterMap: () => null,
     pixelSceneConfig: { enabled: true, categories: { temple: true }, layers: { background: true, visual: true } },
-    templeShopShelves, addMinesEntranceBackdrops: async () => {},
+    templeShopShelves, addSeedBackdrops: async () => {},
     prepareVisibleSuns: () => undefined, getActiveSunUnlocks: () => [],
     minesEntranceTiles: () => [], buildSceneBitmaps: async () => null, clearLiquidWobble: vi.fn(), ...dependencies,
   };

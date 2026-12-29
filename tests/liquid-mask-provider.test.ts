@@ -192,7 +192,8 @@ describe('generated liquid windows', () => {
     const upper = { ...portal, height: 132 }; // Keep lower rooms outside the solver margin.
     const signal = new AbortController().signal;
     const preview = vi.fn(async () => true);
-    io.live.mockResolvedValue({ preview, paintBlocks: async () => true, wet: (id: number) => id === 2 ? 255 : 0, stats: () => ({}) });
+    const clipCaptured = vi.fn();
+    io.live.mockResolvedValue({ preview, clipCaptured, paintBlocks: async () => true, wet: (id: number) => id === 2 ? 255 : 0, stats: () => ({}) });
     io.settle.mockImplementation(async (bounds: typeof view) => ({
       pages: Uint16Array.of(1), edits: Uint32Array.of((2 << 22) | ((2640 - bounds.y) * bounds.width - 759 - bounds.x)),
     }));
@@ -204,6 +205,7 @@ describe('generated liquid windows', () => {
     const progress = vi.fn();
     const mask = (await provider.prepare(upper, signal, progress))!;
     expect(progress.mock.calls[0][0]).toMatchObject({ x: -759, y: 2640, width: 1, height: 1, complete: false });
+    expect(clipCaptured).toHaveBeenCalledOnce();
     expect(wet(mask, -760, 2550)).toBe(255);
     expect(wet(mask, -759, 2640)).toBe(255);
     holes = [{ x: -760, y: 2550, width: 2, height: 91 }];

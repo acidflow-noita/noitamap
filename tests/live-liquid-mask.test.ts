@@ -12,6 +12,7 @@ vi.mock("noita-telescope-full-pixels/engine_resolve/band_select.js", async () =>
 vi.mock("noita-telescope-full-pixels/generator_config.js", async () => import("../lib/noita-telescope-vm/js/generator_config.js"));
 
 import { createLiveLiquidSource } from "../src/liquids/live-source";
+import { basinPlacements } from "../src/liquids/basin-placements";
 import { FIXED_BOUNDARY, STATIC_AIR } from "../src/liquids/simulation/boundary";
 import { liquidMaterialIds } from "../src/liquids/materials";
 import { MATERIAL_NAMES_BY_ID, WANG_COLOR_TO_ID } from "../lib/noita-telescope-vm/js/engine_resolve/engine_data.js";
@@ -114,6 +115,25 @@ describe("live liquid occupancy from real scene material grids", () => {
     expect(pixels.some(Boolean)).toBe(false);
   });
 
+  it("clips captured liquid behind terrain and supports ledge spills on unstamped dense rock", async () => {
+    const biomePixels = new Uint32Array(4 * 48);
+    biomePixels[4] = GENERATOR_CONFIG.solid_wall.color;
+    clip.owners[1].owners[4] = -1;
+    const below = { ...bounds, y: WORLD_TOP + 512 };
+    clip.masks = [{ ...bounds, width: 3, height: 1, bits: Uint8Array.of(2) },
+      { ...below, x: below.x + 1, width: 1, height: 1, bits: Uint8Array.of(1) }];
+    const source = await createLiveLiquidSource({ seed: 55, biomePixels, scenes: [],
+      preview: async () => true, loadScene: async () => null });
+    const pixels = new Uint8Array(B * B), cells = new Uint16Array(B * B);
+    await source!.paintBlocks([{ bounds: below, pixels, cells }], signal());
+    expect([...cells.slice(0, 3)]).toEqual([FIXED_BOUNDARY, 0, FIXED_BOUNDARY]);
+    const wet = new Uint8Array(3).fill(255);
+    source!.clipCaptured({ ...bounds, width: 3, height: 1 }, wet);
+    expect([...wet]).toEqual([0, 255, 0]);
+    source!.clipCaptured({ ...below, width: 3, height: 1 }, wet.fill(255));
+    expect([...wet]).toEqual([255, 255, 255]);
+  });
+
   it("reads the temple ceiling across a room and wall seam without filling air or painting the room", async () => {
     const image = decodePngToRgba(Uint8Array.from(await readFile(
       "lib/noita-telescope-vm/data/pixel_scenes/temple/altar_right.png")).buffer);
@@ -180,6 +200,19 @@ describe("live liquid occupancy from real scene material grids", () => {
     expect(loadScene).toHaveBeenCalledTimes(2);
     expect(mocks.materials.mock.calls[0][1]).toHaveLength(1); // No readback for the static chunks.
     for (const block of blocks) expect(block.pixels.some(Boolean)).toBe(false);
+
+    // Once the active seed's artwork is attached, reverse both directions.
+    // The previous dry chamber is now wet. Spills can enter the emptied one.
+    const live = await createLiveLiquidSource({ seed: 115240743, scenes: [], captured: rooms, staticSpills: true,
+      liveBasins: basinPlacements(rooms), preview: async () => true, loadScene });
+    await live!.paintBlocks(blocks, signal());
+    expect(at(-244, 2639)).toBe(FIXED_BOUNDARY);
+    expect(blocks[1].pixels[(2639 & 255) * B + (-244 & 255)]).toBe(255);
+    expect(at(-712, 2590)).toBe(STATIC_AIR);
+    const stale = new Uint8Array(B * B).fill(255);
+    live!.clipCaptured(blocks[3].bounds, stale);
+    expect(stale[30 * B + 56]).toBe(0);
+    expect(stale[176 * B + 56]).toBe(255); // Separate lower cup.
   });
 
   it("uses the right vertical owner and wraps ownership across horizontal parallel worlds", async () => {

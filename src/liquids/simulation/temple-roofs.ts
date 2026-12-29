@@ -5,7 +5,8 @@ import type { TerrainScene } from '../../telescope/terrain-scenes';
 import { sceneMaterialAt } from '../../telescope/scene-material-grid';
 import { templeMaskPlacements } from '../../telescope/temple-mask-placements';
 import { FILL_BIOME_MATERIALS } from 'noita-telescope-full-pixels/generator_config.js';
-import { capture, holyMountains } from '../static-sources.json';
+import { holyMountains } from '../static-sources.json';
+import { basinPlacements, capturedBasin, EMPTY_BASIN as EMPTY } from '../basin-placements';
 import { FIXED_BOUNDARY, STATIC_AIR } from './boundary';
 import movement from '../../telescope/material-movement.json';
 
@@ -48,30 +49,31 @@ export function templeRoofs(input: LiveLiquidInput, count = 1) {
   return (mask: StaticTerrainMask) => read(mask, 0);
 }
 
-const EMPTY = 'temple/altar_top';
 const BASIN_ROWS = 121; // Upper bowl through its closed brick floor. The separate cup starts at 215.
 
-/** The overlay is clipped by the live seed's stamp, but the image showing
- * through it comes from the regular capture. All filled basins were audited
- * against that capture. Never choose the collision template from the live roll. */
+/** Only adopt the active seed's stamp after its background layer attached.
+ * A legacy capture still needs its matching collision template. */
 export function templeBasins(input: LiveLiquidInput) {
-  const { depthChunks, startChunks, widthChunks, offsetY, surfaceAudit } = holyMountains;
-  const placements = new Map<string, TerrainScene | null>();
-  for (const room of input.captured ?? []) {
-    if (room.width !== 512 || room.height !== 300 || room.x % 512 !== 0 ||
-        !holyMountains.sources.includes(room.key) || room.key === 'temple/altar_top_ending') continue;
-    const world = Math.floor(room.x / capture.worldWidth + 0.5);
-    const column = (room.x - world * capture.worldWidth) / 512;
-    const band = depthChunks.indexOf((room.y - offsetY) / 512);
-    if (!capture.parallelWorlds.includes(world) || band < 0 || room.y - offsetY > 12000 ||
-        column < startChunks[band] || column >= startChunks[band] + widthChunks[band]) continue;
-    const at = room.x + ',' + room.y;
-    placements.set(at, placements.has(at) ? null : room);
-  }
+  const { offsetY, surfaceAudit } = holyMountains;
+  const placements = input.liveBasins ?? basinPlacements(input.captured ?? []);
   if (!placements.size) return;
-  const templates = new Map<string, Promise<Uint16Array | undefined>>();
+  const cleared: TerrainScene[] = [];
+  if (input.liveBasins) for (const room of placements.values()) {
+    if (room?.key === EMPTY && capturedBasin(room) !== EMPTY) cleared.push(room);
+  }
+  const templates = new Map<string, Promise<{ cells: Uint16Array; wet?: Uint8Array } | undefined>>();
   return {
     staticRows: BASIN_ROWS + offsetY,
+    clearCapture(bounds: MaskBounds, pixels: Uint8Array) {
+      for (const room of cleared) {
+        const left = Math.max(room.x - bounds.x, 0);
+        const right = Math.min(room.x + room.width - bounds.x, bounds.width);
+        if (right <= left) continue;
+        const end = Math.min(room.y + BASIN_ROWS - bounds.y, bounds.height);
+        for (let y = Math.max(room.y - bounds.y, 0); y < end; y++)
+          pixels.fill(0, y * bounds.width + left, y * bounds.width + right);
+      }
+    },
     below(bounds: MaskBounds) {
       return !!placements.get(Math.floor(bounds.x / 512) * 512 + ',' + (bounds.y + offsetY));
     },
@@ -79,7 +81,7 @@ export function templeBasins(input: LiveLiquidInput) {
       if (mask.width !== 512 || mask.height !== 300) return;
       const room = placements.get(mask.x + ',' + mask.y);
       if (!room) return;
-      const key = surfaceAudit.captures.find(c => c.sceneX === mask.x && c.sceneY === mask.y)?.key ?? EMPTY;
+      const key = input.liveBasins ? room.key : capturedBasin(room);
       let pending = templates.get(key);
       if (!pending) {
         pending = input.loadScene(key).then(source => {
@@ -90,8 +92,10 @@ export function templeBasins(input: LiveLiquidInput) {
           const material = sceneMaterialAt({ ...room, key, variantKey: undefined },
             { width: source.width, height: source.height, data });
           const cells = new Uint16Array(source.width * BASIN_ROWS);
+          const wet = input.liveBasins && key !== EMPTY ? new Uint8Array(cells.length) : undefined;
           for (let p = 0; p < cells.length; p++) {
             const code = material(p), phase = movement[code + 1];
+            if (wet && phase === 4) wet[p] = 255;
             if (phase === 2 || phase === 4) cells[p] = FIXED_BOUNDARY;
             else if (code === 0) cells[p] = STATIC_AIR;
             else if (key === EMPTY) {
@@ -106,7 +110,7 @@ export function templeBasins(input: LiveLiquidInput) {
                   p >= surfaceAudit.sourcePartialSurface.localY * 512 && p < -offsetY * 512)) cells[p] = STATIC_AIR;
             }
           }
-          return cells;
+          return { cells, wet };
         }).catch(() => undefined);
         templates.set(key, pending);
       }

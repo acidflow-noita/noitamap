@@ -40,12 +40,12 @@ const createBridge = new Function('exports', 'attachBiomeBackgroundLayer', '_bgL
   const dynamicTiledImages = new Set();
   let dynamicOverlayElements = [], dynamicBlobUrls = [], activeOrbTargets = [];
   const isGLTerrainEnabled = () => false, isInstantTerrainEnabled = () => false, isLightMode = () => false;
-  const capturedWaterMap = () => null;
+  const capturedWaterMap = () => null, settleMaterials = false, materialPreview = undefined;
   const clearPortalAnimations = () => {}, clearInstantTerrain = () => {}, clearTerrainPngEncoders = () => {};
   const getActiveSunUnlocks = () => [], prepareVisibleSuns = () => undefined;
   const clearLiquidWobble = () => {};
   const pixelSceneConfig = { enabled: true, layers: { background: true } };
-  const addMinesEntranceBackdrops = () => {};
+  const addSeedBackdrops = () => {};
   let finish, signalReady;
   const ready = new Promise(resolve => { signalReady = resolve; });
   const addBiomeLayersProgressively = (_viewer, _result, _generation, firstPaint) => new Promise(resolve => {

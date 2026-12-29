@@ -425,6 +425,8 @@ export function prewarmMapPresentation(gameMode = "normal", capturedBackground =
     ...(instant ? [] : [getScenePngIndex()]),
     ...(gameMode === "normal" && !capturedBackground ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
     ...(useRenderPerfGeneration() ? [prepareScenePixelInputs()] : []),
+    ...(instant && settleMaterials && gameMode === 'normal'
+      ? [import('../liquids/basin-backdrops').then(api => api.prewarmBasinArt())] : []),
     ...(instant ? [loadInstantTerrain(), primeEntranceBackdrops(),
       sceneTiles(), sceneEdges()] : [])]);
 }
@@ -2489,9 +2491,12 @@ async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: 
   }));
 }
 
-async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number, canDraw?: () => boolean) {
+type BasinLayer = Awaited<ReturnType<typeof import('../liquids/basin-backdrops').basinBackdrops>>;
+
+async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number, canDraw?: () => boolean,
+  basins?: Promise<BasinLayer>) {
   const pieces = minesEntranceScenes(result, true);
-  if (!pieces.length) return;
+  if (!pieces.length && !basins) return;
   const module = sceneTiles();
   const bitmapByKey = new Map<string, ImageBitmap>();
   const leases: Array<() => void> = [];
@@ -2512,7 +2517,7 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
       if (!unique.has(sceneKey)) unique.set(sceneKey, scene);
       items.push({ osdX: scene.x, osdY: scene.y, w: scene.width, h: scene.height, sceneKey });
     }
-    const [{ createPixelSceneTileSource }] = await Promise.all([module, prepareAssetJobs([...unique], async ([key, scene]) => {
+    const [{ createPixelSceneTileSource }, layer] = await Promise.all([module, basins, prepareAssetJobs([...unique], async ([key, scene]) => {
       if (retired || currentGenerationId !== generationId) return;
       const lease = await entranceBackdrops.acquire(scene);
       if (!lease) return;
@@ -2521,10 +2526,16 @@ async function addMinesEntranceBackdrops(viewer: OSDViewer, result: GenerationRe
       bitmapByKey.set(key, lease.bitmap);
     })]);
     if (currentGenerationId !== generationId) { release(); return; }
+    if (layer) {
+      items.push(...layer.items);
+      for (const [key, image] of layer.bitmaps) bitmapByKey.set(key, image);
+    }
+    if (!items.length) { release(); return; }
     const tiles = createPixelSceneTileSource({ items, bitmapByKey, generationId, maxCacheBytes: 4 * 1024 * 1024,
       releaseBitmaps: release, canDraw, entranceBackdrop: !!canDraw });
     tiles.source.getTileUrl = (level: number, x: number, y: number) => `mines-backdrop://${generationId}/${level}/${x}/${y}`;
     await attachSceneTiles(viewer, generationId, tiles);
+    return layer?.placements;
   } catch (error) { release(); throw error; }
 }
 
@@ -5303,6 +5314,15 @@ export async function renderGenerationResult(
     }
   }
 
+  // Share the entrance layer and its first-draw barrier. If the artwork
+  // cannot be decoded, keep the original capture and its collision map.
+  const seedBasins = keepBiomeBackgrounds && useInstantTerrain && settleMaterials && !bakedDecorations &&
+    pixelSceneConfig.enabled && pixelSceneConfig.layers.background && pixelSceneConfig.categories.temple &&
+    capturedWaterMap(result) === 'dynamic-main-branch'
+    ? import('../liquids/basin-backdrops').then(({ basinBackdrops }) =>
+      basinBackdrops(selection?.captured ?? Object.values(result.pixelScenesByPW).flat(),
+        result.biomeData.pixels, result.parallelWorlds)).catch(() => undefined) : undefined;
+
   // Add biome backgrounds as the bottom-most new layer.
   // Skipped when baked DZIs will replace them — the baked tiles already
   // include the biome bgs and the placeholder would otherwise flash visibly
@@ -5323,8 +5343,9 @@ export async function renderGenerationResult(
   } else if (keepBiomeBackgrounds && !(viewer.viewer ?? viewer).__regularBackground) {
     addBiomeBgToOSD(viewer);
   }
-  if (keepBiomeBackgrounds && pixelSceneConfig.enabled && pixelSceneConfig.layers.background)
-    await addMinesEntranceBackdrops(viewer, result, generationId, useInstantTerrain ? canDrawScenes : undefined);
+  const liveBasins = keepBiomeBackgrounds && pixelSceneConfig.enabled && pixelSceneConfig.layers.background
+    ? await addSeedBackdrops(viewer, result, generationId, useInstantTerrain ? canDrawScenes : undefined, seedBasins)
+    : undefined;
   if (currentGenerationId !== generationId) return;
 
   // Correct the captured base beneath both live terrain and archived Daily
@@ -5403,7 +5424,7 @@ export async function renderGenerationResult(
       const config = sceneEdgePrefix(result);
       if (config && currentGenerationId === generationId)
         return { restore: restoreTerrain, key: JSON.stringify([result.worldCacheKey, result.seed,
-          result.parallelWorlds, capturedWaterMap(result), config]) };
+          result.parallelWorlds, capturedWaterMap(result), !!liveBasins, config]) };
     } : undefined,
     baked: bakedDZIs ?? undefined,
     // A successful instant viewport owns the material renderer. Keep
@@ -5416,7 +5437,7 @@ export async function renderGenerationResult(
         seed: result.seed, worldCacheKey: result.worldCacheKey,
         biomePixels: result.biomeData.pixels,
         staticSpills: capturedWaterMap(result) === 'dynamic-main-branch',
-        captured,
+        captured, liveBasins,
         bounds: worldBounds(result.worldSize, result.parallelWorlds),
         current: () => currentGenerationId === generationId,
         preview: settleMaterials ? async (bounds, pages, signal) => {

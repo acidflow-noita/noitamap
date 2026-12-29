@@ -1,7 +1,7 @@
 import { LiquidMaskWorkerClient, takeOpeningWorker } from './mask-worker-client';
 import type { ViewLiquidMask } from './mask-worker-client';
 import { assertMaskBounds, type MaskBounds } from './mask-index';
-import { liquidBoundsContain } from './geometry';
+import { liquidBoundsContain, liquidBoundsOverlap } from './geometry';
 import { clearCapturedFluids } from './captured-reservations';
 import type { BakedDziPlacement } from '../telescope/baked-dzi-loader';
 import type { MaskAsset } from './mask-worker';
@@ -38,22 +38,36 @@ export function fitsLiveWindow(view: MaskBounds) {
 // Keep offscreen support for pools and piles. A 4K viewport can fit in the
 // solver yet exceed its budget when rounded out to full GPU read blocks.
 // Trim the assembly to page boundaries, keeping the original tiles reusable.
-function windowFor(view: MaskBounds, settle: boolean) {
-  if (settle) {
-    for (const pad of [128, 96, 64, 32, 16, 0]) {
-      const outer = aligned(view, pad);
-      if (outer.width * outer.height > 64 * BLOCK * BLOCK) continue;
-      for (const step of [BLOCK, 64, 16]) {
-        const bounds = step === BLOCK ? outer : aligned(view, pad, step);
-        if ((bounds.width + 2) * (bounds.height + 2) <= 3_000_000) {
-          return { bounds, coverage: { x: bounds.x + pad, y: bounds.y + pad,
-            width: bounds.width - pad * 2, height: bounds.height - pad * 2 } };
-        }
+function measuredWindow(view: MaskBounds) {
+  for (const pad of [128, 96, 64, 32, 16, 0]) {
+    const outer = aligned(view, pad);
+    if (outer.width * outer.height > 64 * BLOCK * BLOCK) continue;
+    for (const step of [BLOCK, 64, 16]) {
+      const bounds = step === BLOCK ? outer : aligned(view, pad, step);
+      if ((bounds.width + 2) * (bounds.height + 2) <= 3_000_000) {
+        return { focus: view, bounds, coverage: { x: bounds.x + pad, y: bounds.y + pad,
+          width: bounds.width - pad * 2, height: bounds.height - pad * 2 } };
       }
     }
   }
+}
+
+function windowFor(view: MaskBounds, settle: boolean) {
+  if (settle) {
+    const full = measuredWindow(view);
+    if (full) return full;
+    // Zooming out past the readback budget used to erase the whole solve.
+    // Keep a centered, padded solve until the overview zoom threshold.
+    // The outer part still uses the full captured animation mask.
+    const scale = Math.min(1, Math.sqrt(1_900_000 / (view.width * view.height)));
+    const width = Math.max(1, Math.min(3072, Math.floor(view.width * scale)));
+    const height = Math.max(1, Math.min(3072, Math.floor(view.height * scale)));
+    const center = measuredWindow({ x: view.x + Math.floor((view.width - width) / 2),
+      y: view.y + Math.floor((view.height - height) / 2), width, height });
+    if (center) return center;
+  }
   const bounds = aligned(view);
-  return { bounds, coverage: bounds };
+  return { focus: view, bounds, coverage: bounds };
 }
 export interface LiquidMaskInputs {
   capture: DynamicMapName | null;
@@ -122,7 +136,8 @@ export class LiquidMaskProvider {
   }
 
   readyFor(view: MaskBounds) {
-    return !!this.settled && liquidBoundsContain(this.settled.coverage, view);
+    return !!this.settled && (liquidBoundsContain(this.settled.coverage, view) ||
+      liquidBoundsContain(this.settled.coverage, windowFor(view, true).focus));
   }
 
   canRestore(view: MaskBounds) {
@@ -130,8 +145,8 @@ export class LiquidMaskProvider {
   }
 
   snapshotReady(view: MaskBounds | null) {
-    // A wide camera only shows the regular terrain. Never wait for a solve
-    // it cannot request, but do wait for any old close-up patch to clear.
+    // An overview can retain a previous close-up patch. It is valid in
+    // world coordinates but must not become a cold overview snapshot.
     return view && fitsLiveWindow(view) ? this.readyFor(view) : !this.live?.hasPreview;
   }
 
@@ -144,6 +159,34 @@ export class LiquidMaskProvider {
   // authoritative pools. Supplemental masks belong to the animation crop.
   private async compose(view: MaskBounds, bounds: MaskBounds, coverage: MaskBounds, primary: Uint8Array | null,
     signal: AbortSignal, complete: boolean, onProgress?: (mask: ViewLiquidMask) => void) {
+    if (!liquidBoundsContain(bounds, view)) {
+      const outer = aligned(view);
+      assertMaskBounds(outer);
+      const asset = this.inputs.capture && masks[this.inputs.capture];
+      let wide: Uint8Array | null = null;
+      if (asset && asset.pools.some(p => liquidBoundsOverlap(p, view))) {
+        const worker = this.worker ??= new LiquidMaskWorkerClient();
+        try {
+          wide = await worker.paint(outer, [{ url: asset.url, bytes: asset.artifact.bytes, sha256: asset.artifact.sha256 }], signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          if ((error as Error)?.name === 'AbortError' || this.destroyed) return null;
+          // A missing outer mask must not discard the settled center.
+        }
+        signal.throwIfAborted();
+      }
+      if (primary) {
+        wide ??= new Uint8Array(outer.width * outer.height);
+        const left = Math.max(0, outer.x - bounds.x), right = Math.min(bounds.width, outer.x + outer.width - bounds.x);
+        const bottom = Math.min(bounds.height, outer.y + outer.height - bounds.y);
+        for (let y = Math.max(0, outer.y - bounds.y); y < bottom; y++)
+          wide.set(primary.subarray(y * bounds.width + left, y * bounds.width + right),
+            (bounds.y - outer.y + y) * outer.width + bounds.x - outer.x + left);
+      }
+      primary = wide; bounds = outer; coverage = view;
+      // A pan or a tighter zoom can require different foreground cells.
+      complete = false;
+    }
     const assets = new Map<string, MaskAsset>();
     if (this.inputs.capture === 'dynamic-main-branch') {
       if (needsStaticMask(view)) assets.set(staticMask.url, staticMask);
@@ -181,6 +224,7 @@ export class LiquidMaskProvider {
       signal.throwIfAborted();
       if (this.destroyed) return null;
       this.loaded.add(asset.url);
+      if (asset === staticMask && this.inputs.generated) this.live?.clipCaptured(bounds, pixels);
       if (asset === staticMask && baked.length)
         clearCapturedFluids(pixels, bounds, baked.filter(p => !p.liquidMask?.preservesCapturedFluids));
       if (extra) merge(extra, pixels);
@@ -192,7 +236,7 @@ export class LiquidMaskProvider {
     }
     // crop transfers its buffer and cuts marker holes. Never give it a
     // retained window or mutate one when adding the supplemental sources.
-    const pixels = extra ?? (retained ? primary.slice() : primary);
+    const pixels = extra ?? (retained && primary ? primary.slice() : primary);
     if (!pixels) return null;
     const mask = await worker.crop(bounds, pixels, this.inputs.exclusions(bounds), signal);
     signal.throwIfAborted();

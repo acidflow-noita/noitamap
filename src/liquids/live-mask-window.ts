@@ -70,6 +70,10 @@ export class LiveMaskWindow {
 
   canRestore(bounds: MaskBounds) { return this.saved.has(windowKey(bounds)); }
 
+  clipCaptured(bounds: MaskBounds, pixels: Uint8Array) {
+    this.source?.clipCaptured(bounds, pixels);
+  }
+
   private remember(bounds: MaskBounds, frame: PreviewFrame, pixels: Uint8Array | null) {
     const bytes = frame.pages.byteLength + (pixels?.byteLength ?? 0) / 8;
     if (bytes > SAVED_BYTES) return;
@@ -232,9 +236,9 @@ export class LiveMaskWindow {
         if (wet) pixels ??= new Uint8Array(bounds.width * bounds.height);
         if (pixels) pixels[word & 0x3fffff] = wet;
       }
-      if (applied && frame) {
+      if (applied && frame && !frame.partial) {
         const saved = this.remember(bounds, frame, pixels);
-        if (initial && saved && !frame.partial && source.complete()) {
+        if (initial && saved && source.complete()) {
           // Keep compression off the opening draw path. A fast pan or a
           // reseed can evict the source blocks before this optional save.
           const persist = () => {

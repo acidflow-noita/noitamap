@@ -1,4 +1,5 @@
 import Flatbush from 'flatbush';
+import { GENERATOR_CONFIG } from 'noita-telescope-full-pixels/generator_config.js';
 import { OPENING_MATERIAL_BLOCKS } from '../telescope/liquid-material-query';
 import { FIXED_BOUNDARY } from './simulation/boundary';
 import { templeBasins, templeFloors, templeRoofs } from './simulation/temple-roofs';
@@ -13,6 +14,7 @@ export interface LiveLiquidInput {
   seed: number;
   biomePixels?: Uint32Array;
   staticSpills?: boolean;
+  liveBasins?: import('./basin-placements').BasinPlacements;
   bounds?: MaskBounds;
   worldCacheKey?: string;
   current?(): boolean;
@@ -24,6 +26,12 @@ export interface LiveLiquidInput {
 }
 
 type Block = { bounds: MaskBounds; pixels: Uint8Array; cells?: Uint16Array };
+
+function chunkAt(x: number, y: number, width: number, plane: number) {
+  const col = Math.floor((x + width * 256) / 512);
+  const row = Math.floor((y - WORLD_TOP - plane * WORLD_HEIGHT) / 512);
+  return row * width + ((col % width) + width) % width;
+}
 
 function geometry(bounds: MaskBounds) {
   const { x, y, width, height } = bounds;
@@ -96,7 +104,9 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
             const out = (y - bounds.y) * bounds.width + x - bounds.x;
             protectedPixels ??= new Uint8Array(pixels.length);
             // Overlapping stamps remain unknown, regardless of placement order.
-            if (cells) cells[out] = protectedPixels[out] ? 0 : support?.[p] ?? (!air && top?.[p] ? FIXED_BOUNDARY : 0);
+            if (cells) cells[out] = protectedPixels[out] ? 0 : support?.cells[p] ?? (!air && top?.[p] ? FIXED_BOUNDARY : 0);
+            if (cells && input.liveBasins && (support || protectedPixels[out]))
+              pixels[out] = protectedPixels[out] ? 0 : support?.wet?.[p] ?? 0;
             protectedPixels[out] = 1;
           }
         }
@@ -147,6 +157,44 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       }
     }
   }
+  // The captured layer is behind the live terrain. Its mask is only visible
+  // in unowned chunks and through actual cutouts in the foreground. This
+  // also applies to restored windows, where the raw cells are still packed.
+  function clipCaptured(bounds: MaskBounds, pixels: Uint8Array) {
+    basin?.clearCapture(bounds, pixels);
+    const right = bounds.x + bounds.width, bottom = bounds.y + bounds.height;
+    for (let y = bounds.y; y < bottom;) {
+      const endY = Math.min(bottom, (Math.floor(y / 512) + 1) * 512);
+      const plane = Math.floor((y - WORLD_TOP) / WORLD_HEIGHT);
+      const owner = clip!.owners[plane + 1];
+      if (owner) for (let x = bounds.x; x < right;) {
+        const endX = Math.min(right, (Math.floor(x / 512) + 1) * 512);
+        const chunk = chunkAt(x, y, owner.width, plane);
+        if (owner.owners[chunk] >= 0) {
+          const ids = maskIndex?.search(x, y, endX - 1, endY - 1) ?? [];
+          for (let row = y; row < endY; row++) {
+            const base = (row - bounds.y) * bounds.width - bounds.x;
+            if (!ids.length) { pixels.fill(0, base + x, base + endX); continue; }
+            for (let at = base + x; at < base + endX; at++) {
+              if (!pixels[at]) continue;
+              let visible = false;
+              for (const id of ids) {
+                const m = masks[id], dx = at - base - m.x, dy = row - m.y;
+                if (dx < 0 || dx >= m.width || dy < 0 || dy >= m.height) continue;
+                const bit = dy * m.width + dx;
+                if ((m.bits[bit >> 3] | (m.airBits?.[bit >> 3] ?? 0)) & (1 << (bit & 7))) {
+                  visible = true; break;
+                }
+              }
+              if (!visible) pixels[at] = 0;
+            }
+          }
+        }
+        x = endX;
+      }
+      y = endY;
+    }
+  }
   // The resolver owns one vertical plane per readback.
   async function paintBlocks(blocks: readonly Block[], signal: AbortSignal) {
     current(signal);
@@ -158,15 +206,23 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       if (geometry(bounds) !== plane || pixels.length !== 256 * 256 || (cells && cells.length !== pixels.length))
         throw new Error('Live liquid masks require aligned 256px blocks on one plane');
       if (!owner) continue;
-      const col = Math.floor((bounds.x + owner.width * 256) / 512);
-      const chunkX = ((col % owner.width) + owner.width) % owner.width;
-      const chunkY = Math.floor((bounds.y - WORLD_TOP - plane * WORLD_HEIGHT) / 512);
-      if (chunkY < 0 || chunkY >= 48) continue;
-      const chunk = chunkY * owner.width + chunkX;
+      const chunk = chunkAt(bounds.x, bounds.y, owner.width, plane);
       if (owner.owners[chunk] >= 0) terrain.push(block);
       else if (cells && plane === 0 && basin?.below(bounds)) {
         await paintTerrain(block);
         current(signal);
+      } else if (cells && plane === 0 && bounds.y % 512 === 0 && owner.owners[chunk - owner.width] >= 0 &&
+          input.biomePixels?.length === owner.width * 48 &&
+          (input.biomePixels[chunk] & 0xffffff) === (GENERATOR_CONFIG.solid_wall.color & 0xffffff)) {
+        // A ledge above static dense rock can drain to the chunk boundary.
+        // Only its top row is needed. Never infer a floor through a stamp.
+        const right = bounds.x + bounds.width;
+        cells.fill(FIXED_BOUNDARY, 0, bounds.width);
+        for (const id of maskIndex?.search(bounds.x, bounds.y, right - 1, bounds.y) ?? []) {
+          const m = masks[id];
+          if (m.y <= bounds.y && m.y + m.height > bounds.y)
+            cells.fill(0, Math.max(m.x - bounds.x, 0), Math.min(m.x + m.width, right) - bounds.x);
+        }
       } else if (cells && floor && plane === 0 && (bounds.y + bounds.height) % 512 === 0 &&
           owner.owners[chunk + owner.width] >= 0) {
         // Static chunks have no terrain readback. Check only their shared
@@ -198,6 +254,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   }
   return {
     preview,
+    clipCaptured,
     complete: () => complete,
     stats: () => ({ queries, queryMS }),
     wet: (code: number) => eligible[code] ?? 0,
