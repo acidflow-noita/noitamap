@@ -512,7 +512,8 @@ export function terrainShaderBitsPlugin(directory: string): Plugin {
     load(id) {
       if (id === engineId) {
         this.addWatchFile(table);
-        return compileTerrainTables(enableHills2MaterialField(readFileSync(table, 'utf8')));
+        this.addWatchFile(materials);
+        return compileTerrainTables(enableHills2MaterialField(readFileSync(table, 'utf8')), readFileSync(materials, 'utf8'));
       }
       if (id === edgeId) {
         this.addWatchFile(edges);

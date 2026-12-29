@@ -108,18 +108,40 @@ export function readEngineTables(source: string): EngineTables {
   return rows;
 }
 
+/** The exported lattice has default parameters for some CellDataChild
+ * materials. Match the resolved catalogue by name, including inherited
+ * settings, before any JS, WASM or GPU path consumes the table. */
+function resolveWangParameters(engine: EngineTables, source: string) {
+  type Material = { id: string; wang_noise_percent: number; wang_curvature: number; wang_noise_type: number };
+  const materials: Material[] = JSON.parse(source);
+  const byName = new Map(materials.map(row => [row.id, row]));
+  if (byName.size !== materials.length) throw Error('Duplicate terrain material name');
+  return engine.MATERIAL_NAMES_BY_ID.map((id, i) => {
+    const cell = byName.get(id);
+    if (!cell || !Number.isFinite(cell.wang_noise_percent) || !Number.isFinite(cell.wang_curvature) ||
+        !integer(cell.wang_noise_type, 2)) throw Error('Invalid terrain parameters for ' + id);
+    const resolved = [cell.wang_noise_percent, cell.wang_curvature, cell.wang_noise_type];
+    // Keep the original short decimal spelling when the float32 value agrees.
+    const old = engine.WANG_PARAMS_BY_ID[i];
+    return Array.isArray(old) && old.length === 3 &&
+      old.every((v, k) => typeof v === 'number' && Math.fround(v) === Math.fround(resolved[k])) ? old : resolved;
+  });
+}
+
 // The page and several worker graphs ask for the same immutable inputs.
 // A changed file always recompiles, including in watch mode.
-let previous: { source: string; code: string } | undefined;
-export function compileTerrainTables(source: string): string {
-  if (previous?.source === source) return previous.code;
+let previous: { source: string; materials?: string; code: string } | undefined;
+export function compileTerrainTables(source: string, materials?: string): string {
+  if (previous?.source === source && previous.materials === materials) return previous.code;
   const output = [];
-  for (const [name, rows] of Object.entries(readEngineTables(source))) {
+  const engine = readEngineTables(source);
+  if (materials !== undefined) engine.WANG_PARAMS_BY_ID = resolveWangParameters(engine, materials);
+  for (const [name, rows] of Object.entries(engine)) {
     const code = name === 'BIOME_ENGINE' || name === 'SPAWN_COLORS_BY_BIOME'
       ? compileRecords(rows) : JSON.stringify(rows);
     output.push(`export const ${name} = ${code};`);
   }
-  previous = { source, code: output.join('\n') };
+  previous = { source, materials, code: output.join('\n') };
   return previous.code;
 }
 

@@ -39,12 +39,20 @@ it('watches each asset and preserves every original row, including the reviewed 
   const watched: string[] = [];
   const load = (file: string) => plugin.load.call({ addWatchFile: (path: string) => watched.push(slash(path)) }, plugin.resolveId(file));
   const engineModule = load(engine), edgeModule = load(edges);
-  expect(watched).toEqual([slash(engine), slash(edges), slash(materials)]);
+  expect(watched).toEqual([slash(engine), slash(materials), slash(edges), slash(materials)]);
   const compiled = await import(/* @vite-ignore */ 'data:text/javascript;base64,' + Buffer.from(engineModule).toString('base64'));
   const expected = tables(source);
   const hill = expected.BIOME_ENGINE.find((b: { color: number }) => b.color === 0x33e311);
   hill.supported = true;
-  for (const [name, data] of Object.entries(expected)) expect(compiled[name]).toEqual(data);
+  for (const [name, data] of Object.entries(expected)) {
+    if (name !== 'WANG_PARAMS_BY_ID') expect(compiled[name]).toEqual(data);
+  }
+  const names = compiled.MATERIAL_NAMES_BY_ID;
+  const wang = compiled.WANG_PARAMS_BY_ID;
+  expect(wang).toHaveLength(names.length);
+  for (const { id, wang_noise_percent, wang_curvature, wang_noise_type } of cells)
+    expect(wang[names.indexOf(id)].map(Math.fround), id).toEqual([wang_noise_percent, wang_curvature, wang_noise_type].map(Math.fround));
+  expect(wang[names.indexOf('wood_static_vertical')].map(Math.fround)).toEqual(wang[names.indexOf('wood_static')].map(Math.fround));
   const values = tables(decals);
   const types = values.MATERIAL_TYPE_BY_NAME;
   values.MATERIAL_TYPE_KEYS.push('static-liquid', 'sand-never-box2d');
