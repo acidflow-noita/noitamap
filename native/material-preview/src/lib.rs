@@ -146,6 +146,38 @@ impl Window {
         }
     }
 
+    // The adjacent cell and the one immediately below it are air. A
+    // deeper drop is free. For a one-row slide the landing needs a bed
+    // of the same powder, not a single speck resting on a shelf.
+    fn can_roll(&self, from: usize, dir: isize, next: usize, id: u16) -> bool {
+        let w = self.width;
+        let bed = next + 2 * w;
+        if self.cells[bed] == self.air {
+            return true;
+        }
+        if self.cells[bed] != id || self.cells[bed + w] != id {
+            return false;
+        }
+
+        let ahead = bed.wrapping_add_signed(dir);
+        let behind = (from - w).wrapping_add_signed(-dir);
+        if self.cells[ahead] == id || self.cells[behind] == self.air {
+            return true;
+        }
+
+        // A single step can hide a continuous slope. Check the uphill
+        // load and downhill footing two columns out. Each longer probe
+        // follows a known interior grain, never the sentinel border.
+        if self.cells[behind] != id {
+            return false;
+        }
+        let uphill = (behind - w).wrapping_add_signed(-dir);
+        self.cells[uphill] == id
+            && self.cells[uphill - w] == id
+            && self.cells[ahead + w] == id
+            && self.cells[(ahead + 2 * w).wrapping_add_signed(dir)] == id
+    }
+
     // None means a protected boundary was reached. Returning the same index
     // means the cell is already supported. Every other move descends a row.
     fn destination(
@@ -178,19 +210,8 @@ impl Window {
                             if !self.safe(next + w, id, false) {
                                 return Ok(None);
                             }
-                            // Two clear rows let a grain roll off an edge. A
-                            // shallow slide needs a deep bed of the same powder
-                            // and either a continuing bed or an exposed crest.
-                            let bed = next + 2 * w;
-                            if self.cells[bed] != self.air {
-                                if self.cells[bed] != id || self.cells[bed + w] != id {
-                                    break;
-                                }
-                                let ahead = bed.wrapping_add_signed(dir);
-                                let behind = (from - w).wrapping_add_signed(-dir);
-                                if self.cells[ahead] != id && self.cells[behind] != self.air {
-                                    break;
-                                }
+                            if !self.can_roll(from, dir, next, id) {
+                                break;
                             }
                         }
                         to = next + w;
@@ -269,6 +290,22 @@ impl Window {
             self.state[to] |= ENTERED | QUEUED;
             self.queue.push(to);
             moves += 1;
+
+            // A new uphill load can release a resting step. Only wake
+            // its exposed grain, so buried cells stay off the queue.
+            if grain {
+                for dir in [-1, 1] {
+                    let side = (to + w).wrapping_add_signed(dir);
+                    if self.cells[side] == id {
+                        let foot = (side + w).wrapping_add_signed(dir);
+                        if self.state[foot] & 3 == REST
+                            && self.cells[foot.wrapping_add_signed(dir)] == self.air
+                        {
+                            self.wake(foot);
+                        }
+                    }
+                }
+            }
 
             // A vacancy can release a cell above or on either side.
             self.wake(from - w);
