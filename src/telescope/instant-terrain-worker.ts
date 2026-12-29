@@ -30,7 +30,7 @@ function prewarm() {
     const canvas = new OffscreenCanvas(1, 1);
     const gl = createTerrainWebGL2Context(canvas);
     if (!gl) throw new Error("OffscreenCanvas WebGL2 unavailable");
-    renderer = { canvas, gl, initContext: () => true };
+    renderer = { canvas, gl, terrainTextureLimit: gl.getParameter(gl.MAX_TEXTURE_SIZE), initContext: () => true };
     canvas.addEventListener("webglcontextlost", (event) => {
       event.preventDefault();
       renderer.contextLost = true;
@@ -67,6 +67,7 @@ function loadResources() {
     renderer = Object.assign(new GLTerrainRenderer(), {
       canvas: warmed.canvas,
       gl: warmed.gl,
+      terrainTextureLimit: warmed.terrainTextureLimit,
       program: warmed.program,
       uniforms: warmed.uniforms,
       shaderWarmupMs: warmed.shaderWarmupMs,

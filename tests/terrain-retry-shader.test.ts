@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { terrainShaderBitsPlugin } from '../build_scripts/vite-terrain-shaders';
 import { retryVertex, singleEvaluation } from '../src/telescope/terrain-retry-shader';
 import { terrainPointShader } from '../src/telescope/terrain-point-shader';
+import { packedTerrainShader } from '../src/telescope/packed-terrain';
 import { previewShader } from '../src/liquids/simulation/pages';
 import { previewLighting } from '../src/liquids/simulation/preview-lighting';
 
@@ -33,6 +34,12 @@ describe('direct terrain shader', () => {
 
   it('preserves the original camera, output modes and fragment sampler budget', async () => {
     const { TERRAIN_FS: source, TERRAIN_VS: vertex } = await shaderModule();
+    // Exercise the actual generated source so an upstream edit cannot silently
+    // leave a scalar lookup behind in the 2048px path.
+    const packed = previewShader(packedTerrainShader(source));
+    expect(packed).not.toContain('textureSize(u_latMatTex, 0)');
+    expect(packed.match(/texelFetch\(u_(?:atlas|latMat|cov)Tex, packedCell\(i\), 0\)\[i & 3\]/g)).toHaveLength(3);
+    expect(packed).toContain('ivec2 localCell');
     const shader = singleEvaluation(source);
     const budget = (s: string) => (s.match(/uniform\s+(?:\w+p\s+)?[iu]?sampler2D\s+/g) || []).length;
     expect(budget(shader)).toBe(16);

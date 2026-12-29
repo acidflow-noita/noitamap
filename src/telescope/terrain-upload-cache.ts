@@ -71,6 +71,12 @@ function validUpload(value: TerrainUpload | undefined): value is TerrainUpload {
     value?.liquids?.data instanceof Float32Array;
 }
 
+// On small GPUs only the single-channel region atlas is laid out using
+// four logical cells per physical texel. Keep the actual limit in cache keys.
+export function terrainAtlasLimit(limit: number) {
+  return limit >= 2048 && limit < 4096 ? 4096 : limit;
+}
+
 function validTexture(texture: { width: number; height: number } | undefined, limit: number) {
   return !!texture && Number.isInteger(texture.width) && Number.isInteger(texture.height) &&
     texture.width > 0 && texture.height > 0 && texture.width <= limit && texture.height <= limit;
@@ -80,7 +86,7 @@ function compactUpload(upload: TerrainUpload, limit: number, cave?: { seed: numb
   encoded?: ReturnType<typeof encodeMaterialRuns>) {
   const { engine, resources, liquids } = upload;
   const atlas = resources?.atlas;
-  if (!validUpload(upload) || !validTexture(atlas, limit) || !validTexture(liquids, limit) ||
+  if (!validUpload(upload) || !validTexture(atlas, terrainAtlasLimit(limit)) || !validTexture(liquids, limit) ||
       atlas.data.length !== atlas.width * atlas.height || liquids.data.length !== liquids.width * liquids.height * 4)
     return;
   const { GW, GH, chunkCovered, mat, cov } = engine.lattice;
@@ -116,7 +122,7 @@ function restoreUpload(upload: CompactUpload, limit: number, indexed: boolean, s
   if (!validHeader(upload)) return;
   const { engine, resources, liquids } = upload;
   const atlas = resources?.atlas;
-  if (!validTexture(atlas, limit) || !validTexture(liquids, limit) ||
+  if (!validTexture(atlas, terrainAtlasLimit(limit)) || !validTexture(liquids, limit) ||
       !layout(engine.lattice, engine.width, engine.height)) return;
   const { GW, GH, chunkCovered } = engine.lattice;
   const pixels = decodeTextureWords(atlas.data, atlas.width * atlas.height / 4);

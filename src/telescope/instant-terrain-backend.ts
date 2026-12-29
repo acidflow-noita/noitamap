@@ -326,6 +326,11 @@ export async function resolveInstantLiquidMaterials(seed: number,
     if (slot.released || slot.token !== token) throw new DOMException('Obsolete liquid mask', 'AbortError');
   };
   current();
+  if (base.resources?.materialSource) {
+    const { querySeedCells } = await import('./seed-material-query');
+    current();
+    return querySeedCells(base.resources.materialSource, rects, current);
+  }
   const { queryLiquidMaterials } = await import('./liquid-material-query');
   current();
   const result = await scheduleTerrainWork(() => {
@@ -406,6 +411,7 @@ async function warmSlot(slot: Slot, deps?: GLTerrainDeps, coordinate?: LinkCoord
         }
         probe.directTerrain = true;
         slot.linkingLimit = probe.gl.getParameter(probe.gl.MAX_TEXTURE_SIZE);
+        probe.terrainTextureLimit = slot.linkingLimit;
         publishLimit(slot.linkingLimit);
         if (coordinate && !probe.gl.getExtension?.('KHR_parallel_shader_compile')) {
           // Firefox can use the blank display while the saved camera decodes.

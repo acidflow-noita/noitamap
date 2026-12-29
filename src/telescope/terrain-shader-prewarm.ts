@@ -86,11 +86,12 @@ async function warmShader(renderer: any, direct: boolean, allowPoints = true, ed
   if (renderer.program) return;
   const ua = globalThis.navigator?.userAgent ?? "";
   const chromium = /\bChrome\/\d/.test(ua);
+  const maximum = renderer.terrainTextureLimit;
   const sparse = direct && /\bWindows NT\b/.test(ua) &&
     (chromium || /\bFirefox\/\d/.test(ua)) &&
     !/Android|iPhone|iPad|Mobile|Tablet|Windows Phone/i.test(ua) &&
     typeof gl.drawArraysInstanced === "function" &&
-    gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096;
+    (maximum ?? gl.getParameter(gl.MAX_TEXTURE_SIZE)) >= 4096;
   const started = performance.now();
   const program = gl.createProgram();
   let points = false;
@@ -98,6 +99,10 @@ async function warmShader(renderer: any, direct: boolean, allowPoints = true, ed
     // We only arrive here on a new or restored context without a program.
     let vertex = sparse ? retryVertex(TERRAIN_VS) : TERRAIN_VS;
     let fragment = sparse ? singleEvaluation(TERRAIN_FS, chromium) : TERRAIN_FS;
+    if (maximum >= 2048 && maximum < 4096) {
+      const { packedTerrainShader } = await import('./packed-terrain');
+      fragment = packedTerrainShader(fragment);
+    }
     if (direct && edits) {
       // No async import, extra sampler or glow calculations for normal maps.
       const lighting = materialPreview === 'settled'

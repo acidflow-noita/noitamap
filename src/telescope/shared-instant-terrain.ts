@@ -1,4 +1,4 @@
-import { cachedTerrainUpload, type TerrainGridReady } from "./terrain-upload-cache";
+import { cachedTerrainUpload, terrainAtlasLimit, type TerrainGridReady } from "./terrain-upload-cache";
 import { compileMaterialGrid, type MaterialTables } from './compiled-material-grid';
 import * as latticeTables from 'noita-telescope-full-pixels/engine_resolve/lattice_builder.js';
 import { buildTerrainResources, buildChunkIndirection, BIOME_MAP_HEIGHT } from "./terrain-resources";
@@ -96,7 +96,7 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
   // read the borrowed grid only once atlas and liquid setup has succeeded.
   const plants = native && opts.borrowGrid ? undefined : scanPlants();
   if (plants && !Array.isArray(plants)) void plants.catch(() => {});
-  const resources = buildTerrainResources(layers, biomeData, { isNGP, gameMode, maxTextureSize: limit, lut: opts.lut });
+  const resources = buildTerrainResources(layers, biomeData, { isNGP, gameMode, maxTextureSize: terrainAtlasLimit(limit), lut: opts.lut });
   const elevatorColumns = bottomElevatorColumns(layers, biomeData.pixels, width);
   const owners = ([-1, 0, 1] as const).map(plane => {
     const pixels = plane === 0 ? biomeData.pixels : new Uint32Array(width * 48);
@@ -142,6 +142,7 @@ export class SharedInstantTerrainResources {
   private commonUploads = 0;
   private planeUploads = 0;
   materialLattice?: import("./world-material-sampler").SampledLattice;
+  materialSource?: import('./seed-material-query').MaterialSource;
   private latticeBytes = 0;
   private liquidRow = 0;
   private liquidUniform: any;
@@ -264,13 +265,21 @@ export class SharedInstantTerrainResources {
       }
       const pairs = opts.upload?.pairs;
       const { GW, GH } = engine.lattice;
+      const packedSize = renderer.uniforms?.u_packedSize;
+      const pack = packedSize ? (await import('./packed-terrain')).uploadPackedCells : undefined;
+      if (pack) {
+        current();
+        gl.useProgram(renderer.program);
+        gl.uniform3i(packedSize, GW, GH, resources.atlas.width);
+      }
       // Several large texture uploads can otherwise consume the same task as
       // the cache reply and input events. Each group binds its own textures.
       // Check the generation again before issuing any more GL commands.
       const afterMaterials = opts.uploadCheckpoint?.();
       if (afterMaterials) { await afterMaterials; current(); }
       const region = {
-        atlas: own(createRegionAtlasTexture(gl, resources.atlas)),
+        atlas: own(pack ? pack(gl, resources.atlas.data, resources.atlas.width, resources.atlas.height)
+          : createRegionAtlasTexture(gl, resources.atlas)),
         regionMeta: own(createRegionMetaTexture(gl, resources.regions)),
         palette: own(createPaletteTexture(gl, resources.paletteLUT)),
         ...this.fixed!.textures,
@@ -280,13 +289,14 @@ export class SharedInstantTerrainResources {
             buildPaletteMaterialTable(atlas, resources.palette),
           ),
         ),
-        cov: own(pairs ? createR32FTexture(gl, pairs) : createCoverageLatticeTexture(gl, engine.lattice)),
+        cov: own(pairs ? createR32FTexture(gl, pairs) : pack ? pack(gl, engine.lattice.cov, GW, GH)
+          : createCoverageLatticeTexture(gl, engine.lattice)),
       };
       const afterAtlas = opts.uploadCheckpoint?.();
       if (afterAtlas) { await afterAtlas; current(); }
       this.common = {
         ...region,
-        latMat: own(pairs?.indices instanceof Uint8Array
+        latMat: own(pack ? pack(gl, pairs?.indices ?? engine.lattice.mat, GW, GH) : pairs?.indices instanceof Uint8Array
           ? createRegionAtlasTexture(gl, { width: GW, height: GH, data: pairs.indices })
           : createMaterialLatticeTexture(gl, pairs ? { GW, GH, mat: pairs.indices } : engine.lattice)),
         engTable: own(
@@ -298,6 +308,9 @@ export class SharedInstantTerrainResources {
       };
       this.commonUploads += Object.keys(this.common).length - (reuseFixed ? 3 : 0);
       if (opts.worldCacheKey) this.materialLattice = engine.lattice;
+      if (pack && windowUniform) this.materialSource = {
+        seed: opts.seed, worldSize: width, biomeData, grid: engine.lattice, table: liquids, planes: this.planes,
+      };
       this.latticeBytes = engine.lattice.pairs
         ? engine.lattice.pairs.indices.byteLength + engine.lattice.pairs.data.byteLength : GW * GH * 6;
       const base = buildChunkTextures(biomeData, width);
@@ -426,6 +439,7 @@ export class SharedInstantTerrainResources {
     this.common = undefined;
     this.planes.clear();
     this.materialLattice = undefined;
+    this.materialSource = undefined;
     this.latticeBytes = 0;
     this.liquidRow = this.liquidBytes = 0;
     this.liquidUniform = undefined;
