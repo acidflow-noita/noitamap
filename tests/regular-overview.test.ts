@@ -40,7 +40,8 @@ function setup() {
       _setTileLoaded: vi.fn(() => { tile.loading = false; tile.loaded = true; }),
       opacity: 1, blendTime: 0, minPixelRatio: 0.5, _scaleSpring: { current: { value: 1 } },
       viewport: { deltaPixelsFromPointsNoRotate: (p: unknown) => p, pixelFromPoint: () => ({}), getCenter: () => ({}) },
-      getDrawArea: () => ({ getBoundingBox: () => tile.bounds }), getTilesToDraw: () => [top],
+      getDrawArea: () => ({ getBoundingBox: () => tile.bounds }),
+      top, blend: 0, getTilesToDraw() { this.blend = this.blendTime; return [top]; },
     };
     protectTileContinuity(item);
     return item;
@@ -96,6 +97,40 @@ it('shows every world in the same draw even when the right overview finishes las
     expect(item._loadTile).not.toHaveBeenCalled();
     expect(item._setTileLoaded).toHaveBeenCalledOnce();
   }
+});
+
+it('only blends a late desktop background after navigating away from a complete view', async () => {
+  const { items, pending } = setup();
+  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('navigator', { maxTouchPoints: 0 });
+  let moving = true, reduce = false;
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: reduce && q.includes('reduced-motion') }));
+  for (const [i, item] of items.entries()) {
+    seedRegularOverview(item, regular[i].versionHint);
+    pending[i].onload();
+  }
+  await vi.advanceTimersByTimeAsync(5);
+  const item = items[1];
+  Object.assign(item.source, { __staticBackground: true });
+  Object.assign(item.viewer, { isAnimating: () => moving });
+  function draw(height: number, motion: boolean) {
+    item.top.tile.bounds.height = height;
+    moving = motion;
+    item.getTilesToDraw();
+    expect(item.blendTime).toBe(0);
+    return item.blend;
+  }
+  expect(draw(1, true)).toBe(0);
+  expect(draw(2, false)).toBe(0); // first complete frame
+  expect(draw(1, true)).toBe(0);
+  Object.assign(item, { lastDrawn: [{ tile: { blendStart: Date.now(), opacity: 1 } }] });
+  expect(draw(1, false)).toBe(0); // already-sharp pixels must not dim
+  vi.advanceTimersByTime(100);
+  expect(draw(2, false)).toBeGreaterThan(0);
+  expect(draw(2, false)).toBe(0);
+  reduce = true;
+  expect(draw(1, true)).toBe(0);
+  expect(draw(2, false)).toBe(0);
 });
 
 it('rejects a different publication and drops a late decode after reset', async () => {

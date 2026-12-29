@@ -4,6 +4,7 @@
 
 import { alignTerrainTileEdges } from './osd-pixel-rendering';
 import { regularBase, waitingForRegularOverview } from './regular-background/overview';
+import { desktopInput } from './telescope/desktop-input';
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type State = { remembered: Set<any>; extras: Set<any> };
@@ -101,6 +102,7 @@ function protect(item: any, budget: ReferenceBudget): () => void {
   if (typeof item.getTilesToDraw !== 'function' || typeof item._positionTile !== 'function')
     return () => {};
   const original = item.getTilesToDraw;
+  let wasComplete = false, lateBackground = false;
   const state: State = { remembered: new Set(), extras: new Set() };
 
   const getTilesToDraw = function(this: any): any[] {
@@ -108,16 +110,35 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     state.extras.clear();
     // Let normal OSD loading run without the retained tiles affecting coverage
     // or blocking the requests that will replace them.
-    const drawn: any[] = original.call(this);
+    // Only a Regular background still showing an overview after navigation
+    // may reveal late detail over it. OSD timestamps even instantly drawn
+    // tiles, so never re-fade a recently painted opaque tile.
+    const moving = wasComplete && this.source?.__staticBackground && this.viewer?.isAnimating?.();
+    const revealMs = 85;
+    const cutoff = lateBackground ? Date.now() - revealMs : 0;
+    const soften = lateBackground && !moving && this.blendTime === 0 &&
+      !this.lastDrawn?.some(({ tile }: any) => tile.opacity === 1 && tile.blendStart > cutoff);
+    let drawn: any[];
+    if (soften) {
+      this.blendTime = revealMs / 1000;
+      try { drawn = original.call(this); }
+      finally { this.blendTime = 0; }
+    } else drawn = original.call(this);
     if (waitingForRegularOverview(this.viewer)) return [];
     for (const { tile } of drawn) alignTerrainTileEdges(this, tile);
     const drawArea = this.getDrawArea();
-    if (!drawArea || this.opacity === 0) { budget.forget(state); return drawn; }
+    if (!drawArea || this.opacity === 0) {
+      lateBackground = false;
+      budget.forget(state);
+      return drawn;
+    }
     const area = drawArea.getBoundingBox();
     const normal = new Set(drawn.map(info => info.tile));
     const level = usefulLevel(this);
     const replacements = drawn.filter(info => info.level >= level && info.tile.opacity === 1);
     if (covered(area, replacements)) {
+      wasComplete = true;
+      lateBackground = false;
       budget.remember(state, drawn);
       return drawn;
     }
@@ -127,6 +148,10 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     const candidates = new Set(state.remembered);
     const base = regularBase(this);
     if (base) candidates.add(base);
+    if (moving && base && !lateBackground) {
+      lateBackground = desktopInput(globalThis.navigator) &&
+        !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    }
     const cached = this._tileCache?.getLoadedTilesFor?.(this) ?? [];
     for (const tile of cached) candidates.add(tile);
     const retained: any[] = [];
