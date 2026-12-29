@@ -152,6 +152,16 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   const warmNeighbors = !touchTerrainBudget();
   let camera: Bounds | undefined, screen: Bounds | undefined;
   let opacity = 1;
+  const easeLate = warmNeighbors && typeof requestAnimationFrame === 'function' &&
+    !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const arriving = new Map<string, number>();
+  const revealMs = 85;
+  let nextFrame: number | undefined;
+  function stopArrivals() {
+    arriving.clear();
+    if (nextFrame !== undefined) cancelAnimationFrame(nextFrame);
+    nextFrame = undefined;
+  }
   let current = () => true;
   let marginTimer: ReturnType<typeof setTimeout> | undefined;
   const inside = (area: Bounds | undefined, x: number, y: number) =>
@@ -160,7 +170,11 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   // Workers and disk reads resolve in different orders. A patch belongs to
   // the world, so deliver it to the current camera even if its caller moved.
   function reveal(x: number, y: number, pixels?: EdgePixels | null) {
-    if (!pixels || !publish(x, y, pixels) || awaitingPaint) return;
+    if (!pixels || !publish(x, y, pixels)) return;
+    // Only a genuine miss on a previously painted frame needs a transition.
+    // The opening, warm cache, and patches ahead of the camera stay exact.
+    if (easeLate && inside(screen, x, y)) arriving.set(x + ',' + y, performance.now());
+    if (awaitingPaint) return;
     awaitingPaint = true;
     redraw();
   }
@@ -197,7 +211,22 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     const cy = Math.floor((localY - WORLD_TOP) / 512);
     const cell = cy * owner.width + (cx % owner.width + owner.width) % owner.width;
     const coarse = owner.owners[cell], owned = coarse >= 0, stub = owner.mountainStubs?.has(cell);
-    if ((!owned && !stub && !scenes.length) || !wanted()) return null;
+    if (!wanted()) return null;
+    // Nearby includes the full halo. A protected chunk with artwork only
+    // in the halo cannot pass accepts() for any pixel in this patch.
+    if (!owned && !stub && !scenes.some(s => {
+      const c = s.clip ?? s;
+      if (![s.x, s.y, c.x, c.y].every(Number.isInteger)) return true;
+      const left = Math.max(x, s.x, c.x), top = Math.max(y, s.y, c.y);
+      const right = Math.min(x + size, s.x + s.width, c.x + c.width);
+      const bottom = Math.min(y + size, s.y + s.height, c.y + c.height);
+      for (let row = top; row < bottom; row++) {
+        const offset = (row - s.y) * s.width - s.x;
+        for (let col = left; col < right; col++)
+          if (s.grid[offset + col] !== SCENE_UNTOUCHED) return true;
+      }
+      return false;
+    })) return null;
     const accepts = (i: number) => {
       if (owned && coarse !== owner.waterShore) return true;
       const wx = x + i % size, wy = y + Math.floor(i / size);
@@ -350,7 +379,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     opacity = edgeDetailWeight(area, width, height, bounds);
     if (!navigation) return;
     const region = opacity > 0 ? regionFor(area, width, height) : undefined;
-    if (!region) { screen = undefined; return; }
+    if (!region) { screen = undefined; stopArrivals(); return; }
     if (screen && contains(screen, region) && contains(region, screen)) return;
     screen = region;
     if (!current() || contains(complete, region)) return;
@@ -495,6 +524,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       if (!enabled) {
         clearTimeout(marginTimer);
         screen = camera = preparation = undefined;
+        stopArrivals();
         opacity = 1;
       }
     },
@@ -517,18 +547,36 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       if (!navigation) void prepare(area, ctx.canvas.width, ctx.canvas.height)
         .catch(error => { if (!disposed) console.warn('[Terrain edges] Detail unavailable', error); });
       if (opacity <= 0) return;
+      const now = arriving.size ? performance.now() : 0;
+      for (const [key, time] of arriving) {
+        const patch = published.get(key)!;
+        if (now - time >= revealMs || !inside(screen, patch.x, patch.y)) arriving.delete(key);
+      }
       ctx.save();
-      ctx.globalAlpha *= opacity;
+      const alpha = ctx.globalAlpha * opacity;
+      ctx.globalAlpha = alpha;
       ctx.imageSmoothingEnabled = scale < 1;
       if (scale <= 1 / reduction) {
         const span = size * reduction;
         drawVisible(overview, span, area, ({ canvas, x, y }) => paint
           ? paint(canvas, x - ox, y - oy, span) : ctx.drawImage(canvas, x - ox, y - oy, span, span));
       } else {
-        drawVisible(published, size, area, ({ pixels, x, y }, key) => paint
-          ? paint(bitmap(key, pixels), x - ox, y - oy, size) : ctx.drawImage(bitmap(key, pixels), x - ox, y - oy));
+        drawVisible(published, size, area, ({ pixels, x, y }, key) => {
+          const start = arriving.get(key);
+          if (start !== undefined) ctx.globalAlpha = alpha * (.15 + .85 * (now - start) / revealMs);
+          if (paint) paint(bitmap(key, pixels), x - ox, y - oy, size);
+          else ctx.drawImage(bitmap(key, pixels), x - ox, y - oy);
+          if (start !== undefined) ctx.globalAlpha = alpha;
+        });
       }
       ctx.restore();
+      if (arriving.size) {
+        awaitingPaint = true;
+        if (nextFrame === undefined) nextFrame = requestAnimationFrame(() => {
+          nextFrame = undefined;
+          if (!disposed && arriving.size) redraw();
+        });
+      }
     },
     async tile(ctx: CanvasRenderingContext2D, area: Bounds, ox: number, oy: number, wanted: () => boolean) {
       const ready = tiles(area);
@@ -544,6 +592,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     },
     dispose() {
       borders.dispose();
+      stopArrivals();
       clearTimeout(marginTimer);
       screen = camera = undefined;
       restoring.clear();

@@ -100,6 +100,9 @@ export function edgeSamples(window: Window, field: Field, covered: Uint8Array,
       // The surface's physical lookup truncates the shifted pixel center.
       // Across a negative X boundary the last pixel can use a different chunk.
       if (mixed || (x + center < 0 && (x & 511) + block >= 512)) return false;
+      // Scene-only biomes have no terrain contribution in the scalar
+      // resolver. Mixed borders above still need their neighboring donor.
+      if (biome.paintsNothing || !biome.bands.length) { dest.fill(0); return true; }
       const cfg = topo0Config(biome);
       const neighbor = engineBiomeForColor(pixels[cy * width + (cx + width - 1) % width] & 0xffffff);
       const opts = { worldSeed: seed, subX: 0, physCfg: cfg, leftCfg: neighbor ? topo0Config(neighbor) : null };

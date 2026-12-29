@@ -126,6 +126,36 @@ it('shares overlapping reads across pans and paints a ready strip while the othe
   detail.dispose();
 });
 
+it('eases only an already missed patch and keeps partial art out of camera snapshots', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('requestAnimationFrame', (draw: () => void) => setTimeout(draw, 16));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  const f = fixture(), detail = f.open();
+  const ctx = createCanvas(512, 256).getContext('2d');
+  const paint = () => {
+    ctx.clearRect(0, 0, 512, 256);
+    detail.beginFrame(region, 512, 256);
+    detail.viewport(ctx as any, region, 1, -256, 0);
+    return ctx.getImageData(1, 1, 1, 1).data[3];
+  };
+  reads.get.mockResolvedValueOnce(new Map([['-256,0', pixel], ['0,0', null]]));
+  detail.setNavigation(true);
+  const pending = detail.prepare(region, 512, 256);
+  expect(paint()).toBe(0);
+  await pending;
+  const initial = paint();
+  expect(initial).toBeGreaterThan(0);
+  await vi.advanceTimersByTimeAsync(40);
+  const middle = paint();
+  expect(middle).toBeGreaterThan(initial);
+  expect(middle).toBeLessThan(255);
+  expect(detail.ready(area, 512, 256, true)).toBe(false);
+  await vi.advanceTimersByTimeAsync(60);
+  expect(paint()).toBe(255);
+  expect(detail.ready(area, 512, 256, true)).toBe(true);
+  detail.dispose();
+});
+
 it('keeps a shared patch running when a pan starts another disk read', async () => {
   vi.useFakeTimers();
   const f = fixture(), detail = f.open();

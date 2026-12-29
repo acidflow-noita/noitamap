@@ -223,8 +223,18 @@ export class TerrainWorkerPool {
           // A busy animation can hold a worker reply for an entire frame.
           // Keep just one more visible patch behind an initialized edge
           // render. Never push a different plane, seed or idle job ahead.
-          const busy = job.request?.queueEdge && this.slots.find(s =>
-            s.contextId === job.context.id && s.phase === "render" && s.job?.request?.queueEdge && !s.nextEdge);
+          if (!job.request?.queueEdge) break;
+          let busy: Slot | undefined;
+          for (const candidate of this.slots) {
+            const tile = candidate.job?.request;
+            if (candidate.contextId !== job.context.id || candidate.phase !== "render" ||
+                !tile?.queueEdge || candidate.nextEdge) continue;
+            busy ??= candidate;
+            // Neighboring patches share two 32-cell strips in this
+            // worker's sampler. Prefer reuse without changing job order.
+            const dx = Math.abs(tile.x - job.request.x), dy = Math.abs(tile.y - job.request.y);
+            if ((!dx && dy === tile.height) || (!dy && dx === tile.width)) { busy = candidate; break; }
+          }
           if (!busy) break;
           this.queue.shift();
           try {
