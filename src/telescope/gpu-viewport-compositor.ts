@@ -418,7 +418,7 @@ export async function createGPUViewportCompositor(
         const rectangles = ownedTerrainRects(packed, view);
         // A spill can cross into a wholly static chunk. Shade only the
         // additional area with the very same point or triangle program.
-        if (spill && view.scale <= 2 && renderer.uniforms?.u_previewBounds) for (const rect of spillRects(spill, view)) {
+        if (spill && renderer.uniforms?.u_previewBounds) for (const rect of spillRects(spill, view)) {
           if (!rectangles.some(r => r.x <= rect.x && r.y <= rect.y &&
             r.x + r.width >= rect.x + rect.width && r.y + r.height >= rect.y + rect.height))
             rectangles.push(rect);
@@ -498,12 +498,12 @@ export async function createGPUViewportCompositor(
         if (rects.length && work < pixels) {
           gl.clearBufferfv(gl.COLOR, 0, transparent);
           drawRects(rects, frameHeight);
-          if (spill && plan.scale <= 2) drawSpill(spill, plan);
+          if (spill) drawSpill(spill, plan);
           return renderer.canvas as CanvasImageSource;
         }
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (spill && texture === color && plan.scale <= 2) drawSpill(spill, plan);
+      if (spill && texture === color) drawSpill(spill, plan);
       return renderer.canvas as CanvasImageSource;
     }
     function render(resources: Resources, plan: TerrainViewportPlan) {

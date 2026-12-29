@@ -76,7 +76,7 @@ export class LiquidMaskWorkerClient {
     return (await this.request('paint', { bounds, sources }, signal)).pixels;
   }
   async crop(bounds: MaskBounds, pixels: Uint8Array, exclusions: readonly MaskBounds[], signal: AbortSignal): Promise<ViewLiquidMask | null> {
-    return (await this.request('crop', { bounds, pixels, exclusions }, signal, [pixels.buffer as ArrayBuffer])).mask;
+    return (await this.request('crop', { bounds, pixels, exclusions, interior: true }, signal, [pixels.buffer as ArrayBuffer])).mask;
   }
   destroy(error: unknown = new DOMException('Liquid masks disposed', 'AbortError')) {
     if (this.stopped) return;

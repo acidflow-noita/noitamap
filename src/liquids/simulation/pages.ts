@@ -82,7 +82,7 @@ export function previewShader(fragment: string, light?: { lighting: string; glow
   const finish = !light ? anchor : direct ? 'if (mat == 0) { lightPreview(); return; }' : anchor + '\nlightPreview();';
   return fragment.replace('out vec4 outColor;', 'out vec4 outColor;\nuniform ivec4 u_previewBounds;\n' + (light?.lighting ?? '') + wordReader)
     .replace(anchor, `ivec2 localCell = w - u_previewBounds.xy;
-if (u_invZoom <= 2.0 && all(lessThan(uvec2(localCell), uvec2(u_previewBounds.zw)))) {
+if (all(lessThan(uvec2(localCell), uvec2(u_previewBounds.zw)))) {
     int key = (localCell.y >> 4) * (u_previewBounds.z >> 4) + (localCell.x >> 4);
     uvec4 row = texelFetch(u_matMetaTex, ivec2((key >> 2) & 511, 2 + (key >> 11)), 0);
     int page = int(row[key & 3]);

@@ -61,7 +61,7 @@ describe('atomic terrain viewport compositor', () => {
     const view = { x: -131.5, y: 2560, width: 20, height: 20, scale: .5 };
     expect(spillRects(spill, view)).toEqual([{ x: 0, y: 1, width: 6, height: 8 }]);
     expect(spillRects(spill, { ...view, x: view.x + 35840 })).toEqual([]);
-    expect(spillRects(spill, { ...view, scale: 2.001 })).toEqual([]);
+    expect(spillRects(spill, { ...view, scale: 2.001 })).toEqual([{ x: 0, y: 0, width: 3, height: 3 }]);
   });
 
   it('renders all nine regions in at most three GPU draws without reading pixels back', () => {

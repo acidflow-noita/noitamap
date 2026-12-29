@@ -21,7 +21,7 @@ export class LiquidMaskIndex {
 }
 
 /** Find/crop occupied pixels off the draw thread. Empty views allocate no GPU textures. */
-export function cropLiquidMask(pixels: Uint8Array, bounds: MaskBounds, exclusions: readonly MaskBounds[] = []) {
+export function cropLiquidMask(pixels: Uint8Array, bounds: MaskBounds, exclusions: readonly MaskBounds[] = [], interior = false) {
   assertMaskBounds(bounds);
   if (pixels.length !== bounds.width * bounds.height) throw new Error('Invalid viewport liquid mask');
   for (const rect of exclusions) {
@@ -34,7 +34,23 @@ export function cropLiquidMask(pixels: Uint8Array, bounds: MaskBounds, exclusion
   if (!wet) return null;
   const { width, height } = wet, left = wet.x - bounds.x, top = wet.y - bounds.y;
   const cropped = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++)
+  if (interior) {
+    // The terrain and the frozen animation crop are rounded independently.
+    // A subpixel difference can otherwise sample rock or air at a shoreline.
+    // Require the entire 3x3 neighborhood for both ends of the refraction.
+    // Only the animation mask is inset. The displayed volume stays intact.
+    const stride = bounds.width;
+    for (let y = 1; y < height - 1; y++) {
+      let i = (top + y) * stride + left + 1;
+      for (let x = 1; x < width - 1; x++, i++) {
+        if (!pixels[i]) continue;
+        cropped[y * width + x] = pixels[i - 1] & pixels[i + 1] &
+          pixels[i - stride - 1] & pixels[i - stride] & pixels[i - stride + 1] &
+          pixels[i + stride - 1] & pixels[i + stride] & pixels[i + stride + 1];
+      }
+    }
+    if (!cropped.includes(255)) return null;
+  } else for (let y = 0; y < height; y++)
     cropped.set(pixels.subarray((top + y) * bounds.width + left, (top + y) * bounds.width + left + width), y * width);
   return { ...wet, pixels: cropped };
 }

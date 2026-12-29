@@ -65,7 +65,7 @@ self.onmessage = async ({ data }) => {
       if (cancelled.has(id)) return;
       self.postMessage({ id, frame }, { transfer: frame ? [frame.edits.buffer, frame.pages.buffer] : [] });
     } else if (type === 'crop') {
-      const mask = cropLiquidMask(data.pixels, bounds, data.exclusions);
+      const mask = cropLiquidMask(data.pixels, bounds, data.exclusions, data.interior === true);
       self.postMessage({ id, mask }, { transfer: mask ? [mask.pixels.buffer] : [] });
     } else throw new Error('Unknown liquid mask request');
   } catch (error) {

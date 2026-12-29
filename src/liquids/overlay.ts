@@ -99,6 +99,7 @@ export class LiquidOverlay {
     viewer.addHandler('tile-invalidated', this.invalidateTile);
     viewer.addHandler('update-viewport', this.onDraw);
     viewer.addHandler('animation-finish', this.finishMovement);
+    if (this.generated) viewer.addHandler('material-preview-change', this.materialChanged);
     viewer.world.addHandler('add-item', this.worldChanged);
     viewer.world.addHandler('remove-item', this.worldChanged);
     viewer.world.addHandler('item-index-change', this.invalidateAppearance);
@@ -127,6 +128,14 @@ export class LiquidOverlay {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0; this.lastFrame = 0; this.canvas.hidden = true; this.presented = undefined; this.state = 'paused';
   };
+  private materialChanged = () => {
+    // The terrain will present the new cells on its next draw. Retire the
+    // old photograph now, without aborting the worker assembling its mask.
+    this.pause();
+    this.knownMask = this.ready = undefined;
+    this.captureRequested = false;
+    clearTimeout(this.captureTimer); this.captureTimer = undefined;
+  };
   private invalidate = () => {
     if (this.destroyed) return;
     this.pause(); this.cameraKey = ''; this.knownMask = undefined;
@@ -151,17 +160,22 @@ export class LiquidOverlay {
     const bounds = liquidViewBounds(matrix, width, height, this.zoomActive);
     if (!bounds) {
       this.pause(); this.resetPending(); this.cameraKey = ''; this.state = 'zoomed-out';
-      if (this.zoomActive && this.generated && settleMaterials) {
-        this.knownMask = undefined;
-        void this.provider.clearPreview?.(this.controller.signal);
-      }
+      // Stop refraction, but keep the last finite material window in world
+      // coordinates until another solve or a seed change replaces it.
+      // Clearing it here made settled pools jump back to their spawn shape.
+      if (this.zoomActive && this.generated) this.knownMask = undefined;
       this.zoomActive = false;
       return;
     }
     this.zoomActive = true;
     if (key === this.cameraKey) return;
     if (this.presented) this.lastMovement = performance.now();
-    this.reproject(camera);
+    // A scaled crop contains pixels from the previous terrain sampling
+    // grid. Use the live settled layer while the zoom is moving.
+    if (this.generated && this.presented &&
+        (Math.abs(matrix.a - this.presented.camera.a) + Math.abs(matrix.b - this.presented.camera.b) +
+         Math.abs(matrix.c - this.presented.camera.c) + Math.abs(matrix.d - this.presented.camera.d) > 1e-6)) this.pause();
+    else this.reproject(camera);
     this.cameraKey = key;
     // Live queries share the terrain queue. Retire their unfinished batch on
     // any movement, preserving completed blocks and the presented crop.
@@ -188,8 +202,8 @@ export class LiquidOverlay {
     const camera = this.camera(), bounds = liquidViewBounds(camera.matrix, camera.width, camera.height, this.zoomActive)!;
     if (this.ready && this.presented?.key !== camera.key) this.requestCapture();
     if (!this.covers(bounds) || this.provider.stats().generatedPending) {
-      // A wide view clears the old close-up without a live readback.
-      // Retire it immediately so its rectangle cannot linger after zooming.
+      // Cached windows can switch immediately. Give new readbacks time
+      // to coalesce overlapping wheel and pinch gestures.
       if (this.generated && fitsLiveWindow(bounds) && !this.provider.canRestore?.(bounds))
         this.schedulePreparation(bounds, true);
       else void this.prepare();
@@ -205,6 +219,7 @@ export class LiquidOverlay {
   }
   private requestExposedPixels(camera: ReturnType<LiquidOverlay['camera']>) {
     if (!this.ready || this.ready.signal.aborted) return;
+    if (this.generated && !this.presented && this.osd.isAnimating?.()) return;
     const wanted = visibleLiquidBounds(camera.matrix, this.ready.mask, camera.width, camera.height);
     if (!wanted) return;
     if (!this.presented || this.canvas.hidden) { this.requestCapture(); return; }
@@ -342,13 +357,16 @@ export class LiquidOverlay {
     // Some OSD drawers redraw even when their pixels did not change. Actual
     // image/frame events above invalidate content, not the act of drawing.
     if (!this.captureRequested) return;
-    if (this.capturing) return;
+    // finishMovement requests a single replacement at the final zoom.
+    if (this.capturing || (this.generated && !this.presented && this.osd.isAnimating?.())) return;
     const { key, matrix } = this.camera();
     this.captureRequested = false; void this.capture({ ...this.ready, key, camera: matrix });
   };
   private async capture(frame: ReadyFrame) {
     const started = performance.now();
     const revision = this.contentRevision;
+    const stale = () => this.destroyed || frame.signal.aborted || this.ready?.mask !== frame.mask ||
+      (this.generated && this.cameraKey !== frame.key);
     const source = this.osd.drawer?.canvas;
     if (!source?.width || !source?.height) return;
     const { width, height } = this.camera(), ratio = source.width / width, ratioY = source.height / height;
@@ -361,14 +379,14 @@ export class LiquidOverlay {
     let bitmap: ImageBitmap | undefined;
     try {
       bitmap = await this.bitmap(source, crop.x, crop.y, crop.width, crop.height, crop.renderWidth, crop.renderHeight);
-      if (this.destroyed || frame.signal.aborted) return;
+      if (stale()) return;
       if (!this.renderer) {
         let factory = this.rendererFactory;
         if (!factory) {
           const module = await import('./renderer.mjs');
           factory = (canvas: HTMLCanvasElement) => new module.LiquidRenderer(canvas);
         }
-        if (this.destroyed || frame.signal.aborted) return;
+        if (stale()) return;
         this.renderer = factory(this.canvas);
       }
       const mask = frame.mask;
@@ -391,7 +409,7 @@ export class LiquidOverlay {
           const timer = setTimeout(() => { frame.signal.removeEventListener('abort', abort); resolve(); }, FRAME_INTERVAL);
           frame.signal.addEventListener('abort', abort, { once: true });
         });
-        if (this.destroyed || frame.signal.aborted) return;
+        if (stale()) return;
         if (performance.now() - waitingSince > 5000) throw new Error('Liquid GPU did not become ready');
         uploaded = this.renderer.setSource(input, firstFrame());
       }
@@ -401,7 +419,10 @@ export class LiquidOverlay {
       this.presented = { key: frame.key, camera: frame.camera, crop: { x: crop.x / ratio, y: crop.y / ratioY, width: crop.width / ratio, height: crop.height / ratioY } };
       this.captures++; this.error = null; this.state = 'running';
       this.phase = 'ready'; this.lastCaptureMs = performance.now() - started;
-      if (!hadFrame) this.fadeStart = performance.now();
+      if (!hadFrame) {
+        this.fadeStart = performance.now();
+        this.canvas.style.opacity = '0';
+      }
       this.lastFrame = performance.now(); this.frames++;
       this.reproject();
       if (revision !== this.contentRevision && this.captureTimer === undefined) this.invalidateColor();
@@ -427,7 +448,11 @@ export class LiquidOverlay {
       if (rendered === false || rendered === undefined) {
         this.pause(); this.state = 'paused'; return;
       }
-      if (rendered) { this.canvas.hidden = false; this.frames++; }
+      if (rendered) {
+        this.canvas.hidden = false; this.frames++;
+        if (this.canvas.style.opacity !== '1')
+          this.canvas.style.opacity = String(Math.max(0, Math.min(1, (now - this.fadeStart) / 140)));
+      }
       this.wake();
     } catch (error) { this.fail(error); }
   };
@@ -448,6 +473,7 @@ export class LiquidOverlay {
     this.viewer.removeHandler('tile-invalidated', this.invalidateTile);
     this.viewer.removeHandler('update-viewport', this.onDraw);
     this.viewer.removeHandler('animation-finish', this.finishMovement);
+    if (this.generated) this.viewer.removeHandler('material-preview-change', this.materialChanged);
     this.viewer.world.removeHandler('add-item', this.worldChanged);
     this.viewer.world.removeHandler('remove-item', this.worldChanged);
     this.viewer.world.removeHandler('item-index-change', this.invalidateAppearance);

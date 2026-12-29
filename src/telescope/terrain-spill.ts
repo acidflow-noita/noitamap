@@ -44,7 +44,7 @@ export function terrainSpill(bounds: MaskBounds, pages: Uint16Array): TerrainSpi
 export function spillRects(spill: TerrainSpill, view: MaskBounds & { scale: number }) {
   const { x, y, width, height, scale } = view;
   const rects: MaskBounds[] = [];
-  if (scale > 2) return rects;
+  if (!Number.isFinite(scale) || scale <= 0) return rects;
   for (const box of spill.areas) {
     const left = Math.max(0, Math.floor((box.x - x) / scale) - 1);
     const top = Math.max(0, Math.floor((box.y - y) / scale) - 1);
