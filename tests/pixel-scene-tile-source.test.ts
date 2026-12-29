@@ -170,7 +170,7 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
     let ready = false, border = false, color = '#ff2277', dx = .375;
     const edges = {
       bounds: { left: 0, top: 0, right: 340, bottom: 180 },
-      hasVisibleDetail: () => false, ready: () => ready,
+      beginFrame() {}, hasVisibleDetail: () => false, ready: () => ready,
       borders: {
         get revision() { return border ? 1 : 0; },
         regions: [{ left: -20, top: -20, right: 25, bottom: 25 }, { left: -5, top: -5, right: 25, bottom: 25 }],
@@ -271,7 +271,7 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
   it("schedules a border-only tile below native zoom and keeps authored scenes above the border", async () => {
     const edge = { x: 1540, y: 288 };
     const edges: WorldEdgeDetail = {
-      hasVisibleDetail: () => false,
+      beginFrame() {}, hasVisibleDetail: () => false,
       prepare: async () => {},
       prefetch: async () => {},
       setNavigation() {}, ready: () => true,

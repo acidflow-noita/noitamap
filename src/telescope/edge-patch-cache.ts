@@ -8,6 +8,18 @@ export const edgeSize = 256;
 export const nativeAreaBudget = 512 * 128 * 128;
 const worldBand = { left: -Infinity, top: WORLD_TOP - WORLD_HEIGHT, right: Infinity, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
 
+/** Base the distant transition on the unsnapped view. Panning at a fixed
+ * zoom must not toggle detail when a tile boundary enters the viewport.
+ * Keep full opacity through native resolution, then retire all patches
+ * together over the last fraction of the overview budget. */
+export function edgeDetailWeight(area: EdgeBounds, width: number, height: number, bounds = worldBand) {
+  const w = Math.min(bounds.right, area.right) - Math.max(bounds.left, area.left);
+  const h = Math.min(bounds.bottom, area.bottom) - Math.max(bounds.top, area.top);
+  if (!(w > 0 && h > 0)) return 0;
+  const full = Math.max(nativeAreaBudget, width * height);
+  return Math.max(0, Math.min(1, (1.125 - w * h / full) * 8));
+}
+
 /** Use the same world-pixel budget for read-ahead and live display. The
  * horizontal world coverage is only known for certain on the live pass. */
 export function edgePatchRegion(area: EdgeBounds, displayWidth: number, displayHeight: number, bounds = worldBand) {
@@ -16,12 +28,7 @@ export function edgePatchRegion(area: EdgeBounds, displayWidth: number, displayH
   const top = Math.max(bounds.top, Math.floor(area.top / edgeSize) * edgeSize);
   const right = Math.min(bounds.right, Math.ceil(area.right / edgeSize) * edgeSize);
   const bottom = Math.min(bounds.bottom, Math.ceil(area.bottom / edgeSize) * edgeSize);
-  const quantum = 128;
-  const extent = (start: number, end: number, min: number, max: number) =>
-    Math.min(max, Math.ceil(end / quantum) * quantum) - Math.max(min, Math.floor(start / quantum) * quantum);
-  const nativeArea = extent(area.left, area.right, bounds.left, bounds.right) * extent(area.top, area.bottom, bounds.top, bounds.bottom);
-  const screenBudget = (Math.ceil(displayWidth / quantum) + 1) * (Math.ceil(displayHeight / quantum) + 1) * quantum * quantum;
-  if (left >= right || top >= bottom || nativeArea > Math.max(nativeAreaBudget, screenBudget)) return;
+  if (left >= right || top >= bottom || !(edgeDetailWeight(area, displayWidth, displayHeight, bounds) > 0)) return;
   return { left, top, right, bottom };
 }
 

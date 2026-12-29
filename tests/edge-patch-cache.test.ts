@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
-import { edgePatchRegion, primeEdgePatches, takeEdgePatches, type EdgePixels } from '../src/telescope/edge-patch-cache';
+import { edgeDetailWeight, edgePatchRegion, primeEdgePatches, takeEdgePatches, type EdgePixels } from '../src/telescope/edge-patch-cache';
 import { createWorldEdgeDetail } from '../src/telescope/world-edge-detail';
 import type { GenerationResult } from '../src/telescope/telescope-adapter';
 
@@ -166,12 +166,26 @@ it('warms a bounded margin only after first paint and promotes it synchronously 
   const adjacent = { ...area, left: -400, right: -260 };
   const keys: string[] = reads.get.mock.calls[1][2];
   expect(keys).toContain('-512,0');
-  expect(keys.length).toBeLessThanOrEqual(12);
+  expect(keys.length).toBeLessThanOrEqual(32);
   expect(detail.hasVisibleDetail(adjacent, 1)).toBe(false);
-  const pan = detail.prepare(adjacent, 512, 512);
+  // The spring crosses this patch on the way to another target.
+  detail.beginFrame(adjacent, 512, 512);
   expect(detail.hasVisibleDetail(adjacent, 1)).toBe(true);
-  await pan;
-  await detail.prepare({ ...area, left: -5000, right: 5000, top: -5000, bottom: 5000 }, 512, 512);
+  const ctx = createCanvas(512, 256).getContext('2d');
+  detail.viewport(ctx as any, adjacent, 1, -512, 0);
+  expect([...ctx.getImageData(1, 1, 1, 1).data]).toEqual([12, 34, 56, 255]);
+  await detail.prepare(adjacent, 512, 512);
+  const wide = { left: -5000, right: 5000, top: -5000, bottom: 5000 };
+  await detail.prepare(wide, 512, 512);
+  detail.beginFrame(wide, 512, 512);
+  expect(detail.hasVisibleDetail(wide, .05)).toBe(false);
+  const paint = vi.fn();
+  detail.viewport(ctx as any, wide, .05, -512, 0, paint);
+  expect(paint).not.toHaveBeenCalled();
+  detail.beginFrame(adjacent, 512, 512);
+  expect(detail.hasVisibleDetail(adjacent, 1)).toBe(true);
+  for (const left of [-3.5, 0, 86, 255, 256.5])
+    expect(edgeDetailWeight({ left, top: 0, right: left + 4352, bottom: 2048 }, 1600, 900)).toBe(.5);
   await vi.advanceTimersByTimeAsync(500);
   expect(reads.get).toHaveBeenCalledTimes(2);
   detail.dispose();

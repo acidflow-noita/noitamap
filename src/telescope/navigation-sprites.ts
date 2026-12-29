@@ -118,6 +118,7 @@ export function navigationEdgePainter(ctx: CanvasRenderingContext2D, source: obj
       scratch.resetTransform();
       scratch.clearRect(left, top, w, h);
       scratch.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+      scratch.globalAlpha = ctx.globalAlpha;
       scratch.setTransform(m);
       scratch.drawImage(image, x, y, size, size);
       const pixels = scratch.getImageData(left, top, w, h);

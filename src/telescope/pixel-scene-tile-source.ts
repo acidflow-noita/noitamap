@@ -186,6 +186,7 @@ export function createPixelSceneTileSource(options: {
       const area = { left: originX + bounds.left, top: originY + bounds.top,
         right: originX + bounds.right, bottom: originY + bounds.bottom };
       frameArea = area;
+      edges?.beginFrame(area, context.canvas.width, context.canvas.height);
       if (restored || (steady && !drawingNavigation(context) && steady.draw(context))) {
         edges?.viewport(context, area, bounds.scale, originX, originY);
         return;

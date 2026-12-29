@@ -431,7 +431,7 @@ export function createInstantTerrainViewport(options: {
       lastArt = { ...area };
       // Native edge patches come in 256-cell squares. Request at most one
       // extra strip on each advancing edge before it enters the viewport.
-      if (!touchBudget && previous && plan.scale === 1 && plan.width * plan.height <= 2_000_000 &&
+      if (!touchBudget && previous && plan.scale <= 2 && plan.width * plan.height <= 4_000_000 &&
           previous.right > area.left && previous.left < area.right &&
           previous.bottom > area.top && previous.top < area.bottom) {
         const lead = (delta: number) => Math.max(0, Math.min(256, delta * 6));

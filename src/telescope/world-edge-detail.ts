@@ -12,7 +12,7 @@ import { createEdgeMaterialReader, edgeLatticeWindow } from './native-edge-patch
 import { sharedCpuTerrainPool } from './cpu-terrain-client';
 import { serializeTileLayer } from './tile-layer-cache';
 import type { TerrainWorkerContext } from './terrain-worker-pool';
-import { edgePatchRegion, edgeSize as size, nativeAreaBudget, takeEdgePatches,
+import { edgeDetailWeight, edgePatchRegion, edgeSize as size, nativeAreaBudget, takeEdgePatches,
   type EdgeBounds as Bounds, type EdgePixels } from './edge-patch-cache';
 import { readWorldParts, saveWorldParts } from './prepared-world-cache';
 import { createGenerationCheckpoint } from './generation-task';
@@ -150,11 +150,13 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   const restoring = new Map<string, Promise<void>>();
   const freshWorld = newWorld;
   const warmNeighbors = !touchTerrainBudget();
-  let camera: Bounds | undefined;
+  let camera: Bounds | undefined, screen: Bounds | undefined;
+  let opacity = 1;
   let current = () => true;
   let marginTimer: ReturnType<typeof setTimeout> | undefined;
-  const visible = (x: number, y: number) => camera && x >= camera.left && x < camera.right &&
-    y >= camera.top && y < camera.bottom && current();
+  const inside = (area: Bounds | undefined, x: number, y: number) =>
+    area && x >= area.left && x < area.right && y >= area.top && y < area.bottom;
+  const visible = (x: number, y: number) => (inside(screen, x, y) || inside(camera, x, y)) && current();
   // Workers and disk reads resolve in different orders. A patch belongs to
   // the world, so deliver it to the current camera even if its caller moved.
   function reveal(x: number, y: number, pixels?: EdgePixels | null) {
@@ -170,7 +172,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     if (!disposed) for (const [key, value] of hits) {
       if (cached.has(key) || !validEdgePixels(value)) continue;
       cached.set(key, value);
-      if (camera && value) {
+      if ((camera || screen) && value) {
         const [x, y] = key.split(',').map(Number);
         if (visible(x, y)) reveal(x, y, value);
       }
@@ -215,7 +217,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       try {
         const output = await pool.render(context(field), request, lifetime.signal, () => {
           if (!wanted()) throw new DOMException('Obsolete edge patch', 'AbortError');
-          return camera && !visible(x, y) ? 1000 : 0;
+          if (inside(screen, x, y)) return 0;
+          return camera && !inside(camera, x, y) ? 1000 : 1;
         });
         if (!wanted()) return null;
         data = new Uint8ClampedArray(output.pixels);
@@ -339,22 +342,50 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     cacheLimit = Math.max(cacheLimit, count);
     return region;
   }
+  // OSD springs draw intermediate views that need not intersect the
+  // destination. Make hot patches drawable before selecting a painter.
+  // Keep this work separate so a passing frame never cancels the target.
+  function beginFrame(area: Bounds, width: number, height: number) {
+    if (disposed) return;
+    opacity = edgeDetailWeight(area, width, height, bounds);
+    if (!navigation) return;
+    const region = opacity > 0 ? regionFor(area, width, height) : undefined;
+    if (!region) { screen = undefined; return; }
+    if (screen && contains(screen, region) && contains(region, screen)) return;
+    screen = region;
+    if (!current() || contains(complete, region)) return;
+    const missing = [];
+    for (const { x, y } of tiles(region)) {
+      const key = x + ',' + y;
+      const pixels = cached.get(key);
+      if (pixels) publish(x, y, pixels);
+      else if (pixels === undefined && !inside(camera, x, y) && !pending.has(key))
+        missing.push({ x, y });
+    }
+    if (missing.length) {
+      const wanted = () => !disposed && screen === region && current();
+      // A single lane can follow the camera without competing with a
+      // whole destination on a long jump. The normal request retries it.
+      void preparePatches(missing, wanted, undefined, true).catch(() => {});
+    }
+  }
   // The direct GPU path never goes through terrain's worker preloader.
   // Once the native view is complete, use one spare lane for a single
-  // strip around it. Leave the patches sparse and unpublished until entry.
+  // margin around it. Leave the patches sparse and unpublished until entry.
   function warmMargin(region: Bounds, area: Bounds, width: number, height: number) {
-    if (!warmNeighbors || !pool || workerFailed || !world || area.right - area.left > width ||
-        area.bottom - area.top > height || (region.right - region.left) * (region.bottom - region.top) > 32 * size * size) return;
+    if (!warmNeighbors || !pool || workerFailed || !world || area.right - area.left > width * 2 ||
+        area.bottom - area.top > height * 2 || (region.right - region.left) * (region.bottom - region.top) > 64 * size * size) return;
     const wanted = () => !disposed && camera === region && current() && !workerFailed;
     marginTimer = setTimeout(() => {
       if (!wanted()) return;
-      const adjacent = tiles({ left: region.left - size, top: region.top - size,
-        right: region.right + size, bottom: region.bottom + size });
+      const margin = (region.right - region.left) * (region.bottom - region.top) <= 12 * size * size ? size * 2 : size;
+      const adjacent = tiles({ left: region.left - margin, top: region.top - margin,
+        right: region.right + margin, bottom: region.bottom + margin });
       const distance = ({ x, y }: { x: number; y: number }) =>
         Math.max(0, area.left - x - size, x - area.right) ** 2 +
         Math.max(0, area.top - y - size, y - area.bottom) ** 2;
       const nearby = adjacent.filter(({ x, y }) => !visible(x, y) && !cached.has(x + ',' + y))
-        .sort((a, b) => distance(a) - distance(b)).slice(0, 12);
+        .sort((a, b) => distance(a) - distance(b)).slice(0, 32);
       if (nearby.length) void preparePatches(nearby, wanted, undefined, true).catch(() => {
         // Visible requests still retry any failed speculative work.
       });
@@ -443,7 +474,9 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   return {
     bounds,
     borders: painter,
+    beginFrame,
     hasVisibleDetail(area: Bounds, scale: number, budget = 0) {
+      if (opacity <= 0) return false;
       return scale <= 1 / reduction ? drawVisible(overview, size * reduction, area, undefined, budget)
         : drawVisible(published, size, area, undefined, budget);
     },
@@ -461,7 +494,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       if (enabled) warm();
       if (!enabled) {
         clearTimeout(marginTimer);
-        camera = preparation = undefined;
+        screen = camera = preparation = undefined;
+        opacity = 1;
       }
     },
     ready(area: Bounds, width: number, height: number, forSnapshot = false) {
@@ -482,7 +516,9 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       awaitingPaint = false;
       if (!navigation) void prepare(area, ctx.canvas.width, ctx.canvas.height)
         .catch(error => { if (!disposed) console.warn('[Terrain edges] Detail unavailable', error); });
+      if (opacity <= 0) return;
       ctx.save();
+      ctx.globalAlpha *= opacity;
       ctx.imageSmoothingEnabled = scale < 1;
       if (scale <= 1 / reduction) {
         const span = size * reduction;
@@ -509,7 +545,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     dispose() {
       borders.dispose();
       clearTimeout(marginTimer);
-      camera = undefined;
+      screen = camera = undefined;
       restoring.clear();
       disposed = true; preparation = undefined; published.clear();
       for (const canvas of decoded.values()) canvas.width = canvas.height = 0;
