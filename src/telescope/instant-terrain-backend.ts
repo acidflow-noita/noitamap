@@ -276,6 +276,14 @@ export async function getInstantLiquidClipping(seed: number): Promise<import('./
   return !slot.released && slot.token === token ? base.liquidClipInputs ?? null : null;
 }
 
+/** Only the direct renderer with a linked material override can display
+ * edits. Keep tile, worker and unpatched shader fallbacks on masks alone. */
+export function canSettleMaterials(seed: number) {
+  const slot = sharedSlot;
+  return !!(slot?.direct && !slot.released && slot.seed === seed &&
+    slot.main?.engineReady && slot.main.uniforms?.u_previewBounds);
+}
+
 /** Commit a complete, current viewport in one turn. The next terrain pass
  * binds its own program and every sampler. The original ID grid is immutable. */
 export async function updateMaterialPreview(seed: number, bounds: import('../liquids/mask-index').MaskBounds,

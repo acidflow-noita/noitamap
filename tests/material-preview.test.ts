@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, expect, it, vi } from 'vitest';
 import { solve } from '../src/liquids/simulation/solver';
 import { previewPages } from '../src/liquids/simulation/pages';
+import { powderKinds } from '../src/liquids/simulation/powder';
 
 const bounds = { x: -51, y: 2013, width: 64, height: 32 };
 const kind = Uint8Array.of(0, 1, 2, 3, 4);
@@ -41,6 +42,9 @@ it('settles loose grains and liquids on separate shelves and freezes protected d
   expect(result.slice(at(24, 25), at(44, 25)).every(c => c === liquid)).toBe(true);
   expect(result[at(10, 5)]).toBe(air);
   expect(cells[at(10, 5)]).toBe(powder);
+  const dry = (await solve(cells, bounds, bounds, powderKinds(kind), air))!;
+  expect(Array.from(dry)).toEqual(Array.from(edits).filter(word => (word & 63) < 23));
+  expect(kind[liquid]).toBe(4);
 });
 
 it('lets water slide past a trapped grain only if both diagonal exits are supported', async () => {

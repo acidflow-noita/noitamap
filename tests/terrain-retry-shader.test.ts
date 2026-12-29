@@ -4,6 +4,7 @@ import { terrainShaderBitsPlugin } from '../build_scripts/vite-terrain-shaders';
 import { retryVertex, singleEvaluation } from '../src/telescope/terrain-retry-shader';
 import { terrainPointShader } from '../src/telescope/terrain-point-shader';
 import { previewShader } from '../src/liquids/simulation/pages';
+import { previewLighting } from '../src/liquids/simulation/preview-lighting';
 
 async function shaderModule() {
   const plugin = terrainShaderBitsPlugin(resolve('lib/noita-telescope-vm/js')) as any;
@@ -16,7 +17,10 @@ async function shaderModule() {
 describe('direct terrain shader', () => {
   it('keeps one pixel per point and preserves material IDs before display edits', async () => {
     const base = singleEvaluation((await shaderModule()).TERRAIN_FS);
-    for (const source of [base, previewShader(base)]) {
+    const powder = previewShader(base), lit = previewShader(base, previewLighting);
+    expect(powder).not.toContain('lightPreview');
+    expect(lit).toContain('lightPreview');
+    for (const source of [base, powder, lit]) {
       const { vertex, fragment } = terrainPointShader(source);
       expect(vertex).toContain('gl_PointSize = 1.0;');
       expect(vertex).not.toContain('gl_FragCoord');

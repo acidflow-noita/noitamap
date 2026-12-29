@@ -1,6 +1,7 @@
 import { terrainPointShader } from "./terrain-point-shader";
 import { retryVertex, singleEvaluation } from "./terrain-retry-shader";
-import { materialPreview } from '../liquids/simulation/mode';
+import { materialPreview, settleMaterials } from '../liquids/simulation/mode';
+import { previewShader } from '../liquids/simulation/pages';
 import { TERRAIN_FS, TERRAIN_VS } from "virtual:instant-terrain-shaders";
 import { linkTerrainProgram } from "./terrain-shader-program";
 
@@ -78,7 +79,7 @@ export function prewarmTerrainShader(renderer: any): Promise<void> {
   return warm;
 }
 
-async function warmShader(renderer: any, direct: boolean, allowPoints = true): Promise<void> {
+async function warmShader(renderer: any, direct: boolean, allowPoints = true, edits = settleMaterials): Promise<void> {
   if (!initializeTerrainContext(renderer))
     throw new Error(renderer.failed || "WebGL2 unavailable");
   const gl = renderer.gl;
@@ -97,9 +98,11 @@ async function warmShader(renderer: any, direct: boolean, allowPoints = true): P
     // We only arrive here on a new or restored context without a program.
     let vertex = sparse ? retryVertex(TERRAIN_VS) : TERRAIN_VS;
     let fragment = sparse ? singleEvaluation(TERRAIN_FS, chromium) : TERRAIN_FS;
-    if (direct && materialPreview === 'settled') {
-      const { previewShader } = await import('../liquids/simulation/pages');
-      fragment = previewShader(fragment);
+    if (direct && edits) {
+      // No async import, extra sampler or glow calculations for normal maps.
+      const lighting = materialPreview === 'settled'
+        ? (await import('../liquids/simulation/preview-lighting')).previewLighting : undefined;
+      fragment = previewShader(fragment, lighting);
     }
     if (sparse && !chromium && allowPoints) {
       points = true;
@@ -126,7 +129,11 @@ async function warmShader(renderer: any, direct: boolean, allowPoints = true): P
     gl.deleteProgram(program);
     // Try the existing sparse triangle program first when the alternate
     // point path is unavailable. Retain the ordinary fallback as well.
-    if (sparse && !gl.isContextLost()) return warmShader(renderer, points, false);
+    if (!gl.isContextLost()) {
+      if (points) return warmShader(renderer, direct, false, edits);
+      if (direct && edits) return warmShader(renderer, direct, false, false);
+      if (sparse) return warmShader(renderer, false, false, false);
+    }
     throw error;
   }
 }

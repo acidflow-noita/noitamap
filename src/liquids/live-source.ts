@@ -1,6 +1,6 @@
 import Flatbush from 'flatbush';
 import { FIXED_BOUNDARY } from './simulation/boundary';
-import { getInstantLiquidClipping, resolveInstantLiquidMaterials } from '../telescope/instant-terrain-backend';
+import { canSettleMaterials, getInstantLiquidClipping, resolveInstantLiquidMaterials } from '../telescope/instant-terrain-backend';
 import { loadLiquidMaterialIds } from '../telescope/liquid-surfaces';
 import { sceneMaterialAt, SCENE_UNTOUCHED } from '../telescope/scene-material-grid';
 import type { TerrainScene } from '../telescope/terrain-scenes';
@@ -39,8 +39,9 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   for (const id of ids) if (id >= 0 && id < eligible.length) eligible[id] = 255;
   const masks = clip.masks;
   // Unknown support keeps its usual protected boundary if the optional
-  // reader is unavailable. No extra scene requests on normal maps.
-  const roof = input.preview && input.captured?.length
+  // reader is unavailable.
+  const preview = input.preview && canSettleMaterials(input.seed) ? input.preview : undefined;
+  const roof = preview && input.captured?.length
     ? await import('./simulation/temple-roofs').then(m => m.templeRoofs(input)).catch(() => undefined) : undefined;
   const maskIndex = masks.length ? new Flatbush(masks.length) : null;
   for (const mask of masks) maskIndex!.add(mask.x, mask.y, mask.x + mask.width, mask.y + mask.height);
@@ -148,6 +149,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
     return true;
   }
   return {
+    preview,
     stats: () => ({ queries, queryMS }),
     wet: (code: number) => eligible[code - 1] ?? 0,
     paintBlocks,

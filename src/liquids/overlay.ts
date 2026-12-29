@@ -7,7 +7,7 @@ import { LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
 import type { ViewLiquidMask } from './mask-worker-client';
 import type { LiquidRenderer } from './renderer.mjs';
 import { LiquidSnapshot } from './snapshot';
-import { materialPreview } from './simulation/mode';
+import { settleMaterials } from './simulation/mode';
 
 declare const OpenSeadragon: any;
 const MOVEMENT = ['pan', 'zoom', 'resize', 'rotate', 'flip'];
@@ -111,7 +111,7 @@ export class LiquidOverlay {
   private suspended() {
     // A static preview can settle independently of motion preferences.
     return document.hidden || this.contextLost ||
-      ((!this.enabled || this.media?.matches) && !(this.generated && materialPreview === 'settled'));
+      ((!this.enabled || this.media?.matches) && !(this.generated && settleMaterials));
   }
   private camera() {
     const width = this.viewer.canvas.clientWidth, height = this.viewer.canvas.clientHeight;
@@ -147,7 +147,7 @@ export class LiquidOverlay {
     const bounds = liquidViewBounds(matrix, width, height, this.zoomActive);
     if (!bounds) {
       this.pause(); this.resetPending(); this.cameraKey = ''; this.state = 'zoomed-out';
-      if (this.zoomActive && materialPreview === 'settled') {
+      if (this.zoomActive && this.generated && settleMaterials) {
         this.knownMask = undefined;
         void this.provider.clearPreview?.(this.controller.signal);
       }

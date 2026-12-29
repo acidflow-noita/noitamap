@@ -54,7 +54,7 @@ self.onmessage = async ({ data }) => {
     } else if (type === 'settle') {
       const { settle } = await import('./simulation/settle');
       if (cancelled.has(id)) return;
-      const frame = await settle(data.cells, bounds, () => cancelled.has(id));
+      const frame = await settle(data.cells, bounds, () => cancelled.has(id), data.liquids === true);
       if (cancelled.has(id)) return;
       self.postMessage({ id, frame }, { transfer: frame ? [frame.edits.buffer, frame.pages.buffer] : [] });
     } else if (type === 'crop') {

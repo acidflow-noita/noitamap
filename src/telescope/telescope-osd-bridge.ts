@@ -20,7 +20,7 @@ import { visibleWorldSpan } from "./world-coverage";
 import * as bootstrap from "../bootstrap";
 import { clearPortalAnimations, installPortalAnimations, prepareVisibleSuns } from "../portals";
 import { clearLiquidWobble, installLiquidWobble } from "../liquids";
-import { materialPreview } from '../liquids/simulation/mode';
+import { settleMaterials } from '../liquids/simulation/mode';
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
 import { capturedWaterMap } from "../liquids/capture-identity";
 import { createDustAttribution, usesDustAnimation } from "../portals/attribution";
@@ -5636,7 +5636,7 @@ export async function renderGenerationResult(
 
     installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons, previews);
     const liquidScenes = selection?.visible;
-    const capturedScenes = materialPreview === 'settled' ? selection?.captured : undefined;
+    const capturedScenes = settleMaterials ? selection?.captured : undefined;
     let hasPreview = false;
     installLiquidWobble(viewer, {
       capture: capturedWaterMap(result),
@@ -5644,14 +5644,14 @@ export async function renderGenerationResult(
       // placements and raw scene inputs lazy until a close camera settles.
       generated: awaitingTerrainDraw && !bakedDZIs?.length && !bakedDecorations ? () => {
         if (currentGenerationId !== generationId) return;
-        const captured = materialPreview === 'settled' ? capturedScenes ?? [] : undefined;
+        const captured = settleMaterials ? capturedScenes ?? [] : undefined;
         const visible = liquidScenes ?? renderableScenes(result, captured);
         return {
           seed: result.seed, worldCacheKey: result.worldCacheKey,
           captured,
           bounds: worldBounds(result.worldSize, result.parallelWorlds),
           current: () => currentGenerationId === generationId,
-          preview: materialPreview === 'settled' ? async (bounds, pages, signal) => {
+          preview: settleMaterials ? async (bounds, pages, signal) => {
             const { updateMaterialPreview } = await import('./instant-terrain-backend');
             if (signal.aborted || currentGenerationId !== generationId) return false;
             if (!hasPreview && !pages.length) return true;

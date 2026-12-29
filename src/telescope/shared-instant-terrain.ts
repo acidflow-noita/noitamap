@@ -55,6 +55,7 @@ import { flagWaterShores } from './water-shore';
 import { findLiquidSurfaces, loadLiquidMaterialIds } from './liquid-surfaces';
 import { packLiquidSurfaces } from './gpu-liquid-surfaces';
 import { materialPreview } from '../liquids/simulation/mode';
+import { PREVIEW_ROWS } from '../liquids/simulation/pages';
 import { insertPlantRows } from './plant-table';
 import { CEILING_PLANT_ID } from './pyramid-plants';
 import { earlyPlantScan, terrainPlants } from './terrain-plants';
@@ -213,7 +214,8 @@ export class SharedInstantTerrainResources {
       // Keep the chunk ownership and plant rows. Only the optional views skip
       // the old surface correction. A cached upload belongs to the whole seed.
       const windowUniform = renderer.uniforms?.u_previewBounds;
-      const showInitial = windowUniform || (materialPreview === 'initial' && renderer.directTerrain);
+      const showInitial = (materialPreview === 'settled' && windowUniform) ||
+        (materialPreview === 'initial' && renderer.directTerrain);
       const liquids = showInitial ? { ...prepared, data: prepared.data.slice() } : prepared;
       if (liquids !== prepared) {
         const start = liquids.liquidRow * liquids.width * 4;
@@ -222,7 +224,7 @@ export class SharedInstantTerrainResources {
           liquids.data[start + cell * 4 + 3] = 0;
         }
       }
-      const metaRows = windowUniform ? (await import('../liquids/simulation/pages')).PREVIEW_ROWS : 2;
+      const metaRows = windowUniform ? PREVIEW_ROWS : 2;
       current();
       if (windowUniform) {
         gl.useProgram(renderer.program);

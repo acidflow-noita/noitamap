@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import JSZip from "jszip";
 const mocks = vi.hoisted(() => ({ clipping: vi.fn(), materials: vi.fn(), liquidIds: vi.fn() }));
 vi.mock("../src/telescope/instant-terrain-backend", () => ({
+  canSettleMaterials: () => true,
   getInstantLiquidClipping: mocks.clipping, resolveInstantLiquidMaterials: mocks.materials,
 }));
 vi.mock("../src/telescope/liquid-surfaces", () => ({ loadLiquidMaterialIds: mocks.liquidIds }));

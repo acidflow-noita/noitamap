@@ -1,6 +1,4 @@
-import { TRANSPARENT_MATTE_COLOR } from '../../portals/suns/runtime/alpha.mjs';
 import type { MaskBounds } from '../mask-index';
-import { DEFAULT_LIGHTING, LIGHTING_CONSTANTS, NOITA_LIGHTING_GLSL } from '../../portals/suns/runtime/noita-lighting.mjs';
 
 // Keep the first two 512-wide RGBA16UI rows intact. Six index rows cover
 // 48 aligned 256px blocks. Only changed 16x16 pages have pixel storage.
@@ -50,26 +48,7 @@ export function previewPages(bounds: MaskBounds, edits: Uint32Array, glow?: Uint
   return data;
 }
 
-// The map has its own background. Choose direct light so zero emission
-// preserves the original map colors, then keep the output premultiplied.
-const { ambient } = DEFAULT_LIGHTING;
-const { gamma, directPower, directScale, glowCutoff } = LIGHTING_CONSTANTS;
-const exposure = (1 - ambient) ** (gamma / directPower) / directScale;
-const matte = [16, 8, 0].map(shift => (TRANSPARENT_MATTE_COLOR >> shift) & 255).join(', ');
-const lighting = `
-${NOITA_LIGHTING_GLSL}
-vec3 previewGlow = vec3(0.);
-void lightPreview() {
-    if (!any(greaterThan(previewGlow, vec3(0.)))) return;
-    // Use the same transparent reference surface as unmatteRGBA. The
-    // background remains visible behind air and translucent pool edges.
-    vec3 bg = vec3(${matte}) / 255.;
-    vec3 rgb = noitaComposite(outColor, previewGlow, bg, true, vec3(${exposure}),
-                               vec3(0.), ${ambient}, vec3(1.));
-    vec3 coverage = max((rgb - bg) / (1. - bg), (bg - rgb) / bg);
-    float a = max(outColor.a, max(coverage.r, max(coverage.g, coverage.b)));
-    outColor = vec4(rgb - bg * (1. - a), a);
-}
+const wordReader = `
 uint previewWord(int offset) {
     uvec4 row = texelFetch(u_matMetaTex, ivec2((offset >> 2) & 511, 8 + (offset >> 11)), 0);
     return row[offset & 3];
@@ -78,7 +57,7 @@ uint previewWord(int offset) {
 
 /** Override display materials immediately before texture selection. The
  * material ID path exits earlier and always returns the original grid. */
-export function previewShader(fragment: string) {
+export function previewShader(fragment: string, light?: { lighting: string; glowCutoff: number }) {
   const direct = fragment.includes('if (mat == 0) return;');
   const anchor = direct ? 'if (mat == 0) return;' : 'if (mat >= 0) {\nif (mat > 0) engMaterialColor(mat, w);';
   const tail = 'if (entry != 0u) materialTexel(int(entry), w, outColor);';
@@ -86,8 +65,14 @@ export function previewShader(fragment: string) {
       (direct && fragment.split(tail).length !== 2)) throw new Error('Unsupported terrain preview shader');
   // The shared filter handles both branches in a single call site. The
   // original shader finishes engine color in the material branch instead.
-  if (direct) fragment = fragment.replace(tail, tail + '\nlightPreview();');
-  return fragment.replace('out vec4 outColor;', 'out vec4 outColor;\nuniform ivec4 u_previewBounds;\n' + lighting)
+  if (direct && light) fragment = fragment.replace(tail, tail + '\nlightPreview();');
+  const emission = light ? `        if ((page & 32768) != 0) {
+            uint rg = previewWord(offset + 256);
+            vec3 bytes = vec3(rg >> 8u, rg & 255u, previewWord(offset + 512));
+            previewGlow = max(vec3(0.), bytes / 255. - ${light.glowCutoff});
+        }` : '';
+  const finish = !light ? anchor : direct ? 'if (mat == 0) { lightPreview(); return; }' : anchor + '\nlightPreview();';
+  return fragment.replace('out vec4 outColor;', 'out vec4 outColor;\nuniform ivec4 u_previewBounds;\n' + (light?.lighting ?? '') + wordReader)
     .replace(anchor, `ivec2 localCell = w - u_previewBounds.xy;
 if (u_invZoom <= 2.0 && all(lessThan(uvec2(localCell), uvec2(u_previewBounds.zw)))) {
     int key = (localCell.y >> 4) * (u_previewBounds.z >> 4) + (localCell.x >> 4);
@@ -97,12 +82,8 @@ if (u_invZoom <= 2.0 && all(lessThan(uvec2(localCell), uvec2(u_previewBounds.zw)
         int offset = ((page & 32767) - 1) * 256 + (localCell.y & 15) * 16 + (localCell.x & 15);
         int code = int(previewWord(offset));
         if (code > 0) mat = code - 1;
-        if ((page & 32768) != 0) {
-            uint rg = previewWord(offset + 256);
-            vec3 bytes = vec3(rg >> 8u, rg & 255u, previewWord(offset + 512));
-            previewGlow = max(vec3(0.), bytes / 255. - ${glowCutoff});
-        }
+${emission}
     }
 }
-${direct ? 'if (mat == 0) { lightPreview(); return; }' : anchor + '\nlightPreview();'}`);
+${finish}`);
 }

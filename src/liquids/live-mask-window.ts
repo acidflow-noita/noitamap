@@ -18,7 +18,7 @@ function copyBlock(target: Raster, block: Raster, width: number, at: number) {
  * Marker cutouts are applied only after assembly, never baked into this cache. */
 export class LiveMaskWindow {
   private tiles = new Map<string, Uint8Array | null>();
-  // Only the opt-in preview retains native codes. Dry blocks can contain
+  // Only a renderer accepting edits retains native codes. Dry blocks can contain
   // powders, so they share the same LRU eviction as wet blocks (8 MiB max).
   private codes?: Map<string, Uint16Array>;
   private previewEdits = 0;
@@ -26,9 +26,7 @@ export class LiveMaskWindow {
   private pending?: Promise<Source>;
   private source?: Source;
   private disposed = false;
-  constructor(private input: LiveLiquidInput) {
-    if (input.preview) this.codes = new Map();
-  }
+  constructor(private input: LiveLiquidInput) {}
 
   async clearPreview(signal: AbortSignal) {
     const bounds = this.previewBounds;
@@ -47,7 +45,13 @@ export class LiveMaskWindow {
       if (this.disposed || this.input.current?.() === false) throw new DOMException('Retired liquid view', 'AbortError');
     };
     check();
-    const { bounds: domain, preview } = this.input;
+    const source = this.source ?? await (this.pending ??= createLiveLiquidSource(this.input));
+    check();
+    this.source = source;
+    if (!source) { this.pending = undefined; return undefined; }
+    const { bounds: domain } = this.input;
+    const { preview } = source;
+    if (preview) this.codes ??= new Map();
     const cells = preview && new Uint16Array(bounds.width * bounds.height);
     let pixels: Uint8Array | null = null;
     const copy = (x: number, y: number, tile: Uint8Array | null, codes?: Uint16Array) => {
@@ -67,11 +71,6 @@ export class LiveMaskWindow {
         }
       }
     if (!missing.length && !cells) return pixels;
-    const source = this.source ?? await (this.pending ??= createLiveLiquidSource(this.input));
-    check();
-    this.source = source;
-    if (!source) { this.pending = undefined; return undefined; }
-
     // The backend gives every foreground frame priority over this one pair.
     // Revisit the center first if input interrupts a larger view.
     const distance = (b: MaskBounds) => (b.x + (BLOCK - bounds.width) / 2 - bounds.x) ** 2 +

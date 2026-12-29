@@ -3,7 +3,7 @@ import type { ViewLiquidMask } from './mask-worker-client';
 import { assertMaskBounds, type MaskBounds } from './mask-index';
 import type { LiveLiquidInput } from './live-source';
 import type { LiveMaskWindow } from './live-mask-window';
-import { materialPreview } from './simulation/mode';
+import { settleMaterials } from './simulation/mode';
 import type { DynamicMapName } from '../data_sources/tile_data';
 import { artifact as regularAsset, pools as regularPools } from './holy-mountain-water.json';
 import { artifact as plusAsset, pools as plusPools } from './holy-mountain-water-ng-plus.json';
@@ -61,7 +61,7 @@ export class LiquidMaskProvider {
     signal.throwIfAborted();
     if (this.destroyed || (!this.inputs.capture && !this.inputs.generated)) return null;
     const started = performance.now();
-    const { bounds, coverage } = windowFor(view, !!this.inputs.generated && materialPreview === 'settled');
+    const { bounds, coverage } = windowFor(view, !!this.inputs.generated && settleMaterials);
     const { x, y } = bounds;
     assertMaskBounds(bounds); this.preparations++;
     const generated = bounds.width * bounds.height <= MAX_LIVE_BLOCKS * BLOCK * BLOCK ? this.inputs.generated : undefined;
@@ -72,7 +72,7 @@ export class LiquidMaskProvider {
     this.generatedPending = false;
     // A previous close-up is only a finite rectangle. Do not leave it
     // floating in the terrain when a wider view exceeds the live budget.
-    if (!generated && this.live && materialPreview === 'settled') {
+    if (!generated && this.live && settleMaterials) {
       await this.live.clearPreview(signal);
       signal.throwIfAborted();
     }

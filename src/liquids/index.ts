@@ -1,6 +1,6 @@
 import type { LiquidMaskInputs } from './mask-provider';
 import type { LiquidOverlay } from './overlay';
-import { materialPreview } from './simulation/mode';
+import { settleMaterials } from './simulation/mode';
 let overlay: LiquidOverlay | undefined, epoch = 0;
 let state = 'disabled';
 
@@ -8,7 +8,7 @@ export function clearLiquidWobble() { epoch++; overlay?.destroy(); overlay = und
 export function installLiquidWobble(viewer: any, inputs: LiquidMaskInputs) {
   clearLiquidWobble();
   const animate = new URLSearchParams(location.search).get('liquidWobble') !== '0' && typeof createImageBitmap === 'function';
-  if (!animate && !(materialPreview === 'settled' && inputs.generated)) return;
+  if (!animate && !(settleMaterials && inputs.generated)) return;
   const current = epoch;
   state = 'loading';
   void import('./overlay').then(({ LiquidOverlay }) => {
