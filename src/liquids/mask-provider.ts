@@ -198,6 +198,14 @@ export class LiquidMaskProvider {
       liquidBoundsContain(this.settled.coverage, windowFor(view, true).focus));
   }
 
+  // Decide whether a moving camera can share a pending solve using the
+  // actual coverage, excluding the padding reserved for upstream material.
+  navigationWindow(view: MaskBounds) {
+    const sample = windowFor(view, true, this.inputs);
+    const region = this.live?.restoreFor(view, sample);
+    return { coverage: region?.coverage ?? sample.coverage, focus: sample.focus, saved: !!region };
+  }
+
   canRestore(view: MaskBounds) {
     return !!this.live?.restoreFor(view, windowFor(view, true, this.inputs));
   }
@@ -247,7 +255,7 @@ export class LiquidMaskProvider {
     }
     const assets = new Map<string, MaskAsset>();
     if (this.inputs.capture === 'dynamic-main-branch') {
-      if (needsStaticMask(view)) assets.set(staticMask.url, staticMask);
+      if (needsStaticMask(view) || (this.loaded.has(staticMask.url) && needsStaticMask(coverage))) assets.set(staticMask.url, staticMask);
       else if (needsStaticMask(coverage)) coverage = view;
     }
     const baked = this.inputs.baked?.filter(p => p.x < bounds.x + bounds.width && p.x + p.width > bounds.x) ?? [];
@@ -301,14 +309,15 @@ export class LiquidMaskProvider {
     return mask && !this.destroyed ? { ...mask, coverage, complete } : null;
   }
 
-  async prepare(view: MaskBounds, signal: AbortSignal, onProgress?: (mask: ViewLiquidMask) => void, opening = false): Promise<ViewLiquidMask | null> {
+  async prepare(view: MaskBounds, signal: AbortSignal, onProgress?: (mask: ViewLiquidMask) => void,
+    opening = false, activate?: Promise<void>): Promise<ViewLiquidMask | null> {
     signal.throwIfAborted();
     if (this.destroyed || (!this.inputs.capture && !this.inputs.generated && !this.inputs.baked?.some(p => p.liquidMask))) return null;
     if (this.settled && this.readyFor(view)) {
       const { pixels, bounds, coverage } = this.settled;
       return opening ? null : this.compose(view, bounds, coverage, pixels, signal, true, onProgress);
     }
-    this.settled = undefined;
+    if (!activate) this.settled = undefined;
     const started = performance.now();
     const requested = windowFor(view, !!this.inputs.generated && settleMaterials, this.inputs);
     // Select the region before composing any masks. Terrain pages and
@@ -357,7 +366,7 @@ export class LiquidMaskProvider {
         const live = await this.live?.read(bounds, signal, cells => {
           if (fixed) applyPools(pools, bounds, cells);
           return worker().settle(bounds, cells, signal);
-        }, opening, initial, coverage);
+        }, opening, initial, coverage, activate);
         signal.throwIfAborted();
         if (this.destroyed) return null;
         this.generatedPending = live === undefined;
@@ -375,6 +384,7 @@ export class LiquidMaskProvider {
     }
     if (generated && settleMaterials && this.live?.settled && !this.generatedPending)
       this.settled = { pixels, bounds, coverage };
+    else this.settled = undefined;
     // Do not reuse a wide, capture-only crop when zooming in to a live view.
     const complete = !this.inputs.generated || (!!generated && !this.generatedPending);
     const mask = opening ? null : await this.compose(view, bounds, coverage, pixels, signal, complete, onProgress);

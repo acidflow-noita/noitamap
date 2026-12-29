@@ -50,18 +50,26 @@ function setup(options: { generated?: boolean; scale?: number; ratio?: number; r
   document.body.append(canvas); canvas.append(terrain, particles);
   let width = 800, height = 600, scene = 0, flipped = false, animating = false;
   const scale = options.scale ?? 1;
+  let targetX: number | undefined;
   let matrix: CameraMatrix = { a: scale, b: 0, c: 0, d: scale, e: 0, f: 0 };
   Object.defineProperties(canvas, { clientWidth: { get: () => width }, clientHeight: { get: () => height } });
   terrain.width = Math.round(width * (options.ratio ?? 1)); terrain.height = Math.round(height * (options.ratioY ?? options.ratio ?? 1));
   const bus = events(), world = events(), item = events();
   const viewer = { canvas, ...bus, world: { ...world, getItemCount: () => 1, getItemAt: () => item },
     viewport: {
-      pixelFromPoint: vi.fn((point: { x: number; y: number }, _current: boolean) => ({ x: matrix.a * point.x + matrix.c * point.y + matrix.e, y: matrix.b * point.x + matrix.d * point.y + matrix.f })),
+      pixelFromPoint: vi.fn((point: { x: number; y: number }, current: boolean) => ({
+        x: matrix.a * point.x + matrix.c * point.y + (current ? matrix.e : targetX ?? matrix.e),
+        y: matrix.b * point.x + matrix.d * point.y + matrix.f })),
       getFlip: () => flipped,
     },
     drawer: { canvas: terrain }, forceRedraw: vi.fn(), isAnimating: () => animating,
   };
-  const provider = { prepare: vi.fn(async (bounds: MaskBounds, _signal: AbortSignal, _progress?: (mask: ViewLiquidMask) => void): Promise<ViewLiquidMask | null> => {
+  const provider = {
+    navigationWindow: (view: MaskBounds) => ({ focus: view, saved: false,
+      coverage: { ...view, x: view.x - 80, width: view.width + 160 } }),
+    prepare: vi.fn(async (bounds: MaskBounds, _signal: AbortSignal, _progress?: (mask: ViewLiquidMask) => void,
+      _opening?: boolean, activate?: Promise<void>): Promise<ViewLiquidMask | null> => {
+      if (activate) await activate;
       const mask = options.mask === undefined ? sampleMask() : options.mask;
       const x = Math.floor(bounds.x / 256) * 256, y = Math.floor(bounds.y / 256) * 256;
       return mask ? { ...mask, complete: true, coverage: { x, y, width: Math.ceil((bounds.x + bounds.width - x) / 256) * 256,
@@ -83,7 +91,7 @@ function setup(options: { generated?: boolean; scale?: number; ratio?: number; r
   const layer = canvas.querySelector('.noitamap-liquid-wobble') as HTMLCanvasElement;
   return { overlay, layer, viewer, provider, renderer, factory, bitmap, terrain, particles, canvas, item,
     emit: bus.emit, setCamera(next: CameraMatrix) { matrix = next; }, setFlip(value: boolean) { flipped = value; },
-    setAnimating(value: boolean) { animating = value; },
+    setAnimating(value: boolean) { animating = value; }, setTarget(x: number) { targetX = x; },
     resize(w: number, h: number, physicalWidth = w, physicalHeight = h) { width = w; height = h; terrain.width = physicalWidth; terrain.height = physicalHeight; },
     drawScene(version = 1) { scene = version; bus.emit('update-viewport'); },
   };
@@ -102,29 +110,45 @@ function stop(test: ReturnType<typeof setup>, reason: string) {
 }
 
 describe('liquid overlay scheduling and lifecycle', () => {
-  it('defers generated masks until settled and cancels even an overlapping live query on input', async () => {
-    vi.spyOn(await import('../src/liquids/simulation/mode'), 'supportsGeneratedMaterials', 'get').mockReturnValue(true);
-    const test = setup({ generated: true });
-    const pending = deferred<ViewLiquidMask | null>();
-    test.provider.prepare.mockReturnValueOnce(pending.promise);
-    await vi.advanceTimersByTimeAsync(120);
-    const pan = (x: number) => {
-      test.setCamera({ a: 1, b: 0, c: 0, d: 1, e: x, f: 0 }); test.emit('pan');
-    };
-    pan(10); await vi.advanceTimersByTimeAsync(120);
-    expect(test.provider.prepare).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(80);
+  it('starts a generated mask for the spring target, keeps it through nearby ticks and drops a reversed jump', async () => {
+    const mode = await import('../src/liquids/simulation/mode');
+    vi.spyOn(mode, 'supportsGeneratedMaterials', 'get').mockReturnValue(true);
+    vi.spyOn(mode, 'settleMaterials', 'get').mockReturnValue(true);
+    const test = setup({ generated: true }), pending = deferred<ViewLiquidMask | null>();
+    test.provider.prepare.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(null);
+    test.setAnimating(true);
+    test.setTarget(-1800); test.emit('pan'); await flush();
     expect(test.provider.prepare).toHaveBeenCalledOnce();
-    const signal = test.provider.prepare.mock.calls[0][1];
-    pan(11); expect(signal.aborted).toBe(true);
+    const [view, signal] = test.provider.prepare.mock.calls[0];
+    expect(view.x).toBe(1798);
+    test.setTarget(-1840);
+    test.setCamera({ a: 1, b: 0, c: 0, d: 1, e: -90, f: 0 }); test.emit('pan'); await flush();
+    expect(signal.aborted).toBe(false);
+    expect(test.provider.prepare).toHaveBeenCalledOnce();
+    test.setTarget(1800); test.emit('pan'); await flush();
+    expect(signal.aborted).toBe(true);
     pending.resolve(sampleMask()); await flush();
-    expect(test.bitmap).not.toHaveBeenCalled();
-    test.provider.prepare.mockResolvedValueOnce(null);
-    await vi.advanceTimersByTimeAsync(250);
     test.emit('tile-loaded'); test.drawScene();
     await vi.advanceTimersByTimeAsync(5000);
     expect(test.provider.prepare).toHaveBeenCalledTimes(2);
     expect(test.bitmap).not.toHaveBeenCalled();
+  });
+  it('keeps the visible pool while preparing a remote spring and discards the preview on reversal', async () => {
+    const mode = await import('../src/liquids/simulation/mode');
+    vi.spyOn(mode, 'supportsGeneratedMaterials', 'get').mockReturnValue(true);
+    vi.spyOn(mode, 'settleMaterials', 'get').mockReturnValue(true);
+    const test = setup({ generated: true });
+    await start(test); test.setAnimating(true);
+    test.setTarget(-1600); test.emit('pan'); await flush();
+    const [, signal, , , activate] = test.provider.prepare.mock.calls[1];
+    const released = vi.fn();
+    void activate!.then(released); await flush();
+    expect(released).not.toHaveBeenCalled();
+    test.setTarget(0); test.emit('pan'); await flush();
+    expect(signal.aborted).toBe(true);
+    test.setAnimating(false); test.emit('animation-finish'); test.drawScene(); await flush();
+    expect(test.provider.prepare).toHaveBeenCalledTimes(2);
+    expect(test.layer.hidden).toBe(false);
   });
   it('shows a partial pool during a multi-second mask preparation and keeps it animated', async () => {
     const test = setup(), full = deferred<ViewLiquidMask | null>();

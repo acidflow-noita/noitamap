@@ -117,7 +117,7 @@ export class LiveMaskWindow {
 
   async read(bounds: MaskBounds, signal: AbortSignal,
     settle: (cells: Uint16Array) => Promise<PreviewFrame | undefined>, opening = false,
-    initial?: ReturnType<OpeningMaterials>, coverage = bounds): Promise<Uint8Array | null | undefined> {
+    initial?: ReturnType<OpeningMaterials>, coverage = bounds, activate?: Promise<void>): Promise<Uint8Array | null | undefined> {
     this.settled = false;
     const check = () => {
       signal.throwIfAborted();
@@ -140,6 +140,7 @@ export class LiveMaskWindow {
       }
       const key = windowKey(bounds), entry = this.saved.get(key);
       if (entry) {
+        if (activate) { await activate; check(); }
         const cached = entry.frame;
         // A GPU upload can fail on context loss. Only expose its matching
         // wet mask once the original material pages are active again.
@@ -187,8 +188,8 @@ export class LiveMaskWindow {
         }
       }
     if (!missing.length && !cells) return pixels;
-    // After a gesture, submit at most one contiguous GPU strip per batch.
-    // The next strip remains cancellable. Keep mask-only fallback reads small.
+    // During motion, read at most 4 MiB of GPU data per batch. The next
+    // batch remains cancellable. Keep mask-only fallback reads small.
     const distance = (b: MaskBounds) => (b.x + (BLOCK - bounds.width) / 2 - bounds.x) ** 2 +
       (b.y + (BLOCK - bounds.height) / 2 - bounds.y) ** 2;
     missing.sort((a, b) => distance(a) - distance(b));
@@ -198,7 +199,7 @@ export class LiveMaskWindow {
       check();
       const first = missing.shift()!;
       const batch = [first];
-      const limit = preview ? (opening ? OPENING_MATERIAL_BLOCKS : 8) : 2;
+      const limit = preview ? (opening ? OPENING_MATERIAL_BLOCKS : 16) : 2;
       for (let i = 0; i < missing.length && batch.length < limit;) {
         if (plane(missing[i]) === plane(first)) batch.push(missing.splice(i, 1)[0]);
         else i++;
@@ -235,6 +236,7 @@ export class LiveMaskWindow {
         // Clear the previous patch on a failed solve as on budget exhaustion.
       }
       check();
+      if (activate) { await activate; check(); }
       const edits = frame?.edits ?? new Uint32Array();
       let applied = false;
       if (frame?.pages.length) this.previewBounds = bounds;

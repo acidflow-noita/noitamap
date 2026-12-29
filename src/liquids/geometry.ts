@@ -8,9 +8,9 @@ export const LIQUID_MAX_FRAME_PIXELS = 4 * 1024 * 1024;
 export const LIQUID_MAX_FRAME_DIMENSION = 2048;
 
 declare const OpenSeadragon: any;
-export function liquidCamera(viewer: any) {
+export function liquidCamera(viewer: any, current = true) {
   const width = viewer.canvas.clientWidth, height = viewer.canvas.clientHeight;
-  const matrix = readCameraMatrix((x, y) => viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true),
+  const matrix = readCameraMatrix((x, y) => viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), current),
     width, viewer.viewport.getFlip?.());
   return { matrix, width, height, key: Object.values(matrix).concat(width, height).join('/') };
 }
@@ -36,6 +36,26 @@ export function liquidBoundsContain(outer: MaskBounds, inner: MaskBounds) {
 }
 export function liquidBoundsOverlap(a: MaskBounds, b: MaskBounds) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+// Direct drags have no future OSD destination. Request a strip ahead of
+// each advancing edge, then renew it only as the camera nears that edge.
+// Keep the entire current view within the solver's padded cell budget.
+export function liquidDragWindow(previous: MaskBounds | undefined, current: MaskBounds) {
+  if (!previous || !liquidBoundsOverlap(previous, current)) return { view: current, needed: current };
+  const expand = (frames: number, limit: number) => {
+    const lead = (d: number) => Math.max(0, Math.min(limit, d * frames));
+    const left = lead(previous.x - current.x), top = lead(previous.y - current.y);
+    const right = lead(current.x + current.width - previous.x - previous.width);
+    const bottom = lead(current.y + current.height - previous.y - previous.height);
+    return { x: current.x - left, y: current.y - top,
+      width: current.width + left + right, height: current.height + top + bottom };
+  };
+  for (const frames of [11, 8, 5, 3]) {
+    const ahead = expand(frames, 1024);
+    if (ahead.width * ahead.height > 2_000_000) continue;
+    return { view: ahead, needed: expand(Math.ceil(frames * .58), 672) };
+  }
+  return { view: current, needed: current };
 }
 export function visibleWetBounds(camera: CameraMatrix, mask: MaskBounds & { pixels: Uint8Array }, width: number, height: number) {
   const inverse = inverseCamera(camera);
