@@ -170,6 +170,15 @@ describe('liquid overlay scheduling and lifecycle', () => {
     expect(test.provider.prepare.mock.calls.at(-1)![0]).toMatchObject({ x: 48, width: 804 });
     test.drawScene(); await flush();
     expect(test.layer.hidden).toBe(false);
+    // An immediate move can be the only event, with no later finish tick.
+    test.emit('material-preview-change');
+    test.setCamera({ a: 1, b: 0, c: 0, d: 1, e: -70, f: 0 });
+    test.emit('pan'); await flush();
+    const [current, , , , wait] = test.provider.prepare.mock.calls.at(-1)!;
+    expect(current).toMatchObject({ x: 68, width: 804 });
+    expect(wait).toBeUndefined();
+    test.drawScene(); await flush();
+    expect(test.layer.hidden).toBe(false);
   });
   it('shows a partial pool during a multi-second mask preparation and keeps it animated', async () => {
     const test = setup(), full = deferred<ViewLiquidMask | null>();

@@ -239,6 +239,7 @@ export class LiquidOverlay {
       // A material upload precedes the matching refraction crop. Keep those
       // cells on screen while a speculative read runs beyond this viewport.
       const hasMaterials = (area: MaskBounds) => this.covers(area) || this.provider.readyFor?.(area);
+      const idle = !landing && (close || destination.key === this.cameraKey) && !this.osd.isAnimating?.();
       if (this.preparing) {
         const pending = this.pendingCoverage;
         // A finished material pass can still be cropping the previous
@@ -252,7 +253,7 @@ export class LiquidOverlay {
             if (landing || !hasMaterials(current)) {
               this.releasePreview();
               this.releasePreview = undefined;
-            } else if (close && !this.osd.isAnimating?.() && hasMaterials(target)) {
+            } else if (idle && hasMaterials(target)) {
               this.cancelNavigation(current);
               // An interrupted crop can be rebuilt from the retained solution.
               if (!covered(target)) void this.prepare(target);
@@ -263,6 +264,12 @@ export class LiquidOverlay {
         this.cancelNavigation(current);
       }
       if (covered(needed)) return;
+      // An immediate pan can finish in the same task as its only input.
+      // Rebuild a missing crop now instead of awaiting a second movement.
+      if (idle && !covered(target) && hasMaterials(target)) {
+        void this.prepare(target);
+        return;
+      }
       const plan = this.provider.navigationWindow!(view);
       if (!landing && previous && !plan.saved && !this.osd.isAnimating?.() &&
           !liquidBoundsOverlap(previous, current) && !this.provider.readyFor?.(current))
