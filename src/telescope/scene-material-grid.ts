@@ -108,19 +108,24 @@ export function roomMaterials(scene: TerrainScene, source: TerrainSceneSource) {
   return grid;
 }
 
-export function sceneMaterialGrid(scene: TerrainScene, source: TerrainSceneSource) {
+export function sceneMaterialGrid(scene: TerrainScene, source: TerrainSceneSource, coverage?: Uint8Array) {
   const materialAt = sceneMaterialAt(scene, source);
   const { width, height, visualArt } = source;
   const resolved = isSkyOrHellRoom(scene.key) && roomMaterials(scene, source);
   const grid = resolved || new Int16Array(width * height);
-  const artMask = visualArt ? new Uint8Array(Math.ceil(grid.length / 8)) : null;
+  // Keep the worker payload patch-local. A catalogue mask may share
+  // its backing buffer with the rest of the scene archive.
+  const artMask = coverage || visualArt ? new Uint8Array(Math.ceil(grid.length / 8)) : null;
   for (let p = 0; (!resolved || artMask) && p < grid.length; p++) {
     if (!resolved) grid[p] = materialAt(p);
-    if (grid[p] === SCENE_UNTOUCHED) continue;
+    if (!artMask || grid[p] === SCENE_UNTOUCHED) continue;
+    if (coverage) {
+      artMask[p >> 3] |= coverage[p >> 3] & (0x80 >> (p & 7));
+      continue;
+    }
     const x = p % width,
       y = Math.floor(p / width);
     if (
-      artMask &&
       visualArt &&
       x < visualArt.width &&
       y < visualArt.height &&

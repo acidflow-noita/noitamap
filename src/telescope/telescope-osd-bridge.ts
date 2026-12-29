@@ -1869,12 +1869,19 @@ async function worldEdgesFor(result: GenerationResult, current: () => boolean, r
       const placed = { ...scene, ...scene.entranceOrigin, key: scene.key.split('#')[0] };
       return { ...sceneMaterialGrid(placed, source), clip: scene };
     }
-    const raw = await ensurePixelSceneData(scene.key);
-    if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement)) return;
     const style = { ...pixelSceneConfig.layers, ...(pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key]) };
     if (!style.mid) return;
+    // The full scene catalogue already carries the alpha >= 128 bits.
+    // Loading the visual PNG again can stall a whole strip of rock edges.
+    // Shop shelves have their own override outside the catalogue.
+    const entry = style.visual && getPixelSceneData(scene.key);
+    const coverage = entry?.artName && entry.artMask instanceof Uint8Array &&
+      entry.artMask.length === Math.ceil(entry.width * entry.height / 8) && !biomeShopVisualPath(scene.key)
+      ? entry.artMask : undefined;
+    const raw = await ensurePixelSceneData(scene.key, { art: !!style.visual && !coverage });
+    if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement)) return;
     return sceneMaterialGrid(isSkyOrHellRoom(scene.key) ? await withGrid(scene) : scene, { width: raw.width, height: raw.height, data: raw.imgElement,
-      skipEdgeTextures: !!raw.skipEdgeTextures, visualArt: style.visual ? raw.visualArt : null });
+      skipEdgeTextures: !!raw.skipEdgeTextures, visualArt: style.visual ? raw.visualArt : null }, coverage);
   }, result.worldCacheKey ? getWorldMaterialGrid(result, waitForUpload).catch(() => undefined) : undefined);
 }
 

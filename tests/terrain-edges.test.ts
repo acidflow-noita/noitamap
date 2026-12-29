@@ -133,18 +133,22 @@ it("scene material grids distinguish air, untouched and authored materials and p
     data: new Uint8Array([0, 0, 0, 0, 0, 0, 66, 255, 235, 205, 1, 255]),
     skipEdgeTextures: true,
   };
-  const grid = sceneMaterialGrid(
-    {
-      key: "general/test",
-      name: "test",
-      variantKey: "biome=coalmine",
-      x: 0,
-      y: 0,
-      width: 3,
-      height: 1,
-    },
-    source,
-  );
+  const scene = {
+    key: "general/test",
+    name: "test",
+    variantKey: "biome=coalmine",
+    x: 0,
+    y: 0,
+    width: 3,
+    height: 1,
+  };
+  const grid = sceneMaterialGrid(scene, source);
+  const visualArt = { width: 3, height: 1, data: new Uint8ClampedArray([0, 0, 0, 255, 0, 0, 0, 127, 0, 0, 0, 128]) };
+  const mask = Uint8Array.of(0xa0);
+  const packed = sceneMaterialGrid(scene, source, mask);
+  expect(packed).toEqual(sceneMaterialGrid(scene, { ...source, visualArt }));
+  expect(packed.artMask).toEqual(Uint8Array.of(0x20)); // Ignore the untouched first cell.
+  expect(mask[0]).toBe(0xa0);
   expect(Array.from(grid.grid)).toEqual([
     -2,
     0,
