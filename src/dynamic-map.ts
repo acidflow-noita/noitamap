@@ -89,6 +89,7 @@ export interface DynamicMapOptions {
   ngPlus?: number;
   /** OSD viewer instance */
   viewer: any;
+  onSeedFocus?: () => void;
   onSeedEdit?: (seed: number) => void;
   /** Stage indexing concurrently with rendering. Visibility waits for onPOIsReady. */
   onPreparePOIs?: (pois: DynamicPOI[], world?: string, labels?: CompiledLabels) => void;
@@ -166,9 +167,10 @@ export function getLastGenerationResult(): GenerationResult | null {
 
 let entryOwner: AbortSignal | undefined;
 
-/** Prepare shared inputs only after an actual edit of the seed field. This does not
- * choose a seed, change the URL, start a scan or replace any viewer layer. */
+/** Focus can warm the existing worker pool after a live restore. Only an
+ * edit supplies a seed. The Daily and baked paths still wait for an edit. */
 export function prepareSeedEntry(viewer: any, baked: boolean, seed?: number) {
+  if (seed === undefined && (baked || currentIsDaily)) return;
   if (!dynamicRendered || currentGameMode !== 'normal' || currentNGPlus || isLightMode() ||
       !isInstantTerrainEnabled() || !useParallelPipeline() || isConstrainedConnection() ||
       document.hidden || navigator.onLine === false) return;
@@ -176,7 +178,7 @@ export function prepareSeedEntry(viewer: any, baked: boolean, seed?: number) {
   if (!signal.aborted && !baked && seed !== undefined) checkEditedSeed(viewer, seed);
   if (signal === entryOwner || signal.aborted) return;
   entryOwner = signal;
-  // Let the input and its caret paint before starting extra workers.
+  // Let focus and the caret paint before starting extra workers.
   const start = () => {
     if (signal.aborted || signal !== entryOwner) return;
     if (document.hidden || isConstrainedConnection() || navigator.onLine === false) {
@@ -184,7 +186,7 @@ export function prepareSeedEntry(viewer: any, baked: boolean, seed?: number) {
       return;
     }
     // A restored seed needs no generator or painters until a different
-    // seed is requested. Warm only those missing pieces on an actual edit.
+    // seed is requested. Prepare those missing modules while the field is active.
     if (!baked) {
       if (!sceneArtists(false)) sceneArtists()?.primeEntrance();
       prewarmParallelWorlds();

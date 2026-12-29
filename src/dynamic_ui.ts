@@ -153,6 +153,9 @@ export function createDynamicUI(opts: DynamicMapOptions, locked = false): void {
   seedInput.setAttribute("data-bs-trigger", "hover focus");
   seedInput.setAttribute("data-bs-title", i18next.t("dynamicMap.placeholder"));
   seedInput.setAttribute("data-bs-content", i18next.t("dynamicMap.seedTooltipCustom"));
+  seedInput.addEventListener("focus", () => {
+    if (!classicLocked && !isBusy) dynamicOpts?.onSeedFocus?.();
+  });
   seedInput.addEventListener("keydown", (ev) => {
     if (!classicLocked && ev.key === "Enter" && !ev.isComposing) {
       ev.preventDefault();
