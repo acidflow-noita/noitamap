@@ -56,6 +56,21 @@ export function previewPages(bounds: MaskBounds, edits: Uint32Array, glow?: Uint
   return data;
 }
 
+// Read the same first plane as previewShader. A lit pixel can have a
+// nonzero RGB value even when the material under it has not moved.
+export function changedMaterialCells(bounds: MaskBounds, pages: Uint16Array) {
+  const { x: left, y: top, width, height } = bounds;
+  return {
+    area: { left, top, right: left + width, bottom: top + height },
+    changed(x: number, y: number) {
+      x -= left; y -= top;
+      if (x < 0 || y < 0 || x >= width || y >= height) return false;
+      const page = pages[(y >> 4) * (width >> 4) + (x >> 4)] & ~LIT;
+      return !!page && !!(pages[HEADER * ROW + (page - 1) * 256 + (y & 15) * PAGE + (x & 15)] & 1023);
+    },
+  };
+}
+
 const wordReader = `
 uint previewWord(int offset) {
     uvec4 row = texelFetch(u_matMetaTex, ivec2((offset >> 2) & 511, u_previewRow + 6 + (offset >> 11)), 0);

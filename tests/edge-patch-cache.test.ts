@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
+import { previewPages } from '../src/liquids/simulation/pages';
 import { edgeDetailWeight, edgePatchRegion, primeEdgePatches, takeEdgePatches, type EdgePixels } from '../src/telescope/edge-patch-cache';
 import { createWorldEdgeDetail } from '../src/telescope/world-edge-detail';
 import type { GenerationResult } from '../src/telescope/telescope-adapter';
@@ -77,6 +78,32 @@ it('shares a slow read started on the header and publishes all native pixels at 
   expect(f.load).not.toHaveBeenCalled();
   expect(reads.get).toHaveBeenCalledOnce();
   expect(reads.save).not.toHaveBeenCalled();
+  detail.dispose();
+});
+
+it('cuts old edge stamps only where material moved, even with late or cached patches', async () => {
+  const f = fixture();
+  const colors = new Uint32Array(256 * 256);
+  colors[257] = pixel.colors[0];
+  reads.get.mockResolvedValueOnce(new Map([['-256,0', pixel], ['0,0', { colors }]]));
+  const detail = f.open(), ctx = createCanvas(512, 256).getContext('2d');
+  const view = { x: -256, y: 0, width: 512, height: 16 };
+  const show = () => {
+    ctx.clearRect(0, 0, 512, 256);
+    detail.viewport(ctx as any, region, 1, -256, 0);
+    return [1, 257].map(x => ctx.getImageData(x, 1, 1, 1).data[3]);
+  };
+  const left = previewPages(view, Uint32Array.of((1 << 22) | 513), Uint32Array.of(769, 0xffffff));
+  detail.setMaterialPreview(view, left);
+  await detail.prepare(area, 512, 512);
+  expect(show()).toEqual([0, 255]);
+  detail.setMaterialPreview(view, previewPages(view, Uint32Array.of((2 << 22) | 769)));
+  expect(show()).toEqual([255, 0]);
+  detail.setMaterialPreview(view, left);
+  expect(show()).toEqual([0, 255]);
+  detail.setMaterialPreview(view);
+  expect(show()).toEqual([255, 255]);
+  expect(f.load).not.toHaveBeenCalled();
   detail.dispose();
 });
 

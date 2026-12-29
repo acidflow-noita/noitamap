@@ -5456,6 +5456,11 @@ export async function renderGenerationResult(
           if (!hasPreview && !pages.length) return true;
           const changed = await updateMaterialPreview(result.seed, bounds, pages, signal);
           if (signal.aborted || currentGenerationId !== generationId) return false;
+          // The opening solve and the edge workers can finish in either order.
+          // Update both layers before the next draw, including a cached replay.
+          void preparedScenes?.edges?.then(layer => {
+            if (currentGenerationId === generationId) layer?.setMaterialPreview(bounds, changed ? pages : undefined);
+          }, () => {}); // Scene attachment handles rejected edge preparation.
           if (terrainPainted && (changed || hasPreview)) (viewer.viewer ?? viewer).raiseEvent?.('material-preview-change', {});
           hasPreview = changed && pages.length > 0;
           return changed;

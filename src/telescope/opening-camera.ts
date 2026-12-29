@@ -11,8 +11,8 @@ import type { MapSurfaces } from './terrain-display';
 
 export function openingKey(world: string) {
   const query = new URLSearchParams(window.location.search);
-  // Older composite snapshots omitted visible stone edges at intermediate zooms.
-  return JSON.stringify([world, 'edges-v2', isSkipCreatures(), isSpoilerFree(),
+  // Earlier snapshots could include a floating outline after powder moved.
+  return JSON.stringify([world, 'edges-v3', isSkipCreatures(), isSpoilerFree(),
     query.get('sun'), query.get('weatherAt'), settleMaterials]);
 }
 

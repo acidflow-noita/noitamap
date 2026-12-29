@@ -17,6 +17,8 @@ import { edgeDetailWeight, edgePatchRegion, edgeSize as size, nativeAreaBudget, 
 import { readWorldParts, saveWorldParts } from './prepared-world-cache';
 import { createGenerationCheckpoint } from './generation-task';
 import { touchTerrainBudget } from './terrain-frame-cache';
+import type { MaskBounds } from '../liquids/mask-index';
+import { changedMaterialCells } from '../liquids/simulation/pages';
 
 function validEdgePixels(value: EdgePixels | null) {
   if (value === null) return true;
@@ -109,7 +111,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     else setTimeout(idle, 0);
   }
   const decoded = new Map<string, ReturnType<typeof edgeCanvas>>();
-  const published = new Map<string, { x: number; y: number; pixels: EdgePixels }>();
+  type Patch = { x: number; y: number; pixels: EdgePixels };
+  const published = new Map<string, Patch>();
   const overview = new Map<string, { x: number; y: number; canvas: ReturnType<typeof edgeCanvas> }>();
   const reduction = 8;
   function bitmap(key: string, pixels: EdgePixels) {
@@ -134,10 +137,37 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       decoded.delete(oldest); evicted.width = evicted.height = 0;
     }
   }
+  // The immutable edge cache describes spawn materials. A loose material can
+  // move while its old edge stamp remains in the foreground. Cut only those
+  // changed cells, keeping the original pixels for the next window or seed.
+  let edits: ReturnType<typeof changedMaterialCells> | undefined;
+  const clipped = new Set<string>();
+  function displayPixels(key: string, x: number, y: number, source: EdgePixels, previous = source) {
+    if (!edits || x >= edits.area.right || y >= edits.area.bottom ||
+        x + size <= edits.area.left || y + size <= edits.area.top) return source;
+    const { positions, colors } = source;
+    let copy: Uint32Array | undefined, cut = false;
+    for (let i = 0; i < colors.length; i++) {
+      if (!colors[i]) continue;
+      const p = positions ? positions[i] : i;
+      const hidden = edits.changed(x + p % size, y + Math.floor(p / size));
+      if (hidden) cut = true;
+      const color = hidden ? 0 : colors[i];
+      if (previous.colors[i] !== color) (copy ??= previous.colors.slice())[i] = color;
+    }
+    if (!cut) return source;
+    clipped.add(key);
+    return copy ? { positions, colors: copy } : previous;
+  }
   function publish(x: number, y: number, pixels: EdgePixels) {
     const key = x + ',' + y;
     if (published.has(key)) return false;
-    published.set(key, { x, y, pixels });
+    const part = { x, y, pixels: displayPixels(key, x, y, pixels) };
+    published.set(key, part);
+    paintOverview(key, part);
+    return true;
+  }
+  function paintOverview(key: string, { x, y, pixels }: Patch) {
     const span = size * reduction, left = Math.floor(x / span) * span, top = Math.floor(y / span) * span;
     const group = left + ',' + top;
     let patch = overview.get(group);
@@ -145,8 +175,27 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     const context = patch.canvas.getContext('2d')! as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'high';
-    context.drawImage(bitmap(key, pixels), (x - left) / reduction, (y - top) / reduction, size / reduction, size / reduction);
-    return true;
+    const dx = (x - left) / reduction, dy = (y - top) / reduction;
+    context.clearRect(dx, dy, size / reduction, size / reduction);
+    context.drawImage(bitmap(key, pixels), dx, dy, size / reduction, size / reduction);
+  }
+  function setMaterialPreview(view: MaskBounds, pages?: Uint16Array) {
+    if (disposed) return;
+    edits = pages?.length ? changedMaterialCells(view, pages) : undefined;
+    // Visit only the previous cutouts and published patches in the new solve.
+    // New patches arriving later take the same path through publish().
+    const touched = new Set(clipped);
+    clipped.clear();
+    if (edits) drawVisible(published, size, edits.area, (_, key) => touched.add(key));
+    for (const key of touched) {
+      const part = published.get(key)!;
+      const pixels = displayPixels(key, part.x, part.y, cached.get(key)!, part.pixels);
+      if (part.pixels === pixels) continue;
+      part.pixels = pixels;
+      const image = decoded.get(key);
+      if (image) { decoded.delete(key); image.width = image.height = 0; }
+      paintOverview(key, part);
+    }
   }
   type Request = { promise: Promise<EdgePixels | null>; callers: Set<() => boolean>; retired: boolean };
   const pending = new Map<string, Request>();
@@ -500,6 +549,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   return {
     bounds,
     borders: painter,
+    setMaterialPreview,
     beginFrame,
     hasVisibleDetail(area: Bounds, scale: number, budget = 0) {
       if (opacity <= 0) return false;
@@ -589,7 +639,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         const key = x + ',' + y, pixels = cached.get(key);
         if (pixels) {
           publish(x, y, pixels);
-          ctx.drawImage(bitmap(key, pixels), x - ox, y - oy);
+          ctx.drawImage(bitmap(key, published.get(key)!.pixels), x - ox, y - oy);
         }
       }
     },
@@ -605,6 +655,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       lifetime.abort();
       if (workerContext) pool?.release(workerContext, undefined, !!result.worldCacheKey);
       fallbackReader = undefined;
+      edits = undefined; clipped.clear();
       cached.clear(); decoded.clear(); overview.clear();
     },
   };
