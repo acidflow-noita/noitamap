@@ -199,6 +199,19 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       y = endY;
     }
   }
+  // A static chunk only needs the GPU for the displaced lab strip. A
+  // captured basin takes precedence there, just as it does when painting.
+  function staticSource(bounds: MaskBounds) {
+    if (basin?.below(bounds)) return 'basin';
+    if (clip!.labFloors?.some(f => f.y === bounds.y && f.x <= bounds.x && bounds.x < f.x + 512))
+      return 'floor';
+  }
+  function needsReadback(bounds: MaskBounds) {
+    const plane = geometry(bounds), owner = clip!.owners[plane + 1];
+    if (!owner) return false;
+    const chunk = chunkAt(bounds.x, bounds.y, owner.width, plane);
+    return owner.owners[chunk] >= 0 || (plane === 0 && staticSource(bounds) === 'floor');
+  }
   // The resolver owns one vertical plane per readback.
   async function paintBlocks(blocks: readonly Block[], signal: AbortSignal) {
     current(signal);
@@ -212,12 +225,12 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
         throw new Error('Live liquid masks require aligned 256px blocks on one plane');
       if (!owner) continue;
       const chunk = chunkAt(bounds.x, bounds.y, owner.width, plane);
-      if (owner.owners[chunk] >= 0) terrain.push(block);
-      else if (cells && plane === 0 && basin?.below(bounds)) {
+      if (owner.owners[chunk] >= 0) { terrain.push(block); continue; }
+      const source = cells && plane === 0 ? staticSource(bounds) : undefined;
+      if (source === 'basin') {
         await paintTerrain(block);
         current(signal);
-      } else if (cells && plane === 0 && clip!.labFloors?.some(f =>
-          f.y === bounds.y && f.x <= bounds.x && bounds.x < f.x + 512)) {
+      } else if (source === 'floor') {
         terrain.push(block);
         floorBlocks.push(block);
       } else if (cells && plane === 0 && bounds.y % 512 === 0 && owner.owners[chunk - owner.width] >= 0 &&
@@ -270,6 +283,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   }
   return {
     preview,
+    needsReadback,
     clipCaptured,
     complete: () => complete,
     stats: () => ({ queries, queryMS }),

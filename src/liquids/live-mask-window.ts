@@ -176,7 +176,7 @@ export class LiveMaskWindow {
       if (tile) copyBlock(pixels ??= new Uint8Array(bounds.width * bounds.height), tile, bounds, x, y);
       if (codes && cells) copyBlock(cells, codes, bounds, x, y);
     };
-    const missing: MaskBounds[] = [];
+    let missing: MaskBounds[] = [];
     for (let y = Math.floor(bounds.y / BLOCK) * BLOCK; y < bounds.y + bounds.height; y += BLOCK)
       for (let x = Math.floor(bounds.x / BLOCK) * BLOCK; x < bounds.x + bounds.width; x += BLOCK) {
         if (domain && (x < domain.x || x >= domain.x + domain.width || y < domain.y || y >= domain.y + domain.height)) continue;
@@ -193,13 +193,20 @@ export class LiveMaskWindow {
     const distance = (b: MaskBounds) => (b.x + (BLOCK - bounds.width) / 2 - bounds.x) ** 2 +
       (b.y + (BLOCK - bounds.height) / 2 - bounds.y) ** 2;
     missing.sort((a, b) => distance(a) - distance(b));
+    const limit = preview ? (opening ? OPENING_MATERIAL_BLOCKS : 16) : 2;
+    // Static blocks still need their scene masks. Keep them out of the
+    // first GPU batches so one plane's terrain can share a readback.
+    if (preview && !opening && missing.length > limit && source.needsReadback) {
+      const terrain: MaskBounds[] = [], other: MaskBounds[] = [];
+      for (const block of missing) (source.needsReadback(block) ? terrain : other).push(block);
+      missing = terrain.concat(other);
+    }
     const plane = (b: MaskBounds) => Math.floor((b.y - WORLD_TOP) / WORLD_HEIGHT);
     let yieldAt = performance.now() + 5;
     while (missing.length) {
       check();
       const first = missing.shift()!;
       const batch = [first];
-      const limit = preview ? (opening ? OPENING_MATERIAL_BLOCKS : 16) : 2;
       for (let i = 0; i < missing.length && batch.length < limit;) {
         if (plane(missing[i]) === plane(first)) batch.push(missing.splice(i, 1)[0]);
         else i++;
