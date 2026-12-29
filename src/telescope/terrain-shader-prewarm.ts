@@ -1,4 +1,5 @@
 import { retryVertex, singleEvaluation } from "./terrain-retry-shader";
+import { materialPreview } from '../liquids/simulation/mode';
 import { TERRAIN_FS, TERRAIN_VS } from "virtual:instant-terrain-shaders";
 import { linkTerrainProgram } from "./terrain-shader-program";
 
@@ -93,7 +94,11 @@ async function warmShader(renderer: any, direct: boolean): Promise<void> {
   try {
     // We only arrive here on a new or restored context without a program.
     const vertex = sparse ? retryVertex(TERRAIN_VS) : TERRAIN_VS;
-    const fragment = sparse ? singleEvaluation(TERRAIN_FS, chromium) : TERRAIN_FS;
+    let fragment = sparse ? singleEvaluation(TERRAIN_FS, chromium) : TERRAIN_FS;
+    if (direct && materialPreview === 'settled') {
+      const { previewShader } = await import('../liquids/simulation/pages');
+      fragment = previewShader(fragment);
+    }
     await linkTerrainProgram(gl, program, vertex, fragment, { initializeCanvas: true });
     const uniforms: Record<string, any> = {};
     for (const match of (sparse ? vertex + "\n" + fragment : fragment).matchAll(

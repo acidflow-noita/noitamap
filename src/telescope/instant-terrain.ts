@@ -1,4 +1,5 @@
 import { waitForGenerationWork } from './generation-task';
+import { materialPreview } from '../liquids/simulation/mode';
 import { canRestoreOpeningTerrain, openingKey, openingTerrain } from './opening-camera';
 import { readTerrainView, saveTerrainView, takeSavedTerrainRegion } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
@@ -616,6 +617,8 @@ export async function addInstantTerrain(
   earlyInputs?: Promise<ReturnType<typeof prepareViewportInputs> | undefined>,
 ): Promise<boolean> {
   clearInstantTerrain();
+  // Comparison frames must never replace a player's saved camera image.
+  if (materialPreview) generationKey = undefined;
   const lifetime = new AbortController();
   const cache = new InstantTerrainCache();
   const retained = new RetainedTerrain();

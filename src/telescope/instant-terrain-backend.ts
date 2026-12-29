@@ -276,6 +276,38 @@ export async function getInstantLiquidClipping(seed: number): Promise<import('./
   return !slot.released && slot.token === token ? base.liquidClipInputs ?? null : null;
 }
 
+/** Commit a complete, current viewport in one turn. The next terrain pass
+ * binds its own program and every sampler. The original ID grid is immutable. */
+export async function updateMaterialPreview(seed: number, bounds: import('../liquids/mask-index').MaskBounds,
+  edits: Uint32Array, signal: AbortSignal) {
+  const slot = sharedSlot;
+  if (!slot?.prepared || !slot.direct || slot.seed !== seed || slot.released) return false;
+  const token = slot.token, base = await slot.prepared;
+  const { previewPages } = await import('../liquids/simulation/pages');
+  signal.throwIfAborted();
+  const renderer = base.renderer;
+  if (slot !== sharedSlot || slot.token !== token || slot.released || !renderer?.engineReady) return false;
+  const gl = renderer.gl as WebGL2RenderingContext;
+  const uniform = renderer.uniforms.u_previewBounds;
+  if (!uniform || !renderer.textures?.matMeta || gl.isContextLost()) return false;
+  const data = edits.length ? previewPages(bounds, edits) : undefined;
+  base.gpuPresentation?.invalidateMaterials();
+  gl.useProgram(renderer.program);
+  if (!data) {
+    gl.uniform4i(uniform, 0, 0, 0, 0);
+    return edits.length === 0;
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, renderer.textures.matMeta);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 2, 512, data.length / 2048, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
+  if (gl.getError() !== gl.NO_ERROR) {
+    gl.uniform4i(uniform, 0, 0, 0, 0);
+    return false;
+  }
+  gl.uniform4i(uniform, bounds.x, bounds.y, bounds.width, bounds.height);
+  return true;
+}
+
 /** Optional visual effect: never creates or warms a terrain backend itself. */
 export async function resolveInstantLiquidMaterials(seed: number,
   rects: readonly import('./liquid-material-query').LiquidMaterialRect[], plane: VerticalPlane,

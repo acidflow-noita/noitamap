@@ -7,6 +7,7 @@ import { LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
 import type { ViewLiquidMask } from './mask-worker-client';
 import type { LiquidRenderer } from './renderer.mjs';
 import { LiquidSnapshot } from './snapshot';
+import { materialPreview } from './simulation/mode';
 
 declare const OpenSeadragon: any;
 const MOVEMENT = ['pan', 'zoom', 'resize', 'rotate', 'flip'];
@@ -107,6 +108,11 @@ export class LiquidOverlay {
     this.invalidate();
   }
   setEnabled(enabled: boolean) { this.enabled = enabled; this.invalidate(); }
+  private suspended() {
+    // A static preview can settle independently of motion preferences.
+    return document.hidden || this.contextLost ||
+      ((!this.enabled || this.media?.matches) && !(this.generated && materialPreview === 'settled'));
+  }
   private camera() {
     const width = this.viewer.canvas.clientWidth, height = this.viewer.canvas.clientHeight;
     const matrix = readCameraMatrix((x, y) => this.viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true),
@@ -129,9 +135,12 @@ export class LiquidOverlay {
     this.timer = this.captureTimer = undefined;
     this.controller.abort(); this.controller = new AbortController();
   }
+  private covers(bounds: MaskBounds) {
+    return this.knownMask?.coverage && liquidBoundsContain(this.knownMask.coverage, bounds);
+  }
   private cameraChanged = () => {
     if (this.destroyed) return;
-    if (!this.enabled || document.hidden || this.media?.matches || this.contextLost) {
+    if (this.suspended()) {
       this.pause(); this.resetPending(); this.state = 'disabled'; return;
     }
     const camera = this.camera(), { matrix, width, height, key } = camera;
@@ -150,6 +159,7 @@ export class LiquidOverlay {
     if (this.generated) { clearTimeout(this.timer); this.timer = undefined; }
     if (this.knownMask?.coverage && liquidBoundsContain(this.knownMask.coverage, bounds)) {
       this.reusedMasks++;
+      if (!this.enabled || this.media?.matches) return;
       this.ready = { key, camera: matrix, mask: this.knownMask, signal: this.controller.signal };
       this.requestExposedPixels(camera);
       if (!this.osd.isAnimating?.() && this.presented?.key !== key) this.scheduleCapture();
@@ -160,13 +170,13 @@ export class LiquidOverlay {
     this.schedulePreparation();
   };
   private finishMovement = () => {
-    if (this.destroyed || !this.enabled || document.hidden || this.media?.matches || this.contextLost) return;
+    if (this.destroyed || this.suspended()) return;
     this.cameraChanged();
     if (!this.zoomActive) return;
     clearTimeout(this.timer); this.timer = undefined;
     const camera = this.camera(), bounds = liquidViewBounds(camera.matrix, camera.width, camera.height, this.zoomActive)!;
     if (this.ready && this.presented?.key !== camera.key) this.requestCapture();
-    if (!this.knownMask?.coverage || !liquidBoundsContain(this.knownMask.coverage, bounds) || this.provider.stats().generatedPending) {
+    if (!this.covers(bounds) || this.provider.stats().generatedPending) {
       if (this.generated) this.schedulePreparation();
       else void this.prepare();
     } else if (this.captureRequested) this.osd.forceRedraw();
@@ -188,6 +198,7 @@ export class LiquidOverlay {
   private acceptMask(mask: ViewLiquidMask, signal: AbortSignal) {
     if (signal.aborted || this.destroyed) return;
     if (mask.complete && mask.coverage) this.knownMask = mask;
+    if (!this.enabled || this.media?.matches) { this.pause(); this.state = 'disabled'; this.phase = 'ready'; return; }
     const { key, matrix, width, height } = this.camera();
     const view = liquidViewBounds(matrix, width, height, this.zoomActive);
     if (!view || !liquidBoundsOverlap(mask, view)) return;
@@ -213,7 +224,7 @@ export class LiquidOverlay {
     this.invalidate();
   };
   private async prepare() {
-    if (this.destroyed || !this.enabled || document.hidden || this.contextLost || this.media?.matches) return;
+    if (this.destroyed || this.suspended()) return;
     const { key, matrix, width, height } = this.camera();
     const bounds = liquidViewBounds(matrix, width, height, this.zoomActive); if (!bounds) return;
     const signal = this.controller.signal;
@@ -221,13 +232,14 @@ export class LiquidOverlay {
     if (this.knownMask?.coverage && liquidBoundsContain(this.knownMask.coverage, bounds)) {
       this.reusedMasks++; this.acceptMask(this.knownMask, signal); return;
     }
+    this.knownMask = undefined;
     this.preparing = signal; this.preparingBounds = bounds; this.phase = 'preparing-mask';
     if (!this.presented) this.state = 'preparing';
     try {
       const mask = await this.provider.prepare(bounds, signal, partial => this.acceptMask(partial, signal));
       if (signal.aborted || this.destroyed) return;
       if (!mask) {
-        if (key === this.camera().key) { this.pause(); this.state = 'no-visible-liquids'; }
+        if (key === this.camera().key) { this.pause(); this.resetPending(); this.state = 'no-visible-liquids'; }
         return;
       }
       this.acceptMask(mask, signal);
@@ -237,7 +249,7 @@ export class LiquidOverlay {
         this.preparing = undefined; this.preparingBounds = undefined;
         if (!signal.aborted && !this.destroyed && key !== this.camera().key) {
           const now = this.camera(), view = liquidViewBounds(now.matrix, now.width, now.height, this.zoomActive);
-          if (view && (!this.knownMask?.coverage || !liquidBoundsContain(this.knownMask.coverage, view))) this.schedulePreparation();
+          if (view && !this.covers(view)) this.schedulePreparation();
         }
       }
     }

@@ -20,6 +20,7 @@ import { visibleWorldSpan } from "./world-coverage";
 import * as bootstrap from "../bootstrap";
 import { clearPortalAnimations, installPortalAnimations, prepareVisibleSuns } from "../portals";
 import { clearLiquidWobble, installLiquidWobble } from "../liquids";
+import { materialPreview } from '../liquids/simulation/mode';
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
 import { capturedWaterMap } from "../liquids/capture-identity";
 import { createDustAttribution, usesDustAnimation } from "../portals/attribution";
@@ -5635,6 +5636,7 @@ export async function renderGenerationResult(
 
     installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons, previews);
     const liquidScenes = selection?.visible;
+    let hasPreview = false;
     installLiquidWobble(viewer, {
       capture: capturedWaterMap(result),
       // A successful instant viewport owns the material renderer. Keep
@@ -5645,6 +5647,16 @@ export async function renderGenerationResult(
           seed: result.seed, worldCacheKey: result.worldCacheKey,
           bounds: worldBounds(result.worldSize, result.parallelWorlds),
           current: () => currentGenerationId === generationId,
+          preview: materialPreview === 'settled' ? async (bounds, edits, signal) => {
+            const { updateMaterialPreview } = await import('./instant-terrain-backend');
+            if (signal.aborted || currentGenerationId !== generationId) return false;
+            if (!hasPreview && !edits.length) return true;
+            const changed = await updateMaterialPreview(result.seed, bounds, edits, signal);
+            if (signal.aborted || currentGenerationId !== generationId) return false;
+            if (changed || hasPreview) (viewer.viewer ?? viewer).raiseEvent?.('material-preview-change', {});
+            hasPreview = changed && edits.length > 0;
+            return changed;
+          } : undefined,
           scenes: (liquidScenes ?? renderableScenes(result)).filter(scene => {
             const layers = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
             return !isRepeatedTempleTemplate(scene) && (layers?.mid ?? pixelSceneConfig.layers.mid);

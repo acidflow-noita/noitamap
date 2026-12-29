@@ -5,31 +5,43 @@ import type { MaskBounds } from './mask-index';
 const BLOCK = 256;
 const CACHE_LIMIT = 64; // At most 4 MiB of unmasked pixels per active generation.
 type Source = Awaited<ReturnType<typeof createLiveLiquidSource>>;
+type Raster = Uint8Array | Uint16Array;
+
+function copyBlock(target: Raster, block: Raster, width: number, at: number) {
+  for (let i = 0; i < BLOCK * BLOCK; i += BLOCK, at += width)
+    target.set(block.subarray(i, i + BLOCK), at);
+}
 
 /** Lazily owned by one generated overlay. Keep dry entries too, so neither
  * empty rock nor a clipped static area needs another GPU read on a short pan.
  * Marker cutouts are applied only after assembly, never baked into this cache. */
 export class LiveMaskWindow {
   private tiles = new Map<string, Uint8Array | null>();
+  // Only the opt-in preview retains native codes. Dry blocks can contain
+  // powders, so they share the same LRU eviction as wet blocks (8 MiB max).
+  private codes?: Map<string, Uint16Array>;
+  private previewEdits = 0;
   private pending?: Promise<Source>;
   private source?: Source;
   private disposed = false;
-  constructor(private input: LiveLiquidInput) {}
+  constructor(private input: LiveLiquidInput) {
+    if (input.preview) this.codes = new Map();
+  }
 
-  async read(bounds: MaskBounds, signal: AbortSignal): Promise<Uint8Array | null | undefined> {
+  async read(bounds: MaskBounds, signal: AbortSignal,
+    settle: (cells: Uint16Array) => Promise<Uint32Array | undefined>): Promise<Uint8Array | null | undefined> {
     const check = () => {
       signal.throwIfAborted();
       if (this.disposed || this.input.current?.() === false) throw new DOMException('Retired liquid view', 'AbortError');
     };
     check();
-    const domain = this.input.bounds;
+    const { bounds: domain, preview } = this.input;
+    const cells = preview && new Uint16Array(bounds.width * bounds.height);
     let pixels: Uint8Array | null = null;
-    const copy = (x: number, y: number, tile: Uint8Array | null) => {
-      if (!tile) return;
-      const target = pixels ??= new Uint8Array(bounds.width * bounds.height);
-      let at = (y - bounds.y) * bounds.width + x - bounds.x;
-      for (let row = 0; row < BLOCK; row++, at += bounds.width)
-        target.set(tile.subarray(row * BLOCK, (row + 1) * BLOCK), at);
+    const copy = (x: number, y: number, tile: Uint8Array | null, codes?: Uint16Array) => {
+      const at = (y - bounds.y) * bounds.width + x - bounds.x;
+      if (tile) copyBlock(pixels ??= new Uint8Array(bounds.width * bounds.height), tile, bounds.width, at);
+      if (codes && cells) copyBlock(cells, codes, bounds.width, at);
     };
     const missing: MaskBounds[] = [];
     for (let y = bounds.y; y < bounds.y + bounds.height; y += BLOCK)
@@ -39,11 +51,11 @@ export class LiveMaskWindow {
         if (tile === undefined) missing.push({ x, y, width: BLOCK, height: BLOCK });
         else {
           this.tiles.delete(key); this.tiles.set(key, tile);
-          copy(x, y, tile);
+          copy(x, y, tile, this.codes?.get(key));
         }
       }
-    if (!missing.length) return pixels;
-    const source = await (this.pending ??= createLiveLiquidSource(this.input));
+    if (!missing.length && !cells) return pixels;
+    const source = this.source ?? await (this.pending ??= createLiveLiquidSource(this.input));
     check();
     this.source = source;
     if (!source) { this.pending = undefined; return undefined; }
@@ -60,19 +72,50 @@ export class LiveMaskWindow {
       const first = missing.shift()!;
       const next = missing.findIndex(block => plane(block) === plane(first));
       const pair = next < 0 ? [first] : [first, missing.splice(next, 1)[0]];
-      const blocks = pair.map(bounds => ({ bounds, pixels: new Uint8Array(BLOCK * BLOCK) }));
+      const blocks = pair.map(bounds => ({ bounds, pixels: new Uint8Array(BLOCK * BLOCK),
+        cells: cells && new Uint16Array(BLOCK * BLOCK) }));
       const ready = await source.paintBlocks(blocks, signal);
       check();
       if (!ready) return undefined;
-      for (const { bounds: { x, y }, pixels: block } of blocks) {
+      for (const { bounds: { x, y }, pixels: block, cells: codes } of blocks) {
         const tile = block.includes(255) ? block : null;
-        this.tiles.set(x + ',' + y, tile);
-        if (this.tiles.size > CACHE_LIMIT) this.tiles.delete(this.tiles.keys().next().value!);
-        copy(x, y, tile);
+        const key = x + ',' + y;
+        this.tiles.set(key, tile);
+        if (codes) this.codes?.set(key, codes);
+        if (this.tiles.size > CACHE_LIMIT) {
+          const evict = this.tiles.keys().next().value!;
+          this.tiles.delete(evict); this.codes?.delete(evict);
+        }
+        copy(x, y, tile, codes);
       }
       if (missing.length && performance.now() >= yieldAt) {
         await new Promise<void>(resolve => setTimeout(resolve, 0));
         yieldAt = performance.now() + 5;
+      }
+    }
+    if (cells && preview) {
+      // Transfer only the assembled grid. An empty edit list clears the
+      // previous view, and only a successful upload can move the wet mask.
+      let edits: Uint32Array | undefined;
+      try { edits = await settle(cells); }
+      catch (error) {
+        if ((error as Error)?.name === 'AbortError') throw error;
+        // Clear the previous patch on a failed solve as on budget exhaustion.
+      }
+      check();
+      edits ??= new Uint32Array();
+      let applied = false;
+      try { applied = await preview(bounds, edits, signal); }
+      catch (error) {
+        if ((error as Error)?.name === 'AbortError') throw error;
+        // A failed optional upload must leave regular liquid animation usable.
+      }
+      check();
+      this.previewEdits = applied ? edits.length : 0;
+      if (applied) for (const word of edits) {
+        const wet = source.wet(word >>> 22);
+        if (wet) pixels ??= new Uint8Array(bounds.width * bounds.height);
+        if (pixels) pixels[word & 0x3fffff] = wet;
       }
     }
     return pixels;
@@ -81,8 +124,9 @@ export class LiveMaskWindow {
   stats() {
     let cachedBytes = 0;
     for (const tile of this.tiles.values()) cachedBytes += tile?.byteLength ?? 0;
-    return { cachedBlocks: this.tiles.size, cachedBytes, liveReady: !!this.source, ...this.source?.stats() };
+    return { cachedBlocks: this.tiles.size, cachedBytes, liveReady: !!this.source, ...this.source?.stats(),
+      ...(this.codes && { cachedCellBytes: this.codes.size * BLOCK * BLOCK * 2, previewEdits: this.previewEdits }) };
   }
 
-  destroy() { this.disposed = true; this.tiles.clear(); this.source = this.pending = undefined; }
+  destroy() { this.disposed = true; this.tiles.clear(); this.codes?.clear(); this.source = this.pending = undefined; }
 }

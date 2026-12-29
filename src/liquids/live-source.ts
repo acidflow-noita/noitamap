@@ -11,12 +11,13 @@ export interface LiveLiquidInput {
   bounds?: MaskBounds;
   worldCacheKey?: string;
   current?(): boolean;
+  preview?(bounds: MaskBounds, edits: Uint32Array, signal: AbortSignal): Promise<boolean>;
   positionRoom?(scene: TerrainScene): Promise<TerrainScene>;
   scenes: readonly TerrainScene[];
   loadScene(key: string): Promise<{ width: number; height: number; imgElement?: unknown } | null | undefined>;
 }
 
-type Block = { bounds: MaskBounds; pixels: Uint8Array };
+type Block = { bounds: MaskBounds; pixels: Uint8Array; cells?: Uint16Array };
 
 function geometry(bounds: MaskBounds) {
   const { x, y, width, height } = bounds;
@@ -47,7 +48,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
     signal.throwIfAborted();
     if (input.current?.() === false) throw new DOMException('Obsolete liquid source', 'AbortError');
   };
-  function paintTerrain({ bounds, pixels }: Block, bytes: Uint8Array) {
+  function paintTerrain({ bounds, pixels, cells }: Block, bytes: Uint8Array) {
     const protectedPixels = new Uint8Array(pixels.length);
     for (const id of maskIndex?.search(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height) ?? []) {
       const m = masks[id];
@@ -62,10 +63,12 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       const out = y * bounds.width + x;
       if (protectedPixels[out]) continue;
       const at = ((bounds.height - 1 - y) * bounds.width + x) * 4;
-      pixels[out] = eligible[bytes[at] + (bytes[at + 1] << 8) - 1] ?? 0;
+      const code = bytes[at] + (bytes[at + 1] << 8);
+      if (cells) cells[out] = code;
+      pixels[out] = eligible[code - 1] ?? 0;
     }
   }
-  async function paintScenes({ bounds, pixels }: Block, signal: AbortSignal) {
+  async function paintScenes({ bounds, pixels, cells }: Block, signal: AbortSignal) {
     const right = bounds.x + bounds.width, bottom = bounds.y + bounds.height;
     const hits = sceneIndex?.search(bounds.x, bounds.y, right, bottom) ?? [];
     for (const id of hits.sort((a, b) => a - b)) {
@@ -75,7 +78,14 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       if (left >= Math.min(right, scene.x + scene.width) || top >= Math.min(bottom, scene.y + scene.height)) continue;
       const source = await input.loadScene(scene.key);
       current(signal);
-      if (!source || !(source.imgElement instanceof Uint8Array || source.imgElement instanceof Uint8ClampedArray)) continue;
+      if (!source || !(source.imgElement instanceof Uint8Array || source.imgElement instanceof Uint8ClampedArray)) {
+        // An unresolved scene owns an unknown area. Never settle through it.
+        if (cells) for (let y = top; y < Math.min(bottom, scene.y + scene.height); y++) {
+          const row = (y - bounds.y) * bounds.width - bounds.x;
+          cells.fill(0, row + left, row + Math.min(right, scene.x + scene.width));
+        }
+        continue;
+      }
       const placed = input.positionRoom && isSkyOrHellRoom(scene.key) ? await input.positionRoom(scene) : scene;
       current(signal);
       // Sample only the intersection. Preserve the original variant, source
@@ -84,8 +94,10 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       const x1 = Math.min(right, scene.x + source.width), y1 = Math.min(bottom, scene.y + source.height);
       for (let y = top; y < y1; y++) for (let x = left; x < x1; x++) {
         const value = material((y - scene.y) * source.width + x - scene.x);
-        if (value !== SCENE_UNTOUCHED)
-          pixels[(y - bounds.y) * bounds.width + x - bounds.x] = eligible[value] ?? 0;
+        if (value === SCENE_UNTOUCHED) continue;
+        const at = (y - bounds.y) * bounds.width + x - bounds.x;
+        if (cells) cells[at] = 0; // Authored cells, including FORCE AIR, are immutable.
+        pixels[at] = eligible[value] ?? 0;
       }
     }
   }
@@ -95,8 +107,8 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
     current(signal);
     if (!blocks.length || blocks.length > 2) throw new Error('Invalid liquid batch');
     const plane = geometry(blocks[0].bounds), owner = clip!.owners[plane + 1];
-    const terrain = blocks.filter(({ bounds, pixels }) => {
-      if (geometry(bounds) !== plane || pixels.length !== 256 * 256)
+    const terrain = blocks.filter(({ bounds, pixels, cells }) => {
+      if (geometry(bounds) !== plane || pixels.length !== 256 * 256 || (cells && cells.length !== pixels.length))
         throw new Error('Live liquid masks require aligned 256px blocks on one plane');
       if (!owner) return false;
       const col = Math.floor((bounds.x + owner.width * 256) / 512);
@@ -122,6 +134,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   }
   return {
     stats: () => ({ queries, queryMS }),
+    wet: (code: number) => eligible[code - 1] ?? 0,
     paintBlocks,
     paint: (bounds: MaskBounds, pixels: Uint8Array, signal: AbortSignal) => paintBlocks([{ bounds, pixels }], signal),
   };

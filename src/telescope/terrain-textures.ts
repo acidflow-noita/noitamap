@@ -101,12 +101,12 @@ export function createRegionMetaTexture(gl: GL, regions: readonly Region[]) {
   return upload(gl, 'RGBA32I', 2, regions.length, data);
 }
 
-export function createMaterialMetaTexture(gl: GL, atlas: { meta: Uint16Array }, colors: { data: Uint16Array }) {
+export function createMaterialMetaTexture(gl: GL, atlas: { meta: Uint16Array }, colors: { data: Uint16Array }, rows = 2) {
   // Row zero is indexed by atlas entry. Row one is indexed by material ID.
-  const row = 512 * 4, data = new Uint16Array(row * 2);
+  const row = 512 * 4, data = new Uint16Array(row * rows);
   data.set(atlas.meta.subarray(0, row));
   data.set(colors.data.subarray(0, row), row);
-  return upload(gl, 'RGBA16UI', 512, 2, data);
+  return upload(gl, 'RGBA16UI', 512, rows, data);
 }
 
 export function createNoiseTexture(gl: GL, table: Table<Uint8Array>) {

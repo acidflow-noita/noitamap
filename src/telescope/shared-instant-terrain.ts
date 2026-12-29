@@ -54,6 +54,7 @@ import { bottomElevatorColumns, elevatorInteriorCells, ELEVATOR_AIR_FLAG } from 
 import { flagWaterShores } from './water-shore';
 import { findLiquidSurfaces, loadLiquidMaterialIds } from './liquid-surfaces';
 import { packLiquidSurfaces } from './gpu-liquid-surfaces';
+import { materialPreview } from '../liquids/simulation/mode';
 import { insertPlantRows } from './plant-table';
 import { CEILING_PLANT_ID } from './pyramid-plants';
 import { earlyPlantScan, terrainPlants } from './terrain-plants';
@@ -208,8 +209,25 @@ export class SharedInstantTerrainResources {
       const isNGP = opts.isNGP ?? false,
         gameMode = opts.gameMode ?? "normal";
       const width = getWorldSize(isNGP, gameMode);
-      const { resources, engine, elevatorColumns, hellRims, liquids } = opts.upload ?? await buildSharedTerrainUpload(layers, biomeData, opts, maxTextureSize(gl));
+      const { resources, engine, elevatorColumns, hellRims, liquids: prepared } = opts.upload ?? await buildSharedTerrainUpload(layers, biomeData, opts, maxTextureSize(gl));
+      // Keep the chunk ownership and plant rows. Only the optional views skip
+      // the old surface correction. A cached upload belongs to the whole seed.
+      const windowUniform = renderer.uniforms?.u_previewBounds;
+      const showInitial = windowUniform || (materialPreview === 'initial' && renderer.directTerrain);
+      const liquids = showInitial ? { ...prepared, data: prepared.data.slice() } : prepared;
+      if (liquids !== prepared) {
+        const start = liquids.liquidRow * liquids.width * 4;
+        for (let cell = 0; cell < width * BIOME_MAP_HEIGHT; cell++) {
+          liquids.data[start + cell * 4 + 1] = 0;
+          liquids.data[start + cell * 4 + 3] = 0;
+        }
+      }
+      const metaRows = windowUniform ? (await import('../liquids/simulation/pages')).PREVIEW_ROWS : 2;
       current();
+      if (windowUniform) {
+        gl.useProgram(renderer.program);
+        gl.uniform4i(windowUniform, 0, 0, 0, 0);
+      }
       this.liquidUniform = gl.getUniformLocation(renderer.program, 'u_liquidRow');
       if (this.liquidUniform === null || this.liquidUniform === -1)
         throw new Error('Liquid-surface shader is unavailable');
@@ -235,7 +253,7 @@ export class SharedInstantTerrainResources {
         this.fixed = { gl, atlas, program: renderer.program, textures: {
           noise: own(createNoiseTexture(gl, buildNoiseTable512())),
           matAtlas: own(createMaterialAtlasTexture(gl, atlas)),
-          matMeta: own(createMaterialMetaTexture(gl, atlas, buildMatColorTable(atlas))),
+          matMeta: own(createMaterialMetaTexture(gl, atlas, buildMatColorTable(atlas), metaRows)),
         } };
       }
       const pairs = opts.upload?.pairs;

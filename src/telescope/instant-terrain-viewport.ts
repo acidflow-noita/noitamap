@@ -1,4 +1,5 @@
 import { touchTerrainBudget, type TerrainFrameCache } from './terrain-frame-cache';
+import { materialPreview } from '../liquids/simulation/mode';
 import { installTerrainDisplay } from './terrain-display';
 import { releaseTerrainImage } from "./terrain-frame";
 import type { WorldEdgeDetail } from "./world-edge-detail";
@@ -561,7 +562,14 @@ export function createInstantTerrainViewport(options: {
     } catch { /* Saving a resting view is optional. */ }
   }
 
+  function materialChanged(): void {
+    if (destroyed || signal.aborted || !options.liveReady?.()) return;
+    livePlan = nominal = undefined;
+    liveCanvas = undefined;
+    osd.forceRedraw?.();
+  }
   function stop(): void {
+    if (materialPreview === 'settled') osd.removeHandler?.('material-preview-change', materialChanged);
     detachSaved();
     cameraPending(false);
     edges?.setNavigation(false);
@@ -1051,6 +1059,7 @@ export function createInstantTerrainViewport(options: {
   source.instantViewportStats = stats;
   if (!installViewportLayerDrawing(osd, source)) throw new Error('Viewport terrain requires the OSD canvas drawer');
   if (!signal.aborted) {
+    if (materialPreview === 'settled') osd.addHandler?.('material-preview-change', materialChanged);
     signal.addEventListener('abort', stop, { once: true });
     if (options.saveRestingFrame) {
       osd.addHandler?.('animation-finish', scheduleSave);

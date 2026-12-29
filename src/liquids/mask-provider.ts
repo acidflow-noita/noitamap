@@ -3,6 +3,7 @@ import type { ViewLiquidMask } from './mask-worker-client';
 import { assertMaskBounds, type MaskBounds } from './mask-index';
 import type { LiveLiquidInput } from './live-source';
 import type { LiveMaskWindow } from './live-mask-window';
+import { materialPreview } from './simulation/mode';
 import type { DynamicMapName } from '../data_sources/tile_data';
 import { artifact as regularAsset, pools as regularPools } from './holy-mountain-water.json';
 import { artifact as plusAsset, pools as plusPools } from './holy-mountain-water-ng-plus.json';
@@ -15,6 +16,28 @@ const masks = {
 } satisfies Record<DynamicMapName, unknown>;
 const BLOCK = 256;
 const MAX_LIVE_BLOCKS = 48; // At most 3 MiB for a settled view, including edge padding.
+
+function aligned(view: MaskBounds, pad = 0) {
+  const x = Math.floor((view.x - pad) / BLOCK) * BLOCK;
+  const y = Math.floor((view.y - pad) / BLOCK) * BLOCK;
+  return { x, y, width: Math.ceil((view.x + view.width + pad - x) / BLOCK) * BLOCK,
+    height: Math.ceil((view.y + view.height + pad - y) / BLOCK) * BLOCK };
+}
+
+// A pile on a block seam needs its off-screen support. Don't promise reuse
+// of the outer margin itself, or a small pan could expose a truncated pile.
+function windowFor(view: MaskBounds, settle: boolean) {
+  if (settle) {
+    const pad = 64;
+    const bounds = aligned(view, pad);
+    if ((bounds.width + 2) * (bounds.height + 2) <= 3_000_000) {
+      return { bounds, coverage: { x: bounds.x + pad, y: bounds.y + pad,
+        width: bounds.width - pad * 2, height: bounds.height - pad * 2 } };
+    }
+  }
+  const bounds = aligned(view);
+  return { bounds, coverage: bounds };
+}
 export interface LiquidMaskInputs {
   capture: DynamicMapName | null;
   generated?(): LiveLiquidInput | undefined;
@@ -36,9 +59,8 @@ export class LiquidMaskProvider {
     signal.throwIfAborted();
     if (this.destroyed || (!this.inputs.capture && !this.inputs.generated)) return null;
     const started = performance.now();
-    const x = Math.floor(view.x / BLOCK) * BLOCK, y = Math.floor(view.y / BLOCK) * BLOCK;
-    const bounds = { x, y, width: Math.ceil((view.x + view.width - x) / BLOCK) * BLOCK,
-      height: Math.ceil((view.y + view.height - y) / BLOCK) * BLOCK };
+    const { bounds, coverage } = windowFor(view, !!this.inputs.generated && materialPreview === 'settled');
+    const { x, y } = bounds;
     assertMaskBounds(bounds); this.preparations++;
     const generated = bounds.width * bounds.height <= MAX_LIVE_BLOCKS * BLOCK * BLOCK ? this.inputs.generated : undefined;
     const asset = this.inputs.capture && masks[this.inputs.capture];
@@ -66,21 +88,28 @@ export class LiquidMaskProvider {
           const input = generated();
           if (input) this.live = new LiveMaskWindow(input);
         }
-        const live = await this.live?.read(bounds, signal);
-        signal.throwIfAborted();
-        if (this.destroyed) return null;
-        this.generatedPending = live === undefined;
-        if (live) {
-          // Restore the precise captured shape, including dry holes inside
-          // each pool. Generated material may be visible right beside it.
-          if (fixed) for (const pool of pools) {
+        // Keep every captured pool rectangle out of the simulation, including
+        // dry holes. Restore its exact wet mask after any generated edits.
+        const captured = (target: Uint8Array | Uint16Array, restore?: Uint8Array) => {
+          for (const pool of pools) {
             const left = Math.max(0, pool.x - x), right = Math.min(bounds.width, pool.x + pool.width - x);
             const bottom = Math.min(bounds.height, pool.y + pool.height - y);
             for (let row = Math.max(0, pool.y - y); row < bottom; row++) {
               const start = row * bounds.width;
-              live.set(fixed.subarray(start + left, start + right), start + left);
+              if (restore) target.set(restore.subarray(start + left, start + right), start + left);
+              else target.fill(0, start + left, start + right);
             }
           }
+        };
+        const live = await this.live?.read(bounds, signal, cells => {
+          if (fixed) captured(cells);
+          return worker().settle(bounds, cells, signal);
+        });
+        signal.throwIfAborted();
+        if (this.destroyed) return null;
+        this.generatedPending = live === undefined;
+        if (live) {
+          if (fixed) captured(live, fixed);
           pixels = live;
         }
       } catch (error) {
@@ -95,7 +124,7 @@ export class LiquidMaskProvider {
     signal.throwIfAborted(); this.lastPrepareMs = performance.now() - started;
     // Do not reuse a wide, capture-only crop when zooming in to a live view.
     const complete = !this.inputs.generated || (!!generated && !this.generatedPending);
-    return mask && !this.destroyed ? { ...mask, coverage: bounds, complete } : null;
+    return mask && !this.destroyed ? { ...mask, coverage, complete } : null;
   }
   stats() { return { preparations: this.preparations, capturedMask: this.inputs.capture !== null, capture: this.inputs.capture,
     generatedPending: this.generatedPending, ...this.live?.stats(), lastPrepareMs: this.lastPrepareMs }; }

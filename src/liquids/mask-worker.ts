@@ -51,6 +51,12 @@ self.onmessage = async ({ data }) => {
       const pixels = new Uint8Array(bounds.width * bounds.height);
       for (const index of indices) index.paint(pixels, bounds);
       self.postMessage({ id, pixels }, { transfer: [pixels.buffer] });
+    } else if (type === 'settle') {
+      const { settle } = await import('./simulation/settle');
+      if (cancelled.has(id)) return;
+      const edits = await settle(data.cells, bounds);
+      if (cancelled.has(id)) return;
+      self.postMessage({ id, edits }, { transfer: edits ? [edits.buffer] : [] });
     } else if (type === 'crop') {
       const mask = cropLiquidMask(data.pixels, bounds, data.exclusions);
       self.postMessage({ id, mask }, { transfer: mask ? [mask.pixels.buffer] : [] });

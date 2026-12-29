@@ -458,6 +458,12 @@ export async function createGPUViewportCompositor(
     return {
       bytes: payload.byteLength, render, dispose, views,
       covering: views.covering.bind(views),
+      invalidateMaterials() {
+        // A display-only edit changes the shaded texture even at the same camera.
+        camera = '';
+        detached = undefined;
+        views.clear();
+      },
       present(resources: Resources, plan: TerrainViewportPlan) {
         if (disposed) throw new DOMException('Terrain view disposed', 'AbortError');
         const cached = views.get(plan);
