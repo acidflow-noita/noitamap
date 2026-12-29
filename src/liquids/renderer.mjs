@@ -29,13 +29,14 @@ out vec4 outColor;
 vec2 worldAt(vec2 p) {
   return vec2(dot(u_worldX, vec3(p, 1.0)), dot(u_worldY, vec3(p, 1.0)));
 }
-bool liquidAt(vec2 world) {
+float maskAt(vec2 world) {
   vec2 cell = floor(world - u_maskOrigin);
-  if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, u_maskSize))) return false;
-  return texelFetch(u_mask, ivec2(cell), 0).r > 0.0;
+  if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, u_maskSize))) return 0.0;
+  return texelFetch(u_mask, ivec2(cell), 0).r;
 }
-bool liquidFootprint(vec2 world) {
-  if (!liquidAt(world)) return false;
+bool liquidAt(vec2 world) { return maskAt(world) > 0.0; }
+bool liquidFootprint(vec2 world, float mask) {
+  if (mask == 0.0) return false;
   if (!u_reduced) return true;
   // A resized presentation pixel covers more than its center. Require every
   // native cell in that footprint to be fluid, including small air holes and
@@ -64,7 +65,8 @@ void main() {
   vec2 screen = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y);
   vec2 world = worldAt(screen);
   outColor = vec4(0.0);
-  if (!liquidFootprint(world)) return;
+  float mask = maskAt(world);
+  if (!liquidFootprint(world, mask)) return;
   vec4 original = premultiplied(texelFetch(u_color, ivec2(screen), 0));
   outColor = original;
   if (u_strength == 0.0) return;
@@ -72,7 +74,26 @@ void main() {
   // Noita data/shaders/post_final.frag: time*10, scale 50, offset .002;
   // native viewport 427x242 gives .854/.484 world pixels. post_final.vert
   // maps world Y = camera Y + (1 - texture Y)*height, hence this Y phase/sign.
-  vec2 offset = vec2(0.854 * sin(u_phase + world.x * (50.0 / 427.0)),
+  float wave = sin(u_phase + world.x * (50.0 / 427.0));
+  // Refraction alone cannot move the edge of a flat, uniformly colored pool.
+  // Project the horizontal wave onto the exposed row with the same vertical
+  // amplitude. Vary coverage inside that row only. The background sample must
+  // land in the exact air cell verified by the worker (mask byte 128), even
+  // when the crop is rotated, flipped or reduced.
+  if (abs(mask - 128.0 / 255.0) < 0.001) {
+    vec2 air = floor(world) + vec2(0.5, -0.5);
+    vec2 delta = air - world;
+    vec2 tap = floor(screen + vec2(dot(u_screenX, delta), dot(u_screenY, delta))) + 0.5;
+    if (inColor(tap) && all(equal(floor(worldAt(tap)), floor(air)))) {
+      float halfPixel = 0.5 * (abs(u_worldY.x) + abs(u_worldY.y));
+      float depth = fract(world.y);
+      float reveal = smoothstep(depth - halfPixel, depth + halfPixel, 0.484 * (1.0 + wave));
+      vec4 background = premultiplied(texelFetch(u_color, ivec2(tap), 0));
+      outColor = mix(original, background, u_strength * reveal);
+      return;
+    }
+  }
+  vec2 offset = vec2(0.854 * wave,
                     -0.484 * cos(u_phase + 50.0 - world.y * (50.0 / 242.0))) * u_strength;
   vec2 displaced = screen + vec2(dot(u_screenX, offset), dot(u_screenY, offset));
   // Match the native original/displaced mask gates. Reject rather than clamp
@@ -119,7 +140,8 @@ function affine(value) {
  * top-to-bottom. screenToWorld uses Canvas affine order [a,b,c,d,e,f] and maps
  * physical crop pixel centers to absolute Noita world coordinates. Color is a
  * same-sized CanvasImageSource, or { data: Uint8Array, width, height } RGBA8.
- * Any nonzero mask byte denotes eligible liquid, including lava. Outside the
+ * Any nonzero mask byte denotes eligible liquid, including lava. Generated
+ * masks reserve 128 for wet cells immediately below verified air. Outside the
  * original mask output is transparent; eligible source alpha is preserved.
  * setSource uploads only when called, and does not retain the source objects.
  * setSource/render return true when submitted, null while earlier GPU work is

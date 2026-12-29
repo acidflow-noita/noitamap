@@ -17,11 +17,14 @@ export interface PreviewFrame {
 }
 
 export async function settle(cells: Uint16Array, bounds: MaskBounds,
-  cancelled: () => boolean, liquids: boolean): Promise<PreviewFrame | undefined> {
+  cancelled: () => boolean, lighting: boolean): Promise<PreviewFrame | undefined> {
   if (!(cells instanceof Uint16Array)) return;
-  const edits = await solve(cells, bounds, bounds, liquids ? kind : powder, air);
+  // Use the same gravity pass for the displayed terrain and its wet mask.
+  // A clipped ocean can exhaust the work budget. Keep isolated dry piles
+  // in that case without ever passing a partial fluid result to the GPU.
+  const edits = await solve(cells, bounds, bounds, kind, air, powder);
   if (!edits || cancelled()) return;
-  const glow = liquids ? await import('./glow').then(({ liquidGlow }) =>
+  const glow = lighting ? await import('./glow').then(({ liquidGlow }) =>
     liquidGlow(cells, bounds.width, edits, cancelled)).catch(() => undefined) : undefined;
   if (cancelled() || (!edits.length && !glow?.length)) return;
   // Pack in the worker. Never apply wet-mask edits without their color pages.

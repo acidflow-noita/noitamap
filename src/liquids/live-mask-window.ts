@@ -1,7 +1,7 @@
 import { WORLD_HEIGHT, WORLD_TOP } from '../telescope/terrain-metadata';
 import { createLiveLiquidSource, type LiveLiquidInput } from './live-source';
-import type { MaskBounds } from './mask-index';
-import type { PreviewFrame } from './simulation/settle';
+import { LIQUID_SURFACE, type MaskBounds } from './mask-index';
+import type { SettledMask } from './mask-worker-client';
 
 const BLOCK = 256;
 const CACHE_LIMIT = 64; // At most 4 MiB of unmasked pixels per active generation.
@@ -39,7 +39,7 @@ export class LiveMaskWindow {
   }
 
   async read(bounds: MaskBounds, signal: AbortSignal,
-    settle: (cells: Uint16Array) => Promise<PreviewFrame | undefined>): Promise<Uint8Array | null | undefined> {
+    settle: (cells: Uint16Array) => Promise<SettledMask>): Promise<Uint8Array | null | undefined> {
     const check = () => {
       signal.throwIfAborted();
       if (this.disposed || this.input.current?.() === false) throw new DOMException('Retired liquid view', 'AbortError');
@@ -107,13 +107,14 @@ export class LiveMaskWindow {
     if (cells && preview) {
       // A still pool can have a light field without any position edits.
       // Only a successful page upload can move the wet mask.
-      let frame: PreviewFrame | undefined;
-      try { frame = await settle(cells); }
+      let result: SettledMask | undefined;
+      try { result = await settle(cells); }
       catch (error) {
         if ((error as Error)?.name === 'AbortError') throw error;
         // Clear the previous patch on a failed solve as on budget exhaustion.
       }
       check();
+      const frame = result?.frame;
       const edits = frame?.edits ?? new Uint32Array();
       let applied = false;
       if (frame) this.previewBounds = bounds;
@@ -130,6 +131,10 @@ export class LiveMaskWindow {
         if (wet) pixels ??= new Uint8Array(bounds.width * bounds.height);
         if (pixels) pixels[word & 0x3fffff] = wet;
       }
+      // Only annotate this assembled, successfully displayed mask. Cached
+      // blocks keep the original binary eligibility for other cameras.
+      if (applied && result && pixels) for (const i of result.surfaces)
+        if (pixels[i] === 255) pixels[i] = LIQUID_SURFACE;
     }
     return pixels;
   }

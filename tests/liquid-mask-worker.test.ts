@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { encodeLiquidMask, maskBlock } from '../src/liquids/mask-codec';
+import { LIQUID_SURFACE } from '../src/liquids/mask-index';
 
 let worker: { onmessage: (event: any) => Promise<void>; postMessage: ReturnType<typeof vi.fn> };
 const bounds = { x: -3, y: 10, width: 3, height: 2 };
@@ -42,11 +43,28 @@ describe('worker-owned sparse masks', () => {
     await worker.onmessage({ data: { id: 2, type: 'paint', bounds, sources: [{ url: '/mask' }] } });
     expect(fetcher).toHaveBeenCalledOnce(); expect(worker.postMessage.mock.calls[0][0].id).toBe(2);
   });
+  it('uses the final grid across a block seam and distinguishes air from unknown cells', async () => {
+    const air = 1, water = 57, stillWater = 10;
+    const cells = new Uint16Array([air, 0, water, stillWater, water, water]);
+    vi.doMock('../src/liquids/simulation/settle', () => ({ settle: async () => ({
+      edits: new Uint32Array([(air << 22) | 2]), pages: new Uint16Array(),
+    }) }));
+    try {
+      await worker.onmessage({ data: { id: 1, type: 'settle', bounds: { ...bounds, y: 255 }, cells } });
+      expect([...worker.postMessage.mock.calls[0][0].surfaces]).toEqual([3, 5]);
+    } finally { vi.doUnmock('../src/liquids/simulation/settle'); }
+  });
   it('crops in the worker and returns no frame for an empty or fully excluded view', async () => {
     const pixels = new Uint8Array([0, 255, 0, 255, 255, 0]);
     await worker.onmessage({ data: { id: 1, type: 'crop', bounds, pixels: pixels.slice(), exclusions: [] } });
     expect(worker.postMessage.mock.calls[0][0].mask).toMatchObject({ x: -3, y: 10, width: 2, height: 2 });
     await worker.onmessage({ data: { id: 2, type: 'crop', bounds, pixels, exclusions: [bounds] } });
     expect(worker.postMessage.mock.calls[1][0].mask).toBeNull();
+    const surface = new Uint8Array([0, 0, 0, LIQUID_SURFACE, LIQUID_SURFACE, LIQUID_SURFACE]);
+    await worker.onmessage({ data: { id: 3, type: 'crop', bounds, pixels: surface,
+      exclusions: [{ x: -2, y: 10, width: 1, height: 1 }] } });
+    const cropped = worker.postMessage.mock.calls[2][0].mask;
+    expect(cropped).toMatchObject({ x: -3, y: 11, width: 3, height: 1 });
+    expect([...cropped.pixels]).toEqual([LIQUID_SURFACE, 255, LIQUID_SURFACE]);
   });
 });

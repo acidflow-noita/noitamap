@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { solve } from '../src/liquids/simulation/solver';
 import { previewPages } from '../src/liquids/simulation/pages';
 import { powderKinds } from '../src/liquids/simulation/powder';
+import { settle } from '../src/liquids/simulation/settle';
+import movement from '../src/telescope/material-movement.json';
 
 const bounds = { x: -51, y: 2013, width: 64, height: 32 };
 const kind = Uint8Array.of(0, 1, 2, 3, 4);
@@ -45,6 +47,23 @@ it('settles loose grains and liquids on separate shelves and freezes protected d
   const dry = (await solve(cells, bounds, bounds, powderKinds(kind), air))!;
   expect(Array.from(dry)).toEqual(Array.from(edits).filter(word => (word & 63) < 23));
   expect(kind[liquid]).toBe(4);
+});
+
+it('fills submerged air pockets from the free surface beside a buried grain without preview lighting', async () => {
+  const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));
+  const [empty, rock, grain, water] = [1, 2, 3, 4].map(k => movement.indexOf(k));
+  const cells = new Uint16Array(bounds.width * bounds.height).fill(rock);
+  for (let y = 2; y < 24; y++) cells.fill(y < 6 ? empty : water, at(4, y), at(28, y));
+  cells[at(4, 22)] = grain;
+  for (let y = 12; y < 16; y++) cells.fill(empty, at(12, y), at(18, y));
+  const result = cells.slice();
+  const frame = await settle(cells, bounds, () => false, false);
+  for (const word of frame!.edits) result[word & 0x3fffff] = word >>> 22;
+  expect(result.filter(v => v === water).length).toBe(cells.filter(v => v === water).length);
+  expect(result[at(4, 22)]).toBe(grain);
+  expect(result.slice(at(4, 6), at(28, 6)).every(v => v === empty)).toBe(true);
+  for (let y = 12; y < 16; y++) expect(result.slice(at(12, y), at(18, y)).every(v => v === water)).toBe(true);
 });
 
 it('lets water slide past a trapped grain only if both diagonal exits are supported', async () => {

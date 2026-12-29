@@ -1,9 +1,27 @@
 import { decodeLiquidMask } from './mask-codec';
 import { LiquidMaskIndex, assertMaskBounds, cropLiquidMask } from './mask-index';
+import movement from '../telescope/material-movement.json';
+import palette from '../telescope/scene-liquid-palette.json';
 
 export interface MaskAsset { url: string; bytes?: number; sha256?: string }
 const sources = new Map<string, Promise<LiquidMaskIndex>>();
 const active = new Set<number>(), cancelled = new Set<number>();
+const air = movement.indexOf(1);
+// Refraction also applies to immobile liquids and those without a motion law.
+const liquid = new Uint8Array(movement.length);
+for (const id of palette.ids) liquid[id + 1] = 1;
+
+// Only the generated material grid can distinguish open air from a solid
+// roof, an excluded sprite or an unresolved cell. Work across block seams
+// and return the sparse surface indices instead of a second full mask.
+function freeSurfaces(cells: Uint16Array, width: number, edits?: Uint32Array) {
+  if (edits) for (const word of edits) cells[word & 0x3fffff] = word >>> 22;
+  const sites: number[] = [];
+  for (let i = width; i < cells.length; i++)
+    if (cells[i - width] === air && liquid[cells[i]]) sites.push(i);
+  return Uint32Array.from(sites);
+}
+
 async function load(asset: MaskAsset) {
   let pending = sources.get(asset.url);
   if (!pending) {
@@ -52,11 +70,16 @@ self.onmessage = async ({ data }) => {
       for (const index of indices) index.paint(pixels, bounds);
       self.postMessage({ id, pixels }, { transfer: [pixels.buffer] });
     } else if (type === 'settle') {
+      if (!(data.cells instanceof Uint16Array) || data.cells.length !== bounds.width * bounds.height)
+        throw new Error('Invalid material window');
       const { settle } = await import('./simulation/settle');
       if (cancelled.has(id)) return;
-      const frame = await settle(data.cells, bounds, () => cancelled.has(id), data.liquids === true);
+      const frame = await settle(data.cells, bounds, () => cancelled.has(id), data.lighting === true);
       if (cancelled.has(id)) return;
-      self.postMessage({ id, frame }, { transfer: frame ? [frame.edits.buffer, frame.pages.buffer] : [] });
+      const surfaces = freeSurfaces(data.cells, bounds.width, frame?.edits);
+      const transfer = [surfaces.buffer];
+      if (frame) transfer.push(frame.edits.buffer, frame.pages.buffer);
+      self.postMessage({ id, frame, surfaces }, { transfer });
     } else if (type === 'crop') {
       const mask = cropLiquidMask(data.pixels, bounds, data.exclusions);
       self.postMessage({ id, mask }, { transfer: mask ? [mask.pixels.buffer] : [] });

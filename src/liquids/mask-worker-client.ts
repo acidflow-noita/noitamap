@@ -2,6 +2,7 @@ import type { MaskAsset } from './mask-worker';
 import type { PreviewFrame } from './simulation/settle';
 import type { MaskBounds } from './mask-index';
 import { materialPreview } from './simulation/mode';
+export interface SettledMask { frame?: PreviewFrame; surfaces: Uint32Array }
 export interface ViewLiquidMask extends MaskBounds {
   pixels: Uint8Array;
   /** Queried area, including empty pixels. Reuse only when complete is true. */
@@ -41,9 +42,9 @@ export class LiquidMaskWorkerClient {
       catch (error) { this.pending.delete(id); cleanup(); reject(error); }
     });
   }
-  async settle(bounds: MaskBounds, cells: Uint16Array, signal: AbortSignal): Promise<PreviewFrame | undefined> {
-    const liquids = materialPreview === 'settled';
-    return (await this.request('settle', { bounds, cells, liquids }, signal, [cells.buffer as ArrayBuffer])).frame;
+  async settle(bounds: MaskBounds, cells: Uint16Array, signal: AbortSignal): Promise<SettledMask> {
+    const lighting = materialPreview === 'settled';
+    return this.request('settle', { bounds, cells, lighting }, signal, [cells.buffer as ArrayBuffer]);
   }
   async paint(bounds: MaskBounds, sources: readonly MaskAsset[], signal: AbortSignal): Promise<Uint8Array> {
     return (await this.request('paint', { bounds, sources }, signal)).pixels;

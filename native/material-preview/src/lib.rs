@@ -70,21 +70,28 @@ impl Window {
         self.kind.get(id as usize).copied().unwrap_or(0)
     }
 
-    // A liquid may touch a buried grain only when every downward exit,
-    // including both diagonals, is blocked. Follow at most one additional
-    // layer of this same grain, and require static terrain under it.
+    // A seam of buried grains can border a pool or a different powder.
+    // We don't exchange materials. Every downward and diagonal exit must
+    // already be occupied by the body, rock, or another supported grain
+    // in the seam. Stop at a shallow bed instead of traversing a vein.
     #[cold]
-    #[inline(never)]
-    fn supports_liquid(&self, i: usize, id: u16, body: u16) -> bool {
-        if self.phase(body) != FLUID || self.phase(id) != GRAIN {
-            return false;
-        }
-        // The zero border is neither a grain nor a solid. Only interior
-        // cells can reach either lookup, even at a clipped window edge.
-        let exits = |p: usize| p + self.width - 1..=p + self.width + 1;
-        exits(i).all(|j| {
-            self.phase(self.cells[j]) == SOLID
-                || (self.cells[j] == id && exits(j).all(|k| self.phase(self.cells[k]) == SOLID))
+    fn pinned(&self, i: usize, grain: u16, body: u16, depth: u8) -> bool {
+        let below = i + self.width;
+        (below - 1..=below + 1).all(|p| {
+            let v = self.cells[p];
+            v == body
+                || self.phase(v) == SOLID
+                || (depth > 1 && v == grain && self.pinned(p, grain, body, depth - 1))
+        })
+    }
+
+    // A settled surface must not take away support that pinned a neighbor
+    // during collection. Only newly opened cells can expose a new exit.
+    fn releases_neighbor(&self, i: usize, id: u16) -> bool {
+        let above = i - self.width;
+        (above - 1..=above + 1).any(|j| {
+            let v = self.cells[j];
+            v != id && self.phase(v) == GRAIN
         })
     }
 
@@ -114,7 +121,9 @@ impl Window {
                     self.state[at] = ORIGINAL | DONE;
                     self.group.push(at);
                 }
-            } else if self.phase(v) != SOLID && !self.supports_liquid(at, v, id) {
+            } else if self.phase(v) != SOLID
+                && !(self.phase(v) == GRAIN && self.pinned(at, v, id, 3))
+            {
                 clear = false;
             }
         }
@@ -248,7 +257,7 @@ impl Window {
                 clear = false;
                 break;
             };
-            if from == to {
+            if from == to || self.releases_neighbor(from, id) {
                 continue;
             }
             self.cells[from] = self.air;
