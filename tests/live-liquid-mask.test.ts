@@ -12,7 +12,7 @@ vi.mock("noita-telescope-full-pixels/engine_resolve/band_select.js", async () =>
 vi.mock("noita-telescope-full-pixels/generator_config.js", async () => import("../lib/noita-telescope-vm/js/generator_config.js"));
 
 import { createLiveLiquidSource } from "../src/liquids/live-source";
-import { FIXED_BOUNDARY } from "../src/liquids/simulation/boundary";
+import { FIXED_BOUNDARY, STATIC_AIR } from "../src/liquids/simulation/boundary";
 import { liquidMaterialIds } from "../src/liquids/materials";
 import { MATERIAL_NAMES_BY_ID, WANG_COLOR_TO_ID } from "../lib/noita-telescope-vm/js/engine_resolve/engine_data.js";
 import { createPlaneOwnership, WORLD_HEIGHT, WORLD_TOP } from "../src/telescope/terrain-policy";
@@ -140,6 +140,46 @@ describe("live liquid occupancy from real scene material grids", () => {
       expect(block.pixels.some(Boolean)).toBe(false);
     }
     expect(mocks.materials).not.toHaveBeenCalled();
+  });
+
+  it("lets spills enter the displayed empty altar and protects the adjacent filled one despite opposite seed rolls", async () => {
+    const empty = "temple/altar_top", wet = empty + "_radioactive";
+    const templates = new Map(await Promise.all([empty, wet].map(async key => {
+      const image = decodePngToRgba(Uint8Array.from(await readFile(
+        "lib/noita-telescope-vm/data/pixel_scenes/" + key + ".png")).buffer);
+      return [key, { ...image, imgElement: image.data }] as const;
+    })));
+    const rooms = [wet, empty].map((key, i) => ({ ...scene(key, -512 * (i + 1), 2520, 512), height: 300 }));
+    clip.owners[1].owners.fill(-1, 19 * 4, 19 * 4 + 2);
+    clip.masks = rooms.map(room => {
+      const { data } = templates.get(room.key)!;
+      return { ...room, bits: staticSceneBits(data), airBits: staticSceneBits(data, true) };
+    });
+    clip.masks.push({ x: -207, y: 2603, width: 1, height: 1, bits: Uint8Array.of(1) });
+    // Packed scenes drop alpha on transparent/no-write black pixels.
+    const pixels = templates.get(empty)!.imgElement;
+    for (let i = 0; i < pixels.length; i += 4)
+      if (!(pixels[i] | pixels[i + 1] | pixels[i + 2])) pixels[i + 3] = 0;
+    const loadScene = vi.fn(async (key: string) => templates.get(key));
+    const source = await createLiveLiquidSource({ seed: 115240743, scenes: [], captured: rooms, staticSpills: true,
+      preview: async () => true, loadScene });
+    expect(loadScene).not.toHaveBeenCalled();
+    const blocks = [[-256, 2304], [-256, 2560], [-512, 2560], [-768, 2560]].map(([x, y]) => ({
+      bounds: { ...bounds, x, y }, cells: new Uint16Array(B * B), pixels: new Uint8Array(B * B),
+    }));
+    await source!.paintBlocks(blocks, signal());
+    const at = (x: number, y: number) => blocks.find(({ bounds: b }) =>
+      x >= b.x && x < b.x + B && y >= b.y && y < b.y + B)!.cells[(y & 255) * B + (x & 255)];
+    expect([at(-100, 2544), at(-100, 2545), at(-100, 2559), at(-100, 2560)])
+      .toEqual([1, STATIC_AIR, STATIC_AIR, FIXED_BOUNDARY]);
+    expect([at(-136, 2560), at(-135, 2560), at(-363, 2560), at(-364, 2560)])
+      .toEqual([STATIC_AIR, FIXED_BOUNDARY, STATIC_AIR, FIXED_BOUNDARY]);
+    expect([at(-244, 2639), at(-244, 2640), at(-244, 2735)]).toEqual([STATIC_AIR, FIXED_BOUNDARY, 0]);
+    expect(at(-207, 2603)).toBe(0); // Ambiguous overlapping stamp.
+    expect(at(-712, 2590)).toBe(FIXED_BOUNDARY); // Captured radioactive liquid.
+    expect(loadScene).toHaveBeenCalledTimes(2);
+    expect(mocks.materials.mock.calls[0][1]).toHaveLength(1); // No readback for the static chunks.
+    for (const block of blocks) expect(block.pixels.some(Boolean)).toBe(false);
   });
 
   it("uses the right vertical owner and wraps ownership across horizontal parallel worlds", async () => {

@@ -5,7 +5,8 @@ import type { TerrainScene } from '../../telescope/terrain-scenes';
 import { sceneMaterialAt } from '../../telescope/scene-material-grid';
 import { templeMaskPlacements } from '../../telescope/temple-mask-placements';
 import { FILL_BIOME_MATERIALS } from 'noita-telescope-full-pixels/generator_config.js';
-import { FIXED_BOUNDARY } from './boundary';
+import { capture, holyMountains } from '../static-sources.json';
+import { FIXED_BOUNDARY, STATIC_AIR } from './boundary';
 import movement from '../../telescope/material-movement.json';
 
 // A protected bit alone can be a portal, water or forced air. Require
@@ -45,6 +46,73 @@ export function templeRoofs(input: LiveLiquidInput, count = 1) {
   const roofs = input.captured?.filter(s => /^temple\/altar_top(?:_\w+)?$/.test(s.key)) ?? [];
   const read = solidRows(input, roofs, count);
   return (mask: StaticTerrainMask) => read(mask, 0);
+}
+
+const EMPTY = 'temple/altar_top';
+const BASIN_ROWS = 121; // Upper bowl through its closed brick floor. The separate cup starts at 215.
+
+/** The overlay is clipped by the live seed's stamp, but the image showing
+ * through it comes from the regular capture. All filled basins were audited
+ * against that capture. Never choose the collision template from the live roll. */
+export function templeBasins(input: LiveLiquidInput) {
+  const { depthChunks, startChunks, widthChunks, offsetY, surfaceAudit } = holyMountains;
+  const placements = new Map<string, TerrainScene | null>();
+  for (const room of input.captured ?? []) {
+    if (room.width !== 512 || room.height !== 300 || room.x % 512 !== 0 ||
+        !holyMountains.sources.includes(room.key) || room.key === 'temple/altar_top_ending') continue;
+    const world = Math.floor(room.x / capture.worldWidth + 0.5);
+    const column = (room.x - world * capture.worldWidth) / 512;
+    const band = depthChunks.indexOf((room.y - offsetY) / 512);
+    if (!capture.parallelWorlds.includes(world) || band < 0 || room.y - offsetY > 12000 ||
+        column < startChunks[band] || column >= startChunks[band] + widthChunks[band]) continue;
+    const at = room.x + ',' + room.y;
+    placements.set(at, placements.has(at) ? null : room);
+  }
+  if (!placements.size) return;
+  const templates = new Map<string, Promise<Uint16Array | undefined>>();
+  return {
+    staticRows: BASIN_ROWS + offsetY,
+    below(bounds: MaskBounds) {
+      return !!placements.get(Math.floor(bounds.x / 512) * 512 + ',' + (bounds.y + offsetY));
+    },
+    read(mask: StaticTerrainMask) {
+      if (mask.width !== 512 || mask.height !== 300) return;
+      const room = placements.get(mask.x + ',' + mask.y);
+      if (!room) return;
+      const key = surfaceAudit.captures.find(c => c.sceneX === mask.x && c.sceneY === mask.y)?.key ?? EMPTY;
+      let pending = templates.get(key);
+      if (!pending) {
+        pending = input.loadScene(key).then(source => {
+          const data = source?.imgElement;
+          if (!source || source.width !== mask.width || source.height !== mask.height ||
+              !(data instanceof Uint8Array || data instanceof Uint8ClampedArray) ||
+              data.length !== source.width * source.height * 4) return;
+          const material = sceneMaterialAt({ ...room, key, variantKey: undefined },
+            { width: source.width, height: source.height, data });
+          const cells = new Uint16Array(source.width * BASIN_ROWS);
+          for (let p = 0; p < cells.length; p++) {
+            const code = material(p), phase = movement[code + 1];
+            if (phase === 2 || phase === 4) cells[p] = FIXED_BOUNDARY;
+            else if (code === 0) cells[p] = STATIC_AIR;
+            else if (key === EMPTY) {
+              const i = p * 4, rgb = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
+              // The portal and retired torch markers have no collision.
+              // An active wet stamp can also cut away terrain where the
+              // empty capture has no write. Only inside that stamp's
+              // actual bits and the audited surface overlap is this air.
+              // The packed scene can discard the opaque black no-write
+              // alpha. The caller checks the active stamp bit per pixel.
+              if (rgb === 0xbf26a6 || rgb === 0x6b26a6 || (rgb === 0 &&
+                  p >= surfaceAudit.sourcePartialSurface.localY * 512 && p < -offsetY * 512)) cells[p] = STATIC_AIR;
+            }
+          }
+          return cells;
+        }).catch(() => undefined);
+        templates.set(key, pending);
+      }
+      return pending;
+    },
+  };
 }
 
 /** A pool in the next biome can span both an altar and its adjoining

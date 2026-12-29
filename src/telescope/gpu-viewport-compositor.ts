@@ -1,4 +1,6 @@
 import { drawTerrainRect } from './terrain-point-draw';
+import { spillRects, type TerrainSpill } from './terrain-spill';
+import { STATIC_WET_FLAG } from '../liquids/simulation/pages';
 import { clippingPart } from './viewport-clipping-key';
 import { TerrainFrameCache } from './terrain-frame-cache';
 import { preparedWorldPart, readWorldPart, saveWorldParts } from "./prepared-world-cache";
@@ -133,7 +135,8 @@ precision highp float;
 precision highp int;
 precision highp usampler2D;
 uniform sampler2D u_color;
-uniform bool u_cached;
+uniform int u_pass;
+uniform ivec4 u_previewBounds;
 uniform usampler2D u_data;
 uniform ivec2 u_address;
 uniform ivec2 u_gridSize;
@@ -153,7 +156,25 @@ uvec4 chunk(ivec2 cell) {
   return recordAt(cell.y * u_gridSize.x + cell.x);
 }
 void main() {
-  if (u_cached) { color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0); return; }
+  if (u_pass != 0) {
+    // Pass 1 copies a completed frame. Pass 2 copies only verified spills
+    // from the native color target, using the material pages as u_data.
+    if (u_pass == 2) {
+      vec2 screen = vec2(gl_FragCoord.x + u_size.x, u_size.y - gl_FragCoord.y);
+      ivec2 w = u_originInt + ivec2(floor(u_originFrac + screen * u_scale));
+      if (any(greaterThanEqual(uvec2(w - u_gridOrigin), uvec2(u_gridSize)))) discard;
+      ivec2 pos = w - u_previewBounds.xy;
+      if (any(greaterThanEqual(uvec2(pos), uvec2(u_previewBounds.zw)))) discard;
+      int key = (pos.y >> 4) * (u_previewBounds.z >> 4) + (pos.x >> 4);
+      // Two palette rows precede six index rows in the RGBA16UI texture.
+      int page = int(word(2 * 2048 + key) & 32767u);
+      if (page == 0) discard;
+      int offset = (page - 1) * 256 + (pos.y & 15) * 16 + (pos.x & 15);
+      if ((word(8 * 2048 + offset) & ${STATIC_WET_FLAG}u) == 0u) discard;
+    }
+    color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0);
+    return;
+  }
   vec2 pixel = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y);
   vec2 world = u_originFrac + pixel * u_scale;
   ivec2 delta = u_originInt + ivec2(floor(world)) - u_gridOrigin;
@@ -334,8 +355,9 @@ export async function createGPUViewportCompositor(
     gl.activeTexture(gl.TEXTURE0); configure(data);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, payload);
     configure(color);
-    const uniforms = Object.fromEntries(['color','cached','data','address','gridSize','gridOrigin','originInt','originFrac','size','scale']
+    const uniforms = Object.fromEntries(['color','pass','previewBounds','data','address','gridSize','gridOrigin','originInt','originFrac','size','scale']
       .map(name => [name, gl.getUniformLocation(program, 'u_' + name)]));
+    let spill: TerrainSpill | undefined;
     type Resources = { setPlane(plane: -1 | 0 | 1): void; render(view: any): any };
     function sizeOutput(plan: TerrainViewportPlan) {
       if (renderer.canvas.width !== plan.pixelWidth) renderer.canvas.width = plan.pixelWidth;
@@ -394,6 +416,13 @@ export async function createGPUViewportCompositor(
         // those same pixels in the expensive terrain pass. Keep the original
         // camera and sample offsets so that noise is identical at each seam.
         const rectangles = ownedTerrainRects(packed, view);
+        // A spill can cross into a wholly static chunk. Shade only the
+        // additional area with the very same point or triangle program.
+        if (spill && view.scale <= 2 && renderer.uniforms?.u_previewBounds) for (const rect of spillRects(spill, view)) {
+          if (!rectangles.some(r => r.x <= rect.x && r.y <= rect.y &&
+            r.x + r.width >= rect.x + rect.width && r.y + r.height >= rect.y + rect.height))
+            rectangles.push(rect);
+        }
         if (!rectangles.length) continue;
         resources.setPlane(plane);
         const bufferY = frameHeight - row - offsetY - view.height;
@@ -417,6 +446,32 @@ export async function createGPUViewportCompositor(
       try { shade(resources, part, row); }
       finally { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousTarget); }
     }
+    function drawSpill(value: TerrainSpill, plan: TerrainViewportPlan) {
+      if (!renderer.uniforms?.u_previewBounds || !renderer.textures?.matMeta) return;
+      for (const { offsetY, view } of terrainViewportStrips(plan, inputs.center)) {
+        const rects = spillRects(value, view);
+        if (!rects.length) continue;
+        // Match GLTerrainRenderer.render, including the parent sampling
+        // origin of subviews. Never fold a parallel world onto the main one.
+        const x = view.camX - ((view.sampleWidth ?? view.width) / 2) / view.camZ - inputs.center * 512;
+        const y = view.camY - ((view.sampleHeight ?? view.height) / 2) / view.camZ + WORLD_TOP;
+        gl.uniform2i(uniforms.originInt, Math.floor(x), Math.floor(y));
+        gl.uniform2f(uniforms.originFrac, x - Math.floor(x), y - Math.floor(y));
+        gl.uniform2f(uniforms.size, view.sampleOffsetX ?? 0, plan.pixelHeight - offsetY + (view.sampleOffsetY ?? 0));
+        gl.uniform1f(uniforms.scale, 1 / view.camZ);
+        gl.uniform1i(uniforms.pass, 2);
+        gl.uniform2i(uniforms.gridOrigin, bounds.x, bounds.y);
+        gl.uniform2i(uniforms.gridSize, bounds.width, bounds.height);
+        const window = value.bounds;
+        gl.uniform4i(uniforms.previewBounds, window.x, window.y, window.width, window.height);
+        // Unit 1 is the integer sampler already bound by composite(). No
+        // new sampler or separate spill texture on a 16-unit adapter.
+        gl.bindTexture(gl.TEXTURE_2D, renderer.textures.matMeta);
+        gl.uniform2i(uniforms.address, 511, 9);
+        for (const rect of rects) rect.y += offsetY;
+        drawRects(rects, plan.pixelHeight);
+      }
+    }
     function composite(plan: TerrainViewportPlan, texture = color) {
       const { pixelWidth: frameWidth, pixelHeight: frameHeight } = plan;
       gl.viewport(0, 0, frameWidth, frameHeight);
@@ -424,7 +479,7 @@ export async function createGPUViewportCompositor(
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.activeTexture(gl.TEXTURE0 + 1); gl.bindTexture(gl.TEXTURE_2D, data);
       gl.uniform1i(uniforms.color, 0); gl.uniform1i(uniforms.data, 1);
-      gl.uniform1i(uniforms.cached, Number(texture !== color));
+      gl.uniform1i(uniforms.pass, Number(texture !== color));
       gl.uniform2i(uniforms.address, width - 1, shift);
       gl.uniform2i(uniforms.gridSize, packed.columns, packed.rows);
       gl.uniform2i(uniforms.gridOrigin, packed.left, packed.top);
@@ -443,10 +498,12 @@ export async function createGPUViewportCompositor(
         if (rects.length && work < pixels) {
           gl.clearBufferfv(gl.COLOR, 0, transparent);
           drawRects(rects, frameHeight);
+          if (spill && plan.scale <= 2) drawSpill(spill, plan);
           return renderer.canvas as CanvasImageSource;
         }
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (spill && texture === color && plan.scale <= 2) drawSpill(spill, plan);
       return renderer.canvas as CanvasImageSource;
     }
     function render(resources: Resources, plan: TerrainViewportPlan) {
@@ -469,8 +526,9 @@ export async function createGPUViewportCompositor(
     return {
       bytes: payload.byteLength, render, dispose, views,
       covering: views.covering.bind(views),
-      invalidateMaterials() {
+      invalidateMaterials(value?: TerrainSpill) {
         // A display-only edit changes the shaded texture even at the same camera.
+        spill = value;
         camera = '';
         detached = undefined;
         views.clear();

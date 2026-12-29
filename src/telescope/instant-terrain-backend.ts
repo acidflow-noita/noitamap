@@ -1,5 +1,6 @@
 import { shareWorldKernel } from './world-kernel';
 import { queryLiquidMaterials } from './liquid-material-query';
+import { terrainSpill } from './terrain-spill';
 import { loadOnce } from './load-once';
 import { canRestoreOpeningTerrain } from './opening-camera';
 import { getDataZip } from '../data-archive';
@@ -298,21 +299,21 @@ export async function updateMaterialPreview(seed: number, bounds: import('../liq
   const gl = renderer.gl as WebGL2RenderingContext;
   const uniform = renderer.uniforms.u_previewBounds;
   if (!uniform || !renderer.textures?.matMeta || gl.isContextLost()) return false;
-  base.gpuPresentation?.invalidateMaterials();
   gl.useProgram(renderer.program);
-  if (!data.length) {
-    gl.uniform4i(uniform, 0, 0, 0, 0);
-    return true;
+  let uploaded = false;
+  if (data.length) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, renderer.textures.matMeta);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 2, 512, data.length / 2048, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
+    uploaded = gl.getError() === gl.NO_ERROR;
   }
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, renderer.textures.matMeta);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 2, 512, data.length / 2048, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
-  if (gl.getError() !== gl.NO_ERROR) {
-    gl.uniform4i(uniform, 0, 0, 0, 0);
-    return false;
-  }
-  gl.uniform4i(uniform, bounds.x, bounds.y, bounds.width, bounds.height);
-  return true;
+  if (uploaded) gl.uniform4i(uniform, bounds.x, bounds.y, bounds.width, bounds.height);
+  else gl.uniform4i(uniform, 0, 0, 0, 0);
+  // The initial solve and viewport setup can finish in either order. Keep
+  // only the draw bounds on this generation, never the transferred pages.
+  base.spill = uploaded ? terrainSpill(bounds, data) : undefined;
+  base.gpuPresentation?.invalidateMaterials(base.spill);
+  return uploaded || !data.length;
 }
 
 /** Optional visual effect: never creates or warms a terrain backend itself. */
@@ -956,6 +957,7 @@ export async function prepareInstantTerrain(
             const next = await createGPUViewportCompositor(base.renderer, inputs, bounds, fallbackSignal, packed,
               slot.viewportProgram ??= {});
             try { current(); } catch (error) { next.dispose(); throw error; }
+            if (base.spill) next.invalidateMaterials(base.spill);
             base.gpuPresentation?.dispose(); base.gpuPresentation = next;
           }
           current();

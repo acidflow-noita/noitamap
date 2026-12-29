@@ -5409,6 +5409,7 @@ export async function renderGenerationResult(
       return {
         seed: result.seed, worldCacheKey: result.worldCacheKey,
         biomePixels: result.biomeData.pixels,
+        staticSpills: capturedWaterMap(result) === 'dynamic-main-branch',
         captured,
         bounds: worldBounds(result.worldSize, result.parallelWorlds),
         current: () => currentGenerationId === generationId,

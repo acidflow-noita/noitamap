@@ -1,7 +1,7 @@
 import Flatbush from 'flatbush';
 import { OPENING_MATERIAL_BLOCKS } from '../telescope/liquid-material-query';
 import { FIXED_BOUNDARY } from './simulation/boundary';
-import { templeFloors, templeRoofs } from './simulation/temple-roofs';
+import { templeBasins, templeFloors, templeRoofs } from './simulation/temple-roofs';
 import { canSettleMaterials, getInstantLiquidClipping, resolveInstantLiquidMaterials } from '../telescope/instant-terrain-backend';
 import { loadLiquidMaterialIds } from '../telescope/liquid-surfaces';
 import { sceneMaterialAt, SCENE_UNTOUCHED } from '../telescope/scene-material-grid';
@@ -12,6 +12,7 @@ import type { MaskBounds } from './mask-index';
 export interface LiveLiquidInput {
   seed: number;
   biomePixels?: Uint32Array;
+  staticSpills?: boolean;
   bounds?: MaskBounds;
   worldCacheKey?: string;
   current?(): boolean;
@@ -46,6 +47,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   // reader is unavailable.
   const preview = input.preview && canSettleMaterials(input.seed) ? input.preview : undefined;
   const roof = preview && input.captured?.length ? templeRoofs(input, 40) : undefined;
+  const basin = preview && input.staticSpills ? templeBasins(input) : undefined;
   const floor = preview && input.biomePixels && clip.owners[1]
     ? templeFloors(input, input.biomePixels, clip.owners[1].width) : undefined;
   const maskIndex = masks.length ? new Flatbush(masks.length) : null;
@@ -60,24 +62,31 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
     signal.throwIfAborted();
     if (input.current?.() === false) throw new DOMException('Obsolete liquid source', 'AbortError');
   };
-  async function paintTerrain({ bounds, pixels, cells }: Block, bytes: Uint8Array) {
+  async function paintTerrain({ bounds, pixels, cells }: Block, bytes?: Uint8Array) {
     let protectedPixels: Uint8Array | undefined;
-    for (const id of maskIndex?.search(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height) ?? []) {
+    const bottom = bounds.y + (!bytes && basin ? basin.staticRows : bounds.height);
+    for (const id of maskIndex?.search(bounds.x, bounds.y, bounds.x + bounds.width, bottom) ?? []) {
       const m = masks[id];
-      const top = cells && roof && m.y >= bounds.y && m.y < bounds.y + bounds.height ? await roof(m) : undefined;
-      for (let y = Math.max(bounds.y, m.y); y < Math.min(bounds.y + bounds.height, m.y + m.height); y++)
-        for (let x = Math.max(bounds.x, m.x); x < Math.min(bounds.x + bounds.width, m.x + m.width); x++) {
+      const x0 = Math.max(bounds.x, m.x), x1 = Math.min(bounds.x + bounds.width, m.x + m.width);
+      const y0 = Math.max(bounds.y, m.y), y1 = Math.min(bottom, m.y + m.height);
+      if (x0 >= x1 || y0 >= y1) continue; // Flatbush includes adjacent rooms touching a block edge.
+      const lookup = cells && basin?.read(m);
+      const support = lookup ? await lookup : undefined;
+      const top = !support && cells && roof && m.y >= bounds.y ? await roof(m) : undefined;
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
           const p = (y - m.y) * m.width + x - m.x;
           const bit = 1 << (p & 7), air = (m.airBits?.[p >> 3] ?? 0) & bit;
           if (air || (m.bits[p >> 3] & bit)) {
             const out = (y - bounds.y) * bounds.width + x - bounds.x;
             protectedPixels ??= new Uint8Array(pixels.length);
             // Overlapping stamps remain unknown, regardless of placement order.
-            if (cells) cells[out] = !protectedPixels[out] && !air && top?.[p] ? FIXED_BOUNDARY : 0;
+            if (cells) cells[out] = protectedPixels[out] ? 0 : support?.[p] ?? (!air && top?.[p] ? FIXED_BOUNDARY : 0);
             protectedPixels[out] = 1;
           }
         }
     }
+    if (!bytes) return; // Authored basin inside an otherwise unowned chunk.
     const width = bounds.width;
     for (let y = 0, out = 0; y < bounds.height; y++) {
       let at = (bounds.height - 1 - y) * width * 4;
@@ -140,7 +149,10 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       if (chunkY < 0 || chunkY >= 48) continue;
       const chunk = chunkY * owner.width + chunkX;
       if (owner.owners[chunk] >= 0) terrain.push(block);
-      else if (cells && floor && plane === 0 && (bounds.y + bounds.height) % 512 === 0 &&
+      else if (cells && plane === 0 && basin?.below(bounds)) {
+        await paintTerrain(block);
+        current(signal);
+      } else if (cells && floor && plane === 0 && (bounds.y + bounds.height) % 512 === 0 &&
           owner.owners[chunk + owner.width] >= 0) {
         // Static chunks have no terrain readback. Check only their shared
         // edge with the generated row below, without painting the room.

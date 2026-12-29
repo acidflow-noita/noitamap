@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
 import { createTerrainViewportCompositor, terrainViewportStrips, type TerrainViewportPlan } from '../src/telescope/terrain-viewport-compositor';
 import { createGPUViewportCompositor } from '../src/telescope/gpu-viewport-compositor';
+import { spillRects, terrainSpill } from '../src/telescope/terrain-spill';
+import { previewPages } from '../src/liquids/simulation/pages';
 import { WORLD_HEIGHT, WORLD_TOP, type TerrainOwnership, type VerticalPlane } from '../src/telescope/terrain-policy';
 import type { StaticTerrainMask } from '../src/telescope/static-terrain-mask';
 
@@ -44,6 +46,24 @@ function resources() {
 }
 
 describe('atomic terrain viewport compositor', () => {
+  it('limits spill draws to verified static air, ignoring RGB planes, terrain edits and distant views', () => {
+    const bounds = { x: -512, y: 2544, width: 512, height: 48 };
+    const at = (x: number, y: number) => (y - bounds.y) * bounds.width + x - bounds.x;
+    const wet = [at(-122, 2556), at(-132, 2561), at(-130, 2563)];
+    const edits = Uint32Array.from([...wet, at(-481, 2566)], p => (13 << 22) | p);
+    const glow = Uint32Array.of(at(-10, 2574), 0x0400ff, wet[1], 0x0400ff);
+    expect(terrainSpill(bounds, previewPages(bounds, edits, glow)!)).toBeUndefined();
+    const spill = terrainSpill(bounds, previewPages(bounds, edits, glow, Uint8Array.of(1, 1, 1, 0))!)!;
+    expect(spill.areas).toEqual([
+      { x: -122, y: 2556, width: 1, height: 1 },
+      { x: -132, y: 2561, width: 3, height: 3 },
+    ]);
+    const view = { x: -131.5, y: 2560, width: 20, height: 20, scale: .5 };
+    expect(spillRects(spill, view)).toEqual([{ x: 0, y: 1, width: 6, height: 8 }]);
+    expect(spillRects(spill, { ...view, x: view.x + 35840 })).toEqual([]);
+    expect(spillRects(spill, { ...view, scale: 2.001 })).toEqual([]);
+  });
+
   it('renders all nine regions in at most three GPU draws without reading pixels back', () => {
     const masks = vi.fn(() => []);
     const compositor = createTerrainViewportCompositor({ owners: [owner(), owner(), owner()], get masks() { return masks(); }, center: 35 });

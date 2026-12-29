@@ -1,12 +1,17 @@
 import type { MaskBounds } from '../mask-index';
 
+// The compositor needs to distinguish spills into verified empty rooms
+// from ordinary terrain clipped behind the same captured artwork.
+export const STATIC_WET_FLAG = 0x400;
+
 // Keep the first two 512-wide RGBA16UI rows intact. Six index rows cover
 // 48 aligned 256px blocks. Only changed 16x16 pages have pixel storage.
 // This layout uses the existing material sampler, including on 16-unit GPUs.
 const ROW = 512 * 4, HEADER = 6, PAGE = 16, CAP = 2048, LIT = 0x8000;
 export const PREVIEW_ROWS = 2 + HEADER + CAP * PAGE * PAGE / ROW;
 
-export function previewPages(bounds: MaskBounds, edits: Uint32Array, glow?: Uint32Array): Uint16Array<ArrayBuffer> | undefined {
+export function previewPages(bounds: MaskBounds, edits: Uint32Array, glow?: Uint32Array,
+  overStatic?: Uint8Array): Uint16Array<ArrayBuffer> | undefined {
   const { width, height } = bounds;
   if (![width, height].every(n => Number.isSafeInteger(n) && n > 0 && n % PAGE === 0) ||
       width * height > HEADER * ROW * PAGE * PAGE) return;
@@ -30,7 +35,7 @@ export function previewPages(bounds: MaskBounds, edits: Uint32Array, glow?: Uint
     table[i] = (count + 1) | lit;
     count += lit ? 3 : 1;
     // Drop only the optional lighting if it would crowd out the edits.
-    if (count > CAP) return glow ? previewPages(bounds, edits) : undefined;
+    if (count > CAP) return glow ? previewPages(bounds, edits, undefined, overStatic) : undefined;
   }
   const data = new Uint16Array((HEADER + Math.ceil(count / 8)) * ROW);
   data.set(table);
@@ -39,7 +44,10 @@ export function previewPages(bounds: MaskBounds, edits: Uint32Array, glow?: Uint
     const page = table[(y >> 4) * (width >> 4) + (x >> 4)] & ~LIT;
     return HEADER * ROW + (page - 1) * 256 + (y & 15) * 16 + (x & 15);
   }
-  for (const word of edits) data[offset(word & 0x3fffff)] = word >>> 22;
+  for (let i = 0; i < edits.length; i++) {
+    const word = edits[i];
+    data[offset(word & 0x3fffff)] = (word >>> 22) | (overStatic?.[i] ? STATIC_WET_FLAG : 0);
+  }
   if (glow) for (let i = 0; i < glow.length; i += 2) {
     const at = offset(glow[i]), rgb = glow[i + 1];
     data[at + 256] = rgb >> 8;
@@ -80,7 +88,7 @@ if (u_invZoom <= 2.0 && all(lessThan(uvec2(localCell), uvec2(u_previewBounds.zw)
     int page = int(row[key & 3]);
     if (page != 0) {
         int offset = ((page & 32767) - 1) * 256 + (localCell.y & 15) * 16 + (localCell.x & 15);
-        int code = int(previewWord(offset));
+        int code = int(previewWord(offset)) & 1023;
         if (code > 0) mat = code - 1;
 ${emission}
     }
