@@ -5399,6 +5399,7 @@ export async function renderGenerationResult(
   let hasPreview = false;
   const liquidInputs: LiquidMaskInputs = {
     capture: capturedWaterMap(result),
+    baked: bakedDZIs ?? undefined,
     // A successful instant viewport owns the material renderer. Keep
     // placements and raw scene inputs lazy until a close camera needs them.
     generated: useInstantTerrain && !bakedDecorations ? () => {
@@ -5407,6 +5408,7 @@ export async function renderGenerationResult(
       const visible = liquidScenes ?? renderableScenes(result, captured);
       return {
         seed: result.seed, worldCacheKey: result.worldCacheKey,
+        biomePixels: result.biomeData.pixels,
         captured,
         bounds: worldBounds(result.worldSize, result.parallelWorlds),
         current: () => currentGenerationId === generationId,

@@ -1,7 +1,7 @@
 import Flatbush from 'flatbush';
 import { OPENING_MATERIAL_BLOCKS } from '../telescope/liquid-material-query';
 import { FIXED_BOUNDARY } from './simulation/boundary';
-import { templeRoofs } from './simulation/temple-roofs';
+import { templeFloors, templeRoofs } from './simulation/temple-roofs';
 import { canSettleMaterials, getInstantLiquidClipping, resolveInstantLiquidMaterials } from '../telescope/instant-terrain-backend';
 import { loadLiquidMaterialIds } from '../telescope/liquid-surfaces';
 import { sceneMaterialAt, SCENE_UNTOUCHED } from '../telescope/scene-material-grid';
@@ -11,6 +11,7 @@ import type { MaskBounds } from './mask-index';
 
 export interface LiveLiquidInput {
   seed: number;
+  biomePixels?: Uint32Array;
   bounds?: MaskBounds;
   worldCacheKey?: string;
   current?(): boolean;
@@ -44,7 +45,9 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   // Unknown support keeps its usual protected boundary if the optional
   // reader is unavailable.
   const preview = input.preview && canSettleMaterials(input.seed) ? input.preview : undefined;
-  const roof = preview && input.captured?.length ? templeRoofs(input) : undefined;
+  const roof = preview && input.captured?.length ? templeRoofs(input, 40) : undefined;
+  const floor = preview && input.biomePixels && clip.owners[1]
+    ? templeFloors(input, input.biomePixels, clip.owners[1].width) : undefined;
   const maskIndex = masks.length ? new Flatbush(masks.length) : null;
   for (const mask of masks) maskIndex!.add(mask.x, mask.y, mask.x + mask.width, mask.y + mask.height);
   maskIndex?.finish();
@@ -70,7 +73,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
             const out = (y - bounds.y) * bounds.width + x - bounds.x;
             protectedPixels ??= new Uint8Array(pixels.length);
             // Overlapping stamps remain unknown, regardless of placement order.
-            if (cells) cells[out] = !protectedPixels[out] && !air && y === m.y && top?.[p] ? FIXED_BOUNDARY : 0;
+            if (cells) cells[out] = !protectedPixels[out] && !air && top?.[p] ? FIXED_BOUNDARY : 0;
             protectedPixels[out] = 1;
           }
         }
@@ -125,15 +128,28 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
     current(signal);
     if (!blocks.length || blocks.length > (preview ? OPENING_MATERIAL_BLOCKS : 2)) throw new Error('Invalid liquid batch');
     const plane = geometry(blocks[0].bounds), owner = clip!.owners[plane + 1];
-    const terrain = blocks.filter(({ bounds, pixels, cells }) => {
+    const terrain = [];
+    for (const block of blocks) {
+      const { bounds, pixels, cells } = block;
       if (geometry(bounds) !== plane || pixels.length !== 256 * 256 || (cells && cells.length !== pixels.length))
         throw new Error('Live liquid masks require aligned 256px blocks on one plane');
-      if (!owner) return false;
+      if (!owner) continue;
       const col = Math.floor((bounds.x + owner.width * 256) / 512);
       const chunkX = ((col % owner.width) + owner.width) % owner.width;
       const chunkY = Math.floor((bounds.y - WORLD_TOP - plane * WORLD_HEIGHT) / 512);
-      return chunkY >= 0 && chunkY < 48 && owner.owners[chunkY * owner.width + chunkX] >= 0;
-    });
+      if (chunkY < 0 || chunkY >= 48) continue;
+      const chunk = chunkY * owner.width + chunkX;
+      if (owner.owners[chunk] >= 0) terrain.push(block);
+      else if (cells && floor && plane === 0 && (bounds.y + bounds.height) % 512 === 0 &&
+          owner.owners[chunk + owner.width] >= 0) {
+        // Static chunks have no terrain readback. Check only their shared
+        // edge with the generated row below, without painting the room.
+        const y = bounds.y + bounds.height - 1;
+        const ids = maskIndex?.search(bounds.x, y, bounds.x + bounds.width - 1, y) ?? [];
+        await floor(bounds, cells, chunk, ids.map(id => masks[id]));
+        current(signal);
+      }
+    }
     if (terrain.length) {
       const started = performance.now();
       const result = await resolveInstantLiquidMaterials(input.seed,

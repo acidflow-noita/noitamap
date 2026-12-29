@@ -16,6 +16,8 @@ import { FIXED_BOUNDARY } from "../src/liquids/simulation/boundary";
 import { liquidMaterialIds } from "../src/liquids/materials";
 import { MATERIAL_NAMES_BY_ID, WANG_COLOR_TO_ID } from "../lib/noita-telescope-vm/js/engine_resolve/engine_data.js";
 import { createPlaneOwnership, WORLD_HEIGHT, WORLD_TOP } from "../src/telescope/terrain-policy";
+import { decodePngToRgba } from "../src/telescope/png-decode";
+import { staticSceneBits } from "../src/telescope/static-terrain-mask";
 import { GENERATOR_CONFIG } from "../lib/noita-telescope-vm/js/generator_config.js";
 const material = (name: string) => MATERIAL_NAMES_BY_ID.indexOf(name);
 const water = material("water"), lava = material("lava"), blood = material("blood"), rock = material("rock_static_wet");
@@ -110,6 +112,34 @@ describe("live liquid occupancy from real scene material grids", () => {
     await source!.paintBlocks([{ bounds, cells, pixels }], signal());
     expect([...cells.slice(0, 6)]).toEqual([FIXED_BOUNDARY, 0, 0, 0, 0, 1]);
     expect(pixels.some(Boolean)).toBe(false);
+  });
+
+  it("reads the temple ceiling across a room and wall seam without filling air or painting the room", async () => {
+    const image = decodePngToRgba(Uint8Array.from(await readFile(
+      "lib/noita-telescope-vm/data/pixel_scenes/temple/altar_right.png")).buffer);
+    const { width, height, data } = image;
+    const room = { ...scene("temple/altar_right", 0, 1280, width), height };
+    const biomePixels = new Uint32Array(4 * 48), chunk = 16 * 4 + 2;
+    biomePixels[chunk] = GENERATOR_CONFIG.temple_altar_right.color;
+    biomePixels[chunk + 1] = GENERATOR_CONFIG.temple_wall.color;
+    clip.owners[1].owners.fill(-1, chunk, chunk + 2);
+    clip.masks = [
+      { ...room, y: 1284, bits: staticSceneBits(data), airBits: staticSceneBits(data, true) },
+      { x: 511, y: 1535, width: 2, height: 1, bits: Uint8Array.of(1), airBits: Uint8Array.of(2) },
+    ];
+    const source = await createLiveLiquidSource({ seed: 55, biomePixels, scenes: [], captured: [room],
+      preview: async () => true, loadScene: async () => ({ width, height, imgElement: data }) });
+    const blocks = [256, 512].map(x => ({ bounds: { ...bounds, x, y: 1280 },
+      cells: new Uint16Array(B * B), pixels: new Uint8Array(B * B) }));
+    await source!.paintBlocks(blocks, signal());
+    expect(blocks[0].cells.slice(-89, -1).every(v => v === FIXED_BOUNDARY)).toBe(true);
+    expect(blocks[0].cells.at(-1)).toBe(0); // Overlap with another stamp.
+    expect([...blocks[1].cells.slice(-B, -B + 4)]).toEqual([0, FIXED_BOUNDARY, FIXED_BOUNDARY, FIXED_BOUNDARY]);
+    for (const block of blocks) {
+      expect(block.cells.subarray(0, -B).some(Boolean)).toBe(false);
+      expect(block.pixels.some(Boolean)).toBe(false);
+    }
+    expect(mocks.materials).not.toHaveBeenCalled();
   });
 
   it("uses the right vertical owner and wraps ownership across horizontal parallel worlds", async () => {
