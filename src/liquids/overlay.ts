@@ -1,5 +1,6 @@
 import { holdTerrainForJump, mapSurfaceSnapshot } from '../telescope/terrain-display';
 import type { CameraMatrix } from '../portals/geometry';
+import { flightLanding } from '../poi-flight';
 import { portalLinking } from '../portals/startup';
 import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidDragWindow, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds, visibleWetBounds } from './geometry';
 import { loadLiquidModule } from './load-module';
@@ -183,18 +184,30 @@ export class LiquidOverlay {
     // OSD can announce a new target before its first spring tick.
     if (this.trackDestination && this.zoomActive) this.navigate();
   };
+  // A search flight spends its last leg zooming into a known location.
+  // Solve that camera once as the leg starts, even before the zoom is
+  // close enough for refraction. A cancelled flight drops this hint.
+  private landing(width: number, height: number) {
+    const viewport = this.osd.viewport, target = flightLanding(viewport);
+    if (!target || viewport.getRotation?.(true) || viewport.getFlip?.()) return;
+    const scale = width * target.zoom;
+    return liquidViewBounds({ a: scale, d: scale, b: 0, c: 0,
+      e: width / 2 - scale * target.x, f: height / 2 - scale * target.y }, width, height, false);
+  }
   private navigate() {
     if (this.navigationQueued) return;
     this.navigationQueued = true;
     // A pan and zoom often arrive together. Read their final destination once.
     queueMicrotask(() => {
       this.navigationQueued = false;
-      if (this.destroyed || !this.zoomActive || this.suspended()) return;
+      if (this.destroyed || this.suspended()) return;
       const { matrix, width, height } = this.camera();
-      const current = liquidViewBounds(matrix, width, height, true);
+      const landing = this.landing(width, height);
+      if (!this.zoomActive && !landing) return;
+      const current = liquidViewBounds(matrix, width, height, true) ?? landing;
       if (!current) return;
       const destination = liquidCamera(this.viewer, false);
-      const target = liquidViewBounds(destination.matrix, width, height, true);
+      const target = landing ?? liquidViewBounds(destination.matrix, width, height, true);
       const previous = this.previousView;
       this.previousView = current;
       // OSD springs can keep reporting motion for almost a second after
@@ -220,7 +233,7 @@ export class LiquidOverlay {
         if (this.preparing) this.cancelNavigation(current);
         return;
       }
-      const { view, needed } = liquidDragWindow(prior, target, supportsDragWindow);
+      const { view, needed } = liquidDragWindow(landing ? undefined : prior, target, supportsDragWindow);
       const covered = (area: MaskBounds) => this.covers(area) || (this.provider.readyFor?.(area) &&
         ((!this.knownMask && this.state === 'no-visible-liquids') || !this.enabled || this.media?.matches));
       if (this.preparing) {
@@ -228,7 +241,7 @@ export class LiquidOverlay {
         if (pending && (liquidBoundsContain(pending, target) ||
             liquidBoundsContain(pending, this.provider.navigationWindow!(target).focus))) {
           if (this.releasePreview) {
-            if (!covered(current)) {
+            if (landing || !covered(current)) {
               this.releasePreview();
               this.releasePreview = undefined;
             } else if (close && !this.osd.isAnimating?.() && covered(target)) this.cancelNavigation(current);
@@ -239,13 +252,13 @@ export class LiquidOverlay {
       }
       if (covered(needed)) return;
       const plan = this.provider.navigationWindow!(view);
-      if (previous && !plan.saved && !this.osd.isAnimating?.() &&
+      if (!landing && previous && !plan.saved && !this.osd.isAnimating?.() &&
           !liquidBoundsOverlap(previous, current) && !this.provider.readyFor?.(current))
         this.resumeJump = holdTerrainForJump(this.osd);
       this.pendingCoverage = plan.coverage;
       // Let the worker run ahead, but keep the active image and its wet mask
       // together until the camera actually crosses into the next strip.
-      const activate = covered(current) && !this.provider.readyFor?.(view)
+      const activate = !landing && covered(current) && !this.provider.readyFor?.(view)
         ? new Promise<void>(resolve => { this.releasePreview = resolve; }) : undefined;
       void this.prepare(view, activate);
     });
@@ -258,6 +271,12 @@ export class LiquidOverlay {
     const camera = this.camera(), { matrix, width, height, key } = camera;
     const bounds = liquidViewBounds(matrix, width, height, this.zoomActive);
     if (!bounds) {
+      if (this.trackDestination && this.landing(width, height)) {
+        if (this.zoomActive || this.presented) this.pause();
+        this.zoomActive = false; this.cameraKey = key;
+        this.navigate();
+        return;
+      }
       this.pause(); this.resetPending(); this.cameraKey = ''; this.state = 'zoomed-out';
       // Stop refraction, but keep the last finite material window in world
       // coordinates until another solve or a seed change replaces it.

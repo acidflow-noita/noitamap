@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { beginPOIFlight, drawBakedFlight, flightCamera, flyingToPOI, installSearchWarmup } from '../src/poi-flight';
+import { beginPOIFlight, drawBakedFlight, flightCamera, flightLanding, flyingToPOI, installSearchWarmup } from '../src/poi-flight';
 
 const gpu = vi.hoisted(() => ({ draw: vi.fn(), remove: vi.fn(), warm: vi.fn() }));
 const createSurface = vi.hoisted(() => vi.fn(() => gpu));
@@ -49,15 +49,27 @@ afterEach(() => {
 
 it('prioritizes the submitted target and releases only the active camera budget', () => {
   const { viewer, items, viewport, draw, release } = fixture();
+  const prefetch = vi.fn(async (..._args: any[]) => {});
+  Object.assign(items[2].source, { __worldEdgeDetail: { prefetch } });
+  Object.assign(viewport, { getContainerSize: () => ({ x: 1500, y: 750 }) });
   const flight = beginPOIFlight(viewer, destination);
+  expect(prefetch).toHaveBeenCalledTimes(1);
+  const [area, , , wanted] = prefetch.mock.calls[0];
+  expect(area).toEqual({ left: 6159, right: 7671, top: 7987, bottom: 8999 });
+  expect(wanted()).toBe(true);
   expect(viewer.staticBackgroundResidency.prepareFlight).toHaveBeenCalledWith(destination);
   expect(items.map(i => i._currentMaxTilesPerFrame)).toEqual([1,1,16]);
   expect(flyingToPOI(viewport)).toBe(true);
   const ahead = { ...destination, x: -100 };
   flight.lookAhead(ahead);
   expect(flightCamera(viewport)).toBe(ahead);
+  expect(flightLanding(viewport)).toBeUndefined();
+  flight.lookAhead(ahead, true);
+  expect(flightLanding(viewport)).toBe(destination);
   expect(draw()).toBe(true);
   flight.end(); flight.end();
+  expect(flightLanding(viewport)).toBeUndefined();
+  expect(wanted()).toBe(false);
   expect(release).toHaveBeenCalledOnce();
   expect(flightCamera(viewport)).toBeUndefined();
   expect(items.map(i => i._currentMaxTilesPerFrame)).toEqual([16,9,16]);

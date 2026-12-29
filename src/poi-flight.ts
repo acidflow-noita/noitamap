@@ -6,7 +6,7 @@ import { filtersReducedImages } from './telescope/navigation-sprite-shaders';
 /** The camera updates immediately on each animation tick. Unlike a wheel
  * spring, it has no OSD destination to tell terrain what will be visible. */
 export type FlightCamera = { x: number; y: number; zoom: number };
-type Flight = { split?: boolean; next?: FlightCamera; surface?: ReturnType<typeof createFlightSurface> };
+type Flight = { split?: boolean; next?: FlightCamera; landing?: FlightCamera; surface?: ReturnType<typeof createFlightSurface> };
 const flights = new WeakMap<object, Flight>();
 const retiring = new WeakMap<object, () => void>();
 const prepared = new WeakMap<object, () => Flight['surface']>();
@@ -71,6 +71,7 @@ export function installSearchWarmup(viewer: any) {
 }
 
 export const flightCamera = (viewport: object) => flights.get(viewport)?.next;
+export const flightLanding = (viewport: object) => flights.get(viewport)?.landing;
 export const flyingToPOI = (viewport: object) => flights.has(viewport);
 
 export function beginPOIFlight(viewer: any, target: FlightCamera) {
@@ -84,6 +85,17 @@ export function beginPOIFlight(viewer: any, target: FlightCamera) {
   const limits = new Map<any, number>();
   for (let i = 0; i < (world?.getItemCount?.() ?? 0); i++) {
     const item = world.getItemAt(i);
+    // The flight's final view is known before the first tick. Warm the
+    // landing and one patch around it while the broad view is in transit.
+    const edges = item.source?.__worldEdgeDetail;
+    if (edges && target.zoom > 0 && !viewport.getRotation?.(true) && !viewport.getFlip?.()) {
+      const size = viewport.getContainerSize();
+      const dx = .5 / target.zoom, dy = dx * size.y / size.x;
+      const wanted = () => flights.get(viewport) === flight;
+      void edges.prefetch({ left: target.x - dx - 256, top: target.y - dy - 256,
+        right: target.x + dx + 256, bottom: target.y + dy + 256 }, size.x, size.y, wanted, true)
+        .catch(() => { /* The normal camera request retries missing patches. */ });
+    }
     if (!item.source?.__staticBackground && !item.source?.__bakedDzi && !item.source?.__seededSkyOverview) continue;
     if (item._currentMaxTilesPerFrame > 1) {
       limits.set(item, item._currentMaxTilesPerFrame);
@@ -92,7 +104,10 @@ export function beginPOIFlight(viewer: any, target: FlightCamera) {
   }
   const release = viewer.staticBackgroundResidency?.prepareFlight?.(target);
   return {
-    lookAhead(next: FlightCamera) { flight.next = next; },
+    lookAhead(next: FlightCamera, approaching = false) {
+      flight.next = next;
+      flight.landing = approaching ? target : undefined;
+    },
     end() {
       if (flights.get(viewport) !== flight) return;
       flights.delete(viewport);

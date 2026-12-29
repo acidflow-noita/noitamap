@@ -481,13 +481,13 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         : drawVisible(published, size, area, undefined, budget);
     },
     prepare,
-    async prefetch(area: Bounds, displayWidth: number, displayHeight: number, wanted: () => boolean) {
-      if (!pool || workerFailed || disposed || !wanted()) return;
+    async prefetch(area: Bounds, displayWidth: number, displayHeight: number, wanted: () => boolean, ahead = false) {
+      if (!pool || workerFailed || disposed || !wanted() || (ahead && !warmNeighbors)) return;
       const region = regionFor(area, displayWidth, displayHeight);
       if (!region || contains(complete, region) || contains(preparation?.area, region)) return;
       // Warm original edge samples alongside the matching native terrain. Keep
       // them out of the displayed overview until an actual camera needs them.
-      await preparePatches(tiles(region), () => !disposed && wanted());
+      await preparePatches(tiles(region), () => !disposed && wanted(), undefined, ahead);
     },
     setNavigation(enabled: boolean) {
       navigation = enabled;

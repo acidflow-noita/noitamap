@@ -666,7 +666,9 @@ export class AppOSD {
       const tick = (now: number) => {
         const t = Math.min(1, Math.max(0, (now - start) / duration));
         const stop = t < travelStart ? travelStart : t < travelEnd ? travelEnd : 1;
-        flight.lookAhead(camera(Math.min(stop, t + 200 / duration)));
+        const approaching = hasOverview && travelEnd < 1 &&
+          (t >= travelEnd || (overviewZoom * width < .5 && t + 200 / duration >= travelEnd));
+        flight.lookAhead(camera(Math.min(stop, t + 200 / duration)), approaching);
         apply(t);
         if (t < 1) this.activePanRaf = requestAnimationFrame(tick);
         else {
