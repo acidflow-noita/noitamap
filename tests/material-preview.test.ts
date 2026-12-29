@@ -49,6 +49,28 @@ it('settles loose grains and liquids on separate shelves and freezes protected d
   expect(kind[liquid]).toBe(4);
 });
 
+it('breaks up long steps on a falling powder column without losing grains', async () => {
+  const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));
+  const box = { ...bounds, height: 40 };
+  const cells = new Uint16Array(box.width * box.height).fill(air);
+  cells.fill(wall, at(0, 36));
+  for (let y = 4; y < 36; y++) cells.fill(powder, at(24, y), at(40, y));
+  const edits = (await solve(cells, box, box, kind, air))!;
+  for (const word of edits) cells[word & 0x3fffff] = word >>> 22;
+  const heights = new Uint8Array(box.width);
+  cells.forEach((id, i) => { if (id === powder) heights[i % box.width]++; });
+  expect(heights.reduce((a, b) => a + b, 0)).toBe(16 * 32);
+  let run = 0, longest = 0;
+  for (let x = 1; x < box.width; x++) {
+    run = Math.abs(heights[x] - heights[x - 1]) >= 2 ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  }
+  // The old solver produced 13 consecutive steep steps on each side.
+  expect(longest).toBeLessThan(8);
+  expect(await solve(cells, box, box, kind, air)).toHaveLength(0);
+});
+
 it('fills submerged air pockets from the free surface beside a buried grain without preview lighting', async () => {
   const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
   vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));

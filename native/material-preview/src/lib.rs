@@ -152,6 +152,49 @@ impl Window {
         }
     }
 
+    // A one-row slide can be part of a much steeper slope. Follow the
+    // support on both sides, stopping at the first gap or foreign material.
+    // Each longer probe follows an interior cell, never the unknown border.
+    fn steep_bed(&self, from: usize, dir: isize, id: u16) -> Option<usize> {
+        let w = self.width;
+        let behind = (from - w).wrapping_add_signed(-dir);
+        let next = from.wrapping_add_signed(dir);
+        let bed = next + 2 * w;
+        let ahead = bed.wrapping_add_signed(dir);
+        (self.cells[from - w] == self.air
+            && self.cells[behind] == id
+            && self.cells[behind - w] == id
+            && self.cells[next] == self.air
+            && self.cells[next + w] == self.air
+            && self.cells[bed] == id
+            && self.cells[bed + w] == id
+            && self.cells[ahead] == self.air
+            && self.cells[ahead + w] == self.air
+            && self.cells[ahead + 2 * w] == id)
+            .then_some(bed)
+    }
+
+    // After free falls, give loose grains on a newly deposited bed one
+    // chance to start a slide. Reuse the normal queue, safety checks and
+    // rollback. A pre-existing slope by itself cannot start an avalanche.
+    fn wake_slopes(&mut self, id: u16) -> Result<(), ()> {
+        for k in 0..self.entered.len() {
+            self.tick()?;
+            let i = self.entered[k];
+            if self.cells[i] == id
+                && [-1, 1].into_iter().any(|dir| {
+                    self.steep_bed(i, dir, id)
+                        .is_some_and(|bed| self.state[bed] & (ORIGINAL | ENTERED) == ENTERED)
+                })
+            {
+                self.wake(i);
+            }
+        }
+        // Start at the crest, independent of the order in which grains fell.
+        self.queue.sort_unstable_by(|a, b| b.cmp(a));
+        Ok(())
+    }
+
     // The adjacent cell and the one immediately below it are air. A
     // deeper drop is free. Check support before a one-row slide.
     fn can_roll(&self, from: usize, dir: isize, next: usize, id: u16) -> bool {
@@ -198,6 +241,7 @@ impl Window {
         id: u16,
         grain: bool,
         moves: usize,
+        sliding: bool,
     ) -> Result<Option<usize>, ()> {
         let w = self.width;
         let mut to = from;
@@ -222,7 +266,9 @@ impl Window {
                             if !self.safe(next + w, id, false) {
                                 return Ok(None);
                             }
-                            if !self.can_roll(from, dir, next, id) {
+                            if !self.can_roll(from, dir, next, id)
+                                && !(sliding && self.steep_bed(from, dir, id).is_some())
+                            {
                                 break;
                             }
                         }
@@ -493,10 +539,19 @@ impl Window {
 
         let mut moves = 0;
         let w = self.width;
-        while let Some(from) = self.queue.pop() {
+        let mut sliding = false;
+        loop {
+            let Some(from) = self.queue.pop() else {
+                if !grain || sliding || moves == 0 {
+                    break;
+                }
+                sliding = true;
+                self.wake_slopes(id)?;
+                continue;
+            };
             self.tick()?;
             self.state[from] = (self.state[from] & !3) | REST;
-            let Some(to) = self.destination(from, id, grain, moves)? else {
+            let Some(to) = self.destination(from, id, grain, moves, sliding)? else {
                 clear = false;
                 break;
             };
