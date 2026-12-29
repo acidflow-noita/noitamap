@@ -17,7 +17,11 @@ export type MapSurfaces = {
   background: HTMLCanvasElement; terrain: HTMLCanvasElement; top: HTMLCanvasElement;
   transform: string; plan?: InstantTerrainViewportPlan;
 };
-type Display = { sources: Map<any, { prepare: PrepareFrame; staging?: () => boolean }>; snapshot?: DrawMapSurface; surfaces?: MapSurfaces; dispose: () => void };
+type Display = {
+  sources: Map<any, { prepare: PrepareFrame; staging?: () => boolean }>;
+  snapshot?: DrawMapSurface; surfaces?: MapSurfaces; dispose: () => void;
+  resume?: () => void;
+};
 const displays = new WeakMap<object, Display>();
 
 /** Capture the same ordered surfaces as the browser, in the drawer's pixel coordinates. */
@@ -26,7 +30,27 @@ export function mapSurfaceSnapshot(drawer: object): DrawMapSurface | undefined {
 }
 
 /** Map pixels only. Overlay controls, drawings, and weather have separate lifetimes. */
-export function restingSurfaces(drawer: object) { return displays.get(drawer)?.surfaces; }
+export function restingSurfaces(drawer: object) {
+  const display = displays.get(drawer);
+  return display?.resume ? undefined : display?.surfaces;
+}
+
+// A close teleport can reach an entirely new patch before gravity has
+// finished. Retain the complete previous draw for that one transition.
+// No opening, seed switch, continuous gesture or failed worker may block it.
+export function holdTerrainForJump(osd: any) {
+  const display = displays.get(osd.drawer);
+  if (!display?.snapshot || display.sources.size !== 1 || display.resume) return;
+  const resume = () => {
+    clearTimeout(timer);
+    if (display.resume !== resume) return;
+    display.resume = undefined;
+    osd.forceRedraw();
+  };
+  const timer = setTimeout(resume, 112);
+  display.resume = resume;
+  return resume;
+}
 
 function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined {
   const background = document.createElement('canvas');
@@ -73,6 +97,7 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
     display.surfaces = undefined;
   };
   const display: Display = { sources: new Map(), dispose() {
+    display.resume = undefined;
     background.removeEventListener('contextlost', loseBackground);
     background.removeEventListener('contextrestored', restoreBackground);
     if (drawer.terrainDraw === draw) drawer.terrainDraw = undefined;
@@ -92,6 +117,11 @@ function createDisplay(drawer: any, top: HTMLCanvasElement): Display | undefined
   // Keep one hook per drawer, including while an old seed and its replacement
   // coexist. Reuse the same lower and upper canvases for the whole generation.
   function draw(this: any, items: any[]) {
+    if (display.resume && terrain && display.sources.size === 1 && display.snapshot && !backgroundLost) {
+      // Keep OSD tile selection and loading active in the new camera.
+      for (const item of items) if (item.opacity) item.getTilesToDraw?.();
+      return;
+    }
     let index = items.length, frame: Frame | undefined, staging = false;
     while (index-- > 0) {
       const item = items[index];

@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { TerrainFrameCache } from '../src/telescope/terrain-frame-cache';
 import { beginPOIFlight } from '../src/poi-flight';
 import { beginSceneTransfer, retirePainter, takePainter } from '../src/telescope/settled-scenes';
-import { installTerrainDisplay, mapSurfaceSnapshot, restingSurfaces } from '../src/telescope/terrain-display';
+import { holdTerrainForJump, installTerrainDisplay, mapSurfaceSnapshot, restingSurfaces } from '../src/telescope/terrain-display';
 import { createCanvas } from '@napi-rs/canvas';
 import {
   createInstantTerrainViewport, fitLiveTerrainBuffer, installViewportLayerDrawing, planInstantTerrainViewport,
@@ -314,6 +314,29 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     f.viewer.forceRedraw.mockClear();
     background.dispatchEvent(new Event('contextrestored'));
     expect(f.viewer.forceRedraw).not.toHaveBeenCalled();
+  });
+
+  it('keeps a complete draw during a material jump and releases it on completion or timeout', async () => {
+    const terrain = document.createElement('canvas');
+    const f = fixture(undefined, undefined, {
+      display: true, liveReady: () => true, liveFrame: () => terrain, openLive: async submit => submit(),
+    });
+    await drain(); f.draw(); await drain();
+    const transform = terrain.style.transform;
+    const before = restingSurfaces(f.drawer)?.plan?.x;
+    vi.useFakeTimers();
+    try {
+      const release = holdTerrainForJump(f.viewer)!;
+      f.navigate(400); f.draw();
+      expect(terrain.style.transform).toBe(transform);
+      expect(restingSurfaces(f.drawer)).toBeUndefined();
+      release(); f.draw();
+      expect(restingSurfaces(f.drawer)?.terrain).toBe(terrain);
+      expect(restingSurfaces(f.drawer)?.plan?.x).not.toBe(before);
+      holdTerrainForJump(f.viewer);
+      vi.advanceTimersByTime(130);
+      expect(restingSurfaces(f.drawer)?.terrain).toBe(terrain);
+    } finally { vi.useRealTimers(); }
   });
 
   it('presents the first complete camera directly on its live grid after artwork is ready', async () => {

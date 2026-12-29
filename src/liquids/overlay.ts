@@ -1,4 +1,4 @@
-import { mapSurfaceSnapshot } from '../telescope/terrain-display';
+import { holdTerrainForJump, mapSurfaceSnapshot } from '../telescope/terrain-display';
 import type { CameraMatrix } from '../portals/geometry';
 import { portalLinking } from '../portals/startup';
 import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds, visibleWetBounds } from './geometry';
@@ -45,6 +45,7 @@ export class LiquidOverlay {
   private ready?: ReadyFrame;
   private presented?: PresentedFrame;
   private cameraKey = '';
+  private resumeJump?: () => void;
   private preparing?: AbortSignal;
   private preparingBounds?: MaskBounds;
   private knownMask?: ViewLiquidMask;
@@ -129,7 +130,12 @@ export class LiquidOverlay {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0; this.lastFrame = 0; this.canvas.hidden = true; this.presented = undefined; this.state = 'paused';
   };
+  private finishJump() {
+    this.resumeJump?.();
+    this.resumeJump = undefined;
+  }
   private materialChanged = () => {
+    this.finishJump();
     // The terrain will present the new cells on its next draw. Retire the
     // old photograph now, without aborting the worker assembling its mask.
     this.pause();
@@ -143,6 +149,7 @@ export class LiquidOverlay {
     this.resetPending(); this.cameraChanged();
   };
   private resetPending() {
+    this.finishJump();
     this.ready = undefined; this.captureRequested = false;
     this.preparing = undefined; this.preparingBounds = undefined;
     clearTimeout(this.timer); clearTimeout(this.captureTimer);
@@ -170,6 +177,7 @@ export class LiquidOverlay {
     }
     this.zoomActive = true;
     if (key === this.cameraKey) return;
+    this.finishJump();
     if (this.presented) this.lastMovement = performance.now();
     // A scaled crop contains pixels from the previous terrain sampling
     // grid. Use the live settled layer while the zoom is moving.
@@ -193,9 +201,14 @@ export class LiquidOverlay {
     }
     this.requestExposedPixels(camera);
     if (!this.presented) this.state = 'waiting';
-    // A direct pan and zoom often arrive together. Restore the last
-    // destination's saved pages before drawing a raw frame at that spot.
-    if (this.generated && this.provider.canRestore?.(bounds) && !this.provider.readyFor?.(bounds)) {
+    // Start a disjoint jump in the same turn as a saved return. Ordinary
+    // drag/zoom keeps its debounce and never waits for a fresh solve.
+    const previous = this.knownMask?.coverage ?? pendingRegion;
+    const jump = this.generated && settleMaterials && previous && !liquidBoundsOverlap(previous, bounds) &&
+      !this.osd.isAnimating?.() && fitsLiveWindow(bounds);
+    const saved = this.generated && this.provider.canRestore?.(bounds);
+    if ((saved || jump) && !this.provider.readyFor?.(bounds)) {
+      if (!saved) this.resumeJump = holdTerrainForJump(this.osd);
       const signal = this.controller.signal;
       queueMicrotask(() => {
         if (key === this.cameraKey && !signal.aborted) void this.prepare();
@@ -291,6 +304,7 @@ export class LiquidOverlay {
     } catch (error) { if (!signal.aborted && !this.destroyed) this.fail(error); }
     finally {
       if (this.preparing === signal) {
+        this.finishJump();
         this.preparing = undefined; this.preparingBounds = undefined;
         if (!signal.aborted && !this.destroyed && key !== this.camera().key) {
           const now = this.camera(), view = liquidViewBounds(now.matrix, now.width, now.height, this.zoomActive);
@@ -378,7 +392,7 @@ export class LiquidOverlay {
     // An overlapping pan may be awaiting a different solve. Keep the
     // existing crop until the new mask covers this camera.
     if (this.generated && this.ready.key !== key) return;
-    if (this.presented?.key === key && portalLinking(this.osd)) {
+    if (portalLinking(this.osd) && (this.generated || this.presented?.key === key)) {
       this.scheduleCapture();
       return;
     }
@@ -490,7 +504,7 @@ export class LiquidOverlay {
     visible: !this.canvas.hidden, ...this.provider.stats(), renderer: this.renderer?.stats() ?? null }; }
   destroy = () => {
     if (this.destroyed) return;
-    this.destroyed = true; this.controller.abort(); this.pause();
+    this.destroyed = true; this.controller.abort(); this.pause(); this.finishJump();
     clearTimeout(this.timer); clearTimeout(this.captureTimer);
     for (const name of MOVEMENT) this.viewer.removeHandler(name, this.cameraChanged);
     for (const name of CONTENT) this.viewer.removeHandler(name, this.terrainReady);
