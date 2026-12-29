@@ -150,6 +150,7 @@ export class LiquidRenderer {
     this.skippedFrames = this.skippedSourceUpdates = this.fencesCreated = 0;
     this.fence = this.pendingGPU = null;
     this.syncFailed = false;
+    this.staged = null;
     this.restores = 0;
     this.lastError = null;
     this.program = this.vao = this.colorTexture = this.maskTexture = null;
@@ -212,7 +213,7 @@ export class LiquidRenderer {
    * @param {{color: any, width: number, height: number, mask: Uint8Array,
    * maskWidth: number, maskHeight: number, maskX?: number, maskY?: number,
    * screenToWorld: readonly number[], reduced?: boolean}} source
-   * @param {{timeSeconds: number, strength: number} | null} [firstFrame]
+   * @param {{timeSeconds: number, strength: number, ticket?: symbol} | null} [firstFrame]
    */
   setSource({ color, width, height, mask, maskWidth, maskHeight, maskX = 0, maskY = 0, screenToWorld, reduced = false }, firstFrame = null) {
     if (this.disposed || this.lost || this.syncFailed || this.gl.isContextLost()) return false;
@@ -238,36 +239,52 @@ export class LiquidRenderer {
     }
     if (!this.program) this._initialize();
     const gl = this.gl, u = this.uniforms;
-    this.ready = false;
+    // On a separate refraction context the upload can wait for a fence
+    // without holding up the main map. Each capture gets a unique ticket.
+    // Check both textures before exposing them, including abandoned writes.
+    const ticket = firstFrame?.ticket;
+    const staged = this.staged;
+    if (staged) {
+      this.staged = null;
+      this._checkUpload('source', this.width, this.height);
+    }
+    if (!staged || staged !== ticket) {
+      this.ready = false;
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.colorTexture);
+      if (width !== this.width || height !== this.height) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        this.allocations++;
+      }
+      // WebGL2 accepts explicit dimensions for DOM sources too. Never let the
+      // legacy overload infer a larger ImageBitmap backing-surface size.
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data ?? color);
+      gl.activeTexture(gl.TEXTURE0 + 1);
+      gl.bindTexture(gl.TEXTURE_2D, this.maskTexture);
+      if (maskWidth !== this.maskWidth || maskHeight !== this.maskHeight) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, maskWidth, maskHeight, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+        this.allocations++;
+      }
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, maskWidth, maskHeight, gl.RED, gl.UNSIGNED_BYTE, mask);
+      this.width = width; this.height = height;
+      this.maskWidth = maskWidth; this.maskHeight = maskHeight;
+      this.uploads += 2;
+      this.uploadBytes += width * height * 4 + maskWidth * maskHeight;
+      this.sourceUpdates++;
+      if (ticket) {
+        this.staged = ticket;
+        return this._placeFence('source') ? null : false;
+      }
+      this._checkUpload('source', width, height);
+    }
+    // Canvas resize clears the visible frame. Do it only in the turn
+    // that draws the validated replacement, never while a fence is pending.
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.colorTexture);
-    if (width !== this.width || height !== this.height) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      this.allocations++;
-    }
-    // WebGL2 accepts explicit dimensions for DOM sources too. Never let the
-    // legacy overload infer a larger ImageBitmap backing-surface size.
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data ?? color);
-    this._checkUpload('color', width, height);
-    gl.activeTexture(gl.TEXTURE0 + 1);
-    gl.bindTexture(gl.TEXTURE_2D, this.maskTexture);
-    if (maskWidth !== this.maskWidth || maskHeight !== this.maskHeight) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, maskWidth, maskHeight, 0, gl.RED, gl.UNSIGNED_BYTE, null);
-      this.allocations++;
-    }
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, maskWidth, maskHeight, gl.RED, gl.UNSIGNED_BYTE, mask);
-    this._checkUpload('mask', maskWidth, maskHeight);
-    this.width = width; this.height = height;
-    this.maskWidth = maskWidth; this.maskHeight = maskHeight;
-    this.uploads += 2;
-    this.uploadBytes += width * height * 4 + maskWidth * maskHeight;
-    this.sourceUpdates++;
     gl.useProgram(this.program);
     gl.uniform1i(u.color, 0); gl.uniform1i(u.mask, 1);
     gl.uniform2f(u.size, width, height);
@@ -281,9 +298,7 @@ export class LiquidRenderer {
     this.reduced = reduced;
     this.ready = true;
     this.lastError = null;
-    // Upload and the replacement's first draw share one queue admission/fence.
-    // Resizing the visible canvas must not leave a blank frame waiting for a
-    // second RAF or an upload fence. Normal animation uploads nothing.
+    // Non-staged callers still upload and draw in a single submission.
     if (firstFrame) return this.render(firstFrame.timeSeconds, firstFrame.strength);
     // Repeated source refreshes must not queue uploads behind a stalled GPU,
     // even if the owner has paused animation between those refreshes.
@@ -371,6 +386,7 @@ export class LiquidRenderer {
   _forget() {
     this.program = this.vao = this.colorTexture = this.maskTexture = null;
     this.fence = this.pendingGPU = null;
+    this.staged = null;
     this.width = this.height = this.maskWidth = this.maskHeight = 0;
     this.ready = false;
   }

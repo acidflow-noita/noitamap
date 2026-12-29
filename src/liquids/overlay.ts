@@ -58,7 +58,7 @@ export class LiquidOverlay {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private captureTimer: ReturnType<typeof setTimeout> | undefined;
   private captureRequested = false;
-  private capturing = false;
+  private capturing?: ReadyFrame & { revision: number };
   private raf = 0;
   private lastFrame = 0;
   private elapsed = 0;
@@ -356,7 +356,9 @@ export class LiquidOverlay {
   private requestCapture() {
     if (this.destroyed || !this.ready || this.ready.signal.aborted) return;
     clearTimeout(this.captureTimer); this.captureTimer = undefined;
-    if (this.captureRequested) return;
+    const pending = this.capturing;
+    if (this.captureRequested || (pending && pending.key === this.ready.key && pending.mask === this.ready.mask &&
+        pending.signal === this.ready.signal && pending.revision === this.contentRevision)) return;
     this.captureRequested = true;
     // Capture inside update-viewport, while a WebGL drawer's backing buffer is
     // still valid. Only one extra map redraw is requested after masks are ready.
@@ -394,7 +396,7 @@ export class LiquidOverlay {
     if (!wet) { this.pause(); this.state = 'no-visible-liquids'; return; }
     const crop = liquidScreenCrop(frame.camera, wet, width, height, ratio, ratioY);
     if (!crop) { this.state = 'pixel-budget'; return; }
-    this.capturing = true;
+    this.capturing = { ...frame, revision };
     this.phase = 'capturing-image';
     let bitmap: ImageBitmap | undefined;
     try {
@@ -415,7 +417,10 @@ export class LiquidOverlay {
         mask: mask.pixels, maskWidth: mask.width, maskHeight: mask.height, maskX: mask.x, maskY: mask.y,
         screenToWorld: crop.screenToWorld };
       const hadFrame = !!this.presented;
-      const firstFrame = () => ({ timeSeconds: this.elapsed, strength: hadFrame ? Math.min(1, (performance.now() - this.fadeStart) / 140) : 0 });
+      // Submit a first frame immediately, before a nearby portal can
+      // start linking. Only stage replacements of a visible crop.
+      const ticket = this.generated && hadFrame ? Symbol() : undefined;
+      const firstFrame = () => ({ ticket, timeSeconds: this.elapsed, strength: hadFrame ? Math.min(1, (performance.now() - this.fadeStart) / 140) : 0 });
       this.uploadPending = true;
       this.phase = 'uploading-image';
       let uploaded = this.renderer.setSource(input, firstFrame());
@@ -426,7 +431,7 @@ export class LiquidOverlay {
         // finishes its preceding frame. Navigation aborts this wait immediately.
         await new Promise<void>((resolve, reject) => {
           const abort = () => { clearTimeout(timer); reject(frame.signal.reason); };
-          const timer = setTimeout(() => { frame.signal.removeEventListener('abort', abort); resolve(); }, FRAME_INTERVAL);
+          const timer = setTimeout(() => { frame.signal.removeEventListener('abort', abort); resolve(); }, ticket ? 16 : FRAME_INTERVAL);
           frame.signal.addEventListener('abort', abort, { once: true });
         });
         if (stale()) return;
@@ -448,7 +453,7 @@ export class LiquidOverlay {
       if (revision !== this.contentRevision && this.captureTimer === undefined) this.invalidateColor();
     } catch (error) { if (!frame.signal.aborted && !this.destroyed) this.fail(error); }
     finally {
-      bitmap?.close(); this.capturing = false; this.uploadPending = false;
+      bitmap?.close(); this.capturing = undefined; this.uploadPending = false;
       if (this.captureRequested && !this.destroyed) this.osd.forceRedraw();
     }
   }

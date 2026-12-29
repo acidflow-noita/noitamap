@@ -366,6 +366,15 @@ describe('liquid overlay scheduling and lifecycle', () => {
     expect(test.factory).toHaveBeenCalledOnce();
   });
 
+  it('does not duplicate a pending capture when the same camera finishes moving', async () => {
+    const test = setup(), pending = deferred<ImageBitmap>(); test.bitmap.mockReturnValueOnce(pending.promise);
+    await vi.advanceTimersByTimeAsync(160); test.drawScene(1);
+    test.emit('animation-finish');
+    pending.resolve(image(46, 36, 1)); await flush();
+    test.drawScene(1); await flush();
+    expect(test.bitmap).toHaveBeenCalledOnce();
+  });
+
   it('publishes a completed snapshot despite arriving tiles, then coalesces one more refresh', async () => {
     const test = setup(), pending = deferred<ImageBitmap>(); test.bitmap.mockReturnValueOnce(pending.promise);
     await vi.advanceTimersByTimeAsync(160); test.drawScene(1);

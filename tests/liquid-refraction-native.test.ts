@@ -31,6 +31,25 @@ describe('liquid refraction on real software GLES, without a browser', () => {
     }
   });
 
+  it('checks a staged upload before drawing and discards superseded crops without resizing', () => {
+    const first = liquidFixture(16, 16), next = liquidFixture(48, 32), latest = liquidFixture(32, 24);
+    const pose = { timeSeconds: .2, strength: 1 };
+    expect(renderer.setSource(first, pose)).toBe(true);
+    native.gl.finish();
+    expect(renderer.setSource(next, { ...pose, ticket: Symbol() })).toBeNull();
+    expect(canvas.width).toBe(16);
+    native.gl.finish();
+    const current = { ...pose, ticket: Symbol() };
+    expect(renderer.setSource(latest, current)).toBeNull();
+    expect(canvas.width).toBe(16);
+    native.gl.finish();
+    const before = native.counts();
+    expect(renderer.setSource(latest, current)).toBe(true);
+    expect(native.counts().uploads).toBe(before.uploads);
+    expect(native.counts().draws).toBe(before.draws + 1);
+    expect(maximumError(native.read(32, 24), referenceLiquid(latest, .2))).toBeLessThanOrEqual(1);
+  });
+
   it('moves both water and lava using the native phase while leaving opaque solids unchanged', () => {
     const maskAt = (x: number, y: number) => x >= 3 && x < 61 && y >= 3 && y < 45 && (x < 30 || x >= 34) ? (x < 30 ? 255 : 1) : 0;
     const source = liquidFixture(64, 48, {
