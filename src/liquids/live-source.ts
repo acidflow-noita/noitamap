@@ -46,6 +46,21 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   // Unknown support keeps its usual protected boundary if the optional
   // reader is unavailable.
   const preview = input.preview && canSettleMaterials(input.seed) ? input.preview : undefined;
+  // A failed optional scene read is safe to mask for this frame, but
+  // must not turn into a permanent opening result on the next reload.
+  let complete = true;
+  if (preview && input.worldCacheKey) {
+    const original = input;
+    input = { ...original, async loadScene(key) {
+      try {
+        const source = await original.loadScene(key);
+        const data = source?.imgElement;
+        if (!source || !(data instanceof Uint8Array || data instanceof Uint8ClampedArray) ||
+            data.length !== source.width * source.height * 4) complete = false;
+        return source;
+      } catch (error) { complete = false; throw error; }
+    } };
+  }
   const roof = preview && input.captured?.length ? templeRoofs(input, 40) : undefined;
   const basin = preview && input.staticSpills ? templeBasins(input) : undefined;
   const floor = preview && input.biomePixels && clip.owners[1]
@@ -183,6 +198,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   }
   return {
     preview,
+    complete: () => complete,
     stats: () => ({ queries, queryMS }),
     wet: (code: number) => eligible[code] ?? 0,
     paintBlocks,

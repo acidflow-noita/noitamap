@@ -41,7 +41,7 @@ function valid(b: Box) {
  * cells. Each edit contains the original top-down source index in the low
  * 22 bits and material ID + 1 in the high 10 bits. No partial results. */
 export async function solve(source: Uint16Array, bounds: Box, view: Box, kind: Uint8Array,
-  air: number, fallback?: Uint8Array): Promise<Uint32Array<ArrayBuffer> | undefined> {
+  air: number, fallback?: () => Uint8Array): Promise<Uint32Array<ArrayBuffer> | undefined> {
   if (!valid(bounds) || !valid(view) || source.length !== bounds.width * bounds.height ||
       source.length > INDEX_MASK + 1 || kind.length > 1024 || kind[0] !== 0 ||
       !Number.isInteger(air) || air < 1 || kind[air] !== 1) return;
@@ -75,7 +75,7 @@ export async function solve(source: Uint16Array, bounds: Box, view: Box, kind: U
     }
     const count = kernel.settle(x - left + 1, y - top + 1, x1 - left + 1, y1 - top + 1,
       (left + bounds.x) & 1, air);
-    if (count < 0 && fallback) return solve(source, bounds, view, fallback, air);
+    if (count < 0 && fallback) return solve(source, bounds, view, fallback(), air);
     if (count < 0 || count > source.length) return;
 
     // Linear memory can grow during settling. Copy only the edits into a

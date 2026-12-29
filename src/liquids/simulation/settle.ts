@@ -16,6 +16,7 @@ withRooms[STATIC_AIR] = 1;
 export interface PreviewFrame {
   edits: Uint32Array<ArrayBuffer>;
   pages: Uint16Array<ArrayBuffer>;
+  partial?: boolean;
 }
 
 export async function settle(cells: Uint16Array, bounds: MaskBounds,
@@ -25,7 +26,8 @@ export async function settle(cells: Uint16Array, bounds: MaskBounds,
   // A clipped ocean can exhaust the work budget. Keep isolated dry piles
   // in that case without ever passing a partial fluid result to the GPU.
   const movement = cells.includes(STATIC_AIR) ? withRooms : kind;
-  const edits = await solve(cells, bounds, bounds, movement, air, powder);
+  let partial = false;
+  const edits = await solve(cells, bounds, bounds, movement, air, () => { partial = true; return powder; });
   if (!edits || cancelled()) return;
   // The optional light pass mutates its disposable grid. Keep the original
   // ownership only for edited cells so the compositor can draw spills.
@@ -39,5 +41,5 @@ export async function settle(cells: Uint16Array, bounds: MaskBounds,
   if (cancelled() || (!edits.length && !glow?.length)) return;
   // Pack in the worker. Never apply wet-mask edits without their color pages.
   const pages = previewPages(bounds, edits, glow, overStatic);
-  return pages && { edits, pages };
+  return pages && { edits, pages, partial };
 }
