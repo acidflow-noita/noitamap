@@ -5636,6 +5636,7 @@ export async function renderGenerationResult(
 
     installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons, previews);
     const liquidScenes = selection?.visible;
+    const capturedScenes = materialPreview === 'settled' ? selection?.captured : undefined;
     let hasPreview = false;
     installLiquidWobble(viewer, {
       capture: capturedWaterMap(result),
@@ -5643,8 +5644,11 @@ export async function renderGenerationResult(
       // placements and raw scene inputs lazy until a close camera settles.
       generated: awaitingTerrainDraw && !bakedDZIs?.length && !bakedDecorations ? () => {
         if (currentGenerationId !== generationId) return;
+        const captured = materialPreview === 'settled' ? capturedScenes ?? [] : undefined;
+        const visible = liquidScenes ?? renderableScenes(result, captured);
         return {
           seed: result.seed, worldCacheKey: result.worldCacheKey,
+          captured,
           bounds: worldBounds(result.worldSize, result.parallelWorlds),
           current: () => currentGenerationId === generationId,
           preview: materialPreview === 'settled' ? async (bounds, pages, signal) => {
@@ -5657,7 +5661,7 @@ export async function renderGenerationResult(
             hasPreview = changed && pages.length > 0;
             return changed;
           } : undefined,
-          scenes: (liquidScenes ?? renderableScenes(result)).filter(scene => {
+          scenes: visible.filter(scene => {
             const layers = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
             return !isRepeatedTempleTemplate(scene) && (layers?.mid ?? pixelSceneConfig.layers.mid);
           }),

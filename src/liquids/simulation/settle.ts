@@ -3,8 +3,11 @@ import movement from '../../telescope/material-movement.json';
 import { solve } from './solver';
 import { liquidGlow } from './glow';
 import { previewPages } from './pages';
+import { FIXED_BOUNDARY } from './boundary';
 
-const kind = Uint8Array.from(movement);
+const kind = new Uint8Array(FIXED_BOUNDARY + 1);
+kind.set(movement);
+kind[FIXED_BOUNDARY] = 2; // Static support.
 const air = kind.indexOf(1);
 
 export interface PreviewFrame {

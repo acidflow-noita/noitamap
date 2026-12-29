@@ -11,6 +11,7 @@ vi.mock("noita-telescope-full-pixels/engine_resolve/band_select.js", async () =>
 vi.mock("noita-telescope-full-pixels/generator_config.js", async () => import("../lib/noita-telescope-vm/js/generator_config.js"));
 
 import { createLiveLiquidSource } from "../src/liquids/live-source";
+import { FIXED_BOUNDARY } from "../src/liquids/simulation/boundary";
 import { liquidMaterialIds } from "../src/liquids/materials";
 import { MATERIAL_NAMES_BY_ID, WANG_COLOR_TO_ID } from "../lib/noita-telescope-vm/js/engine_resolve/engine_data.js";
 import { createPlaneOwnership, WORLD_HEIGHT, WORLD_TOP } from "../src/telescope/terrain-policy";
@@ -95,6 +96,19 @@ describe("live liquid occupancy from real scene material grids", () => {
     const mask = new Uint8Array(B * B); mask[0] = 255; mask[3] = 255;
     await source!.paint(bounds, mask, signal());
     expect([...mask.slice(0, 4)]).toEqual([255, 0, 255, 0]);
+  });
+
+  it("allows only confirmed roof solids to support powder outside a captured room", async () => {
+    const roof = scene("temple/altar_top", bounds.x, bounds.y, 5);
+    clip.masks = [{ ...roof, bits: Uint8Array.of(31), airBits: Uint8Array.of(2) },
+      { ...roof, x: bounds.x + 4, width: 1, bits: Uint8Array.of(1) }];
+    const brick = material("templebrick_static");
+    const source = await createLiveLiquidSource({ seed: 55, scenes: [], captured: [roof], preview: async () => true,
+      loadScene: async () => ({ ...roof, imgElement: sceneBytes([brick, brick, water, null, brick]) }) });
+    const cells = new Uint16Array(B * B), pixels = new Uint8Array(B * B);
+    await source!.paintBlocks([{ bounds, cells, pixels }], signal());
+    expect([...cells.slice(0, 6)]).toEqual([FIXED_BOUNDARY, 0, 0, 0, 0, 1]);
+    expect(pixels.some(Boolean)).toBe(false);
   });
 
   it("uses the right vertical owner and wraps ownership across horizontal parallel worlds", async () => {

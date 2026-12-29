@@ -1,4 +1,5 @@
 import Flatbush from 'flatbush';
+import { FIXED_BOUNDARY } from './simulation/boundary';
 import { getInstantLiquidClipping, resolveInstantLiquidMaterials } from '../telescope/instant-terrain-backend';
 import { loadLiquidMaterialIds } from '../telescope/liquid-surfaces';
 import { sceneMaterialAt, SCENE_UNTOUCHED } from '../telescope/scene-material-grid';
@@ -14,6 +15,7 @@ export interface LiveLiquidInput {
   preview?(bounds: MaskBounds, pages: Uint16Array, signal: AbortSignal): Promise<boolean>;
   positionRoom?(scene: TerrainScene): Promise<TerrainScene>;
   scenes: readonly TerrainScene[];
+  captured?: readonly TerrainScene[];
   loadScene(key: string): Promise<{ width: number; height: number; imgElement?: unknown } | null | undefined>;
 }
 
@@ -36,6 +38,10 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   const eligible = new Uint8Array(32768);
   for (const id of ids) if (id >= 0 && id < eligible.length) eligible[id] = 255;
   const masks = clip.masks;
+  // Unknown support keeps its usual protected boundary if the optional
+  // reader is unavailable. No extra scene requests on normal maps.
+  const roof = input.preview && input.captured?.length
+    ? await import('./simulation/temple-roofs').then(m => m.templeRoofs(input)).catch(() => undefined) : undefined;
   const maskIndex = masks.length ? new Flatbush(masks.length) : null;
   for (const mask of masks) maskIndex!.add(mask.x, mask.y, mask.x + mask.width, mask.y + mask.height);
   maskIndex?.finish();
@@ -48,15 +54,21 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
     signal.throwIfAborted();
     if (input.current?.() === false) throw new DOMException('Obsolete liquid source', 'AbortError');
   };
-  function paintTerrain({ bounds, pixels, cells }: Block, bytes: Uint8Array) {
+  async function paintTerrain({ bounds, pixels, cells }: Block, bytes: Uint8Array) {
     const protectedPixels = new Uint8Array(pixels.length);
     for (const id of maskIndex?.search(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height) ?? []) {
       const m = masks[id];
+      const top = cells && roof && m.y >= bounds.y && m.y < bounds.y + bounds.height ? await roof(m) : undefined;
       for (let y = Math.max(bounds.y, m.y); y < Math.min(bounds.y + bounds.height, m.y + m.height); y++)
         for (let x = Math.max(bounds.x, m.x); x < Math.min(bounds.x + bounds.width, m.x + m.width); x++) {
           const p = (y - m.y) * m.width + x - m.x;
-          if (((m.bits[p >> 3] ?? 0) | (m.airBits?.[p >> 3] ?? 0)) & (1 << (p & 7)))
-            protectedPixels[(y - bounds.y) * bounds.width + x - bounds.x] = 1;
+          const bit = 1 << (p & 7), air = (m.airBits?.[p >> 3] ?? 0) & bit;
+          if (air || (m.bits[p >> 3] & bit)) {
+            const out = (y - bounds.y) * bounds.width + x - bounds.x;
+            // Overlapping stamps remain unknown, regardless of placement order.
+            if (cells) cells[out] = !protectedPixels[out] && !air && y === m.y && top?.[p] ? FIXED_BOUNDARY : 0;
+            protectedPixels[out] = 1;
+          }
         }
     }
     for (let y = 0; y < bounds.height; y++) for (let x = 0; x < bounds.width; x++) {
@@ -123,7 +135,10 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       current(signal);
       queries++; queryMS += performance.now() - started;
       if (!result || result.length !== terrain.length || result.some(bytes => bytes.length !== 256 * 256 * 4)) return false;
-      terrain.forEach((block, index) => paintTerrain(block, result[index]));
+      for (let i = 0; i < terrain.length; i++) {
+        current(signal);
+        await paintTerrain(terrain[i], result[i]);
+      }
     }
     for (const block of blocks) {
       current(signal);

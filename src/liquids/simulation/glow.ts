@@ -60,7 +60,7 @@ export async function liquidGlow(cells: Uint16Array, width: number, edits: Uint3
     const x = left - PAD + j % w, y = top - PAD + Math.floor(j / w);
     if (x < 0 || y < 0 || x >= width || y >= height) continue;
     const i = y * width + x;
-    if (!cells[i]) continue; // Keep authored art and unknown terrain untouched.
+    if (!cells[i] || cells[i] >= source.length) continue; // Unknown and fixed boundaries.
     out[count++] = i;
     out[count++] = (r << 16) | (g << 8) | b;
   }
