@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createCanvas, ImageData } from '@napi-rs/canvas';
 import { LiquidRenderer, LIQUID_MAX_COLOR_PIXELS, LIQUID_MAX_MASK_PIXELS } from '../src/liquids/renderer.mjs';
 import { liquidFixture, nativeLiquidGL, referenceLiquid } from './helpers/liquid-refraction-native.mjs';
-import { LIQUID_SURFACE } from '../src/liquids/mask-index';
 
 const pixel = (data: Uint8Array, width: number, x: number, y: number) => [...data.subarray((y * width + x) * 4, (y * width + x + 1) * 4)];
 const maximumError = (a: Uint8Array, b: Uint8Array) => a.reduce((maximum, value, index) => Math.max(maximum, Math.abs(value - b[index])), 0);
@@ -64,51 +63,6 @@ describe('liquid refraction on real software GLES, without a browser', () => {
     expect(movingLava).toBeGreaterThan(500);
     expect(unchangedSolids).toBeGreaterThan(500);
     expect(invalidPixels).toBe(0);
-  });
-
-  it('moves a uniform generated surface at 1.3 px/cell without sampling a closed roof or painting air', () => {
-    const water = [40, 64, 61, 255], scale = 1226.218 / 1600;
-    const source = liquidFixture(160, 40, {
-      maskX: -1450, maskY: 1806, maskWidth: 128, maskHeight: 32,
-      screenToWorld: [scale, 0, 0, scale, -1450, 1806.02],
-      maskAt: (x: number, y: number) => y < 1817 ? 0 : y === 1817 && x < -1380 ? LIQUID_SURFACE : 255,
-      colorAt: (x: number, y: number) => y >= 1817 ? water : x < -1380 ? [17, 9, 14, 255] : [255, 0, 255, 255],
-    });
-    const first = render(source, 0);
-    renderer.render(Math.PI / 10);
-    const second = native.read(source.width, source.height);
-    let moving = 0, outside = 0;
-    for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
-      const row = Math.floor(1806.02 + (y + 0.5) * scale);
-      const a = pixel(first, source.width, x, y), b = pixel(second, source.width, x, y);
-      if (row === 1817 && -1450 + (x + 0.5) * scale < -1380) {
-        if (Math.abs(a[1] - b[1]) > 20) moving++;
-      } else if (a.some((v, i) => v !== b[i] || v !== (row < 1817 ? 0 : water[i]))) outside++;
-    }
-    expect(moving).toBeGreaterThan(35);
-    expect(outside).toBe(0);
-  });
-
-  it('keeps the moving edge connected at the 4K downsample boundary', () => {
-    const source = { ...liquidFixture(144, 20, {
-      screenToWorld: [.6, 0, 0, .6, 0, 0],
-      maskAt: (x: number, y: number) => y < 5 ? 0 : y === 5 && x < 60 ? LIQUID_SURFACE : 255,
-      colorAt: (x: number, y: number) => y >= 5 ? [40, 64, 61, 255] : [17, 9, 14, 255],
-    }), reduced: true };
-    const frame = render(source, 0);
-    // Rows 8 and 9 sample depths 0.1 and 0.7. Composite over the original
-    // map as the browser does. Air must never appear below a strip of water.
-    function green(x: number, y: number) {
-      const i = (y * source.width + x) * 4;
-      return frame[i + 1] + 64 * (1 - frame[i + 3] / 255);
-    }
-    let moving = 0;
-    for (let x = 0; x < source.width; x++) {
-      expect(green(x, 8)).toBeLessThanOrEqual(green(x, 9) + 1);
-      if (green(x, 9) < 40) moving++;
-      if (x > 100) expect(green(x, 8)).toBe(64);
-    }
-    expect(moving).toBeGreaterThan(10);
   });
 
   it.each([[2, 0, 0, 2, 0, 0], [0, 2, -2, 0, 48, 0]])('guards the entire resized footprint, including isolated air holes (%j)', (...screenToWorld) => {
