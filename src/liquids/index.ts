@@ -54,7 +54,7 @@ async function openMasks(viewer: any, inputs: LiquidMaskInputs, available: Promi
     if (signal.aborted || !fitsLiveWindow(initial)) return;
     const masks = provider = new LiquidMaskProvider(inputs);
     signal.addEventListener('abort', () => masks.destroy(), { once: true });
-    masks.warm();
+    masks.warm(initial);
     if (await available && !signal.aborted) {
       const bounds = view();
       if (bounds && fitsLiveWindow(bounds)) await masks.prepare(bounds, signal, undefined, true);

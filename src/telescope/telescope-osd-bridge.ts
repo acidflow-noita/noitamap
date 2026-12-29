@@ -21,7 +21,7 @@ import * as bootstrap from "../bootstrap";
 import { clearPortalAnimations, installPortalAnimations, prepareVisibleSuns } from "../portals";
 import { clearLiquidWobble, installLiquidWobble, prepareLiquidOpening } from "../liquids";
 import type { LiquidMaskInputs } from "../liquids/mask-provider";
-import { settleMaterials } from '../liquids/simulation/mode';
+import { materialPreview, settleMaterials } from '../liquids/simulation/mode';
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
 import { capturedWaterMap } from "../liquids/capture-identity";
 import { createDustAttribution, usesDustAnimation } from "../portals/attribution";
@@ -5399,6 +5399,12 @@ export async function renderGenerationResult(
   let hasPreview = false;
   const liquidInputs: LiquidMaskInputs = {
     capture: capturedWaterMap(result),
+    openingIdentity: !isDaily && !materialPreview && !result.dailySeed && result.worldCacheKey ? () => {
+      const config = sceneEdgePrefix(result);
+      if (config && currentGenerationId === generationId)
+        return { restore: restoreTerrain, key: JSON.stringify([result.worldCacheKey, result.seed,
+          result.parallelWorlds, capturedWaterMap(result), config]) };
+    } : undefined,
     baked: bakedDZIs ?? undefined,
     // A successful instant viewport owns the material renderer. Keep
     // placements and raw scene inputs lazy until a close camera needs them.

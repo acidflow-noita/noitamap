@@ -7,6 +7,7 @@ import type { BakedDziPlacement } from '../telescope/baked-dzi-loader';
 import type { MaskAsset } from './mask-worker';
 import type { LiveLiquidInput } from './live-source';
 import type { LiveMaskWindow } from './live-mask-window';
+import { primeMaterials, type OpeningIdentity, type OpeningMaterials } from './opening-cache';
 import { settleMaterials } from './simulation/mode';
 import type { DynamicMapName } from '../data_sources/tile_data';
 import { artifact as regularAsset, pools as regularPools } from './holy-mountain-water.json';
@@ -58,6 +59,7 @@ export interface LiquidMaskInputs {
   capture: DynamicMapName | null;
   baked?: readonly Pick<BakedDziPlacement, 'x' | 'width' | 'liquidMask'>[];
   generated?(): LiveLiquidInput | undefined;
+  openingIdentity?: OpeningIdentity;
   exclusions(bounds: MaskBounds): readonly MaskBounds[];
 }
 
@@ -101,6 +103,7 @@ function applyPools(pools: readonly MaskBounds[], bounds: MaskBounds, target: Ui
 export class LiquidMaskProvider {
   private worker?: LiquidMaskWorkerClient;
   private live?: LiveMaskWindow;
+  private opening?: OpeningMaterials;
   // Retain one uncut result. The first terrain paint needs material IDs
   // before markers exist. Animation masks must use the final marker cutouts.
   private settled?: { bounds: MaskBounds; coverage: MaskBounds; pixels: Uint8Array | null };
@@ -111,9 +114,11 @@ export class LiquidMaskProvider {
   private lastPrepareMs = 0;
   constructor(private inputs: LiquidMaskInputs) {}
 
-  warm() {
+  warm(view?: MaskBounds) {
     this.worker ??= takeOpeningWorker();
     void import('./live-mask-window').catch(() => {});
+    if (view && this.inputs.openingIdentity && settleMaterials && !this.inputs.baked?.length)
+      this.opening = primeMaterials(this.inputs.openingIdentity, windowFor(view, true).bounds);
   }
 
   readyFor(view: MaskBounds) {
@@ -242,10 +247,12 @@ export class LiquidMaskProvider {
         }
         // Keep every captured pool rectangle out of the simulation, including
         // dry holes. Restore its exact wet mask after any generated edits.
+        const initial = opening ? this.opening?.(bounds) : undefined;
+        this.opening = undefined;
         const live = await this.live?.read(bounds, signal, cells => {
           if (fixed) applyPools(pools, bounds, cells);
           return worker().settle(bounds, cells, signal);
-        }, opening);
+        }, opening, initial);
         signal.throwIfAborted();
         if (this.destroyed) return null;
         this.generatedPending = live === undefined;

@@ -3,12 +3,13 @@ import { WORLD_HEIGHT, WORLD_TOP } from '../telescope/terrain-metadata';
 import { createLiveLiquidSource, type LiveLiquidInput } from './live-source';
 import type { MaskBounds } from './mask-index';
 import type { PreviewFrame } from './simulation/settle';
+import type { OpeningMaterials, SavedWindow } from './opening-cache';
+import { MAX_OPENING_BLOCKS, packOpeningBlocks, unpackOpeningBlocks } from './opening-blocks';
 
 const BLOCK = 256;
-const CACHE_LIMIT = 64; // At most 4 MiB of unmasked pixels per active generation.
+const CACHE_LIMIT = MAX_OPENING_BLOCKS; // At most 4 MiB of unmasked pixels per active generation.
 type Source = Awaited<ReturnType<typeof createLiveLiquidSource>>;
 type Raster = Uint8Array | Uint16Array;
-type SavedWindow = { pages: Uint16Array; edits: number; wetBits: Uint8Array | null; bytes: number };
 const SAVED_BYTES = 4 * 1024 * 1024;
 const windowKey = (b: MaskBounds) => [b.x, b.y, b.width, b.height].join(',');
 
@@ -52,6 +53,7 @@ export class LiveMaskWindow {
   // Only a renderer accepting edits retains native codes. Dry blocks can contain
   // powders, so they share the same LRU eviction as wet blocks (8 MiB max).
   private codes?: Map<string, Uint16Array>;
+  private replay?: { bounds: MaskBounds; runs: Uint16Array };
   // Keep pages and the uncut wet mask together for this generation. Raw tiles alone would still
   // require running gravity again on every return to a recent camera.
   private saved = new Map<string, SavedWindow>();
@@ -79,8 +81,10 @@ export class LiveMaskWindow {
       this.savedBytes -= this.saved.get(oldest)!.bytes;
       this.saved.delete(oldest);
     }
-    this.saved.set(key, { pages: frame.pages, edits: frame.edits.length, wetBits: pixels && packWet(pixels), bytes });
+    const entry = { pages: frame.pages, edits: frame.edits.length, wetBits: pixels && packWet(pixels), bytes };
+    this.saved.set(key, entry);
     this.savedBytes += bytes;
+    return entry;
   }
 
   async clearPreview(signal: AbortSignal) {
@@ -94,7 +98,8 @@ export class LiveMaskWindow {
   }
 
   async read(bounds: MaskBounds, signal: AbortSignal,
-    settle: (cells: Uint16Array) => Promise<PreviewFrame | undefined>, opening = false): Promise<Uint8Array | null | undefined> {
+    settle: (cells: Uint16Array) => Promise<PreviewFrame | undefined>, opening = false,
+    initial?: ReturnType<OpeningMaterials>): Promise<Uint8Array | null | undefined> {
     this.settled = false;
     const check = () => {
       signal.throwIfAborted();
@@ -108,6 +113,13 @@ export class LiveMaskWindow {
     const { bounds: domain } = this.input;
     const { preview } = source;
     if (preview) {
+      this.codes ??= new Map();
+      // The first read owns an empty LRU. On an upload failure the
+      // ordinary path below rebuilds both pages and mask from live data.
+      if (opening && initial?.ready && !this.saved.size) {
+        this.saved.set(windowKey(bounds), initial.ready);
+        this.savedBytes = initial.ready.bytes;
+      }
       const key = windowKey(bounds), cached = this.saved.get(key);
       if (cached) {
         // A GPU upload can fail on context loss. Only expose its matching
@@ -120,6 +132,7 @@ export class LiveMaskWindow {
         check();
         this.saved.delete(key);
         if (applied) {
+          if (initial?.ready === cached) this.replay = { bounds, runs: initial.ready.runs };
           this.saved.set(key, cached);
           this.previewEdits = cached.edits;
           this.settled = true;
@@ -128,7 +141,13 @@ export class LiveMaskWindow {
         }
         this.savedBytes -= cached.bytes;
       }
-      this.codes ??= new Map();
+    }
+    if (this.replay) {
+      // The first new camera uses the same tile cache as a cold start.
+      // Defer expansion until then, keeping reloads and idle views small.
+      const blocks = unpackOpeningBlocks(this.replay.bounds, this.replay.runs);
+      this.replay = undefined;
+      if (blocks) { this.tiles = blocks.tiles; this.codes = blocks.codes; }
     }
     const cells = preview && new Uint16Array(bounds.width * bounds.height);
     let pixels: Uint8Array | null = null;
@@ -213,7 +232,20 @@ export class LiveMaskWindow {
         if (wet) pixels ??= new Uint8Array(bounds.width * bounds.height);
         if (pixels) pixels[word & 0x3fffff] = wet;
       }
-      if (applied && frame) this.remember(bounds, frame, pixels);
+      if (applied && frame) {
+        const saved = this.remember(bounds, frame, pixels);
+        if (initial && saved && !frame.partial && source.complete()) {
+          // Keep compression off the opening draw path. A fast pan or a
+          // reseed can evict the source blocks before this optional save.
+          const persist = () => {
+            if (this.disposed || !this.codes || this.input.current?.() === false) return;
+            const runs = packOpeningBlocks(bounds, this.tiles, this.codes);
+            if (runs) initial.save({ ...saved, runs });
+          };
+          if (typeof requestIdleCallback === 'function') requestIdleCallback(persist, { timeout: 500 });
+          else setTimeout(persist, 80);
+        }
+      }
     }
     return pixels;
   }
@@ -228,6 +260,7 @@ export class LiveMaskWindow {
 
   destroy() {
     this.disposed = true;
+    this.replay = undefined;
     this.tiles.clear(); this.codes?.clear();
     this.saved.clear(); this.savedBytes = 0;
     this.source = this.pending = undefined;
