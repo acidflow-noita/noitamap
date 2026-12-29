@@ -41,6 +41,9 @@ type Opening = {
   terrain?: { image: HTMLImageElement | HTMLCanvasElement; grid: NonNullable<Snapshot['grid']> };
 };
 const opening = new WeakMap<object, Opening>();
+// A successful F5 can finish presenting before the live saver attaches.
+// Carry only the verified camera identity across that handoff.
+const restored = new WeakMap<AbortSignal, { key: string; saved: number }>();
 // Keep just the key when layout invalidates a decoded image. The old
 // layers and object URLs are released immediately, even during a pan.
 const shifted = new WeakMap<object, string>();
@@ -212,7 +215,7 @@ function decodeCamera(key: string, target: HTMLCanvasElement, terrainOnly = fals
       if (image.naturalWidth !== width || image.naturalHeight !== height) throw Error('Invalid opening image dimensions');
       return image;
     }));
-    return { images, grid: entry.meta.grid };
+    return { images, grid: entry.meta.grid, saved: entry.saved };
   })().catch(() => { cancel(); return undefined; });
   return { key, images, cancel };
 }
@@ -302,6 +305,7 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
       container.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none;';
       container.append(images[0], surface ?? terrain, images[2]);
       osd.canvas.insertBefore(container, osd.overlaysContainer ?? null);
+      restored.set(signal, { key, saved: decoded.saved });
       performance.mark?.('noitamap.generated-view.restored');
     }
     if (surface && !container && grid) {
@@ -358,6 +362,11 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
   // A return to an exact position used to read back all three canvases
   // again. Remember only keys and timestamps from this live world.
   const recent = new Map<string, number>();
+  const shown = restored.get(signal);
+  if (shown) {
+    recent.set(shown.key, shown.saved);
+    restored.delete(signal);
+  }
   let awaitingFrame = false;
   const onFrame = () => {
     osd.removeHandler('update-viewport', onFrame);

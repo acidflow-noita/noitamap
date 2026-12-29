@@ -80,6 +80,28 @@ it('skips repeat encodes for an intact camera and writes again after eviction', 
   f.lifetime.abort();
 });
 
+it('reuses the exact image just shown on reload, but replaces an evicted one', async () => {
+  const original = fixture();
+  await original.save();
+  original.lifetime.abort();
+
+  const reload = fixture();
+  await reload.show();
+  expect(reload.imgs()).toHaveLength(3);
+  clearOpeningCamera(reload.osd);
+  await reload.save();
+  expect(reload.layers.top.toBlob).not.toHaveBeenCalled();
+  reload.lifetime.abort();
+
+  const evicted = fixture();
+  await evicted.show();
+  clearOpeningCamera(evicted.osd);
+  entries.clear();
+  await evicted.save();
+  expect(evicted.layers.top.toBlob).toHaveBeenCalledOnce();
+  evicted.lifetime.abort();
+});
+
 function pendingStep() {
   let finish!: () => void;
   const promise = new Promise<void>(resolve => { finish = resolve; });
