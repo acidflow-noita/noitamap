@@ -8,6 +8,7 @@ import { primeEntranceLookup } from './telescope/mines-entrance';
 import { previousTerrainSeed } from './opening-workers';
 import { canRestoreOpeningTerrain, openDailyView, clearOpeningCamera, saveOpeningCamera, openingKey } from './telescope/opening-camera';
 import { openingCameraQueue } from './telescope/opening-camera-queue';
+import { prewarmLiquidOpening } from './liquids';
 import { restingSurfaces } from './telescope/terrain-display';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
 import { releaseCpuTerrainWorkers } from './telescope/cpu-terrain-client';
@@ -697,6 +698,11 @@ async function runDynamicMapRequest(
       if (myToken !== generationToken) return null;
     } else {
     const instant = isInstantTerrainEnabled();
+    if (instant && !lightMode && !isDaily && !bakedData?.probe.baked) {
+      const osd = viewer.viewer ?? viewer;
+      const zoom = (!changingWorld && parseURL().pos?.zoom) || osd.viewport?.getZoom?.(true);
+      prewarmLiquidOpening(osd, zoom, signal);
+    }
     const worldIdentity = (started?: number) => instant ? JSON.stringify([
       telescopeCacheKey(cacheKey, true), seasonalRevision(sceneRevision, season), started ?? "legacy",
     ]) : undefined;

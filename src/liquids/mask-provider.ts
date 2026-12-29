@@ -18,6 +18,25 @@ const masks = {
 const BLOCK = 256;
 const MAX_LIVE_BLOCKS = 48; // At most 3 MiB for a settled view, including edge padding.
 
+// This spare has no view, seed or material inputs. Transfer ownership once,
+// or terminate it if a cancelled link never reaches the direct renderer.
+let takeSpare: (() => LiquidMaskWorkerClient) | undefined;
+export function warmOpeningWorker(signal: AbortSignal) {
+  if (signal.aborted || takeSpare) return;
+  const client = new LiquidMaskWorkerClient();
+  const take = () => {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', discard);
+    takeSpare = undefined;
+    return client;
+  };
+  const discard = () => take().destroy();
+  const timer = setTimeout(discard, 10000);
+  signal.addEventListener('abort', discard, { once: true });
+  takeSpare = take;
+  client.warm();
+}
+
 function aligned(view: MaskBounds, pad = 0) {
   const x = Math.floor((view.x - pad) / BLOCK) * BLOCK;
   const y = Math.floor((view.y - pad) / BLOCK) * BLOCK;
@@ -60,7 +79,8 @@ export class LiquidMaskProvider {
   constructor(private inputs: LiquidMaskInputs) {}
 
   warm() {
-    (this.worker ??= new LiquidMaskWorkerClient()).warm();
+    this.worker ??= takeSpare?.();
+    if (!this.worker) (this.worker = new LiquidMaskWorkerClient()).warm();
     void import('./live-mask-window').catch(() => {});
   }
 
