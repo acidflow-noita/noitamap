@@ -40,7 +40,7 @@ export function liquidBoundsOverlap(a: MaskBounds, b: MaskBounds) {
 // A cropped edge can turn into a false floor or cut a deposit in half.
 // Preserve up to 96 extra cells from the blocks already being read. Only
 // the worker sees this margin. Never add a block, cache page or texture row.
-export function liquidSupportWindow(bounds: MaskBounds) {
+function withinBlocks(bounds: MaskBounds) {
   const BLOCK = 256;
   const { x, y, width, height } = bounds;
   if (!(x % BLOCK || y % BLOCK || width % BLOCK || height % BLOCK)) return bounds;
@@ -54,6 +54,26 @@ export function liquidSupportWindow(bounds: MaskBounds) {
       return { x: left, y: top, width: right - left, height: bottom - top };
   }
   return bounds;
+}
+
+// A large pan can end just inside the next block. A cut across either
+// bank then changes the surface even before that block is displayed.
+// Widen the worker's input only. Bound the extra reads to one column per
+// side, with the existing pack size, batch and resident cache limits.
+export function liquidSupportWindow(bounds: MaskBounds) {
+  const BLOCK = 256;
+  const base = withinBlocks(bounds);
+  if (base === bounds || bounds.width * bounds.height < 2_000_000) return base;
+  // At most 11 by 6 blocks for a typical diagonal pan. The two
+  // extra blocks can be transient, the live cache stays at 64.
+  const rows = Math.ceil((base.y + base.height) / BLOCK) - Math.floor(base.y / BLOCK);
+  for (const pad of [192, 160]) {
+    const x = bounds.x - pad, width = bounds.width + 2 * pad;
+    const cols = Math.ceil((x + width) / BLOCK) - Math.floor(x / BLOCK);
+    if (cols * rows <= 11 * 6 && (width + 2) * (base.height + 2) <= 0x400000)
+      return { ...base, x, width };
+  }
+  return base;
 }
 
 // Direct drags have no future OSD destination. Request a strip ahead of

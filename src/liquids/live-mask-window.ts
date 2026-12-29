@@ -42,6 +42,7 @@ function copyBlock(target: Raster, block: Raster, bounds: MaskBounds, x: number,
   const dx = x - bounds.x, dy = y - bounds.y;
   const left = Math.max(0, -dx), right = Math.min(BLOCK, bounds.width - dx);
   const top = Math.max(0, -dy), bottom = Math.min(BLOCK, bounds.height - dy);
+  if (right <= left || top >= bottom) return;
   let at = (dy + top) * bounds.width + dx + left;
   for (let row = top; row < bottom; row++, at += bounds.width)
     target.set(block.subarray(row * BLOCK + left, row * BLOCK + right), at);
@@ -178,12 +179,13 @@ export class LiveMaskWindow {
     const cells = preview && new Uint16Array(support.width * support.height);
     let pixels: Uint8Array | null = null;
     const copy = (x: number, y: number, tile: Uint8Array | null, codes?: Uint16Array) => {
-      if (tile) copyBlock(pixels ??= new Uint8Array(bounds.width * bounds.height), tile, bounds, x, y);
+      if (tile && x + BLOCK > bounds.x && x < bounds.x + bounds.width)
+        copyBlock(pixels ??= new Uint8Array(bounds.width * bounds.height), tile, bounds, x, y);
       if (codes && cells) copyBlock(cells, codes, support, x, y);
     };
     let missing: MaskBounds[] = [];
-    for (let y = Math.floor(bounds.y / BLOCK) * BLOCK; y < bounds.y + bounds.height; y += BLOCK)
-      for (let x = Math.floor(bounds.x / BLOCK) * BLOCK; x < bounds.x + bounds.width; x += BLOCK) {
+    for (let y = Math.floor(support.y / BLOCK) * BLOCK; y < support.y + support.height; y += BLOCK)
+      for (let x = Math.floor(support.x / BLOCK) * BLOCK; x < support.x + support.width; x += BLOCK) {
         if (domain && (x < domain.x || x >= domain.x + domain.width || y < domain.y || y >= domain.y + domain.height)) continue;
         const key = x + ',' + y, tile = this.tiles.get(key);
         if (tile === undefined) missing.push({ x, y, width: BLOCK, height: BLOCK });
@@ -222,6 +224,12 @@ export class LiveMaskWindow {
       check();
       if (!ready) return undefined;
       for (const { bounds: { x, y }, pixels: block, cells: codes } of blocks) {
+        // Do not evict an opening block needed for the saved scene in
+        // favor of a column used only by the solver.
+        if (opening && (x + BLOCK <= bounds.x || x >= bounds.x + bounds.width)) {
+          if (cells && codes) copyBlock(cells, codes, support, x, y);
+          continue;
+        }
         const tile = block.includes(255) ? block : null;
         const key = x + ',' + y;
         this.tiles.set(key, tile);

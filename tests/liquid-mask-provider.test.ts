@@ -314,6 +314,28 @@ describe('generated liquid windows', () => {
     live.destroy();
     expect(live.restoreFor(area, { bounds: area, coverage: area })).toBeUndefined();
   });
+  it('reads a pool across the last block without copying its offscreen mask onto the next row', async () => {
+    const preview = async () => true;
+    const paintBlocks = async (blocks: (Block & { cells: Uint16Array })[]) => {
+      expect(blocks.length).toBeLessThanOrEqual(16);
+      for (const block of blocks) if (block.bounds.x >= 1024) {
+        block.pixels.fill(255); block.cells.fill(71);
+      }
+      return true;
+    };
+    io.live.mockResolvedValue({ preview, paintBlocks, stats: () => ({}) });
+    const live = new LiveMaskWindow({ ...generated(), preview });
+    const area = { x: -1328, y: 1344, width: 2304, height: 1296 };
+    const settle = vi.fn(async (cells: Uint16Array, support: typeof area) => {
+      expect((support.width + 2) * (support.height + 2)).toBeLessThanOrEqual(1 << 22);
+      expect(cells[(1807 - support.y) * support.width + 1151 - support.x]).toBe(71);
+      return { pages: Uint16Array.of(1), edits: new Uint32Array() };
+    });
+    expect(await live.read(area, new AbortController().signal, settle)).toBeNull();
+    expect(settle).toHaveBeenCalledOnce();
+    expect(live.stats().cachedBlocks).toBe(64);
+    live.destroy();
+  });
   it('keeps a wide center separate from a close-up with the same grid and an offscreen spill', async () => {
     io.solving = true;
     io.live.mockResolvedValue({ preview: async () => true, paintBlocks: async () => true, stats: () => ({}) });
