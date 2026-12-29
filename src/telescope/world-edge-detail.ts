@@ -480,9 +480,10 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     const top = Math.floor(Math.max(bounds.top, area.top) / span) * span;
     const right = Math.min(area.right, bounds.right), bottom = Math.min(area.bottom, bounds.bottom);
     if (left >= right || top >= bottom) return false;
-    // After a long session a close-up must cost only the visible patches.
-    // On the first wide view the sparse resident inventory is smaller.
-    if (Math.ceil((right - left) / span) * Math.ceil((bottom - top) / span) < entries.size) {
+    // Fractional scaling blends adjacent patch borders. Always paint in
+    // world order, even when the cache fills in a different order mid-pan.
+    // A count-only query can still scan a smaller sparse inventory.
+    if (draw || Math.ceil((right - left) / span) * Math.ceil((bottom - top) / span) < entries.size) {
       for (let y = top; y < bottom; y += span) for (let x = left; x < right; x += span) {
         const key = x + ',' + y, piece = entries.get(key);
         if (!piece) continue;
@@ -490,11 +491,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         else if (budget-- === 0) return true;
       }
     } else {
-      for (const [key, piece] of entries) if (piece.x < right && piece.x + span > area.left &&
-        piece.y < bottom && piece.y + span > area.top) {
-        if (draw) draw(piece, key);
-        else if (budget-- === 0) return true;
-      }
+      for (const piece of entries.values()) if (piece.x < right && piece.x + span > area.left &&
+        piece.y < bottom && piece.y + span > area.top && budget-- === 0) return true;
     }
     return false;
   }

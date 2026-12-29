@@ -123,6 +123,10 @@ it('shares overlapping reads across pans and paints a ready strip while the othe
   detail.viewport(ctx as any, region, 1, -256, 0);
   expect(detail.ready(area, 512, 512, true)).toBe(true);
   for (const x of [1, 257]) expect([...ctx.getImageData(x, 1, 1, 1).data]).toEqual([12, 34, 56, 255]);
+  // The right patch arrived first. Its filtered border must still draw last.
+  const order: number[] = [];
+  detail.viewport(ctx as any, region, .9, -256, 0, (_, x) => order.push(x));
+  expect(order).toEqual([0, 256]);
   detail.dispose();
 });
 
