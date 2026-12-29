@@ -11,6 +11,7 @@ vi.mock('../src/liquids/mask-worker-client', () => ({ LiquidMaskWorkerClient: cl
 vi.mock('../src/liquids/live-source', () => ({ createLiveLiquidSource: io.live }));
 import { LiquidMaskProvider } from '../src/liquids/mask-provider';
 import { LiveMaskWindow } from '../src/liquids/live-mask-window';
+import { packOpeningBlocks, unpackOpeningBlocks } from '../src/liquids/opening-blocks';
 
 const water = new LiquidMaskIndex(decodeLiquidMask(gunzipSync(readFileSync(
   new URL('../src/liquids/assets/holy-mountain-water.bin.gz', import.meta.url)))));
@@ -141,6 +142,23 @@ describe('Holy Mountain water source', () => {
 });
 
 describe('generated liquid windows', () => {
+  it('restores whole source blocks for a partial crop, or rejects the entire bad record', () => {
+    const b = { x: -16, y: 0, width: 32, height: 256 };
+    const cells = new Uint16Array(256 * 256).fill(1023), mask = new Uint8Array(cells.length);
+    cells.fill(1022, 31, 64);
+    cells[0] = 0; mask[0] = mask[63] = mask[65535] = 255;
+    const codes = new Map([['-256,0', cells], ['0,0', new Uint16Array(cells.length)]]);
+    const tiles = new Map([['-256,0', mask], ['0,0', null]]);
+    const runs = packOpeningBlocks(b, tiles, codes)!;
+    const restored = unpackOpeningBlocks(b, runs)!;
+    for (const [key, data] of codes) expect(restored.codes.get(key)?.every((v, i) => v === data[i])).toBe(true);
+    expect(restored.tiles.get('-256,0')?.every((v, i) => v === mask[i])).toBe(true);
+    expect(restored.tiles.get('0,0')).toBeNull();
+    expect(unpackOpeningBlocks(b, runs.subarray(1))).toBeUndefined();
+    tiles.delete('0,0');
+    expect(packOpeningBlocks(b, tiles, codes)).toBeUndefined();
+  });
+
   const generated = () => ({ seed: 1152407443, scenes: [], loadScene: vi.fn() });
   const camera = { x: -430, y: 1909, width: 850, height: 436 };
   type Block = { bounds: typeof view; pixels: Uint8Array };
