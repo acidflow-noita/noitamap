@@ -179,7 +179,8 @@ describe('generated liquid windows', () => {
     io.live.mockResolvedValue({ preview: async () => true, paintBlocks: async () => true, stats: () => ({}) });
     io.settle.mockResolvedValue(undefined);
     const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [],
-      labFloors: [{ x: -2560, y: 1024, chunk: 16 * 70 + 30 }],
+      labFloors: [{ x: -2560, y: 1024, chunk: 16 * 70 + 30 },
+        { x: -3584, y: 1024, chunk: 16 * 70 + 28, sourceY: 0 }],
       liveBasins: new Map([['0,4568', { x: 0, y: 4568, width: 512, height: 300, name: 'altar', key: 'temple/altar_top' }]]) });
     await provider.prepare({ x: -2200, y: 1010, width: 120, height: 63 }, new AbortController().signal);
     const [b] = io.settle.mock.calls[0];
@@ -191,6 +192,12 @@ describe('generated liquid windows', () => {
     const [lower] = io.settle.mock.calls.at(-1)!;
     expect(provider.readyFor({ x: -2200, y: 1010, width: 120, height: 63 })).toBe(true);
     expect(lower.y).toBe(512);
+
+    // A second row of lab above the viewport can feed the same pool.
+    await provider.prepare({ x: -3916, y: 496, width: 1001, height: 516 }, new AbortController().signal);
+    const [tall] = io.settle.mock.calls.at(-1)!;
+    expect(tall.y).toBe(0);
+    expect(tall.y + tall.height).toBeGreaterThan(1066);
 
     // A narrow view normally ends at x=512. The feeder on the other
     // side of that boundary still drains into the visible bowl.

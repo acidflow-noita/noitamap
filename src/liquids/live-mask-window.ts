@@ -117,7 +117,8 @@ export class LiveMaskWindow {
 
   async read(bounds: MaskBounds, signal: AbortSignal,
     settle: (cells: Uint16Array) => Promise<PreviewFrame | undefined>, opening = false,
-    initial?: ReturnType<OpeningMaterials>, coverage = bounds, activate?: Promise<void>): Promise<Uint8Array | null | undefined> {
+    initial?: ReturnType<OpeningMaterials>, coverage = bounds, activate?: Promise<void>,
+    captured?: Promise<Uint8Array> | null): Promise<Uint8Array | null | undefined> {
     this.settled = false;
     const check = () => {
       signal.throwIfAborted();
@@ -140,6 +141,7 @@ export class LiveMaskWindow {
       }
       const key = windowKey(bounds), entry = this.saved.get(key);
       if (entry) {
+        if (captured) { await captured; check(); }
         if (activate) { await activate; check(); }
         const cached = entry.frame;
         // A GPU upload can fail on context loss. Only expose its matching
@@ -233,6 +235,7 @@ export class LiveMaskWindow {
       }
     }
     if (cells && preview) {
+      if (captured) { await captured; check(); }
       // A still pool can have a light field without any position edits.
       // Only a successful page upload can move the wet mask.
       let frame: PreviewFrame | undefined;

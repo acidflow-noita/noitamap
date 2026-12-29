@@ -2,7 +2,7 @@
 // Below the Abandoned Lab, the Regular capture starts dense rock exactly
 // on the 512-cell grid. Reconstruct only the strip the lab can reach.
 export const LAB_FLOOR_ROWS = 42;
-export type LabFloor = { x: number; y: number; chunk: number; waterCave?: boolean };
+export type LabFloor = { x: number; y: number; chunk: number; sourceY?: number; waterCave?: boolean };
 
 export function labFloors(pixels: Uint32Array, worlds: readonly number[],
   config: Record<string, { color: number }>): LabFloor[] {
@@ -20,8 +20,12 @@ export function labFloors(pixels: Uint32Array, worlds: readonly number[],
       (pixels[chunk - width - 1] & 0xffffff) === lab;
     if (above !== lab && !waterCave) continue;
     const y = (Math.floor(chunk / width) - 14) * 512;
+    // One lab can occupy two vertical chunks. Use its actual upstream
+    // row, including the lab next to a Water Cave corner.
+    const upstream = chunk - width * 2 - (waterCave ? 1 : 0);
+    const sourceY = y - (upstream >= 0 && (pixels[upstream] & 0xffffff) === lab ? 1024 : 512);
     for (const pw of worlds)
-      floors.push({ x: (chunk % width - width / 2 + pw * width) * 512, y, chunk, waterCave });
+      floors.push({ x: (chunk % width - width / 2 + pw * width) * 512, y, chunk, sourceY, waterCave });
   }
   return floors;
 }

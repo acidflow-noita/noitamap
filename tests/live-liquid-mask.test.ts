@@ -137,7 +137,7 @@ describe("live liquid occupancy from real scene material grids", () => {
 
   it("reads the lab floor down to the last displaced row and leaves stamped parallel walls untouched", async () => {
     const pixels = new Uint32Array(70 * 48), chunk = 16 * 70 + 30;
-    pixels[chunk - 70] = GENERATOR_CONFIG.liquidcave.color;
+    pixels[chunk - 140] = pixels[chunk - 70] = GENERATOR_CONFIG.liquidcave.color;
     pixels[chunk] = pixels[chunk + 1] = GENERATOR_CONFIG.solid_wall.color;
     pixels[chunk - 69] = GENERATOR_CONFIG.watercave.color;
     const floors = labFloors(pixels, [-1, 0, 1], GENERATOR_CONFIG);
@@ -145,7 +145,7 @@ describe("live liquid occupancy from real scene material grids", () => {
     expect(activeLabFloors(floors, owners, [])).toHaveLength(0);
     owners[chunk - 70] = owners[chunk - 69] = 0;
     const cave = { x: -2048, y: 0, width: 512, height: 1139 };
-    expect(activeLabFloors(floors, owners, [cave]).filter(f => f.waterCave)).toMatchObject([{ x: -2048, y: 1024 }]);
+    expect(activeLabFloors(floors, owners, [cave]).filter(f => f.waterCave)).toMatchObject([{ x: -2048, y: 1024, sourceY: 0 }]);
     clip.owners[1] = { width: 70, owners };
     clip.labFloors = activeLabFloors(floors, owners, [{ ...floors[0], width: 1, height: 1 }]);
     expect(clip.labFloors.map((f: { x: number }) => f.x)).toEqual([-2560, 35840 - 2560]);

@@ -37,6 +37,10 @@ export function fitsLiveWindow(view: MaskBounds) {
   return width * height <= MAX_LIVE_PIXELS;
 }
 
+function fitsMeasurement(area: MaskBounds, outer = aligned(area)) {
+  return (area.width + 2) * (area.height + 2) <= 3_000_000 && outer.width * outer.height <= 64 * BLOCK * BLOCK;
+}
+
 // Keep offscreen support for pools and piles. A 4K viewport can fit in the
 // solver yet exceed its budget when rounded out to full GPU read blocks.
 // Trim the assembly to page boundaries, keeping the original tiles reusable.
@@ -46,7 +50,7 @@ function measuredWindow(view: MaskBounds) {
     if (outer.width * outer.height > 64 * BLOCK * BLOCK) continue;
     for (const step of [BLOCK, 64, 16]) {
       const bounds = step === BLOCK ? outer : aligned(view, pad, step);
-      if ((bounds.width + 2) * (bounds.height + 2) <= 3_000_000) {
+      if (fitsMeasurement(bounds, outer)) {
         return { focus: view, bounds, coverage: { x: bounds.x + pad, y: bounds.y + pad,
           width: bounds.width - pad * 2, height: bounds.height - pad * 2 } };
       }
@@ -69,11 +73,14 @@ function includeSpillSources(sample: NonNullable<ReturnType<typeof measuredWindo
   if (!sources?.labFloors?.length && !sources?.liveBasins?.size) return sample;
   const { coverage, bounds, focus } = sample;
   let left = bounds.x, right = left + bounds.width, top = bounds.y, bottom = top + bounds.height;
+  let upstream = top, feedBottom = focus.y + focus.height;
   for (const floor of sources.labFloors ?? []) {
+    const source = floor.sourceY ?? floor.y - 512;
     if (floor.x >= coverage.x + coverage.width || coverage.x >= floor.x + 512 ||
-        floor.y - 512 >= coverage.y + coverage.height || coverage.y >= floor.y + LAB_FLOOR_ROWS) continue;
+        source >= coverage.y + coverage.height || coverage.y >= floor.y + LAB_FLOOR_ROWS) continue;
+    upstream = Math.min(upstream, source);
     top = Math.min(top, floor.y - 512);
-    bottom = Math.max(bottom, floor.y + BLOCK);
+    feedBottom = Math.max(feedBottom, floor.y + BLOCK);
     left = Math.min(left, floor.x - (floor.waterCave ? 512 : 0));
     right = Math.max(right, floor.x + 512);
   }
@@ -100,18 +107,26 @@ function includeSpillSources(sample: NonNullable<ReturnType<typeof measuredWindo
       left = Math.min(left, room.x - BLOCK);
       right = Math.max(right, room.x + 512 + BLOCK);
       top = Math.min(top, y - BLOCK);
-      bottom = Math.max(bottom, y + BLOCK);
+      feedBottom = Math.max(feedBottom, y + BLOCK);
     }
+  }
+  // Prefer a full upstream column over spare padding. A clipped source
+  // can otherwise make a settled pool disappear during an overlapping pan.
+  bottom = Math.max(bottom, feedBottom);
+  if (upstream < top) {
+    const full = { x: left, y: upstream, width: right - left, height: bottom - upstream };
+    if (fitsMeasurement(full)) return { ...sample, bounds: full };
+    const vertical = { ...bounds, y: upstream, height: full.height };
+    if (fitsMeasurement(vertical)) return { ...sample, bounds: vertical };
+    const compact = aligned(focus, 64, 16);
+    const area = { ...compact, y: upstream, height: Math.max(feedBottom, compact.y + compact.height) - upstream };
+    if (fitsMeasurement(area)) return { focus, bounds: area, coverage: focus };
   }
   const height = bottom - top;
   if (left === bounds.x && right === left + bounds.width && height === bounds.height) return sample;
-  // Prioritize gravity over lateral padding in wide views. Keep the existing
-  // limits on both solver cells and complete GPU readback blocks.
-  for (const area of [{ x: left, y: top, width: right - left, height }, { ...bounds, y: top, height }]) {
-    const outer = aligned(area);
-    if ((area.width + 2) * (area.height + 2) <= 3_000_000 && outer.width * outer.height <= 64 * BLOCK * BLOCK)
-      return { ...sample, bounds: area };
-  }
+  // Prefer gravity to lateral padding when the full extension won't fit.
+  for (const area of [{ x: left, y: top, width: right - left, height }, { ...bounds, y: top, height }])
+    if (fitsMeasurement(area)) return { ...sample, bounds: area };
   return sample;
 }
 
@@ -347,13 +362,16 @@ export class LiquidMaskProvider {
     }
     if (!generated && !pools.length && !supplemental) return null;
     const worker = () => this.worker ??= new LiquidMaskWorkerClient();
-    const fixed = asset && pools.length ? await worker().paint(bounds,
+    // During navigation the worker can paint the authoritative mask while
+    // the GPU reads new terrain. Join before settlement or a cached upload.
+    const painting = asset && pools.length ? worker().paint(bounds,
       [{ url: asset.url, bytes: asset.artifact.bytes, sha256: asset.artifact.sha256 }], signal) : null;
+    const initialMask = generated && this.live && !opening ? null : await painting;
     signal.throwIfAborted();
-    let pixels = fixed;
+    let pixels = initialMask;
     if (generated) {
-      if (!opening && fixed && onProgress && !this.live) {
-        const partial = await worker().crop(bounds, fixed.slice(), this.inputs.exclusions(bounds), signal);
+      if (!opening && initialMask && onProgress && !this.live) {
+        const partial = await worker().crop(bounds, initialMask.slice(), this.inputs.exclusions(bounds), signal);
         signal.throwIfAborted();
         if (this.destroyed) return null;
         if (partial) onProgress({ ...partial, complete: false });
@@ -370,22 +388,26 @@ export class LiquidMaskProvider {
         // dry holes. Restore its exact wet mask after any generated edits.
         const initial = opening ? this.opening?.(bounds) : undefined;
         this.opening = undefined;
-        const live = await this.live?.read(bounds, signal, cells => {
-          if (fixed) applyPools(pools, bounds, cells);
+        const reading = this.live?.read(bounds, signal, cells => {
+          if (painting) applyPools(pools, bounds, cells);
           return worker().settle(bounds, cells, signal);
-        }, opening, initial, coverage, activate);
+        }, opening, initial, coverage, activate, painting);
+        const [live, captured] = await Promise.all([reading, painting]);
+        pixels = captured;
         signal.throwIfAborted();
         if (this.destroyed) return null;
         this.generatedPending = live === undefined;
         if (live) {
-          pixels = fixed ? live.slice() : live;
-          if (fixed) applyPools(pools, bounds, pixels, fixed);
+          pixels = captured ? live.slice() : live;
+          if (captured) applyPools(pools, bounds, pixels, captured);
         }
       } catch (error) {
         signal.throwIfAborted();
         if (this.destroyed || (error as Error)?.name === 'AbortError') return null;
         // A missing optional GPU read must leave captured water usable.
-        if (!fixed && !supplemental) throw error;
+        pixels = await painting;
+        signal.throwIfAborted();
+        if (!pixels && !supplemental) throw error;
         this.generatedPending = true;
       }
     }
