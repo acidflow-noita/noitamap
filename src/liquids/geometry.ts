@@ -61,7 +61,7 @@ export function liquidDragWindow(previous: MaskBounds | undefined, current: Mask
   // before giving up the lead on every input and restarting the same work.
   for (const frames of [5, 4, 3, 2]) {
     const ahead = expand(frames, 1024);
-    if (fits(ahead)) return { view: ahead, needed: expand(Math.ceil(frames * .58), 672) };
+    if (fits(ahead)) return { view: ahead, needed: expand(Math.max(2, frames - 1), 672) };
   }
   return { view: current, needed: current };
 }

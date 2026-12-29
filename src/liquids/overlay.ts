@@ -238,7 +238,12 @@ export class LiquidOverlay {
         ((!this.knownMask && this.state === 'no-visible-liquids') || !this.enabled || this.media?.matches));
       if (this.preparing) {
         const pending = this.pendingCoverage;
-        if (pending && (liquidBoundsContain(pending, target) ||
+        // A finished material pass can still be cropping the previous
+        // refraction image. During a sustained drag, give the next read
+        // priority once that image will no longer cover the lead.
+        const advance = needed !== target && pending && !liquidBoundsContain(pending, needed) &&
+          this.preparingBounds && this.provider.readyFor?.(this.preparingBounds);
+        if (!advance && pending && (liquidBoundsContain(pending, target) ||
             liquidBoundsContain(pending, this.provider.navigationWindow!(target).focus))) {
           if (this.releasePreview) {
             if (landing || !covered(current)) {
