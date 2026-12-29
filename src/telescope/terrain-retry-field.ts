@@ -146,12 +146,24 @@ export function bakeTerrainRetries({ renderer, field, activate }: BakeOptions): 
       activate(plane);
       renderer.begin(width, height, 1, true, false, true);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
-      for (const location of [0, 1]) {
-        gl.enableVertexAttribArray(location);
-        gl.vertexAttribPointer(location, location === 0 ? 4 : 3, gl.FLOAT, false, 28, location === 0 ? 0 : 16);
-        gl.vertexAttribDivisor(location, 1);
-      }
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, data.length / 7);
+      const draw = (first: number, end: number, points: number) => {
+        if (end === first) return;
+        for (const location of [0, 1]) {
+          gl.enableVertexAttribArray(location);
+          gl.vertexAttribPointer(location, location === 0 ? 4 : 3, gl.FLOAT, false, 28,
+            first * 4 + (location === 0 ? 0 : 16));
+          gl.vertexAttribDivisor(location, 1);
+        }
+        gl.drawArraysInstanced(points ? gl.POINTS : gl.TRIANGLE_STRIP, 0, points || 4, (end - first) / 7);
+      };
+      if (u.u_pointRect) {
+        // retryPlan emits full mine tiles first, then single liquid rows.
+        // Keep both in the existing buffer and change the attribute offset.
+        let firstRow = 0;
+        while (firstRow < data.length && data[firstRow + 3] === 512) firstRow += 7;
+        draw(0, firstRow, 512 * 512);
+        draw(firstRow, data.length, 512);
+      } else draw(0, data.length, 0);
     }
     gl.uniform1i(u.u_retryBake, 0);
     if (gl.getError() || gl.isContextLost()) throw Error('Terrain support draw failed');

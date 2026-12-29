@@ -2,6 +2,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { terrainShaderBitsPlugin } from '../build_scripts/vite-terrain-shaders';
 import { retryVertex, singleEvaluation } from '../src/telescope/terrain-retry-shader';
+import { terrainPointShader } from '../src/telescope/terrain-point-shader';
+import { previewShader } from '../src/liquids/simulation/pages';
 
 async function shaderModule() {
   const plugin = terrainShaderBitsPlugin(resolve('lib/noita-telescope-vm/js')) as any;
@@ -12,6 +14,19 @@ async function shaderModule() {
 }
 
 describe('direct terrain shader', () => {
+  it('keeps one pixel per point and preserves material IDs before display edits', async () => {
+    const base = singleEvaluation((await shaderModule()).TERRAIN_FS);
+    for (const source of [base, previewShader(base)]) {
+      const { vertex, fragment } = terrainPointShader(source);
+      expect(vertex).toContain('gl_PointSize = 1.0;');
+      expect(vertex).not.toContain('gl_FragCoord');
+      expect(vertex).toContain('floatBitsToUint(density)');
+      expect(fragment).toContain('uintBitsToFloat(v_cell.x)');
+      expect(fragment).toContain('int code = mat + 1;');
+      if (source !== base) expect(fragment.indexOf('ivec2 localCell')).toBeGreaterThan(fragment.indexOf('int code = mat + 1;'));
+    }
+  });
+
   it('preserves the original camera, output modes and fragment sampler budget', async () => {
     const { TERRAIN_FS: source, TERRAIN_VS: vertex } = await shaderModule();
     const shader = singleEvaluation(source);

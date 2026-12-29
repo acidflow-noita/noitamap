@@ -22,6 +22,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { drawTerrainRect } from './terrain-point-draw';
 import { TERRAIN_FS, TERRAIN_VS } from 'virtual:instant-terrain-shaders';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-metadata';
 import { createTerrainWebGL2Context } from './terrain-shader-prewarm';
@@ -307,7 +308,7 @@ export class GLTerrainRenderer {
     if (this.uniforms.u_retryTex) this.ensureTerrainSpan(x + (view.sampleOffsetX ?? 0) / camZ, width / camZ);
     const u = this.uniforms;
     const ix = Math.floor(x), iy = Math.floor(y), vx = target?.x ?? 0, vy = target?.y ?? 0;
-    gl.viewport(vx, vy, width, height);
+    if (target) gl.viewport(vx, vy, width, height);
     if (!target) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     this.begin(width, height, camZ, !!view.edgeNoise, !!view.materialTextures, !!view.engineTerrain);
     gl.uniform2i(u.u_originInt, ix, iy);
@@ -315,7 +316,7 @@ export class GLTerrainRenderer {
     gl.uniform2i(u.u_vpOrigin, vx - (view.sampleOffsetX ?? 0), vy + (view.sampleOffsetY ?? 0));
     gl.uniform1i(u.u_materialIdOut, 0);
     if (target) target.draw();
-    else gl.drawArrays(gl.TRIANGLES, 0, 3);
+    else drawTerrainRect(gl, u.u_pointRect, vx, vy, width, height);
     return canvas;
   }
 
@@ -332,10 +333,9 @@ export class GLTerrainRenderer {
           gl.uniform1i(u.u_materialIdOut, 1);
           active = true;
         }
-        gl.viewport(vx, vy, rect.w, rect.h);
         gl.uniform2i(u.u_vpOrigin, vx, vy);
         gl.uniform2i(u.u_originInt, rect.x0, rect.y0);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        drawTerrainRect(gl, u.u_pointRect, vx, vy, rect.w, rect.h);
       }, current, this.pending);
     } finally {
       if (active) {

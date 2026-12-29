@@ -1,3 +1,4 @@
+import { terrainPointShader } from "./terrain-point-shader";
 import { retryVertex, singleEvaluation } from "./terrain-retry-shader";
 import { materialPreview } from '../liquids/simulation/mode';
 import { TERRAIN_FS, TERRAIN_VS } from "virtual:instant-terrain-shaders";
@@ -77,7 +78,7 @@ export function prewarmTerrainShader(renderer: any): Promise<void> {
   return warm;
 }
 
-async function warmShader(renderer: any, direct: boolean): Promise<void> {
+async function warmShader(renderer: any, direct: boolean, allowPoints = true): Promise<void> {
   if (!initializeTerrainContext(renderer))
     throw new Error(renderer.failed || "WebGL2 unavailable");
   const gl = renderer.gl;
@@ -91,20 +92,26 @@ async function warmShader(renderer: any, direct: boolean): Promise<void> {
     gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096;
   const started = performance.now();
   const program = gl.createProgram();
+  let points = false;
   try {
     // We only arrive here on a new or restored context without a program.
-    const vertex = sparse ? retryVertex(TERRAIN_VS) : TERRAIN_VS;
+    let vertex = sparse ? retryVertex(TERRAIN_VS) : TERRAIN_VS;
     let fragment = sparse ? singleEvaluation(TERRAIN_FS, chromium) : TERRAIN_FS;
     if (direct && materialPreview === 'settled') {
       const { previewShader } = await import('../liquids/simulation/pages');
       fragment = previewShader(fragment);
+    }
+    if (sparse && !chromium && allowPoints) {
+      points = true;
+      ({ vertex, fragment } = terrainPointShader(fragment));
     }
     await linkTerrainProgram(gl, program, vertex, fragment, { initializeCanvas: true });
     const uniforms: Record<string, any> = {};
     for (const match of (sparse ? vertex + "\n" + fragment : fragment).matchAll(
       /uniform\s+(?:(?:highp|mediump|lowp)\s+)?\w+\s+(\w+)\s*;/g,
     ))
-      uniforms[match[1]] = gl.getUniformLocation(program, match[1]);
+      if (!(match[1] in uniforms)) uniforms[match[1]] = gl.getUniformLocation(program, match[1]);
+    if (points && !uniforms.u_pointRect) throw new Error("Terrain point uniform unavailable");
     const error = gl.getError();
     if (error)
       throw new Error(`Terrain shader warmup failed: 0x${error.toString(16)}`);
@@ -117,7 +124,9 @@ async function warmShader(renderer: any, direct: boolean): Promise<void> {
     renderer.shaderWarmupMs = performance.now() - started;
   } catch (error) {
     gl.deleteProgram(program);
-    if (sparse && !gl.isContextLost()) return warmShader(renderer, false);
+    // Try the existing sparse triangle program first when the alternate
+    // point path is unavailable. Retain the ordinary fallback as well.
+    if (sparse && !gl.isContextLost()) return warmShader(renderer, points, false);
     throw error;
   }
 }

@@ -1,3 +1,4 @@
+import { drawTerrainRect } from './terrain-point-draw';
 import { clippingPart } from './viewport-clipping-key';
 import { TerrainFrameCache } from './terrain-frame-cache';
 import { preparedWorldPart, readWorldPart, saveWorldParts } from "./prepared-world-cache";
@@ -396,7 +397,17 @@ export async function createGPUViewportCompositor(
         if (!rectangles.length) continue;
         resources.setPlane(plane);
         const bufferY = frameHeight - row - offsetY - view.height;
-        const draw = () => drawRects(rectangles, bufferY + view.height);
+        const draw = () => {
+          const pointRect = renderer.uniforms?.u_pointRect;
+          if (!pointRect) return drawRects(rectangles, bufferY + view.height);
+          // Vertex evaluation runs before scissor rejection. Submit only
+          // owned cells and preserve the original pixel sampling origin.
+          try {
+            for (const rect of rectangles)
+              drawTerrainRect(gl, pointRect, rect.x, bufferY + view.height - rect.y - rect.height,
+                rect.width, rect.height);
+          } finally { gl.viewport(0, bufferY, view.width, view.height); }
+        };
         if (!resources.render({ ...view, target: { x: 0, y: bufferY, draw } })) throw new Error('GPU terrain draw unavailable');
       }
     }

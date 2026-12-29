@@ -1,3 +1,5 @@
+import { drawTerrainRect } from './terrain-point-draw';
+
 // Check the linked program itself. Different GPU compilers may still
 // choose different floating-point contractions after removing the loop.
 // Recheck on context restoration. No adapter identity or persistent state.
@@ -95,11 +97,10 @@ export function checkTerrainArithmetic(renderer: ProbeRenderer) {
     gl.uniform2f(u.u_originFrac, 0, 0);
     for (let i = 0; i < count; i++) {
       const [x, y] = witnesses[i];
-      gl.viewport(i, 0, 1, 1);
       gl.uniform1i(u.u_baseY, i * 512 - y);
       gl.uniform2i(u.u_vpOrigin, i, 0);
       gl.uniform2i(u.u_originInt, x, y);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      drawTerrainRect(gl, u.u_pointRect, i, 0, 1, 1);
     }
     const bytes = new Uint8Array(4 * count);
     gl.readPixels(0, 0, count, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
