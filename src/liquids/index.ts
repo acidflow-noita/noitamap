@@ -77,6 +77,10 @@ export function installLiquidWobble(viewer: any, inputs: LiquidMaskInputs,
     if (current !== epoch) return;
     overlay = new LiquidOverlay(viewer, inputs, { provider }); state = 'ready';
     if (!animate) overlay.setEnabled(false);
+    // A late import can outlive the first camera save. An overview never
+    // requests a mask, so there may be no later worker event to retry it.
+    if (inputs.generated && settleMaterials && overlay.materialsReady())
+      (viewer.viewer ?? viewer).raiseEvent?.('material-mask-ready', {});
   }).catch(error => {
     if (current !== epoch) return;
     state = 'error'; console.warn('[Liquid wobble] Optional renderer unavailable:', error);

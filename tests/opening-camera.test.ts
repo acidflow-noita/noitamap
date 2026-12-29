@@ -420,6 +420,27 @@ it('only saves the completed scene after the edge worker requests a redraw witho
   f.lifetime.abort();
 });
 
+it('saves a late sky after its first visible paint and ignores a retired tab', async () => {
+  const f = fixture();
+  const sky = { source: { ...f.source, __seededSkyDetail: true }, opacity: 0 };
+  f.osd.world.getItemAt = () => sky;
+  await f.save();
+  expect(entries.size).toBe(0);
+  sky.opacity = 1;
+  f.raise('update-viewport');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(entries.size).toBe(1);
+  f.geometry.x++;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(200);
+  expect(entries.size).toBe(2);
+  f.lifetime.abort();
+  f.geometry.x++;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(200);
+  expect(entries.size).toBe(2);
+});
+
 it('drops the pending scene retry when the map is replaced', async () => {
   const f = fixture();
   const ready = vi.fn(() => false);

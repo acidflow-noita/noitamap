@@ -368,6 +368,7 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
     if (dead) return;
     dead = true;
     if (awaitingFrame) osd.removeHandler('update-viewport', onFrame);
+    document.removeEventListener('visibilitychange', queue);
     clearTimeout(timer);
     signal.removeEventListener('abort', dispose);
     for (const name of retireEvents) osd.removeHandler(name, dispose);
@@ -411,11 +412,11 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
     if (osd.staticBackgroundResidency?.cameraReady() === false) return;
     for (let i = 0; i < osd.world.getItemCount(); i++) {
       const item = osd.world.getItemAt(i);
-      if (item.source?.__seededSkyDetail && item.opacity === 0) return;
-      if (item.source?.__drawViewport && item.opacity !== 1) return;
-      if (item.source?.__sceneFrameReady?.(top.width, top.height) === false) {
-        // Edge workers and room previews request a redraw without loading
-        // an OSD tile. Retry on the next paint, even if the camera is idle.
+      if ((item.source?.__seededSkyDetail && item.opacity === 0) ||
+          (item.source?.__drawViewport && item.opacity !== 1) ||
+          item.source?.__sceneFrameReady?.(top.width, top.height) === false) {
+        // Sky, terrain and room layers can finish without a tile event.
+        // Only retry after an actual paint, even if the camera is idle.
         if (!awaitingFrame) {
           awaitingFrame = true;
           osd.addHandler('update-viewport', onFrame);
@@ -447,7 +448,8 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
     clearTimeout(timer);
     timer = setTimeout(() => { void save().catch(() => {}); }, 180);
   }
-  const events = [...cameraEvents, 'animation-finish', 'tile-loaded', 'visibility-change', 'terrain-frame-ready', 'material-mask-ready'];
+  const events = [...cameraEvents, 'animation-finish', 'tile-loaded', 'terrain-frame-ready', 'material-mask-ready'];
+  document.addEventListener('visibilitychange', queue);
   signal.addEventListener('abort', dispose, { once: true });
   for (const name of retireEvents) osd.addHandler(name, dispose);
   for (const name of events) osd.addHandler(name, queue);
