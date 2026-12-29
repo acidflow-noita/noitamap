@@ -154,5 +154,12 @@
     "x": 17920,
     "width": 35840,
     "wand": true
+  },
+  "2e35a4b9aca5512ee16c4dfabf1ebb4e0d32dcc284e33b9763d90b5ca473f16b": {
+    "file": "2e35a4b9aca5.bin",
+    "renderId": "regular-1152407443-full-pixel-v21-instant-gold-cavern-cc631c0ddaa3892b-cpu",
+    "x": -17920,
+    "width": 35840,
+    "powders": true
   }
 }

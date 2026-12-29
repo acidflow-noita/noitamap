@@ -661,6 +661,9 @@ export function addBakedDZIsToOSD(
           }) : undefined;
         installPhysicsRepair(viewer.viewer ?? viewer, event.item, p, exactBake ? versionQuery : undefined, reader);
         bakedImagesByPlacement.set(p, { item: event.item, osd: viewer.viewer ?? viewer });
+        // The powder repair belongs to the terrain. It also works if the
+        // inventory is still loading or the viewer has no visible markers.
+        if (creatureArchive(p)?.powders) oldCreatures.add(p);
         installCreatureRepair(p);
         cropLegacyDecorations(event.item, p);
         // The clear above happens at the tile's exact (fractional) screen

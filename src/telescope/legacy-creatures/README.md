@@ -29,3 +29,9 @@ The rest of the record is a quadtree in row-major child order. A colour at a lea
 The December 24 and 25 files also correct 45 spider poses in the same twelve regions. The CPU baker used the archived seed, calendar and draw order. It replayed the original fractional positions in the original 2,048-pixel decoration cells and drew each corrected pose at its whole-pixel collision anchor. Both passes used identical terrain. The separate rock backdrop shows through where a leg previously crossed into an empty part of the terrain layer.
 
 The 45,619 changed samples span levels 11 through 17, including duplicate pixels at tile boundaries. None touched the 540,179 earlier correction entries. The existing publication check selects these files, so new bakes use their own sprites directly.
+
+## Coal and TNT powder
+
+The December 29 Regular middle world was published before powder settling. Its `powders` entry uses the exact source check and the original scene and marker layers. It applies independently of inventory loading and follows the publication to the Previous Daily slot. Retire it when that publication has left both slots.
+
+For seed 1152407443 the CPU baker reproduced the original four central tiles byte for byte in decoded RGBA. The replacement used the corrected wood boundaries and the same grain movements as the generated view over the measured area, with 609 coal cells and 104 TNT cells moved. The two renders were reduced independently with `reduceRgba2`. All replaced pixels were checked against the published tiles, including both sides of overlaps. The resulting 21 tile records cover levels 8 through 17.

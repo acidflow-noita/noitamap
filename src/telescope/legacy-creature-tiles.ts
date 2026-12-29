@@ -20,9 +20,10 @@ export function creatureArchive(at: BakedDziPlacement) {
   const entry = catalog[index.sha256 as keyof typeof catalog];
   if (!entry || entry.x !== at.x || entry.width !== at.width || !at.publication.includes('"' + entry.renderId + '"')) return;
   const url = urls['./legacy-creatures/' + entry.file];
-  // Unlike old creature silhouettes, both the source and destination for
-  // a wand or spell include the surrounding terrain and overlapping markers.
-  if (url) return { url, exact: 'wand' in entry, id: entry.file.slice(0, -4) };
+  // Terrain and item repairs include the surrounding scene and overlaid
+  // sprites in both passes. Only change pixels matching the original.
+  const powders = 'powders' in entry;
+  if (url) return { url, powders, exact: powders || 'wand' in entry, id: entry.file.slice(0, -4) };
 }
 
 // getImageData returns unpremultiplied RGB. A translucent edge can lose
@@ -120,14 +121,14 @@ export function loadCreatureTiles(source: Source, at: BakedDziPlacement) {
   const archive = creatureArchive(at);
   if (!archive || source.maxLevel !== 17 || source.tileOverlap !== 2 || source.dimensions.x !== at.width
     || source.dimensions.y !== 73728 || source.getTileWidth(17) !== 512 || source.getTileHeight(17) !== 512) return;
-  const { url, exact, id } = archive;
+  const { url, exact, powders, id } = archive;
   let task = pending.get(url);
   if (!task) {
     task = readMapAsset(signal => fetch(url, { signal, cache: 'force-cache' }), async response => {
       if (!response.ok || !response.body) throw Error('Missing creature tile data');
       const raw = response.body.pipeThrough(new DecompressionStream('gzip'));
       const base = decodeCreatureTiles(await new Response(raw).arrayBuffer(), exact);
-      if (!exact) return base;
+      if (!exact || powders) return base;
       const spells = archivedSpellTiles(id, sameCanvasEdge);
       return {
         affected: (level, x, y) => base.affected(level, x, y) || spells.affected(level, x, y),
