@@ -64,6 +64,17 @@ it('fills submerged air pockets from the free surface beside a buried grain with
   expect(result[at(4, 22)]).toBe(grain);
   expect(result.slice(at(4, 6), at(28, 6)).every(v => v === empty)).toBe(true);
   for (let y = 12; y < 16; y++) expect(result.slice(at(12, y), at(18, y)).every(v => v === water)).toBe(true);
+
+  // An unmeasured shore and floor freeze the first pocket, leaving the
+  // separate sealed one free to draw a continuous run from the surface.
+  cells[at(3, 5)] = cells[at(15, 16)] = 0;
+  cells.fill(empty, at(20, 16), at(25, 16));
+  const guarded = await settle(cells, bounds, () => false, false);
+  expect(guarded!.edits).toHaveLength(10);
+  const next = cells.slice();
+  for (const word of guarded!.edits) next[word & 0x3fffff] = word >>> 22;
+  expect(next.slice(at(5, 6), at(10, 6)).every(v => v === empty)).toBe(true);
+  expect(next.slice(at(20, 16), at(25, 16)).every(v => v === water)).toBe(true);
 });
 
 it('lets water slide past a trapped grain only if both diagonal exits are supported', async () => {

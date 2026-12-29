@@ -14,6 +14,8 @@ const QUEUED: u8 = 3;
 const ENTERED: u8 = 4;
 const ORIGINAL: u8 = 8;
 const CHANGED: u8 = 16;
+const POCKET: u8 = 32;
+const DONOR: u8 = 64;
 
 const INDEX_BITS: u32 = 22;
 const INDEX_MASK: u32 = (1 << INDEX_BITS) - 1;
@@ -70,6 +72,21 @@ impl Window {
         self.kind.get(id as usize).copied().unwrap_or(0)
     }
 
+    #[inline]
+    fn neighbors(&self, i: usize) -> [usize; 8] {
+        let w = self.width;
+        [
+            i - w - 1,
+            i - w,
+            i - w + 1,
+            i - 1,
+            i + 1,
+            i + w - 1,
+            i + w,
+            i + w + 1,
+        ]
+    }
+
     // A seam of buried grains can border a pool or a different powder.
     // We don't exchange materials. Every downward and diagonal exit must
     // already be occupied by the body, rock, or another supported grain
@@ -99,19 +116,8 @@ impl Window {
     // unsupported neighbor. Otherwise a later seed could move only part of it.
     #[inline]
     fn safe(&mut self, i: usize, id: u16, collect: bool) -> bool {
-        let w = self.width;
         let mut clear = true;
-        let neighbors = [
-            i - w - 1,
-            i - w,
-            i - w + 1,
-            i - 1,
-            i + 1,
-            i + w - 1,
-            i + w,
-            i + w + 1,
-        ];
-        for at in neighbors {
+        for at in self.neighbors(i) {
             let v = self.cells[at];
             if v == self.air {
                 continue;
@@ -249,6 +255,209 @@ impl Window {
         Ok(Some(to))
     }
 
+    // A protected contact elsewhere on the shoreline need not leave air
+    // trapped under the pool. Only close completely measured cavities. A
+    // non-moving but unclassified cell may bound a cavity only when all
+    // three exits below it are hard rock. Zero is always unknown.
+    fn closes_pocket(&self, at: usize, id: u16) -> bool {
+        let v = self.cells[at];
+        if v == id || self.phase(v) == SOLID {
+            return true;
+        }
+        if v == self.air {
+            return self.state[at] & POCKET != 0;
+        }
+        if v == 0 || v as usize >= self.kind.len() || self.phase(v) == FLUID {
+            return false;
+        }
+        let below = at + self.width;
+        (below - 1..=below + 1).all(|i| self.phase(self.cells[i]) == SOLID)
+    }
+
+    fn can_drain(&self, at: usize, id: u16) -> bool {
+        let above = at - self.width;
+        self.neighbors(at).into_iter().all(|p| {
+            let v = self.cells[p];
+            if v == id || v == self.air || self.phase(v) == SOLID {
+                return true;
+            }
+            if self.phase(v) == GRAIN {
+                return p > above + 1 && self.pinned(p, v, id, 3);
+            }
+            // A stationary bank diagonally above the water may rest on
+            // the lip, provided both its foot and outer foot are rock.
+            if v == 0
+                || v as usize >= self.kind.len()
+                || self.phase(v) != 0
+                || p.abs_diff(above) != 1
+            {
+                return false;
+            }
+            let foot = p + self.width;
+            let outer = if p < above { foot - 1 } else { foot + 1 };
+            self.phase(self.cells[foot]) == SOLID && self.phase(self.cells[outer]) == SOLID
+        })
+    }
+
+    fn fill_pockets(&mut self, id: u16) {
+        let w = self.width;
+        self.entered.clear();
+        for &p in &self.group {
+            // A cropped body has no known total volume or free surface.
+            let (x, y) = (p % w, p / w);
+            if x == 1 || y == 1 || x + 2 == w || y + 2 == self.height {
+                return;
+            }
+            let mut at = p + w;
+            while self.cells[at] == self.air {
+                if self.entered.len() == MAX_BODY {
+                    return;
+                }
+                self.entered.push(at);
+                at += w;
+            }
+        }
+        if self.entered.is_empty() {
+            return;
+        }
+        for &at in &self.entered {
+            self.state[at] |= POCKET;
+        }
+        // Reject whole pockets connected to open air or unverified cells.
+        // An overhang on one bank must not veto a separate sealed pocket.
+        self.queue.clear();
+        for &at in &self.entered {
+            if !self
+                .neighbors(at)
+                .into_iter()
+                .all(|p| self.closes_pocket(p, id))
+            {
+                self.state[at] &= !POCKET;
+                self.queue.push(at);
+            }
+        }
+        while let Some(at) = self.queue.pop() {
+            for p in self.neighbors(at) {
+                if self.state[p] & POCKET != 0 {
+                    self.state[p] &= !POCKET;
+                    self.queue.push(p);
+                }
+            }
+        }
+        self.entered.retain(|&at| self.state[at] & POCKET != 0);
+        for &at in &self.entered {
+            self.state[at] &= !POCKET;
+        }
+        if self.entered.is_empty() {
+            return;
+        }
+
+        // Stage the complete transfer before touching any cells. Take
+        // only exposed liquid above the highest cavity. Leave a continuous
+        // liquid cover and do not remove support from another material.
+        let ceiling = self.entered.iter().min().unwrap() / w;
+        // Take a partial row continuously from the west bank. World order
+        // is stable under cropping and leaves a single step on a flat pool.
+        self.group.sort_unstable();
+        for i in 0..self.group.len() {
+            let at = self.group[i];
+            if at / w + 1 >= ceiling || self.queue.len() == self.entered.len() {
+                break;
+            }
+            if (self.cells[at - w] == self.air || self.state[at - w] & DONOR != 0)
+                && self.cells[at + w] == id
+                && self.can_drain(at, id)
+            {
+                self.queue.push(at);
+                self.state[at] |= DONOR;
+            }
+        }
+        for &at in &self.queue {
+            self.state[at] &= !DONOR;
+        }
+        if self.queue.len() != self.entered.len() {
+            return;
+        }
+        for i in 0..self.queue.len() {
+            let from = self.queue[i];
+            let to = self.entered[i];
+            self.record(from, id);
+            self.record(to, self.air);
+            self.cells[from] = self.air;
+            self.cells[to] = id;
+            self.state[from] = CHANGED | DONE;
+            self.state[to] = CHANGED | DONE;
+        }
+    }
+
+    // Gravity can leave alternating crests on the final fractional row.
+    // Redistribute only within this body's solved, exposed strip, over a
+    // continuous row of the same liquid. Keep actual spills and shelves.
+    fn settle_surface(&mut self, id: u16) {
+        let w = self.width;
+        let exposed = |s: &Self, i: usize| {
+            s.state[i] & (ORIGINAL | ENTERED) != 0
+                && s.state[i] & DONOR == 0
+                && (s.cells[i] == s.air || (s.cells[i] == id && s.state[i] & 3 == REST))
+                && s.cells[i - w] == s.air
+                && s.cells[i + w] == id
+                && s.state[i + w] & 3 == REST
+                && !s.releases_neighbor(i, id)
+        };
+        for &i in self.group.iter().chain(&self.entered) {
+            if self.cells[i] != self.air || !exposed(self, i) {
+                continue;
+            }
+            let (mut left, mut right) = (i, i + 1);
+            while exposed(self, left - 1) {
+                left -= 1;
+            }
+            while exposed(self, right) {
+                right += 1;
+            }
+            for flags in &mut self.state[left..right] {
+                *flags |= DONOR;
+            }
+            let row = &mut self.cells[left..right];
+            let volume = |strip: &[u16]| strip.iter().filter(|&&v| v == id).count();
+            let n = volume(row);
+            if n == 0 {
+                continue;
+            }
+            let gap = row.len() - n;
+            // Choose the bank that requires fewer transfers. A level or
+            // single-step surface already has all its volume at one end.
+            let (west, east) = (volume(&row[..n]), volume(&row[gap..]));
+            if west.max(east) < n {
+                let (offset, mut donor) = if west >= east { (0, n) } else { (gap, 0) };
+                for target in offset..offset + n {
+                    if row[target] == self.air {
+                        while row[donor] != id {
+                            donor += 1;
+                        }
+                        row.swap(donor, target);
+                        donor += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Once the component is too large to settle, mark the rest visited
+    // without keeping its cells in the movement queue or charging other
+    // bodies for simulation work. Each new cell is visited exactly once.
+    fn skip_fluid(&mut self, id: u16, visited: usize) {
+        self.group.drain(..visited);
+        while let Some(i) = self.group.pop() {
+            for p in self.neighbors(i) {
+                if self.cells[p] == id && self.state[p] == 0 {
+                    self.state[p] = DONE;
+                    self.group.push(p);
+                }
+            }
+        }
+    }
+
     fn body(&mut self, seed: usize, id: u16, grain: bool) -> Result<(), ()> {
         self.group.clear();
         self.group.push(seed);
@@ -258,12 +467,19 @@ impl Window {
         while k < self.group.len() {
             self.tick()?;
             if self.group.len() > MAX_BODY {
+                if !grain {
+                    self.skip_fluid(id, k);
+                    return Ok(());
+                }
                 return Err(());
             }
             clear &= self.safe(self.group[k], id, true);
             k += 1;
         }
         if !clear {
+            if !grain {
+                self.fill_pockets(id);
+            }
             return Ok(());
         }
 
@@ -332,6 +548,9 @@ impl Window {
         }
 
         if clear {
+            if !grain && moves > 0 {
+                self.settle_surface(id);
+            }
             for k in 0..self.group.len() {
                 let i = self.group[k];
                 if self.cells[i] != id {
@@ -362,6 +581,9 @@ impl Window {
         }
         for &i in self.group.iter().chain(&self.entered) {
             self.state[i] = (self.state[i] & CHANGED) | DONE;
+        }
+        if !clear && !grain {
+            self.fill_pockets(id);
         }
         Ok(())
     }
