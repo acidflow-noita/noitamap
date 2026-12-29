@@ -6,7 +6,7 @@ import { sceneMaterialAt } from '../../telescope/scene-material-grid';
 import { templeMaskPlacements } from '../../telescope/temple-mask-placements';
 import { FILL_BIOME_MATERIALS } from 'noita-telescope-full-pixels/generator_config.js';
 import { holyMountains } from '../static-sources.json';
-import { basinPlacements, capturedBasin, EMPTY_BASIN as EMPTY } from '../basin-placements';
+import { basinPlacements, capturedBasin, BASIN_ROWS, EMPTY_BASIN as EMPTY } from '../basin-placements';
 import { FIXED_BOUNDARY, STATIC_AIR } from './boundary';
 import movement from '../../telescope/material-movement.json';
 
@@ -48,8 +48,6 @@ export function templeRoofs(input: LiveLiquidInput, count = 1) {
   const read = solidRows(input, roofs, count);
   return (mask: StaticTerrainMask) => read(mask, 0);
 }
-
-const BASIN_ROWS = 121; // Upper bowl through its closed brick floor. The separate cup starts at 215.
 
 /** Only adopt the active seed's stamp after its background layer attached.
  * A legacy capture still needs its matching collision template. */

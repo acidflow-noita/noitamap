@@ -2,6 +2,7 @@ import type { TerrainScene } from '../telescope/terrain-scenes';
 import { capture, holyMountains } from './static-sources.json';
 
 export const EMPTY_BASIN = 'temple/altar_top';
+export const BASIN_ROWS = 121; // Upper bowl through its brick floor. The separate cup starts at 215.
 export const capturedBasin = (room: Pick<TerrainScene, 'x' | 'y'>) =>
   holyMountains.surfaceAudit.captures.find(c => c.sceneX === room.x && c.sceneY === room.y)?.key ?? EMPTY_BASIN;
 

@@ -5420,6 +5420,7 @@ export async function renderGenerationResult(
   const capturedScenes = settleMaterials ? selection?.captured : undefined;
   let hasPreview = false;
   const liquidInputs: LiquidMaskInputs = {
+    liveBasins,
     capture: capturedWaterMap(result),
     labFloors: settleMaterials && useInstantTerrain && !bakedDecorations && capturedWaterMap(result) === 'dynamic-main-branch'
       ? labFloors(result.biomeData.pixels, result.parallelWorlds, GENERATOR_CONFIG) : undefined,

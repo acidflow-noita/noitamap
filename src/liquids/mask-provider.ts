@@ -14,7 +14,8 @@ import type { DynamicMapName } from '../data_sources/tile_data';
 import { artifact as regularAsset, pools as regularPools } from './holy-mountain-water.json';
 import { artifact as plusAsset, pools as plusPools } from './holy-mountain-water-ng-plus.json';
 import { artifact as nightmareAsset, pools as nightmarePools } from './holy-mountain-water-nightmare.json';
-import { artifact as staticAsset } from './static-sources.json';
+import { artifact as staticAsset, holyMountains } from './static-sources.json';
+import { BASIN_ROWS, EMPTY_BASIN, type BasinPlacements } from './basin-placements';
 
 const masks = {
   'dynamic-main-branch': { artifact: regularAsset, pools: regularPools, url: new URL('./assets/holy-mountain-water.bin.gz', import.meta.url).href },
@@ -53,20 +54,47 @@ function measuredWindow(view: MaskBounds) {
   }
 }
 
-// The whole reusable area may be displayed without another solve. Include
-// the material above its lab floors even when entering the area from below.
-// The Water Cave corner can receive liquid from the lab on its left.
-function includeLabSource(sample: NonNullable<ReturnType<typeof measuredWindow>>, floors?: readonly LabFloor[]) {
-  if (!floors?.length) return sample;
-  const { coverage, bounds } = sample;
+type SpillSources = Pick<LiquidMaskInputs, 'labFloors' | 'liveBasins'>;
+
+// Include upstream material when entering a spill from below. The Water
+// Cave corner can also receive liquid from the lab on its left.
+function includeSpillSources(sample: NonNullable<ReturnType<typeof measuredWindow>>, sources?: SpillSources) {
+  if (!sources?.labFloors?.length && !sources?.liveBasins?.size) return sample;
+  const { coverage, bounds, focus } = sample;
   let left = bounds.x, right = left + bounds.width, top = bounds.y, bottom = top + bounds.height;
-  for (const floor of floors) {
+  for (const floor of sources.labFloors ?? []) {
     if (floor.x >= coverage.x + coverage.width || coverage.x >= floor.x + 512 ||
         floor.y - 512 >= coverage.y + coverage.height || coverage.y >= floor.y + LAB_FLOOR_ROWS) continue;
     top = Math.min(top, floor.y - 512);
     bottom = Math.max(bottom, floor.y + BLOCK);
     left = Math.min(left, floor.x - (floor.waterCave ? 512 : 0));
     right = Math.max(right, floor.x + 512);
+  }
+  // An empty altar can catch loose material from the two adjacent
+  // terrain blocks. Keep both banks even for a close view of one edge.
+  // A neighboring room just outside the view should neither trigger
+  // readback now nor inherit this solve when the camera enters it.
+  if (sources.liveBasins) for (const room of sources.liveBasins.values()) {
+    if (room?.key !== EMPTY_BASIN) continue;
+    const y = room.y - holyMountains.offsetY;
+    const zone = { x: room.x, y: y - BLOCK, width: 512, height: BLOCK + BASIN_ROWS + holyMountains.offsetY };
+    if (!liquidBoundsOverlap(coverage, zone) ||
+        (bounds.x <= room.x - BLOCK && bounds.x + bounds.width >= room.x + 512 + BLOCK &&
+         bounds.y <= y - BLOCK && bounds.y + bounds.height >= y + BLOCK)) continue;
+    if (focus.x + focus.width <= zone.x) coverage.width = zone.x - coverage.x;
+    else if (focus.x >= zone.x + zone.width) {
+      coverage.width -= zone.x + zone.width - coverage.x;
+      coverage.x = zone.x + zone.width;
+    } else if (focus.y + focus.height <= zone.y) coverage.height = zone.y - coverage.y;
+    else if (focus.y >= zone.y + zone.height) {
+      coverage.height -= zone.y + zone.height - coverage.y;
+      coverage.y = zone.y + zone.height;
+    } else {
+      left = Math.min(left, room.x - BLOCK);
+      right = Math.max(right, room.x + 512 + BLOCK);
+      top = Math.min(top, y - BLOCK);
+      bottom = Math.max(bottom, y + BLOCK);
+    }
   }
   const height = bottom - top;
   if (left === bounds.x && right === left + bounds.width && height === bounds.height) return sample;
@@ -80,10 +108,10 @@ function includeLabSource(sample: NonNullable<ReturnType<typeof measuredWindow>>
   return sample;
 }
 
-function windowFor(view: MaskBounds, settle: boolean, floors?: readonly LabFloor[]) {
+function windowFor(view: MaskBounds, settle: boolean, sources?: SpillSources) {
   if (settle) {
     const full = measuredWindow(view);
-    if (full) return includeLabSource(full, floors);
+    if (full) return includeSpillSources(full, sources);
     // Zooming out past the readback budget used to erase the whole solve.
     // Keep a centered, padded solve until the overview zoom threshold.
     // The outer part still uses the full captured animation mask.
@@ -92,7 +120,7 @@ function windowFor(view: MaskBounds, settle: boolean, floors?: readonly LabFloor
     const height = Math.max(1, Math.min(3072, Math.floor(view.height * scale)));
     const center = measuredWindow({ x: view.x + Math.floor((view.width - width) / 2),
       y: view.y + Math.floor((view.height - height) / 2), width, height });
-    if (center) return includeLabSource(center, floors);
+    if (center) return includeSpillSources(center, sources);
   }
   const bounds = aligned(view);
   return { focus: view, bounds, coverage: bounds };
@@ -100,6 +128,7 @@ function windowFor(view: MaskBounds, settle: boolean, floors?: readonly LabFloor
 export interface LiquidMaskInputs {
   capture: DynamicMapName | null;
   labFloors?: readonly LabFloor[];
+  liveBasins?: BasinPlacements;
   baked?: readonly Pick<BakedDziPlacement, 'x' | 'width' | 'liquidMask'>[];
   generated?(): LiveLiquidInput | undefined;
   openingIdentity?: OpeningIdentity;
@@ -161,7 +190,7 @@ export class LiquidMaskProvider {
     this.worker ??= takeOpeningWorker();
     void import('./live-mask-window').catch(() => {});
     if (view && this.inputs.openingIdentity && settleMaterials && !this.inputs.baked?.length)
-      this.opening = primeMaterials(this.inputs.openingIdentity, windowFor(view, true, this.inputs.labFloors).bounds);
+      this.opening = primeMaterials(this.inputs.openingIdentity, windowFor(view, true, this.inputs).bounds);
   }
 
   readyFor(view: MaskBounds) {
@@ -170,7 +199,7 @@ export class LiquidMaskProvider {
   }
 
   canRestore(view: MaskBounds) {
-    return !!this.live?.restoreFor(view, windowFor(view, true, this.inputs.labFloors));
+    return !!this.live?.restoreFor(view, windowFor(view, true, this.inputs));
   }
 
   snapshotReady(view: MaskBounds | null) {
@@ -281,7 +310,7 @@ export class LiquidMaskProvider {
     }
     this.settled = undefined;
     const started = performance.now();
-    const requested = windowFor(view, !!this.inputs.generated && settleMaterials, this.inputs.labFloors);
+    const requested = windowFor(view, !!this.inputs.generated && settleMaterials, this.inputs);
     // Select the region before composing any masks. Terrain pages and
     // every static cutout must use the saved grid's original coordinates.
     const { bounds, coverage } = this.live?.restoreFor(view, requested) ?? requested;

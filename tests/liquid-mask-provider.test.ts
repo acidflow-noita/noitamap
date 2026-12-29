@@ -162,12 +162,13 @@ describe('generated liquid windows', () => {
   const generated = () => ({ seed: 1152407443, scenes: [], loadScene: vi.fn() });
   const camera = { x: -430, y: 1909, width: 850, height: 436 };
   type Block = { bounds: typeof view; pixels: Uint8Array };
-  it('keeps the source above a spill when opening directly on a cave floor', async () => {
+  it('includes offscreen spill sources above lab floors and on both banks of an open altar', async () => {
     io.solving = true;
     io.live.mockResolvedValue({ preview: async () => true, paintBlocks: async () => true, stats: () => ({}) });
     io.settle.mockResolvedValue(undefined);
     const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [],
-      labFloors: [{ x: -2560, y: 1024, chunk: 16 * 70 + 30 }] });
+      labFloors: [{ x: -2560, y: 1024, chunk: 16 * 70 + 30 }],
+      liveBasins: new Map([['0,4568', { x: 0, y: 4568, width: 512, height: 300, name: 'altar', key: 'temple/altar_top' }]]) });
     await provider.prepare({ x: -2200, y: 1010, width: 120, height: 63 }, new AbortController().signal);
     const [b] = io.settle.mock.calls[0];
     expect(b.y).toBe(512);
@@ -178,6 +179,12 @@ describe('generated liquid windows', () => {
     const [lower] = io.settle.mock.calls.at(-1)!;
     expect(provider.readyFor({ x: -2200, y: 1010, width: 120, height: 63 })).toBe(true);
     expect(lower.y).toBe(512);
+
+    // A narrow view normally ends at x=512. The feeder on the other
+    // side of that boundary still drains into the visible bowl.
+    const left = { x: 118, y: 4630, width: 104, height: 54 };
+    await provider.prepare(left, new AbortController().signal);
+    expect(io.settle.mock.calls.at(-1)![0]).toEqual({ x: -256, y: 4352, width: 1024, height: 512 });
     provider.destroy();
   });
 
