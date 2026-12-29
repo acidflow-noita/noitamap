@@ -150,6 +150,27 @@ describe('liquid overlay scheduling and lifecycle', () => {
     expect(test.provider.prepare).toHaveBeenCalledTimes(2);
     expect(test.layer.hidden).toBe(false);
   });
+  it('keeps a settled view when a drag ends before its animation mask is ready', async () => {
+    const mode = await import('../src/liquids/simulation/mode');
+    vi.spyOn(mode, 'supportsGeneratedMaterials', 'get').mockReturnValue(true);
+    vi.spyOn(mode, 'settleMaterials', 'get').mockReturnValue(true);
+    const test = setup({ generated: true });
+    await start(test);
+    // The displayed terrain covers the new camera, but not the predicted strip.
+    Object.assign(test.provider, { readyFor: (area: MaskBounds) => area.x + area.width <= 900 });
+    test.emit('material-preview-change');
+    test.setAnimating(true);
+    test.setCamera({ a: 1, b: 0, c: 0, d: 1, e: -50, f: 0 });
+    test.emit('pan'); await flush();
+    const [ahead, signal, , , activate] = test.provider.prepare.mock.calls[1];
+    expect(ahead.x + ahead.width).toBeGreaterThan(900);
+    expect(activate).toBeDefined();
+    test.setAnimating(false); test.emit('animation-finish'); await flush();
+    expect(signal.aborted).toBe(true);
+    expect(test.provider.prepare.mock.calls.at(-1)![0]).toMatchObject({ x: 48, width: 804 });
+    test.drawScene(); await flush();
+    expect(test.layer.hidden).toBe(false);
+  });
   it('shows a partial pool during a multi-second mask preparation and keeps it animated', async () => {
     const test = setup(), full = deferred<ViewLiquidMask | null>();
     test.provider.prepare.mockImplementationOnce(async (_bounds, _signal, progress) => {

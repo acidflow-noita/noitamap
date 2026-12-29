@@ -236,6 +236,9 @@ export class LiquidOverlay {
       const { view, needed } = liquidDragWindow(landing ? undefined : prior, target, supportsDragWindow);
       const covered = (area: MaskBounds) => this.covers(area) || (this.provider.readyFor?.(area) &&
         ((!this.knownMask && this.state === 'no-visible-liquids') || !this.enabled || this.media?.matches));
+      // A material upload precedes the matching refraction crop. Keep those
+      // cells on screen while a speculative read runs beyond this viewport.
+      const hasMaterials = (area: MaskBounds) => this.covers(area) || this.provider.readyFor?.(area);
       if (this.preparing) {
         const pending = this.pendingCoverage;
         // A finished material pass can still be cropping the previous
@@ -246,10 +249,14 @@ export class LiquidOverlay {
         if (!advance && pending && (liquidBoundsContain(pending, target) ||
             liquidBoundsContain(pending, this.provider.navigationWindow!(target).focus))) {
           if (this.releasePreview) {
-            if (landing || !covered(current)) {
+            if (landing || !hasMaterials(current)) {
               this.releasePreview();
               this.releasePreview = undefined;
-            } else if (close && !this.osd.isAnimating?.() && covered(target)) this.cancelNavigation(current);
+            } else if (close && !this.osd.isAnimating?.() && hasMaterials(target)) {
+              this.cancelNavigation(current);
+              // An interrupted crop can be rebuilt from the retained solution.
+              if (!covered(target)) void this.prepare(target);
+            }
           }
           return;
         }
@@ -263,7 +270,7 @@ export class LiquidOverlay {
       this.pendingCoverage = plan.coverage;
       // Let the worker run ahead, but keep the active image and its wet mask
       // together until the camera actually crosses into the next strip.
-      const activate = !landing && covered(current) && !this.provider.readyFor?.(view)
+      const activate = !landing && hasMaterials(current) && !this.provider.readyFor?.(view)
         ? new Promise<void>(resolve => { this.releasePreview = resolve; }) : undefined;
       void this.prepare(view, activate);
     });
