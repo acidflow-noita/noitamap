@@ -355,6 +355,9 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
   if (signal.aborted || !osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let dead = false, saving = false, retry = false, last: string | undefined;
+  // A return to an exact position used to read back all three canvases
+  // again. Remember only keys and timestamps from this live world.
+  const recent = new Map<string, number>();
   let awaitingFrame = false;
   const onFrame = () => {
     osd.removeHandler('update-viewport', onFrame);
@@ -374,10 +377,26 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
     if (dead || document.hidden || osd.isAnimating?.() || !materialsReadyForSnapshot()) return;
     if (portalLinking(osd)) { queue(); return; }
     if (saving) { retry = true; return; }
-    const live = surfaces();
-    if (!live || !live.terrain.isConnected || !live.top.isConnected) return;
     const key = cameraKey(osd, world);
     if (!key || key === last) return;
+    const prior = recent.get(key);
+    if (prior !== undefined) {
+      // Confirm it survived eviction or a write from another tab. Read
+      // the current surfaces only after the asynchronous check.
+      const entry = await cache.get(key);
+      if (dead || document.hidden || osd.isAnimating?.() || key !== cameraKey(osd, world) ||
+          !materialsReadyForSnapshot()) return;
+      if (entry?.key === key && entry.saved === prior && entry.blob instanceof Blob &&
+          entry.meta && typeof entry.meta === 'object' && !('daily' in entry.meta) &&
+          valid(entry.meta, entry.blob.size, osd.drawer.canvas)) {
+        last = key;
+        return;
+      }
+      if (saving || portalLinking(osd)) { queue(); return; }
+      recent.delete(key);
+    }
+    const live = surfaces();
+    if (!live || !live.terrain.isConnected || !live.top.isConnected) return;
     const { background, terrain, top } = live;
     const p = live.plan;
     const grid = p && p.pixelWidth === terrain.width && p.pixelHeight === terrain.height
@@ -419,6 +438,8 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
       if (!valid(meta, blob.size, top)) return;
       last = key;
       await cache.put(key, blob, meta, saved);
+      if (recent.size >= 8) recent.delete(recent.keys().next().value!);
+      recent.set(key, saved);
     } catch { /* Cross-origin restrictions and storage failures cannot affect a live frame. */ }
     finally { saving = false; if (retry) { retry = false; queue(); } }
   }

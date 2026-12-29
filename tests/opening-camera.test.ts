@@ -6,7 +6,7 @@ import { openingCameraQueue } from '../src/telescope/opening-camera-queue';
 const { entries } = vi.hoisted(() => ({ entries: new Map<string, any>() }));
 vi.mock('../src/telescope/map-image-cache', () => ({ MapImageCache: class {
   get(key: string) { return Promise.resolve(entries.get(key)); }
-  put(key: string, blob: Blob, meta: unknown) { entries.set(key, { key, blob, meta }); }
+  put(key: string, blob: Blob, meta: unknown, saved: number) { entries.set(key, { key, blob, meta, saved }); }
 } }));
 
 function fixture(terrainOnly = false) {
@@ -60,6 +60,24 @@ function fixture(terrainOnly = false) {
 afterEach(() => {
   entries.clear(); document.body.replaceChildren();
   vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+it('skips repeat encodes for an intact camera and writes again after eviction', async () => {
+  const f = fixture();
+  await f.save();
+  const move = async (x: number) => {
+    f.geometry.x = x;
+    f.raise('pan');
+    await vi.advanceTimersByTimeAsync(200);
+  };
+  await move(20);
+  await move(4);
+  expect(f.layers.top.toBlob).toHaveBeenCalledTimes(2);
+  entries.clear();
+  await move(20);
+  expect(f.layers.top.toBlob).toHaveBeenCalledTimes(3);
+  expect(entries.size).toBe(1);
+  f.lifetime.abort();
 });
 
 function pendingStep() {
