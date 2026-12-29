@@ -83,9 +83,10 @@ export function shareWorldKernel(worker: Worker): Worker {
     return worker;
   }
   void preparation.then(() => {
+    // Let receiveWorldKernel close the channel after delivery. In Firefox,
+    // closing the sender here can make an in-flight module fail to clone.
     try { port1.postMessage(active?.module); }
     catch { port1.postMessage(undefined); }
-    finally { port1.close(); }
   });
   return worker;
 }
