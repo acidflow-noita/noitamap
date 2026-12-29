@@ -1,6 +1,6 @@
 import { waitForGenerationWork } from './generation-task';
 import { materialPreview } from '../liquids/simulation/mode';
-import { canRestoreOpeningTerrain, openingKey, openingTerrain } from './opening-camera';
+import { canRestoreOpeningTerrain, openingKey, openingTerrain, recoverOpeningTerrain } from './opening-camera';
 import { readTerrainView, saveTerrainView, takeSavedTerrainRegion } from './generated-view-cache';
 import { visibleWorldSpan } from "./world-coverage";
 import { createInstantClip } from "./instant-terrain-clip";
@@ -860,7 +860,10 @@ export async function addInstantTerrain(
         openingFrame: openingWorld ? async () => {
           await waitForGenerationWork(presentationReady, lifetime.signal);
           if (!isCurrent() || lifetime.signal.aborted) return;
-          const restored = openingTerrain(osd, openingKey(openingWorld));
+          const key = openingKey(openingWorld);
+          const restored = openingTerrain(osd, key) ?? (!mainRenderer?.renderViewportSync
+            ? await recoverOpeningTerrain(osd, key, lifetime.signal) : undefined);
+          if (!isCurrent() || lifetime.signal.aborted || key !== openingKey(openingWorld)) return;
           if (restored) savedFrame = restored.image;
           return restored;
         } : undefined,

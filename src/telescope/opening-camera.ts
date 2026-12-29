@@ -39,6 +39,9 @@ type Opening = {
   terrain?: { image: HTMLImageElement | HTMLCanvasElement; grid: NonNullable<Snapshot['grid']> };
 };
 const opening = new WeakMap<object, Opening>();
+// Keep just the key when layout invalidates a decoded image. The old
+// layers and object URLs are released immediately, even during a pan.
+const shifted = new WeakMap<object, string>();
 const maxPixels = 7 * 1024 * 1024;
 // A 1440p view needs two screen-sized images and the native terrain
 // plane. Allow up to 40 MiB decoded on capable desktops, retaining the
@@ -81,7 +84,9 @@ function cameraKey(osd: any, world: string, checkTarget = false) {
 }
 
 export function clearOpeningCamera(viewer: any) {
-  opening.get(viewer.viewer ?? viewer)?.close();
+  const osd = viewer.viewer ?? viewer;
+  shifted.delete(osd);
+  opening.get(osd)?.close();
 }
 
 /** A decoded terrain plane belongs to the exact camera that produced it.
@@ -90,7 +95,11 @@ export function clearOpeningCamera(viewer: any) {
 export function openingTerrain(viewer: any, world: string) {
   const osd = viewer.viewer ?? viewer, entry = opening.get(osd);
   if (!entry?.terrain || entry.world !== world) return;
-  const { image, grid: { x, y, scale } } = entry.terrain;
+  return terrainPlane(entry.terrain, () => opening.get(osd) === entry && entry.key === cameraKey(osd, world));
+}
+
+function terrainPlane(terrain: NonNullable<Opening['terrain']>, current: () => boolean) {
+  const { image, grid: { x, y, scale } } = terrain;
   const pixelWidth = 'naturalWidth' in image ? image.naturalWidth : image.width;
   const pixelHeight = 'naturalHeight' in image ? image.naturalHeight : image.height;
   const width = pixelWidth * scale, height = pixelHeight * scale;
@@ -98,7 +107,7 @@ export function openingTerrain(viewer: any, world: string) {
     || scale < 1 || pixelWidth < 1 || pixelHeight < 1 || x % scale || y % scale) return;
   return {
     image, plan: { x, y, scale, pixelWidth, pixelHeight, width, height },
-    current: () => opening.get(osd) === entry && entry.key === cameraKey(osd, world),
+    current,
   };
 }
 
@@ -166,7 +175,7 @@ function displayTerrain(image: HTMLImageElement) {
   }
 }
 
-function decodeCamera(key: string, target: HTMLCanvasElement) {
+function decodeCamera(key: string, target: HTMLCanvasElement, terrainOnly = false) {
   const urls: string[] = [];
   let closed = false;
   const cancel = () => {
@@ -178,8 +187,11 @@ function decodeCamera(key: string, target: HTMLCanvasElement) {
     const entry = await cache.get(key);
     if (closed || !entry || !entry.meta || 'daily' in entry.meta || !valid(entry.meta, entry.blob.size, target)) return;
     const { planes, transform, clip, smoothing } = entry.meta;
-    let offset = 0;
-    const images = await Promise.all(planes.map(async ({ bytes, width, height }, index) => {
+    if (terrainOnly && (smoothing !== 'pixelated' || !entry.meta.grid)) return;
+    const centerOnly = terrainOnly && planes.length === 3;
+    const selected = centerOnly ? [planes[1]] : planes;
+    let offset = centerOnly ? planes[0].bytes : 0;
+    const images = await Promise.all(selected.map(async ({ bytes, width, height }, index) => {
       const part = entry.blob.slice(offset, offset + bytes, 'image/png');
       offset += bytes;
       const image = new Image();
@@ -187,7 +199,7 @@ function decodeCamera(key: string, target: HTMLCanvasElement) {
       image.decoding = 'async';
       image.alt = '';
       image.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;';
-      if (planes.length === 1 || index === 1) {
+      if (selected.length === 1 || index === 1) {
         image.style.transform = transform;
         image.style.clipPath = clip;
         image.style.imageRendering = smoothing;
@@ -257,7 +269,10 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
   // for the same projection, even after the saved image has been mounted.
   // Check the target too. A real pan can start before isAnimating is true.
   const checkCamera = () => {
-    if (key !== cameraKey(osd, world, true)) close();
+    if (!closed && key !== cameraKey(osd, world, true)) {
+      if (canRestoreOpeningTerrain()) shifted.set(osd, key);
+      close();
+    }
   };
   const entry: Opening = { close, world, key };
   opening.set(osd, entry);
@@ -272,7 +287,8 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
     const needsSurface = terrain.style.imageRendering === 'auto';
     const pending = needsSurface && pendingLink?.();
     if (pending && !closed) await pending;
-    if (closed || key !== cameraKey(osd, world, true)) return close();
+    checkCamera();
+    if (closed) return;
     const surface = needsSurface ? displayTerrain(terrain) : undefined;
     if (needsSurface && !surface) return close();
     surface?.addEventListener('webglcontextlost', close, { once: true });
@@ -296,6 +312,31 @@ export async function showOpeningCamera(viewer: any, world: string, signal: Abor
     }
     return !!surface && !!container;
   } catch { close(); }
+}
+
+/** The initial projection can change during layout before the room layers
+ * attach. Recheck one exact, native-scale plane then, without presenting
+ * stale layers, opening another GL context or waiting on the live path. */
+export async function recoverOpeningTerrain(viewer: any, world: string, signal: AbortSignal) {
+  const osd = viewer.viewer ?? viewer;
+  const key = shifted.get(osd);
+  if (!key) return;
+  shifted.delete(osd);
+  if (signal.aborted || opening.has(osd) || waiting.has(osd) || key !== cameraKey(osd, world, true) ||
+      !(osd.viewport.getZoom(true) * osd.drawer.canvas.width >= 1)) return;
+  const current = () => !signal.aborted && !opening.has(osd) && key === cameraKey(osd, world, true);
+  const decoded = decodeCamera(key, osd.drawer.canvas, true);
+  signal.addEventListener('abort', decoded.cancel, { once: true });
+  try {
+    const result = await decoded.images;
+    if (!result?.grid || !current()) return;
+    const plane = terrainPlane({ image: result.images[0], grid: result.grid }, current);
+    if (plane) performance.mark?.('noitamap.camera.recovered');
+    return plane;
+  } finally {
+    signal.removeEventListener('abort', decoded.cancel);
+    decoded.cancel();
+  }
 }
 
 function png(canvas: HTMLCanvasElement) {

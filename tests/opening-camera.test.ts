@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { clearOpeningCamera, openingTerrain, primeOpeningCamera, saveOpeningCamera, showOpeningCamera } from '../src/telescope/opening-camera';
+import { clearOpeningCamera, openingTerrain, primeOpeningCamera, recoverOpeningTerrain, saveOpeningCamera, showOpeningCamera } from '../src/telescope/opening-camera';
 import { openingCameraQueue } from '../src/telescope/opening-camera-queue';
 
 const { entries } = vi.hoisted(() => ({ entries: new Map<string, any>() }));
@@ -99,6 +99,27 @@ it.each([undefined, { x: 4, y: 0, scale: 0 }, { x: 1, y: -6, scale: 2 }, { x: 3.
     expect(openingTerrain(f.osd, 'run')).toBeUndefined();
     f.lifetime.abort();
   });
+
+it('recovers just the terrain after a transient layout shift, once and only for the same camera', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Windows Firefox/163.0');
+  const f = fixture(true);
+  Object.assign(f.layers, { plan: { x: -2, y: -12, scale: 1, pixelWidth: 12, pixelHeight: 6 } });
+  const recover = () => recoverOpeningTerrain(f.osd, 'run', f.lifetime.signal);
+  await f.save();
+  const pending = f.show();
+  f.geometry.x++;
+  f.raise('pan');
+  await pending;
+  f.geometry.x--;
+  const plane = await recover();
+  expect(plane?.current()).toBe(true);
+  expect(f.decode).toHaveBeenCalledOnce();
+  expect(f.imgs()).toHaveLength(0);
+  expect(await recover()).toBeUndefined();
+  f.geometry.x++;
+  expect(plane?.current()).toBe(false);
+  f.lifetime.abort();
+});
 
 it('gives a matching camera the first upload while decoding is already in progress', async () => {
   const f = fixture();
