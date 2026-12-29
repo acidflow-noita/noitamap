@@ -16,6 +16,7 @@ import { edgePatchRegion, edgeSize as size, nativeAreaBudget, takeEdgePatches,
   type EdgeBounds as Bounds, type EdgePixels } from './edge-patch-cache';
 import { readWorldParts, saveWorldParts } from './prepared-world-cache';
 import { createGenerationCheckpoint } from './generation-task';
+import { touchTerrainBudget } from './terrain-frame-cache';
 
 function validEdgePixels(value: EdgePixels | null) {
   if (value === null) return true;
@@ -148,6 +149,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   const world = result.worldCacheKey;
   const restoring = new Map<string, Promise<void>>();
   const freshWorld = newWorld;
+  const warmNeighbors = !touchTerrainBudget();
   let camera: Bounds | undefined;
   let current = () => true;
   let marginTimer: ReturnType<typeof setTimeout> | undefined;
@@ -335,7 +337,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   // Once the native view is complete, use one spare lane for a single
   // strip around it. Leave the patches sparse and unpublished until entry.
   function warmMargin(region: Bounds, area: Bounds, width: number, height: number) {
-    if (!pool || workerFailed || !world || area.right - area.left > width ||
+    if (!warmNeighbors || !pool || workerFailed || !world || area.right - area.left > width ||
         area.bottom - area.top > height || (region.right - region.left) * (region.bottom - region.top) > 32 * size * size) return;
     const wanted = () => !disposed && camera === region && current() && !workerFailed;
     marginTimer = setTimeout(() => {
