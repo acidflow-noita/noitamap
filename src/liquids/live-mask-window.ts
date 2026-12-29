@@ -92,7 +92,10 @@ export class LiveMaskWindow {
     this.savedBytes -= this.saved.get(key)?.frame.bytes ?? 0;
     this.saved.delete(key);
     while (this.savedBytes + bytes > SAVED_BYTES || this.saved.size >= 4) {
-      const oldest = this.saved.keys().next().value!;
+      // Prefer keeping costly edits over an unchanged patch.
+      const empty = [...this.saved].find(([, entry]) => !entry.frame.pages.length);
+      if (!empty && !frame.pages.length) return;
+      const oldest = empty?.[0] ?? this.saved.keys().next().value!;
       this.savedBytes -= this.saved.get(oldest)!.frame.bytes;
       this.saved.delete(oldest);
     }
@@ -140,7 +143,7 @@ export class LiveMaskWindow {
         const cached = entry.frame;
         // A GPU upload can fail on context loss. Only expose its matching
         // wet mask once the original material pages are active again.
-        this.previewBounds = bounds;
+        if (cached.pages.length) this.previewBounds = bounds;
         const applied = await preview(bounds, cached.pages, signal).catch(error => {
           if ((error as Error)?.name === 'AbortError') throw error;
           return false;
@@ -148,6 +151,7 @@ export class LiveMaskWindow {
         check();
         this.saved.delete(key);
         if (applied) {
+          if (!cached.pages.length) this.previewBounds = undefined;
           if (initial?.ready === cached) this.replay = { bounds, runs: initial.ready.runs };
           this.saved.set(key, entry);
           this.previewEdits = cached.edits;
@@ -233,14 +237,14 @@ export class LiveMaskWindow {
       check();
       const edits = frame?.edits ?? new Uint32Array();
       let applied = false;
-      if (frame) this.previewBounds = bounds;
+      if (frame?.pages.length) this.previewBounds = bounds;
       try { applied = await preview(bounds, frame?.pages ?? new Uint16Array(), signal); }
       catch (error) {
         if ((error as Error)?.name === 'AbortError') throw error;
         // A failed optional upload must leave regular liquid animation usable.
       }
       check();
-      if (applied && !frame) this.previewBounds = undefined;
+      if (applied && !frame?.pages.length) this.previewBounds = undefined;
       this.settled = applied && solved;
       this.previewEdits = applied ? edits.length : 0;
       if (applied) for (const word of edits) {
@@ -248,9 +252,9 @@ export class LiveMaskWindow {
         if (wet) pixels ??= new Uint8Array(bounds.width * bounds.height);
         if (pixels) pixels[word & 0x3fffff] = wet;
       }
-      if (applied && frame && !frame.partial) {
+      if (applied && frame && !frame.partial && (frame.pages.length || source.complete())) {
         const saved = this.remember(bounds, coverage, frame, pixels);
-        if (initial && saved && source.complete()) {
+        if (initial && saved && frame.pages.length && source.complete()) {
           // Keep compression off the opening draw path. A fast pan or a
           // reseed can evict the source blocks before this optional save.
           const persist = () => {

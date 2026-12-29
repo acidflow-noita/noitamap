@@ -38,7 +38,11 @@ export async function settle(cells: Uint16Array, bounds: MaskBounds,
   }
   const glow = lighting ? await import('./glow').then(({ liquidGlow }) =>
     liquidGlow(cells, bounds.width, edits, cancelled)).catch(() => undefined) : undefined;
-  if (cancelled() || (!edits.length && !glow?.length)) return;
+  if (cancelled()) return;
+  // A completed, unchanged window is reusable. Keep failed or incomplete
+  // solves and an unavailable optional lighting pass eligible for retry.
+  if (!edits.length && !glow?.length)
+    return partial || lighting ? undefined : { edits, pages: new Uint16Array() };
   // Pack in the worker. Never apply wet-mask edits without their color pages.
   const pages = previewPages(bounds, edits, glow, overStatic);
   return pages && { edits, pages, partial };

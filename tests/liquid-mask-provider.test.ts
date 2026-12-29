@@ -243,6 +243,24 @@ describe('generated liquid windows', () => {
     expect(io.settle).toHaveBeenCalledOnce();
     provider.destroy();
   });
+  it('remembers an unchanged window only after a complete solve and clears the prior patch on return', async () => {
+    const preview = vi.fn(async (_: typeof view, pages: Uint16Array) => !!pages);
+    io.live.mockResolvedValue({ preview, paintBlocks: async () => true, complete: () => true, stats: () => ({}) });
+    const live = new LiveMaskWindow({ ...generated(), preview });
+    const signal = new AbortController().signal, area = { x: 0, y: 0, width: 256, height: 256 };
+    const solve = vi.fn().mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ pages: new Uint16Array(), edits: new Uint32Array() })
+      .mockResolvedValueOnce({ pages: Uint16Array.of(1), edits: new Uint32Array() });
+    await live.read(area, signal, solve);
+    await live.read(area, signal, solve);
+    await live.read({ ...area, x: 256 }, signal, solve);
+    expect(live.hasPreview).toBe(true);
+    await live.read(area, signal, solve);
+    expect(solve).toHaveBeenCalledTimes(3);
+    expect(preview.mock.calls.at(-1)?.[1]).toHaveLength(0);
+    expect(live.hasPreview).toBe(false);
+    live.destroy();
+  });
   it('restores matching wet cells and pages on return, and discards them with the generation', async () => {
     const preview = vi.fn(async (_: typeof view, pages: Uint16Array) => !!pages);
     const paintBlocks = vi.fn(async (blocks: Block[]) => {
