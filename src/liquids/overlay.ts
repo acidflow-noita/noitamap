@@ -18,7 +18,7 @@ const CONTENT_REFRESH_DELAY = 160;
 interface ReadyFrame { key: string; camera: CameraMatrix; mask: ViewLiquidMask; signal: AbortSignal }
 interface PresentedFrame { key: string; camera: CameraMatrix; crop: MaskBounds }
 export interface LiquidOverlayDeps {
-  provider: Pick<LiquidMaskProvider, 'prepare' | 'stats' | 'destroy'> & Partial<Pick<LiquidMaskProvider, 'clearPreview' | 'readyFor'>>;
+  provider: Pick<LiquidMaskProvider, 'prepare' | 'stats' | 'destroy'> & Partial<Pick<LiquidMaskProvider, 'clearPreview' | 'readyFor' | 'snapshotReady'>>;
   renderer(canvas: HTMLCanvasElement): Pick<LiquidRenderer, 'setSource' | 'render' | 'stats' | 'dispose'>;
   bitmap: typeof createImageBitmap;
 }
@@ -118,7 +118,7 @@ export class LiquidOverlay {
     if (!this.generated || !settleMaterials) return true;
     const { matrix, width, height } = this.camera();
     const view = liquidViewBounds(matrix, width, height, this.zoomActive);
-    return !view || !!this.provider.readyFor?.(view);
+    return this.provider.snapshotReady?.(view) ?? (!view || !!this.provider.readyFor?.(view));
   }
   private pause = () => {
     if (this.raf) cancelAnimationFrame(this.raf);
@@ -247,7 +247,7 @@ export class LiquidOverlay {
     try {
       const mask = await this.provider.prepare(bounds, signal, partial => this.acceptMask(partial, signal));
       if (signal.aborted || this.destroyed) return;
-      if (this.generated && settleMaterials && this.provider.readyFor?.(bounds))
+      if (this.generated && settleMaterials && this.materialsReady())
         this.osd.raiseEvent?.('material-mask-ready', {});
       if (!mask) {
         if (key === this.camera().key) { this.pause(); this.resetPending(); this.state = 'no-visible-liquids'; }

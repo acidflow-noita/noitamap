@@ -48,15 +48,16 @@ async function openMasks(viewer: any, inputs: LiquidMaskInputs, available: Promi
       const { matrix, width, height } = liquidCamera(viewer);
       return liquidViewBounds(matrix, width, height, false);
     };
-    if (!view() || signal.aborted) return;
-    const { LiquidMaskProvider } = await import('./mask-provider');
-    if (signal.aborted) return;
+    const initial = view();
+    if (!initial || signal.aborted) return;
+    const { LiquidMaskProvider, fitsLiveWindow } = await import('./mask-provider');
+    if (signal.aborted || !fitsLiveWindow(initial)) return;
     const masks = provider = new LiquidMaskProvider(inputs);
     signal.addEventListener('abort', () => masks.destroy(), { once: true });
     masks.warm();
     if (await available && !signal.aborted) {
       const bounds = view();
-      if (bounds) await masks.prepare(bounds, signal, undefined, true);
+      if (bounds && fitsLiveWindow(bounds)) await masks.prepare(bounds, signal, undefined, true);
     }
     if (!signal.aborted) return masks;
   } catch (error) {

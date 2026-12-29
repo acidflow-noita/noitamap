@@ -25,6 +25,7 @@ export class LiveMaskWindow {
   private previewEdits = 0;
   settled = false;
   private previewBounds?: MaskBounds;
+  get hasPreview() { return !!this.previewBounds; }
   private pending?: Promise<Source>;
   private source?: Source;
   private disposed = false;

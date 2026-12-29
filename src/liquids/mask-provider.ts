@@ -16,13 +16,18 @@ const masks = {
   'nightmare-dynamic-main-branch': { artifact: nightmareAsset, pools: nightmarePools, url: new URL('./assets/holy-mountain-water-nightmare.bin.gz', import.meta.url).href },
 } satisfies Record<DynamicMapName, unknown>;
 const BLOCK = 256;
-const MAX_LIVE_BLOCKS = 48; // At most 3 MiB for a settled view, including edge padding.
+const MAX_LIVE_PIXELS = 48 * BLOCK * BLOCK; // At most 3 MiB for a live mask, including edge padding.
 
 function aligned(view: MaskBounds, pad = 0) {
   const x = Math.floor((view.x - pad) / BLOCK) * BLOCK;
   const y = Math.floor((view.y - pad) / BLOCK) * BLOCK;
   return { x, y, width: Math.ceil((view.x + view.width + pad - x) / BLOCK) * BLOCK,
     height: Math.ceil((view.y + view.height + pad - y) / BLOCK) * BLOCK };
+}
+
+export function fitsLiveWindow(view: MaskBounds) {
+  const { width, height } = aligned(view);
+  return width * height <= MAX_LIVE_PIXELS;
 }
 
 // A pile on a block seam needs its off-screen support. Don't promise reuse
@@ -68,6 +73,12 @@ export class LiquidMaskProvider {
     return !!this.settled && liquidBoundsContain(this.settled.coverage, view);
   }
 
+  snapshotReady(view: MaskBounds | null) {
+    // A wide camera only shows the regular terrain. Never wait for a solve
+    // it cannot request, but do wait for any old close-up patch to clear.
+    return view && fitsLiveWindow(view) ? this.readyFor(view) : !this.live?.hasPreview;
+  }
+
   clearPreview(signal: AbortSignal) {
     this.settled = undefined;
     return this.live?.clearPreview(signal);
@@ -88,7 +99,7 @@ export class LiquidMaskProvider {
     const { bounds, coverage } = windowFor(view, !!this.inputs.generated && settleMaterials);
     const { x, y } = bounds;
     assertMaskBounds(bounds); this.preparations++;
-    const generated = bounds.width * bounds.height <= MAX_LIVE_BLOCKS * BLOCK * BLOCK ? this.inputs.generated : undefined;
+    const generated = bounds.width * bounds.height <= MAX_LIVE_PIXELS ? this.inputs.generated : undefined;
     const asset = this.inputs.capture && masks[this.inputs.capture];
     const area = generated ? bounds : view;
     const pools = asset?.pools.filter(pool => pool.x < area.x + area.width && pool.y < area.y + area.height &&

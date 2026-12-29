@@ -146,6 +146,8 @@ describe('generated liquid windows', () => {
     const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [] });
     const signal = new AbortController().signal;
     const wide = { x: 0, y: 0, width: 256 * 8, height: 256 * 7 };
+    expect(provider.snapshotReady(wide)).toBe(true);
+    expect(provider.snapshotReady({ ...wide, height: 256 * 5 })).toBe(false);
     expect(await provider.prepare(wide, signal)).toBeNull();
     expect(io.live).not.toHaveBeenCalled();
     for (const x of [0, 2048]) expect(await provider.prepare({ ...wide, x, height: 256 * 5 }, signal)).toBeNull();
