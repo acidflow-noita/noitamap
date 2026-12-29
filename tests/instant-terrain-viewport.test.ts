@@ -563,6 +563,22 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     await frames(5);
   });
 
+  it('finishes a subpixel zoom on the next OSD tick with the same cursor anchor', async () => {
+    const tick = frameClock(), f = fixture(undefined, 0, { realCamera: true });
+    await drain(); f.image(); await drain(); f.draw(); await drain();
+    const vp = f.viewport, cursor = new OSD.Point(22, 8);
+    const anchor = vp.pointFromPixel(cursor, true);
+    vp.zoomBy(1.005, anchor);
+    tick(); vp.update();
+    const zoom = vp.getZoom(true), target = vp.getZoom(false);
+    expect(zoom).not.toBe(target);
+    f.viewer.raiseEvent('viewport-change', {});
+    expect(vp.getZoom(true)).toBe(zoom);
+    tick(); vp.update();
+    expect(vp.getZoom(true)).toBe(target);
+    expect(vp.pixelFromPoint(anchor, true).distanceTo(cursor)).toBeLessThan(1e-9);
+  });
+
   it('requests the destination resolution first for an immediate zoom and reuses it on return', async () => {
     const tick = frameClock(), f = fixture(undefined, undefined, { realCamera: true });
     const vp = f.viewport;

@@ -416,6 +416,24 @@ export function createInstantTerrainViewport(options: {
       }
     }, 40);
   }
+  // A long spring tail can flip nearest-neighbor samples at stone and
+  // material edges after the camera looks still. Bound the remaining motion
+  // at the viewport corners, including zoom around an off-center pointer.
+  function finishSubpixelMotion() {
+    const x = vp.centerSpringX, y = vp.centerSpringY, zoom = vp.zoomSpring;
+    if (!zoom || !x || !y || (zoom.isAtTargetValue() && x.isAtTargetValue() && y.isAtTargetValue()) ||
+        flyingToPOI(vp) || vp.getFlip() || vp.getRotation(true) || vp.getRotation(false)) return;
+    const a = vp.getCenter(true), b = vp.getCenter(false), size = vp.getContainerSize();
+    const scale = vp.getZoom(false);
+    const shift = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) * size.x * scale;
+    const stretch = Math.max(size.x, size.y) * Math.abs(scale / vp.getZoom(true) - 1) / 2;
+    if (!((shift + stretch) * density() < .125)) return;
+    // The tiles for this frame are already positioned. Expire only the
+    // deadlines so OSD applies the exact pivot and target together next tick.
+    x.target.time = x.current.time;
+    y.target.time = y.current.time;
+    zoom.target.time = zoom.current.time;
+  }
   let lastArt: ReturnType<typeof edgeArea> | undefined;
   function prepareArt() {
     if (!flyingToPOI(vp)) osd.staticBackgroundResidency?.prepareCamera();
@@ -595,6 +613,7 @@ export function createInstantTerrainViewport(options: {
     osd.removeHandler?.('zoom', prepareZoomFocus);
     osd.removeHandler?.('animation-finish', scheduleSave);
     osd.removeHandler?.('viewport-change', scheduleSave);
+    osd.removeHandler?.('viewport-change', finishSubpixelMotion);
     pending = undefined;
     controller?.abort();
     for (const name of events) osd.removeHandler?.(name, refresh);
@@ -850,6 +869,7 @@ export function createInstantTerrainViewport(options: {
         for (const registered of layerHooks.get(osd)!.sources.keys())
           if (registered.__worldEdgeDetail) edges = registered.__worldEdgeDetail;
         edges?.setNavigation(true);
+        if (!touchBudget) osd.addHandler?.('viewport-change', finishSubpixelMotion);
         for (const name of cameraInputs) osd.addHandler?.(name, prepareArt);
         prepareArt();
       }
