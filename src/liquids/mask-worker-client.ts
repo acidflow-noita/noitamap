@@ -1,4 +1,5 @@
 import type { MaskAsset } from './mask-worker';
+import type { PreviewFrame } from './simulation/settle';
 import type { MaskBounds } from './mask-index';
 export interface ViewLiquidMask extends MaskBounds {
   pixels: Uint8Array;
@@ -39,8 +40,8 @@ export class LiquidMaskWorkerClient {
       catch (error) { this.pending.delete(id); cleanup(); reject(error); }
     });
   }
-  async settle(bounds: MaskBounds, cells: Uint16Array, signal: AbortSignal): Promise<Uint32Array | undefined> {
-    return (await this.request('settle', { bounds, cells }, signal, [cells.buffer as ArrayBuffer])).edits;
+  async settle(bounds: MaskBounds, cells: Uint16Array, signal: AbortSignal): Promise<PreviewFrame | undefined> {
+    return (await this.request('settle', { bounds, cells }, signal, [cells.buffer as ArrayBuffer])).frame;
   }
   async paint(bounds: MaskBounds, sources: readonly MaskAsset[], signal: AbortSignal): Promise<Uint8Array> {
     return (await this.request('paint', { bounds, sources }, signal)).pixels;

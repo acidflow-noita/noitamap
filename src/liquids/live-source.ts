@@ -11,7 +11,7 @@ export interface LiveLiquidInput {
   bounds?: MaskBounds;
   worldCacheKey?: string;
   current?(): boolean;
-  preview?(bounds: MaskBounds, edits: Uint32Array, signal: AbortSignal): Promise<boolean>;
+  preview?(bounds: MaskBounds, pages: Uint16Array, signal: AbortSignal): Promise<boolean>;
   positionRoom?(scene: TerrainScene): Promise<TerrainScene>;
   scenes: readonly TerrainScene[];
   loadScene(key: string): Promise<{ width: number; height: number; imgElement?: unknown } | null | undefined>;

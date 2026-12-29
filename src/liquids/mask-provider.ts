@@ -55,6 +55,8 @@ export class LiquidMaskProvider {
   private lastPrepareMs = 0;
   constructor(private inputs: LiquidMaskInputs) {}
 
+  clearPreview(signal: AbortSignal) { return this.live?.clearPreview(signal); }
+
   async prepare(view: MaskBounds, signal: AbortSignal, onProgress?: (mask: ViewLiquidMask) => void): Promise<ViewLiquidMask | null> {
     signal.throwIfAborted();
     if (this.destroyed || (!this.inputs.capture && !this.inputs.generated)) return null;
@@ -68,6 +70,12 @@ export class LiquidMaskProvider {
     const pools = asset?.pools.filter(pool => pool.x < area.x + area.width && pool.y < area.y + area.height &&
       pool.x + pool.width > area.x && pool.y + pool.height > area.y) ?? [];
     this.generatedPending = false;
+    // A previous close-up is only a finite rectangle. Do not leave it
+    // floating in the terrain when a wider view exceeds the live budget.
+    if (!generated && this.live && materialPreview === 'settled') {
+      await this.live.clearPreview(signal);
+      signal.throwIfAborted();
+    }
     if (!generated && !pools.length) return null;
     const worker = () => this.worker ??= new LiquidMaskWorkerClient();
     const fixed = asset && pools.length ? await worker().paint(bounds,

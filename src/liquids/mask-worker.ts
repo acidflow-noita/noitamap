@@ -54,9 +54,9 @@ self.onmessage = async ({ data }) => {
     } else if (type === 'settle') {
       const { settle } = await import('./simulation/settle');
       if (cancelled.has(id)) return;
-      const edits = await settle(data.cells, bounds);
+      const frame = await settle(data.cells, bounds, () => cancelled.has(id));
       if (cancelled.has(id)) return;
-      self.postMessage({ id, edits }, { transfer: edits ? [edits.buffer] : [] });
+      self.postMessage({ id, frame }, { transfer: frame ? [frame.edits.buffer, frame.pages.buffer] : [] });
     } else if (type === 'crop') {
       const mask = cropLiquidMask(data.pixels, bounds, data.exclusions);
       self.postMessage({ id, mask }, { transfer: mask ? [mask.pixels.buffer] : [] });

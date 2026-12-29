@@ -31,7 +31,7 @@ function valid(b: Box) {
  * cells. Each edit contains the original top-down source index in the low
  * 22 bits and material ID + 1 in the high 10 bits. No partial results. */
 export async function solve(source: Uint16Array, bounds: Box, view: Box, kind: Uint8Array,
-  air: number): Promise<Uint32Array | undefined> {
+  air: number): Promise<Uint32Array<ArrayBuffer> | undefined> {
   if (!valid(bounds) || !valid(view) || source.length !== bounds.width * bounds.height ||
       source.length > INDEX_MASK + 1 || kind.length > 1024 || kind[0] !== 0 ||
       !Number.isInteger(air) || air < 1 || kind[air] !== 1) return;

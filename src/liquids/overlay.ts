@@ -20,7 +20,7 @@ const CONTENT_REFRESH_DELAY = 160;
 interface ReadyFrame { key: string; camera: CameraMatrix; mask: ViewLiquidMask; signal: AbortSignal }
 interface PresentedFrame { key: string; camera: CameraMatrix; crop: MaskBounds }
 export interface LiquidOverlayDeps {
-  provider: Pick<LiquidMaskProvider, 'prepare' | 'stats' | 'destroy'>;
+  provider: Pick<LiquidMaskProvider, 'prepare' | 'stats' | 'destroy'> & Partial<Pick<LiquidMaskProvider, 'clearPreview'>>;
   renderer(canvas: HTMLCanvasElement): Pick<LiquidRenderer, 'setSource' | 'render' | 'stats' | 'dispose'>;
   bitmap: typeof createImageBitmap;
 }
@@ -145,10 +145,16 @@ export class LiquidOverlay {
     }
     const camera = this.camera(), { matrix, width, height, key } = camera;
     const bounds = liquidViewBounds(matrix, width, height, this.zoomActive);
-    this.zoomActive = !!bounds;
     if (!bounds) {
-      this.pause(); this.resetPending(); this.cameraKey = ''; this.state = 'zoomed-out'; return;
+      this.pause(); this.resetPending(); this.cameraKey = ''; this.state = 'zoomed-out';
+      if (this.zoomActive && materialPreview === 'settled') {
+        this.knownMask = undefined;
+        void this.provider.clearPreview?.(this.controller.signal);
+      }
+      this.zoomActive = false;
+      return;
     }
+    this.zoomActive = true;
     if (key === this.cameraKey) return;
     this.reproject(camera);
     this.cameraKey = key;

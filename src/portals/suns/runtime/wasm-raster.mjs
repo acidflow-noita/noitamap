@@ -1,10 +1,11 @@
 // Optional accelerator. JS and WASM run the same full-resolution raster formulas.
 // WebAssembly disabled/CSP-blocked? The viewer retains the pure-JS fallback.
-export async function loadRasterModule() {
+export async function loadRasterModule(signal) {
   try {
     if (typeof WebAssembly === "undefined") return null;
     const response = await fetch(
       new URL("./assets/raster.wasm", import.meta.url),
+      { signal },
     );
     return response.ok
       ? await WebAssembly.compile(await response.arrayBuffer())

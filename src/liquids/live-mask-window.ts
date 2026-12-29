@@ -1,6 +1,7 @@
 import { WORLD_HEIGHT, WORLD_TOP } from '../telescope/terrain-metadata';
 import { createLiveLiquidSource, type LiveLiquidInput } from './live-source';
 import type { MaskBounds } from './mask-index';
+import type { PreviewFrame } from './simulation/settle';
 
 const BLOCK = 256;
 const CACHE_LIMIT = 64; // At most 4 MiB of unmasked pixels per active generation.
@@ -21,6 +22,7 @@ export class LiveMaskWindow {
   // powders, so they share the same LRU eviction as wet blocks (8 MiB max).
   private codes?: Map<string, Uint16Array>;
   private previewEdits = 0;
+  private previewBounds?: MaskBounds;
   private pending?: Promise<Source>;
   private source?: Source;
   private disposed = false;
@@ -28,8 +30,18 @@ export class LiveMaskWindow {
     if (input.preview) this.codes = new Map();
   }
 
+  async clearPreview(signal: AbortSignal) {
+    const bounds = this.previewBounds;
+    if (!bounds || !this.input.preview || this.disposed || signal.aborted) return;
+    const cleared = await this.input.preview(bounds, new Uint16Array(), signal).catch(() => false);
+    if (cleared && this.previewBounds === bounds) {
+      this.previewBounds = undefined;
+      this.previewEdits = 0;
+    }
+  }
+
   async read(bounds: MaskBounds, signal: AbortSignal,
-    settle: (cells: Uint16Array) => Promise<Uint32Array | undefined>): Promise<Uint8Array | null | undefined> {
+    settle: (cells: Uint16Array) => Promise<PreviewFrame | undefined>): Promise<Uint8Array | null | undefined> {
     const check = () => {
       signal.throwIfAborted();
       if (this.disposed || this.input.current?.() === false) throw new DOMException('Retired liquid view', 'AbortError');
@@ -94,23 +106,25 @@ export class LiveMaskWindow {
       }
     }
     if (cells && preview) {
-      // Transfer only the assembled grid. An empty edit list clears the
-      // previous view, and only a successful upload can move the wet mask.
-      let edits: Uint32Array | undefined;
-      try { edits = await settle(cells); }
+      // A still pool can have a light field without any position edits.
+      // Only a successful page upload can move the wet mask.
+      let frame: PreviewFrame | undefined;
+      try { frame = await settle(cells); }
       catch (error) {
         if ((error as Error)?.name === 'AbortError') throw error;
         // Clear the previous patch on a failed solve as on budget exhaustion.
       }
       check();
-      edits ??= new Uint32Array();
+      const edits = frame?.edits ?? new Uint32Array();
       let applied = false;
-      try { applied = await preview(bounds, edits, signal); }
+      if (frame) this.previewBounds = bounds;
+      try { applied = await preview(bounds, frame?.pages ?? new Uint16Array(), signal); }
       catch (error) {
         if ((error as Error)?.name === 'AbortError') throw error;
         // A failed optional upload must leave regular liquid animation usable.
       }
       check();
+      if (applied && !frame) this.previewBounds = undefined;
       this.previewEdits = applied ? edits.length : 0;
       if (applied) for (const word of edits) {
         const wet = source.wet(word >>> 22);

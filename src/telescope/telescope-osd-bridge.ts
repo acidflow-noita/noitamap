@@ -5647,14 +5647,14 @@ export async function renderGenerationResult(
           seed: result.seed, worldCacheKey: result.worldCacheKey,
           bounds: worldBounds(result.worldSize, result.parallelWorlds),
           current: () => currentGenerationId === generationId,
-          preview: materialPreview === 'settled' ? async (bounds, edits, signal) => {
+          preview: materialPreview === 'settled' ? async (bounds, pages, signal) => {
             const { updateMaterialPreview } = await import('./instant-terrain-backend');
             if (signal.aborted || currentGenerationId !== generationId) return false;
-            if (!hasPreview && !edits.length) return true;
-            const changed = await updateMaterialPreview(result.seed, bounds, edits, signal);
+            if (!hasPreview && !pages.length) return true;
+            const changed = await updateMaterialPreview(result.seed, bounds, pages, signal);
             if (signal.aborted || currentGenerationId !== generationId) return false;
             if (changed || hasPreview) (viewer.viewer ?? viewer).raiseEvent?.('material-preview-change', {});
-            hasPreview = changed && edits.length > 0;
+            hasPreview = changed && pages.length > 0;
             return changed;
           } : undefined,
           scenes: (liquidScenes ?? renderableScenes(result)).filter(scene => {

@@ -60,6 +60,17 @@ it('lets water slide past a trapped grain only if both diagonal exits are suppor
   expect(await run()).toHaveLength(0);
 });
 
+it('keeps RGB separate from the material ID on both moving and still pages', () => {
+  const edits = Uint32Array.of((liquid << 22) | at(15, 15));
+  const light = Uint32Array.of(at(15, 15), 0x125634, at(16, 0), 0x001102);
+  const pages = previewPages(bounds, edits, light)!;
+  expect(Array.from(pages.slice(0, 2))).toEqual([0x8001, 0x8004]);
+  const first = 6 * 2048 + 255, next = 6 * 2048 + 3 * 256;
+  const cell = (i: number) => [pages[i], pages[i + 256], pages[i + 512]];
+  expect(cell(first)).toEqual([liquid, 0x1256, 0x34]);
+  expect(cell(next)).toEqual([0, 0x11, 2]);
+});
+
 it('rejects invalid pages instead of displaying a partial material grid', () => {
   const first = (511 << 22) | at(15, 15);
   expect(previewPages(bounds, Uint32Array.of(first, 1 << 22 | 2048))).toBeUndefined();
