@@ -1,3 +1,4 @@
+import { OPENING_MATERIAL_BLOCKS } from '../telescope/liquid-material-query';
 import { WORLD_HEIGHT, WORLD_TOP } from '../telescope/terrain-metadata';
 import { createLiveLiquidSource, type LiveLiquidInput } from './live-source';
 import type { MaskBounds } from './mask-index';
@@ -22,6 +23,7 @@ export class LiveMaskWindow {
   // powders, so they share the same LRU eviction as wet blocks (8 MiB max).
   private codes?: Map<string, Uint16Array>;
   private previewEdits = 0;
+  settled = false;
   private previewBounds?: MaskBounds;
   private pending?: Promise<Source>;
   private source?: Source;
@@ -39,7 +41,8 @@ export class LiveMaskWindow {
   }
 
   async read(bounds: MaskBounds, signal: AbortSignal,
-    settle: (cells: Uint16Array) => Promise<PreviewFrame | undefined>): Promise<Uint8Array | null | undefined> {
+    settle: (cells: Uint16Array) => Promise<PreviewFrame | undefined>, opening = false): Promise<Uint8Array | null | undefined> {
+    this.settled = false;
     const check = () => {
       signal.throwIfAborted();
       if (this.disposed || this.input.current?.() === false) throw new DOMException('Retired liquid view', 'AbortError');
@@ -71,8 +74,8 @@ export class LiveMaskWindow {
         }
       }
     if (!missing.length && !cells) return pixels;
-    // The backend gives every foreground frame priority over this one pair.
-    // Revisit the center first if input interrupts a larger view.
+    // At startup group the draws behind one GPU fence. During navigation
+    // keep batches small so an input event can preempt the next pair.
     const distance = (b: MaskBounds) => (b.x + (BLOCK - bounds.width) / 2 - bounds.x) ** 2 +
       (b.y + (BLOCK - bounds.height) / 2 - bounds.y) ** 2;
     missing.sort((a, b) => distance(a) - distance(b));
@@ -81,9 +84,13 @@ export class LiveMaskWindow {
     while (missing.length) {
       check();
       const first = missing.shift()!;
-      const next = missing.findIndex(block => plane(block) === plane(first));
-      const pair = next < 0 ? [first] : [first, missing.splice(next, 1)[0]];
-      const blocks = pair.map(bounds => ({ bounds, pixels: new Uint8Array(BLOCK * BLOCK),
+      const batch = [first];
+      const limit = opening && preview ? OPENING_MATERIAL_BLOCKS : 2;
+      for (let i = 0; i < missing.length && batch.length < limit;) {
+        if (plane(missing[i]) === plane(first)) batch.push(missing.splice(i, 1)[0]);
+        else i++;
+      }
+      const blocks = batch.map(bounds => ({ bounds, pixels: new Uint8Array(BLOCK * BLOCK),
         cells: cells && new Uint16Array(BLOCK * BLOCK) }));
       const ready = await source.paintBlocks(blocks, signal);
       check();
@@ -108,7 +115,8 @@ export class LiveMaskWindow {
       // A still pool can have a light field without any position edits.
       // Only a successful page upload can move the wet mask.
       let frame: PreviewFrame | undefined;
-      try { frame = await settle(cells); }
+      let solved = false;
+      try { frame = await settle(cells); solved = true; }
       catch (error) {
         if ((error as Error)?.name === 'AbortError') throw error;
         // Clear the previous patch on a failed solve as on budget exhaustion.
@@ -124,6 +132,7 @@ export class LiveMaskWindow {
       }
       check();
       if (applied && !frame) this.previewBounds = undefined;
+      this.settled = applied && solved;
       this.previewEdits = applied ? edits.length : 0;
       if (applied) for (const word of edits) {
         const wet = source.wet(word >>> 22);

@@ -2,7 +2,7 @@ import { edgeLatticeWindow, createEdgeMaterialReader } from './native-edge-patch
 import { edgeSamples } from './edge-samples';
 import { createWorldMaterialSampler, type SampledLattice } from './world-material-sampler';
 import { prepareWorldKernel, worldKernelModule, type WorldKernel } from './world-kernel';
-import type { LiquidMaterialRect } from './liquid-material-query';
+import { OPENING_MATERIAL_BLOCKS, type LiquidMaterialRect } from './liquid-material-query';
 import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from './terrain-metadata';
 import { PLANT_ROW_SHIFT } from './plant-table';
 import { ELEVATOR_AIR_FLAG } from './terrain-elevator';
@@ -38,7 +38,7 @@ async function prepare(source: MaterialSource) {
 }
 
 export async function querySeedCells(source: MaterialSource, rects: readonly LiquidMaterialRect[], current: () => void) {
-  if (!rects.length || rects.length > 2 || rects.some(({ x0, y0, w, h }) => w !== 256 || h !== 256 ||
+  if (!rects.length || rects.length > OPENING_MATERIAL_BLOCKS || rects.some(({ x0, y0, w, h }) => w !== 256 || h !== 256 ||
       !Number.isSafeInteger(x0) || !Number.isSafeInteger(y0) || x0 % 256 || y0 % 256 ||
       Math.abs(x0) > 0x3fffffff || y0 < WORLD_TOP - WORLD_HEIGHT || y0 >= WORLD_TOP + 2 * WORLD_HEIGHT))
     throw new RangeError('Expected aligned material blocks');

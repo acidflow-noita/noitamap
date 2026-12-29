@@ -1,4 +1,5 @@
 import { shareWorldKernel } from './world-kernel';
+import { queryLiquidMaterials } from './liquid-material-query';
 import { loadOnce } from './load-once';
 import { canRestoreOpeningTerrain } from './opening-camera';
 import { getDataZip } from '../data-archive';
@@ -331,8 +332,6 @@ export async function resolveInstantLiquidMaterials(seed: number,
     current();
     return querySeedCells(base.resources.materialSource, rects, current);
   }
-  const { queryLiquidMaterials } = await import('./liquid-material-query');
-  current();
   const result = await scheduleTerrainWork(() => {
     current();
     return base.worker

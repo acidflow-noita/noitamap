@@ -34,7 +34,10 @@ export function readTerrainMaterials(gl: WebGL2RenderingContext, rects: readonly
   const unavailable = () => Promise.resolve(null);
   if (!rects.length || !current()) return unavailable();
   const { w, h } = rects[0], count = rects.length;
-  const cols = Math.min(12, count), width = cols * w, height = Math.ceil(count / cols) * h;
+  // Stack tiles vertically. Each strip is contiguous in both the framebuffer
+  // and the pack buffer, so we only cross the GPU boundary once per strip.
+  const rows = count <= 2 ? 1 : Math.min(count, 8);
+  const width = Math.ceil(count / rows) * w, height = rows * h;
   const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE), bytes = w * h * 4;
   if (w < 1 || h < 1 || width > limit || height > limit || rects.some(rect => rect.w !== w || rect.h !== h
     || ![rect.x0, rect.y0, rect.w, rect.h].every(Number.isSafeInteger))) return unavailable();
@@ -51,11 +54,11 @@ export function readTerrainMaterials(gl: WebGL2RenderingContext, rects: readonly
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return unavailable();
-    for (let i = 0; i < count; i++) draw(rects[i], i % cols * w, Math.floor(i / cols) * h, i);
+    for (let i = 0; i < count; i++) draw(rects[i], Math.floor(i / rows) * w, i % rows * h, i);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
     gl.bufferData(gl.PIXEL_PACK_BUFFER, count * bytes, gl.STREAM_READ);
-    for (let i = 0; i < count; i++) {
-      gl.readPixels(i % cols * w, Math.floor(i / cols) * h, w, h, gl.RGBA, gl.UNSIGNED_BYTE, i * bytes);
+    for (let i = 0; i < count; i += rows) {
+      gl.readPixels(i / rows * w, 0, w, Math.min(rows, count - i) * h, gl.RGBA, gl.UNSIGNED_BYTE, i * bytes);
     }
     if (gl.getError() !== gl.NO_ERROR) return unavailable();
     fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -100,17 +103,17 @@ export function readTerrainMaterials(gl: WebGL2RenderingContext, rects: readonly
         const previous = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
         try {
-          for (let i = 0; i < 8 && out.length < count; i++) {
-            const tile = new Uint8Array(bytes);
-            gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, out.length * bytes, tile);
-            out.push(tile);
+          while (out.length < count) {
+            const n = Math.min(rows, count - out.length);
+            const strip = new Uint8Array(n * bytes);
+            gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, out.length * bytes, strip);
+            for (let i = 0; i < n; i++) out.push(strip.subarray(i * bytes, (i + 1) * bytes));
           }
         } finally {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previous);
         }
         if (gl.getError() !== gl.NO_ERROR || !current()) return cancel();
-        if (out.length === count) finish(out);
-        else timer = setTimeout(poll, 0);
+        finish(out);
       } catch { cancel(); }
     };
     pending.add(cancel);

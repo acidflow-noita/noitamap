@@ -1,5 +1,7 @@
 import Flatbush from 'flatbush';
+import { OPENING_MATERIAL_BLOCKS } from '../telescope/liquid-material-query';
 import { FIXED_BOUNDARY } from './simulation/boundary';
+import { templeRoofs } from './simulation/temple-roofs';
 import { canSettleMaterials, getInstantLiquidClipping, resolveInstantLiquidMaterials } from '../telescope/instant-terrain-backend';
 import { loadLiquidMaterialIds } from '../telescope/liquid-surfaces';
 import { sceneMaterialAt, SCENE_UNTOUCHED } from '../telescope/scene-material-grid';
@@ -35,14 +37,14 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   const [clip, ids] = await Promise.all([getInstantLiquidClipping(input.seed), loadLiquidMaterialIds()]);
   if (!clip || (input.worldCacheKey && clip.worldCacheKey && input.worldCacheKey !== clip.worldCacheKey) ||
       input.current?.() === false) return null;
-  const eligible = new Uint8Array(32768);
-  for (const id of ids) if (id >= 0 && id < eligible.length) eligible[id] = 255;
+  // Index by the native 16-bit code, including zero for empty or unknown.
+  const eligible = new Uint8Array(65536);
+  for (const id of ids) if (id >= 0 && id < 32768) eligible[id + 1] = 255;
   const masks = clip.masks;
   // Unknown support keeps its usual protected boundary if the optional
   // reader is unavailable.
   const preview = input.preview && canSettleMaterials(input.seed) ? input.preview : undefined;
-  const roof = preview && input.captured?.length
-    ? await import('./simulation/temple-roofs').then(m => m.templeRoofs(input)).catch(() => undefined) : undefined;
+  const roof = preview && input.captured?.length ? templeRoofs(input) : undefined;
   const maskIndex = masks.length ? new Flatbush(masks.length) : null;
   for (const mask of masks) maskIndex!.add(mask.x, mask.y, mask.x + mask.width, mask.y + mask.height);
   maskIndex?.finish();
@@ -56,7 +58,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
     if (input.current?.() === false) throw new DOMException('Obsolete liquid source', 'AbortError');
   };
   async function paintTerrain({ bounds, pixels, cells }: Block, bytes: Uint8Array) {
-    const protectedPixels = new Uint8Array(pixels.length);
+    let protectedPixels: Uint8Array | undefined;
     for (const id of maskIndex?.search(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height) ?? []) {
       const m = masks[id];
       const top = cells && roof && m.y >= bounds.y && m.y < bounds.y + bounds.height ? await roof(m) : undefined;
@@ -66,19 +68,23 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
           const bit = 1 << (p & 7), air = (m.airBits?.[p >> 3] ?? 0) & bit;
           if (air || (m.bits[p >> 3] & bit)) {
             const out = (y - bounds.y) * bounds.width + x - bounds.x;
+            protectedPixels ??= new Uint8Array(pixels.length);
             // Overlapping stamps remain unknown, regardless of placement order.
             if (cells) cells[out] = !protectedPixels[out] && !air && y === m.y && top?.[p] ? FIXED_BOUNDARY : 0;
             protectedPixels[out] = 1;
           }
         }
     }
-    for (let y = 0; y < bounds.height; y++) for (let x = 0; x < bounds.width; x++) {
-      const out = y * bounds.width + x;
-      if (protectedPixels[out]) continue;
-      const at = ((bounds.height - 1 - y) * bounds.width + x) * 4;
-      const code = bytes[at] + (bytes[at + 1] << 8);
-      if (cells) cells[out] = code;
-      pixels[out] = eligible[code - 1] ?? 0;
+    const width = bounds.width;
+    for (let y = 0, out = 0; y < bounds.height; y++) {
+      let at = (bounds.height - 1 - y) * width * 4;
+      const end = out + width;
+      for (; out < end; out++, at += 4) {
+        if (protectedPixels?.[out]) continue;
+        const code = bytes[at] | (bytes[at + 1] << 8);
+        if (cells) cells[out] = code;
+        pixels[out] = eligible[code];
+      }
     }
   }
   async function paintScenes({ bounds, pixels, cells }: Block, signal: AbortSignal) {
@@ -110,15 +116,14 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
         if (value === SCENE_UNTOUCHED) continue;
         const at = (y - bounds.y) * bounds.width + x - bounds.x;
         if (cells) cells[at] = 0; // Authored cells, including FORCE AIR, are immutable.
-        pixels[at] = eligible[value] ?? 0;
+        pixels[at] = eligible[value + 1] ?? 0;
       }
     }
   }
-  // One request per adjacent pair at most. The resolver owns a single plane
-  // per readback and the foreground terrain queue retains priority.
+  // The resolver owns one vertical plane per readback.
   async function paintBlocks(blocks: readonly Block[], signal: AbortSignal) {
     current(signal);
-    if (!blocks.length || blocks.length > 2) throw new Error('Invalid liquid batch');
+    if (!blocks.length || blocks.length > (preview ? OPENING_MATERIAL_BLOCKS : 2)) throw new Error('Invalid liquid batch');
     const plane = geometry(blocks[0].bounds), owner = clip!.owners[plane + 1];
     const terrain = blocks.filter(({ bounds, pixels, cells }) => {
       if (geometry(bounds) !== plane || pixels.length !== 256 * 256 || (cells && cells.length !== pixels.length))
@@ -151,7 +156,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   return {
     preview,
     stats: () => ({ queries, queryMS }),
-    wet: (code: number) => eligible[code - 1] ?? 0,
+    wet: (code: number) => eligible[code] ?? 0,
     paintBlocks,
     paint: (bounds: MaskBounds, pixels: Uint8Array, signal: AbortSignal) => paintBlocks([{ bounds, pixels }], signal),
   };

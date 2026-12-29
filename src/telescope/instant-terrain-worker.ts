@@ -226,7 +226,7 @@ self.onmessage = ({ data }) => {
         const { queryLiquidMaterials } = await import('./liquid-material-query');
         const tiles = await queryLiquidMaterials(renderer, resources, data.rects, data.plane);
         if (token !== latestToken) throw new DOMException('Obsolete liquid mask', 'AbortError');
-        self.postMessage({ id, tiles }, (tiles ?? []).map(tile => tile.buffer as ArrayBuffer));
+        self.postMessage({ id, tiles }, [...new Set((tiles ?? []).map(tile => tile.buffer as ArrayBuffer))]);
       } else if (type === 'presentation') {
         if (token !== activeToken || token !== latestToken)
           throw new DOMException('Obsolete terrain generation', 'AbortError');
