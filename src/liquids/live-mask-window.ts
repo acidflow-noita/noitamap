@@ -8,9 +8,32 @@ const BLOCK = 256;
 const CACHE_LIMIT = 64; // At most 4 MiB of unmasked pixels per active generation.
 type Source = Awaited<ReturnType<typeof createLiveLiquidSource>>;
 type Raster = Uint8Array | Uint16Array;
-type SavedWindow = { pages: Uint16Array; edits: number; pixels: Uint8Array | null; bytes: number };
+type SavedWindow = { pages: Uint16Array; edits: number; wetBits: Uint8Array | null; bytes: number };
 const SAVED_BYTES = 4 * 1024 * 1024;
 const windowKey = (b: MaskBounds) => [b.x, b.y, b.width, b.height].join(',');
+
+// Occupancy is binary and the window uses complete 16x16 pages. Keeping a
+// byte per pixel evicts the last 4K view as soon as its neighbor is solved.
+// Pack four 0/255 bytes at a time, preserving the byte order on readback.
+const expandWet = Uint32Array.from({ length: 16 }, (_, i) =>
+  (i & 1 ? 255 : 0) | (i & 2 ? 0xff00 : 0) | (i & 4 ? 0xff0000 : 0) | (i & 8 ? 0xff000000 : 0));
+
+function packWet(pixels: Uint8Array) {
+  const words = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4);
+  const bits = new Uint8Array(pixels.length / 8);
+  const mask = (word: number) => Math.imul(word & 0x01010101, 0x01020408) >>> 24;
+  for (let i = 0; i < bits.length; i++) bits[i] = mask(words[i * 2]) | mask(words[i * 2 + 1]) << 4;
+  return bits;
+}
+
+function unpackWet(bits: Uint8Array) {
+  const words = new Uint32Array(bits.length * 2);
+  for (let i = 0; i < bits.length; i++) {
+    words[i * 2] = expandWet[bits[i] & 15];
+    words[i * 2 + 1] = expandWet[bits[i] >> 4];
+  }
+  return new Uint8Array(words.buffer);
+}
 
 function copyBlock(target: Raster, block: Raster, bounds: MaskBounds, x: number, y: number) {
   const dx = x - bounds.x, dy = y - bounds.y;
@@ -46,7 +69,7 @@ export class LiveMaskWindow {
   canRestore(bounds: MaskBounds) { return this.saved.has(windowKey(bounds)); }
 
   private remember(bounds: MaskBounds, frame: PreviewFrame, pixels: Uint8Array | null) {
-    const bytes = frame.pages.byteLength + (pixels?.byteLength ?? 0);
+    const bytes = frame.pages.byteLength + (pixels?.byteLength ?? 0) / 8;
     if (bytes > SAVED_BYTES) return;
     const key = windowKey(bounds);
     this.savedBytes -= this.saved.get(key)?.bytes ?? 0;
@@ -56,7 +79,7 @@ export class LiveMaskWindow {
       this.savedBytes -= this.saved.get(oldest)!.bytes;
       this.saved.delete(oldest);
     }
-    this.saved.set(key, { pages: frame.pages, edits: frame.edits.length, pixels, bytes });
+    this.saved.set(key, { pages: frame.pages, edits: frame.edits.length, wetBits: pixels && packWet(pixels), bytes });
     this.savedBytes += bytes;
   }
 
@@ -101,7 +124,7 @@ export class LiveMaskWindow {
           this.previewEdits = cached.edits;
           this.settled = true;
           this.cacheHits++;
-          return cached.pixels;
+          return cached.wetBits && unpackWet(cached.wetBits);
         }
         this.savedBytes -= cached.bytes;
       }

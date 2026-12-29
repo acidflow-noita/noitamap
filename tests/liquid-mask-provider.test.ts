@@ -199,16 +199,23 @@ describe('generated liquid windows', () => {
   });
   it('restores matching wet cells and pages on return, and discards them with the generation', async () => {
     const preview = vi.fn(async (_: typeof view, pages: Uint16Array) => !!pages);
-    const paintBlocks = vi.fn(async () => true);
+    const paintBlocks = vi.fn(async (blocks: Block[]) => {
+      for (const { pixels } of blocks) for (let i = 0; i < 256 * 8; i++)
+        pixels[i] = ((i >> 3) & (1 << (i & 7))) ? 255 : 0;
+      return true;
+    });
     io.live.mockResolvedValue({ preview, paintBlocks, wet: () => 255, stats: () => ({}) });
     const live = new LiveMaskWindow({ ...generated(), preview });
     const signal = new AbortController().signal;
     const area = { x: 0, y: 0, width: 256, height: 256 };
     const settle = vi.fn(async () => ({ pages: Uint16Array.of(1), edits: Uint32Array.of((2 << 22) | 5) }));
-    await live.read(area, signal, settle);
+    const before = (await live.read(area, signal, settle))!;
     await live.read({ ...area, x: 256 }, signal, settle);
     await live.clearPreview(signal);
-    expect((await live.read(area, signal, settle))?.[5]).toBe(255);
+    const restored = (await live.read(area, signal, settle))!;
+    expect(restored[5]).toBe(255);
+    expect(restored.every((value, i) => value === before[i])).toBe(true);
+    expect(live.stats().savedPreviewBytes).toBe(2 * (256 * 256 / 8 + 2));
     expect(preview.mock.calls.at(-1)?.[1]).toBe(preview.mock.calls[0][1]);
     expect(settle).toHaveBeenCalledTimes(2);
     expect(paintBlocks).toHaveBeenCalledTimes(2);
