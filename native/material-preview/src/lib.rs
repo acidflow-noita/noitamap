@@ -17,6 +17,9 @@ const CHANGED: u8 = 16;
 const POCKET: u8 = 32;
 const DONOR: u8 = 64;
 const SORTED: u8 = 128;
+// Reuse the high bit during a single grain deposit. All probe marks
+// are cleared before another deposit or the final fluid sort can run.
+const PROBED: u8 = SORTED;
 const STATIC_AIR: u16 = 1022;
 
 const INDEX_BITS: u32 = 22;
@@ -60,6 +63,7 @@ struct Window {
     group: Vec<usize>,
     queue: Vec<usize>,
     entered: Vec<usize>,
+    probed: Vec<usize>,
     edits: Vec<u32>,
 }
 
@@ -427,7 +431,19 @@ impl Window {
     // exchange places, and releases_neighbor keeps foreign grains pinned.
     #[inline]
     fn safe_step(&mut self, at: usize, id: u16) -> bool {
-        self.state[at] & (ORIGINAL | ENTERED) != 0 || self.safe(at, id, false)
+        if self.state[at] & (ORIGINAL | ENTERED | PROBED) != 0 {
+            return true;
+        }
+        if !self.safe(at, id, false) {
+            return false;
+        }
+        // Falling grains repeatedly cross the same empty paths. Bound
+        // the list of visited cells to 32 KiB in the Wasm worker.
+        if self.probed.len() < 8 * 1024 {
+            self.state[at] |= PROBED;
+            self.probed.push(at);
+        }
+        true
     }
 
     fn destination(
@@ -1026,10 +1042,23 @@ impl Window {
         // Start at the bottom so disconnected lower deposits settle first.
         let budget = MAX_WORK;
         'scan: for y in (y0..y1).rev() {
-            for seed in y * w + x0..y * w + x1 {
+            let end = y * w + x1;
+            let mut next = y * w + x0;
+            while next < end {
+                let seed = next;
+                next += 1;
                 let id = self.cells[seed];
                 let phase = self.phase(id);
-                if self.state[seed] != 0 || !matches!(phase, GRAIN | FLUID) {
+                if !matches!(phase, GRAIN | FLUID) {
+                    // Long runs of the same fixed material or air cannot
+                    // start a deposit. Skip them in four-cell reads, keeping
+                    // the exact visit order for every grain and fluid.
+                    while next + 4 <= end && self.cells[next..next + 4] == [id; 4] {
+                        next += 4;
+                    }
+                    continue;
+                }
+                if self.state[seed] != 0 {
                     continue;
                 }
                 if bodies >= MAX_BODIES || self.work >= budget {
@@ -1048,6 +1077,11 @@ impl Window {
                         self.state[i] = (self.state[i] & CHANGED) | DONE;
                     }
                 }
+                // Include aborted deposits, even if a checked cell stayed dry.
+                for &i in &self.probed {
+                    self.state[i] &= !PROBED;
+                }
+                self.probed.clear();
                 bodies += 1;
             }
         }
