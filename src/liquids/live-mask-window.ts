@@ -38,6 +38,24 @@ function unpackWet(bits: Uint8Array) {
   return new Uint8Array(words.buffer);
 }
 
+// A cropped edge can turn into a false floor or cut a deposit in half.
+// Preserve up to 96 extra cells from the blocks already being read. Only
+// the worker sees this margin. Never add a block, cache page or texture row.
+function supportWindow(bounds: MaskBounds) {
+  const { x, y, width, height } = bounds;
+  if (!(x % BLOCK || y % BLOCK || width % BLOCK || height % BLOCK)) return bounds;
+  for (const pad of [96, 64, 32]) {
+    const left = Math.max(Math.floor(x / BLOCK) * BLOCK, x - pad);
+    const top = Math.max(Math.floor(y / BLOCK) * BLOCK, y - pad);
+    const right = Math.min(Math.ceil((x + width) / BLOCK) * BLOCK, x + width + pad);
+    const bottom = Math.min(Math.ceil((y + height) / BLOCK) * BLOCK, y + height + pad);
+    // Packed cell indices include a one-cell sentinel on each side.
+    if ((right - left + 2) * (bottom - top + 2) <= 0x400000)
+      return { x: left, y: top, width: right - left, height: bottom - top };
+  }
+  return bounds;
+}
+
 function copyBlock(target: Raster, block: Raster, bounds: MaskBounds, x: number, y: number) {
   const dx = x - bounds.x, dy = y - bounds.y;
   const left = Math.max(0, -dx), right = Math.min(BLOCK, bounds.width - dx);
@@ -116,7 +134,7 @@ export class LiveMaskWindow {
   }
 
   async read(bounds: MaskBounds, signal: AbortSignal,
-    settle: (cells: Uint16Array) => Promise<PreviewFrame | undefined>, opening = false,
+    settle: (cells: Uint16Array, support: MaskBounds) => Promise<PreviewFrame | undefined>, opening = false,
     initial?: ReturnType<OpeningMaterials>, coverage = bounds, activate?: Promise<void>,
     captured?: Promise<Uint8Array> | null): Promise<Uint8Array | null | undefined> {
     this.settled = false;
@@ -172,11 +190,12 @@ export class LiveMaskWindow {
       this.replay = undefined;
       if (blocks) { this.tiles = blocks.tiles; this.codes = blocks.codes; }
     }
-    const cells = preview && new Uint16Array(bounds.width * bounds.height);
+    const support = preview ? supportWindow(bounds) : bounds;
+    const cells = preview && new Uint16Array(support.width * support.height);
     let pixels: Uint8Array | null = null;
     const copy = (x: number, y: number, tile: Uint8Array | null, codes?: Uint16Array) => {
       if (tile) copyBlock(pixels ??= new Uint8Array(bounds.width * bounds.height), tile, bounds, x, y);
-      if (codes && cells) copyBlock(cells, codes, bounds, x, y);
+      if (codes && cells) copyBlock(cells, codes, support, x, y);
     };
     let missing: MaskBounds[] = [];
     for (let y = Math.floor(bounds.y / BLOCK) * BLOCK; y < bounds.y + bounds.height; y += BLOCK)
@@ -240,7 +259,7 @@ export class LiveMaskWindow {
       // Only a successful page upload can move the wet mask.
       let frame: PreviewFrame | undefined;
       let solved = false;
-      try { frame = await settle(cells); solved = true; }
+      try { frame = await settle(cells, support); solved = true; }
       catch (error) {
         if ((error as Error)?.name === 'AbortError') throw error;
         // Clear the previous patch on a failed solve as on budget exhaustion.

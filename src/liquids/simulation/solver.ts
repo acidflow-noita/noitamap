@@ -53,7 +53,7 @@ export async function solve(source: Uint16Array, bounds: Box, view: Box, kind: U
   const left = Math.max(0, x - MARGIN), right = Math.min(bounds.width, x1 + MARGIN);
   const top = Math.max(0, y - MARGIN), bottom = Math.min(bounds.height, y1 + MARGIN);
   const pitch = right - left + 2, rows = bottom - top + 2;
-  if (pitch * rows > 3_000_000) return;
+  if (pitch * rows > INDEX_MASK + 1) return;
   const task = warmSolver();
   const kernel = await task;
   if (!kernel) {

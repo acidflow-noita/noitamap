@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { decodeLiquidMask } from '../src/liquids/mask-codec';
-import { LiquidMaskIndex, cropLiquidMask } from '../src/liquids/mask-index';
+import { LiquidMaskIndex, cropLiquidMask, type MaskBounds } from '../src/liquids/mask-index';
 const io = vi.hoisted(() => ({ paint: vi.fn(), crop: vi.fn(), destroy: vi.fn(), live: vi.fn(), settle: vi.fn(), solving: false }));
 vi.mock('../src/liquids/simulation/mode', () => ({ get settleMaterials() { return io.solving; } }));
 vi.mock('../src/liquids/mask-worker-client', () => ({ LiquidMaskWorkerClient: class {
@@ -224,8 +224,13 @@ describe('generated liquid windows', () => {
     io.settle.mockResolvedValue(undefined);
     const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [] });
     const mask = (await provider.prepare(lab, new AbortController().signal))!;
-    const [b, cells] = io.settle.mock.calls[0];
-    expect((b.width + 2) * (b.height + 2)).toBeLessThanOrEqual(3_000_000);
+    const [b, cells, , crop] = io.settle.mock.calls[0];
+    expect((crop.width + 2) * (crop.height + 2)).toBeLessThanOrEqual(3_000_000);
+    expect(liquidBoundsContain(crop, lab) && liquidBoundsContain(b, crop)).toBe(true);
+    expect((b.width + 2) * (b.height + 2)).toBeLessThanOrEqual(1 << 22);
+    const blocks = (r: MaskBounds) => [Math.floor(r.x / 256), Math.floor(r.y / 256),
+      Math.ceil((r.x + r.width) / 256), Math.ceil((r.y + r.height) / 256)];
+    expect(blocks(b)).toEqual(blocks(crop));
     for (const [x, y] of points) {
       expect(cells[(y - b.y) * b.width + x - b.x]).toBe(42);
       expect(wet(mask, x, y)).toBe(255);

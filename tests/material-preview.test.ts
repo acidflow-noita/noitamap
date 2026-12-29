@@ -196,6 +196,15 @@ it('drains a shelf into a static room and preserves the landing mask through lig
   expect(next.slice(at(6, 7), at(40, 12)).includes(water)).toBe(false);
   expect(next.slice(at(20, 25), at(40, 25)).every(v => v === water)).toBe(true);
   expect(frame.pages.slice(6 * 2048).filter(v => v === (STATIC_WET_FLAG | water))).toHaveLength(40);
+  // The shelf is outside the displayed patch. Its water still lands inside.
+  const crop = { x: bounds.x + 16, y: bounds.y + 16, width: 32, height: 16 };
+  for (const lighting of [true, false]) {
+    const clipped = (await settle(cells.slice(), bounds, () => false, lighting, crop))!;
+    expect(clipped.edits).toHaveLength(40);
+    expect(Array.from(clipped.edits, word => word & 0x3fffff).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 40 }, (_, i) => (9 + Math.floor(i / 20)) * 32 + 4 + i % 20));
+    expect(clipped.pages.slice(6 * 2048).filter(v => v === (STATIC_WET_FLAG | water))).toHaveLength(40);
+  }
   expect((await settle(next, bounds, () => false, false))?.pages).toHaveLength(0);
   expect(await settle(next, bounds, () => true, false)).toBeUndefined();
 });

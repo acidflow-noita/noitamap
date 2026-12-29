@@ -388,9 +388,11 @@ export class LiquidMaskProvider {
         // dry holes. Restore its exact wet mask after any generated edits.
         const initial = opening ? this.opening?.(bounds) : undefined;
         this.opening = undefined;
-        const reading = this.live?.read(bounds, signal, cells => {
-          if (painting) applyPools(pools, bounds, cells);
-          return worker().settle(bounds, cells, signal);
+        const reading = this.live?.read(bounds, signal, (cells, support) => {
+          const crop = support === bounds ? undefined : bounds;
+          if (crop && asset) applyPools(asset.pools, support, cells);
+          else if (painting) applyPools(pools, bounds, cells);
+          return worker().settle(support, cells, signal, crop);
         }, opening, initial, coverage, activate, painting);
         const [live, captured] = await Promise.all([reading, painting]);
         pixels = captured;

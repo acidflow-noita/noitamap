@@ -61,7 +61,8 @@ self.onmessage = async ({ data }) => {
     } else if (type === 'settle') {
       if (!(data.cells instanceof Uint16Array) || data.cells.length !== bounds.width * bounds.height)
         throw new Error('Invalid material window');
-      const frame = await settle(data.cells, bounds, () => cancelled.has(id), data.lighting === true);
+      if (data.crop) assertMaskBounds(data.crop);
+      const frame = await settle(data.cells, bounds, () => cancelled.has(id), data.lighting === true, data.crop);
       if (cancelled.has(id)) return;
       self.postMessage({ id, frame }, { transfer: frame ? [frame.edits.buffer, frame.pages.buffer] : [] });
     } else if (type === 'crop') {

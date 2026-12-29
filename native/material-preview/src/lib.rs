@@ -24,7 +24,8 @@ const STATIC_AIR: u16 = 1022;
 
 const INDEX_BITS: u32 = 22;
 const INDEX_MASK: u32 = (1 << INDEX_BITS) - 1;
-const MAX_CELLS: usize = 3_000_000;
+// The one-cell guard and all inputs must fit in a packed edit.
+const MAX_CELLS: usize = 1 << INDEX_BITS;
 // A busy pool cannot consume the entire window's budget. Keep room for
 // another connected deposit even in a narrow camera above a deep drop.
 const BODY_WORK: usize = 2_000_000;
@@ -78,7 +79,16 @@ impl Window {
         }
         self.width = w;
         self.height = h;
-        self.cells.resize(w * h, 0);
+        // A pan can grow either scratch vector just past a large crop.
+        // Avoid doubling its backing allocation past the packed index limit.
+        let size = w * h;
+        if size > self.cells.capacity() && size > MAX_CELLS / 2 {
+            self.cells.reserve_exact(MAX_CELLS - self.cells.len());
+        }
+        if size > self.state.capacity() && size > MAX_CELLS / 2 {
+            self.state.reserve_exact(MAX_CELLS - self.state.len());
+        }
+        self.cells.resize(size, 0);
         self.kind.resize(n, 0);
         self.profiles.resize(n, Profile::default());
         self.contacts.clear();

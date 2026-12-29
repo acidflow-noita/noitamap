@@ -68,9 +68,9 @@ export class LiquidMaskWorkerClient {
     });
   }
   warm() { this.worker.postMessage({ type: 'warm' }); }
-  async settle(bounds: MaskBounds, cells: Uint16Array, signal: AbortSignal): Promise<PreviewFrame | undefined> {
+  async settle(bounds: MaskBounds, cells: Uint16Array, signal: AbortSignal, crop?: MaskBounds): Promise<PreviewFrame | undefined> {
     const lighting = materialPreview === 'settled';
-    return (await this.request('settle', { bounds, cells, lighting }, signal, [cells.buffer as ArrayBuffer])).frame;
+    return (await this.request('settle', { bounds, cells, lighting, crop }, signal, [cells.buffer as ArrayBuffer])).frame;
   }
   async paint(bounds: MaskBounds, sources: readonly MaskAsset[], signal: AbortSignal): Promise<Uint8Array> {
     return (await this.request('paint', { bounds, sources }, signal)).pixels;
