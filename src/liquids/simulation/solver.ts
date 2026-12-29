@@ -1,15 +1,21 @@
+import flow from '../../telescope/material-flow.json';
+
 type Box = { x: number; y: number; width: number; height: number };
 type Kernel = {
   memory: WebAssembly.Memory;
   kernel_version(): number;
   prepare(width: number, height: number, kinds: number): number;
   classes(): number;
+  profiles(): number;
   settle(x: number, y: number, right: number, bottom: number, parity: number, air: number): number;
   edits(): number;
 };
 
 const MARGIN = 256;
 const INDEX_MASK = 0x3fffff;
+// Match the five native f32 fields. Keep this tiny lookup in the worker
+// rather than loading the complete material catalogue on every seed.
+const profiles = new Float32Array(flow.byCode.flatMap(index => flow.profiles[index]));
 let pending: Promise<Kernel | undefined> | undefined;
 
 async function openKernel(): Promise<Kernel | undefined> {
@@ -19,7 +25,7 @@ async function openKernel(): Promise<Kernel | undefined> {
   if (!response.ok) return;
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer());
   const kernel = instance.exports as unknown as Kernel;
-  return kernel.kernel_version() === 1 ? kernel : undefined;
+  return kernel.kernel_version() === 2 ? kernel : undefined;
 }
 
 export function warmSolver() {
@@ -61,6 +67,8 @@ export async function solve(source: Uint16Array, bounds: Box, view: Box, kind: U
     if (!ptr) return;
     const cells = new Uint16Array(kernel.memory.buffer, ptr, pitch * rows);
     new Uint8Array(kernel.memory.buffer, kernel.classes(), kind.length).set(kind);
+    if (kind.length >= flow.byCode.length)
+      new Float32Array(kernel.memory.buffer, kernel.profiles(), profiles.length).set(profiles);
     for (let row = top; row < bottom; row++) {
       const i = row * bounds.width + left;
       cells.set(source.subarray(i, i + pitch - 2), (row - top + 1) * pitch + 1);

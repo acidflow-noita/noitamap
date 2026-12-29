@@ -16,6 +16,8 @@ const ORIGINAL: u8 = 8;
 const CHANGED: u8 = 16;
 const POCKET: u8 = 32;
 const DONOR: u8 = 64;
+const SORTED: u8 = 128;
+const STATIC_AIR: u16 = 1022;
 
 const INDEX_BITS: u32 = 22;
 const INDEX_MASK: u32 = (1 << INDEX_BITS) - 1;
@@ -24,9 +26,23 @@ const MAX_WORK: usize = 2_000_000;
 const MAX_BODY: usize = 32_768;
 const MAX_BODIES: usize = 1024;
 
+// Worker data is indexed by display code (material ID + 1).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Profile {
+    density: f32,
+    gravity: f32,
+    flow_speed: f32,
+    damping: f32,
+    viscosity: f32,
+}
+
 #[derive(Default)]
 struct Window {
     cells: Vec<u16>,
+    profiles: Vec<Profile>,
+    contacts: Vec<usize>,
+    column: Vec<u16>,
     kind: Vec<u8>,
     state: Vec<u8>,
     width: usize,
@@ -35,6 +51,7 @@ struct Window {
     x_parity: usize,
     prepared: bool,
     work: usize,
+    changed: bool,
     group: Vec<usize>,
     queue: Vec<usize>,
     entered: Vec<usize>,
@@ -53,6 +70,8 @@ impl Window {
         self.height = h;
         self.cells.resize(w * h, 0);
         self.kind.resize(n, 0);
+        self.profiles.resize(n, Profile::default());
+        self.contacts.clear();
         self.prepared = true;
         self.cells.as_mut_ptr() as usize
     }
@@ -123,8 +142,8 @@ impl Window {
                 continue;
             }
             if v == id {
-                if collect && self.state[at] == 0 {
-                    self.state[at] = ORIGINAL | DONE;
+                if collect && self.state[at] & 3 == 0 {
+                    self.state[at] |= ORIGINAL | DONE;
                     self.group.push(at);
                 }
             } else if self.phase(v) != SOLID
@@ -146,6 +165,7 @@ impl Window {
 
     // Remember the original value only once, even across adjoining bodies.
     fn record(&mut self, i: usize, previous: u16) {
+        self.changed = true;
         if self.state[i] & CHANGED == 0 {
             self.state[i] |= CHANGED;
             self.edits.push(i as u32 | (previous as u32) << INDEX_BITS);
@@ -233,8 +253,162 @@ impl Window {
             && self.cells[(ahead + 2 * w).wrapping_add_signed(dir)] == id
     }
 
-    // None means a protected boundary was reached. Returning the same index
-    // means the cell is already supported. Every other move descends a row.
+    // Dry shelves can lead to a lower basin. A lateral step across a ledge
+    // retains momentum, but a vertical descent must not cross an obstacle.
+    // We skip intermediate frames; every accepted move descends at least
+    // one row. Contact with an unmeasured floor cancels this body.
+    fn spill(&mut self, from: usize, id: u16, moves: usize) -> Result<Option<usize>, ()> {
+        let w = self.width;
+        let mut to = from;
+        let mut drift = 0;
+        let mut horizontal = 0.0f32;
+        let profile = self.profiles[id as usize];
+        if self.cells[from + w] != self.air {
+            let side = if (from % w + self.x_parity + moves) & 1 == 1 {
+                -1
+            } else {
+                1
+            };
+            for dir in [side, -side] {
+                let mut next = from.wrapping_add_signed(dir);
+                let mut velocity = 0.0f32;
+                while self.cells[next] == self.air {
+                    self.tick()?;
+                    if profile.flow_speed > 0.0 {
+                        velocity = (velocity + profile.flow_speed) * profile.damping;
+                    }
+                    let floor = self.cells[next + w];
+                    if floor == self.air {
+                        to = next + w;
+                        drift = dir;
+                        horizontal = velocity;
+                        break;
+                    }
+                    if floor == 0 {
+                        break;
+                    }
+                    next = next.wrapping_add_signed(dir);
+                }
+                if to != from {
+                    break;
+                }
+            }
+        } else {
+            to += w;
+        }
+        if to == from {
+            return Ok(Some(from));
+        }
+
+        // Ordinary liquid accelerates by gravity/4. Once a fall spans
+        // multiple rows in a step, spend remaining lateral momentum only
+        // on open diagonal cells. No random spray or continuous ticking.
+        if horizontal >= 1.0 && profile.gravity > 0.0 {
+            let mut vertical = profile.gravity * 0.25;
+            while horizontal >= 1.0 && self.cells[to + w] == self.air {
+                self.tick()?;
+                to += w;
+                vertical += profile.gravity * 0.25;
+                let mut extra = vertical - 1.0;
+                while extra > 0.0 && horizontal >= 1.0 && self.cells[to + w] == self.air {
+                    let side = to.wrapping_add_signed(drift);
+                    if self.cells[side] != self.air || self.cells[side + w] != self.air {
+                        horizontal = 0.0;
+                        break;
+                    }
+                    to = side + w;
+                    horizontal *= profile.damping;
+                    extra -= 2.0;
+                }
+            }
+        }
+        while self.cells[to + w] == self.air {
+            self.tick()?;
+            to += w;
+        }
+        if self.cells[to + w] == 0 {
+            // An unmeasured drop across a ledge is not an outlet. A
+            // vertical hole with no measured floor blocks this transfer.
+            return Ok((self.cells[from + w] != self.air).then_some(from));
+        }
+        Ok(Some(to))
+    }
+
+    // Density affects unlike liquids only. At rest the heavier fluid
+    // occupies the lower part of a connected column. Keep equal densities
+    // stable, and do not cross a ledge or infer through an unknown cell.
+    fn stratify(&mut self, i: usize) {
+        let w = self.width;
+        if self.state[i] & SORTED != 0 || self.phase(self.cells[i]) != FLUID {
+            return;
+        }
+        let mut top = i;
+        while self.phase(self.cells[top - w]) == FLUID {
+            top -= w;
+        }
+        let mut at = top;
+        self.column.clear();
+        while self.phase(self.cells[at]) == FLUID {
+            self.column.push(self.cells[at]);
+            self.state[at] |= SORTED;
+            at += w;
+        }
+        if self.cells[top - w] == 0 || self.cells[at] == 0 {
+            return;
+        }
+        let profiles = &self.profiles;
+        if self
+            .column
+            .iter()
+            .any(|&code| profiles[code as usize].density <= 0.0)
+        {
+            return;
+        }
+        self.column.sort_by(|&a, &b| {
+            profiles[a as usize]
+                .density
+                .total_cmp(&profiles[b as usize].density)
+        });
+        for j in 0..self.column.len() {
+            let p = top + j * w;
+            let v = self.column[j];
+            if v != self.cells[p] {
+                self.record(p, self.cells[p]);
+                self.cells[p] = v;
+            }
+        }
+    }
+
+    fn contact(&mut self, i: usize) {
+        let upper = self.cells[i];
+        let lower = self.cells[i + self.width];
+        if upper != lower && self.phase(upper) == FLUID && self.phase(lower) == FLUID {
+            self.contacts.push(i);
+        }
+    }
+
+    // A buried ore vein need not veto a spill across the opposite bank.
+    // Require a known bed and preserve unsupported neighboring grains.
+    fn measured(&self, id: u16) -> bool {
+        let w = self.width;
+        for &i in &self.group {
+            if i % w == 1 || i % w + 2 == w || i < w * 2 || i >= self.cells.len() - w * 2 {
+                return false;
+            }
+            let below = i + w;
+            let v = self.cells[below];
+            if v == 0
+                || (self.phase(v) == GRAIN
+                    && !self.pinned(below, v, id, 3)
+                    && (below - 1..=below + 1)
+                        .any(|p| self.cells[p + w] == self.air || self.cells[p + w] == 0))
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     fn destination(
         &mut self,
         from: usize,
@@ -243,6 +417,9 @@ impl Window {
         moves: usize,
         sliding: bool,
     ) -> Result<Option<usize>, ()> {
+        if !grain {
+            return self.spill(from, id, moves);
+        }
         let w = self.width;
         let mut to = from;
         if self.cells[from + w] == self.air {
@@ -255,33 +432,25 @@ impl Window {
                 1
             };
             for dir in [side, -side] {
-                let mut next = from.wrapping_add_signed(dir);
-                while self.cells[next] == self.air {
-                    self.tick()?;
-                    if !self.safe(next, id, false) {
-                        return Ok(None);
-                    }
-                    if self.cells[next + w] == self.air {
-                        if grain {
-                            if !self.safe(next + w, id, false) {
-                                return Ok(None);
-                            }
-                            if !self.can_roll(from, dir, next, id)
-                                && !(sliding && self.steep_bed(from, dir, id).is_some())
-                            {
-                                break;
-                            }
-                        }
-                        to = next + w;
-                        break;
-                    }
-                    // A fluid can span its own surface but not a dry shelf.
-                    if grain || self.cells[next + w] != id {
-                        break;
-                    }
-                    next = next.wrapping_add_signed(dir);
+                let next = from.wrapping_add_signed(dir);
+                if self.cells[next] != self.air {
+                    continue;
                 }
-                if to != from {
+                self.tick()?;
+                if !self.safe(next, id, false) {
+                    return Ok(None);
+                }
+                if self.cells[next + w] != self.air || self.profiles[id as usize].viscosity >= 100.0
+                {
+                    continue;
+                }
+                if !self.safe(next + w, id, false) {
+                    return Ok(None);
+                }
+                if self.can_roll(from, dir, next, id)
+                    || (sliding && self.steep_bed(from, dir, id).is_some())
+                {
+                    to = next + w;
                     break;
                 }
             }
@@ -405,12 +574,19 @@ impl Window {
         // Take a partial row continuously from the west bank. World order
         // is stable under cropping and leaves a single step on a flat pool.
         self.group.sort_unstable();
+        let first = self.group[0] / w;
+        let sealed = !self
+            .group
+            .iter()
+            .any(|&at| at / w < ceiling && self.cells[at - w] == self.air);
         for i in 0..self.group.len() {
             let at = self.group[i];
             if at / w + 1 >= ceiling || self.queue.len() == self.entered.len() {
                 break;
             }
-            if (self.cells[at - w] == self.air || self.state[at - w] & DONOR != 0)
+            if (self.cells[at - w] == self.air
+                || self.state[at - w] & DONOR != 0
+                || (sealed && at / w == first && self.phase(self.cells[at - w]) == SOLID))
                 && self.cells[at + w] == id
                 && self.can_drain(at, id)
             {
@@ -436,55 +612,116 @@ impl Window {
         }
     }
 
-    // Gravity can leave alternating crests on the final fractional row.
-    // Redistribute only within this body's solved, exposed strip, over a
-    // continuous row of the same liquid. Keep actual spills and shelves.
-    fn settle_surface(&mut self, id: u16) {
+    // A spill can split the original deposit between separate shelves.
+    // Only columns still joined by liquid can equalize after gravity.
+    fn level_pools(&mut self, id: u16) {
         let w = self.width;
-        let exposed = |s: &Self, i: usize| {
-            s.state[i] & (ORIGINAL | ENTERED) != 0
-                && s.state[i] & DONOR == 0
-                && (s.cells[i] == s.air || (s.cells[i] == id && s.state[i] & 3 == REST))
-                && s.cells[i - w] == s.air
-                && s.cells[i + w] == id
-                && s.state[i + w] & 3 == REST
-                && !s.releases_neighbor(i, id)
-        };
-        for &i in self.group.iter().chain(&self.entered) {
-            if self.cells[i] != self.air || !exposed(self, i) {
+        for &i in &self.group {
+            if self.cells[i] == id {
+                self.state[i] |= DONOR;
+            }
+        }
+        for k in 0..self.group.len() {
+            let seed = self.group[k];
+            if self.state[seed] & DONOR == 0 {
                 continue;
             }
-            let (mut left, mut right) = (i, i + 1);
-            while exposed(self, left - 1) {
-                left -= 1;
-            }
-            while exposed(self, right) {
-                right += 1;
-            }
-            for flags in &mut self.state[left..right] {
-                *flags |= DONOR;
-            }
-            let row = &mut self.cells[left..right];
-            let volume = |strip: &[u16]| strip.iter().filter(|&&v| v == id).count();
-            let n = volume(row);
-            if n == 0 {
-                continue;
-            }
-            let gap = row.len() - n;
-            // Choose the bank that requires fewer transfers. A level or
-            // single-step surface already has all its volume at one end.
-            let (west, east) = (volume(&row[..n]), volume(&row[gap..]));
-            if west.max(east) < n {
-                let (offset, mut donor) = if west >= east { (0, n) } else { (gap, 0) };
-                for target in offset..offset + n {
-                    if row[target] == self.air {
-                        while row[donor] != id {
-                            donor += 1;
-                        }
-                        row.swap(donor, target);
-                        donor += 1;
+            self.state[seed] &= !DONOR;
+            self.entered.clear();
+            self.entered.push(seed);
+            let mut n = 0;
+            while n < self.entered.len() {
+                let at = self.entered[n];
+                n += 1;
+                for i in [at - w, at - 1, at + 1, at + w] {
+                    if self.state[i] & DONOR != 0 {
+                        self.state[i] &= !DONOR;
+                        self.entered.push(i);
                     }
                 }
+            }
+            self.settle_surface(id);
+        }
+    }
+
+    // The water on both sides of a protruding rock communicates underneath.
+    // Level the exposed columns of the measured body together. Candidates are
+    // limited to the band between the highest and lowest current surfaces.
+    // Each column keeps wet support and each edit is an air/liquid exchange.
+    fn settle_surface(&mut self, id: u16) {
+        let w = self.width;
+        let (mut top, mut bottom) = (self.height, 0);
+        for &i in &self.entered {
+            let (x, y) = (i % w, i / w);
+            if x == 1 || y == 1 || x + 2 == w || y + 2 == self.height {
+                return;
+            }
+            if self.cells[i] == id && self.cells[i - w] == self.air {
+                top = top.min(y);
+                bottom = bottom.max(y);
+            }
+        }
+        if top >= bottom {
+            return;
+        }
+
+        self.queue.clear();
+        let mut wet = 0;
+        for &i in &self.entered {
+            if self.cells[i] != id || self.cells[i - w] != self.air {
+                continue;
+            }
+            let mut at = i;
+            while at < bottom * w
+                && self.cells[at] == id
+                && (self.cells[at + w] == id || self.phase(self.cells[at + w]) == SOLID)
+                && self.can_drain(at, id)
+            {
+                if self.queue.len() >= MAX_BODY {
+                    return;
+                }
+                self.queue.push(at);
+                wet += 1;
+                at += w;
+            }
+            at = i - w;
+            while at >= top * w
+                && self.cells[at] == self.air
+                && self.cells[at - w] == self.air
+                && self.can_drain(at, id)
+            {
+                if self.queue.len() >= MAX_BODY {
+                    return;
+                }
+                self.queue.push(at);
+                at -= w;
+            }
+        }
+        let dry = self.queue.len() - wet;
+        if dry == 0 || wet == 0 {
+            return;
+        }
+        // Lower rows fill first. The last partial row touches one bank.
+        // Pick the side that preserves more of the original surface.
+        self.queue.sort_unstable();
+        let level = self.queue[dry] / w;
+        let start = self.queue.partition_point(|i| *i < level * w);
+        let end = self.queue.partition_point(|i| *i < (level + 1) * w);
+        let n = end - dry;
+        let count = |slice: &[usize]| slice.iter().filter(|&&i| self.cells[i] == id).count();
+        let west = count(&self.queue[start..start + n]) > count(&self.queue[dry..end]);
+        for j in 0..self.queue.len() {
+            let at = self.queue[j];
+            let covered = if west && j < end {
+                (start..start + n).contains(&j)
+            } else {
+                j >= dry
+            };
+            let value = if covered { id } else { self.air };
+            if self.cells[at] != value {
+                self.record(at, self.cells[at]);
+                self.cells[at] = value;
+                self.state[at] = CHANGED | DONE;
             }
         }
     }
@@ -496,18 +733,27 @@ impl Window {
         self.group.drain(..visited);
         while let Some(i) = self.group.pop() {
             for p in self.neighbors(i) {
-                if self.cells[p] == id && self.state[p] == 0 {
-                    self.state[p] = DONE;
+                if self.cells[p] == id && self.state[p] & 3 == 0 {
+                    self.state[p] |= DONE;
                     self.group.push(p);
                 }
             }
         }
     }
 
+    fn undo_moves(&mut self, id: u16) {
+        for &i in &self.entered {
+            self.cells[i] = self.air;
+        }
+        for &i in &self.group {
+            self.cells[i] = id;
+        }
+    }
+
     fn body(&mut self, seed: usize, id: u16, grain: bool) -> Result<(), ()> {
         self.group.clear();
         self.group.push(seed);
-        self.state[seed] = ORIGINAL | DONE;
+        self.state[seed] |= ORIGINAL | DONE;
         let mut clear = true;
         let mut k = 0;
         while k < self.group.len() {
@@ -522,6 +768,12 @@ impl Window {
             clear &= self.safe(self.group[k], id, true);
             k += 1;
         }
+        if !grain && !clear {
+            clear = self.measured(id);
+            for j in 0..self.group.len() {
+                self.contact(self.group[j]);
+            }
+        }
         if !clear {
             if !grain {
                 self.fill_pockets(id);
@@ -534,7 +786,7 @@ impl Window {
         self.queue.extend_from_slice(&self.group);
         self.queue.sort_unstable_by(|a, b| b.cmp(a));
         for &i in &self.queue {
-            self.state[i] = ORIGINAL | QUEUED;
+            self.state[i] |= ORIGINAL | QUEUED;
         }
 
         let mut moves = 0;
@@ -592,20 +844,13 @@ impl Window {
                     continue;
                 }
                 for dir in [-1, 1] {
-                    let mut next = start.wrapping_add_signed(dir);
-                    while !grain && self.cells[next] == self.air {
-                        self.tick()?;
-                        next = next.wrapping_add_signed(dir);
-                    }
+                    let next = start.wrapping_add_signed(dir);
                     self.wake(next);
                 }
             }
         }
 
         if clear {
-            if !grain && moves > 0 {
-                self.settle_surface(id);
-            }
             for k in 0..self.group.len() {
                 let i = self.group[k];
                 if self.cells[i] != id {
@@ -615,6 +860,9 @@ impl Window {
             for k in 0..self.entered.len() {
                 let i = self.entered[k];
                 if self.cells[i] == id {
+                    if !grain && self.state[i] & ORIGINAL == 0 {
+                        self.group.push(i);
+                    }
                     self.record(
                         i,
                         if self.state[i] & ORIGINAL == 0 {
@@ -627,12 +875,7 @@ impl Window {
             }
         } else {
             // Late contact cancels the whole component, including earlier moves.
-            for &i in &self.entered {
-                self.cells[i] = self.air;
-            }
-            for &i in &self.group {
-                self.cells[i] = id;
-            }
+            self.undo_moves(id);
         }
         for &i in self.group.iter().chain(&self.entered) {
             self.state[i] = (self.state[i] & CHANGED) | DONE;
@@ -640,11 +883,68 @@ impl Window {
         if !clear && !grain {
             self.fill_pockets(id);
         }
+        if !grain && clear {
+            self.level_pools(id);
+        }
         Ok(())
+    }
+
+    // A new stream may meet an already settled pool or be split by a
+    // platform. Revisit only deposits with edited liquid cells. Idle areas
+    // do no follow-up work. Keep the same work cap for all passes.
+    fn finish_spills(&mut self) {
+        if !self
+            .edits
+            .iter()
+            .any(|v| self.phase(self.cells[(*v & INDEX_MASK) as usize]) == FLUID)
+        {
+            return;
+        }
+        for _ in 0..3 {
+            if self.work >= MAX_WORK * 3 / 4 {
+                break;
+            }
+            self.changed = false;
+            // A contiguous fill plus the sparse changed set is cheaper
+            // than masking every cell of a multi-megapixel window.
+            self.state.fill(0);
+            for &entry in &self.edits {
+                self.state[(entry & INDEX_MASK) as usize] = CHANGED;
+            }
+            for j in 0..self.edits.len() {
+                let i = (self.edits[j] & INDEX_MASK) as usize;
+                let id = self.cells[i];
+                if self.state[i] & 3 == 0 && self.phase(id) == FLUID {
+                    // A single long spill can use the remaining work. Its
+                    // edits are recorded only after all moves succeed.
+                    // Preserve the completed solve and undo this body only.
+                    self.entered.clear();
+                    if self.body(i, id, false).is_err() {
+                        self.undo_moves(id);
+                        return;
+                    }
+                    if self.work >= MAX_WORK * 3 / 4 {
+                        break;
+                    }
+                }
+            }
+            if !self.changed {
+                break;
+            }
+        }
     }
 
     fn solve(&mut self, x0: usize, y0: usize, x1: usize, y1: usize) -> Result<(), ()> {
         let w = self.width;
+        // The host retains the original static air mask to route newly wet
+        // pixels through the compositor. The dynamics see normal air.
+        if self.phase(STATIC_AIR) == AIR {
+            for v in &mut self.cells {
+                if *v == STATIC_AIR {
+                    *v = self.air;
+                }
+            }
+        }
         self.state.clear();
         self.state.resize(self.cells.len(), 0);
         // A one-cell unknown border stops moves out of the measured window.
@@ -670,6 +970,17 @@ impl Window {
                 bodies += 1;
             }
         }
+        self.finish_spills();
+        for j in 0..self.edits.len() {
+            let i = (self.edits[j] & INDEX_MASK) as usize;
+            if self.phase(self.cells[i]) == FLUID {
+                self.contact(i);
+                self.contact(i - w);
+            }
+        }
+        for j in 0..self.contacts.len() {
+            self.stratify(self.contacts[j]);
+        }
         self.edits.retain_mut(|entry| {
             let i = *entry & INDEX_MASK;
             let previous = *entry >> INDEX_BITS;
@@ -685,7 +996,12 @@ thread_local! { static WINDOW: RefCell<Window> = RefCell::new(Window::default())
 
 #[no_mangle]
 pub extern "C" fn kernel_version() -> u32 {
-    1
+    2
+}
+
+#[no_mangle]
+pub extern "C" fn profiles() -> usize {
+    WINDOW.with_borrow(|k| k.profiles.as_ptr() as usize)
 }
 
 #[no_mangle]

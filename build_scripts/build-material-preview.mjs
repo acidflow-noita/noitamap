@@ -13,7 +13,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const check = process.argv.includes('--check');
 const flags = [
   '--edition=2021', '--target=wasm32-unknown-unknown', '--crate-name=material_preview',
-  '--crate-type=cdylib', '-Copt-level=s', '-Ccodegen-units=1', '-Cpanic=abort',
+  '--crate-type=cdylib', '-Copt-level=3', '-Ccodegen-units=1', '-Cpanic=abort',
   '-Clto=fat', '-Cstrip=symbols', '-Clink-arg=-zstack-size=65536', '-Clink-arg=--max-memory=67108864',
 ];
 
@@ -37,8 +37,8 @@ const bytes = check ? await readFile(wasm) : await compile();
 const module = await WebAssembly.compile(bytes);
 if (WebAssembly.Module.imports(module).length) throw Error('Material preview must not require host imports');
 const { exports: kernel } = await WebAssembly.instantiate(module);
-if (kernel.kernel_version() !== 1 || !(kernel.memory instanceof WebAssembly.Memory) ||
-    !['prepare', 'classes', 'settle', 'edits'].every(key => typeof kernel[key] === 'function'))
+if (kernel.kernel_version() !== 2 || !(kernel.memory instanceof WebAssembly.Memory) ||
+    !['prepare', 'classes', 'profiles', 'settle', 'edits'].every(key => typeof kernel[key] === 'function'))
   throw Error('Unsupported material preview interface');
 const record = JSON.stringify({ source: { 'src/lib.rs': source }, flags, wasm: hash(bytes) }, null, 2) + '\n';
 if (check) {

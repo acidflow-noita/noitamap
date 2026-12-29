@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { afterEach, expect, it, vi } from 'vitest';
 import { solve } from '../src/liquids/simulation/solver';
-import { previewPages } from '../src/liquids/simulation/pages';
+import { previewPages, STATIC_WET_FLAG } from '../src/liquids/simulation/pages';
+import { STATIC_AIR } from '../src/liquids/simulation/boundary';
+import { MATERIAL_NAMES_BY_ID } from '../lib/noita-telescope-vm/js/engine_resolve/engine_data.js';
 import { powderKinds } from '../src/liquids/simulation/powder';
 import { settle } from '../src/liquids/simulation/settle';
 import movement from '../src/telescope/material-movement.json';
@@ -114,6 +116,32 @@ it('lets water slide past a trapped grain only if both diagonal exits are suppor
   expect(await run()).toHaveLength(0);
   cells[at(11, 25)] = 0;
   expect(await run()).toHaveLength(0);
+});
+
+it('drains a shelf into a static room and preserves the landing mask through lighting', async () => {
+  const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));
+  const empty = movement.indexOf(1), rock = movement.indexOf(2);
+  const water = MATERIAL_NAMES_BY_ID.indexOf('water') + 1;
+  const oil = MATERIAL_NAMES_BY_ID.indexOf('oil') + 1;
+  const cells = new Uint16Array(bounds.width * bounds.height).fill(rock);
+  for (let y = 3; y < 12; y++) cells.fill(empty, at(6, y), at(40, y));
+  for (let y = 7; y < 12; y++) cells.fill(water, at(6, y), at(14, y));
+  for (let y = 12; y < 27; y++) cells.fill(STATIC_AIR, at(20, y), at(40, y));
+  // A separate oil/water column cannot exchange across the solid divider.
+  cells[at(48, 14)] = water;
+  cells[at(48, 15)] = oil;
+  const frame = (await settle(cells.slice(), bounds, () => false, true))!;
+  const unlit = (await settle(cells.slice(), bounds, () => false, false))!;
+  expect(frame.pages).toEqual(unlit.pages);
+  const next = cells.slice();
+  for (const word of frame.edits) next[word & 0x3fffff] = word >>> 22;
+  expect(next.filter(v => v === water)).toHaveLength(41);
+  expect([next[at(48, 14)], next[at(48, 15)]]).toEqual([oil, water]);
+  expect(next.slice(at(6, 7), at(40, 12)).includes(water)).toBe(false);
+  expect(next.slice(at(20, 25), at(40, 25)).every(v => v === water)).toBe(true);
+  expect(frame.pages.slice(6 * 2048).filter(v => v === (STATIC_WET_FLAG | water))).toHaveLength(40);
+  expect(await settle(next, bounds, () => false, false)).toBeUndefined();
 });
 
 it('keeps RGB separate from the material ID on both moving and still pages', () => {

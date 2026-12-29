@@ -221,6 +221,7 @@ for (const file of [
   "src/liquids/simulation/solver.ts",
   "src/liquids/simulation/kernel.wasm",
   "src/telescope/material-movement.json",
+  "src/telescope/material-flow.json",
   "src/telescope/scene-liquid-palette.json",
   "package-lock.json",
   "public/data.zip",
