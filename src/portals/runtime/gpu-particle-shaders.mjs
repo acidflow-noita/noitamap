@@ -70,11 +70,23 @@ float simplex(vec3 p) {
     else if(!dsGreater(x,z)){a.y=1;b.yz=ivec2(1);}
     else {a.y=1;b.xy=ivec2(1);}
   }
-  vec2 n0=dsCorner(x,y,z,perm(cell.x+perm(cell.y+perm(cell.z))));
-  vec2 n1=dsCorner(dsAdd(dsAdd(x,vec2(-float(a.x),0)),sixth),dsAdd(dsAdd(y,vec2(-float(a.y),0)),sixth),dsAdd(dsAdd(z,vec2(-float(a.z),0)),sixth),perm(cell.x+a.x+perm(cell.y+a.y+perm(cell.z+a.z))));
-  vec2 n2=dsCorner(dsAdd(dsAdd(x,vec2(-float(b.x),0)),third),dsAdd(dsAdd(y,vec2(-float(b.y),0)),third),dsAdd(dsAdd(z,vec2(-float(b.z),0)),third),perm(cell.x+b.x+perm(cell.y+b.y+perm(cell.z+b.z))));
-  vec2 n3=dsCorner(dsAdd(dsAdd(x,vec2(-1,0)),vec2(.5,0)),dsAdd(dsAdd(y,vec2(-1,0)),vec2(.5,0)),dsAdd(dsAdd(z,vec2(-1,0)),vec2(.5,0)),perm(cell.x+1+perm(cell.y+1+perm(cell.z+1))));
-  vec2 result=dsAdd(dsAdd(dsAdd(n1,n0),n2),n3)*32.;
+  // Four simplex contributions, accumulated in the original order.
+  // A fixed loop keeps shader link time down without changing precision.
+  vec2 result=vec2(0);
+  for (int corner=0;corner<4;corner++) {
+    ivec3 d=corner==0?ivec3(0):corner==1?a:corner==2?b:ivec3(1);
+    vec2 shift=corner==1?sixth:corner==2?third:vec2(.5,0);
+    vec2 px=x,py=y,pz=z;
+    if (corner!=0) {
+      px=dsAdd(dsAdd(x,vec2(-float(d.x),0)),shift);
+      py=dsAdd(dsAdd(y,vec2(-float(d.y),0)),shift);
+      pz=dsAdd(dsAdd(z,vec2(-float(d.z),0)),shift);
+    }
+    ivec3 k=cell+d;
+    vec2 term=dsCorner(px,py,pz,perm(k.x+perm(k.y+perm(k.z))));
+    result=corner==0?term:corner==1?dsAdd(term,result):dsAdd(result,term);
+  }
+  result*=32.;
   return result.x+result.y;
 }
 `;
