@@ -37,15 +37,30 @@ const contacts = WANG_COLOR_TO_ID.filter(([, id]) => id > 0)
 // static liquids. Keep only the collision flags needed by loose cards.
 const cells = JSON.parse(await readFile(resolve(root, 'public/assets/full_materials.json'), 'utf8'));
 const spellSupports: number[] = [];
+// Index zero is unreadable terrain. Other codes are material ID + 1.
+// Keep temporary, sticky and levitating cells out of the preview.
+const movement = [0];
+function motionOf(cell: typeof cells[number]) {
+  if (cell.id === 'air') return 1;
+  if (cell.cell_type === 'solid' || (cell.cell_type === 'liquid' && cell.liquid_static === true)) return 2;
+  if (cell.cell_type !== 'liquid' || cell.liquid_static !== false || cell.liquid_slime !== false ||
+      cell.liquid_sticks_to_ceiling !== 0 || cell.lifetime !== 0 || cell.is_just_particle_fx !== false ||
+      !Number.isFinite(cell.liquid_gravity) || cell.liquid_gravity <= 0) return 0;
+  if (cell.type === 'Powder' && cell.liquid_sand === true) return 3;
+  if (cell.type === 'Liquid' && cell.liquid_sand === false) return 4;
+  return 0;
+}
 for (const [id, name] of MATERIAL_NAMES_BY_ID.entries()) {
   const cell = cells[id];
   if (cell?.id !== name) throw Error('Material order changed at ' + name);
+  movement.push(motionOf(cell));
   if (cell.platform_type > 0 || cell.cell_type === 'solid' || cell.liquid_sand) spellSupports.push(id);
 }
 for (const [file, data] of [
   ['scene-liquid-palette.json', { ids: [...ids], flat }],
   ['scene-contact-materials.json', contacts],
   ['spell-supports.json', spellSupports],
+  ['material-movement.json', movement],
 ] as const) {
   const output = resolve(root, 'src/telescope', file);
   const contents = JSON.stringify(data) + '\n';

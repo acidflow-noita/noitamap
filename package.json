@@ -7,6 +7,8 @@
   "scripts": {
     "build:worldgen": "node build_scripts/build-worldgen.mjs",
     "check:worldgen": "node build_scripts/build-worldgen.mjs --check",
+    "build:material-preview": "node build_scripts/build-material-preview.mjs",
+    "check:material-preview": "node build_scripts/build-material-preview.mjs --check",
     "preinstall": "git submodule update --init --recursive",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

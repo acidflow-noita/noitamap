@@ -1,0 +1,19 @@
+{
+  "source": {
+    "src/lib.rs": "c7863b021d6e8cce67c3151e6b20035a647cf14f280e48f3f21f802692a6bb23"
+  },
+  "flags": [
+    "--edition=2021",
+    "--target=wasm32-unknown-unknown",
+    "--crate-name=material_preview",
+    "--crate-type=cdylib",
+    "-Copt-level=s",
+    "-Ccodegen-units=1",
+    "-Cpanic=abort",
+    "-Clto=fat",
+    "-Cstrip=symbols",
+    "-Clink-arg=-zstack-size=65536",
+    "-Clink-arg=--max-memory=67108864"
+  ],
+  "wasm": "277988ef0328042bafe9640071a55687551bc892134b118b1c235762f1d9933a"
+}

@@ -1,0 +1,53 @@
+import { readFile } from 'node:fs/promises';
+import { afterEach, expect, it, vi } from 'vitest';
+import { solve } from '../src/liquids/simulation/solver';
+import { previewPages } from '../src/liquids/simulation/pages';
+
+const bounds = { x: -51, y: 2013, width: 64, height: 32 };
+const kind = Uint8Array.of(0, 1, 2, 3, 4);
+const air = 1, wall = 2, powder = 3, liquid = 4;
+const at = (x: number, y: number) => y * bounds.width + x;
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('settles loose grains and liquids on separate shelves and freezes protected deposits', async () => {
+  const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));
+  const cells = new Uint16Array(bounds.width * bounds.height).fill(air);
+  for (let y = 1; y < 31; y++) {
+    for (const x of [2, 23, 44, 61]) cells[at(x, y)] = wall;
+    if (y === 26) cells.fill(wall, at(2, y), at(61, y));
+    if (y >= 5 && y < 11) {
+      cells.fill(powder, at(10, y), at(15, y));
+      cells.fill(liquid, at(31, y), at(36, y));
+      cells.fill(powder, at(51, y), at(56, y));
+    }
+  }
+  cells[at(54, 11)] = 0;
+  const edits = (await solve(cells, bounds, bounds, kind, air))!;
+  expect(edits.length).toBeGreaterThan(0);
+  const pages = previewPages(bounds, edits)!;
+  const result = cells.slice();
+  for (let i = 0; i < cells.length; i++) {
+    const x = i % 64, y = i >> 6;
+    const page = pages[(y >> 4) * 4 + (x >> 4)];
+    const code = page && pages[6 * 2048 + (page - 1) * 256 + (y & 15) * 16 + (x & 15)];
+    if (code) result[i] = code;
+    if (x >= 44 || cells[i] === wall) expect(result[i]).toBe(cells[i]);
+  }
+  expect(result.filter(c => c === powder)).toHaveLength(60);
+  expect(result.filter(c => c === liquid)).toHaveLength(30);
+  expect(result.slice(at(3, 25), at(23, 25)).filter(c => c === powder).length).toBeGreaterThan(5);
+  expect(result.slice(at(24, 25), at(44, 25)).every(c => c === liquid)).toBe(true);
+  expect(result[at(10, 5)]).toBe(air);
+  expect(cells[at(10, 5)]).toBe(powder);
+});
+
+it('rejects invalid pages instead of displaying a partial material grid', () => {
+  const first = (511 << 22) | at(15, 15);
+  expect(previewPages(bounds, Uint32Array.of(first, 1 << 22 | 2048))).toBeUndefined();
+  expect(previewPages(bounds, Uint32Array.of(first, 0))).toBeUndefined();
+  const full = { ...bounds, width: 1024, height: 1024 };
+  const edits = Uint32Array.from({ length: 2049 }, (_, i) => (1 << 22) | (i >> 6) * 16384 | (i & 63) * 16);
+  expect(previewPages(full, edits)).toBeUndefined();
+});
