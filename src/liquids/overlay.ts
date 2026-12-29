@@ -2,7 +2,7 @@ import { mapSurfaceSnapshot } from '../telescope/terrain-display';
 import type { CameraMatrix } from '../portals/geometry';
 import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds, visibleWetBounds } from './geometry';
 import type { MaskBounds } from './mask-index';
-import { LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
+import { fitsLiveWindow, LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
 import type { ViewLiquidMask } from './mask-worker-client';
 import type { LiquidRenderer } from './renderer.mjs';
 import { LiquidSnapshot } from './snapshot';
@@ -188,7 +188,10 @@ export class LiquidOverlay {
     const camera = this.camera(), bounds = liquidViewBounds(camera.matrix, camera.width, camera.height, this.zoomActive)!;
     if (this.ready && this.presented?.key !== camera.key) this.requestCapture();
     if (!this.covers(bounds) || this.provider.stats().generatedPending) {
-      if (this.generated && !this.provider.canRestore?.(bounds)) this.schedulePreparation(bounds, true);
+      // A wide view clears the old close-up without a live readback.
+      // Retire it immediately so its rectangle cannot linger after zooming.
+      if (this.generated && fitsLiveWindow(bounds) && !this.provider.canRestore?.(bounds))
+        this.schedulePreparation(bounds, true);
       else void this.prepare();
     } else if (this.captureRequested) this.osd.forceRedraw();
   };
