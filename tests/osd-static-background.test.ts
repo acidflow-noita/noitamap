@@ -285,6 +285,33 @@ it('leads a sustained desktop drag diagonally by at most two native tiles withou
   }
 });
 
+it('prepares the next detail level only after sustained desktop zoom out', async () => {
+  const touch = Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints');
+  Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
+  const f = await appFixture(), { viewer } = f, vp = viewer.viewport, residency = viewer.staticBackgroundResidency;
+  try {
+    Object.assign(f.sources[0], { __instantViewport: true, canPresentTerrain: () => true });
+    vp.zoomTo(1 / 432, null, true);
+    await vi.waitFor(() => { draw(viewer); expect(residency.cameraComplete()).toBe(true); });
+    f.requests.length = 0;
+    const step = async (width: number) => {
+      vp.zoomTo(1 / width, null, true);
+      residency.prepareCamera();
+      await Promise.resolve(); await Promise.resolve();
+    };
+    const lower = () => f.requests.filter(job => job.tile.level === f.sources[0].maxLevel - 1);
+    await step(432); await step(448);
+    expect(lower()).toHaveLength(0);
+    await step(464);
+    expect(lower().length).toBeGreaterThan(0);
+    expect(lower().length).toBeLessThanOrEqual(16);
+  } finally {
+    if (touch) Object.defineProperty(navigator, 'maxTouchPoints', touch);
+    else Reflect.deleteProperty(navigator, 'maxTouchPoints');
+    f.close();
+  }
+});
+
 it('loads native destination tiles while displaying a wide view and releases navigation after a missing tile', async () => {
   const f = await appFixture(), { viewer } = f;
   const pending: any[] = [];

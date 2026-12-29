@@ -105,10 +105,10 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   // OSD chooses detail levels from the displayed zoom, even when it loads
   // tile coordinates from the destination. Request the destination level
   // explicitly so a zoom never has to enlarge the static overview to start it.
-  function cameraLevel(item: any, current: boolean) {
+  function cameraLevel(item: any, current: boolean, ratio = 1) {
     const source = item.source;
     const pitch = viewer.viewport.deltaPixelsFromPointsNoRotate(source.getPixelRatio(source.maxLevel), current).x
-      * item.getBoundsNoRotate(true).width;
+      * item.getBoundsNoRotate(true).width / ratio;
     const downsample = Math.max(0, Math.ceil(Math.log2(item.minPixelRatio / pitch)));
     return Math.max(item.savedCutOffLevel, source.minLevel, source.maxLevel - downsample);
   }
@@ -161,35 +161,54 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     if (queued.size) schedule();
     return () => { for (const tile of queued) destination.delete(tile); };
   }
-  // Drag updates have no destination beyond the current input. Require two
-  // consecutive steps in the same direction before borrowing loader slots.
-  let previous: { x: number; y: number; width: number; height: number; time: number; dx: number; dy: number } | undefined;
-  let projected: { x: number; y: number; width: number; height: number; slots: number } | undefined;
-  function predictPan() {
+  // Successive inputs can extend past the current target. Require two
+  // consistent steps before borrowing spare loader slots.
+  let previous: { x: number; y: number; width: number; height: number; time: number; dx: number; dy: number; expanding: boolean } | undefined;
+  let projected: { x: number; y: number; width: number; height: number; slots: number; ratio: number } | undefined;
+  function predictCamera() {
     const vp = viewer.viewport, prior = previous;
     previous = undefined;
     if (!desktop || document.hidden || isConstrainedConnection() || flyingToPOI(vp) ||
         vp.getFlip?.() || vp.getRotation?.(false) || !vp.getBounds) return;
     const { width, height } = vp.getBounds(false), size = vp.getContainerSize();
-    if (!(width > 0 && height > 0 && width <= size.x)) return;
+    if (!(width > 0 && height > 0 && width <= size.x * 2.25 && width <= 4096 && height <= 2304)) return;
     const { x, y } = vp.getCenter(false), time = performance.now();
-    const sample = previous = { x, y, width, height, time, dx: 0, dy: 0 };
+    if (prior && prior.width === width && prior.height === height && prior.x === x && prior.y === y) {
+      previous = prior;
+      return;
+    }
+    const sample = { x, y, width, height, time, dx: 0, dy: 0, expanding: false };
+    previous = sample;
     if (!prior || time - prior.time > 150) return;
     const dx = x - prior.x, dy = y - prior.y;
-    // Zooming about an off-center pointer moves the center too. Only pan
-    // when a trailing edge actually advances, and never extrapolate a jump.
-    if (Math.abs(dx) >= width * .8 || Math.abs(dy) >= height * .8 ||
-        (Math.abs(dx) <= Math.abs(width - prior.width) / 2 + width / size.x &&
-         Math.abs(dy) <= Math.abs(height - prior.height) / 2 + height / size.y)) return;
-    sample.dx = dx; sample.dy = dy;
-    // At high speed the camera can cross a complete 512px tile in eight
-    // updates. Allow up to one 2x2 neighborhood, always after visible work.
-    const slots = Math.max(Math.abs(dx), Math.abs(dy)) > 64 ? 4 : 2;
-    if (prior.dx * dx + prior.dy * dy <= 0 || ahead.size >= slots) return;
-    const lead = Math.min(12, 220 / Math.max(1, time - prior.time), 1280 / Math.max(Math.abs(dx), Math.abs(dy)));
-    return { slots, x: x + lead * dx, y: y + lead * dy,
-      width: Math.min(width + lead * Math.max(0, width - prior.width) + Math.min(160, Math.abs(dx) * 2), 1280),
-      height: Math.min(height + lead * Math.max(0, height - prior.height) + Math.min(160, Math.abs(dy) * 2), 1024) };
+    // A stationary pointer can still expose an entire new ring of tiles.
+    // Extrapolate the zoom itself, with a hard cap on linear growth. Only
+    // act on consecutive expanding samples, never on a single input.
+    const step = time - prior.time;
+    const grow = width / prior.width;
+    if (Math.abs(dx) >= width * .8 || Math.abs(dy) >= height * .8) return;
+    const pan = Math.abs(dx) > Math.abs(width - prior.width) / 2 + width / size.x ||
+      Math.abs(dy) > Math.abs(height - prior.height) / 2 + height / size.y;
+    sample.expanding = !pan && grow > 1.002 && grow < 1.35;
+    const expanding = sample.expanding && prior.expanding;
+    if (pan) { sample.dx = dx; sample.dy = dy; }
+    if (!expanding && (!pan || prior.dx * dx + prior.dy * dy <= 0)) return;
+    const travel = Math.max(Math.abs(dx), Math.abs(dy));
+    const lead = Math.min(expanding ? 21 : 14, (expanding ? 360 : 270) / Math.max(1, step), 1280 / Math.max(1, travel));
+    // OSD interpolates zoom (inverse width). Only a steady zoom about
+    // the middle half of the screen may borrow a full lower-resolution
+    // batch. Limit the extra ring for off-center or large wheel steps.
+    const factor = expanding ? 1 / Math.max(1 / 3, 1 - lead * (grow - 1)) : 1;
+    const crossing = expanding && grow < 1.05 && travel * 4 < width - prior.width && width * factor > 2 * size.x;
+    const limit = crossing ? 4096 : Math.max(width, size.x * 1.3);
+    const ratio = Math.min(factor, limit / width, 2304 / height);
+    const reach = expanding ? Math.min(lead, (ratio - 1) / (1 - 1 / grow)) : lead;
+    const slots = crossing ? 16 : expanding || width > 1280 ? 8 : travel > 64 ? 4 : 2;
+    if (ahead.size >= slots + 4) return;
+    // Include the trailing corner of a diagonal sweep.
+    const trail = !expanding && dx && dy ? Math.min(3, lead * .25) : 0;
+    return { slots, x: x + (reach - trail / 2) * dx, y: y + (reach - trail / 2) * dy, ratio,
+      width: width * ratio + trail * Math.abs(dx), height: height * ratio + trail * Math.abs(dy) };
   }
   function loadAhead(view: NonNullable<typeof projected>) {
     if (destination.size || loadingDestination.size >= 6 || flyingToPOI(viewer.viewport)) return;
@@ -203,8 +222,10 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     const rect = new OpenSeadragon.Rect(view.x - view.width / 2, view.y - view.height / 2, view.width, view.height);
     const candidates: { tile: any; item: any; distance: number }[] = [];
     for (const item of cameraImages) {
-      const source = item.source, level = source.maxLevel;
-      if (!source.__staticBackground || !item.opacity || cameraLevel(item, false) !== level) continue;
+      const source = item.source;
+      if ((!source.__staticBackground && !source.__seededSkyDetail) || !item.opacity) continue;
+      const level = cameraLevel(item, false, view.ratio);
+      if (level < source.maxLevel - 1) continue;
       const target = item._viewportToTiledImageRectangle(rect);
       const area = target.intersection(item._viewportToTiledImageRectangle(item.getClippedBounds(true)));
       if (!area) continue;
@@ -216,11 +237,18 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
         return true;
       });
     }
+    // Sky cutouts come from a local worker. Budget them separately so the
+    // mask arrives with its foreground without blocking network downloads.
+    let masks = 0;
+    for (const owner of ahead.values()) if (owner.source.__seededSkyDetail) masks++;
     for (const { tile, item } of candidates.sort((a, b) => a.distance - b.distance)) {
+      const mask = item.source.__seededSkyDetail;
+      if (mask ? masks >= 4 : ahead.size - masks >= view.slots) continue;
       const loader = item._imageLoader;
-      if (ahead.size >= view.slots || !loader.canAcceptNewJob() ||
+      if (!loader.canAcceptNewJob() ||
           (loader.jobLimit && loader.jobsInProgress + 1 >= loader.jobLimit)) break;
       if (item._tryFindTileCacheRecord(tile)) continue;
+      if (mask) masks++;
       ahead.set(tile, item);
       try { item._loadTile(tile, OpenSeadragon.now()); }
       catch {
@@ -238,7 +266,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       if (disposed || flyingToPOI(viewer.viewport)) return;
       destination.clear();
       visitCamera(false, queueVisible);
-      projected = predictPan();
+      projected = predictCamera();
       if (destination.size || projected) schedule();
     });
   }
