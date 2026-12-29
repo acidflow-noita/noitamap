@@ -200,7 +200,7 @@ function applyPools(pools: readonly MaskBounds[], bounds: MaskBounds, target: Ui
 }
 
 /** Captured pools also work on static and published maps. Only a generated
- * viewer with a settled, close camera can open the optional material reader. */
+ * viewer can open the optional, bounded material reader. */
 export class LiquidMaskProvider {
   private worker?: LiquidMaskWorkerClient;
   private live?: LiveMaskWindow;
@@ -344,12 +344,13 @@ export class LiquidMaskProvider {
   }
 
   async prepare(view: MaskBounds, signal: AbortSignal, onProgress?: (mask: ViewLiquidMask) => void,
-    opening = false, activate?: Promise<void>): Promise<ViewLiquidMask | null> {
+    purpose: 'animation' | 'opening' | 'materials' = 'animation', activate?: Promise<void>): Promise<ViewLiquidMask | null> {
+    const opening = purpose === 'opening', materialsOnly = purpose !== 'animation';
     signal.throwIfAborted();
     if (this.destroyed || (!this.inputs.capture && !this.inputs.generated && !this.inputs.baked?.some(p => p.liquidMask))) return null;
     if (this.settled && this.readyFor(view)) {
       const { pixels, bounds, coverage } = this.settled;
-      return opening ? null : this.compose(view, bounds, coverage, pixels, signal, true, onProgress);
+      return materialsOnly ? null : this.compose(view, bounds, coverage, pixels, signal, true, onProgress);
     }
     if (!activate) this.settled = undefined;
     const started = performance.now();
@@ -363,7 +364,7 @@ export class LiquidMaskProvider {
     assertMaskBounds(bounds); this.preparations++;
     const generated = bounds.width * bounds.height <= MAX_LIVE_PIXELS ? this.inputs.generated : undefined;
     const asset = this.inputs.capture && masks[this.inputs.capture];
-    const supplemental = !opening && (this.inputs.baked?.some(p => p.liquidMask) ||
+    const supplemental = !materialsOnly && (this.inputs.baked?.some(p => p.liquidMask) ||
       (this.inputs.capture === 'dynamic-main-branch' && needsStaticMask(view)));
     const area = generated || supplemental ? bounds : view;
     const pools = asset?.pools.filter(pool => pool.x < area.x + area.width && pool.y < area.y + area.height &&
@@ -385,7 +386,7 @@ export class LiquidMaskProvider {
     signal.throwIfAborted();
     let pixels = initialMask;
     if (generated) {
-      if (!opening && initialMask && onProgress && !this.live) {
+      if (!materialsOnly && initialMask && onProgress && !this.live) {
         const partial = await worker().crop(bounds, initialMask.slice(), this.inputs.exclusions(bounds), signal);
         signal.throwIfAborted();
         if (this.destroyed) return null;
@@ -433,7 +434,7 @@ export class LiquidMaskProvider {
     else this.settled = undefined;
     // Do not reuse a wide, capture-only crop when zooming in to a live view.
     const complete = !this.inputs.generated || (!!generated && !this.generatedPending);
-    const mask = opening ? null : await this.compose(view, bounds, coverage, pixels, signal, complete, onProgress);
+    const mask = materialsOnly ? null : await this.compose(view, bounds, coverage, pixels, signal, complete, onProgress);
     this.lastPrepareMs = performance.now() - started;
     return mask;
   }

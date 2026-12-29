@@ -2,7 +2,7 @@ import { holdTerrainForJump, mapSurfaceSnapshot } from '../telescope/terrain-dis
 import type { CameraMatrix } from '../portals/geometry';
 import { flightLanding } from '../poi-flight';
 import { portalLinking } from '../portals/startup';
-import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidDragWindow, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds, visibleWetBounds } from './geometry';
+import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidDragWindow, liquidReprojection, liquidScreenCrop, liquidViewBounds, materialViewBounds, visibleLiquidBounds, visibleWetBounds } from './geometry';
 import { loadLiquidModule } from './load-module';
 import type { MaskBounds } from './mask-index';
 import { fitsLiveWindow, LiquidMaskProvider, supportsDragWindow, type LiquidMaskInputs } from './mask-provider';
@@ -76,6 +76,7 @@ export class LiquidOverlay {
   private elapsed = 0;
   private fadeStart = 0;
   private zoomActive = false;
+  private materialsOnly = false;
   private destroyed = false;
   private enabled = true;
   private state = 'waiting';
@@ -135,7 +136,7 @@ export class LiquidOverlay {
   materialsReady() {
     if (!this.generated || !settleMaterials) return true;
     const { matrix, width, height } = this.camera();
-    const view = liquidViewBounds(matrix, width, height, this.zoomActive);
+    const view = materialViewBounds(matrix, width, height);
     return this.provider.snapshotReady?.(view) ?? (!view || !!this.provider.readyFor?.(view));
   }
   private pause = () => {
@@ -151,6 +152,7 @@ export class LiquidOverlay {
     // The terrain will present the new cells on its next draw. Retire the
     // old photograph now, without aborting the worker assembling its mask.
     this.pause();
+    if (this.materialsOnly) this.state = 'zoomed-out';
     this.knownMask = this.ready = undefined;
     this.captureRequested = false;
     clearTimeout(this.captureTimer); this.captureTimer = undefined;
@@ -204,10 +206,11 @@ export class LiquidOverlay {
       const { matrix, width, height } = this.camera();
       const landing = this.landing(width, height);
       if (!this.zoomActive && !landing) return;
-      const current = liquidViewBounds(matrix, width, height, true) ?? landing;
+      const current = materialViewBounds(matrix, width, height) ?? landing;
       if (!current) return;
       const destination = liquidCamera(this.viewer, false);
-      const target = landing ?? liquidViewBounds(destination.matrix, width, height, true);
+      const target = landing ?? (this.materialsOnly ? materialViewBounds(destination.matrix, width, height)
+        : liquidViewBounds(destination.matrix, width, height, true));
       const previous = this.previousView;
       this.previousView = current;
       // OSD springs can keep reporting motion for almost a second after
@@ -235,7 +238,7 @@ export class LiquidOverlay {
       }
       const { view, needed } = liquidDragWindow(landing ? undefined : prior, target, supportsDragWindow);
       const covered = (area: MaskBounds) => this.covers(area) || (this.provider.readyFor?.(area) &&
-        ((!this.knownMask && this.state === 'no-visible-liquids') || !this.enabled || this.media?.matches));
+        (this.materialsOnly || (!this.knownMask && this.state === 'no-visible-liquids') || !this.enabled || this.media?.matches));
       // A material upload precedes the matching refraction crop. Keep those
       // cells on screen while a speculative read runs beyond this viewport.
       const hasMaterials = (area: MaskBounds) => this.covers(area) || this.provider.readyFor?.(area);
@@ -288,7 +291,18 @@ export class LiquidOverlay {
       this.pause(); this.resetPending(); this.state = 'disabled'; return;
     }
     const camera = this.camera(), { matrix, width, height, key } = camera;
-    const bounds = liquidViewBounds(matrix, width, height, this.zoomActive);
+    const animated = liquidViewBounds(matrix, width, height, this.zoomActive && !this.materialsOnly);
+    const bounds = animated ?? (this.trackDestination ? materialViewBounds(matrix, width, height) : null);
+    const materialsOnly = !!bounds && !animated;
+    if (this.materialsOnly !== materialsOnly) {
+      // Keep the existing cells until the new window is ready. Cancel
+      // any capture that would paste the old terrain over those cells.
+      this.pause(); this.resetPending();
+      this.knownMask = this.previousView = this.destinationView = undefined;
+      this.materialsOnly = materialsOnly;
+      this.cameraKey = '';
+      if (materialsOnly) this.state = 'zoomed-out';
+    }
     if (!bounds) {
       if (this.trackDestination && this.landing(width, height)) {
         if (this.zoomActive || this.presented) this.pause();
@@ -341,13 +355,15 @@ export class LiquidOverlay {
     this.cameraChanged();
     if (!this.zoomActive) return;
     clearTimeout(this.timer); this.timer = undefined;
-    const camera = this.camera(), bounds = liquidViewBounds(camera.matrix, camera.width, camera.height, this.zoomActive)!;
+    const camera = this.camera();
     if (this.ready && this.presented?.key !== camera.key) this.requestCapture();
     if (this.trackDestination) {
       if (this.captureRequested) this.osd.forceRedraw();
       this.navigate();
       return;
     }
+    const bounds = liquidViewBounds(camera.matrix, camera.width, camera.height, this.zoomActive);
+    if (!bounds) return;
     if (!this.covers(bounds) || this.provider.stats().generatedPending) {
       // Cached windows can switch immediately. Give new readbacks time
       // to coalesce overlapping wheel and pinch gestures.
@@ -405,7 +421,9 @@ export class LiquidOverlay {
   private async prepare(request?: MaskBounds, activate?: Promise<void>) {
     if (this.destroyed || this.suspended()) return;
     const { key, matrix, width, height } = this.camera();
-    const bounds = request ?? liquidViewBounds(matrix, width, height, this.zoomActive); if (!bounds) return;
+    const bounds = request ?? (this.materialsOnly ? materialViewBounds(matrix, width, height)
+      : liquidViewBounds(matrix, width, height, this.zoomActive));
+    if (!bounds) return;
     const signal = this.controller.signal;
     if (this.preparing === signal) return;
     if (this.knownMask && this.covers(bounds)) {
@@ -415,9 +433,9 @@ export class LiquidOverlay {
     this.preparing = signal; this.preparingBounds = bounds; this.phase = 'preparing-mask';
     if (!this.presented) this.state = 'preparing';
     try {
-      const onlyMaterials = !this.enabled || !!this.media?.matches;
+      const onlyMaterials = this.materialsOnly || !this.enabled || !!this.media?.matches;
       let mask = await this.provider.prepare(bounds, signal, partial => this.acceptMask(partial, signal),
-        onlyMaterials, activate);
+        onlyMaterials ? 'materials' : 'animation', activate);
       if (signal.aborted || this.destroyed) return;
       // The final view may share the native solve but need a larger static
       // mask. Compose it from the retained cells, even after the last tick.
@@ -429,7 +447,7 @@ export class LiquidOverlay {
         this.osd.raiseEvent?.('material-mask-ready', {});
       if (!mask) {
         if (request || key === this.camera().key) {
-          this.pause(); this.knownMask = undefined; this.resetPending(); this.state = 'no-visible-liquids';
+          this.pause(); this.knownMask = undefined; this.resetPending(); this.state = this.materialsOnly ? 'zoomed-out' : 'no-visible-liquids';
         }
         return;
       }

@@ -1,4 +1,5 @@
 import type { LiquidMaskInputs, LiquidMaskProvider } from './mask-provider';
+import { MAX_MASK_PIXELS } from './mask-index';
 import { warmOpeningWorker } from './mask-worker-client';
 import { loadLiquidModule } from './load-module';
 import type { LiquidOverlay } from './overlay';
@@ -12,7 +13,8 @@ export function clearLiquidWobble() { epoch++; overlay?.destroy(); overlay = und
 export function prewarmLiquidOpening(viewer: any, zoom: number, signal: AbortSignal) {
   if (!settleMaterials || signal.aborted || !Number.isFinite(zoom) || zoom <= 0) return;
   const width = viewer.canvas?.clientWidth, height = viewer.canvas?.clientHeight;
-  if (!width || !height || width * zoom < 0.75 || height / width / (zoom * zoom) > 3_000_000) return;
+  // A wide generated opening still needs the bounded central solve.
+  if (!width || !height || height / width / (zoom * zoom) > MAX_MASK_PIXELS) return;
   try { warmOpeningWorker(signal); } catch { /* Optional worker, retry on demand. */ }
   void import('./geometry').catch(() => {});
   void import('./live-mask-window').catch(() => {});
@@ -44,10 +46,10 @@ export async function prepareLiquidOpening(viewer: any, inputs: LiquidMaskInputs
 async function openMasks(viewer: any, inputs: LiquidMaskInputs, available: Promise<boolean>, signal: AbortSignal) {
   let provider: LiquidMaskProvider | undefined;
   try {
-    const { liquidCamera, liquidViewBounds } = await import('./geometry');
+    const { liquidCamera, materialViewBounds } = await import('./geometry');
     const view = () => {
       const { matrix, width, height } = liquidCamera(viewer);
-      return liquidViewBounds(matrix, width, height, false);
+      return materialViewBounds(matrix, width, height);
     };
     const initial = view();
     if (!initial || signal.aborted) return;
@@ -58,7 +60,7 @@ async function openMasks(viewer: any, inputs: LiquidMaskInputs, available: Promi
     masks.warm(initial);
     if (await available && !signal.aborted) {
       const bounds = view();
-      if (bounds && fitsLiveWindow(bounds)) await masks.prepare(bounds, signal, undefined, true);
+      if (bounds && fitsLiveWindow(bounds)) await masks.prepare(bounds, signal, undefined, 'opening');
     }
     if (!signal.aborted) return masks;
   } catch (error) {

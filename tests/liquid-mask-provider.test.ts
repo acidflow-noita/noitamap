@@ -101,7 +101,7 @@ describe('Holy Mountain water source', () => {
   it('uses the reviewed regular portal, cup, oil basin and distant lakes only after opening', async () => {
     const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', exclusions: () => [] });
     const signal = new AbortController().signal;
-    expect(await provider.prepare(portal, signal, undefined, true)).toBeNull();
+    expect(await provider.prepare(portal, signal, undefined, 'opening')).toBeNull();
     expect(io.paint).not.toHaveBeenCalled();
     const mask = (await provider.prepare(portal, signal))!;
     expect(io.paint.mock.calls[0][1][0]).toMatchObject({ url: expect.stringContaining('static-mask.bin.gz'),
@@ -253,7 +253,7 @@ describe('generated liquid windows', () => {
     }));
     let holes: typeof view[] = [];
     const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', generated, exclusions: () => holes });
-    expect(await provider.prepare(upper, signal, undefined, true)).toBeNull();
+    expect(await provider.prepare(upper, signal, undefined, 'opening')).toBeNull();
     expect(io.paint).not.toHaveBeenCalled();
     expect(provider.readyFor(upper)).toBe(true);
     const progress = vi.fn();
@@ -335,6 +335,21 @@ describe('generated liquid windows', () => {
     expect(settle).toHaveBeenCalledOnce();
     expect(live.stats().cachedBlocks).toBe(64);
     live.destroy();
+  });
+  it('limits a wide generated view to its center when the aligned animation mask is too large', async () => {
+    io.solving = true;
+    io.live.mockResolvedValue({ preview: async () => true, paintBlocks: async () => true, stats: () => ({}) });
+    io.settle.mockResolvedValue({ pages: Uint16Array.of(1), edits: new Uint32Array() });
+    const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [] });
+    const signal = new AbortController().signal;
+    // Shift along y so the enclosing 22 by 12 blocks exceed 16 Mi pixels.
+    const wide = { x: -4124, y: -680, width: 5336, height: 2786 };
+    expect(await provider.prepare(wide, signal, undefined, 'opening')).toBeNull();
+    expect(await provider.prepare(wide, signal, undefined, 'materials')).toBeNull();
+    expect(provider.readyFor(wide)).toBe(true);
+    expect(io.settle).toHaveBeenCalledOnce();
+    expect(io.settle.mock.calls[0][1].length).toBeLessThan(3_000_000);
+    provider.destroy();
   });
   it('keeps a wide center separate from a close-up with the same grid and an offscreen spill', async () => {
     io.solving = true;

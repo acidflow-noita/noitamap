@@ -68,7 +68,7 @@ function setup(options: { generated?: boolean; scale?: number; ratio?: number; r
     navigationWindow: (view: MaskBounds) => ({ focus: view, saved: false,
       coverage: { ...view, x: view.x - 80, width: view.width + 160 } }),
     prepare: vi.fn(async (bounds: MaskBounds, _signal: AbortSignal, _progress?: (mask: ViewLiquidMask) => void,
-      _opening?: boolean, activate?: Promise<void>): Promise<ViewLiquidMask | null> => {
+      _purpose?: 'opening' | 'animation' | 'materials', activate?: Promise<void>): Promise<ViewLiquidMask | null> => {
       if (activate) await activate;
       const mask = options.mask === undefined ? sampleMask() : options.mask;
       const x = Math.floor(bounds.x / 256) * 256, y = Math.floor(bounds.y / 256) * 256;
@@ -479,6 +479,24 @@ describe('liquid overlay scheduling and lifecycle', () => {
     expect(test.bitmap).toHaveBeenCalledTimes(2); expect(test.renderer.setSource).toHaveBeenCalledTimes(2);
     expect(test.renderer.setSource.mock.calls[1][0].color.scene).toBe(3);
     expect(test.renderer.setSource.mock.calls[1][0].screenToWorld[0]).toBe(0.5);
+  });
+
+  it('settles the same overview on opening and return, without enabling refraction', async () => {
+    const mode = await import('../src/liquids/simulation/mode');
+    vi.spyOn(mode, 'supportsGeneratedMaterials', 'get').mockReturnValue(true);
+    vi.spyOn(mode, 'settleMaterials', 'get').mockReturnValue(true);
+    const test = setup({ generated: true, scale: .36, mask: null });
+    test.resize(1920, 1002, 3840, 2004);
+    test.emit('resize'); await flush();
+    for (const scale of [1.08, .36]) {
+      test.setCamera({ a: scale, b: 0, c: 0, d: scale, e: 0, f: 0 });
+      test.emit('zoom'); await flush();
+    }
+    const calls = test.provider.prepare.mock.calls;
+    expect(calls.map(c => c[3])).toEqual(['materials', 'animation', 'materials']);
+    expect(calls[0][0]).toEqual(calls[2][0]);
+    expect(test.bitmap).not.toHaveBeenCalled();
+    expect(test.layer.hidden).toBe(true);
   });
 
   it('applies zoom hysteresis when an already running view drops back to overview', async () => {

@@ -134,13 +134,19 @@ export function liquidReprojection(current: CameraMatrix, rendered: CameraMatrix
     visible: rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0,
   };
 }
-export function liquidViewBounds(m: CameraMatrix, width: number, height: number, active: boolean): MaskBounds | null {
+// The world rectangle is a request, not a buffer. Generated overviews
+// solve only the bounded center. Refraction needs the full aligned mask.
+export function materialViewBounds(m: CameraMatrix, width: number, height: number): MaskBounds | null {
   const inverse = inverseCamera(m);
-  if (!inverse || ![width, height].every(n => Number.isFinite(n) && n > 0) ||
-    Math.hypot(m.a, m.b) < (active ? LIQUID_EXIT_SCALE : LIQUID_ENTER_SCALE)) return null;
+  if (!inverse || ![width, height].every(n => Number.isFinite(n) && n > 0)) return null;
   const rect = boundsOf(inverse, { x: 0, y: 0, width, height });
   const bounds = { x: rect.x - 2, y: rect.y - 2, width: rect.width + 4, height: rect.height + 4 };
-  if (!Object.values(bounds).every(Number.isSafeInteger)) return null;
+  return Object.values(bounds).every(Number.isSafeInteger) && bounds.width * bounds.height <= MAX_MASK_PIXELS ? bounds : null;
+}
+export function liquidViewBounds(m: CameraMatrix, width: number, height: number, active: boolean): MaskBounds | null {
+  if (Math.hypot(m.a, m.b) < (active ? LIQUID_EXIT_SCALE : LIQUID_ENTER_SCALE)) return null;
+  const bounds = materialViewBounds(m, width, height);
+  if (!bounds) return null;
   const alignedWidth = (Math.ceil((bounds.x + bounds.width) / 256) - Math.floor(bounds.x / 256)) * 256;
   const alignedHeight = (Math.ceil((bounds.y + bounds.height) / 256) - Math.floor(bounds.y / 256)) * 256;
   return alignedWidth * alignedHeight <= MAX_MASK_PIXELS ? bounds : null;
