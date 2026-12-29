@@ -275,11 +275,16 @@ describe('independent live-map startup work', () => {
   });
 
   it('starts only the matching header read, discarding it when the remaining pages fail', async () => {
-    const pages = barrier(), cancel = vi.fn(), cancelPresentation = vi.fn();
+    const header = barrier(), pages = barrier(), cancel = vi.fn(), cancelPresentation = vi.fn();
+    vi.stubGlobal('navigator', { userAgent: 'Windows Firefox/163' });
+    vi.stubGlobal('sessionStorage', { getItem: (key: string) =>
+      key === 'noitamap-previous-terrain' ? JSON.stringify(['world', 8192, 42]) : null });
+    vi.mocked(fetchDailySeed).mockResolvedValue(100);
     vi.mocked(primeCachedPresentation).mockReturnValueOnce(cancelPresentation);
     vi.mocked(isInstantTerrainEnabled).mockReturnValue(true);
     vi.mocked(primeTerrainRestore).mockReturnValueOnce(cancel);
     vi.mocked(getCachedGeneration).mockImplementationOnce(async (_, preview) => {
+      await header.promise;
       preview?.({ seed: 42, ngPlus: 3 });
       preview?.({ seed: 42, ngPlus: 0, gameMode: 'nightmare' });
       preview?.({ seed: 12, ngPlus: 0 });
@@ -287,7 +292,11 @@ describe('independent live-map startup work', () => {
       await pages.promise;
       return null;
     });
-    const opening = runDynamicMap(42, true, { viewer: {} });
+    const opening = runDynamicMap(42, false, { viewer: {} });
+    await vi.waitFor(() => expect(getCachedGeneration).toHaveBeenCalledOnce());
+    // Artwork is ready, but linking now would stall the saved camera.
+    expect(prewarmInstantTerrain).not.toHaveBeenCalled();
+    header.resolve();
     await vi.waitFor(() => expect(primeTerrainRestore).toHaveBeenCalledOnce());
     expect(prewarmInstantTerrain).toHaveBeenCalledOnce();
     expect(vi.mocked(prewarmInstantTerrain).mock.invocationCallOrder[0])

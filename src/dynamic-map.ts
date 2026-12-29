@@ -5,7 +5,8 @@ import { telescopeCacheKey } from "./telescope/cache-identity";
 import { warmMarkerWorker, discardMarkerWorker } from './telescope/marker-worker-client';
 import { sceneArtists, releaseSceneArtists } from './telescope/scene-art-client';
 import { primeEntranceLookup } from './telescope/mines-entrance';
-import { openDailyView, clearOpeningCamera, saveOpeningCamera, openingKey } from './telescope/opening-camera';
+import { previousTerrainSeed } from './opening-workers';
+import { canRestoreOpeningTerrain, openDailyView, clearOpeningCamera, saveOpeningCamera, openingKey } from './telescope/opening-camera';
 import { openingCameraQueue } from './telescope/opening-camera-queue';
 import { restingSurfaces } from './telescope/terrain-display';
 import { restoreRecentSceneBitmaps } from './telescope/recent-scene-bitmaps';
@@ -738,7 +739,11 @@ async function runDynamicMapRequest(
       prewarmParallelWorlds();
       startGraphics();
     }
-    void assetsReady.then(startGraphics, () => {}); // The request below owns the failure.
+    // On a Windows Firefox reload, fast artwork can beat the saved header.
+    // Linking first would block the camera's GL upload for the whole link.
+    // The header starts graphics above. A miss still starts it here.
+    const waitForHeader = preview && canRestoreOpeningTerrain() && previousTerrainSeed(seed);
+    void (waitForHeader ? cacheReady : assetsReady).then(startGraphics, () => {});
     // A cache miss can start the generator and side workers while artwork is
     // loading. A usable stored HD map only needs presentation.
     const generatorReady = cacheReady.then(async cached => {
