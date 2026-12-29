@@ -13,7 +13,7 @@ type Source = Awaited<ReturnType<typeof createLiveLiquidSource>>;
 type Raster = Uint8Array | Uint16Array;
 type Region = { bounds: MaskBounds; coverage: MaskBounds };
 const SAVED_BYTES = 4 * 1024 * 1024;
-const windowKey = (b: MaskBounds) => [b.x, b.y, b.width, b.height].join(',');
+const windowKey = (b: MaskBounds, centerOnly: boolean) => [b.x, b.y, b.width, b.height, centerOnly].join(',');
 
 // Occupancy is binary and the window uses complete 16x16 pages. Keeping a
 // byte per pixel evicts the last 4K view as soon as its neighbor is solved.
@@ -76,7 +76,7 @@ export class LiveMaskWindow {
   private replay?: { bounds: MaskBounds; runs: Uint16Array };
   // Keep pages and the uncut wet mask together for this generation. Raw tiles alone would still
   // require running gravity again on every return to a recent camera.
-  private saved = new Map<string, Region & { frame: SavedWindow }>();
+  private saved = new Map<string, Region & { frame: SavedWindow; centerOnly: boolean }>();
   private savedBytes = 0;
   private cacheHits = 0;
   private previewEdits = 0;
@@ -92,10 +92,12 @@ export class LiveMaskWindow {
   // region that covered this whole view, just like an uninterrupted pan.
   // The padding around coverage is support for gravity, never a cache hit.
   restoreFor(view: MaskBounds, requested: Region): Region | undefined {
-    if (this.saved.has(windowKey(requested.bounds))) return requested;
+    const centerOnly = !liquidBoundsContain(requested.bounds, view);
+    if (this.saved.has(windowKey(requested.bounds, centerOnly))) return requested;
+    if (centerOnly) return;
     let hit: Region | undefined;
     for (const entry of this.saved.values())
-      if (liquidBoundsContain(entry.coverage, view)) hit = entry;
+      if (!entry.centerOnly && liquidBoundsContain(entry.coverage, view)) hit = entry;
     return hit;
   }
 
@@ -103,10 +105,10 @@ export class LiveMaskWindow {
     this.source?.clipCaptured(bounds, pixels);
   }
 
-  private remember(bounds: MaskBounds, coverage: MaskBounds, frame: PreviewFrame, pixels: Uint8Array | null) {
+  private remember(bounds: MaskBounds, coverage: MaskBounds, frame: PreviewFrame, pixels: Uint8Array | null, centerOnly: boolean) {
     const bytes = frame.pages.byteLength + (pixels?.byteLength ?? 0) / 8;
     if (bytes > SAVED_BYTES) return;
-    const key = windowKey(bounds);
+    const key = windowKey(bounds, centerOnly);
     this.savedBytes -= this.saved.get(key)?.frame.bytes ?? 0;
     this.saved.delete(key);
     while (this.savedBytes + bytes > SAVED_BYTES || this.saved.size >= 4) {
@@ -118,7 +120,7 @@ export class LiveMaskWindow {
       this.saved.delete(oldest);
     }
     const entry = { pages: frame.pages, edits: frame.edits.length, wetBits: pixels && packWet(pixels), bytes };
-    this.saved.set(key, { bounds, coverage, frame: entry });
+    this.saved.set(key, { bounds, coverage, frame: entry, centerOnly });
     this.savedBytes += bytes;
     return entry;
   }
@@ -136,7 +138,7 @@ export class LiveMaskWindow {
   async read(bounds: MaskBounds, signal: AbortSignal,
     settle: (cells: Uint16Array, support: MaskBounds) => Promise<PreviewFrame | undefined>, opening = false,
     initial?: ReturnType<OpeningMaterials>, coverage = bounds, activate?: Promise<void>,
-    captured?: Promise<Uint8Array> | null): Promise<Uint8Array | null | undefined> {
+    captured?: Promise<Uint8Array> | null, centerOnly = false): Promise<Uint8Array | null | undefined> {
     this.settled = false;
     const check = () => {
       signal.throwIfAborted();
@@ -154,10 +156,10 @@ export class LiveMaskWindow {
       // The first read owns an empty LRU. On an upload failure the
       // ordinary path below rebuilds both pages and mask from live data.
       if (opening && initial?.ready && !this.saved.size) {
-        this.saved.set(windowKey(bounds), { bounds, coverage, frame: initial.ready });
+        this.saved.set(windowKey(bounds, centerOnly), { bounds, coverage, frame: initial.ready, centerOnly });
         this.savedBytes = initial.ready.bytes;
       }
-      const key = windowKey(bounds), entry = this.saved.get(key);
+      const key = windowKey(bounds, centerOnly), entry = this.saved.get(key);
       if (entry) {
         if (captured) { await captured; check(); }
         if (activate) { await activate; check(); }
@@ -190,7 +192,7 @@ export class LiveMaskWindow {
       this.replay = undefined;
       if (blocks) { this.tiles = blocks.tiles; this.codes = blocks.codes; }
     }
-    const support = preview ? supportWindow(bounds) : bounds;
+    const support = preview && !centerOnly ? supportWindow(bounds) : bounds;
     const cells = preview && new Uint16Array(support.width * support.height);
     let pixels: Uint8Array | null = null;
     const copy = (x: number, y: number, tile: Uint8Array | null, codes?: Uint16Array) => {
@@ -284,7 +286,7 @@ export class LiveMaskWindow {
         if (pixels) pixels[word & 0x3fffff] = wet;
       }
       if (applied && frame && !frame.partial && (frame.pages.length || source.complete())) {
-        const saved = this.remember(bounds, coverage, frame, pixels);
+        const saved = this.remember(bounds, coverage, frame, pixels, centerOnly);
         if (initial && saved && frame.pages.length && source.complete()) {
           // Keep compression off the opening draw path. A fast pan or a
           // reseed can evict the source blocks before this optional save.

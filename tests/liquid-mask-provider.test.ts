@@ -310,6 +310,28 @@ describe('generated liquid windows', () => {
     live.destroy();
     expect(live.restoreFor(area, { bounds: area, coverage: area })).toBeUndefined();
   });
+  it('keeps a wide center separate from a close-up with the same grid and an offscreen spill', async () => {
+    io.solving = true;
+    io.live.mockResolvedValue({ preview: async () => true, paintBlocks: async () => true, stats: () => ({}) });
+    io.settle.mockResolvedValue({ pages: Uint16Array.of(1), edits: new Uint32Array() });
+    const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [] });
+    const signal = new AbortController().signal;
+    const wide = { x: 0, y: 1000, width: 3840, height: 2160 };
+    const close = provider.navigationWindow(wide).focus;
+    await provider.prepare(close, signal);
+    expect(provider.readyFor(wide)).toBe(false);
+    expect(provider.canRestore(wide)).toBe(false);
+    await provider.prepare(wide, signal);
+    const [, , , crop] = io.settle.mock.calls[0];
+    expect(io.settle.mock.calls[1][0]).toEqual(crop);
+    expect(io.settle.mock.calls[1][3]).toBeUndefined();
+    expect(provider.readyFor(wide)).toBe(true);
+    expect(provider.readyFor(close)).toBe(false);
+    await provider.prepare(close, signal);
+    await provider.prepare(wide, signal);
+    expect(io.settle).toHaveBeenCalledTimes(2);
+    provider.destroy();
+  });
   it('restores a nearby return from saved coverage without using the gravity margin as a view', async () => {
     io.solving = true;
     const signal = new AbortController().signal;

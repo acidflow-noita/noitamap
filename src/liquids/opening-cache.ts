@@ -45,7 +45,7 @@ async function save(key: string, { pages, edits, wetBits, runs }: Opening) {
 // Start the read in parallel with GPU setup. A slow or unavailable database
 // must never delay a fresh solve. The same world can change cameras meanwhile.
 export type OpeningIdentity = () => { key: string; restore: boolean } | undefined;
-export function primeMaterials(identity: OpeningIdentity, bounds: MaskBounds) {
+export function primeMaterials(identity: OpeningIdentity, bounds: MaskBounds, centerOnly = false) {
   try {
     if (typeof document === 'undefined' || !globalThis.indexedDB || !globalThis.crypto?.subtle) return;
   } catch { return; } // Browsers can deny access to the storage getter.
@@ -53,12 +53,12 @@ export function primeMaterials(identity: OpeningIdentity, bounds: MaskBounds) {
   const world = identity();
   if (!build || !world) return;
   const { x, y, width, height } = bounds;
-  const key = JSON.stringify([build, world.key, x, y, width, height]);
+  const key = JSON.stringify([build, world.key, x, y, width, height, centerOnly]);
   let ready: Opening | undefined;
   // A newly generated world gets a fresh identity. It cannot have a hit.
   if (world.restore) void restore(key, width * height).then(value => { ready = value; }).catch(() => {});
-  return (view: MaskBounds) => {
-    if (view.x !== x || view.y !== y || view.width !== width || view.height !== height || identity()?.key !== world.key) return;
+  return (view: MaskBounds, centered = false) => {
+    if (centered !== centerOnly || view.x !== x || view.y !== y || view.width !== width || view.height !== height || identity()?.key !== world.key) return;
     return { ready, save: (frame: Opening) => { void save(key, frame).catch(() => {}); } };
   };
 }

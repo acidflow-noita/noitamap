@@ -200,7 +200,7 @@ export class LiquidMaskProvider {
   private opening?: OpeningMaterials;
   // Retain one uncut result. The first terrain paint needs material IDs
   // before markers exist. Animation masks must use the final marker cutouts.
-  private settled?: { bounds: MaskBounds; coverage: MaskBounds; pixels: Uint8Array | null };
+  private settled?: { bounds: MaskBounds; coverage: MaskBounds; pixels: Uint8Array | null; centerOnly: boolean };
   private generatedPending = false;
   private loaded = new Set<string>();
   private destroyed = false;
@@ -211,13 +211,18 @@ export class LiquidMaskProvider {
   warm(view?: MaskBounds) {
     this.worker ??= takeOpeningWorker();
     void import('./live-mask-window').catch(() => {});
-    if (view && this.inputs.openingIdentity && settleMaterials && !this.inputs.baked?.length)
-      this.opening = primeMaterials(this.inputs.openingIdentity, windowFor(view, true, this.inputs).bounds);
+    if (view && this.inputs.openingIdentity && settleMaterials && !this.inputs.baked?.length) {
+      const { bounds } = windowFor(view, true, this.inputs);
+      this.opening = primeMaterials(this.inputs.openingIdentity, bounds, !liquidBoundsContain(bounds, view));
+    }
   }
 
   readyFor(view: MaskBounds) {
-    return !!this.settled && (liquidBoundsContain(this.settled.coverage, view) ||
-      liquidBoundsContain(this.settled.coverage, windowFor(view, true).focus));
+    if (!this.settled) return false;
+    const { centerOnly, coverage } = this.settled;
+    if (!centerOnly) return liquidBoundsContain(coverage, view);
+    const region = windowFor(view, true, this.inputs);
+    return !liquidBoundsContain(region.bounds, view) && liquidBoundsContain(coverage, region.focus);
   }
 
   // Decide whether a moving camera can share a pending solve using the
@@ -345,6 +350,9 @@ export class LiquidMaskProvider {
     // Select the region before composing any masks. Terrain pages and
     // every static cutout must use the saved grid's original coordinates.
     const { bounds, coverage } = this.live?.restoreFor(view, requested) ?? requested;
+    // An oversized camera still displays the unedited terrain outside the
+    // solved center. Never import a spill from that visible outer area.
+    const centerOnly = !liquidBoundsContain(bounds, view);
     assertMaskBounds(bounds); this.preparations++;
     const generated = bounds.width * bounds.height <= MAX_LIVE_PIXELS ? this.inputs.generated : undefined;
     const asset = this.inputs.capture && masks[this.inputs.capture];
@@ -386,14 +394,14 @@ export class LiquidMaskProvider {
         }
         // Keep every captured pool rectangle out of the simulation, including
         // dry holes. Restore its exact wet mask after any generated edits.
-        const initial = opening ? this.opening?.(bounds) : undefined;
+        const initial = opening ? this.opening?.(bounds, centerOnly) : undefined;
         this.opening = undefined;
         const reading = this.live?.read(bounds, signal, (cells, support) => {
           const crop = support === bounds ? undefined : bounds;
           if (crop && asset) applyPools(asset.pools, support, cells);
           else if (painting) applyPools(pools, bounds, cells);
           return worker().settle(support, cells, signal, crop);
-        }, opening, initial, coverage, activate, painting);
+        }, opening, initial, coverage, activate, painting, centerOnly);
         const [live, captured] = await Promise.all([reading, painting]);
         pixels = captured;
         signal.throwIfAborted();
@@ -414,7 +422,7 @@ export class LiquidMaskProvider {
       }
     }
     if (generated && settleMaterials && this.live?.settled && !this.generatedPending)
-      this.settled = { pixels, bounds, coverage };
+      this.settled = { pixels, bounds, coverage, centerOnly };
     else this.settled = undefined;
     // Do not reuse a wide, capture-only crop when zooming in to a live view.
     const complete = !this.inputs.generated || (!!generated && !this.generatedPending);
