@@ -70,6 +70,24 @@ impl Window {
         self.kind.get(id as usize).copied().unwrap_or(0)
     }
 
+    // A liquid may touch a buried grain only when every downward exit,
+    // including both diagonals, is blocked. Follow at most one additional
+    // layer of this same grain, and require static terrain under it.
+    #[cold]
+    #[inline(never)]
+    fn supports_liquid(&self, i: usize, id: u16, body: u16) -> bool {
+        if self.phase(body) != FLUID || self.phase(id) != GRAIN {
+            return false;
+        }
+        // The zero border is neither a grain nor a solid. Only interior
+        // cells can reach either lookup, even at a clipped window edge.
+        let exits = |p: usize| p + self.width - 1..=p + self.width + 1;
+        exits(i).all(|j| {
+            self.phase(self.cells[j]) == SOLID
+                || (self.cells[j] == id && exits(j).all(|k| self.phase(self.cells[k]) == SOLID))
+        })
+    }
+
     // Collect the whole connected body, even after detecting a protected or
     // unsupported neighbor. Otherwise a later seed could move only part of it.
     #[inline]
@@ -96,7 +114,7 @@ impl Window {
                     self.state[at] = ORIGINAL | DONE;
                     self.group.push(at);
                 }
-            } else if self.phase(v) != SOLID {
+            } else if self.phase(v) != SOLID && !self.supports_liquid(at, v, id) {
                 clear = false;
             }
         }

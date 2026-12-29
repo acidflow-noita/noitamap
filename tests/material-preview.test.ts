@@ -43,6 +43,23 @@ it('settles loose grains and liquids on separate shelves and freezes protected d
   expect(cells[at(10, 5)]).toBe(powder);
 });
 
+it('lets water slide past a trapped grain only if both diagonal exits are supported', async () => {
+  const bytes = await readFile(new URL('../src/liquids/simulation/kernel.wasm', import.meta.url));
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(bytes)));
+  const cells = new Uint16Array(bounds.width * bounds.height).fill(air);
+  cells.fill(wall, at(4, 25), at(20, 25));
+  cells[at(12, 24)] = powder;
+  for (let y = 21; y < 24; y++) cells[at(12, y)] = liquid;
+  const run = () => solve(cells, bounds, bounds, kind, air);
+  const changes = (await run())!;
+  expect(changes.length).toBeGreaterThan(0);
+  expect(changes.some(word => (word & 0x3fffff) === at(12, 24))).toBe(false);
+  cells[at(11, 25)] = air;
+  expect(await run()).toHaveLength(0);
+  cells[at(11, 25)] = 0;
+  expect(await run()).toHaveLength(0);
+});
+
 it('rejects invalid pages instead of displaying a partial material grid', () => {
   const first = (511 << 22) | at(15, 15);
   expect(previewPages(bounds, Uint32Array.of(first, 1 << 22 | 2048))).toBeUndefined();
