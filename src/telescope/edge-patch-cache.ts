@@ -1,4 +1,5 @@
 import { readWorldParts } from './prepared-world-cache';
+import { touchTerrainBudget } from './terrain-frame-cache';
 import { WORLD_HEIGHT, WORLD_TOP } from './terrain-metadata';
 
 export type EdgeBounds = { left: number; top: number; right: number; bottom: number };
@@ -8,27 +9,37 @@ export const edgeSize = 256;
 export const nativeAreaBudget = 512 * 128 * 128;
 const worldBand = { left: -Infinity, top: WORLD_TOP - WORLD_HEIGHT, right: Infinity, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
 
-/** Base the distant transition on the unsnapped view. Panning at a fixed
- * zoom must not toggle detail when a tile boundary enters the viewport.
- * Keep full opacity through native resolution, then retire all patches
- * together over the last fraction of the overview budget. */
-export function edgeDetailWeight(area: EdgeBounds, width: number, height: number, bounds = worldBand) {
+/** Stay independent of tile alignment. In a desktop view a world pixel
+ * can still cover most of a display pixel well past the old area limit.
+ * Keep those stamps opaque, then fade over a range of linear zoom scales. */
+export function edgeDetailWeight(area: EdgeBounds, width: number, height: number, bounds = worldBand,
+  wide = !touchTerrainBudget()) {
   const w = Math.min(bounds.right, area.right) - Math.max(bounds.left, area.left);
   const h = Math.min(bounds.bottom, area.bottom) - Math.max(bounds.top, area.top);
   if (!(w > 0 && h > 0)) return 0;
-  const full = Math.max(nativeAreaBudget, width * height);
-  return Math.max(0, Math.min(1, (1.125 - w * h / full) * 8));
+  const pixels = w * h;
+  if (!wide) {
+    const full = Math.max(nativeAreaBudget, width * height);
+    return Math.max(0, Math.min(1, (1.125 - pixels / full) * 8));
+  }
+  const full = Math.max(2 * nativeAreaBudget, width * height);
+  const end = Math.max(6 * nativeAreaBudget, 1.125 * full);
+  if (pixels <= full) return 1;
+  if (pixels >= end) return 0;
+  const t = (Math.sqrt(end) - Math.sqrt(pixels)) / (Math.sqrt(end) - Math.sqrt(full));
+  return t * t * (3 - 2 * t);
 }
 
 /** Use the same world-pixel budget for read-ahead and live display. The
  * horizontal world coverage is only known for certain on the live pass. */
-export function edgePatchRegion(area: EdgeBounds, displayWidth: number, displayHeight: number, bounds = worldBand) {
+export function edgePatchRegion(area: EdgeBounds, displayWidth: number, displayHeight: number, bounds = worldBand,
+  wide = !touchTerrainBudget()) {
   if (!(area.left < area.right && area.top < area.bottom)) return;
   const left = Math.max(bounds.left, Math.floor(area.left / edgeSize) * edgeSize);
   const top = Math.max(bounds.top, Math.floor(area.top / edgeSize) * edgeSize);
   const right = Math.min(bounds.right, Math.ceil(area.right / edgeSize) * edgeSize);
   const bottom = Math.min(bounds.bottom, Math.ceil(area.bottom / edgeSize) * edgeSize);
-  if (left >= right || top >= bottom || !(edgeDetailWeight(area, displayWidth, displayHeight, bounds) > 0)) return;
+  if (left >= right || top >= bottom || !(edgeDetailWeight(area, displayWidth, displayHeight, bounds, wide) > 0)) return;
   return { left, top, right, bottom };
 }
 

@@ -57,7 +57,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     right: ((Math.max(...result.parallelWorlds) + 1) * result.worldSize - result.worldCenter) * 512,
     top: WORLD_TOP - WORLD_HEIGHT, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
   let disposed = false;
-  let cacheLimit = nativeAreaBudget / (size * size);
+  const minimumCache = nativeAreaBudget / (size * size);
+  let cacheLimit = minimumCache;
   let protectedArt: Promise<ReturnType<typeof createStaticTerrainMask>> | undefined;
   const protect = () => protectedArt ??= masks().then(createStaticTerrainMask);
   const planes = new Map<VerticalPlane, Promise<ReturnType<typeof createPixelTerrainOwnership>>>();
@@ -124,11 +125,14 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       context.putImageData(data, 0, 0);
     }
     decoded.set(key, image);
-    if (decoded.size > cacheLimit) {
+    trimBitmaps();
+    return image;
+  }
+  function trimBitmaps() {
+    while (decoded.size > cacheLimit) {
       const oldest = decoded.keys().next().value!, evicted = decoded.get(oldest)!;
       decoded.delete(oldest); evicted.width = evicted.height = 0;
     }
-    return image;
   }
   function publish(x: number, y: number, pixels: EdgePixels) {
     const key = x + ',' + y;
@@ -364,19 +368,14 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   const contains = (outer: Bounds | undefined, inner: Bounds) => !!outer && inner.left >= outer.left
     && inner.top >= outer.top && inner.right <= outer.right && inner.bottom <= outer.bottom;
   function regionFor(area: Bounds, displayWidth: number, displayHeight: number) {
-    const region = edgePatchRegion(area, displayWidth, displayHeight, bounds);
-    if (!region) return;
-    const { left, top, right, bottom } = region;
-    const count = (right - left) * (bottom - top) / (size * size);
-    cacheLimit = Math.max(cacheLimit, count);
-    return region;
+    return edgePatchRegion(area, displayWidth, displayHeight, bounds, warmNeighbors);
   }
   // OSD springs draw intermediate views that need not intersect the
   // destination. Make hot patches drawable before selecting a painter.
   // Keep this work separate so a passing frame never cancels the target.
   function beginFrame(area: Bounds, width: number, height: number) {
     if (disposed) return;
-    opacity = edgeDetailWeight(area, width, height, bounds);
+    opacity = edgeDetailWeight(area, width, height, bounds, warmNeighbors);
     if (!navigation) return;
     const region = opacity > 0 ? regionFor(area, width, height) : undefined;
     if (!region) { screen = undefined; stopArrivals(); return; }
@@ -403,7 +402,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   // margin around it. Leave the patches sparse and unpublished until entry.
   function warmMargin(region: Bounds, area: Bounds, width: number, height: number) {
     if (!warmNeighbors || !pool || workerFailed || !world || area.right - area.left > width * 2 ||
-        area.bottom - area.top > height * 2 || (region.right - region.left) * (region.bottom - region.top) > 64 * size * size) return;
+        area.bottom - area.top > height * 2 || (area.right - area.left) * (area.bottom - area.top) > 2 * nativeAreaBudget) return;
     const wanted = () => !disposed && camera === region && current() && !workerFailed;
     marginTimer = setTimeout(() => {
       if (!wanted()) return;
@@ -554,12 +553,16 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       const alpha = ctx.globalAlpha * opacity;
       ctx.globalAlpha = alpha;
       ctx.imageSmoothingEnabled = scale < 1;
+      // Reserve decoded canvases only for patches that actually draw.
+      // Empty cells and the largest view ever visited must not grow the LRU.
+      let drawn = 0;
       if (scale <= 1 / reduction) {
         const span = size * reduction;
         drawVisible(overview, span, area, ({ canvas, x, y }) => paint
           ? paint(canvas, x - ox, y - oy, span) : ctx.drawImage(canvas, x - ox, y - oy, span, span));
       } else {
         drawVisible(published, size, area, ({ pixels, x, y }, key) => {
+          cacheLimit = Math.max(cacheLimit, ++drawn);
           const start = arriving.get(key);
           if (start !== undefined) ctx.globalAlpha = alpha * (.15 + .85 * (now - start) / revealMs);
           if (paint) paint(bitmap(key, pixels), x - ox, y - oy, size);
@@ -568,6 +571,8 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         });
       }
       ctx.restore();
+      cacheLimit = Math.max(minimumCache, drawn);
+      trimBitmaps();
       if (arriving.size) {
         awaitingPaint = true;
         if (nextFrame === undefined) nextFrame = requestAnimationFrame(() => {

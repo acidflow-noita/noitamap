@@ -98,6 +98,33 @@ it('counts the actual visible edge draws on both sides of the overview cutoff', 
   detail.dispose();
 });
 
+it('draws the same stone patch through the Dark Cave zoom range and retires distant views gradually', async () => {
+  const detail = fixture().open(), ctx = createCanvas(256, 256).getContext('2d');
+  reads.get.mockImplementation(async (_world, _prefix, keys: string[]) =>
+    new Map(keys.map(key => [key, key === '-2048,512' ? pixel : null])));
+  const camera = (z: number, x: number, y: number) => {
+    const w = 2 ** (z / 100), h = w * 1002 / 1920;
+    return { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
+  };
+  for (const z of [1238, 1206, 1200, 1080, 1238]) {
+    const view = z === 1080 ? camera(z, -1657, 723) : camera(z, -1456, 648);
+    await detail.prepare(view, 3840, 2004);
+    detail.beginFrame(view, 3840, 2004);
+    ctx.clearRect(0, 0, 256, 256);
+    detail.viewport(ctx as any, view, 3840 / (view.right - view.left), -2048, 512);
+    expect([...ctx.getImageData(1, 1, 1, 1).data]).toEqual([12, 34, 56, 255]);
+  }
+  let prior = 1;
+  for (let z = 1238; z <= 1340; z++) {
+    const weight = edgeDetailWeight(camera(z, -1456, 648), 3840, 2004);
+    expect(prior - weight).toBeGreaterThanOrEqual(0);
+    expect(prior - weight).toBeLessThan(.03);
+    prior = weight;
+  }
+  expect(prior).toBe(0);
+  detail.dispose();
+});
+
 it('shares overlapping reads across pans and paints a ready strip while the other is pending', async () => {
   vi.useFakeTimers();
   const f = fixture(), detail = f.open();
@@ -218,8 +245,11 @@ it('warms a bounded margin only after first paint and promotes it synchronously 
   expect(paint).not.toHaveBeenCalled();
   detail.beginFrame(adjacent, 512, 512);
   expect(detail.hasVisibleDetail(adjacent, 1)).toBe(true);
-  for (const left of [-3.5, 0, 86, 255, 256.5])
-    expect(edgeDetailWeight({ left, top: 0, right: left + 4352, bottom: 2048 }, 1600, 900)).toBe(.5);
+  for (const left of [-3.5, 0, 86, 255, 256.5]) {
+    const view = { left, top: 0, right: left + 4352, bottom: 2048 };
+    expect(edgeDetailWeight(view, 1600, 900)).toBe(1);
+    expect(edgeDetailWeight(view, 1600, 900, undefined, false)).toBe(.5);
+  }
   await vi.advanceTimersByTimeAsync(500);
   expect(reads.get).toHaveBeenCalledTimes(2);
   detail.dispose();

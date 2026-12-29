@@ -11,8 +11,8 @@ import type { MapSurfaces } from './terrain-display';
 
 export function openingKey(world: string) {
   const query = new URLSearchParams(window.location.search);
-  // Keep the old full-background cache key and exclude flat images.
-  return JSON.stringify([world, false, isSkipCreatures(), isSpoilerFree(),
+  // Older composite snapshots omitted visible stone edges at intermediate zooms.
+  return JSON.stringify([world, 'edges-v2', isSkipCreatures(), isSpoilerFree(),
     query.get('sun'), query.get('weatherAt'), settleMaterials]);
 }
 
