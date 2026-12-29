@@ -146,13 +146,33 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   type Request = { promise: Promise<EdgePixels | null>; callers: Set<() => boolean>; retired: boolean };
   const pending = new Map<string, Request>();
   const world = result.worldCacheKey;
+  const restoring = new Map<string, Promise<void>>();
+  const freshWorld = newWorld;
+  let camera: Bounds | undefined;
+  let current = () => true;
+  let marginTimer: ReturnType<typeof setTimeout> | undefined;
+  const visible = (x: number, y: number) => camera && x >= camera.left && x < camera.right &&
+    y >= camera.top && y < camera.bottom && current();
+  // Workers and disk reads resolve in different orders. A patch belongs to
+  // the world, so deliver it to the current camera even if its caller moved.
+  function reveal(x: number, y: number, pixels?: EdgePixels | null) {
+    if (!pixels || !publish(x, y, pixels) || awaitingPaint) return;
+    awaitingPaint = true;
+    redraw();
+  }
   async function restore(keys: string[], region?: Bounds) {
     if (!world || !partPrefix || !keys.length) return;
     const pendingRead = region && openingOwner && takeEdgePatches(openingOwner, world, partPrefix, region);
     openingOwner = undefined;
     const hits = await (pendingRead ?? readWorldParts<EdgePixels | null>(world, partPrefix, keys));
-    if (!disposed) for (const [key, value] of hits)
-      if (!cached.has(key) && validEdgePixels(value)) cached.set(key, value);
+    if (!disposed) for (const [key, value] of hits) {
+      if (cached.has(key) || !validEdgePixels(value)) continue;
+      cached.set(key, value);
+      if (camera && value) {
+        const [x, y] = key.split(',').map(Number);
+        if (visible(x, y)) reveal(x, y, value);
+      }
+    }
   }
   async function render(x: number, y: number, wanted: () => boolean) {
     const plane = planeAtWorldY(y);
@@ -192,7 +212,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       try {
         const output = await pool.render(context(field), request, lifetime.signal, () => {
           if (!wanted()) throw new DOMException('Obsolete edge patch', 'AbortError');
-          return 0;
+          return camera && !visible(x, y) ? 1000 : 0;
         });
         if (!wanted()) return null;
         data = new Uint8ClampedArray(output.pixels);
@@ -228,6 +248,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     const request: Request = { callers: new Set([wanted]), retired: false, promise: undefined! };
     const active = () => {
       if (disposed || request.retired) return false;
+      if (visible(x, y)) return true;
       for (const caller of request.callers) if (caller()) return true;
       request.retired = true;
       return false;
@@ -235,7 +256,10 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     const work = Promise.resolve().then(async () => {
       if (!active()) return null;
       const pixels = await render(x, y, active);
-      if (active()) cached.set(key, pixels);
+      if (active()) {
+        cached.set(key, pixels);
+        if (visible(x, y)) reveal(x, y, pixels);
+      }
       return pixels;
     }).finally(() => { if (pending.get(key) === request) pending.delete(key); });
     request.promise = work;
@@ -249,19 +273,28 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         list.push({ x, y });
     return list;
   }
-  async function preparePatches(ready: { x: number; y: number }[], wanted: () => boolean, region?: Bounds) {
-    const missing = ready.map(({ x, y }) => x + ',' + y).filter(key => !cached.has(key));
+  async function preparePatches(ready: { x: number; y: number }[], wanted: () => boolean, region?: Bounds, ahead = false) {
+    if (!wanted()) return;
+    const missing = ready.map(({ x, y }) => x + ',' + y).filter(key => !cached.has(key) && !pending.has(key));
     const fresh = new Map<string, EdgePixels | null>();
     if (newWorld && world && missing.length) {
       // This identity was just generated. Do not compete with its upload
       // write by reading patches which have never existed.
       newWorld = false;
       pool?.prepareEdgeWorkers(Math.min(lanes, missing.length));
-    } else if (world && partPrefix && missing.length) {
+    } else if (!freshWorld && world && partPrefix && missing.length) {
       // A slow or unavailable disk must never hold the camera. Late hits can
       // still satisfy patches the workers haven't reached.
+      const unread = missing.filter(key => !restoring.has(key));
+      if (unread.length) {
+        const read = restore(unread, region).finally(() => {
+          for (const key of unread) restoring.delete(key);
+        });
+        for (const key of unread) restoring.set(key, read);
+      }
       let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([restore(missing, region), new Promise<void>(done => { timer = setTimeout(done, 32); })]);
+      const reads = new Set(missing.map(key => restoring.get(key)));
+      await Promise.race([Promise.all(reads), new Promise<void>(done => { timer = setTimeout(done, 32); })]);
       clearTimeout(timer);
     }
     let next = 0;
@@ -278,7 +311,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         if (pause) await pause;
       }
     }
-    await Promise.all(Array.from({ length: Math.min(ready.length, lanes) }, lane));
+    await Promise.all(Array.from({ length: Math.min(ready.length, ahead ? 1 : lanes) }, lane));
     if (world && partPrefix && fresh.size) void saveWorldParts(world, partPrefix, fresh);
   }
   // Complete a geographic area once. Zooms inside it share the same native
@@ -298,9 +331,38 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     cacheLimit = Math.max(cacheLimit, count);
     return region;
   }
+  // The direct GPU path never goes through terrain's worker preloader.
+  // Once the native view is complete, use one spare lane for a single
+  // strip around it. Leave the patches sparse and unpublished until entry.
+  function warmMargin(region: Bounds, area: Bounds, width: number, height: number) {
+    if (!pool || workerFailed || !world || area.right - area.left > width ||
+        area.bottom - area.top > height || (region.right - region.left) * (region.bottom - region.top) > 32 * size * size) return;
+    const wanted = () => !disposed && camera === region && current() && !workerFailed;
+    marginTimer = setTimeout(() => {
+      if (!wanted()) return;
+      const adjacent = tiles({ left: region.left - size, top: region.top - size,
+        right: region.right + size, bottom: region.bottom + size });
+      const distance = ({ x, y }: { x: number; y: number }) =>
+        Math.max(0, area.left - x - size, x - area.right) ** 2 +
+        Math.max(0, area.top - y - size, y - area.bottom) ** 2;
+      const nearby = adjacent.filter(({ x, y }) => !visible(x, y) && !cached.has(x + ',' + y))
+        .sort((a, b) => distance(a) - distance(b)).slice(0, 12);
+      if (nearby.length) void preparePatches(nearby, wanted, undefined, true).catch(() => {
+        // Visible requests still retry any failed speculative work.
+      });
+    }, 120);
+  }
   function prepare(area: Bounds, displayWidth: number, displayHeight: number, currentSeed = () => true): Promise<void> {
     if (inlineEdges && pool && !disposed && currentSeed()) borders.prepare(area);
     const region = regionFor(area, displayWidth, displayHeight);
+    if (navigation && !disposed) {
+      current = currentSeed;
+      if (!region || !camera || !contains(camera, region) || !contains(region, camera)) {
+        clearTimeout(marginTimer);
+        camera = region;
+        if (region && contains(complete, region)) warmMargin(region, area, displayWidth, displayHeight);
+      }
+    }
     if (disposed || !region || contains(complete, region)) { preparation = undefined; return nothingPending; }
     if (preparation && contains(preparation.area, region)) {
       const pending = preparation.area;
@@ -310,6 +372,14 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       if ((pending.right - pending.left) * (pending.bottom - pending.top) <= pixels * 2) return preparation.done;
     }
     const ready = tiles(region);
+    if (navigation && currentSeed()) {
+      // Reuse completed work before the next draw, without waiting for
+      // a disk lookup or a remote corner of the newly exposed strip.
+      for (const { x, y } of ready) reveal(x, y, cached.get(x + ',' + y));
+      const cx = (area.left + area.right - size) / 2, cy = (area.top + area.bottom - size) / 2;
+      const distance = ({ x, y }: { x: number; y: number }) => (x - cx) ** 2 + (y - cy) ** 2;
+      ready.sort((a, b) => distance(a) - distance(b));
+    }
     const wanted = () => !disposed && currentSeed() && preparation?.area === region;
     let added = false;
     const done = Promise.resolve().then(async () => {
@@ -324,6 +394,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
         awaitingPaint = true;
         redraw();
       }
+      if (camera === region) warmMargin(region, area, displayWidth, displayHeight);
     }).catch(error => {
       if (wanted()) { preparation = undefined; failed = region; }
       throw error;
@@ -380,7 +451,10 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     setNavigation(enabled: boolean) {
       navigation = enabled;
       if (enabled) warm();
-      if (!enabled) preparation = undefined;
+      if (!enabled) {
+        clearTimeout(marginTimer);
+        camera = preparation = undefined;
+      }
     },
     ready(area: Bounds, width: number, height: number, forSnapshot = false) {
       // A completed worker reply can still be one frame ahead of the canvas.
@@ -426,6 +500,9 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     },
     dispose() {
       borders.dispose();
+      clearTimeout(marginTimer);
+      camera = undefined;
+      restoring.clear();
       disposed = true; preparation = undefined; published.clear();
       for (const canvas of decoded.values()) canvas.width = canvas.height = 0;
       for (const { canvas } of overview.values()) canvas.width = canvas.height = 0;

@@ -6,6 +6,9 @@ import type { GenerationResult } from '../src/telescope/telescope-adapter';
 
 const reads = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }));
 vi.mock('../src/telescope/prepared-world-cache', () => ({ readWorldParts: reads.get, saveWorldParts: reads.save }));
+vi.mock('../src/telescope/cpu-terrain-client', () => ({
+  sharedCpuTerrainPool: () => ({ limit: 2, context: () => ({}), ready: async () => {}, release() {} }),
+}));
 vi.mock('../src/telescope/mountain-terrain-border', () => ({ createMountainTerrainBorders: () => ({ dispose() {} }) }));
 vi.mock('../src/telescope/mountain-terrain-ownership', () => ({
   createPixelTerrainOwnership: () => ({ width: 70, owners: new Int16Array(70 * 48).fill(-1) }),
@@ -92,6 +95,85 @@ it('counts the actual visible edge draws on both sides of the overview cutoff', 
     expect(paint.mock.calls.map(row => row.slice(1))).toEqual([[256 - span, 0, span], [256, 0, span]]);
     expect(context.getImageData(1, 1, 1, 1).data[3]).toBe(0);
   }
+  detail.dispose();
+});
+
+it('shares overlapping reads across pans and paints a ready strip while the other is pending', async () => {
+  vi.useFakeTimers();
+  const f = fixture(), detail = f.open();
+  const left = { ...area, right: -1 }, right = { ...area, left: 0 };
+  let finish!: () => void;
+  reads.get.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve(new Map([['-256,0', pixel]]));
+  })).mockResolvedValueOnce(new Map([['0,0', pixel]]));
+  detail.setNavigation(true);
+  const first = detail.prepare(left, 512, 512);
+  await vi.advanceTimersByTimeAsync(0);
+  const second = detail.prepare(area, 512, 512);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reads.get.mock.calls.map(call => call[2])).toEqual([['-256,0'], ['0,0']]);
+  expect(detail.hasVisibleDetail(right, 1)).toBe(true);
+  expect(detail.hasVisibleDetail(left, 1)).toBe(false);
+  expect(detail.ready(area, 512, 512, true)).toBe(false);
+  expect(f.redraw).toHaveBeenCalledOnce();
+  finish();
+  await Promise.all([first, second]);
+  expect(f.load).not.toHaveBeenCalled();
+  const ctx = createCanvas(512, 256).getContext('2d');
+  detail.viewport(ctx as any, region, 1, -256, 0);
+  expect(detail.ready(area, 512, 512, true)).toBe(true);
+  for (const x of [1, 257]) expect([...ctx.getImageData(x, 1, 1, 1).data]).toEqual([12, 34, 56, 255]);
+  detail.dispose();
+});
+
+it('keeps a shared patch running when a pan starts another disk read', async () => {
+  vi.useFakeTimers();
+  const f = fixture(), detail = f.open();
+  const load = f.load.getMockImplementation()!;
+  let release!: () => void, finish!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  f.load.mockImplementationOnce(async () => { await gate; return load(); });
+  reads.get.mockResolvedValueOnce(new Map()).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve(new Map([['0,0', null]]));
+  }));
+  detail.setNavigation(true);
+  const first = detail.prepare({ ...area, right: -1 }, 512, 512);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.load).toHaveBeenCalledOnce();
+  const second = detail.prepare(area, 512, 512);
+  await vi.advanceTimersByTimeAsync(0);
+  release();
+  await first;
+  finish();
+  await second;
+  expect(f.load).toHaveBeenCalledOnce();
+  expect(detail.ready(area, 512, 512)).toBe(true);
+  detail.dispose();
+});
+
+it('warms a bounded margin only after first paint and promotes it synchronously without drawing it early', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('Worker', class {});
+  const f = fixture(), detail = f.open();
+  reads.get.mockImplementation(async (_world, _prefix, keys: string[]) => new Map(keys.map(key => [key, pixel])));
+  await detail.prepare(area, 512, 512);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reads.get).toHaveBeenCalledOnce();
+  detail.setNavigation(true);
+  await detail.prepare(area, 512, 512);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reads.get).toHaveBeenCalledTimes(2);
+  const adjacent = { ...area, left: -400, right: -260 };
+  const keys: string[] = reads.get.mock.calls[1][2];
+  expect(keys).toContain('-512,0');
+  expect(keys.length).toBeLessThanOrEqual(12);
+  expect(detail.hasVisibleDetail(adjacent, 1)).toBe(false);
+  const pan = detail.prepare(adjacent, 512, 512);
+  expect(detail.hasVisibleDetail(adjacent, 1)).toBe(true);
+  await pan;
+  await detail.prepare({ ...area, left: -5000, right: 5000, top: -5000, bottom: 5000 }, 512, 512);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reads.get).toHaveBeenCalledTimes(2);
   detail.dispose();
 });
 
