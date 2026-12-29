@@ -1,24 +1,24 @@
-import { desktopInput } from '../../telescope/desktop-input';
-
-// This pass reuses the liquid mask worker after navigation. It does not
-// need the extra CPU cores used by parallel world generation. Keep the
-// existing lightweight path on touch devices and memory-constrained hosts.
+// The mask worker runs after navigation, independently of the world-generation
+// pool. Firefox can report fewer cores and a secondary coarse pointer in a
+// private window. Neither should change the materials in the same desktop view.
 function desktopMaterials() {
-  if (typeof navigator === 'undefined' || typeof Worker === 'undefined' ||
-      typeof OffscreenCanvas === 'undefined' || !desktopInput(navigator)) return false;
+  if (typeof navigator === 'undefined' || typeof window === 'undefined' ||
+      typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return false;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  return memory == null || memory >= 4;
+  if (memory != null && memory < 4) return false;
+  return navigator.maxTouchPoints === 0 ||
+    !!window.matchMedia?.('(pointer: fine) and (hover: hover)').matches;
 }
-const supported = desktopMaterials();
+export const supportsGeneratedMaterials = desktopMaterials();
 
 // A link opts into a display comparison. Never change seed data or saved preferences.
 function requestedView() {
   if (typeof location === 'undefined' || !location.search.includes('material-preview=')) return;
   const mode = new URLSearchParams(location.search).get('material-preview');
-  if ((mode === 'initial' || mode === 'settled') && supported) return mode;
+  if ((mode === 'initial' || mode === 'settled') && supportsGeneratedMaterials) return mode;
 }
 export const materialPreview = requestedView();
 
 // Only explicit comparison links override baked pixels and saved cameras.
 // On eligible desktops the generated view settles powder and liquid together.
-export const settleMaterials = materialPreview !== 'initial' && supported;
+export const settleMaterials = materialPreview !== 'initial' && supportsGeneratedMaterials;

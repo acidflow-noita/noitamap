@@ -1,5 +1,4 @@
 import { mapSurfaceSnapshot } from '../telescope/terrain-display';
-import { useParallelPipeline } from '../telescope/parallel-pipeline';
 import { readCameraMatrix, type CameraMatrix } from '../portals/geometry';
 import { liquidBoundsContain, liquidBoundsOverlap, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds } from './geometry';
 import type { MaskBounds } from './mask-index';
@@ -7,7 +6,7 @@ import { LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
 import type { ViewLiquidMask } from './mask-worker-client';
 import type { LiquidRenderer } from './renderer.mjs';
 import { LiquidSnapshot } from './snapshot';
-import { settleMaterials } from './simulation/mode';
+import { settleMaterials, supportsGeneratedMaterials } from './simulation/mode';
 
 declare const OpenSeadragon: any;
 const MOVEMENT = ['pan', 'zoom', 'resize', 'rotate', 'flip'];
@@ -71,7 +70,7 @@ export class LiquidOverlay {
   private media = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   constructor(private viewer: any, inputs: LiquidMaskInputs, deps?: Partial<LiquidOverlayDeps>) {
     this.osd = viewer.viewer ?? viewer;
-    this.generated = !!inputs.generated && useParallelPipeline();
+    this.generated = !!inputs.generated && supportsGeneratedMaterials;
     this.provider = deps?.provider ?? new LiquidMaskProvider(this.generated || !inputs.generated ?
       inputs : { ...inputs, generated: undefined });
     this.rendererFactory = deps?.renderer;

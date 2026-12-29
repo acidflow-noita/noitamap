@@ -103,7 +103,7 @@ function stop(test: ReturnType<typeof setup>, reason: string) {
 
 describe('liquid overlay scheduling and lifecycle', () => {
   it('defers generated masks until settled and cancels even an overlapping live query on input', async () => {
-    vi.spyOn(await import('../src/telescope/parallel-pipeline'), 'useParallelPipeline').mockReturnValue(true);
+    vi.spyOn(await import('../src/liquids/simulation/mode'), 'supportsGeneratedMaterials', 'get').mockReturnValue(true);
     const test = setup({ generated: true });
     const pending = deferred<ViewLiquidMask | null>();
     test.provider.prepare.mockReturnValueOnce(pending.promise);
