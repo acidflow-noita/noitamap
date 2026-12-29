@@ -64,12 +64,17 @@ it.each([undefined, { x: 380, y: -57, zoom: 2 ** -8.4 }])('keeps the opening cam
     vi.spyOn(app, 'open').mockImplementation(() => app.viewer.raiseEvent('open', {}));
     v.resize(new OSD.Point(412, 1));
     await app.openBaseMap('regular-main-branch', pos);
+    // A temporary pan to the full world's center invalidates a camera
+    // that would otherwise survive the resize.
+    const centers: number[] = [];
+    app.viewer.addHandler('pan', () => centers.push(v.getCenter(true).y));
     v.resize(new OSD.Point(412, 761));
     // OSD applies the ratio of old and new diagonals after the resize event.
     v.zoomTo(v.getZoom() * 2.1, null, true);
     app.viewer.raiseEvent('viewport-change', {});
     expect(app.getZoomPos()).toMatchObject(pos ?? { x: 256, y: 5120 });
     expect(v.getZoom()).toBeCloseTo(pos?.zoom ?? 761 / (412 * world.height), 12);
+    if (pos) expect(centers).not.toContain(world.getCenter().y);
 
     app.setZoomPos({ x: 100, y: 120, zoom: 0.002 });
     v.resize(new OSD.Point(761, 412));

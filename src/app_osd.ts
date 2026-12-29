@@ -548,15 +548,16 @@ export class AppOSD {
 
   private frameOpening(pos?: ZoomPos): void {
     const fullSize = this.getCombinedItemsRect();
-    this.viewport.fitBounds(fullSize, true);
-    const autoPos = this.getZoomPos();
     if (pos) {
-      this.setZoomPos({
-        x: pos.x,
-        y: pos.y,
-        // Prevent zooming out further than the full map bounds
-        zoom: Math.max(pos.zoom, autoPos.zoom),
-      });
+      // Fitting the whole world first would fire a pan to its center and
+      // cancel an exact saved view, even on a same-size resize. Apply the
+      // same fit limit directly at the requested center.
+      const rotation = this.viewport.getRotation();
+      const bounds = rotation ? fullSize.rotate(rotation).getBoundingBox() : fullSize;
+      const fitWidth = Math.max(bounds.width, bounds.height * this.viewport.getAspectRatio());
+      this.setZoomPos({ x: pos.x, y: pos.y, zoom: Math.max(pos.zoom, 1 / fitWidth) });
+    } else {
+      this.viewport.fitBounds(fullSize, true);
     }
     this.openingCamera = { requested: pos, applied: this.getZoomPos() };
     // Start the visible detail before OSD's first level walk. Its loading
