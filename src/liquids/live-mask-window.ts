@@ -2,7 +2,7 @@ import { OPENING_MATERIAL_BLOCKS } from '../telescope/liquid-material-query';
 import { WORLD_HEIGHT, WORLD_TOP } from '../telescope/terrain-metadata';
 import { createLiveLiquidSource, type LiveLiquidInput } from './live-source';
 import type { MaskBounds } from './mask-index';
-import { liquidBoundsContain } from './geometry';
+import { liquidBoundsContain, liquidSupportWindow } from './geometry';
 import type { PreviewFrame } from './simulation/settle';
 import type { OpeningMaterials, SavedWindow } from './opening-cache';
 import { MAX_OPENING_BLOCKS, packOpeningBlocks, unpackOpeningBlocks } from './opening-blocks';
@@ -36,24 +36,6 @@ function unpackWet(bits: Uint8Array) {
     words[i * 2 + 1] = expandWet[bits[i] >> 4];
   }
   return new Uint8Array(words.buffer);
-}
-
-// A cropped edge can turn into a false floor or cut a deposit in half.
-// Preserve up to 96 extra cells from the blocks already being read. Only
-// the worker sees this margin. Never add a block, cache page or texture row.
-function supportWindow(bounds: MaskBounds) {
-  const { x, y, width, height } = bounds;
-  if (!(x % BLOCK || y % BLOCK || width % BLOCK || height % BLOCK)) return bounds;
-  for (const pad of [96, 64, 32]) {
-    const left = Math.max(Math.floor(x / BLOCK) * BLOCK, x - pad);
-    const top = Math.max(Math.floor(y / BLOCK) * BLOCK, y - pad);
-    const right = Math.min(Math.ceil((x + width) / BLOCK) * BLOCK, x + width + pad);
-    const bottom = Math.min(Math.ceil((y + height) / BLOCK) * BLOCK, y + height + pad);
-    // Packed cell indices include a one-cell sentinel on each side.
-    if ((right - left + 2) * (bottom - top + 2) <= 0x400000)
-      return { x: left, y: top, width: right - left, height: bottom - top };
-  }
-  return bounds;
 }
 
 function copyBlock(target: Raster, block: Raster, bounds: MaskBounds, x: number, y: number) {
@@ -192,7 +174,7 @@ export class LiveMaskWindow {
       this.replay = undefined;
       if (blocks) { this.tiles = blocks.tiles; this.codes = blocks.codes; }
     }
-    const support = preview && !centerOnly ? supportWindow(bounds) : bounds;
+    const support = preview && !centerOnly ? liquidSupportWindow(bounds) : bounds;
     const cells = preview && new Uint16Array(support.width * support.height);
     let pixels: Uint8Array | null = null;
     const copy = (x: number, y: number, tile: Uint8Array | null, codes?: Uint16Array) => {

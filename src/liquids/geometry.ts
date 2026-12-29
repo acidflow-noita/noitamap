@@ -37,6 +37,25 @@ export function liquidBoundsContain(outer: MaskBounds, inner: MaskBounds) {
 export function liquidBoundsOverlap(a: MaskBounds, b: MaskBounds) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
+// A cropped edge can turn into a false floor or cut a deposit in half.
+// Preserve up to 96 extra cells from the blocks already being read. Only
+// the worker sees this margin. Never add a block, cache page or texture row.
+export function liquidSupportWindow(bounds: MaskBounds) {
+  const BLOCK = 256;
+  const { x, y, width, height } = bounds;
+  if (!(x % BLOCK || y % BLOCK || width % BLOCK || height % BLOCK)) return bounds;
+  for (const pad of [96, 64, 32]) {
+    const left = Math.max(Math.floor(x / BLOCK) * BLOCK, x - pad);
+    const top = Math.max(Math.floor(y / BLOCK) * BLOCK, y - pad);
+    const right = Math.min(Math.ceil((x + width) / BLOCK) * BLOCK, x + width + pad);
+    const bottom = Math.min(Math.ceil((y + height) / BLOCK) * BLOCK, y + height + pad);
+    // Packed cell indices include a one-cell sentinel on each side.
+    if ((right - left + 2) * (bottom - top + 2) <= 0x400000)
+      return { x: left, y: top, width: right - left, height: bottom - top };
+  }
+  return bounds;
+}
+
 // Direct drags have no future OSD destination. Request a strip ahead of
 // each advancing edge, then renew it only as the camera nears that edge.
 // Keep the entire current view within the solver's padded cell budget.
@@ -59,7 +78,7 @@ export function liquidDragWindow(previous: MaskBounds | undefined, current: Mask
   // At low magnification the current camera alone can nearly fill the
   // usual two-million-cell target. Use the provider's exact padded budget
   // before giving up the lead on every input and restarting the same work.
-  for (const frames of [5, 4, 3, 2]) {
+  for (const frames of [7, 6, 5, 4, 3, 2]) {
     const ahead = expand(frames, 1024);
     if (fits(ahead)) return { view: ahead, needed: expand(Math.max(2, frames - 1), 672) };
   }

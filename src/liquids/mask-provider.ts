@@ -1,7 +1,7 @@
 import { LiquidMaskWorkerClient, takeOpeningWorker } from './mask-worker-client';
 import type { ViewLiquidMask } from './mask-worker-client';
 import { assertMaskBounds, type MaskBounds } from './mask-index';
-import { liquidBoundsContain, liquidBoundsOverlap } from './geometry';
+import { liquidBoundsContain, liquidBoundsOverlap, liquidSupportWindow } from './geometry';
 import { clearCapturedFluids } from './captured-reservations';
 import type { BakedDziPlacement } from '../telescope/baked-dzi-loader';
 import type { MaskAsset } from './mask-worker';
@@ -62,7 +62,14 @@ function measuredWindow(view: MaskBounds) {
 // least 64 cells of offscreen support on each side, including upstream.
 export function supportsDragWindow(view: MaskBounds) {
   const region = measuredWindow(view);
-  return !!region && region.bounds.width - region.coverage.width >= 128;
+  if (!region) return false;
+  if (region.bounds.width - region.coverage.width >= 128) return true;
+  // Whole readback blocks can cover the full gravity margin even when the
+  // displayed pages alone cannot. Include every edge of the reusable area.
+  const { x, y, width, height } = region.coverage;
+  return liquidBoundsContain(liquidSupportWindow(region.bounds), {
+    x: x - 64, y: y - 64, width: width + 128, height: height + 128,
+  });
 }
 
 type SpillSources = Pick<LiquidMaskInputs, 'labFloors' | 'liveBasins'>;

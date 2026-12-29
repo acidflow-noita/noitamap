@@ -21,6 +21,10 @@ it('leads a wide diagonal pan while preserving padded support and declining over
   expect(liquidBoundsContain(next.view, { ...current, x: current.x + 256, y: current.y + 196 })).toBe(true);
   expect(liquidBoundsContain(next.view, next.needed)).toBe(true);
   expect(supportsDragWindow(next.view)).toBe(true);
+  // The next pool crosses a block edge five frames into this drag.
+  const entry = { ...current, x: -1185, y: 1458 };
+  const lead = liquidDragWindow({ ...entry, x: entry.x - 75, y: entry.y - 48 }, entry, supportsDragWindow);
+  expect(liquidBoundsContain(lead.view, { ...entry, x: entry.x + 375, y: entry.y + 240 })).toBe(true);
   const wide = { ...current, width: 3800 };
   expect(liquidDragWindow({ ...wide, x: wide.x + 100 }, wide, supportsDragWindow).view).toBe(wide);
 });
