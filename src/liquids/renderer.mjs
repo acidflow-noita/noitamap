@@ -35,13 +35,16 @@ float maskAt(vec2 world) {
   return texelFetch(u_mask, ivec2(cell), 0).r;
 }
 bool liquidAt(vec2 world) { return maskAt(world) > 0.0; }
+vec2 halfFootprint() {
+  return vec2(abs(u_worldX.x) + abs(u_worldX.y), abs(u_worldY.x) + abs(u_worldY.y)) * 0.5;
+}
 bool liquidFootprint(vec2 world, float mask) {
   if (mask == 0.0) return false;
   if (!u_reduced) return true;
   // A resized presentation pixel covers more than its center. Require every
   // native cell in that footprint to be fluid, including small air holes and
   // rotated edges. The original map remains visible around those boundaries.
-  vec2 extent = vec2(abs(u_worldX.x) + abs(u_worldX.y), abs(u_worldY.x) + abs(u_worldY.y)) * 0.5;
+  vec2 extent = halfFootprint();
   ivec2 lo = ivec2(floor(world - extent - u_maskOrigin));
   ivec2 hi = ivec2(ceil(world + extent - u_maskOrigin)) - 1;
   if (any(lessThan(lo, ivec2(0))) || any(greaterThanEqual(hi, ivec2(u_maskSize))) ||
@@ -60,15 +63,33 @@ void addSample(ivec2 cell, float weight, inout vec4 total, inout float weights) 
   total += premultiplied(texelFetch(u_color, cell, 0)) * weight;
   weights += weight;
 }
+bool surface(float m) { return abs(m - 128.0 / 255.0) < 0.001; }
+
+// At reduced resolution a single fragment can span both the first wet
+// row and the air above it. Cutting that fragment out completely leaves
+// a stationary strip of water above the moving edge. Only allow the
+// background tap when every touched column has a verified open surface.
+bool openColumns(vec2 world, float mask, bool edge) {
+  if (!u_reduced || (mask != 0.0 && !surface(mask))) return false;
+  vec2 d = halfFootprint();
+  if (max(d.x, d.y) >= 0.5) return false;
+  vec2 lo = floor(world - d);
+  vec2 hi = ceil(world + d) - 1.0;
+  float row = floor(world.y) + (mask == 0.0 ? 1.0 : 0.0);
+  if (edge && (hi.y != row || lo.y == row)) return false;
+  return surface(maskAt(vec2(lo.x, row))) &&
+         (lo.x == hi.x || surface(maskAt(vec2(hi.x, row))));
+}
+
 void main() {
   // Both uploaded textures are top-down. GL's output coordinates are bottom-up.
   vec2 screen = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y);
   vec2 world = worldAt(screen);
   outColor = vec4(0.0);
   float mask = maskAt(world);
-  if (!liquidFootprint(world, mask)) return;
-  vec4 original = premultiplied(texelFetch(u_color, ivec2(screen), 0));
-  outColor = original;
+  bool edge = !liquidFootprint(world, mask);
+  if ((edge || (u_reduced && surface(mask))) && !openColumns(world, mask, edge)) return;
+  if (!edge) outColor = premultiplied(texelFetch(u_color, ivec2(screen), 0));
   if (u_strength == 0.0) return;
 
   // Noita data/shaders/post_final.frag: time*10, scale 50, offset .002;
@@ -77,22 +98,23 @@ void main() {
   float wave = sin(u_phase + world.x * (50.0 / 427.0));
   // Refraction alone cannot move the edge of a flat, uniformly colored pool.
   // Project the horizontal wave onto the exposed row with the same vertical
-  // amplitude. Vary coverage inside that row only. The background sample must
+  // amplitude. Vary coverage where this row is visible. The background tap must
   // land in the exact air cell verified by the worker (mask byte 128), even
   // when the crop is rotated, flipped or reduced.
-  if (abs(mask - 128.0 / 255.0) < 0.001) {
-    vec2 air = floor(world) + vec2(0.5, -0.5);
+  if (edge || surface(mask)) {
+    vec2 air = floor(world) + vec2(0.5, mask == 0.0 ? 0.5 : -0.5);
     vec2 delta = air - world;
     vec2 tap = floor(screen + vec2(dot(u_screenX, delta), dot(u_screenY, delta))) + 0.5;
     if (inColor(tap) && all(equal(floor(worldAt(tap)), floor(air)))) {
-      float halfPixel = 0.5 * (abs(u_worldY.x) + abs(u_worldY.y));
-      float depth = fract(world.y);
-      float reveal = smoothstep(depth - halfPixel, depth + halfPixel, 0.484 * (1.0 + wave));
+      float halfPixel = halfFootprint().y;
+      float depth = world.y - air.y - 0.5;
+      float reveal = smoothstep(edge ? 0.0 : depth - halfPixel, depth + halfPixel, 0.484 * (1.0 + wave));
       vec4 background = premultiplied(texelFetch(u_color, ivec2(tap), 0));
-      outColor = mix(original, background, u_strength * reveal);
+      outColor = mix(outColor, background, u_strength * reveal);
       return;
     }
   }
+  if (edge) return;
   vec2 offset = vec2(0.854 * wave,
                     -0.484 * cos(u_phase + 50.0 - world.y * (50.0 / 242.0))) * u_strength;
   vec2 displaced = screen + vec2(dot(u_screenX, offset), dot(u_screenY, offset));

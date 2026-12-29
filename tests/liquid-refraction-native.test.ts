@@ -89,6 +89,28 @@ describe('liquid refraction on real software GLES, without a browser', () => {
     expect(outside).toBe(0);
   });
 
+  it('keeps the moving edge connected at the 4K downsample boundary', () => {
+    const source = { ...liquidFixture(144, 20, {
+      screenToWorld: [.6, 0, 0, .6, 0, 0],
+      maskAt: (x: number, y: number) => y < 5 ? 0 : y === 5 && x < 60 ? LIQUID_SURFACE : 255,
+      colorAt: (x: number, y: number) => y >= 5 ? [40, 64, 61, 255] : [17, 9, 14, 255],
+    }), reduced: true };
+    const frame = render(source, 0);
+    // Rows 8 and 9 sample depths 0.1 and 0.7. Composite over the original
+    // map as the browser does. Air must never appear below a strip of water.
+    function green(x: number, y: number) {
+      const i = (y * source.width + x) * 4;
+      return frame[i + 1] + 64 * (1 - frame[i + 3] / 255);
+    }
+    let moving = 0;
+    for (let x = 0; x < source.width; x++) {
+      expect(green(x, 8)).toBeLessThanOrEqual(green(x, 9) + 1);
+      if (green(x, 9) < 40) moving++;
+      if (x > 100) expect(green(x, 8)).toBe(64);
+    }
+    expect(moving).toBeGreaterThan(10);
+  });
+
   it.each([[2, 0, 0, 2, 0, 0], [0, 2, -2, 0, 48, 0]])('guards the entire resized footprint, including isolated air holes (%j)', (...screenToWorld) => {
     const source = { ...liquidFixture(24, 24, { screenToWorld, maskWidth: 48, maskHeight: 48,
       maskAt: (x: number, y: number) => x === 10 && y === 10 ? 0 : 255,
