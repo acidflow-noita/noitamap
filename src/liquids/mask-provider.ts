@@ -53,22 +53,30 @@ function measuredWindow(view: MaskBounds) {
   }
 }
 
-// Include both ends of a spill even if a link opens directly on the
-// receiving floor. Preserve the smaller camera's coverage and cache key
-// rules and never exceed the ordinary live solver limits.
+// The whole reusable area may be displayed without another solve. Include
+// the material above its lab floors even when entering the area from below.
+// The Water Cave corner can receive liquid from the lab on its left.
 function includeLabSource(sample: NonNullable<ReturnType<typeof measuredWindow>>, floors?: readonly LabFloor[]) {
   if (!floors?.length) return sample;
-  const { focus, bounds } = sample;
-  const floor = floors.find(f => f.x < focus.x + focus.width && focus.x < f.x + 512 &&
-    f.y - 512 < focus.y + focus.height && focus.y < f.y + LAB_FLOOR_ROWS);
-  if (!floor) return sample;
-  const top = Math.min(bounds.y, floor.y - 512);
-  const bottom = Math.max(bounds.y + bounds.height, floor.y + BLOCK);
-  if (top === bounds.y && bottom === bounds.y + bounds.height) return sample;
-  const area = { ...bounds, y: top, height: bottom - top };
-  const outer = aligned(area);
-  if ((area.width + 2) * (area.height + 2) <= 3_000_000 && outer.width * outer.height <= 64 * BLOCK * BLOCK)
-    return { ...sample, bounds: area };
+  const { coverage, bounds } = sample;
+  let left = bounds.x, right = left + bounds.width, top = bounds.y, bottom = top + bounds.height;
+  for (const floor of floors) {
+    if (floor.x >= coverage.x + coverage.width || coverage.x >= floor.x + 512 ||
+        floor.y - 512 >= coverage.y + coverage.height || coverage.y >= floor.y + LAB_FLOOR_ROWS) continue;
+    top = Math.min(top, floor.y - 512);
+    bottom = Math.max(bottom, floor.y + BLOCK);
+    left = Math.min(left, floor.x - (floor.waterCave ? 512 : 0));
+    right = Math.max(right, floor.x + 512);
+  }
+  const height = bottom - top;
+  if (left === bounds.x && right === left + bounds.width && height === bounds.height) return sample;
+  // Prioritize gravity over lateral padding in wide views. Keep the existing
+  // limits on both solver cells and complete GPU readback blocks.
+  for (const area of [{ x: left, y: top, width: right - left, height }, { ...bounds, y: top, height }]) {
+    const outer = aligned(area);
+    if ((area.width + 2) * (area.height + 2) <= 3_000_000 && outer.width * outer.height <= 64 * BLOCK * BLOCK)
+      return { ...sample, bounds: area };
+  }
   return sample;
 }
 

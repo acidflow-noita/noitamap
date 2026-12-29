@@ -89,8 +89,13 @@ for (const [id, name] of MATERIAL_NAMES_BY_ID.entries()) {
 }
 // The lab's background repeats at the chunk pitch. Store its edge as
 // two-bit indices and four RGB words in the existing clipping texture.
-const labPixels = await sharp(resolve(root, 'public/biome_bg/background_cave_04_alt.png'))
-  .extract({ left: 0, top: 0, width: 512, height: LAB_FLOOR_ROWS }).ensureAlpha().raw().toBuffer();
+const backdrop = await sharp(resolve(root, 'public/biome_bg/background_cave_04_alt.png'))
+  .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+const pitch = 512 * 4;
+if (backdrop.info.width !== 512 || backdrop.info.height !== 256 ||
+    !backdrop.data.subarray(0, pitch).equals(backdrop.data.subarray(-pitch)))
+  throw Error('Lab backdrop needs a matching overlap row');
+const labPixels = backdrop.data.subarray(0, pitch * LAB_FLOOR_ROWS);
 const labPalette: number[] = [], labIndices = Buffer.alloc(LAB_FLOOR_ROWS * 512 / 4);
 for (let p = 0; p < labPixels.length / 4; p++) {
   if (labPixels[p * 4 + 3] !== 255) throw Error('Transparent lab floor background');

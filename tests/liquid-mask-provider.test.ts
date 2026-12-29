@@ -172,6 +172,12 @@ describe('generated liquid windows', () => {
     const [b] = io.settle.mock.calls[0];
     expect(b.y).toBe(512);
     expect(b.y + b.height).toBeGreaterThan(1066);
+    // Pan back from below. The visible floor is inside the cached margin
+    // of the lower camera, so that camera must already have the source.
+    await provider.prepare({ x: -2200, y: 1120, width: 120, height: 60 }, new AbortController().signal);
+    const [lower] = io.settle.mock.calls.at(-1)!;
+    expect(provider.readyFor({ x: -2200, y: 1010, width: 120, height: 63 })).toBe(true);
+    expect(lower.y).toBe(512);
     provider.destroy();
   });
 

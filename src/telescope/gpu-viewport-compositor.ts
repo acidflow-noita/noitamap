@@ -200,12 +200,20 @@ void main() {
   uvec4 info = chunk(cell);
   if (info.x == 0u) return;
   color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0);
-  if (info.x > 1u) {
-    ivec2 local = delta & 511;
+  ivec2 local = delta & 511;
+  uint floorBase = info.x;
+  // The baked tile and the direct camera round independently. Cover their
+  // shared edge with one extra backdrop row, behind the actual foreground.
+  // The texture wraps here and its last and first rows are identical.
+  if (floorBase == 1u && local.y == 511 && cell.y + 1 < u_gridSize.y) {
+    floorBase = chunk(cell + ivec2(0, 1)).x;
+    local.y = 0;
+  }
+  if (floorBase > 1u) {
     if (local.y >= ${LAB_FLOOR_ROWS}) { color = vec4(0.0); return; }
     // The generated foreground is premultiplied. Empty cells reveal
     // the lab backdrop instead of the original rectangular rock tile.
-    int base = int(info.x);
+    int base = int(floorBase);
     uint codes = word(base + 4 + local.y * 32 + (local.x >> 4));
     uint rgb = word(base + int((codes >> uint((local.x & 15) * 2)) & 3u));
     vec3 bg = vec3(uvec3(rgb, rgb >> 8u, rgb >> 16u) & 255u) / 255.0;
