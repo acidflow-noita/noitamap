@@ -1,5 +1,6 @@
 import { mapSurfaceSnapshot } from '../telescope/terrain-display';
 import type { CameraMatrix } from '../portals/geometry';
+import { portalLinking } from '../portals/startup';
 import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds, visibleWetBounds } from './geometry';
 import type { MaskBounds } from './mask-index';
 import { fitsLiveWindow, LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
@@ -192,6 +193,15 @@ export class LiquidOverlay {
     }
     this.requestExposedPixels(camera);
     if (!this.presented) this.state = 'waiting';
+    // A direct pan and zoom often arrive together. Restore the last
+    // destination's saved pages before drawing a raw frame at that spot.
+    if (this.generated && this.provider.canRestore?.(bounds) && !this.provider.readyFor?.(bounds)) {
+      const signal = this.controller.signal;
+      queueMicrotask(() => {
+        if (key === this.cameraKey && !signal.aborted) void this.prepare();
+      });
+      return;
+    }
     this.schedulePreparation(bounds);
   };
   private finishMovement = () => {
@@ -204,7 +214,9 @@ export class LiquidOverlay {
     if (!this.covers(bounds) || this.provider.stats().generatedPending) {
       // Cached windows can switch immediately. Give new readbacks time
       // to coalesce overlapping wheel and pinch gestures.
-      if (this.generated && fitsLiveWindow(bounds) && !this.provider.canRestore?.(bounds))
+      const previous = this.knownMask?.coverage;
+      if (this.generated && (!previous || liquidBoundsOverlap(previous, bounds)) &&
+          fitsLiveWindow(bounds) && !this.provider.canRestore?.(bounds))
         this.schedulePreparation(bounds, true);
       else void this.prepare();
     } else if (this.captureRequested) this.osd.forceRedraw();
@@ -364,6 +376,10 @@ export class LiquidOverlay {
     // An overlapping pan may be awaiting a different solve. Keep the
     // existing crop until the new mask covers this camera.
     if (this.generated && this.ready.key !== key) return;
+    if (this.presented?.key === key && portalLinking(this.osd)) {
+      this.scheduleCapture();
+      return;
+    }
     void this.capture({ ...this.ready, key, camera: matrix });
   };
   private async capture(frame: ReadyFrame) {

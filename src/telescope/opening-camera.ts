@@ -1,6 +1,7 @@
 import { isSkipCreatures } from '../skip-creatures';
 import { materialPreview, settleMaterials } from '../liquids/simulation/mode';
 import { materialsReadyForSnapshot } from '../liquids';
+import { portalLinking } from '../portals/startup';
 import { isSpoilerFree } from '../spoiler-free';
 import { MapImageCache } from './map-image-cache';
 import { useParallelPipeline } from './parallel-pipeline';
@@ -371,6 +372,7 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
   };
   async function save() {
     if (dead || document.hidden || osd.isAnimating?.() || !materialsReadyForSnapshot()) return;
+    if (portalLinking(osd)) { queue(); return; }
     if (saving) { retry = true; return; }
     const live = surfaces();
     if (!live || !live.terrain.isConnected || !live.top.isConnected) return;

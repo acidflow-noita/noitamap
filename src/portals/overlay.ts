@@ -1,4 +1,6 @@
 import { loadEffectTexture } from './effect-texture';
+import { materialsReadyForSnapshot } from '../liquids';
+import { setPortalLinking } from './startup';
 import type OSD from 'openseadragon';
 
 // The host and native baker already supply the viewer runtime.
@@ -35,6 +37,7 @@ export class PortalGPUOverlay {
   private context: ImageBitmapRenderingContext;
   private worker: PortalWorker | null = null;
   private download?: AbortController;
+  private materialWait?: ReturnType<typeof setTimeout>;
   private options: PortalWorkerOptions;
   private enterPixels = PORTAL_ENTER_PIXELS;
   private exitPixels = PORTAL_EXIT_PIXELS;
@@ -97,7 +100,7 @@ export class PortalGPUOverlay {
     } catch (error) { this.destroy(); throw error; }
   }
   private ensureWorker() {
-    if (this.worker || !this.running || !this.resources || this.download) return;
+    if (this.worker || !this.running || !this.resources || this.download || this.materialWait !== undefined) return;
     // Start the texture request only if this camera would start a worker.
     // Recheck visibility on arrival. A pan can suspend the effect meanwhile.
     if (typeof this.resources === 'function') {
@@ -110,12 +113,33 @@ export class PortalGPUOverlay {
       }).catch(error => { if (!this.destroyed) this.fail(error); });
       return;
     }
-    this.worker = this.factory();
-    this.worker.onmessage = ({ data }) => this.receive(data);
-    this.worker.onerror = event => { event.preventDefault(); this.fail(new Error(event.message || 'Portal GPU worker failed')); };
-    this.worker.postMessage({ type: 'init', resources: this.resources, portals: this.portals, seed: this.seed, options: this.options }, [this.resources]);
-    this.resources = null;
+    // Firefox can serialize the first portal shader link with terrain
+    // readback. Fetch the atlas in parallel, but let this camera's material
+    // pass finish before creating the GPU context. Bound a failed read.
+    if (!materialsReadyForSnapshot()) {
+      this.viewer.addHandler('material-mask-ready', this.startWorker);
+      this.materialWait = setTimeout(this.startWorker, 300);
+      return;
+    }
+    this.startWorker();
   }
+  private stopWaiting() {
+    if (this.materialWait === undefined) return;
+    clearTimeout(this.materialWait);
+    this.materialWait = undefined;
+    this.viewer.removeHandler('material-mask-ready', this.startWorker);
+  }
+  private startWorker = () => {
+    this.stopWaiting();
+    if (this.worker || this.destroyed || !this.running || !this.resources || typeof this.resources === 'function') return;
+    try {
+      this.worker = this.factory();
+      this.worker.onmessage = ({ data }) => this.receive(data);
+      this.worker.onerror = event => { event.preventDefault(); this.fail(new Error(event.message || 'Portal GPU worker failed')); };
+      this.worker.postMessage({ type: 'init', resources: this.resources, portals: this.portals, seed: this.seed, options: this.options }, [this.resources]);
+      this.resources = null;
+    } catch (error) { this.fail(error); }
+  };
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
     this.lastRequest = this.lastPresented = 0;
@@ -162,6 +186,7 @@ export class PortalGPUOverlay {
     this.frame = requestAnimationFrame(this.draw);
   }
   private cancel() {
+    this.stopWaiting();
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
   }
@@ -178,6 +203,7 @@ export class PortalGPUOverlay {
     const camera: PortalCamera = { matrix: { ...matrix, e: matrix.e + OVERSCAN, f: matrix.f + OVERSCAN },
       width: paddedWidth, height: paddedHeight, resolution: canvasResolution(paddedWidth, paddedHeight, globalThis.devicePixelRatio) };
     const id = ++this.requestID;
+    if (id === 1) setPortalLinking(this.viewer, true);
     this.inFlight = { id, cameraRevision: this.cameraRevision, started: performance.now() };
     const elapsed = this.lastRequest ? Math.max(0, now - this.lastRequest) : 0;
     this.lastRequest = now;
@@ -190,6 +216,7 @@ export class PortalGPUOverlay {
     if (data.type === 'error') { this.fail(new Error(data.message)); return; }
     if (data.type === 'ready') { this.ready = true; this.wake(); return; }
     if (data.id !== this.inFlight?.id) { data.bitmap.close(); return; }
+    if (data.id === 1) setPortalLinking(this.viewer, false);
     const { cameraRevision, started } = this.inFlight;
     this.inFlight = null;
     try {
@@ -228,6 +255,7 @@ export class PortalGPUOverlay {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true; this.download?.abort(); this.cancel(); this.showBackgrounds([]);
+    setPortalLinking(this.viewer, false);
     for (const event of events) this.viewer.removeHandler(event, this.cameraChanged);
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     this.worker?.terminate(); this.worker = null; this.resources = null; this.layer.remove();
