@@ -197,23 +197,24 @@ fn encode(
         end = start + len;
         let stop = cursor + len;
         let mut x = start % columns;
-        // Each sample starts the next run or extends the current one.
-        // Compare both integer words, including signed zero and NaN bits.
+        // Scan to a run's end before painting it. Keep a single paint call
+        // site for interior and final runs. Compare integer words to
+        // preserve signed zero and NaN bits.
         let mut pos = cursor;
-        let mut bits = u32::from_le_bytes(coverage[pos]);
-        let mut id = u16::from_le_bytes(materials[pos]);
-        for current in cursor + 1..stop {
-            let next_bits = u32::from_le_bytes(coverage[current]);
-            let next_id = u16::from_le_bytes(materials[current]);
-            if (bits != next_bits) | (id != next_id) {
-                encoder.paint(x, &mut indices[pos..current], bits, id)?;
-                x += current - pos;
-                bits = next_bits;
-                id = next_id;
-                pos = current;
+        while pos < stop {
+            let bits = u32::from_le_bytes(coverage[pos]);
+            let id = u16::from_le_bytes(materials[pos]);
+            let mut next = pos + 1;
+            while next < stop
+                && (u32::from_le_bytes(coverage[next]) == bits)
+                    & (u16::from_le_bytes(materials[next]) == id)
+            {
+                next += 1;
             }
+            encoder.paint(x, &mut indices[pos..next], bits, id)?;
+            x += next - pos;
+            pos = next;
         }
-        encoder.paint(x, &mut indices[pos..stop], bits, id)?;
         cursor = stop;
     }
     if cursor != count {

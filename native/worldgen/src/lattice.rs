@@ -91,10 +91,16 @@ fn planes(colors: &Palette, rgb: &[u8], width: usize, out: &mut [u8]) {
     // one bit per cell, with the last word of each row padded.
     let span = width.div_ceil(32);
     let mut sites = vec![0u32; span * height];
-    // Unmapped white has exactly unit density. A material or spawn
-    // mapping for white must still use the general lookup.
-    let white_is_density = colors.ids[colors.slot(0xffffff)] == 0;
+    // Most samples are grayscale. Precompute the exact f32 density once
+    // per intensity. Negative entries defer to explicit materials or
+    // biome spawns. Black stays empty even if mapped.
+    let mut tones = [0.0f32; 256];
     const INV_255: f32 = 1.0 / 255.0;
+    for (i, v) in tones.iter_mut().enumerate().skip(1) {
+        let id = colors.ids[colors.slot(i as u32 * 0x010101)];
+        let g = i as f32 * INV_255;
+        *v = if id == 0 { ((g + g) + g) / 3.0 } else { -1.0 };
+    }
     for (((row, coverage_row), material_row), marks) in rgb
         .chunks_exact(width * 3)
         .zip(coverage.chunks_exact_mut(width * 4))
@@ -107,14 +113,14 @@ fn planes(colors: &Palette, rgb: &[u8], width: usize, out: &mut [u8]) {
             .zip(material_row.chunks_exact_mut(2))
             .enumerate()
         {
+            if (px[0] == px[1]) & (px[1] == px[2]) {
+                let tone = tones[px[1] as usize];
+                if tone >= 0.0 {
+                    cov.copy_from_slice(&tone.to_le_bytes());
+                    continue;
+                }
+            }
             let key = u32::from_be_bytes([0, px[0], px[1], px[2]]);
-            if key == 0 {
-                continue;
-            }
-            if white_is_density && key == 0xffffff {
-                cov.copy_from_slice(&1.0f32.to_le_bytes());
-                continue;
-            }
             let id = colors.ids[colors.slot(key)];
             if id == SPAWN {
                 continue;
