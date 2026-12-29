@@ -1,4 +1,5 @@
 import { isSkipCreatures } from '../skip-creatures';
+import { materialPreview } from '../liquids/simulation/mode';
 import { isSpoilerFree } from '../spoiler-free';
 import { MapImageCache } from './map-image-cache';
 import { useParallelPipeline } from './parallel-pipeline';
@@ -53,6 +54,9 @@ const retireEvents = ['map-change-start', 'before-destroy'];
 // The projection belongs to one physical viewport. Never stretch it to a
 // different route, position, pixel density, rotation or static publication.
 function cameraKey(osd: any, world: string, checkTarget = false) {
+  // A settling preview can change after the camera comes to rest. Never
+  // persist those pixels or substitute a regular snapshot for the preview.
+  if (materialPreview) return;
   const vp = osd.viewport, canvas = osd.drawer?.canvas;
   if (!world || !vp?.getCenter || !canvas?.width || !canvas.height) return;
   const center = vp.getCenter(true), size = vp.getContainerSize();
