@@ -429,12 +429,12 @@ export function createInstantTerrainViewport(options: {
       const area = edgeArea(plan);
       const previous = lastArt;
       lastArt = { ...area };
-      // Native edge patches come in 256-cell squares. Request at most one
-      // extra strip on each advancing edge before it enters the viewport.
+      // A fast diagonal drag can cross a 256-cell strip before its scene
+      // and terrain jobs finish. Lead by at most one chunk on desktop.
       if (!touchBudget && previous && plan.scale <= 2 && plan.width * plan.height <= 4_000_000 &&
           previous.right > area.left && previous.left < area.right &&
           previous.bottom > area.top && previous.top < area.bottom) {
-        const lead = (delta: number) => Math.max(0, Math.min(256, delta * 6));
+        const lead = (delta: number) => Math.max(0, Math.min(512, delta * 9));
         area.left -= lead(previous.left - area.left);
         area.top -= lead(previous.top - area.top);
         area.right += lead(area.right - previous.right);
