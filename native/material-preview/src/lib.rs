@@ -468,6 +468,9 @@ impl Window {
         true
     }
 
+    // Keep the regular per-cell path inlined when the rare clump pass
+    // below also calls destination.
+    #[inline(always)]
     fn destination(
         &mut self,
         from: usize,
@@ -1040,6 +1043,70 @@ impl Window {
         }
     }
 
+    // After a spill, a grain and a drop can hold each other up.
+    // Only release small mixed clumps completely surrounded by air.
+    #[cold]
+    fn drop_detached(&mut self, seed: usize) {
+        let fluid = self.cells[seed];
+        let mut grain = None;
+        self.queue.clear();
+        self.queue.push(seed);
+        let mut j = 0;
+        while j < self.queue.len() {
+            if self.tick().is_err() {
+                return;
+            }
+            for at in self.neighbors(self.queue[j]) {
+                let v = self.cells[at];
+                if v == self.air {
+                    continue;
+                }
+                if v != fluid && (self.phase(v) != GRAIN || *grain.get_or_insert(v) != v) {
+                    return;
+                }
+                if !self.queue.contains(&at) {
+                    if self.queue.len() == 32 {
+                        return;
+                    }
+                    self.queue.push(at);
+                }
+            }
+            j += 1;
+        }
+
+        // Moves always descend. Lower cells vacate their original slots
+        // before any upper cell can land there. Undo in reverse order
+        // if a path encounters unknown support or exhausts its budget.
+        self.queue.sort_unstable_by(|a, b| b.cmp(a));
+        self.entered.clear();
+        for k in 0..self.queue.len() {
+            let from = self.queue[k];
+            let id = self.cells[from];
+            let mut at = from;
+            loop {
+                let step = self.destination(at, id, id != fluid, k, false, false);
+                let Ok(Some(to)) = step else {
+                    for j in (0..k).rev() {
+                        self.cells.swap(self.queue[j], self.entered[j]);
+                    }
+                    return;
+                };
+                if to == at {
+                    break;
+                }
+                at = to;
+            }
+            self.cells.swap(from, at);
+            self.entered.push(at);
+        }
+        for k in 0..self.queue.len() {
+            self.record(self.queue[k], self.cells[self.entered[k]]);
+        }
+        for k in 0..self.entered.len() {
+            self.record(self.entered[k], self.air);
+        }
+    }
+
     fn solve(&mut self, x0: usize, y0: usize, x1: usize, y1: usize) {
         let w = self.width;
         // The host retains the original static air mask to route newly wet
@@ -1108,6 +1175,29 @@ impl Window {
             }
         }
         self.finish_spills(budget);
+        // Recheck only liquid hanging above a vacated position. Share the
+        // original work ceiling and bound this cleanup across all clumps.
+        if !self.partial {
+            self.limit = budget.min(self.work + 8192);
+            for j in 0..self.edits.len() {
+                let i = (self.edits[j] & INDEX_MASK) as usize;
+                let id = self.cells[i - w];
+                if self.cells[i] == self.air
+                    && self.phase(id) == FLUID
+                    && self.releases_neighbor(i - w, id)
+                {
+                    self.drop_detached(i - w);
+                    for &at in &self.probed {
+                        self.state[at] &= !PROBED;
+                    }
+                    self.probed.clear();
+                    if self.work >= self.limit {
+                        self.partial = true;
+                        break;
+                    }
+                }
+            }
+        }
         for j in 0..self.edits.len() {
             let i = (self.edits[j] & INDEX_MASK) as usize;
             if self.phase(self.cells[i]) == FLUID {

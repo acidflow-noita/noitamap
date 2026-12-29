@@ -1,6 +1,6 @@
 {
   "source": {
-    "src/lib.rs": "0ebbb12cd55e2633c9cee6175d7ae9281b5627214a12cecc85e016847bbd03d5"
+    "src/lib.rs": "f8a598be1851aaa47cb76cd59220e8d2b550197b2ffac661b6d2b657ff49ea71"
   },
   "flags": [
     "--edition=2021",
@@ -15,5 +15,5 @@
     "-Clink-arg=-zstack-size=65536",
     "-Clink-arg=--max-memory=67108864"
   ],
-  "wasm": "fb13a66496d0419caf8a3f11eeb8bc22fb910f6c802de8cb29e01711feb0858d"
+  "wasm": "5c9e9d031bee0f83c03e43a1eeeef27397749dabd9dc7f2b7d2f6df0b24c73a3"
 }
