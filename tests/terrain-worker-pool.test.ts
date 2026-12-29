@@ -228,6 +228,27 @@ describe("hardware/memory worker budget", () => {
   );
 });
 
+it('pipelines only one more edge on the same worker and releases both jobs on a seed change', async () => {
+  const { workers, pool } = fixture(1);
+  const context = pool.context({ kind: 'world-edges' });
+  const signal = new AbortController().signal;
+  const ready = pool.ready(context, signal);
+  const worker = workers[0];
+  worker.ready();
+  await ready;
+  const edge = (x: number) => pool.render(context, { x, y: 0, width: 256, height: 256, queueEdge: true }, signal, () => 0);
+  const first = edge(0), second = edge(256), third = edge(512);
+  const sent = () => worker.messages.slice(1).map(({ data }) => data.x);
+  expect(sent()).toEqual([0, 256]);
+  const tile = { type: 'tile', id: worker.messages[1].data.id };
+  worker.respond(tile);
+  expect(await first).toEqual(tile);
+  expect(sent()).toEqual([0, 256, 512]);
+  pool.release(context);
+  for (const job of [second, third]) await expect(job).rejects.toMatchObject({ name: 'AbortError' });
+  expect(worker.terminated).toBe(true);
+});
+
 it('primes edge modules only for known work and keeps the terrain pool bounded', async () => {
   const workers: WorkerDouble[] = [];
   const pool = new TerrainWorkerPool(2, () => {

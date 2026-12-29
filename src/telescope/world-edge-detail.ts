@@ -210,6 +210,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     let data: Uint8ClampedArray<ArrayBuffer> | undefined;
     if ((field.lattice || result.worldCacheKey) && pool && !workerFailed) {
       const request = { x, y, width: size, height: size, scenes,
+        queueEdge: navigation && warmNeighbors && !!visible(x, y),
         window: field.lattice ? edgeLatticeWindow(field.lattice, field.worldSize, x, y, size, size) : undefined };
       try {
         const output = await pool.render(context(field), request, lifetime.signal, () => {
@@ -309,11 +310,16 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
           const pixels = await get(x, y, wanted);
           if (wanted() && world && partPrefix) fresh.set(key, pixels);
         }
-        const pause = checkpoint();
-        if (pause) await pause;
+        // A worker response is already a new browser task. An extra yield
+        // here makes the next dispatch wait behind the viewport's repaint.
+        if (!pool || workerFailed) {
+          const pause = checkpoint();
+          if (pause) await pause;
+        }
       }
     }
-    await Promise.all(Array.from({ length: Math.min(ready.length, ahead ? 1 : lanes) }, lane));
+    const depth = navigation && warmNeighbors && pool && !workerFailed ? 2 : 1;
+    await Promise.all(Array.from({ length: Math.min(ready.length, ahead ? 1 : lanes * depth) }, lane));
     if (world && partPrefix && fresh.size) void saveWorldParts(world, partPrefix, fresh);
   }
   // Complete a geographic area once. Zooms inside it share the same native

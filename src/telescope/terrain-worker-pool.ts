@@ -42,6 +42,7 @@ export interface TerrainWorkerRequest {
   step?: number;
   pixels?: Uint8ClampedArray;
   window?: { cov: Float32Array; mat: Uint16Array };
+  queueEdge?: boolean;
 }
 type Job = {
   id: number;
@@ -57,6 +58,7 @@ type Slot = {
   worker: TerrainWorkerPort;
   contextId?: number;
   job?: Job;
+  nextEdge?: Job;
   phase?: "init" | "render";
   timer?: ReturnType<typeof setTimeout>;
 };
@@ -154,7 +156,7 @@ export class TerrainWorkerPool {
         const index = this.queue.indexOf(job);
         if (index >= 0) this.queue.splice(index, 1);
         else {
-          const slot = this.slots.find((s) => s.job === job);
+          const slot = this.slots.find((s) => s.job === job || s.nextEdge === job);
           if (slot?.phase === "render")
             slot.worker.postMessage({ type: "cancel", id: job.id });
         }
@@ -217,7 +219,23 @@ export class TerrainWorkerPool {
           }
         }
         slot ??= this.slots.find((s) => !s.job);
-        if (!slot) break;
+        if (!slot) {
+          // A busy animation can hold a worker reply for an entire frame.
+          // Keep just one more visible patch behind an initialized edge
+          // render. Never push a different plane, seed or idle job ahead.
+          const busy = job.request?.queueEdge && this.slots.find(s =>
+            s.contextId === job.context.id && s.phase === "render" && s.job?.request?.queueEdge && !s.nextEdge);
+          if (!busy) break;
+          this.queue.shift();
+          try {
+            this.sendRender(busy, job, false);
+            busy.nextEdge = job;
+          } catch (error) {
+            job.removeAbort();
+            job.reject(error);
+          }
+          continue;
+        }
         this.queue.shift();
         slot.job = job;
         this.peakBusy = Math.max(
@@ -270,31 +288,34 @@ export class TerrainWorkerPool {
       this.finish(slot, undefined, job.context.ready);
       return;
     }
-    const { pixels, ...request } = job.request;
     slot.phase = "render";
     this.peakRendering = Math.max(
       this.peakRendering,
       this.slots.filter((s) => s.phase === "render").length,
     );
     try {
-      // Only the private halo is disposable. Scene grids and generation
-      // planes remain usable by neighbours, cancellation and CPU fallback.
-      const transfer: Transferable[] = pixels ? [pixels.buffer as ArrayBuffer] : [];
-      if (job.context.generation?.inlineEdges && request.window)
-        transfer.push(request.window.cov.buffer as ArrayBuffer, request.window.mat.buffer as ArrayBuffer);
-      slot.worker.postMessage(
-        {
-          id: job.id,
-          type: pixels ? "present" : "render",
-          ...request,
-          ...(initialize && { generation: job.context.generation }),
-          pixels: pixels?.buffer,
-        },
-        transfer,
-      );
+      this.sendRender(slot, job, initialize);
     } catch (error) {
       this.breakWorker(slot, error);
     }
+  }
+  private sendRender(slot: Slot, job: Job, initialize: boolean): void {
+    const { pixels, ...request } = job.request!;
+    // Only the private halo is disposable. Scene grids and generation
+    // planes remain usable by neighbours, cancellation and CPU fallback.
+    const transfer: Transferable[] = pixels ? [pixels.buffer as ArrayBuffer] : [];
+    if (job.context.generation?.inlineEdges && request.window)
+      transfer.push(request.window.cov.buffer as ArrayBuffer, request.window.mat.buffer as ArrayBuffer);
+    slot.worker.postMessage(
+      {
+        id: job.id,
+        type: pixels ? "present" : "render",
+        ...request,
+        ...(initialize && { generation: job.context.generation }),
+        pixels: pixels?.buffer,
+      },
+      transfer,
+    );
   }
   private message(slot: Slot, data: any): void {
     if (!this.slots.includes(slot)) return; // terminated generation
@@ -336,8 +357,9 @@ export class TerrainWorkerPool {
     const job = slot.job;
     clearTimeout(slot.timer);
     slot.timer = undefined;
-    slot.job = undefined;
-    slot.phase = undefined;
+    slot.job = slot.nextEdge;
+    slot.nextEdge = undefined;
+    slot.phase = slot.job ? "render" : undefined;
     if (job) {
       job.removeAbort();
       if (error !== undefined) job.reject(error);
@@ -347,6 +369,11 @@ export class TerrainWorkerPool {
   }
   private breakWorker(slot: Slot, error: unknown): void {
     slot.worker.terminate();
+    if (slot.nextEdge) {
+      slot.nextEdge.removeAbort();
+      slot.nextEdge.reject(error);
+      slot.nextEdge = undefined;
+    }
     this.slots = this.slots.filter((s) => s !== slot);
     this.finish(slot, error);
   }

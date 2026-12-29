@@ -15,7 +15,8 @@ async function openEdges(generation: any) {
 }
 const cancelled = new Set<number>();
 const active = new Set<number>();
-self.onmessage = async ({ data }) => {
+let edgeQueue = Promise.resolve();
+self.onmessage = ({ data }) => {
   if (receiveWorldKernel(data)) return;
   const { id, type } = data;
   if (type === 'prepare-edges') {
@@ -31,7 +32,18 @@ self.onmessage = async ({ data }) => {
     if (active.has(id)) cancelled.add(id);
     return;
   }
+  if (data.queueEdge) {
+    // The sampler owns a single lattice window and scratch buffer. Serialize
+    // patches even when the current one yields for cancellation.
+    active.add(id);
+    edgeQueue = edgeQueue.then(() => run(data));
+  } else void run(data);
+};
+
+async function run(data: any) {
+  const { id, type } = data;
   try {
+    if (cancelled.has(id)) { self.postMessage({ id, type: 'cancelled' }); return; }
     if (type === "init") {
       // A pool slot keeps one plane resident. Release the previous material
       // lattice before loading a different one; never multiply it by all planes.
@@ -151,4 +163,4 @@ self.onmessage = async ({ data }) => {
     active.delete(id);
     cancelled.delete(id);
   }
-};
+}
