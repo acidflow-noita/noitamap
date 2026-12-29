@@ -255,6 +255,36 @@ it('loads the POI destination at native resolution before the camera leaves the 
   } finally { f.close(); }
 });
 
+it('leads a sustained desktop drag diagonally by at most two native tiles without gating readiness', async () => {
+  const touch = Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints');
+  Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
+  const f = await appFixture(), { viewer } = f, vp = viewer.viewport, residency = viewer.staticBackgroundResidency;
+  const pending: any[] = [];
+  try {
+    Object.assign(f.sources[0], { __instantViewport: true, canPresentTerrain: () => true });
+    vp.zoomTo(1 / 192, null, true);
+    vp.panTo(new OSD.Point(168, 168), true);
+    await vi.waitFor(() => { draw(viewer); expect(residency.cameraComplete()).toBe(true); });
+    for (const source of f.sources) source.downloadTileStart = (job: any) => {
+      if (job.tile.level === source.maxLevel) pending.push(job);
+      else paint(job);
+    };
+    viewer.addHandler('pan', residency.prepareCamera);
+    const move = async (x: number) => { vp.panTo(new OSD.Point(x, x), true); await Promise.resolve(); };
+    await move(168); await move(204);
+    expect(pending).toHaveLength(0);
+    await move(240); await move(276);
+    expect(pending.map(job => [job.tile.x, job.tile.y])).toContainEqual([36, 63]);
+    expect(pending.length).toBeLessThanOrEqual(2);
+    expect(residency.cameraComplete()).toBe(true);
+  } finally {
+    if (touch) Object.defineProperty(navigator, 'maxTouchPoints', touch);
+    else Reflect.deleteProperty(navigator, 'maxTouchPoints');
+    for (const job of pending) paint(job);
+    f.close();
+  }
+});
+
 it('loads native destination tiles while displaying a wide view and releases navigation after a missing tile', async () => {
   const f = await appFixture(), { viewer } = f;
   const pending: any[] = [];

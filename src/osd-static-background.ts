@@ -1,6 +1,7 @@
 declare const OpenSeadragon: any;
 import { desktopInput } from './telescope/desktop-input';
-import type { FlightCamera } from './poi-flight';
+import { flyingToPOI, type FlightCamera } from './poi-flight';
+import { isConstrainedConnection } from './map-connection';
 
 type Entry = { item: any; tile: any; bytes: number; recent?: boolean; secondary?: boolean };
 type Detail = [level: number, x: number, y: number];
@@ -18,6 +19,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   const recent = new Map<any, Detail[]>();
   const destination = new Map<any, any>();
   const loadingDestination = new Map<any, any>();
+  const ahead = new Map<any, any>();
   let queue: Entry[] = [], bytes = 0, disposed = false, scheduled = false;
   const originalFree = cache._freeOldRecordRoutine;
   const protectedFree = function(this: any, ...args: any[]) {
@@ -125,12 +127,14 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   }
   function queueVisible(item: any, level: number, x: number, y: number) {
     const tile = item._getTile(x, y, level, OpenSeadragon.now(), item.source.getNumTiles(level));
+    if (ahead.delete(tile) && tile.loading) loadingDestination.set(tile, item);
     if (tile.exists && !tile.loaded && !tile.loading) destination.set(tile, item);
     return true;
   }
   // A POI flight already knows its final camera. Use the ordinary tile
   // loader and its cache, including the exact baked publication and mask.
   function prepareFlight(target: FlightCamera) {
+    previous = projected = undefined;
     const vp = viewer.viewport;
     if (!vp.getContainerSize || vp.getFlip?.() || vp.getRotation?.(true) || !OpenSeadragon.Rect) return;
     const size = vp.getContainerSize(), width = 1 / target.zoom, height = width * size.y / size.x;
@@ -157,16 +161,85 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     if (queued.size) schedule();
     return () => { for (const tile of queued) destination.delete(tile); };
   }
+  // Drag updates have no destination beyond the current input. Require two
+  // consecutive steps in the same direction before borrowing loader slots.
+  let previous: { x: number; y: number; width: number; height: number; time: number; dx: number; dy: number } | undefined;
+  let projected: { x: number; y: number; width: number; height: number; slots: number } | undefined;
+  function predictPan() {
+    const vp = viewer.viewport, prior = previous;
+    previous = undefined;
+    if (!desktop || document.hidden || isConstrainedConnection() || flyingToPOI(vp) ||
+        vp.getFlip?.() || vp.getRotation?.(false) || !vp.getBounds) return;
+    const { width, height } = vp.getBounds(false), size = vp.getContainerSize();
+    if (!(width > 0 && height > 0 && width <= size.x)) return;
+    const { x, y } = vp.getCenter(false), time = performance.now();
+    const sample = previous = { x, y, width, height, time, dx: 0, dy: 0 };
+    if (!prior || time - prior.time > 150) return;
+    const dx = x - prior.x, dy = y - prior.y;
+    // Zooming about an off-center pointer moves the center too. Only pan
+    // when a trailing edge actually advances, and never extrapolate a jump.
+    if (Math.abs(dx) >= width * .8 || Math.abs(dy) >= height * .8 ||
+        (Math.abs(dx) <= Math.abs(width - prior.width) / 2 + width / size.x &&
+         Math.abs(dy) <= Math.abs(height - prior.height) / 2 + height / size.y)) return;
+    sample.dx = dx; sample.dy = dy;
+    // At high speed the camera can cross a complete 512px tile in eight
+    // updates. Allow up to one 2x2 neighborhood, always after visible work.
+    const slots = Math.max(Math.abs(dx), Math.abs(dy)) > 64 ? 4 : 2;
+    if (prior.dx * dx + prior.dy * dy <= 0 || ahead.size >= slots) return;
+    const lead = Math.min(12, 220 / Math.max(1, time - prior.time), 1280 / Math.max(Math.abs(dx), Math.abs(dy)));
+    return { slots, x: x + lead * dx, y: y + lead * dy,
+      width: Math.min(width + lead * Math.max(0, width - prior.width) + Math.min(160, Math.abs(dx) * 2), 1280),
+      height: Math.min(height + lead * Math.max(0, height - prior.height) + Math.min(160, Math.abs(dy) * 2), 1024) };
+  }
+  function loadAhead(view: NonNullable<typeof projected>) {
+    if (destination.size || loadingDestination.size >= 6 || flyingToPOI(viewer.viewport)) return;
+    let generated = false;
+    for (let i = 0; i < viewer.world.getItemCount(); i++) {
+      const item = viewer.world.getItemAt(i), src = item.source;
+      if (src.__bakedDzi) return;
+      if (item.opacity && src.__instantViewport && src.canPresentTerrain?.()) generated = true;
+    }
+    if (!generated) return;
+    const rect = new OpenSeadragon.Rect(view.x - view.width / 2, view.y - view.height / 2, view.width, view.height);
+    const candidates: { tile: any; item: any; distance: number }[] = [];
+    for (const item of cameraImages) {
+      const source = item.source, level = source.maxLevel;
+      if (!source.__staticBackground || !item.opacity || cameraLevel(item, false) !== level) continue;
+      const target = item._viewportToTiledImageRectangle(rect);
+      const area = target.intersection(item._viewportToTiledImageRectangle(item.getClippedBounds(true)));
+      if (!area) continue;
+      const count = source.getNumTiles(level), center = target.getCenter();
+      item._visitTiles(level, area, (x: number, y: number) => {
+        const tile = item._getTile(x, y, level, OpenSeadragon.now(), count);
+        if (tile.exists && !tile.loaded && !tile.loading)
+          candidates.push({ item, tile, distance: tile.bounds.getCenter().distanceTo(center) });
+        return true;
+      });
+    }
+    for (const { tile, item } of candidates.sort((a, b) => a.distance - b.distance)) {
+      const loader = item._imageLoader;
+      if (ahead.size >= view.slots || !loader.canAcceptNewJob() ||
+          (loader.jobLimit && loader.jobsInProgress + 1 >= loader.jobLimit)) break;
+      if (item._tryFindTileCacheRecord(tile)) continue;
+      ahead.set(tile, item);
+      try { item._loadTile(tile, OpenSeadragon.now()); }
+      catch {
+        // Leave a failed prediction retryable on an actual visit.
+        ahead.delete(tile); tile.loading = false;
+      }
+    }
+  }
   let cameraScheduled = false;
   function prepareCamera() {
     if (cameraScheduled || disposed) return;
     cameraScheduled = true;
     queueMicrotask(() => {
       cameraScheduled = false;
-      if (disposed) return;
+      if (disposed || flyingToPOI(viewer.viewport)) return;
       destination.clear();
       visitCamera(false, queueVisible);
-      if (destination.size) schedule();
+      projected = predictPan();
+      if (destination.size || projected) schedule();
     });
   }
   function cameraReady(current = true) {
@@ -275,6 +348,11 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
         console.warn('[Static background] Overview tile could not start:', error);
       }
     }
+    if (projected) {
+      const view = projected;
+      projected = undefined;
+      loadAhead(view);
+    }
   }
   function schedule(): void {
     if (disposed || scheduled) return;
@@ -283,6 +361,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   }
   function settled({ tile }: any): void {
     active.delete(tile);
+    ahead.delete(tile);
     loadingDestination.delete(tile);
     if (destination.size || queue.length || recent.size) schedule();
   }
@@ -350,6 +429,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
   }
   function detach(item: any): void {
     cameraImages.delete(item);
+    if (item.source.__instantViewport || item.source.__staticBackground) previous = projected = undefined;
+    for (const [tile, owner] of ahead) if (owner === item) ahead.delete(tile);
     for (const [tile, owner] of destination) if (owner === item) destination.delete(tile);
     for (const [tile, owner] of loadingDestination) if (owner === item) loadingDestination.delete(tile);
     const entries = images.get(item);
@@ -413,7 +494,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     document.removeEventListener('visibilitychange', onHidden);
     if (cache._freeOldRecordRoutine === protectedFree) cache._freeOldRecordRoutine = originalFree;
     if (viewer.staticBackgroundResidency === stats) delete viewer.staticBackgroundResidency;
-    images.clear(); cameraImages.clear(); recent.clear(); destination.clear(); loadingDestination.clear();
+    images.clear(); cameraImages.clear(); recent.clear(); destination.clear(); loadingDestination.clear(); ahead.clear();
     pinned.clear(); active.clear(); queue = []; bytes = 0;
   }
   return dispose;
