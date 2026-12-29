@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getTileData } from '../src/data_sources/tile_data';
 import { readPublishedTile, regularPublication, snapshotURL } from '../src/regular-background/publication';
@@ -33,6 +34,38 @@ it('matches only the published capture, world, tile path and exact version at al
   for (const wrong of [url + '0', url + '&more=1', url.replace('11/', '18/'),
     url.replace('11/', '../11/'), url.replace(entry.primary, root(definitions[1].url)),
     url.replace(entry.version, 'previous'), url.split('?')[0]]) expect(snapshotURL(entry, wrong)).toBeUndefined();
+});
+
+it('shares only confirmed, byte-identical downloads and lets a stalled neighbor retry', async () => {
+  const source = regularPublication(entry.primary)!;
+  const a = source.primary + '17/0_0.webp?v=' + source.version;
+  const b = source.primary + '17/1_0.webp?v=' + source.version;
+  const digest = createHash('sha256').update('pixels').digest('hex');
+  source.repeats.set(a, digest);
+  source.repeats.set(b, digest);
+  const read = (path: string, cache: RequestCache = 'default') =>
+    readPublishedTile(source, path, snapshotURL(source, path)!, cache, new AbortController().signal);
+  fetchTile.mockImplementation(async () => image());
+  const [first, second] = await Promise.all([read(a), read(b)]);
+  expect(second).toBe(first);
+  expect(await read(b)).toBe(first);
+  expect(fetchTile).toHaveBeenCalledOnce();
+  await read(b, 'no-cache');
+  expect(fetchTile).toHaveBeenCalledTimes(2);
+
+  source.verified.clear();
+  fetchTile.mockResolvedValueOnce(new Response('different'));
+  const [changed, other] = await Promise.all([read(a), read(b)]);
+  expect(await changed.text()).toBe('different');
+  expect(await other.text()).toBe('pixels');
+  expect(fetchTile.mock.calls.at(-1)![0]).toBe(b);
+
+  fetchTile.mockImplementationOnce(delayed(1000));
+  const slow = read(a), fallback = read(b);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(await (await fallback).text()).toBe('pixels');
+  await vi.advanceTimersByTimeAsync(800);
+  await slow;
 });
 
 function delayed(ms: number) {

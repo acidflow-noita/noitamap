@@ -1,4 +1,5 @@
 import { isConstrainedConnection } from '../map-connection';
+import identicalTiles from './identical-tiles.json';
 
 // Each Pages deployment is a frozen copy of exactly one capture. Key by
 // publication as well as host so a later update cannot mix generations.
@@ -15,7 +16,16 @@ const published = [
 
 export function regularPublication(tilesUrl: string) {
   const entry = published.find(entry => entry.primary === tilesUrl);
-  return entry && { ...entry, retryAt: 0 };
+  if (!entry) return;
+  // Groups list SHA-256-identical level 16/17 files in the frozen snapshots.
+  // New versions and unlisted tiles use their original URLs.
+  const repeats = new Map<string, string>();
+  for (const { versions, tiles } of identicalTiles) {
+    if (!versions.includes(entry.version)) continue;
+    for (const [digest, paths] of Object.entries(tiles))
+      for (const path of paths) repeats.set(entry.primary + path + '.webp?v=' + entry.version, digest);
+  }
+  return { ...entry, retryAt: 0, repeats, verified: new Map<string, Promise<Blob | undefined>>() };
 }
 
 type Publication = NonNullable<ReturnType<typeof regularPublication>>;
@@ -28,11 +38,51 @@ export function snapshotURL(entry: Publication, url: string) {
   return entry.mirror + path;
 }
 
+// Many generated rooms use the same background. Share only verified WebP
+// bytes, including the two-pixel gutter. Each position keeps its own OSD tile,
+// coordinates, masks and lifetime. A stalled transfer only delays matching reads briefly.
+async function verify(blob: Blob, expected: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  const digest = Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, '0')).join('');
+  return digest === expected ? blob : undefined;
+}
+
+export async function readPublishedTile(entry: Publication, url: string, mirror: string, cache: RequestCache, outer: AbortSignal) {
+  outer.throwIfAborted();
+  const digest = cache === 'default' && entry.repeats.get(url);
+  if (!digest) return download(entry, url, mirror, cache, outer);
+  const known = entry.verified.get(digest);
+  if (known) {
+    const blob = await known;
+    outer.throwIfAborted();
+    return blob ?? download(entry, url, mirror, cache, outer);
+  }
+  const request = download(entry, url, mirror, cache, outer);
+  // The first position decodes immediately. Others can reuse its immutable
+  // bytes after validation, with a short wait limit for concurrent misses.
+  // At most 16 compressed files of at most 64 KiB per world.
+  const result = request.then(blob => blob.size && blob.size <= 65_536
+    ? verify(blob, digest) : undefined).catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout>;
+  const available = Promise.race([result, new Promise<undefined>(resolve => {
+    timer = setTimeout(() => resolve(undefined), 165);
+  })]);
+  if (entry.verified.size >= 16) entry.verified.delete(entry.verified.keys().next().value!);
+  entry.verified.set(digest, available);
+  void result.then(blob => {
+    clearTimeout(timer);
+    if (entry.verified.get(digest) !== available) return;
+    if (blob) entry.verified.set(digest, result);
+    else entry.verified.delete(digest);
+  });
+  return request;
+}
+
 /** A hung origin can occupy all six OSD slots for a full timeout per level.
  * Only try the matching Pages snapshot before headers. Keep the original
  * transfer alive until one complete response succeeds, including on networks
  * where pages.dev is unavailable. Both jobs share the original deadline. */
-export async function readPublishedTile(entry: Publication, url: string, mirror: string, cache: RequestCache, outer: AbortSignal) {
+async function download(entry: Publication, url: string, mirror: string, cache: RequestCache, outer: AbortSignal) {
   const stop = new AbortController(), signal = AbortSignal.any([outer, stop.signal]);
   const delay = isConstrainedConnection() ? 8000 : 2500;
   // While panning across a stalled world, don't pay the timeout on every
