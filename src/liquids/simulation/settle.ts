@@ -1,6 +1,7 @@
 import type { MaskBounds } from '../mask-index';
 import movement from '../../telescope/material-movement.json';
 import { solve } from './solver';
+export { warmSolver } from './solver';
 import { powderKinds } from './powder';
 import { previewPages } from './pages';
 import { FIXED_BOUNDARY } from './boundary';

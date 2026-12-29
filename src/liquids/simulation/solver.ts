@@ -22,6 +22,10 @@ async function openKernel(): Promise<Kernel | undefined> {
   return kernel.kernel_version() === 1 ? kernel : undefined;
 }
 
+export function warmSolver() {
+  return pending ??= openKernel().catch(() => undefined);
+}
+
 function valid(b: Box) {
   return Number.isSafeInteger(b.x) && Number.isSafeInteger(b.y) &&
     Number.isSafeInteger(b.width) && Number.isSafeInteger(b.height) && b.width > 0 && b.height > 0;
@@ -43,7 +47,7 @@ export async function solve(source: Uint16Array, bounds: Box, view: Box, kind: U
   const top = Math.max(0, y - MARGIN), bottom = Math.min(bounds.height, y1 + MARGIN);
   const pitch = right - left + 2, rows = bottom - top + 2;
   if (pitch * rows > 3_000_000) return;
-  const task = pending ??= openKernel().catch(() => undefined);
+  const task = warmSolver();
   const kernel = await task;
   if (!kernel) {
     if (pending === task) pending = undefined;

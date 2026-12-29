@@ -1,19 +1,67 @@
-import type { LiquidMaskInputs } from './mask-provider';
+import type { LiquidMaskInputs, LiquidMaskProvider } from './mask-provider';
 import type { LiquidOverlay } from './overlay';
 import { settleMaterials } from './simulation/mode';
 let overlay: LiquidOverlay | undefined, epoch = 0;
 let state = 'disabled';
 
 export function clearLiquidWobble() { epoch++; overlay?.destroy(); overlay = undefined; state = 'disabled'; }
-export function installLiquidWobble(viewer: any, inputs: LiquidMaskInputs) {
+// Start loading the small material worker while the terrain renderer links.
+// Only a current camera with a live material grid can publish a correction.
+export async function prepareLiquidOpening(viewer: any, inputs: LiquidMaskInputs,
+  available: Promise<boolean>, signal: AbortSignal): Promise<LiquidMaskProvider | undefined> {
+  if (!settleMaterials || !inputs.generated || signal.aborted) return;
+  // A stalled optional module or GPU read must not hang the entire map.
+  // Start the timeout only once the world itself is ready.
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined, done = false;
+  const deadline = new Promise<undefined>(resolve => {
+    const cancel = () => { stop.abort(); resolve(undefined); };
+    signal.addEventListener('abort', cancel, { once: true });
+    void available.then(ready => {
+      if (done || stop.signal.aborted) return;
+      if (!ready) cancel();
+      else timer = setTimeout(cancel, 2500);
+    }, cancel);
+  });
+  try { return await Promise.race([openMasks(viewer, inputs, available, stop.signal), deadline]); }
+  finally { done = true; clearTimeout(timer); }
+}
+
+async function openMasks(viewer: any, inputs: LiquidMaskInputs, available: Promise<boolean>, signal: AbortSignal) {
+  let provider: LiquidMaskProvider | undefined;
+  try {
+    const { liquidCamera, liquidViewBounds } = await import('./geometry');
+    const view = () => {
+      const { matrix, width, height } = liquidCamera(viewer);
+      return liquidViewBounds(matrix, width, height, false);
+    };
+    if (!view() || signal.aborted) return;
+    const { LiquidMaskProvider } = await import('./mask-provider');
+    if (signal.aborted) return;
+    const masks = provider = new LiquidMaskProvider(inputs);
+    signal.addEventListener('abort', () => masks.destroy(), { once: true });
+    masks.warm();
+    if (await available && !signal.aborted) {
+      const bounds = view();
+      if (bounds) await masks.prepare(bounds, signal, undefined, true);
+    }
+    if (!signal.aborted) return masks;
+  } catch (error) {
+    provider?.destroy();
+    if (!signal.aborted) console.warn('[Materials] Opening query unavailable:', error);
+  }
+}
+
+export function installLiquidWobble(viewer: any, inputs: LiquidMaskInputs,
+  opening?: Promise<LiquidMaskProvider | undefined>) {
   clearLiquidWobble();
   const animate = new URLSearchParams(location.search).get('liquidWobble') !== '0' && typeof createImageBitmap === 'function';
   if (!animate && !(settleMaterials && inputs.generated)) return;
   const current = epoch;
   state = 'loading';
-  void import('./overlay').then(({ LiquidOverlay }) => {
+  void Promise.all([import('./overlay'), opening]).then(([{ LiquidOverlay }, provider]) => {
     if (current !== epoch) return;
-    overlay = new LiquidOverlay(viewer, inputs); state = 'ready';
+    overlay = new LiquidOverlay(viewer, inputs, { provider }); state = 'ready';
     if (!animate) overlay.setEnabled(false);
   }).catch(error => {
     if (current !== epoch) return;
@@ -21,6 +69,9 @@ export function installLiquidWobble(viewer: any, inputs: LiquidMaskInputs) {
   });
 }
 export function getLiquidWobbleStats() { return overlay?.stats() ?? { status: state }; }
+export function materialsReadyForSnapshot() {
+  return !settleMaterials || (overlay?.materialsReady() ?? state !== 'loading');
+}
 if (typeof window !== 'undefined') (window as any).__liquidWobbleStats = getLiquidWobbleStats;
 if (typeof window !== 'undefined') (window as any).__setLiquidWobble = (enabled: boolean) => {
   overlay?.setEnabled(!!enabled); return !!overlay;

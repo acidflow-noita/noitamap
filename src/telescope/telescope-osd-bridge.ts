@@ -19,7 +19,8 @@ import type { SceneEdgeWorld } from './scene-material-edges';
 import { visibleWorldSpan } from "./world-coverage";
 import * as bootstrap from "../bootstrap";
 import { clearPortalAnimations, installPortalAnimations, prepareVisibleSuns } from "../portals";
-import { clearLiquidWobble, installLiquidWobble } from "../liquids";
+import { clearLiquidWobble, installLiquidWobble, prepareLiquidOpening } from "../liquids";
+import type { LiquidMaskInputs } from "../liquids/mask-provider";
 import { settleMaterials } from '../liquids/simulation/mode';
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
 import { capturedWaterMap } from "../liquids/capture-identity";
@@ -45,7 +46,7 @@ import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBotto
 import { loadWorldArt } from '../worldgen/art';
 import { getWorldSize, getWorldCenter } from '../worldgen/biome-layout';
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
-import { getWorldMaterialGrid, hasEarlyMaterialGrid, prepareInstantTerrain, primeSavedClip } from './instant-terrain-backend';
+import { getWorldMaterialGrid, hasEarlyMaterialGrid, prepareInstantTerrain, primeSavedClip, updateMaterialPreview } from './instant-terrain-backend';
 import { installViewportLayerDrawing } from './instant-terrain-viewport';
 import { loadTempleMaskPixels, templeExitMask, templeMaskPlacements } from './temple-mask-placements';
 import { TEMPLE_SHELF, templeShelfImage, templeShopShelves } from './temple-shop-shelves';
@@ -5392,6 +5393,42 @@ export async function renderGenerationResult(
   // to the live dynamic composite when no baked set is available (any non-
   // daily seed or a deploy that hasn't caught up yet).
   let awaitingTerrainDraw = false;
+  let liquidOpening: ReturnType<typeof prepareLiquidOpening> | undefined;
+  const liquidScenes = selection?.visible;
+  const capturedScenes = settleMaterials ? selection?.captured : undefined;
+  let hasPreview = false;
+  const liquidInputs: LiquidMaskInputs = {
+    capture: capturedWaterMap(result),
+    // A successful instant viewport owns the material renderer. Keep
+    // placements and raw scene inputs lazy until a close camera needs them.
+    generated: useInstantTerrain && !bakedDecorations ? () => {
+      if (currentGenerationId !== generationId) return;
+      const captured = settleMaterials ? capturedScenes ?? [] : undefined;
+      const visible = liquidScenes ?? renderableScenes(result, captured);
+      return {
+        seed: result.seed, worldCacheKey: result.worldCacheKey,
+        captured,
+        bounds: worldBounds(result.worldSize, result.parallelWorlds),
+        current: () => currentGenerationId === generationId,
+        preview: settleMaterials ? async (bounds, pages, signal) => {
+          if (signal.aborted || currentGenerationId !== generationId) return false;
+          if (!hasPreview && !pages.length) return true;
+          const changed = await updateMaterialPreview(result.seed, bounds, pages, signal);
+          if (signal.aborted || currentGenerationId !== generationId) return false;
+          if (terrainPainted && (changed || hasPreview)) (viewer.viewer ?? viewer).raiseEvent?.('material-preview-change', {});
+          hasPreview = changed && pages.length > 0;
+          return changed;
+        } : undefined,
+        scenes: visible.filter(scene => {
+          const layers = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
+          return !isRepeatedTempleTemplate(scene) && (layers?.mid ?? pixelSceneConfig.layers.mid);
+        }),
+        positionRoom: positionedRooms(result),
+        loadScene: key => ensurePixelSceneData(key, { art: false }),
+      };
+    } : undefined,
+    exclusions: bounds => liquidMarkerExclusions(activeMarkerData, bounds),
+  };
   if (bakedDZIs && bakedDZIs.length > 0) {
     if (bakedDZIsAlreadyOnScreen) {
       // dynamic-map painted these the moment the probe resolved. Just hook
@@ -5459,7 +5496,9 @@ export async function renderGenerationResult(
           fallbackRender = renderGenerationResult(viewer, result, unlocks, isDaily, onFirstPaint, cacheKey,
             null, false, false, true, generationStartedAt, false, undefined, undefined, inventory);
           void fallbackRender.catch(error => console.error('[OSD Bridge] Terrain fallback failed:', error));
-        }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey, filter, earlyInputs);
+        }, generationStartedAt, artworkReady, () => completeTerrainDraw(false), restoreTerrain, cacheKey, filter, earlyInputs,
+        settleMaterials && liquidInputs.generated ? (available, signal) =>
+          liquidOpening = prepareLiquidOpening(viewer, liquidInputs, available, signal) : undefined);
     }
     // The viewport may pack geometry while the final marker pages are in
     // flight. Its first draw still waits for artworkReady and the marker join.
@@ -5635,42 +5674,8 @@ export async function renderGenerationResult(
     if (currentGenerationId !== generationId) return;
 
     installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons, previews);
-    const liquidScenes = selection?.visible;
-    const capturedScenes = settleMaterials ? selection?.captured : undefined;
-    let hasPreview = false;
-    installLiquidWobble(viewer, {
-      capture: capturedWaterMap(result),
-      // A successful instant viewport owns the material renderer. Keep
-      // placements and raw scene inputs lazy until a close camera settles.
-      generated: awaitingTerrainDraw && !bakedDZIs?.length && !bakedDecorations ? () => {
-        if (currentGenerationId !== generationId) return;
-        const captured = settleMaterials ? capturedScenes ?? [] : undefined;
-        const visible = liquidScenes ?? renderableScenes(result, captured);
-        return {
-          seed: result.seed, worldCacheKey: result.worldCacheKey,
-          captured,
-          bounds: worldBounds(result.worldSize, result.parallelWorlds),
-          current: () => currentGenerationId === generationId,
-          preview: settleMaterials ? async (bounds, pages, signal) => {
-            const { updateMaterialPreview } = await import('./instant-terrain-backend');
-            if (signal.aborted || currentGenerationId !== generationId) return false;
-            if (!hasPreview && !pages.length) return true;
-            const changed = await updateMaterialPreview(result.seed, bounds, pages, signal);
-            if (signal.aborted || currentGenerationId !== generationId) return false;
-            if (changed || hasPreview) (viewer.viewer ?? viewer).raiseEvent?.('material-preview-change', {});
-            hasPreview = changed && pages.length > 0;
-            return changed;
-          } : undefined,
-          scenes: visible.filter(scene => {
-            const layers = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
-            return !isRepeatedTempleTemplate(scene) && (layers?.mid ?? pixelSceneConfig.layers.mid);
-          }),
-          positionRoom: positionedRooms(result),
-          loadScene: key => ensurePixelSceneData(key, { art: false }),
-        };
-      } : undefined,
-      exclusions: bounds => liquidMarkerExclusions(activeMarkerData, bounds),
-    });
+    if (!awaitingTerrainDraw) liquidInputs.generated = undefined;
+    installLiquidWobble(viewer, liquidInputs, liquidOpening);
 
     // GPU replacement waits for a complete viewport draw. Other paths retain
     // the empty-result safety net for old items.

@@ -1,5 +1,6 @@
 import { isSkipCreatures } from '../skip-creatures';
-import { materialPreview } from '../liquids/simulation/mode';
+import { materialPreview, settleMaterials } from '../liquids/simulation/mode';
+import { materialsReadyForSnapshot } from '../liquids';
 import { isSpoilerFree } from '../spoiler-free';
 import { MapImageCache } from './map-image-cache';
 import { useParallelPipeline } from './parallel-pipeline';
@@ -11,7 +12,7 @@ export function openingKey(world: string) {
   const query = new URLSearchParams(window.location.search);
   // Keep the old full-background cache key and exclude flat images.
   return JSON.stringify([world, false, isSkipCreatures(), isSpoilerFree(),
-    query.get('sun'), query.get('weatherAt')]);
+    query.get('sun'), query.get('weatherAt'), settleMaterials]);
 }
 
 // Firefox on Windows links the full terrain shader again on each reload.
@@ -369,7 +370,7 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
     for (const name of events) osd.removeHandler(name, queue);
   };
   async function save() {
-    if (dead || document.hidden || osd.isAnimating?.()) return;
+    if (dead || document.hidden || osd.isAnimating?.() || !materialsReadyForSnapshot()) return;
     if (saving) { retry = true; return; }
     const live = surfaces();
     if (!live || !live.terrain.isConnected || !live.top.isConnected) return;
@@ -406,7 +407,7 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
       const saved = Date.now(), planes = layers.map(c => ({ width: c.width, height: c.height, bytes: 0 }));
       const meta = { planes, grid, transform: live.transform, clip: terrain.style.clipPath, smoothing: terrain.style.imageRendering };
       const images = await Promise.all(layers.map(png));
-      if (dead || osd.isAnimating?.() || key !== cameraKey(osd, world)) return;
+      if (dead || osd.isAnimating?.() || key !== cameraKey(osd, world) || !materialsReadyForSnapshot()) return;
       images.forEach((image, i) => planes[i].bytes = image.size);
       let blob = new Blob(images);
       if (blob.size > budget && images.length === 3 && grid && canRestoreOpeningTerrain()) {
@@ -423,7 +424,7 @@ export function saveOpeningCamera(viewer: any, world: string, signal: AbortSigna
     clearTimeout(timer);
     timer = setTimeout(() => { void save().catch(() => {}); }, 180);
   }
-  const events = [...cameraEvents, 'animation-finish', 'tile-loaded', 'visibility-change', 'terrain-frame-ready'];
+  const events = [...cameraEvents, 'animation-finish', 'tile-loaded', 'visibility-change', 'terrain-frame-ready', 'material-mask-ready'];
   signal.addEventListener('abort', dispose, { once: true });
   for (const name of retireEvents) osd.addHandler(name, dispose);
   for (const name of events) osd.addHandler(name, queue);

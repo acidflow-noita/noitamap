@@ -1,4 +1,4 @@
-import { reprojectCamera, type CameraMatrix } from '../portals/geometry';
+import { readCameraMatrix, reprojectCamera, type CameraMatrix } from '../portals/geometry';
 import { MAX_MASK_PIXELS, type MaskBounds } from './mask-index';
 export const LIQUID_ENTER_SCALE = 0.75;
 export const LIQUID_EXIT_SCALE = 0.5;
@@ -6,6 +6,14 @@ export const LIQUID_MAX_FRAME_PIXELS = 4 * 1024 * 1024;
 // Guaranteed WebGL2 texture dimension. Large/high-DPI views use a bounded
 // presentation surface instead of disabling animation as a pool fills it.
 export const LIQUID_MAX_FRAME_DIMENSION = 2048;
+
+declare const OpenSeadragon: any;
+export function liquidCamera(viewer: any) {
+  const width = viewer.canvas.clientWidth, height = viewer.canvas.clientHeight;
+  const matrix = readCameraMatrix((x, y) => viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true),
+    width, viewer.viewport.getFlip?.());
+  return { matrix, width, height, key: Object.values(matrix).concat(width, height).join('/') };
+}
 
 export function inverseCamera(m: CameraMatrix): CameraMatrix | null {
   const det = m.a * m.d - m.b * m.c;

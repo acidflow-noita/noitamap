@@ -41,6 +41,7 @@ export class LiquidMaskWorkerClient {
       catch (error) { this.pending.delete(id); cleanup(); reject(error); }
     });
   }
+  warm() { this.worker.postMessage({ type: 'warm' }); }
   async settle(bounds: MaskBounds, cells: Uint16Array, signal: AbortSignal): Promise<PreviewFrame | undefined> {
     const lighting = materialPreview === 'settled';
     return (await this.request('settle', { bounds, cells, lighting }, signal, [cells.buffer as ArrayBuffer])).frame;

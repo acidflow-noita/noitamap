@@ -19,7 +19,7 @@ import {
 import type { StaticTerrainMask } from "./static-terrain-mask";
 import { scheduleTerrainWork, wakeTerrainWorkQueue } from "./terrain-work-queue";
 import { setTerrainPlane } from "./instant-terrain-plane";
-import { prepareInstantTerrain, primeViewportClipping } from "./instant-terrain-backend";
+import { canSettleMaterials, prepareInstantTerrain, primeViewportClipping } from "./instant-terrain-backend";
 import { smoothInstantTile } from "../osd-pixel-rendering";
 import { InstantTerrainCache, copyTerrainContext } from "./instant-terrain-cache";
 import { createInstantCoverage, INSTANT_COVERAGE_EXTRA_LEVELS } from "./instant-terrain-coverage";
@@ -615,6 +615,7 @@ export async function addInstantTerrain(
   generationKey?: string,
   clippingVariant?: string,
   earlyInputs?: Promise<ReturnType<typeof prepareViewportInputs> | undefined>,
+  prepareMaterials?: (available: Promise<boolean>, signal: AbortSignal) => Promise<unknown>,
 ): Promise<boolean> {
   clearInstantTerrain();
   // Comparison frames must never replace a player's saved camera image.
@@ -758,10 +759,17 @@ export async function addInstantTerrain(
     if (!direct && retentionIdentity === undefined)
       retentionIdentity = await retainedTerrainIdentityAsync(gen, (await getInputs()).masks, lifetime.signal);
     let configuring: Promise<any> | undefined;
-    const readyRenderer = () => configuring ??= Promise.all([getRenderer(0), getInputs()]).then(async ([renderer, inputs]) => {
+    const upload = () => Promise.all([getRenderer(0), getInputs()]).then(([renderer, inputs]) => {
       lifetime.signal.throwIfAborted();
       renderer.registerLiquidClipping?.(inputs);
-      if (direct) await renderer.configureViewport(inputs);
+      return { renderer, inputs };
+    });
+    // Query once the native grid and cutouts exist. CPU work and GPU clipping
+    // can overlap, but a live display may only submit the settled first view.
+    const early = workerViewport && prepareMaterials ? upload() : undefined;
+    const opening = early && prepareMaterials?.(early.then(() => canSettleMaterials(gen.seed), () => false), lifetime.signal);
+    const readyRenderer = () => configuring ??= (early ?? upload()).then(async ({ renderer, inputs }) => {
+      if (direct) await Promise.all([renderer.configureViewport(inputs), opening]);
       lifetime.signal.throwIfAborted();
       mainRenderer = renderer;
       stats.liveRendererReady = true;

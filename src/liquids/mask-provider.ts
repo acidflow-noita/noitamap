@@ -1,6 +1,7 @@
 import { LiquidMaskWorkerClient } from './mask-worker-client';
 import type { ViewLiquidMask } from './mask-worker-client';
 import { assertMaskBounds, type MaskBounds } from './mask-index';
+import { liquidBoundsContain } from './geometry';
 import type { LiveLiquidInput } from './live-source';
 import type { LiveMaskWindow } from './live-mask-window';
 import { settleMaterials } from './simulation/mode';
@@ -49,17 +50,40 @@ export interface LiquidMaskInputs {
 export class LiquidMaskProvider {
   private worker?: LiquidMaskWorkerClient;
   private live?: LiveMaskWindow;
+  // Retain one uncut result. The first terrain paint needs material IDs
+  // before markers exist. Animation masks must use the final marker cutouts.
+  private settled?: { bounds: MaskBounds; coverage: MaskBounds; pixels: Uint8Array | null };
   private generatedPending = false;
   private destroyed = false;
   private preparations = 0;
   private lastPrepareMs = 0;
   constructor(private inputs: LiquidMaskInputs) {}
 
-  clearPreview(signal: AbortSignal) { return this.live?.clearPreview(signal); }
+  warm() {
+    (this.worker ??= new LiquidMaskWorkerClient()).warm();
+    void import('./live-mask-window').catch(() => {});
+  }
 
-  async prepare(view: MaskBounds, signal: AbortSignal, onProgress?: (mask: ViewLiquidMask) => void): Promise<ViewLiquidMask | null> {
+  readyFor(view: MaskBounds) {
+    return !!this.settled && liquidBoundsContain(this.settled.coverage, view);
+  }
+
+  clearPreview(signal: AbortSignal) {
+    this.settled = undefined;
+    return this.live?.clearPreview(signal);
+  }
+
+  async prepare(view: MaskBounds, signal: AbortSignal, onProgress?: (mask: ViewLiquidMask) => void, opening = false): Promise<ViewLiquidMask | null> {
     signal.throwIfAborted();
     if (this.destroyed || (!this.inputs.capture && !this.inputs.generated)) return null;
+    if (this.settled && this.readyFor(view)) {
+      const { pixels, bounds, coverage } = this.settled;
+      if (!pixels || opening) return null;
+      const mask = await this.worker!.crop(bounds, pixels.slice(), this.inputs.exclusions(bounds), signal);
+      signal.throwIfAborted();
+      return mask && !this.destroyed ? { ...mask, coverage, complete: true } : null;
+    }
+    this.settled = undefined;
     const started = performance.now();
     const { bounds, coverage } = windowFor(view, !!this.inputs.generated && settleMaterials);
     const { x, y } = bounds;
@@ -112,7 +136,7 @@ export class LiquidMaskProvider {
         const live = await this.live?.read(bounds, signal, cells => {
           if (fixed) captured(cells);
           return worker().settle(bounds, cells, signal);
-        });
+        }, opening);
         signal.throwIfAborted();
         if (this.destroyed) return null;
         this.generatedPending = live === undefined;
@@ -127,7 +151,10 @@ export class LiquidMaskProvider {
         if (!fixed) throw error;
       }
     }
-    if (!pixels) { this.lastPrepareMs = performance.now() - started; return null; }
+    if (generated && settleMaterials && this.live?.settled && !this.generatedPending)
+      this.settled = { pixels, bounds, coverage };
+    if (!pixels || opening) { this.lastPrepareMs = performance.now() - started; return null; }
+    if (this.settled) pixels = pixels.slice();
     const mask = await worker().crop(bounds, pixels, this.inputs.exclusions(bounds), signal);
     signal.throwIfAborted(); this.lastPrepareMs = performance.now() - started;
     // Do not reuse a wide, capture-only crop when zooming in to a live view.
@@ -137,6 +164,6 @@ export class LiquidMaskProvider {
   stats() { return { preparations: this.preparations, capturedMask: this.inputs.capture !== null, capture: this.inputs.capture,
     generatedPending: this.generatedPending, ...this.live?.stats(), lastPrepareMs: this.lastPrepareMs }; }
   destroy() {
-    this.destroyed = true; this.worker?.destroy(); this.live?.destroy(); this.live = undefined;
+    this.destroyed = true; this.worker?.destroy(); this.live?.destroy(); this.live = undefined; this.settled = undefined;
   }
 }

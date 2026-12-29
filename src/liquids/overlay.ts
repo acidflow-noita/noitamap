@@ -1,6 +1,6 @@
 import { mapSurfaceSnapshot } from '../telescope/terrain-display';
-import { readCameraMatrix, type CameraMatrix } from '../portals/geometry';
-import { liquidBoundsContain, liquidBoundsOverlap, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds } from './geometry';
+import type { CameraMatrix } from '../portals/geometry';
+import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds } from './geometry';
 import type { MaskBounds } from './mask-index';
 import { LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
 import type { ViewLiquidMask } from './mask-worker-client';
@@ -8,7 +8,6 @@ import type { LiquidRenderer } from './renderer.mjs';
 import { LiquidSnapshot } from './snapshot';
 import { settleMaterials, supportsGeneratedMaterials } from './simulation/mode';
 
-declare const OpenSeadragon: any;
 const MOVEMENT = ['pan', 'zoom', 'resize', 'rotate', 'flip'];
 const CONTENT = ['terrain-cache-ready', 'terrain-frame-ready'];
 const IMAGE_CHANGES = ['opacity-change', 'bounds-change', 'clip-change', 'composite-operation-change'];
@@ -19,7 +18,7 @@ const CONTENT_REFRESH_DELAY = 160;
 interface ReadyFrame { key: string; camera: CameraMatrix; mask: ViewLiquidMask; signal: AbortSignal }
 interface PresentedFrame { key: string; camera: CameraMatrix; crop: MaskBounds }
 export interface LiquidOverlayDeps {
-  provider: Pick<LiquidMaskProvider, 'prepare' | 'stats' | 'destroy'> & Partial<Pick<LiquidMaskProvider, 'clearPreview'>>;
+  provider: Pick<LiquidMaskProvider, 'prepare' | 'stats' | 'destroy'> & Partial<Pick<LiquidMaskProvider, 'clearPreview' | 'readyFor'>>;
   renderer(canvas: HTMLCanvasElement): Pick<LiquidRenderer, 'setSource' | 'render' | 'stats' | 'dispose'>;
   bitmap: typeof createImageBitmap;
 }
@@ -112,11 +111,12 @@ export class LiquidOverlay {
     return document.hidden || this.contextLost ||
       ((!this.enabled || this.media?.matches) && !(this.generated && settleMaterials));
   }
-  private camera() {
-    const width = this.viewer.canvas.clientWidth, height = this.viewer.canvas.clientHeight;
-    const matrix = readCameraMatrix((x, y) => this.viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true),
-      width, this.viewer.viewport.getFlip?.());
-    return { matrix, width, height, key: Object.values(matrix).concat(width, height).join('/') };
+  private camera() { return liquidCamera(this.viewer); }
+  materialsReady() {
+    if (!this.generated || !settleMaterials) return true;
+    const { matrix, width, height } = this.camera();
+    const view = liquidViewBounds(matrix, width, height, this.zoomActive);
+    return !view || !!this.provider.readyFor?.(view);
   }
   private pause = () => {
     if (this.raf) cancelAnimationFrame(this.raf);
@@ -172,7 +172,7 @@ export class LiquidOverlay {
     }
     this.requestExposedPixels(camera);
     if (!this.presented) this.state = 'waiting';
-    this.schedulePreparation();
+    this.schedulePreparation(bounds);
   };
   private finishMovement = () => {
     if (this.destroyed || this.suspended()) return;
@@ -182,16 +182,17 @@ export class LiquidOverlay {
     const camera = this.camera(), bounds = liquidViewBounds(camera.matrix, camera.width, camera.height, this.zoomActive)!;
     if (this.ready && this.presented?.key !== camera.key) this.requestCapture();
     if (!this.covers(bounds) || this.provider.stats().generatedPending) {
-      if (this.generated) this.schedulePreparation();
+      if (this.generated) this.schedulePreparation(bounds);
       else void this.prepare();
     } else if (this.captureRequested) this.osd.forceRedraw();
   };
-  private schedulePreparation() {
+  private schedulePreparation(bounds?: MaskBounds) {
     if (this.timer !== undefined || this.preparing === this.controller.signal) return;
+    const needsReadback = this.generated && !(bounds && this.provider.readyFor?.(bounds));
     this.timer = setTimeout(() => {
       this.timer = undefined;
       if (!this.generated || !this.osd.isAnimating?.()) void this.prepare();
-    }, this.generated ? LIVE_SETTLE_DELAY : REFRESH_DELAY);
+    }, needsReadback ? LIVE_SETTLE_DELAY : REFRESH_DELAY);
   }
   private requestExposedPixels(camera: ReturnType<LiquidOverlay['camera']>) {
     if (!this.ready || this.ready.signal.aborted) return;
@@ -243,6 +244,8 @@ export class LiquidOverlay {
     try {
       const mask = await this.provider.prepare(bounds, signal, partial => this.acceptMask(partial, signal));
       if (signal.aborted || this.destroyed) return;
+      if (this.generated && settleMaterials && this.provider.readyFor?.(bounds))
+        this.osd.raiseEvent?.('material-mask-ready', {});
       if (!mask) {
         if (key === this.camera().key) { this.pause(); this.resetPending(); this.state = 'no-visible-liquids'; }
         return;

@@ -40,6 +40,11 @@ async function load(asset: MaskAsset) {
 
 self.onmessage = async ({ data }) => {
   const { id, type, bounds } = data;
+  if (type === 'warm') {
+    // Fetch the page packer and movement table alongside the kernel.
+    void import('./simulation/settle').then(m => m.warmSolver()).catch(() => {});
+    return;
+  }
   if (type === 'cancel') { if (active.has(id)) cancelled.add(id); return; }
   active.add(id);
   try {
