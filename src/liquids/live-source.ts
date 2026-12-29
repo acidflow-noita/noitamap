@@ -1,29 +1,28 @@
 import Flatbush from 'flatbush';
 import { getInstantLiquidClipping, resolveInstantLiquidMaterials } from '../telescope/instant-terrain-backend';
 import { loadLiquidMaterialIds } from '../telescope/liquid-surfaces';
-import { sceneMaterialGrid, SCENE_UNTOUCHED } from '../telescope/scene-material-grid';
-import type { TerrainScene, TerrainSceneSource } from '../telescope/terrain-scenes';
-import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from '../telescope/terrain-metadata';
+import { sceneMaterialAt, SCENE_UNTOUCHED } from '../telescope/scene-material-grid';
+import type { TerrainScene } from '../telescope/terrain-scenes';
+import { WORLD_HEIGHT, WORLD_TOP, isSkyOrHellRoom, type VerticalPlane } from '../telescope/terrain-metadata';
 import type { MaskBounds } from './mask-index';
 
 export interface LiveLiquidInput {
   seed: number;
+  bounds?: MaskBounds;
+  worldCacheKey?: string;
+  current?(): boolean;
+  positionRoom?(scene: TerrainScene): Promise<TerrainScene>;
   scenes: readonly TerrainScene[];
   loadScene(key: string): Promise<{ width: number; height: number; imgElement?: unknown } | null | undefined>;
 }
 
-function sceneWindow(scene: TerrainScene, source: { width: number; height: number; imgElement?: unknown }, bounds: MaskBounds) {
-  if (!(source.imgElement instanceof Uint8Array || source.imgElement instanceof Uint8ClampedArray)) return null;
-  const left = Math.max(bounds.x, scene.x), top = Math.max(bounds.y, scene.y);
-  const right = Math.min(bounds.x + bounds.width, scene.x + source.width);
-  const bottom = Math.min(bounds.y + bounds.height, scene.y + source.height);
-  if (right <= left || bottom <= top) return null;
-  const width = right - left, height = bottom - top, data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    const start = ((top - scene.y + y) * source.width + left - scene.x) * 4;
-    data.set(source.imgElement.subarray(start, start + width * 4), y * width * 4);
-  }
-  return sceneMaterialGrid({ ...scene, x: left, y: top, width, height }, { data, width, height } as TerrainSceneSource);
+type Block = { bounds: MaskBounds; pixels: Uint8Array };
+
+function geometry(bounds: MaskBounds) {
+  const { x, y, width, height } = bounds;
+  if (![x, y, width, height].every(Number.isSafeInteger) || width !== 256 || height !== 256 || x % 256 || y % 256)
+    throw new Error('Live liquid masks require aligned 256px blocks');
+  return Math.floor((y - WORLD_TOP) / WORLD_HEIGHT);
 }
 
 /** Only the requested 256px blocks are resolved. The shared warm GPU performs
@@ -31,7 +30,8 @@ function sceneWindow(scene: TerrainScene, source: { width: number; height: numbe
  * as the baker. No image-color classification and no second terrain setup. */
 export async function createLiveLiquidSource(input: LiveLiquidInput) {
   const [clip, ids] = await Promise.all([getInstantLiquidClipping(input.seed), loadLiquidMaterialIds()]);
-  if (!clip) return null;
+  if (!clip || (input.worldCacheKey && clip.worldCacheKey && input.worldCacheKey !== clip.worldCacheKey) ||
+      input.current?.() === false) return null;
   const eligible = new Uint8Array(32768);
   for (const id of ids) if (id >= 0 && id < eligible.length) eligible[id] = 255;
   const masks = clip.masks;
@@ -43,54 +43,86 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
   for (const scene of scenes) sceneIndex!.add(scene.x, scene.y, scene.x + scene.width, scene.y + scene.height);
   sceneIndex?.finish();
   let queries = 0, queryMS = 0;
+  const current = (signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (input.current?.() === false) throw new DOMException('Obsolete liquid source', 'AbortError');
+  };
+  function paintTerrain({ bounds, pixels }: Block, bytes: Uint8Array) {
+    const protectedPixels = new Uint8Array(pixels.length);
+    for (const id of maskIndex?.search(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height) ?? []) {
+      const m = masks[id];
+      for (let y = Math.max(bounds.y, m.y); y < Math.min(bounds.y + bounds.height, m.y + m.height); y++)
+        for (let x = Math.max(bounds.x, m.x); x < Math.min(bounds.x + bounds.width, m.x + m.width); x++) {
+          const p = (y - m.y) * m.width + x - m.x;
+          if (((m.bits[p >> 3] ?? 0) | (m.airBits?.[p >> 3] ?? 0)) & (1 << (p & 7)))
+            protectedPixels[(y - bounds.y) * bounds.width + x - bounds.x] = 1;
+        }
+    }
+    for (let y = 0; y < bounds.height; y++) for (let x = 0; x < bounds.width; x++) {
+      const out = y * bounds.width + x;
+      if (protectedPixels[out]) continue;
+      const at = ((bounds.height - 1 - y) * bounds.width + x) * 4;
+      pixels[out] = eligible[bytes[at] + (bytes[at + 1] << 8) - 1] ?? 0;
+    }
+  }
+  async function paintScenes({ bounds, pixels }: Block, signal: AbortSignal) {
+    const right = bounds.x + bounds.width, bottom = bounds.y + bounds.height;
+    const hits = sceneIndex?.search(bounds.x, bounds.y, right, bottom) ?? [];
+    for (const id of hits.sort((a, b) => a - b)) {
+      current(signal);
+      const scene = scenes[id];
+      const left = Math.max(bounds.x, scene.x), top = Math.max(bounds.y, scene.y);
+      if (left >= Math.min(right, scene.x + scene.width) || top >= Math.min(bottom, scene.y + scene.height)) continue;
+      const source = await input.loadScene(scene.key);
+      current(signal);
+      if (!source || !(source.imgElement instanceof Uint8Array || source.imgElement instanceof Uint8ClampedArray)) continue;
+      const placed = input.positionRoom && isSkyOrHellRoom(scene.key) ? await input.positionRoom(scene) : scene;
+      current(signal);
+      // Sample only the intersection. Preserve the original variant, source
+      // stride and absolute coordinates, including FORCE AIR and substitutions.
+      const material = sceneMaterialAt(placed, { width: source.width, height: source.height, data: source.imgElement });
+      const x1 = Math.min(right, scene.x + source.width), y1 = Math.min(bottom, scene.y + source.height);
+      for (let y = top; y < y1; y++) for (let x = left; x < x1; x++) {
+        const value = material((y - scene.y) * source.width + x - scene.x);
+        if (value !== SCENE_UNTOUCHED)
+          pixels[(y - bounds.y) * bounds.width + x - bounds.x] = eligible[value] ?? 0;
+      }
+    }
+  }
+  // One request per adjacent pair at most. The resolver owns a single plane
+  // per readback and the foreground terrain queue retains priority.
+  async function paintBlocks(blocks: readonly Block[], signal: AbortSignal) {
+    current(signal);
+    if (!blocks.length || blocks.length > 2) throw new Error('Invalid liquid batch');
+    const plane = geometry(blocks[0].bounds), owner = clip!.owners[plane + 1];
+    const terrain = blocks.filter(({ bounds, pixels }) => {
+      if (geometry(bounds) !== plane || pixels.length !== 256 * 256)
+        throw new Error('Live liquid masks require aligned 256px blocks on one plane');
+      if (!owner) return false;
+      const col = Math.floor((bounds.x + owner.width * 256) / 512);
+      const chunkX = ((col % owner.width) + owner.width) % owner.width;
+      const chunkY = Math.floor((bounds.y - WORLD_TOP - plane * WORLD_HEIGHT) / 512);
+      return chunkY >= 0 && chunkY < 48 && owner.owners[chunkY * owner.width + chunkX] >= 0;
+    });
+    if (terrain.length) {
+      const started = performance.now();
+      const result = await resolveInstantLiquidMaterials(input.seed,
+        terrain.map(({ bounds: b }) => ({ x0: b.x, y0: b.y, w: b.width, h: b.height })), plane as VerticalPlane, signal);
+      current(signal);
+      queries++; queryMS += performance.now() - started;
+      if (!result || result.length !== terrain.length || result.some(bytes => bytes.length !== 256 * 256 * 4)) return false;
+      terrain.forEach((block, index) => paintTerrain(block, result[index]));
+    }
+    for (const block of blocks) {
+      current(signal);
+      await paintScenes(block, signal);
+    }
+    current(signal);
+    return true;
+  }
   return {
     stats: () => ({ queries, queryMS }),
-    async paint(bounds: MaskBounds, pixels: Uint8Array, signal: AbortSignal) {
-      signal.throwIfAborted();
-      if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isSafeInteger) || bounds.width !== 256 || bounds.height !== 256 ||
-        bounds.x % 256 || bounds.y % 256 || pixels.length !== 256 * 256)
-        throw new Error('Live liquid masks require aligned 256px blocks');
-      const plane = Math.floor((bounds.y - WORLD_TOP) / WORLD_HEIGHT);
-      const owner = clip.owners[plane + 1];
-      const chunkX = owner ? ((Math.floor((bounds.x + owner.width * 256) / 512) % owner.width) + owner.width) % owner.width : 0;
-      const chunkY = Math.floor((bounds.y - WORLD_TOP - plane * WORLD_HEIGHT) / 512);
-      if (owner && chunkY >= 0 && chunkY < 48 && owner.owners[chunkY * owner.width + chunkX] >= 0) {
-        const started = performance.now();
-        const result = await resolveInstantLiquidMaterials(input.seed,
-          [{ x0: bounds.x, y0: bounds.y, w: bounds.width, h: bounds.height }], plane as VerticalPlane, signal);
-        if (!result) return false;
-        queries++; queryMS += performance.now() - started;
-        signal.throwIfAborted();
-        const protectedPixels = new Uint8Array(pixels.length);
-        for (const id of maskIndex?.search(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height) ?? []) {
-          const m = masks[id];
-          for (let y = Math.max(bounds.y, m.y); y < Math.min(bounds.y + bounds.height, m.y + m.height); y++)
-            for (let x = Math.max(bounds.x, m.x); x < Math.min(bounds.x + bounds.width, m.x + m.width); x++) {
-              const p = (y - m.y) * m.width + x - m.x;
-              if (((m.bits[p >> 3] ?? 0) | (m.airBits?.[p >> 3] ?? 0)) & (1 << (p & 7)))
-                protectedPixels[(y - bounds.y) * bounds.width + x - bounds.x] = 1;
-            }
-        }
-        const bytes = result[0];
-        for (let y = 0; y < bounds.height; y++) for (let x = 0; x < bounds.width; x++) {
-          const out = y * bounds.width + x;
-          if (protectedPixels[out]) continue;
-          const at = ((bounds.height - 1 - y) * bounds.width + x) * 4;
-          const id = bytes[at] + (bytes[at + 1] << 8) - 1;
-          pixels[out] = eligible[id] ?? 0;
-        }
-      }
-      for (const id of (sceneIndex?.search(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height) ?? []).sort((a, b) => a - b)) {
-        const scene = scenes[id], source = await input.loadScene(scene.key);
-        signal.throwIfAborted(); if (!source) continue;
-        const material = sceneWindow(scene, source, bounds); if (!material) continue;
-        for (let y = 0; y < material.height; y++) for (let x = 0; x < material.width; x++) {
-          const value = material.grid[y * material.width + x];
-          if (value === SCENE_UNTOUCHED) continue;
-          pixels[(y + material.y - bounds.y) * bounds.width + x + material.x - bounds.x] = eligible[value] ?? 0;
-        }
-      }
-      return true;
-    },
+    paintBlocks,
+    paint: (bounds: MaskBounds, pixels: Uint8Array, signal: AbortSignal) => paintBlocks([{ bounds, pixels }], signal),
   };
 }

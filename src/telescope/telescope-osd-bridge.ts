@@ -5634,8 +5634,25 @@ export async function renderGenerationResult(
     if (currentGenerationId !== generationId) return;
 
     installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons, previews);
+    const liquidScenes = selection?.visible;
     installLiquidWobble(viewer, {
       capture: capturedWaterMap(result),
+      // A successful instant viewport owns the material renderer. Keep
+      // placements and raw scene inputs lazy until a close camera settles.
+      generated: awaitingTerrainDraw && !bakedDZIs?.length && !bakedDecorations ? () => {
+        if (currentGenerationId !== generationId) return;
+        return {
+          seed: result.seed, worldCacheKey: result.worldCacheKey,
+          bounds: worldBounds(result.worldSize, result.parallelWorlds),
+          current: () => currentGenerationId === generationId,
+          scenes: (liquidScenes ?? renderableScenes(result)).filter(scene => {
+            const layers = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
+            return !isRepeatedTempleTemplate(scene) && (layers?.mid ?? pixelSceneConfig.layers.mid);
+          }),
+          positionRoom: positionedRooms(result),
+          loadScene: key => ensurePixelSceneData(key, { art: false }),
+        };
+      } : undefined,
       exclusions: bounds => liquidMarkerExclusions(activeMarkerData, bounds),
     });
 

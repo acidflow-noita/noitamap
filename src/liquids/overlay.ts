@@ -1,4 +1,5 @@
 import { mapSurfaceSnapshot } from '../telescope/terrain-display';
+import { useParallelPipeline } from '../telescope/parallel-pipeline';
 import { readCameraMatrix, type CameraMatrix } from '../portals/geometry';
 import { liquidBoundsContain, liquidBoundsOverlap, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds } from './geometry';
 import type { MaskBounds } from './mask-index';
@@ -13,6 +14,7 @@ const CONTENT = ['terrain-cache-ready', 'terrain-frame-ready'];
 const IMAGE_CHANGES = ['opacity-change', 'bounds-change', 'clip-change', 'composite-operation-change'];
 const FRAME_INTERVAL = 1000 / 30;
 const REFRESH_DELAY = 16;
+const LIVE_SETTLE_DELAY = 180;
 const CONTENT_REFRESH_DELAY = 160;
 interface ReadyFrame { key: string; camera: CameraMatrix; mask: ViewLiquidMask; signal: AbortSignal }
 interface PresentedFrame { key: string; camera: CameraMatrix; crop: MaskBounds }
@@ -30,6 +32,7 @@ export class LiquidOverlay {
   private canvas = document.createElement('canvas');
   private layer = document.createElement('div');
   private provider: LiquidOverlayDeps['provider'];
+  private readonly generated: boolean;
   private renderer?: ReturnType<LiquidOverlayDeps['renderer']>;
   private rendererFactory?: LiquidOverlayDeps['renderer'];
   private bitmap: (source: HTMLCanvasElement, x: number, y: number, width: number, height: number,
@@ -67,7 +70,9 @@ export class LiquidOverlay {
   private media = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   constructor(private viewer: any, inputs: LiquidMaskInputs, deps?: Partial<LiquidOverlayDeps>) {
     this.osd = viewer.viewer ?? viewer;
-    this.provider = deps?.provider ?? new LiquidMaskProvider(inputs);
+    this.generated = !!inputs.generated && useParallelPipeline();
+    this.provider = deps?.provider ?? new LiquidMaskProvider(this.generated || !inputs.generated ?
+      inputs : { ...inputs, generated: undefined });
     this.rendererFactory = deps?.renderer;
     this.bitmap = deps?.bitmap ? ((source, x, y, width, height, renderWidth, renderHeight) =>
       deps.bitmap!(source, x, y, width, height, { resizeWidth: renderWidth, resizeHeight: renderHeight, resizeQuality: 'pixelated' }))
@@ -85,7 +90,7 @@ export class LiquidOverlay {
     if (terrain?.parentElement === viewer.canvas) terrain.after(this.layer);
     else viewer.canvas.prepend(this.layer);
     for (const name of MOVEMENT) viewer.addHandler(name, this.cameraChanged);
-    for (const name of CONTENT) viewer.addHandler(name, this.invalidateColor);
+    for (const name of CONTENT) viewer.addHandler(name, this.terrainReady);
     viewer.addHandler('tile-loaded', this.invalidateTile);
     viewer.addHandler('tile-invalidated', this.invalidateTile);
     viewer.addHandler('update-viewport', this.onDraw);
@@ -138,10 +143,11 @@ export class LiquidOverlay {
     if (key === this.cameraKey) return;
     this.reproject(camera);
     this.cameraKey = key;
-    // World-space masks survive camera changes. Cancel only work for a view
-    // that has actually left the screen, not every spring-animation frame.
+    // Live queries share the terrain queue. Retire their unfinished pair on
+    // any movement, preserving completed blocks and the presented crop.
     const pendingRegion = this.preparingBounds ?? this.ready?.mask.coverage ?? this.ready?.mask;
-    if (pendingRegion && !liquidBoundsOverlap(pendingRegion, bounds)) this.resetPending();
+    if ((this.generated && this.preparing) || (pendingRegion && !liquidBoundsOverlap(pendingRegion, bounds))) this.resetPending();
+    if (this.generated) { clearTimeout(this.timer); this.timer = undefined; }
     if (this.knownMask?.coverage && liquidBoundsContain(this.knownMask.coverage, bounds)) {
       this.reusedMasks++;
       this.ready = { key, camera: matrix, mask: this.knownMask, signal: this.controller.signal };
@@ -160,13 +166,17 @@ export class LiquidOverlay {
     clearTimeout(this.timer); this.timer = undefined;
     const camera = this.camera(), bounds = liquidViewBounds(camera.matrix, camera.width, camera.height, this.zoomActive)!;
     if (this.ready && this.presented?.key !== camera.key) this.requestCapture();
-    if (!this.knownMask?.coverage || !liquidBoundsContain(this.knownMask.coverage, bounds) || this.provider.stats().generatedPending)
-      void this.prepare();
-    else if (this.captureRequested) this.osd.forceRedraw();
+    if (!this.knownMask?.coverage || !liquidBoundsContain(this.knownMask.coverage, bounds) || this.provider.stats().generatedPending) {
+      if (this.generated) this.schedulePreparation();
+      else void this.prepare();
+    } else if (this.captureRequested) this.osd.forceRedraw();
   };
   private schedulePreparation() {
     if (this.timer !== undefined || this.preparing === this.controller.signal) return;
-    this.timer = setTimeout(() => { this.timer = undefined; void this.prepare(); }, REFRESH_DELAY);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (!this.generated || !this.osd.isAnimating?.()) void this.prepare();
+    }, this.generated ? LIVE_SETTLE_DELAY : REFRESH_DELAY);
   }
   private requestExposedPixels(camera: ReturnType<LiquidOverlay['camera']>) {
     if (!this.ready || this.ready.signal.aborted) return;
@@ -232,12 +242,16 @@ export class LiquidOverlay {
       }
     }
   }
-  private invalidateColor = () => {
-    if (this.destroyed) return;
-    if (this.provider.stats().generatedPending && this.timer === undefined && !this.preparing) {
+  private terrainReady = () => {
+    // Wait for actual terrain availability. Tile arrivals and redraws must
+    // never turn a dry or unavailable viewport into a polling loop.
+    if (!this.destroyed && this.provider.stats().generatedPending && this.timer === undefined && !this.preparing) {
       this.knownMask = undefined; this.schedulePreparation();
     }
-    if (!this.ready || this.ready.signal.aborted) return;
+    this.invalidateColor();
+  };
+  private invalidateColor = () => {
+    if (this.destroyed || !this.ready || this.ready.signal.aborted) return;
     this.contentRevision++;
     // Coalesce from the first update, not the last. A stream of tile arrivals
     // must not postpone capture indefinitely or hide the completed animation.
@@ -380,7 +394,7 @@ export class LiquidOverlay {
     this.destroyed = true; this.controller.abort(); this.pause();
     clearTimeout(this.timer); clearTimeout(this.captureTimer);
     for (const name of MOVEMENT) this.viewer.removeHandler(name, this.cameraChanged);
-    for (const name of CONTENT) this.viewer.removeHandler(name, this.invalidateColor);
+    for (const name of CONTENT) this.viewer.removeHandler(name, this.terrainReady);
     this.viewer.removeHandler('tile-loaded', this.invalidateTile);
     this.viewer.removeHandler('tile-invalidated', this.invalidateTile);
     this.viewer.removeHandler('update-viewport', this.onDraw);

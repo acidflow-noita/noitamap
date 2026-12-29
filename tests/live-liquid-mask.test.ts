@@ -185,4 +185,39 @@ describe("live liquid occupancy from real scene material grids", () => {
       await expect(source!.paint(region, new Uint8Array(size), signal())).rejects.toThrow();
     expect(mocks.materials).not.toHaveBeenCalled();
   });
+
+  it("preserves each reply's block and vertical orientation for two live queries", async () => {
+    const upper = { ...bounds, x: -256, y: 1792 }, lower = { ...upper, y: 2048 };
+    const radioactive = material("radioactive_liquid");
+    const upperSpot = (2010 - upper.y) * B + (-210 - upper.x);
+    const lowerSpot = (2210 - lower.y) * B + (-176 - lower.x);
+    mocks.materials.mockResolvedValueOnce([bytes(rock, { [upperSpot]: radioactive }), bytes(rock, { [lowerSpot]: water })]);
+    const source = await createLiveLiquidSource({ seed: 1152407443, scenes: [], loadScene: async () => null });
+    const blocks = [upper, lower].map(bounds => ({ bounds, pixels: new Uint8Array(B * B) }));
+    expect(await source!.paintBlocks(blocks, signal())).toBe(true);
+    expect(mocks.materials).toHaveBeenCalledExactlyOnceWith(1152407443,
+      [{ x0: -256, y0: 1792, w: B, h: B }, { x0: -256, y0: 2048, w: B, h: B }], 0, expect.any(AbortSignal));
+    for (const [index, p] of [upperSpot, lowerSpot].entries()) {
+      expect(blocks[index].pixels.indexOf(255)).toBe(p);
+      expect(blocks[index].pixels.lastIndexOf(255)).toBe(p);
+    }
+    blocks[1].bounds = { ...lower, y: lower.y + WORLD_HEIGHT };
+    await expect(source!.paintBlocks(blocks, signal())).rejects.toThrow(/plane/);
+    expect(mocks.materials).toHaveBeenCalledOnce();
+  });
+
+  it("ignores a previous generation of the same seed before and after a GPU reply", async () => {
+    clip.worldCacheKey = "previous";
+    const input = { seed: 55, worldCacheKey: "current", scenes: [], loadScene: async () => null };
+    expect(await createLiveLiquidSource(input)).toBeNull();
+    clip.worldCacheKey = "current";
+    let active = true;
+    const reply = deferred<Uint8Array[]>(); mocks.materials.mockReturnValueOnce(reply.promise);
+    const source = await createLiveLiquidSource({ ...input, current: () => active });
+    const mask = new Uint8Array(B * B);
+    const pending = source!.paint(bounds, mask, signal());
+    active = false; reply.resolve([bytes(water)]);
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(mask.includes(255)).toBe(false);
+  });
 });

@@ -93,3 +93,64 @@ describe('Holy Mountain water source', () => {
     await rejected; provider.destroy();
   });
 });
+
+describe('generated liquid windows', () => {
+  const generated = () => ({ seed: 1152407443, scenes: [], loadScene: vi.fn() });
+  const camera = { x: -430, y: 1909, width: 850, height: 436 };
+  type Block = { bounds: typeof view; pixels: Uint8Array };
+  it('queries only visible pairs, reuses dry blocks and reapplies marker exclusions', async () => {
+    const paintBlocks = vi.fn(async (blocks: Block[]) => {
+      for (const { bounds, pixels } of blocks) if (bounds.x === -256 && bounds.y === 2048)
+        pixels[(2210 - bounds.y) * 256 + (-176 - bounds.x)] = 255;
+      return true;
+    });
+    io.live.mockResolvedValue({ paintBlocks, stats: () => ({}) });
+    let excluded: typeof view[] = [];
+    const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', generated, exclusions: () => excluded });
+    const signal = new AbortController().signal;
+    const first = await provider.prepare(camera, signal);
+    expect(first).toMatchObject({ x: -176, y: 2210, width: 1, height: 1, complete: true });
+    expect(io.paint).not.toHaveBeenCalled();
+    expect(paintBlocks).toHaveBeenCalledTimes(6);
+    expect(provider.stats()).toMatchObject({ cachedBlocks: 12, cachedBytes: 65536, generatedPending: false });
+    excluded = [{ x: -176, y: 2210, width: 1, height: 1 }];
+    expect(await provider.prepare(camera, signal)).toBeNull();
+    expect(paintBlocks).toHaveBeenCalledTimes(6);
+    expect(io.live).toHaveBeenCalledOnce();
+    provider.destroy();
+  });
+  it('keeps both wet and dry cells inside the original Holy Mountain pool outlines', async () => {
+    const paintBlocks = vi.fn(async (blocks: Block[]) => {
+      for (const block of blocks) block.pixels.fill(255);
+      return true;
+    });
+    io.live.mockResolvedValue({ paintBlocks, stats: () => ({}) });
+    const provider = new LiquidMaskProvider({ capture: 'dynamic-main-branch', generated, exclusions: () => [] });
+    const mask = (await provider.prepare(view, new AbortController().signal))!;
+    const sample = (x: number, y: number) => mask.pixels[(y - mask.y) * mask.width + x - mask.x];
+    const pool = { x: -512, y: 1402, width: 124, height: 78 };
+    const fixed = new Uint8Array(pool.width * pool.height);
+    water.paint(fixed, pool);
+    expect(fixed.includes(0) && fixed.includes(255)).toBe(true);
+    expect(sample(-600, 1390)).toBe(255);
+    const combined = fixed.map((_, i) => sample(pool.x + i % pool.width, pool.y + Math.floor(i / pool.width)));
+    expect(combined).toEqual(fixed);
+    provider.destroy();
+  });
+  it('bounds active work and the cache, and never starts a mask worker on dry terrain', async () => {
+    const paintBlocks = vi.fn(async (blocks: Block[]) => {
+      expect(blocks.length).toBeLessThanOrEqual(2);
+      return true;
+    });
+    io.live.mockResolvedValue({ paintBlocks, stats: () => ({}) });
+    const provider = new LiquidMaskProvider({ capture: null, generated, exclusions: () => [] });
+    const signal = new AbortController().signal;
+    const wide = { x: 0, y: 0, width: 256 * 8, height: 256 * 7 };
+    expect(await provider.prepare(wide, signal)).toBeNull();
+    expect(io.live).not.toHaveBeenCalled();
+    for (const x of [0, 2048]) expect(await provider.prepare({ ...wide, x, height: 256 * 5 }, signal)).toBeNull();
+    expect(provider.stats()).toMatchObject({ cachedBlocks: 64, cachedBytes: 0, generatedPending: false });
+    expect(io.paint).not.toHaveBeenCalled(); expect(io.crop).not.toHaveBeenCalled();
+    provider.destroy();
+  });
+});
