@@ -204,6 +204,10 @@
         const daily = !location.search || (params.size === 1 && map !== null) || ["1", "true"].includes(params.get("ds"));
         const pinned = params.get("se");
         if (!daily && !/^\d+$/.test(pinned ?? "")) return;
+        // The viewer checks desktop capabilities before choosing live materials.
+        // Avoid racing it with a speculative Daily download on preview links.
+        if (["initial", "settled"].includes(params.get("material-preview")) &&
+            !window.matchMedia?.("(pointer: coarse)").matches) return;
         const seed = Number(pinned);
         const desktopSeed = seed > 0 && seed <= 0xffffffff && params.get("w") !== "1" &&
           !params.has("ng") && !params.has("bake") && !params.has("terrain-presentation");

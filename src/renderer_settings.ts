@@ -1,4 +1,5 @@
 import { mapSetting } from './map-settings';
+import { materialPreview } from './liquids/simulation/mode';
 
 const RENDERER_STORAGE_KEY = 'noitamap-renderer';
 
@@ -86,8 +87,10 @@ export function setFullPixelTerrainForBake(enabled: boolean): void {
 }
 
 /** Baked pixels do not require live full-pixel generation to be enabled. */
-export function shouldUseBakedTerrain(search: string): boolean {
+export function shouldUseBakedTerrain(search: string, purpose: 'pixels' | 'loadout' = 'pixels'): boolean {
   const params = new URLSearchParams(search);
+  // Compare the same Daily loadout and search results with live material pixels.
+  if (purpose === 'pixels' && materialPreview && params.get('material-preview') === materialPreview) return false;
   // Published tiles already contain visible creatures and item identities.
   return !params.has('nb') && !mapSetting('sf', params) && !mapSetting('cr', params);
 }

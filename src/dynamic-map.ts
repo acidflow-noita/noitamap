@@ -386,7 +386,9 @@ async function runDynamicMapRequest(
   opts.onMapReplacementStart?.();
   if (myToken !== generationToken) return null;
 
-  const noBaked = ngPlus > 1 || !shouldUseBakedTerrain(window.location.search) || (gameMode === "nightmare" && seed !== NIGHTMARE_DEFAULT_SEED);
+  const publishedMode = ngPlus <= 1 && (gameMode !== "nightmare" || seed === NIGHTMARE_DEFAULT_SEED);
+  const routeSearch = window.location.search;
+  const noBaked = !publishedMode || !shouldUseBakedTerrain(routeSearch);
   if (noBaked) showSeededSky(viewer, seed, ngPlus, skySelectedAt, undefined, modeSky);
   // These changes already require replacement, before Daily detection can
   // await the network. On a different seed, remove its foreground in the same input task.
@@ -441,7 +443,9 @@ async function runDynamicMapRequest(
   // Read unlock state from URL (caches to localStorage automatically).
   // The shareable shorthand tokens (`u=all`, `u=none`) override the mod
   // list — `none` means "render with nothing unlocked", `all` means default.
-  const { unlocks, lightMode, pillarFlags, unlockKey } = generationSettings(!noBaked && (isDaily || gameMode === "nightmare"));
+  const allUnlocked = (isDaily || gameMode === "nightmare") && publishedMode &&
+    (!noBaked || shouldUseBakedTerrain(routeSearch, 'loadout'));
+  const { unlocks, lightMode, pillarFlags, unlockKey } = generationSettings(allUnlocked);
 
   // A daily button can leave a forced live preview of the very same seed.
   // Its baked/live route is part of presentation identity, not the geometry
