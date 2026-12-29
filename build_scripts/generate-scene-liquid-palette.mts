@@ -41,6 +41,20 @@ const spellSupports: number[] = [];
 // Index zero is unreadable terrain. Other codes are material ID + 1.
 // Keep temporary, sticky and levitating cells out of the preview.
 const movement = [0];
+// Worker-only physics data. The movement class chooses which fields apply.
+// Zero is reserved for unknown, stationary and protected material codes.
+const profiles = [[0, 0, 0, 0, 0]];
+const byCode = [0];
+function flowProfile(cell: typeof cells[number]) {
+  const values = [cell.density, cell.liquid_gravity, cell.liquid_flow_speed,
+    cell.liquid_damping, cell.liquid_viscosity];
+  if (!values.every(Number.isFinite) || !Number.isInteger(cell.liquid_viscosity))
+    throw Error('Invalid material flow properties for ' + cell.id);
+  const index = profiles.findIndex(p => p.every((value, i) => value === values[i]));
+  if (index >= 0) return index;
+  if (profiles.length >= 256) throw Error('Material flow profiles exceed byte index');
+  return profiles.push(values) - 1;
+}
 const emissions: number[] = [];
 function motionOf(cell: typeof cells[number]) {
   if (cell.id === 'air') return 1;
@@ -55,7 +69,9 @@ function motionOf(cell: typeof cells[number]) {
 for (const [id, name] of MATERIAL_NAMES_BY_ID.entries()) {
   const cell = cells[id];
   if (cell?.id !== name) throw Error('Material order changed at ' + name);
-  movement.push(motionOf(cell));
+  const motion = motionOf(cell);
+  movement.push(motion);
+  byCode.push(motion === 3 || motion === 4 ? flowProfile(cell) : 0);
   if (ids.has(id) && cell.cell_type === 'liquid' && !cell.liquid_sand && cell.gfx_glow > 0) {
     const color = parseInt(cell.gfx_glow_color ?? cell.graphics.color, 16);
     const rgb = cellGlowColor(color, cell.gfx_glow) & 0xffffff;
@@ -68,6 +84,7 @@ for (const [file, data] of [
   ['scene-contact-materials.json', contacts],
   ['spell-supports.json', spellSupports],
   ['material-movement.json', movement],
+  ['material-flow.json', { profiles, byCode }],
   ['liquid-emission.json', emissions],
 ] as const) {
   const output = resolve(root, 'src/telescope', file);
