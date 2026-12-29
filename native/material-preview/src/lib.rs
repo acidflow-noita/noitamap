@@ -338,6 +338,18 @@ impl Window {
                 }
             }
         }
+        // A straight drop has no horizontal motion or side effects. Check
+        // four rows per probe, stopping at the same first support or unknown
+        // border. A deep shaft used to exhaust the body's work allowance.
+        while to + 4 * w < self.cells.len()
+            && self.cells[to + w] == self.air
+            && self.cells[to + 2 * w] == self.air
+            && self.cells[to + 3 * w] == self.air
+            && self.cells[to + 4 * w] == self.air
+        {
+            self.tick()?;
+            to += 4 * w;
+        }
         while self.cells[to + w] == self.air {
             self.tick()?;
             to += w;
