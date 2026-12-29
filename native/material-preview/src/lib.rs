@@ -147,14 +147,23 @@ impl Window {
                         return Ok(None);
                     }
                     if self.cells[next + w] == self.air {
-                        // A grain can rest on a one-cell step. A roll requires
-                        // lateral clearance and two clear cells below it.
                         if grain {
                             if !self.safe(next + w, id, false) {
                                 return Ok(None);
                             }
-                            if self.cells[next + 2 * w] != self.air {
-                                break;
+                            // Two clear rows let a grain roll off an edge. A
+                            // shallow slide needs a deep bed of the same powder
+                            // and either a continuing bed or an exposed crest.
+                            let bed = next + 2 * w;
+                            if self.cells[bed] != self.air {
+                                if self.cells[bed] != id || self.cells[bed + w] != id {
+                                    break;
+                                }
+                                let ahead = bed.wrapping_add_signed(dir);
+                                let behind = (from - w).wrapping_add_signed(-dir);
+                                if self.cells[ahead] != id && self.cells[behind] != self.air {
+                                    break;
+                                }
                             }
                         }
                         to = next + w;
