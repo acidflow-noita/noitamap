@@ -336,7 +336,7 @@ export async function resolveInstantLiquidMaterials(seed: number,
     return base.worker
       ? base.worker.request('liquid-materials', { token, rects, plane }, signal).then((data: any) => data.tiles)
       : queryLiquidMaterials(base.renderer, base.resources, rects, plane);
-  }, signal, () => 10000, { background: true });
+  }, signal, () => 10000, { background: true, nativeDetail: true });
   current(); return result;
 }
 
