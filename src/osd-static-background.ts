@@ -195,11 +195,17 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     const zoomOnly = expanding && !pan && !prior.dx && !prior.dy;
     if (!zoomOnly && (!pan || prior.dx * dx + prior.dy * dy <= 0)) return;
     const travel = Math.max(Math.abs(dx), Math.abs(dy));
-    const lead = Math.min(zoomOnly ? 21 : 14, (zoomOnly ? 360 : 270) / Math.max(1, step), 1280 / Math.max(1, travel));
+    // A gentle zoom-out during a pan exposes both a new row and a new
+    // column. Give those requests the zoom lead while motion is steady.
+    const steady = zoomOnly || (expanding && grow < 1.05 && Math.abs(dx) * 16 <= width && Math.abs(dy) * 16 <= height);
+    const lead = Math.min(steady ? 21 : 14, (steady ? 360 : 270) / Math.max(1, step), 1280 / Math.max(1, travel));
     // OSD interpolates zoom (inverse width). Only a steady zoom about
     // the middle half of the screen may borrow a full lower-resolution
     // batch. Limit the extra ring for off-center or large wheel steps.
-    const factor = expanding ? 1 / Math.max(1 / 3, 1 - lead * (grow - 1)) : 1;
+    // An expanding drag can start deep inside a single tile. Keep the
+    // same screen-space and loader limits when it crosses several levels.
+    const wideSweep = pan && grow < 1.1 && travel * 8 <= width;
+    const factor = expanding ? 1 / Math.max(wideSweep ? 1 / 5 : 1 / 3, 1 - lead * (grow - 1)) : 1;
     const crossing = zoomOnly && grow < 1.05 && travel * 4 < width - prior.width && width * factor > 2 * size.x;
     const limit = crossing ? 4096 : Math.max(width, size.x * 1.3);
     const ratio = Math.min(factor, limit / width, 2304 / height);
