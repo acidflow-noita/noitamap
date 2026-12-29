@@ -3,6 +3,7 @@ import { generationSeason, seasonalRevision } from './worldgen/generation-season
 import { mayUseDirectTerrain } from './telescope/direct-terrain-capability';
 import { canRestoreOpeningTerrain, openingKey, primeOpeningCamera } from './telescope/opening-camera';
 import type { AppOSD } from './app_osd';
+import type { EditedWorld } from './telescope/edited-world';
 import { fetchDailySeed, fetchPreviousDailySeed } from './data_sources/daily_seed';
 import { dynamicGameMode, isDynamicMap, NIGHTMARE_DEFAULT_SEED, type DynamicGameMode, type MapName } from './data_sources/tile_data';
 import type { URLState } from './data_sources/url';
@@ -45,24 +46,49 @@ export function generationSettings(forceAll: boolean, preview = false) {
   return { unlocks, lightMode, pillarFlags, unlockKey };
 }
 
-type Draft = { request: number; key?: string; until?: number; timer?: ReturnType<typeof setTimeout> };
+type Draft = { request: number; key?: string; until?: number; timer?: ReturnType<typeof setTimeout>; world?: EditedWorld; hide(): void };
 const drafts = new WeakMap<object, Draft>();
 
-/** A large background repaint can delay even an empty IndexedDB response by
- * a full frame. Check local key existence when typing pauses. Never start a
- * scan or read a snapshot here. Hits always follow the ordinary validated read. */
-export function checkEditedSeed(viewer: object, seed: number) {
-  clearTimeout(drafts.get(viewer)?.timer);
-  const draft: Draft = { request: generationToken + 1 };
+export function cancelEditedSeed(viewer: object) {
+  const draft = drafts.get(viewer);
+  if (!draft) return;
+  drafts.delete(viewer);
+  clearTimeout(draft.timer);
+  document.removeEventListener('visibilitychange', draft.hide);
+  draft.world?.cancel();
+}
+
+/** Check key existence first. A hit or unknown answer always goes through
+ * the ordinary validated read. Only an idle desktop can use a confirmed miss. */
+export function checkEditedSeed(viewer: object, seed: number,
+  scan?: (settings: ReturnType<typeof generationSettings>) => EditedWorld | undefined, bulk = false) {
+  cancelEditedSeed(viewer);
+  const draft: Draft = { request: generationToken + 1, hide() {
+    if (document.hidden && drafts.get(viewer) === draft) cancelEditedSeed(viewer);
+  } };
   drafts.set(viewer, draft);
   draft.timer = setTimeout(async () => {
     if (drafts.get(viewer) !== draft || generationToken + 1 !== draft.request || document.hidden) return;
     try {
-      const key = generationCacheKey(seed, generationSettings(false, true).unlockKey, false, 'normal');
+      const settings = generationSettings(false, true);
+      const key = generationCacheKey(seed, settings.unlockKey, false, 'normal');
       const until = performance.now() + 1000;
       if (await checkGenerationMiss(key) && drafts.get(viewer) === draft) {
         draft.key = key;
         draft.until = until;
+        if (!scan) return;
+        // Wait longer between single keystrokes than after a paste. Never
+        // extend the miss window to accommodate a slow scan or pending edit.
+        draft.timer = setTimeout(() => {
+          if (drafts.get(viewer) !== draft || generationToken + 1 !== draft.request ||
+              document.hidden || performance.now() >= until) return;
+          try { draft.world = scan(settings); } catch { return; }
+          if (!draft.world) return;
+          document.addEventListener('visibilitychange', draft.hide);
+          draft.timer = setTimeout(() => {
+            if (drafts.get(viewer) === draft) cancelEditedSeed(viewer);
+          }, until - performance.now());
+        }, bulk ? 80 : 260);
       }
     } catch { /* Storage is optional. Submit still does a normal lookup. */ }
   }, 80);
@@ -177,15 +203,21 @@ export async function startInitialGeneration(route: URLState, opening: Promise<{
 
 /** An initial snapshot belongs to the first request only. A handoff, mode
  * change or other replacement must do its own lookup. */
-export function takeInitialGeneration(viewer: object, token: number, key: string, season = generationSeason()) {
+export function takeInitialGeneration(viewer: object, token: number, key: string, season = generationSeason(),
+  edit?: { world?: EditedWorld }) {
   const candidate = initial.get(viewer);
   initial.delete(viewer);
   clearTimeout(candidate?.expiry);
   const draft = drafts.get(viewer);
-  drafts.delete(viewer);
-  clearTimeout(draft?.timer);
-  if (!candidate && draft?.request === token && draft.key === key && draft.until && performance.now() < draft.until)
+  if (!candidate && draft?.request === token && draft.key === key && draft.until && performance.now() < draft.until) {
+    if (draft.world && edit) {
+      edit.world = draft.world;
+      draft.world = undefined;
+    }
+    cancelEditedSeed(viewer);
     return async () => null;
+  }
+  cancelEditedSeed(viewer);
   return candidate?.token === token && candidate.key === key && candidate.season === season
     ? candidate.read : getCachedGeneration;
 }

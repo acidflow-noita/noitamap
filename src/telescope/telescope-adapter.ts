@@ -31,6 +31,14 @@ function createWorldPool() {
   return new ParallelWorldWorkerPool(() => shareWorldKernel(new PwWorker()), count);
 }
 let parallelWorldWorkerPool = createWorldPool();
+/** A draft may use only the normal, idle, three-worker compiled path.
+ * Never queue it behind a real scan, clipping pass or snapshot write. */
+export function canScanEditedWorld() {
+  const { busy, queued, workers } = parallelWorldWorkerPool.stats;
+  return workers === 3 && !busy && !queued && useRenderPerfGeneration() &&
+    typeof MessageChannel === 'function' && typeof AbortSignal.any === 'function';
+}
+
 export const tryWorldClip: ParallelWorldWorkerPool['tryClip'] = (...args) => parallelWorldWorkerPool.tryClip(...args);
 export const tryWorldSave: ParallelWorldWorkerPool['trySave'] = (...args) => parallelWorldWorkerPool.trySave(...args);
 
@@ -144,6 +152,8 @@ export interface GenerateOptions {
   workerLayout?: boolean | 'required';
   /** Opt in to complete, ID-bearing worker pages on a fresh Regular world. */
   onInventory?: (inventory: WorldInventory) => void;
+  /** Unsubmitted worker scans also own any partial snapshot ports. */
+  onSnapshotPort?: (port: MessagePort) => void;
   markerPorts?: (worlds: number[], center: number) => MessagePort[] | undefined;
   /** The layout already owns all materials at these final coordinates. */
   onSceneBatch?: (layers: TileLayer[], scenes: PixelScene[]) => void;
@@ -464,6 +474,15 @@ async function generatePreparedMap(opts: GenerateOptions, workerPool: ParallelWo
         const order = [0, ...backgroundWorlds];
         early = workerPool.startCompiledLayout(input, order.map(compileInput), opts.signal,
           () => opts.markerPorts?.(order, worldCenter));
+        if (opts.onSnapshotPort) {
+          if (!early) throw new Error('Compiled scan unavailable');
+          const track = ({ snapshot }: { snapshot?: MessagePort }) => {
+            if (snapshot) opts.onSnapshotPort?.(snapshot);
+          };
+          // Ordinary generation below owns the errors and complete packets.
+          void early.layout.then(track, () => {});
+          for (const packet of early.packets) void packet.then(track, () => {});
+        }
       }
       layout = await (early?.layout ?? workerPool.runLayout(input, opts.signal));
     } catch (error) {

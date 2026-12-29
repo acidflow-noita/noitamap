@@ -34,6 +34,7 @@ import { generateDynamicMap, initTelescope, prewarmParallelWorlds, releaseParall
 import { ensureTelescopeCacheVersion } from "./telescope/telescope-cache-version";
 import { preloadTerrainModules, prewarmInstantTerrain, primeTerrainRestore, releaseInstantTerrainBackend } from "./telescope/instant-terrain-backend";
 import { UNLOCK_KEYS } from "./unlocks";
+import { scanEditedWorld, type EditedWorld } from './telescope/edited-world';
 import { checkEditedSeed, coldDesktopLink, generationCacheKey, generationSettings, takeInitialGeneration } from "./initial-generation";
 import { beginAltSeed, prewarmAlt, resetAltCache } from "./unlocks-toggle";
 import { isLightMode } from "./light-mode";
@@ -90,7 +91,7 @@ export interface DynamicMapOptions {
   /** OSD viewer instance */
   viewer: any;
   onSeedFocus?: () => void;
-  onSeedEdit?: (seed: number) => void;
+  onSeedEdit?: (seed: number, bulk: boolean) => void | (() => void);
   /** Stage indexing concurrently with rendering. Visibility waits for onPOIsReady. */
   onPreparePOIs?: (pois: DynamicPOI[], world?: string, labels?: CompiledLabels) => void;
   /** Commit the search and interaction data for a successfully rendered world. */
@@ -169,14 +170,25 @@ let entryOwner: AbortSignal | undefined;
 
 /** Focus can warm the existing worker pool after a live restore. Only an
  * edit supplies a seed. The Daily and baked paths still wait for an edit. */
-export function prepareSeedEntry(viewer: any, baked: boolean, seed?: number) {
+export function prepareSeedEntry(viewer: any, baked: boolean, seed?: number, bulk = false) {
   if (seed === undefined && (baked || currentIsDaily)) return;
   if (!dynamicRendered || currentGameMode !== 'normal' || currentNGPlus || isLightMode() ||
       !isInstantTerrainEnabled() || !useParallelPipeline() || isConstrainedConnection() ||
       document.hidden || navigator.onLine === false) return;
   const signal = dynamicRequestSignal();
-  if (!signal.aborted && !baked && seed !== undefined) checkEditedSeed(viewer, seed);
-  if (signal === entryOwner || signal.aborted) return;
+  if (!signal.aborted && !baked && seed !== undefined) checkEditedSeed(viewer, seed, settings => {
+    if (signal.aborted || currentIsDaily || settings.lightMode || !isInstantTerrainEnabled() ||
+        !isKnownCustomSeed(seed) || navigator.hardwareConcurrency < 8 ||
+        isConstrainedConnection() || navigator.onLine === false) return;
+    return scanEditedWorld(seed, settings);
+  }, bulk);
+  if (signal.aborted) return;
+  if (signal === entryOwner) {
+    // Aborting an in-flight scan can retire a worker. The next valid
+    // edit may refill the pool, which otherwise stays warm across edits.
+    if (!baked && seed !== undefined) prewarmParallelWorlds();
+    return;
+  }
   entryOwner = signal;
   // Let focus and the caret paint before starting extra workers.
   const start = () => {
@@ -615,6 +627,7 @@ async function runDynamicMapRequest(
 
   let finishInputSample: (() => void) | undefined;
   let markerScans: ReturnType<typeof connectMarkerScans>;
+  const edit: { world?: EditedWorld } = {};
   let canWarmGraphics = true;
   try {
     // 0b. Await the probe. Non-daily seeds resolve ~instantly (seed lookups
@@ -699,7 +712,9 @@ async function runDynamicMapRequest(
     // exact seed and save. Only presentation is common to hits and misses.
     const lookupStarted = performance.now();
     let restoreAllowed = true, cancelRestore: (() => void) | undefined, cancelPresentation: (() => void) | undefined;
-    const readGeneration = takeInitialGeneration(viewer, myToken, cacheKey, season);
+    const readGeneration = takeInitialGeneration(viewer, myToken, cacheKey, season,
+      custom && instant && changingWorld && !ngPlus && !lightMode && useParallelPipeline()
+        ? edit : undefined);
     const cacheReady = ensureTelescopeCacheVersion().then(() => !instant
       ? getCachedGeneration(cacheKey, undefined, season)
       : readGeneration(cacheKey, header => {
@@ -754,7 +769,7 @@ async function runDynamicMapRequest(
           if (!lightMode) {
             const artists = sceneArtists();
             if (parallel && !changingWorld) artists?.primeEntrance('rooms');
-            warmMarkerWorker();
+            if (!edit.world) warmMarkerWorker();
           }
         }
         prewarmParallelWorlds(lightMode ? [0] : undefined);
@@ -786,7 +801,12 @@ async function runDynamicMapRequest(
       t = performance.now();
       window.dispatchEvent(new CustomEvent("biomeGenerationProgress", { detail: { percentage: 0 } }));
       console.log(`[DynamicMap] Generating seed ${seed} (unlocks: ${unlocks ? unlocks.length + "/" + UNLOCK_KEYS.length : "all"})...`);
-      const generation = generateDynamicMap({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, calendar, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
+      const draft = edit.world;
+      edit.world = undefined; // The foreground request now owns cancellation.
+      const generate: typeof generateDynamicMap = draft
+        ? request => draft.take(request, scans => { markerScans = scans; })
+        : generateDynamicMap;
+      const generation = generate({ workerLayout: typeof Worker !== "undefined", signal, skyStartedAt, calendar, seed, gameMode, ngPlus, dailySeed: isDaily, unlocks, pillarFlags, parallelWorlds: lightMode ? [0] : undefined,
         onInventory: parallel ? inventory => { compiled = inventory; } : undefined,
         markerPorts: parallel ? (order, center) => (markerScans = connectMarkerScans(seed, center, order, signal))?.ports : undefined,
         onSceneBatch: parallel ? (layers, scenes) =>
@@ -996,6 +1016,7 @@ async function runDynamicMapRequest(
     return null;
   } finally {
     canWarmGraphics = false;
+    edit.world?.cancel(); // A replacement may have arrived before dispatch.
     markerScans?.cancel(); // Aborted or failed before the marker feed could claim it.
     finishInputSample?.();
     // A superseded request does not own the replacement map's loading state.

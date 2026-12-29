@@ -261,7 +261,7 @@ it('primes immutable room textures only for a matching desktop reload and ignore
   }
 });
 
-it('uses a local miss only once, after a pause on the final seed, without starting a world', async () => {
+it('uses the final confirmed miss and its optional desktop scan only once', async () => {
   vi.useFakeTimers();
   try {
     const target = {}, key = '42-all|p-';
@@ -270,17 +270,25 @@ it('uses a local miss only once, after a pause on the final seed, without starti
     vi.mocked(checkGenerationMiss).mockResolvedValueOnce(true);
     checkEditedSeed(target, 41);
     await vi.advanceTimersByTimeAsync(45);
-    checkEditedSeed(target, 42);
+    const world = { take: vi.fn(), cancel: vi.fn() }, scan = vi.fn(() => world);
+    checkEditedSeed(target, 42, scan);
     await vi.advanceTimersByTimeAsync(79);
     expect(checkGenerationMiss).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(checkGenerationMiss).toHaveBeenCalledExactlyOnceWith(key);
+    await vi.advanceTimersByTimeAsync(259);
+    expect(scan).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(scan).toHaveBeenCalledOnce();
     expect(location.href).toBe(before);
     expect(generationToken).toBe(owner);
     expect(initTelescope).not.toHaveBeenCalled();
     const token = beginDynamicRequest();
     expect(takeInitialGeneration({}, token, key)).toBe(getCachedGeneration);
-    expect(await takeInitialGeneration(target, token, key)(key)).toBeNull();
+    const edit = {};
+    expect(await takeInitialGeneration(target, token, key, undefined, edit)(key)).toBeNull();
+    expect(edit).toEqual({ world });
+    expect(world.cancel).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
     expect(takeInitialGeneration(target, token, key)).toBe(getCachedGeneration);
   } finally { vi.useRealTimers(); }
@@ -296,14 +304,18 @@ it.each(['legacy hit', 'storage error', 'in flight', 'instant submit', 'supersed
       if (reason === 'storage error') test.mockRejectedValueOnce(new Error('unavailable'));
       else if (reason === 'in flight') test.mockReturnValueOnce(new Promise<boolean>(() => {}));
       else if (reason !== 'instant submit') test.mockResolvedValueOnce(reason !== 'legacy hit');
-      checkEditedSeed(target, 42);
-      if (reason !== 'instant submit') await vi.advanceTimersByTimeAsync(80);
+      const world = { take: vi.fn(), cancel: vi.fn() }, scan = vi.fn(() => world);
+      checkEditedSeed(target, 42, scan, true);
+      if (reason !== 'instant submit') await vi.advanceTimersByTimeAsync(160);
       if (reason === 'expired') await vi.advanceTimersByTimeAsync(1001);
       if (reason === 'superseded') beginDynamicRequest();
       const nextKey = reason === 'daily' ? key + '|daily-loadout-v1' : reason === 'changed save' ? key + '|lm' : key;
       expect(takeInitialGeneration(target, beginDynamicRequest(), nextKey)).toBe(getCachedGeneration);
       await vi.advanceTimersByTimeAsync(200);
       expect(test).toHaveBeenCalledTimes(reason === 'instant submit' ? 0 : 1);
+      const started = ['superseded', 'expired', 'daily', 'changed save'].includes(reason);
+      expect(scan).toHaveBeenCalledTimes(Number(started));
+      expect(world.cancel).toHaveBeenCalledTimes(Number(started));
       expect(localStorage.getItem('noitamap-unlocks')).toBeNull();
     } finally { vi.useRealTimers(); }
   });

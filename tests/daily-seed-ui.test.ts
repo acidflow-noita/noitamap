@@ -358,14 +358,16 @@ describe('seed entry and map focus', () => {
   };
   const edit = (input: HTMLInputElement, value: string) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
 
-  it('only prepares shared assets for a different valid edit and never submits it', async () => {
-    const hint = vi.fn(), before = location.href;
+  it('prepares only valid edits and cancels the pending draft when the field is cleared', async () => {
+    const cancel = vi.fn(), hint = vi.fn(() => cancel), before = location.href;
     const { input } = await createToolbar({}, hint);
     input.focus();
     for (const text of ['', 'abc', '0', '41']) edit(input, text);
     expect(hint).not.toHaveBeenCalled();
     edit(input, '42');
-    expect(hint).toHaveBeenCalledExactlyOnceWith(42);
+    expect(hint).toHaveBeenCalledExactlyOnceWith(42, false);
+    edit(input, '');
+    expect(cancel).toHaveBeenCalledOnce();
     expect(dynamicMap.run).not.toHaveBeenCalled();
     expect(location.href).toBe(before);
   });

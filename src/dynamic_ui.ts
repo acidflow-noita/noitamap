@@ -162,7 +162,10 @@ export function createDynamicUI(opts: DynamicMapOptions, locked = false): void {
       void onGenerateClick();
     }
   });
-  seedInput.addEventListener("input", () => {
+  let cancelEdit: void | (() => void);
+  seedInput.addEventListener("input", event => {
+    cancelEdit?.();
+    cancelEdit = undefined;
     seedInputEdited = true;
     resolvedInputSeed = null;
     if (seedInput) {
@@ -177,8 +180,11 @@ export function createDynamicUI(opts: DynamicMapOptions, locked = false): void {
       seedInput.classList.remove("seed-prev-daily");
       seedInput.classList.remove("seed-bake-unavailable", "seed-bake-pending");
       updateSeedTooltip("custom");
-      if (!isBusy && Number(digits) >= MIN_SEED && Number(digits) !== getCompletedDynamicSeed())
-        dynamicOpts?.onSeedEdit?.(Number(digits));
+      if (!isBusy && Number(digits) >= MIN_SEED && Number(digits) !== getCompletedDynamicSeed()) {
+        const input = event as InputEvent;
+        const bulk = input.inputType === 'insertFromPaste' || (input.data?.length ?? 0) > 1;
+        cancelEdit = dynamicOpts?.onSeedEdit?.(Number(digits), bulk);
+      }
     }
     updateGenerateButtonState();
   });

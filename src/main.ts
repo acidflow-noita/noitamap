@@ -24,6 +24,7 @@ import { beginDynamicRequest, type InitialDaily } from './initial-daily';
 import type { URLState } from './data_sources/url';
 import { setupDropOverlay } from "./drop-overlay";
 import { createProLoader } from "./pro-loader";
+import { cancelEditedSeed } from "./initial-generation";
 import { registerTabHandoff } from "./tab-coordinator";
 import { createModNavigation } from './mod-navigation';
 import { createDynamicUI, updateDynamicUIVisibility, setDynamicUISeed, setDynamicUIBusy, createLoadingStripProgress } from "./dynamic_ui";
@@ -595,9 +596,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
       if (!dynamicRequestPending && !bakedViewActive && app.getMap() === 'dynamic-main-branch')
         prepareSeedEntry(app.osd, false);
     },
-    onSeedEdit: (seed: number) => {
-      if (!dynamicRequestPending && app.getMap() === 'dynamic-main-branch')
-        prepareSeedEntry(app.osd, bakedViewActive, seed);
+    onSeedEdit: (seed: number, bulk: boolean) => {
+      if (dynamicRequestPending || app.getMap() !== 'dynamic-main-branch') return;
+      prepareSeedEntry(app.osd, bakedViewActive, seed, bulk);
+      return () => cancelEditedSeed(app.osd);
     },
     onRequestStateChange: (pending: boolean) => {
       dynamicRequestPending = pending;

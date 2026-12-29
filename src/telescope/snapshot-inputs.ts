@@ -20,9 +20,14 @@ function queue(value: Layout | World, transfer: ArrayBuffer[]) {
   const { port1, port2 } = new MessageChannel();
   // Let the empty port reach the storage worker first. Firefox otherwise
   // relays a multi-megabyte queued packet through the window twice.
-  const timeout = setTimeout(() => port1.close(), 5000);
-  const close = () => { clearTimeout(timeout); port1.close(); };
+  const timeout = setTimeout(close, 5000);
+  function close() {
+    clearTimeout(timeout);
+    port1.onmessage = null;
+    port1.close();
+  }
   port1.onmessage = event => {
+    if (event.data === 'discard') return close();
     if (event.data !== 'read') return;
     port1.onmessage = close;
     try { port1.postMessage(value, transfer); } catch { close(); }
