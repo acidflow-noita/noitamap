@@ -28,7 +28,7 @@ try {
   } else {
     const api = await import(pathToFileURL(workerData.entry).href);
     if (workerData.role === "prepare") {
-      const snapshot = await api.prepareBake(workerData.seed, workerData.mode, workerData.archivedSkyStartedAt);
+      const snapshot = await api.prepareBake(workerData.seed, workerData.mode, workerData.archivedSkyStartedAt, workerData.powders);
       await env.waitImages();
       env.restoreProcess();
       let patchSelection;
@@ -138,6 +138,7 @@ try {
             return;
           }
           if (job.kind === "render") {
+            await renderer.prepareTile?.(job.x, job.y, job.width, job.height);
             const pixels = await decorate(
               renderer.render(job.x, job.y, job.width, job.height),
               job,

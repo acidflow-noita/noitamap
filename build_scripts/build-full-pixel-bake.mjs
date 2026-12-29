@@ -63,12 +63,17 @@ const out = resolve(String(args.out || "optional_data/full-pixel-bake"));
 const baseline = args["patch-from"] ? resolve(String(args["patch-from"])) : null;
 if (!baseline && (args["patch-scope"] || args["patch-slot"])) throw Error("Missing --patch-from");
 let scope, calendarTime, archivedSkyStartedAt;
+let powders = mode === "regular" && backend === "cpu";
 if (baseline) {
   if (!args.seed || !args["patch-scope"] || args.world || args["prepare-only"] || backend !== "cpu")
     throw Error("A patch needs --seed, --patch-from and --patch-scope with the CPU renderer");
   if (out === baseline || out.startsWith(baseline + "/") || baseline.startsWith(out + "/"))
     throw Error("Patch work and archived bake must use separate directories");
   scope = JSON.parse(args["patch-scope"]);
+  // Preserve the rest of an archived publication when patching unrelated
+  // chunks. Old tile pyramids have no powder pass outside the patch.
+  const archived = JSON.parse(await readFile(resolve(baseline, "middle/manifest.json"), "utf8"));
+  powders &&= archived.powderVersion === 1;
   const { calendar, skyStartedAt } = JSON.parse(await readFile(resolve(baseline, "middle/generation.json"), "utf8"));
   const fields = ["year", "month", "day", "hour", "minute", "second"];
   if (!fields.every(k => Number.isInteger(calendar?.[k]))) throw Error("Archive lacks its original generator calendar; use a full bake");
@@ -166,7 +171,7 @@ async function prepare() {
   log(`preparing seed ${seed} once (no browser/GPU)`);
   return new Promise((resolveResult, reject) => {
     const worker = new Worker(workerFile, {
-      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot, calendarTime, archivedSkyStartedAt, patchScope: scope },
+      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot, powders, calendarTime, archivedSkyStartedAt, patchScope: scope },
     });
     let settled = false;
     const fail = (error) => {
@@ -190,6 +195,7 @@ async function prepare() {
   });
 }
 const fingerprint = createHash("sha256");
+fingerprint.update(powders ? "settled-powders-v1" : "raw-powders");
 for (const directory of [
   "src/telescope",
   "src/telescope/starting-equipment",
@@ -209,6 +215,12 @@ for (const file of [
   "src/report-inventory.ts",
   "src/liquids/mask-codec.ts",
   "src/liquids/materials.ts",
+  "src/liquids/simulation/powder.ts",
+  "src/liquids/simulation/boundary.ts",
+  "src/liquids/simulation/temple-roofs.ts",
+  "src/liquids/simulation/solver.ts",
+  "src/liquids/simulation/kernel.wasm",
+  "src/telescope/material-movement.json",
   "src/telescope/scene-liquid-palette.json",
   "package-lock.json",
   "public/data.zip",
@@ -249,7 +261,7 @@ log(
 metrics.preparationMs = Date.now() - preparationStart;
 const data = deserialize(await readFile(snapshot));
 const gameMode = mode === "nightmare" ? "nightmare" : "normal", ngPlus = mode === "ng-plus" ? 1 : 0;
-if (data.seed !== seed || (data.metadata.gameMode ?? "normal") !== gameMode || data.metadata.ngPlus !== ngPlus)
+if (data.seed !== seed || data.powders !== powders || (data.metadata.gameMode ?? "normal") !== gameMode || data.metadata.ngPlus !== ngPlus)
   throw new Error("Prepared generation mode or seed mismatch");
 // A checkpoint is usable only when its report metadata can be published for
 // every requested world. This also validates --prepare-only output.
@@ -607,6 +619,7 @@ try {
       terrainVersion: data.version,
       placementVersion: BAKED_PLACEMENT_VERSION,
       renderBackend: backend,
+      ...(powders && { powderVersion: 1 }),
       reportInventoryVersion: REPORT_INVENTORY_VERSION,
       moonLayerVersion: MOON_LAYER_VERSION,
       skyStartedAt,

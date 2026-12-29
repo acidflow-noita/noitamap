@@ -12,7 +12,8 @@ import {
 
 /** Exactly one seed/POI generation. Main and vertical terrain data are exported
  * read-only to all native renderer workers rather than regenerated per tile. */
-export async function prepareBake(seed: number, mode: "regular" | "nightmare" | "ng-plus" | "classic" = "regular", skyStartedAt?: number) {
+export async function prepareBake(seed: number, mode: "regular" | "nightmare" | "ng-plus" | "classic" = "regular",
+  skyStartedAt?: number, powders = mode === "regular") {
   // Offline baking must select the full generation fork explicitly. Browser
   // preferences (including old saved opt-ins) no longer control this mode.
   setFullPixelTerrainForBake(true);
@@ -46,6 +47,16 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
   const { prepareDecorationExport, prepareTerrainSceneData } =
     await import("./telescope-osd-bridge");
   const sceneData = await prepareTerrainSceneData(generation);
+  // Captured rooms are missing from the worker's scene catalogue. Retain only
+  // verified static cells along their top edge for the material pass.
+  let powderRoofs: (Uint8Array | undefined)[] | undefined;
+  if (powders) {
+    const { templeRoofs } = await import('../liquids/simulation/temple-roofs');
+    const { ensurePixelSceneData } = await import('./scene-inputs');
+    const roof = templeRoofs({ seed, scenes: [], captured: Object.values(generation.pixelScenesByPW).flat(),
+      loadScene: key => ensurePixelSceneData(key, { art: false }) });
+    powderRoofs = await Promise.all((sceneData.staticMasks ?? []).map(roof));
+  }
   // Scenes now paint within terrain tiles so force-air can erase cells. Only
   // POI marker sprites remain in the independent source-over decoration pass.
   const decor = await prepareDecorationExport(generation, false);
@@ -65,6 +76,8 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
   return {
     seed,
     version: TERRAIN_VERSION,
+    powders,
+    powderRoofs,
     planes,
     sceneData,
     metadata,
@@ -84,6 +97,12 @@ export async function openBakeRenderer(snapshot: any, backend: "cpu" | "gpu" = "
     return openGpuBakeRenderer(snapshot);
   }
   const { createCpuTerrain } = await import("./cpu-terrain-core");
+  // Import from this native entrypoint only. The browser CPU fallback also
+  // uses createCpuTerrain and must not acquire any bake-only dependencies.
+  const powders = snapshot.powders === true ? {
+    build: (await import('./cpu-baked-powders')).bakedPowders,
+    roofs: snapshot.powderRoofs ?? [],
+  } : undefined;
   const renderers = new Map<
     number,
     Awaited<ReturnType<typeof createCpuTerrain>>
@@ -96,10 +115,11 @@ export async function openBakeRenderer(snapshot: any, backend: "cpu" | "gpu" = "
         ...data,
         sceneData: snapshot.sceneData,
         tileLayers: data.tileLayers.map(restoreTileLayer),
-      }),
+      }, p === 0 ? powders : undefined),
     );
   }
   return {
+    prepareTile: renderers.get(0)?.prepareTile,
     render(x: number, y: number, width: number, height: number, mask?: Uint8Array) {
       if (mask && mask.length !== width * height) throw new Error("Invalid bake liquid mask dimensions");
       mask?.fill(0);

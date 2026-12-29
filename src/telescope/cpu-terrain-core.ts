@@ -2,7 +2,7 @@ import { cacheMaterialAt } from "./material-cache";
 import { bottomElevatorColumns, elevatorInteriorCells, ELEVATOR_AIR_FLAG } from "./terrain-elevator";
 import { createTerrainComposition } from "./terrain-composition";
 import { createPlaneMaterialField } from "./plane-material-field";
-import { WORLD_HEIGHT } from "./terrain-metadata";
+import { WORLD_HEIGHT, WORLD_TOP } from "./terrain-metadata";
 import { compositeTerrain } from "./terrain-backgrounds";
 /** CPU execution of render-perf's material resolver and legacy shader fallbacks.
  * Imported only in the terrain worker after Telescope's data shims are installed.
@@ -55,7 +55,12 @@ const mod = (value: number, size: number) => ((value % size) + size) % size;
 const packed = (r: number, g: number, b: number, a: number) =>
   ((a << 24) | (r << 16) | (g << 8) | b) >>> 0;
 
-export async function createCpuTerrain(gen: GLTerrainGeneration) {
+type BakePowders = {
+  build: typeof import('./cpu-baked-powders').bakedPowders;
+  roofs: (Uint8Array | undefined)[];
+};
+
+export async function createCpuTerrain(gen: GLTerrainGeneration, bakePowders?: BakePowders) {
   updateSettings({
     recolorMaterials: true,
     clearSpawnPixels: true,
@@ -157,7 +162,9 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
     );
   };
 
-  const materialCache = cacheMaterialAt(rawMaterialAt);
+  const raw = cacheMaterialAt(rawMaterialAt);
+  const powders = bakePowders?.build(raw, engine.lattice, worldWidth, bakePowders.roofs, gen.sceneData);
+  const materialCache = powders ?? raw;
   const composition = await createTerrainComposition(
     gen,
     GENERATOR_CONFIG,
@@ -283,6 +290,11 @@ export async function createCpuTerrain(gen: GLTerrainGeneration) {
     stats: resources.stats,
     edgeStats: composition.edgeStats,
     materialStats: materialCache.stats,
+    prepareTile: powders && ((x: number, y: number, w: number, h: number) => {
+      const top = Math.max(y, WORLD_TOP), bottom = Math.min(y + h, WORLD_TOP + WORLD_HEIGHT);
+      if (top < bottom && composition.contains(x, top, w, bottom - top))
+        return powders.prepare(x, top, w, bottom - top, (wx, wy) => ownership.at(wx, wy) >= 0);
+    }),
     colorAt,
     materialAt: materialCache.materialAt,
     contains: composition.contains,

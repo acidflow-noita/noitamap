@@ -92,6 +92,7 @@ export async function checkPatchBaseline(root, data, worlds) {
     const m = await json("manifest.json"), d = (await json("map.dzi")).Image, r = m.regions?.[0];
     if (!m.complete || !m.baked || m.world !== world || !m.renderId || !m.generatedAt || m.liquidMask ||
         m.seed !== data.seed || m.terrainVersion !== data.version || (m.renderBackend ?? "cpu") !== "cpu" ||
+        (m.powderVersion ?? 0) !== (data.powders ? 1 : 0) ||
         m.regions?.length !== 1 || r.minX !== minX || r.minY !== data.worldTop || r.fullW !== width || r.fullH !== data.height ||
         d?.Format !== "webp" || Number(d.TileSize) !== TILE || Number(d.Overlap) !== OVERLAP ||
         Number(d.Size?.Width) !== width || Number(d.Size?.Height) !== data.height) throw Error("Incompatible " + world + " baseline; use a full bake");
