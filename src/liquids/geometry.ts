@@ -1,5 +1,5 @@
 import { readCameraMatrix, reprojectCamera, type CameraMatrix } from '../portals/geometry';
-import { MAX_MASK_PIXELS, type MaskBounds } from './mask-index';
+import { MAX_MASK_PIXELS, occupiedMaskBounds, type MaskBounds } from './mask-index';
 export const LIQUID_ENTER_SCALE = 0.75;
 export const LIQUID_EXIT_SCALE = 0.5;
 export const LIQUID_MAX_FRAME_PIXELS = 4 * 1024 * 1024;
@@ -36,6 +36,12 @@ export function liquidBoundsContain(outer: MaskBounds, inner: MaskBounds) {
 }
 export function liquidBoundsOverlap(a: MaskBounds, b: MaskBounds) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+export function visibleWetBounds(camera: CameraMatrix, mask: MaskBounds & { pixels: Uint8Array }, width: number, height: number) {
+  const inverse = inverseCamera(camera);
+  if (!inverse) return null;
+  const view = boundsOf(inverse, { x: 0, y: 0, width, height });
+  return liquidBoundsContain(view, mask) ? mask : occupiedMaskBounds(mask.pixels, mask, view);
 }
 export function visibleLiquidBounds(camera: CameraMatrix, mask: MaskBounds, width: number, height: number): MaskBounds | null {
   const r = boundsOf(camera, mask), x = Math.max(0, r.x), y = Math.max(0, r.y);

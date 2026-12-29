@@ -1,6 +1,6 @@
 import { mapSurfaceSnapshot } from '../telescope/terrain-display';
 import type { CameraMatrix } from '../portals/geometry';
-import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds } from './geometry';
+import { liquidBoundsContain, liquidBoundsOverlap, liquidCamera, liquidCropContains, liquidReprojection, liquidScreenCrop, liquidViewBounds, visibleLiquidBounds, visibleWetBounds } from './geometry';
 import type { MaskBounds } from './mask-index';
 import { LiquidMaskProvider, type LiquidMaskInputs } from './mask-provider';
 import type { ViewLiquidMask } from './mask-worker-client';
@@ -47,6 +47,8 @@ export class LiquidOverlay {
   private reusedMasks = 0;
   private phase = 'waiting';
   private lastCaptureMs = 0;
+  private lastMovement = -Infinity;
+  private nextExposure = 0;
   private uploadPending = false;
   private contextLost = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -155,6 +157,7 @@ export class LiquidOverlay {
     }
     this.zoomActive = true;
     if (key === this.cameraKey) return;
+    if (this.presented) this.lastMovement = performance.now();
     this.reproject(camera);
     this.cameraKey = key;
     // Live queries share the terrain queue. Retire their unfinished pair on
@@ -278,8 +281,25 @@ export class LiquidOverlay {
     this.scheduleCapture();
   };
   private scheduleCapture() {
-    if (this.captureTimer === undefined && !this.captureRequested)
-      this.captureTimer = setTimeout(() => { this.captureTimer = undefined; this.requestCapture(); }, CONTENT_REFRESH_DELAY);
+    if (this.captureTimer !== undefined || this.captureRequested) return;
+    const refresh = () => {
+      // While the camera drags over already visible water the existing
+      // animated crop follows it. Only recapture exposed edges mid-drag.
+      const now = performance.now();
+      if (this.presented && this.ready && !this.canvas.hidden && now - this.lastMovement < 85) {
+        const { matrix, width, height } = this.camera();
+        const wet = now >= this.nextExposure && visibleWetBounds(matrix, this.ready.mask, width, height);
+        const wanted = wet && visibleLiquidBounds(matrix, wet, width, height);
+        if (!wanted || liquidCropContains(matrix, this.presented.camera, this.presented.crop, wanted)) {
+          this.captureTimer = setTimeout(refresh, 85);
+          return;
+        }
+        this.nextExposure = now + 400;
+      }
+      this.captureTimer = undefined;
+      this.requestCapture();
+    };
+    this.captureTimer = setTimeout(refresh, CONTENT_REFRESH_DELAY);
   }
   private invalidateTile = (event?: any) => {
     this.invalidateColor();
@@ -325,7 +345,9 @@ export class LiquidOverlay {
     const source = this.osd.drawer?.canvas;
     if (!source?.width || !source?.height) return;
     const { width, height } = this.camera(), ratio = source.width / width, ratioY = source.height / height;
-    const crop = liquidScreenCrop(frame.camera, frame.mask, width, height, ratio, ratioY);
+    const wet = visibleWetBounds(frame.camera, frame.mask, width, height);
+    if (!wet) { this.pause(); this.state = 'no-visible-liquids'; return; }
+    const crop = liquidScreenCrop(frame.camera, wet, width, height, ratio, ratioY);
     if (!crop) { this.state = 'pixel-budget'; return; }
     this.capturing = true;
     this.phase = 'capturing-image';

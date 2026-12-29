@@ -30,17 +30,30 @@ export function cropLiquidMask(pixels: Uint8Array, bounds: MaskBounds, exclusion
     if (x1 <= x0 || y1 <= y0) continue;
     for (let y = y0; y < y1; y++) pixels.fill(0, y * bounds.width + x0, y * bounds.width + x1);
   }
-  let left = bounds.width, right = 0, top = bounds.height, bottom = 0;
-  for (let y = 0; y < bounds.height; y++) {
-    const row = pixels.subarray(y * bounds.width, (y + 1) * bounds.width);
+  const wet = occupiedMaskBounds(pixels, bounds, bounds);
+  if (!wet) return null;
+  const { width, height } = wet, left = wet.x - bounds.x, top = wet.y - bounds.y;
+  const cropped = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++)
+    cropped.set(pixels.subarray((top + y) * bounds.width + left, (top + y) * bounds.width + left + width), y * width);
+  return { ...wet, pixels: cropped };
+}
+
+// A cached region can contain several pools outside the camera. Find the
+// tight rectangle of the wet cells inside it without copying the mask.
+export function occupiedMaskBounds(pixels: Uint8Array, bounds: MaskBounds, view: MaskBounds): MaskBounds | null {
+  const x0 = Math.max(0, view.x - bounds.x), x1 = Math.min(bounds.width, view.x + view.width - bounds.x);
+  const y0 = Math.max(0, view.y - bounds.y), y1 = Math.min(bounds.height, view.y + view.height - bounds.y);
+  if (x1 <= x0 || y1 <= y0) return null;
+  let left = x1, right = x0, top = y1, bottom = y0;
+  for (let y = y0; y < y1; y++) {
+    const offset = y * bounds.width;
+    const row = pixels.subarray(offset + x0, offset + x1);
     const start = row.indexOf(255);
     if (start < 0) continue;
-    left = Math.min(left, start); right = Math.max(right, row.lastIndexOf(255) + 1);
+    left = Math.min(left, x0 + start); right = Math.max(right, x0 + row.lastIndexOf(255) + 1);
     top = Math.min(top, y); bottom = y + 1;
   }
   if (right <= left || bottom <= top) return null;
-  const width = right - left, height = bottom - top, cropped = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++)
-    cropped.set(pixels.subarray((top + y) * bounds.width + left, (top + y) * bounds.width + right), y * width);
-  return { x: bounds.x + left, y: bounds.y + top, width, height, pixels: cropped };
+  return { x: bounds.x + left, y: bounds.y + top, width: right - left, height: bottom - top };
 }
