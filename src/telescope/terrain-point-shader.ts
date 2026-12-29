@@ -1,4 +1,4 @@
-// Keep the same operations as singleEvaluation. On Windows Firefox, ANGLE
+// Keep the same operations as singleEvaluation. On Windows, ANGLE
 // spends much less time linking the program when density is evaluated in
 // the vertex shader. Each point owns exactly one device pixel. Flat integer
 // varyings carry the full density bits or an already resolved material.

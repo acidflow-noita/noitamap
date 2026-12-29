@@ -109,7 +109,8 @@ async function warmShader(renderer: any, direct: boolean, allowPoints = true, ed
         ? (await import('../liquids/simulation/preview-lighting')).previewLighting : undefined;
       fragment = previewShader(fragment, lighting);
     }
-    if (sparse && !chromium && allowPoints) {
+    // Split only after applying this browser's density rounding rules.
+    if (sparse && allowPoints) {
       points = true;
       ({ vertex, fragment } = terrainPointShader(fragment));
     }
