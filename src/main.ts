@@ -615,8 +615,10 @@ export async function initializeMapUI(osd: AppOSD, openedMap: MapName, urlState:
         }
         // A successful renderer may still owe its final marker event.
         // A failed request has no remaining owner for the strip.
-        if (getCompletedDynamicSeed() === null) loadingProgress.cancel();
-        else loadingProgress.settle();
+        if (getCompletedDynamicSeed() === null) {
+          osd.releaseOpeningBackground?.();
+          loadingProgress.cancel();
+        } else loadingProgress.settle();
       }
       assetWarmup.changed();
     },

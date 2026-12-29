@@ -480,6 +480,27 @@ export class AppOSD {
     }
   }
 
+  releaseOpeningBackground?: () => void;
+
+  private waitForOpeningTerrain(): void {
+    // A close underground link can otherwise show an unrelated pool or
+    // a flat rock face from the Regular capture for several frames. Let
+    // OSD draw normally. An exact saved camera lives on its own layer.
+    const viewer = this.viewer, container = viewer.canvas as HTMLElement;
+    const events = ['terrain-ready', 'map-change-start', 'before-destroy'];
+    const release = () => {
+      clearTimeout(timeout);
+      for (const name of events) viewer.removeHandler(name, release);
+      container.removeAttribute('data-awaiting-terrain');
+      this.releaseOpeningBackground = undefined;
+    };
+    this.releaseOpeningBackground = release;
+    for (const name of events) viewer.addHandler(name, release);
+    const timeout = setTimeout(release, 5000); // Also bound a stalled module download.
+    // The terrain drawer copies the canvas's inline styles to new planes.
+    container.setAttribute('data-awaiting-terrain', '');
+  }
+
   /** Open and frame the tile sources without loading POI cards or toolbar code. */
   async openBaseMap(mapName: MapName, pos?: ZoomPos, versions?: VersionCheck): Promise<void> {
     if (mapName === this.mapName) return;
@@ -508,6 +529,9 @@ export class AppOSD {
       const level = mapName === NG_PLUS_MAP ? (route.ngPlus ?? 1) : 0;
       const mode = skyMode(dynamicGameMode(mapName), level);
       const pixelScale = (pos?.zoom ?? 0) * (this.viewer.drawer?.canvas?.width ?? 0);
+      if (versions && mapName === 'dynamic-main-branch' && route.seed !== undefined && !route.dailySeed &&
+          pos && pixelScale >= 1 && pos.y * pixelScale > this.viewer.drawer.canvas.height / 2)
+        this.waitForOpeningTerrain();
       primeSeededSky(this, mode, pixelScale * skyOverviewRect.step > 1);
       // A seed-only link can still resolve to today's or yesterday's bake.
       // Prepare its artwork now, then display the authoritative opening clock.

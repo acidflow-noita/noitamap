@@ -344,6 +344,11 @@ body.toggle-hidden div.osOverlayHighlight {
   image-rendering: pixelated;
 }
 
+/* Only the live map planes. A saved camera has a separate wrapper. */
+.openseadragon-canvas[data-awaiting-terrain] > canvas {
+  visibility: hidden;
+}
+
 /* Ensure OSD renders pixel-art tiles without smoothing */
 .openseadragon-canvas canvas,
 .openseadragon-canvas img {

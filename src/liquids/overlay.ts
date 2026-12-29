@@ -360,13 +360,17 @@ export class LiquidOverlay {
     // finishMovement requests a single replacement at the final zoom.
     if (this.capturing || (this.generated && !this.presented && this.osd.isAnimating?.())) return;
     const { key, matrix } = this.camera();
-    this.captureRequested = false; void this.capture({ ...this.ready, key, camera: matrix });
+    this.captureRequested = false;
+    // An overlapping pan may be awaiting a different solve. Keep the
+    // existing crop until the new mask covers this camera.
+    if (this.generated && this.ready.key !== key) return;
+    void this.capture({ ...this.ready, key, camera: matrix });
   };
   private async capture(frame: ReadyFrame) {
     const started = performance.now();
     const revision = this.contentRevision;
     const stale = () => this.destroyed || frame.signal.aborted || this.ready?.mask !== frame.mask ||
-      (this.generated && this.cameraKey !== frame.key);
+      (this.generated && (this.cameraKey !== frame.key || this.contentRevision !== revision));
     const source = this.osd.drawer?.canvas;
     if (!source?.width || !source?.height) return;
     const { width, height } = this.camera(), ratio = source.width / width, ratioY = source.height / height;
