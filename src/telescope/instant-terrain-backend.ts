@@ -1,6 +1,6 @@
 import { shareWorldKernel } from './world-kernel';
 import { queryLiquidMaterials } from './liquid-material-query';
-import { terrainSpill } from './terrain-spill';
+import { TerrainPageUploads, terrainSpill } from './terrain-spill';
 import { loadOnce } from './load-once';
 import { canRestoreOpeningTerrain } from './opening-camera';
 import { getDataZip } from '../data-archive';
@@ -297,23 +297,21 @@ export async function updateMaterialPreview(seed: number, bounds: import('../liq
   const renderer = base.renderer;
   if (slot !== sharedSlot || slot.token !== token || slot.released || !renderer?.engineReady) return false;
   const gl = renderer.gl as WebGL2RenderingContext;
-  const uniform = renderer.uniforms.u_previewBounds;
-  if (!uniform || !renderer.textures?.matMeta || gl.isContextLost()) return false;
+  const { u_previewBounds: uniform, u_previewRow } = renderer.uniforms;
+  const texture = renderer.textures?.matMeta;
+  if (!uniform || !u_previewRow || !texture || gl.isContextLost()) return false;
   gl.useProgram(renderer.program);
-  let uploaded = false;
-  if (data.length) {
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, renderer.textures.matMeta);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 2, 512, data.length / 2048, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
-    uploaded = gl.getError() === gl.NO_ERROR;
-  }
-  if (uploaded) gl.uniform4i(uniform, bounds.x, bounds.y, bounds.width, bounds.height);
-  else gl.uniform4i(uniform, 0, 0, 0, 0);
-  // The initial solve and viewport setup can finish in either order. Keep
-  // only the draw bounds on this generation, never the transferred pages.
-  base.spill = uploaded ? terrainSpill(bounds, data) : undefined;
+  if (base.previewUploads?.texture !== texture) base.previewUploads = new TerrainPageUploads(texture);
+  const row: number = data.length ? base.previewUploads.upload(gl, data) : 0;
+  if (row) {
+    gl.uniform1i(u_previewRow, row);
+    gl.uniform4i(uniform, bounds.x, bounds.y, bounds.width, bounds.height);
+  } else gl.uniform4i(uniform, 0, 0, 0, 0);
+  // The initial solve and viewport setup can finish in either order.
+  // Both shader passes must use the same checked texture range.
+  base.spill = row ? terrainSpill(bounds, data, row) : undefined;
   base.gpuPresentation?.invalidateMaterials(base.spill);
-  return uploaded || !data.length;
+  return !!row || !data.length;
 }
 
 /** Optional visual effect: never creates or warms a terrain backend itself. */

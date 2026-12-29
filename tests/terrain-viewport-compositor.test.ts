@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
 import { createTerrainViewportCompositor, terrainViewportStrips, type TerrainViewportPlan } from '../src/telescope/terrain-viewport-compositor';
 import { createGPUViewportCompositor } from '../src/telescope/gpu-viewport-compositor';
-import { spillRects, terrainSpill } from '../src/telescope/terrain-spill';
+import { spillRects, TerrainPageUploads, terrainSpill } from '../src/telescope/terrain-spill';
 import { previewPages } from '../src/liquids/simulation/pages';
 import { WORLD_HEIGHT, WORLD_TOP, type TerrainOwnership, type VerticalPlane } from '../src/telescope/terrain-policy';
 import type { StaticTerrainMask } from '../src/telescope/static-terrain-mask';
@@ -46,6 +46,21 @@ function resources() {
 }
 
 describe('atomic terrain viewport compositor', () => {
+  it('reuses only checked material pages until their texture range is overwritten', () => {
+    const texSubImage2D = vi.fn(), getError = vi.fn(() => 0);
+    const gl = { activeTexture: vi.fn(), bindTexture: vi.fn(), texSubImage2D, getError, NO_ERROR: 0 } as unknown as WebGL2RenderingContext;
+    const cache = new TerrainPageUploads({} as WebGLTexture);
+    const a = new Uint16Array(7 * 2048), b = a.slice(), large = new Uint16Array(259 * 2048);
+    expect([a, b, a].map(p => cache.upload(gl, p))).toEqual([2, 9, 2]);
+    expect(getError).toHaveBeenCalledTimes(2);
+    getError.mockReturnValueOnce(1285);
+    expect(cache.upload(gl, large)).toBe(0);
+    expect(cache.upload(gl, a)).toBe(2);
+    expect(cache.upload(gl, large)).toBe(2);
+    expect(cache.upload(gl, b)).toBe(2);
+    expect(texSubImage2D.mock.calls.map(args => args[3])).toEqual([2, 9, 2, 2, 2, 2]);
+  });
+
   it('limits spill draws to verified static air, ignoring RGB planes, terrain edits and distant views', () => {
     const bounds = { x: -512, y: 2544, width: 512, height: 48 };
     const at = (x: number, y: number) => (y - bounds.y) * bounds.width + x - bounds.x;

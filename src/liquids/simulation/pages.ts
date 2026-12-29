@@ -58,7 +58,7 @@ export function previewPages(bounds: MaskBounds, edits: Uint32Array, glow?: Uint
 
 const wordReader = `
 uint previewWord(int offset) {
-    uvec4 row = texelFetch(u_matMetaTex, ivec2((offset >> 2) & 511, 8 + (offset >> 11)), 0);
+    uvec4 row = texelFetch(u_matMetaTex, ivec2((offset >> 2) & 511, u_previewRow + 6 + (offset >> 11)), 0);
     return row[offset & 3];
 }
 `;
@@ -80,11 +80,11 @@ export function previewShader(fragment: string, light?: { lighting: string; glow
             previewGlow = max(vec3(0.), bytes / 255. - ${light.glowCutoff});
         }` : '';
   const finish = !light ? anchor : direct ? 'if (mat == 0) { lightPreview(); return; }' : anchor + '\nlightPreview();';
-  return fragment.replace('out vec4 outColor;', 'out vec4 outColor;\nuniform ivec4 u_previewBounds;\n' + (light?.lighting ?? '') + wordReader)
+  return fragment.replace('out vec4 outColor;', 'out vec4 outColor;\nuniform ivec4 u_previewBounds;\nuniform int u_previewRow;\n' + (light?.lighting ?? '') + wordReader)
     .replace(anchor, `ivec2 localCell = w - u_previewBounds.xy;
 if (all(lessThan(uvec2(localCell), uvec2(u_previewBounds.zw)))) {
     int key = (localCell.y >> 4) * (u_previewBounds.z >> 4) + (localCell.x >> 4);
-    uvec4 row = texelFetch(u_matMetaTex, ivec2((key >> 2) & 511, 2 + (key >> 11)), 0);
+    uvec4 row = texelFetch(u_matMetaTex, ivec2((key >> 2) & 511, u_previewRow + (key >> 11)), 0);
     int page = int(row[key & 3]);
     if (page != 0) {
         int offset = ((page & 32767) - 1) * 256 + (localCell.y & 15) * 16 + (localCell.x & 15);

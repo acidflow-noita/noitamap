@@ -153,6 +153,7 @@ precision highp usampler2D;
 uniform sampler2D u_color;
 uniform int u_pass;
 uniform ivec4 u_previewBounds;
+uniform int u_previewRow;
 uniform usampler2D u_data;
 uniform ivec2 u_address;
 uniform ivec2 u_gridSize;
@@ -182,11 +183,11 @@ void main() {
       ivec2 pos = w - u_previewBounds.xy;
       if (any(greaterThanEqual(uvec2(pos), uvec2(u_previewBounds.zw)))) discard;
       int key = (pos.y >> 4) * (u_previewBounds.z >> 4) + (pos.x >> 4);
-      // Two palette rows precede six index rows in the RGBA16UI texture.
-      int page = int(word(2 * 2048 + key) & 32767u);
+      // Each saved window has six index rows followed by its own pages.
+      int page = int(word(u_previewRow * 2048 + key) & 32767u);
       if (page == 0) discard;
       int offset = (page - 1) * 256 + (pos.y & 15) * 16 + (pos.x & 15);
-      if ((word(8 * 2048 + offset) & ${STATIC_WET_FLAG}u) == 0u) discard;
+      if ((word((u_previewRow + 6) * 2048 + offset) & ${STATIC_WET_FLAG}u) == 0u) discard;
     }
     color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0);
     return;
@@ -406,7 +407,7 @@ export async function createGPUViewportCompositor(
     gl.activeTexture(gl.TEXTURE0); configure(data);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, payload);
     configure(color);
-    const uniforms = Object.fromEntries(['color','pass','previewBounds','data','address','gridSize','gridOrigin','originInt','originFrac','size','scale']
+    const uniforms = Object.fromEntries(['color','pass','previewBounds','previewRow','data','address','gridSize','gridOrigin','originInt','originFrac','size','scale']
       .map(name => [name, gl.getUniformLocation(program, 'u_' + name)]));
     let spill: TerrainSpill | undefined;
     type Resources = { setPlane(plane: -1 | 0 | 1): void; render(view: any): any };
@@ -514,6 +515,7 @@ export async function createGPUViewportCompositor(
         gl.uniform2i(uniforms.gridOrigin, bounds.x, bounds.y);
         gl.uniform2i(uniforms.gridSize, bounds.width, bounds.height);
         const window = value.bounds;
+        gl.uniform1i(uniforms.previewRow, value.row);
         gl.uniform4i(uniforms.previewBounds, window.x, window.y, window.width, window.height);
         // Unit 1 is the integer sampler already bound by composite(). No
         // new sampler or separate spill texture on a 16-unit adapter.
