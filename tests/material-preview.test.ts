@@ -70,6 +70,19 @@ it('drops a detached wet grain after drainage and preserves a clump touching sol
     expect(result[4 * 16 + 7]).toBe(support === air ? air : powder);
     if (support === air) expect(result[21 * 16 + 7]).toBe(powder);
   }
+
+  // A neighboring region can exhaust the body limit after this spill.
+  // It must not put the same clump back in midair when panning.
+  const busy = { ...box, height: box.height + 320 }, offset = 320 * box.width;
+  const padded = new Uint16Array(busy.height * box.width).fill(wall);
+  for (let y = 1; y < 319; y += 2) for (let x = 1; x < 15; x += 2) padded[y * 16 + x] = powder;
+  cells[3 * 16 + 8] = air;
+  padded.set(cells, offset);
+  const partial = vi.fn();
+  const edits = (await solve(padded, busy, busy, kind, air, partial))!;
+  expect(partial).toHaveBeenCalledOnce();
+  expect(edits).toContain((air << 22) | (offset + 4 * 16 + 7));
+  expect(edits).toContain((powder << 22) | (offset + 21 * 16 + 7));
 });
 
 it('drains a liquid resting on a loose bank without splitting an oversized adjacent deposit', async () => {

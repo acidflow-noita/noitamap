@@ -30,6 +30,8 @@ const MAX_CELLS: usize = 1 << INDEX_BITS;
 // another connected deposit even in a narrow camera above a deep drop.
 const BODY_WORK: usize = 2_000_000;
 const MAX_WORK: usize = 2 * BODY_WORK;
+// Reserve a small part of the existing cap for already committed spills.
+const DETACHED_WORK: usize = 8192;
 const MAX_BODY: usize = 32_768;
 const MAX_BODIES: usize = 1024;
 
@@ -1028,6 +1030,10 @@ impl Window {
                     self.entered.clear();
                     if self.body(i, id, false).is_err() {
                         self.undo_moves(id);
+                        // A later grain must check the cells this spill vacated.
+                        for &p in &self.entered {
+                            self.state[p] &= !(ORIGINAL | ENTERED);
+                        }
                         self.partial = true;
                         return;
                     }
@@ -1129,7 +1135,7 @@ impl Window {
         }
         let mut bodies = 0;
         // Start at the bottom so disconnected lower deposits settle first.
-        let budget = MAX_WORK;
+        let budget = MAX_WORK - DETACHED_WORK;
         'scan: for y in (y0..y1).rev() {
             let end = y * w + x1;
             let mut next = y * w + x0;
@@ -1175,26 +1181,25 @@ impl Window {
             }
         }
         self.finish_spills(budget);
-        // Recheck only liquid hanging above a vacated position. Share the
-        // original work ceiling and bound this cleanup across all clumps.
-        if !self.partial {
-            self.limit = budget.min(self.work + 8192);
-            for j in 0..self.edits.len() {
-                let i = (self.edits[j] & INDEX_MASK) as usize;
-                let id = self.cells[i - w];
-                if self.cells[i] == self.air
-                    && self.phase(id) == FLUID
-                    && self.releases_neighbor(i - w, id)
-                {
-                    self.drop_detached(i - w);
-                    for &at in &self.probed {
-                        self.state[at] &= !PROBED;
-                    }
-                    self.probed.clear();
-                    if self.work >= self.limit {
-                        self.partial = true;
-                        break;
-                    }
+        // A different body can exhaust the main pass as a pan brings
+        // more terrain into view. Resolve detached clumps from completed
+        // edits even then. The partial result still cannot enter the cache.
+        self.limit = MAX_WORK.min(self.work + DETACHED_WORK);
+        for j in 0..self.edits.len() {
+            let i = (self.edits[j] & INDEX_MASK) as usize;
+            let id = self.cells[i - w];
+            if self.cells[i] == self.air
+                && self.phase(id) == FLUID
+                && self.releases_neighbor(i - w, id)
+            {
+                self.drop_detached(i - w);
+                for &at in &self.probed {
+                    self.state[at] &= !PROBED;
+                }
+                self.probed.clear();
+                if self.work >= self.limit {
+                    self.partial = true;
+                    break;
                 }
             }
         }
