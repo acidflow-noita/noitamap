@@ -23,7 +23,7 @@ const archive = { zip: null as any };
  * without booting the browser UI or substituting a scene-rendering mock. */
 function functions(path: string, names: string[], dependencies: Record<string, unknown>, setup = '') {
   const content = readFileSync(path, 'utf8') + (path.endsWith('telescope-osd-bridge.ts')
-    ? '\n' + ['scene-art', 'scene-png', 'scene-colors', 'scene-options'].map(name => readFileSync('src/telescope/' + name + '.ts', 'utf8')).join('\n') : '');
+    ? '\n' + ['scene-art', 'scene-png', 'scene-colors', 'scene-options', 'scene-bitmap-storage'].map(name => readFileSync('src/telescope/' + name + '.ts', 'utf8')).join('\n') : '');
   const source = createSourceFile(path, content, ScriptTarget.Latest);
   const selected = source.statements.filter(statement =>
     isFunctionDeclaration(statement) ? names.includes(statement.name?.text ?? '') :
@@ -65,7 +65,7 @@ beforeAll(async () => {
   }, 'const textures = new Map();');
   bridge = functions('src/telescope/telescope-osd-bridge.ts', [
     'cleanSceneColors', 'sceneBitmapColors', 'exitCapsuleBackgrounds', 'getScenePngIndex', 'resolveScenePath', 'decodeScenePng', 'imgElementToBitmap',
-    'sceneRenderKey', 'recolorSceneVariant', 'compositeSceneBitmap', 'positionedRooms', 'hasSceneEdges',
+    'sceneRenderKey', 'recolorSceneVariant', 'sceneContext', 'compositeSceneBitmap', 'positionedRooms', 'hasSceneEdges',
   ], {
     ...policy, ...telescope, ...goldRoom, pitPart, pitBackground, decodePngToRgba, applyFlatLiquidArt, ImageData, HTMLCanvasElement: Canvas,
     OffscreenCanvas: class {

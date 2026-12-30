@@ -1937,6 +1937,11 @@ function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false):
     const biome = vk.split('&').filter(p => p.startsWith('biome=')).join('&') || 'biome=general';
     return `${key}|shop-biome-v1|${biome}`;
   }
+  if (scene.key.endsWith('/side_cavern_left') || scene.key.endsWith('/side_cavern_right')) {
+    const layers = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
+    const { background, mid, visual } = { ...pixelSceneConfig.layers, ...layers };
+    return `${scene.key}|cavern-air-v1|${vk}|${+background}${+mid}${+visual}`;
+  }
   if (scene.key === GOLD_ROOM_REPAIR_KEY) return `${key}|${scene.x ?? 0},${scene.y ?? 0}`;
   const cavern = carvedRoomBiome(scene.key);
   if (!cavern) return key;
@@ -1966,6 +1971,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
       // These scenes need actual placement coordinates, seed or biome context.
       const allKeys = getAllPixelSceneKeys().filter(key => !questMoonEffect(key) && !carvedRoomBiome(key) && !isWaterCaveLayout(key) && !isSkyOrHellRoom(key)
         && !exitCapsuleBackgrounds.has(key) && !biomeShopVisualPath(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom'
+        && !key.endsWith('/side_cavern_left') && !key.endsWith('/side_cavern_right')
         && !pixelSceneConfig.skipBiomes.has(key.split('/')[0])
         && !pixelSceneConfig.skipNames.has(getPixelSceneData(key)?.name || key.slice(key.indexOf('/') + 1)));
       if (allKeys.length === 0) return;
@@ -2345,7 +2351,9 @@ async function buildSceneBitmaps(
     const demand = keyArr.filter(([key, scene]) =>
       !(prepared.has(key) || underway?.has(key) || (selection?.keys && scene.entranceParts && entrances)));
     const [idx, bulkSceneCache] = await Promise.all([
-      demand.length ? getScenePngIndex() : undefined, getCachedSceneBitmapsBulk(demand.map(([key]) => key)), pixels,
+      demand.length ? getScenePngIndex() : undefined,
+      demand.length ? getCachedSceneBitmapsBulk(demand.map(([key]) => key)) : new Map<string, never>(),
+      pixels,
     ]);
     if (pixels) collect();
     const artists = separateEdges && worldResult.parallelWorlds?.length > 1 &&

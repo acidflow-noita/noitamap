@@ -4,6 +4,14 @@ import { resolve } from 'node:path';
 import { scanSceneSpawns } from '../src/telescope/pixel-scene-spawns';
 import { browserTelescopeSource } from '../build_scripts/vite-telescope-browser';
 
+it('records the cavern fish spawn while preserving its solid rock cell', () => {
+  const image = { width: 1, height: 1, data: new Uint8Array([3, 222, 175, 255]) };
+  const biome = 'snowcastle_cavern';
+  expect(scanSceneSpawns(image, biome, [{color: 0x03deaf}], true))
+    .toEqual([{sourceBiome: biome, x: 0, y: 0, spawnFunctionIndex: 0}]);
+  expect([...image.data]).toEqual([0x10, 0x43, 0x44, 255]);
+});
+
 for (const fork of ['noita-telescope', 'noita-telescope-vm']) {
   const folder = resolve(import.meta.dirname, '../lib', fork, 'js');
   it('matches ' + fork + ' for duplicate, transparent and background colours with clearing on and off', async () => {

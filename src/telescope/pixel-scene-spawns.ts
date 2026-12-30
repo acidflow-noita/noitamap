@@ -32,7 +32,15 @@ export function scanSceneSpawns(image: { width: number; height: number; data: Ui
       const spawnFunctionIndex = functions.get(color);
       if (spawnFunctionIndex === undefined) continue;
       spawns.push({ sourceBiome, x, y, spawnFunctionIndex });
-      if (clear) data.fill(0, offset, offset + 4);
+      if (!clear) continue;
+      // In both Hiisi side caverns spawn_fish leaves the original solid
+      // rock_hard_border cell in the water. Keep the Wang material so the
+      // normal painter and material sampler agree, including on Daily.
+      if (sourceBiome === 'snowcastle_cavern' && color === 0x03deaf) {
+        data[offset] = 0x10;
+        data[offset + 1] = 0x43;
+        data[offset + 2] = 0x44;
+      } else data.fill(0, offset, offset + 4);
     }
   }
   return spawns;

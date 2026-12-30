@@ -36,7 +36,11 @@ export function sceneColors(palette: Palette, name: string, target: string) {
     const dark = (shift: number) => Math.round(((base >>> shift) & 255) * .45) << shift;
     bg = dark(16) | dark(8) | dark(0);
   }
-  return { main, under, color, bg, authored, air: base !== undefined || main === 'snowcastle' ? 255 : authored };
+  // The Hiisi shop cuts through the neighboring platforms. Its FORCE AIR
+  // mask already clears them. Leave the room art and biome visible behind it.
+  const sideCavern = name === 'side_cavern_left' || name === 'side_cavern_right';
+  const air = !sideCavern && (base !== undefined || main === 'snowcastle') ? 255 : authored;
+  return { main, under, color, bg, authored, air };
 }
 
 export function recolorPixelScene(original: Pixels, marker: number, replacement: number) {
