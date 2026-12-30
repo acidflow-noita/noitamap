@@ -229,11 +229,19 @@ export function completeBossPOIs(pois: POI[], world: World): POI[] {
         x: scene.x + 186, y: scene.y + 256,
       });
     }
+    // The legacy record represents the middle fruit. Keep its link and
+    // display offset. The other two pickups use cavern.png's spawn cells.
+    const fruit = new Set<number>();
     for (let i = 0; i < result.length; i++) {
       const poi = result[i];
-      if (poi.type === "item" && poi.item === "gourd" && poi.biome === biome) {
-        result[i] = { ...poi, y: scene.y + 345 };
-      }
+      if (poi.type !== "item" || poi.item !== "gourd" || poi.biome !== biome) continue;
+      const dx = poi.x - scene.x;
+      fruit.add(dx);
+      if (dx === 256 && poi.y !== scene.y + 345) result[i] = { ...poi, y: scene.y + 345 };
+    }
+    if (fruit.has(256)) {
+      if (!fruit.has(219)) result.push({ type: "item", item: "gourd", x: scene.x + 219, y: scene.y + 352, biome });
+      if (!fruit.has(297)) result.push({ type: "item", item: "gourd", x: scene.x + 297, y: scene.y + 354, biome });
     }
   }
   const meatBoss = seen.get("boss_meat");
@@ -255,7 +263,7 @@ export function completeGenerationBossPOIs<T extends Pick<GenerationResult, "gam
       biomeData: result.biomeData, scenes: result.pixelScenesByPW?.[key] ?? [],
     }) : pois.filter(availableInNightmare);
     poisByPW[key] = repaired;
-    if (nightmare && result.reportInventory && (repaired.length !== pois.length || repaired.some((p, i) => p !== pois[i])))
+    if (result.reportInventory && (repaired.length !== pois.length || (nightmare && repaired.some((p, i) => p !== pois[i]))))
       staleInventory = true;
   }
   return { ...result, poisByPW, ...(staleInventory && { reportInventory: undefined }) };

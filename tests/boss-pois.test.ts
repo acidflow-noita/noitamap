@@ -137,6 +137,17 @@ describe("boss availability shared by main-thread and PW generation", () => {
     expect(bosses[4]).toMatchObject({ x: pw * 70 * 512 + 2304, y: 3328, biome: "friend_1" });
     expect(completeBossPOIs(bosses, input)).toEqual(bosses);
   });
+  it("restores both side gourds once and keeps the middle pickup in the selected parallel cavern", () => {
+    const w = world(-1);
+    const { x, y } = w.scenes[0];
+    const middle = poi("item", { item: "gourd", biome: "friend_1", x: x + 256, y: y + 350 });
+    const first = completeBossPOIs([middle], w);
+    const restored = completeBossPOIs(first, w);
+    expect(restored.filter(p => p.item === "gourd").map(p => [p.x - x, p.y - y])).toEqual([
+      [256, 345], [219, 352], [297, 354],
+    ]);
+  });
+
   it("does not invent room bosses for absent biomes or empty/wrong caverns", () => {
     const input = world();
     input.biomeData.pixels.fill(0);

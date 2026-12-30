@@ -2554,12 +2554,14 @@ type BasinLayer = (NonNullable<Awaited<ReturnType<typeof import('../liquids/basi
   { entrance?: EntranceLayer }) | undefined;
 
 // The instant terrain mask already cuts out the material pixels of these
-// stencils. The rest of their PNG is background only, with no foreground
-// decoration. Drawing the composite below terrain keeps its authored
-// material visible through the cut, but hides foliage and rails in rock.
+// stencils. Their foreground stays inside those cutouts. Drawing the
+// composite below terrain keeps authored material visible through the cut
+// without painting the surrounding backdrop over solid cells.
 const maskedBackdrops = new Set([
   'rainforest/plantlife', 'rainforest_open/plantlife', 'rainforest_dark/plantlife',
   'vault/catwalk_01', 'vault/catwalk_02', 'vault/catwalk_02b', 'vault/catwalk_03', 'vault/catwalk_04',
+  'vault/acidtank', 'vault/electric_tunnel_room', 'snowcave/tinyobservatory',
+  'snowcastle/pod_large_01', 'snowcastle/bar', 'snowcastle/altar_snowcastle_capsule',
 ]);
 type SceneUnderlay = {
   items: SceneTileItem[];
