@@ -200,8 +200,28 @@ void main() {
   if (any(lessThan(delta, ivec2(0))) || any(greaterThanEqual(cell, u_gridSize))) return;
   uvec4 info = chunk(cell);
   if (info.x == 0u) return;
-  color = texelFetch(u_color, ivec2(gl_FragCoord.xy), 0);
+  ivec2 xy = ivec2(gl_FragCoord.xy);
+  color = texelFetch(u_color, xy, 0);
   ivec2 local = delta & 511;
+  // At overview scale a single terrain sample may represent dozens of
+  // world pixels. Attenuate isolated highlights before the scene cutouts.
+  // Adjacent unowned chunks may contain an earlier camera's texture.
+  if (u_scale > 3.0 && info.x == 1u) {
+    ivec2 hi = ivec2(u_size) - 1;
+    ivec2 stepSize = ivec2(ceil(u_scale));
+    ivec2 loCell = (delta - stepSize) >> 9;
+    ivec2 hiCell = (delta + stepSize) >> 9;
+    vec4 adjacent = vec4(0.);
+    adjacent += loCell.x == cell.x || (loCell.x >= 0 && chunk(ivec2(loCell.x, cell.y)).x == 1u)
+        ? texelFetch(u_color, max(xy - ivec2(1, 0), ivec2(0)), 0) : color;
+    adjacent += hiCell.x == cell.x || (hiCell.x < u_gridSize.x && chunk(ivec2(hiCell.x, cell.y)).x == 1u)
+        ? texelFetch(u_color, min(xy + ivec2(1, 0), hi), 0) : color;
+    adjacent += loCell.y == cell.y || (loCell.y >= 0 && chunk(ivec2(cell.x, loCell.y)).x == 1u)
+        ? texelFetch(u_color, min(xy + ivec2(0, 1), hi), 0) : color;
+    adjacent += hiCell.y == cell.y || (hiCell.y < u_gridSize.y && chunk(ivec2(cell.x, hiCell.y)).x == 1u)
+        ? texelFetch(u_color, max(xy - ivec2(0, 1), ivec2(0)), 0) : color;
+    color = mix(color, adjacent * 0.25, 0.26 * smoothstep(3.0, 14.0, u_scale));
+  }
   uint floorBase = info.x;
   // The baked tile and the direct camera round independently. Cover their
   // shared edge with one extra backdrop row, behind the actual foreground.

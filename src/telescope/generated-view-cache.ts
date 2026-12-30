@@ -4,7 +4,7 @@ import { TELESCOPE_VERSION } from './telescope-cache-version';
 import type { InstantTerrainViewportPlan } from './instant-terrain-viewport';
 
 const frames = new MapImageCache<InstantTerrainViewportPlan>('noitamap-generated-views-v1', 16 * 1024 * 1024);
-const keyFor = (seed: string) => 'world-pixels-v3/' + TELESCOPE_VERSION + '/' + telescopeCacheKey(seed);
+const keyFor = (seed: string) => 'world-pixels-v4/' + TELESCOPE_VERSION + '/' + telescopeCacheKey(seed);
 type ViewPlan = InstantTerrainViewportPlan;
 function sameGrid(a: ViewPlan, b: ViewPlan) {
   return a.x === b.x && a.y === b.y && a.scale === b.scale &&
