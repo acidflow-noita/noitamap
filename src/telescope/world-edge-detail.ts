@@ -143,17 +143,22 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   // The immutable edge cache describes spawn materials. A loose material can
   // move while its old edge stamp remains in the foreground. Cut only those
   // changed cells, keeping the original pixels for the next window or seed.
-  let edits: ReturnType<typeof changedMaterialCells> | undefined;
+  type Changes = ReturnType<typeof changedMaterialCells>;
+  let edits: readonly Changes[] = [];
   const clipped = new Set<string>();
   function displayPixels(key: string, x: number, y: number, source: EdgePixels, previous = source) {
-    if (!edits || x >= edits.area.right || y >= edits.area.bottom ||
-        x + size <= edits.area.left || y + size <= edits.area.top) return source;
+    if (!edits.length) return source;
+    const near = edits.filter(({ area }) => x < area.right && y < area.bottom &&
+      x + size > area.left && y + size > area.top);
+    if (!near.length) return source;
     const { positions, colors } = source;
     let copy: Uint32Array | undefined, cut = false;
     for (let i = 0; i < colors.length; i++) {
       if (!colors[i]) continue;
       const p = positions ? positions[i] : i;
-      const hidden = edits.changed(x + p % size, y + Math.floor(p / size));
+      const wx = x + p % size, wy = y + Math.floor(p / size);
+      let hidden = false;
+      for (let j = 0; j < near.length && !hidden; j++) hidden = near[j].changed(wx, wy);
       if (hidden) cut = true;
       const color = hidden ? 0 : colors[i];
       if (previous.colors[i] !== color) (copy ??= previous.colors.slice())[i] = color;
@@ -183,13 +188,29 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     context.drawImage(bitmap(key, pixels), dx, dy, size / reduction, size / reduction);
   }
   function setMaterialPreview(view: MaskBounds, pages?: Uint16Array) {
+    setChanges(pages?.length ? [changedMaterialCells(view, pages)] : []);
+  }
+  function setEntranceMasks(masks: StaticTerrainMask[]) {
+    // Clear old snow decals at both zoom levels, including cached patches
+    // and patches outside the opening camera that arrive after navigation.
+    setChanges(masks.map(({ x, y, width, height, airBits }) => ({
+      area: { left: x, top: y, right: x + width, bottom: y + height },
+      changed(wx, wy) {
+        const col = wx - x, row = wy - y;
+        if (!airBits || col < 0 || col >= width || row < 0 || row >= height) return false;
+        const bit = row * width + col;
+        return !!(airBits[bit >> 3] & (1 << (bit & 7)));
+      },
+    })));
+  }
+  function setChanges(changes: Changes[]) {
     if (disposed) return;
-    edits = pages?.length ? changedMaterialCells(view, pages) : undefined;
+    edits = changes;
     // Visit only the previous cutouts and published patches in the new solve.
     // New patches arriving later take the same path through publish().
     const touched = new Set(clipped);
     clipped.clear();
-    if (edits) drawVisible(published, size, edits.area, (_, key) => touched.add(key));
+    for (const { area } of edits) drawVisible(published, size, area, (_, key) => touched.add(key));
     for (const key of touched) {
       const part = published.get(key)!;
       const pixels = displayPixels(key, part.x, part.y, cached.get(key)!, part.pixels);
@@ -552,6 +573,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     bounds,
     borders: painter,
     setMaterialPreview,
+    setEntranceMasks,
     beginFrame,
     hasVisibleDetail(area: Bounds, scale: number, budget = 0) {
       if (opacity <= 0) return false;
@@ -660,7 +682,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       lifetime.abort();
       if (workerContext) pool?.release(workerContext, undefined, !!result.worldCacheKey);
       fallbackReader = undefined;
-      edits = undefined; clipped.clear();
+      edits = []; clipped.clear();
       cached.clear(); decoded.clear(); overview.clear();
     },
   };

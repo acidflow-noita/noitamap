@@ -272,6 +272,7 @@ describe("scene artwork tiles through native canvas and installed OSD loader", (
     const edge = { x: 1540, y: 288 };
     const edges: WorldEdgeDetail = {
       setMaterialPreview() {},
+      setEntranceMasks() {},
       beginFrame() {}, hasVisibleDetail: () => false,
       prepare: async () => {},
       prefetch: async () => {},

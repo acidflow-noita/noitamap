@@ -158,6 +158,7 @@ export interface LiquidMaskInputs {
   capture: DynamicMapName | null;
   labFloors?: readonly LabFloor[];
   liveBasins?: BasinPlacements;
+  entrances?: readonly import('./entrance-layer').EntranceCoverage[];
   baked?: readonly Pick<BakedDziPlacement, 'x' | 'width' | 'liquidMask'>[];
   generated?(): LiveLiquidInput | undefined;
   openingIdentity?: OpeningIdentity;
@@ -197,6 +198,26 @@ function applySeedBasins(rooms: BasinPlacements, bounds: MaskBounds, pixels: Uin
       const left = Math.max(0, x + (row === 25 ? 257 : row < 40 ? 73 : inset));
       const right = Math.min(bounds.width, x + (row < 40 ? 440 : 526 - inset));
       if (left < right) pixels.fill(wet ? 255 : 0, start + left, start + right);
+    }
+  }
+}
+
+// Apply the same replacement as the image compositor. Source water must
+// stop refracting even if an older capture still describes it as wet.
+function applyEntrances(inputs: LiquidMaskInputs, bounds: MaskBounds, pixels: Uint8Array) {
+  if (!inputs.entrances) return;
+  for (const { mask, wetBits } of inputs.entrances) {
+    if (!liquidBoundsOverlap(mask, bounds)) continue;
+    const dx = mask.x - bounds.x, dy = mask.y - bounds.y;
+    const left = Math.max(0, -dx), right = Math.min(mask.width, bounds.width - dx);
+    const end = Math.min(mask.height, bounds.height - dy);
+    for (let y = Math.max(0, -dy); y < end; y++) {
+      let i = y * mask.width + left, dst = (dy + y) * bounds.width + dx + left;
+      for (let x = left; x < right; x++, i++, dst++) {
+        const bit = 1 << (i & 7);
+        if (wetBits[i >> 3] & bit) pixels[dst] = 255;
+        else if ((mask.airBits?.[i >> 3] ?? 0) & bit) pixels[dst] = 0;
+      }
     }
   }
 }
@@ -322,13 +343,17 @@ export class LiquidMaskProvider {
       if (x < view.x + view.width && x + width > view.x) assets.set(liquidMask.url, liquidMask);
       else coverage = view;
     }
+    if (!primary && this.inputs.entrances?.some(({ mask }) => liquidBoundsOverlap(mask, bounds)))
+      primary = new Uint8Array(bounds.width * bounds.height);
     if (!primary && !assets.size) return null;
     // A newer camera can replace this.settled while the asset is loading.
     // The old window may still be owned by the live mask cache.
     const retained = primary && this.settled?.pixels === primary;
     const worker = this.worker ??= new LiquidMaskWorkerClient();
     if (primary && onProgress && [...assets.keys()].some(url => !this.loaded.has(url))) {
-      const partial = await worker.crop(bounds, primary.slice(), this.inputs.exclusions(bounds), signal);
+      const interim = primary.slice();
+      applyEntrances(this.inputs, bounds, interim);
+      const partial = await worker.crop(bounds, interim, this.inputs.exclusions(bounds), signal);
       signal.throwIfAborted();
       if (this.destroyed) return null;
       if (partial) onProgress({ ...partial, complete: false });
@@ -364,6 +389,7 @@ export class LiquidMaskProvider {
     // retained window or mutate one when adding the supplemental sources.
     const pixels = extra ?? (retained && primary ? primary.slice() : primary);
     if (!pixels) return null;
+    applyEntrances(this.inputs, bounds, pixels);
     const mask = await worker.crop(bounds, pixels, this.inputs.exclusions(bounds), signal);
     signal.throwIfAborted();
     return mask && !this.destroyed ? { ...mask, coverage, complete } : null;
@@ -413,7 +439,9 @@ export class LiquidMaskProvider {
     let pixels = initialMask;
     if (generated) {
       if (!materialsOnly && initialMask && onProgress && !this.live) {
-        const partial = await worker().crop(bounds, initialMask.slice(), this.inputs.exclusions(bounds), signal);
+        const interim = initialMask.slice();
+        applyEntrances(this.inputs, bounds, interim);
+        const partial = await worker().crop(bounds, interim, this.inputs.exclusions(bounds), signal);
         signal.throwIfAborted();
         if (this.destroyed) return null;
         if (partial) onProgress({ ...partial, complete: false });

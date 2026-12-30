@@ -40,6 +40,7 @@ export function canScanEditedWorld() {
 }
 
 export const tryWorldClip: ParallelWorldWorkerPool['tryClip'] = (...args) => parallelWorldWorkerPool.tryClip(...args);
+export const settleWorldEntrances: ParallelWorldWorkerPool['settleEntrances'] = (...args) => parallelWorldWorkerPool.settleEntrances(...args);
 export const tryWorldSave: ParallelWorldWorkerPool['trySave'] = (...args) => parallelWorldWorkerPool.trySave(...args);
 
 function restoreSceneImages(scenes: PixelScene[]): void {

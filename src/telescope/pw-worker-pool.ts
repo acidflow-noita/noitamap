@@ -125,6 +125,12 @@ export class ParallelWorldWorkerPool {
     return this.enqueue({ pw: 0, fullPixels: true, kind: 'clip-data', inputs, bounds }, undefined, signal);
   }
 
+  settleEntrances(job: import('../liquids/simulation/entrance-samples').EntranceJob,
+    transfer: ArrayBuffer[], signal: AbortSignal) {
+    return this.enqueue<{ patches: import('../liquids/simulation/entrance-gravity').EntrancePatch[] }>(
+      { pw: job.pw, fullPixels: true, kind: 'entrance-gravity', job }, undefined, signal, transfer);
+  }
+
   private enqueue<T>(input: ParallelWorldRequest, scenes?: () => WorkerScenes, signal?: AbortSignal, transfer?: Transferable[], onLayout?: (data: Layout) => void): Promise<T> {
     if (this.disposed) return Promise.reject(new Error('PW worker pool disposed'));
     return new Promise((resolve, reject) => {
@@ -243,6 +249,7 @@ export class ParallelWorldWorkerPool {
       this.fail(slot, error); return;
     }
     const valid = job.input.kind === 'snapshot' ? data.saved === true
+      : job.input.kind === 'entrance-gravity' ? Array.isArray(data.patches)
       : job.input.kind === 'clip-data' ? data.packed?.data instanceof Uint32Array && data.packed.data.length > 0
       : job.input.kind === 'compile' ? Array.isArray(data.pages) && Array.isArray(data.pixelScenes)
       : job.input.kind === "layout" ? Array.isArray(data.layers) && isWorkerSpawns(data.spawns)
@@ -284,7 +291,8 @@ export class ParallelWorldWorkerPool {
       data = { ...rest, pois };
     }
     clearTimeout(slot.timer); slot.timer = undefined; slot.job = undefined;
-    if (job.input.kind !== "layout") slot.initialized = true;
+    // A compact entrance job does not load a scene snapshot, even on a cold worker.
+    if (job.input.kind !== "layout" && job.input.kind !== 'entrance-gravity') slot.initialized = true;
     if (!job.input.prepareOnly) this.completed++;
     job.cleanup?.(); job.resolve(data); this.pump();
   }

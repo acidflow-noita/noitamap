@@ -2525,7 +2525,9 @@ async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: 
   }));
 }
 
-type BasinLayer = Awaited<ReturnType<typeof import('../liquids/basin-backdrops').basinBackdrops>>;
+type EntranceLayer = Awaited<ReturnType<typeof import('../liquids/entrance-layer').entranceLayer>>;
+type BasinLayer = (NonNullable<Awaited<ReturnType<typeof import('../liquids/basin-backdrops').basinBackdrops>>> &
+  { entrance?: EntranceLayer }) | undefined;
 
 async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number, canDraw?: () => boolean,
   basins?: Promise<BasinLayer>, belowBaked = false) {
@@ -2559,10 +2561,15 @@ async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, gen
       leases.push(lease.release);
       bitmapByKey.set(key, lease.bitmap);
     })]);
+    if (layer?.entrance) leases.push(layer.entrance.release);
     if (currentGenerationId !== generationId) { release(); return; }
     if (layer) {
       items.push(...layer.items);
       for (const [key, image] of layer.bitmaps) bitmapByKey.set(key, image);
+      if (layer.entrance) {
+        items.push(...layer.entrance.items);
+        for (const [key, image] of layer.entrance.bitmaps) bitmapByKey.set(key, image);
+      }
     }
     if (!items.length) { release(); return; }
     const tiles = createPixelSceneTileSource({ items, bitmapByKey, generationId, maxCacheBytes: 4 * 1024 * 1024,
@@ -5293,13 +5300,20 @@ export async function renderGenerationResult(
 
   let filter: string | undefined;
   let masksReady: Promise<StaticTerrainMask[]> | undefined;
+  let entranceWork: Promise<EntranceLayer> | undefined;
+  let entranceCoverage: LiquidMaskInputs['entrances'];
   let earlyInputs: Promise<ReturnType<typeof import('./instant-terrain').prepareViewportInputs> | undefined> | undefined;
   let selection: SceneSelection | undefined;
-  const loadMasks = () => {
+  const originalMasks = () => {
     // The compressed scene catalogue already contains immutable bitsets.
     // Reconstruct the placement list in memory and cache the packed GPU
     // clipping texture, avoiding an extra full-world IndexedDB transaction.
     return masksReady ??= instantSceneMasks(result, selection);
+  };
+  const loadMasks = async () => {
+    const masks = await originalMasks();
+    const entrance = await entranceWork;
+    return entrance ? masks.concat(entrance.coverage.map(data => data.mask)) : masks;
   };
   let preparedScenes: (ScenePreparation & { result: GenerationResult }) | undefined;
   let scenesAttached = false;
@@ -5327,14 +5341,7 @@ export async function renderGenerationResult(
       selection = compiledScenes(result) ?? { visible: renderableScenes(result, captured), captured,
         keys: restoredRegular ? new Map() : undefined };
     }
-    if (restoreTerrain && filter && glTerrainDeps) primeSavedClip(result, glTerrainDeps, filter);
-    if (selection?.keys && glTerrainDeps && hasEarlyMaterialGrid(result)) {
-      const deps = glTerrainDeps;
-      earlyInputs = Promise.all([loadInstantTerrain(), loadMasks()]).then(([api, masks]) => {
-        if (currentGenerationId === generationId && !markerRequest.signal.aborted)
-          return api.prepareViewportInputs(result, deps, masks, filter, markerRequest.signal);
-      }).catch(() => undefined); // The owning draw can retry via the ordinary path.
-    } else if (result.worldCacheKey) void loadMasks().catch(() => {});
+    if (result.worldCacheKey) void originalMasks().catch(() => {});
     if (!bakedDecorations && !isGLTerrainEnabled()) {
       const sceneResult = { ...result,
         pixelScenesByPW: Object.fromEntries(Object.entries(result.pixelScenesByPW).map(([key, scenes]) =>
@@ -5369,12 +5376,49 @@ export async function renderGenerationResult(
         }
       }
     }
-    if (rooms.size && pixelSceneConfig.enabled && pixelSceneConfig.layers.background && pixelSceneConfig.categories.temple)
+    if (rooms.size && pixelSceneConfig.enabled && pixelSceneConfig.layers.background && pixelSceneConfig.categories.temple) {
       seedBasins = import('../liquids/basin-backdrops').then(({ basinBackdrops }) =>
         basinBackdrops(rooms, result.biomeData.pixels, result.parallelWorlds)).catch(error => {
           console.warn('[OSD Bridge] Basin artwork unavailable', error);
           return undefined;
         });
+      if (useInstantTerrain && !materialPreview && glTerrainDeps) {
+        const grid = async () => {
+          const lattice = await getWorldMaterialGrid(result);
+          if (lattice) return lattice;
+          markerRequest.signal.throwIfAborted();
+          await prepareInstantTerrainResources(result, () => currentGenerationId === generationId);
+          return getWorldMaterialGrid(result);
+        };
+        const base = seedBasins;
+        const baseFilter = filter;
+        if (filter) filter += '/entrance-gravity-v1';
+        entranceWork = Promise.all([base, import('../liquids/entrance-layer')]).then(async ([layer, api]) => {
+          if (!layer) throw new Error('Basin artwork unavailable');
+          const entrance = await api.entranceLayer(result, rooms, originalMasks(),
+            selection?.visible ?? renderableScenes(result), grid, baseFilter, markerRequest.signal);
+          entranceCoverage = entrance?.coverage;
+          return entrance;
+        }).catch(error => {
+          // Never re-use the settled cutouts if their replacement art failed.
+          filter = baseFilter;
+          if (!markerRequest.signal.aborted) console.warn('[OSD Bridge] Entrance spill unavailable', error);
+          return undefined;
+        });
+        seedBasins = Promise.all([base, entranceWork]).then(([layer, entrance]) =>
+          layer && entrance ? { ...layer, entrance } : layer);
+      }
+    }
+  }
+  if (useInstantTerrain) {
+    if (restoreTerrain && filter && glTerrainDeps) primeSavedClip(result, glTerrainDeps, filter);
+    if (selection?.keys && glTerrainDeps && hasEarlyMaterialGrid(result)) {
+      const deps = glTerrainDeps;
+      earlyInputs = Promise.all([loadInstantTerrain(), loadMasks()]).then(([api, masks]) => {
+        if (currentGenerationId === generationId && !markerRequest.signal.aborted)
+          return api.prepareViewportInputs(result, deps, masks, filter, markerRequest.signal);
+      }).catch(() => undefined);
+    }
   }
 
   // Add biome backgrounds as the bottom-most new layer.
@@ -5403,6 +5447,13 @@ export async function renderGenerationResult(
   const liveBasins = bakedBasins ?? attachedBasins;
   if (bakedBasins && attachedBasins) for (const [id, room] of attachedBasins) bakedBasins.set(id, room);
   if (currentGenerationId !== generationId) return;
+  if (entranceCoverage && preparedScenes?.edges) {
+    const cuts = entranceCoverage.map(c => c.mask);
+    preparedScenes.edges = preparedScenes.edges.then(layer => {
+      if (layer && generationId === currentGenerationId) layer.setEntranceMasks(cuts);
+      return layer;
+    });
+  }
 
   // Correct the captured base beneath both live terrain and archived Daily
   // pyramids. A baked view only reads its saved grid and the prebuilt artwork.
@@ -5475,7 +5526,7 @@ export async function renderGenerationResult(
   const capturedScenes = settleMaterials ? selection?.captured : undefined;
   let hasPreview = false;
   const liquidInputs: LiquidMaskInputs = {
-    liveBasins,
+    liveBasins, entrances: entranceCoverage,
     capture: capturedWaterMap(result),
     labFloors: settleMaterials && useInstantTerrain && !bakedDecorations && capturedWaterMap(result) === 'dynamic-main-branch'
       ? labFloors(result.biomeData.pixels, result.parallelWorlds, GENERATOR_CONFIG) : undefined,

@@ -52,6 +52,14 @@ async function generateParallelWorld(e: MessageEvent): Promise<void> {
       self.postMessage({ success: true, requestId: e.data.requestId, pw: e.data.pw, saved });
       return;
     }
+    if (e.data.kind === 'entrance-gravity') {
+      phase = 'settling open entrances';
+      const { solveEntrances } = await import('../liquids/simulation/entrance-samples');
+      const patches = await solveEntrances(e.data.job);
+      const transfer = patches.flatMap(p => [p.edits.buffer, p.before.buffer] as ArrayBuffer[]);
+      self.postMessage({ success: true, requestId: e.data.requestId, pw: e.data.pw, patches }, transfer);
+      return;
+    }
     if (e.data.kind === 'clip-data') {
       phase = 'packing scene masks';
       const [{ unpackClipInputs, resolveClipInputs }, { packViewportClipping, saveViewportClipping }, { compileViewportClipping }] = await Promise.all([
