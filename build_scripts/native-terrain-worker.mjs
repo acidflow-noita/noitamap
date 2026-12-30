@@ -28,7 +28,8 @@ try {
   } else {
     const api = await import(pathToFileURL(workerData.entry).href);
     if (workerData.role === "prepare") {
-      const snapshot = await api.prepareBake(workerData.seed, workerData.mode, workerData.archivedSkyStartedAt, workerData.powders, workerData.basins);
+      const snapshot = await api.prepareBake(workerData.seed, workerData.mode, workerData.archivedSkyStartedAt,
+        workerData.powders, workerData.basins, workerData.backend);
       await env.waitImages();
       env.restoreProcess();
       let patchSelection;

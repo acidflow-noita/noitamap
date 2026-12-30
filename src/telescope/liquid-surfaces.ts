@@ -1,6 +1,6 @@
 import Flatbush from "flatbush";
 import liquidPalette from './scene-liquid-palette.json';
-import type { TerrainSamples } from './compiled-material-grid';
+import type { MaterialTables, TerrainSamples } from './compiled-material-grid';
 import { writeRGBA } from "./terrain-scenes";
 
 export { liquidMaterialIds } from "../liquids/materials";
@@ -22,14 +22,28 @@ export interface LiquidSurface {
 
 export const LIQUID_SURFACE_REACH = 6;
 
+type WangLayer = { width: number; mapH?: number; buffer?: Uint8Array | null };
+
+/** Resolve the biome-specific spawn palette once per layer, before the live
+ * grid or the shared CPU/GPU bake snapshot consumes the terrain copy. */
+export function liquidTerrainLayers<T extends WangLayer & { biomeName: string }>(
+  layers: readonly T[], config: Readonly<Record<string, { color?: number } | undefined>> | undefined,
+  tables: Pick<MaterialTables, 'COLOR_TO_ID' | 'SPAWN_BY_BIOME' | 'ALL_SPAWN'>, liquids: ReadonlySet<number>,
+): T[] {
+  return layers.map(layer => {
+    const color = (config?.[layer.biomeName]?.color ?? 0) & 0xffffff;
+    return liquidSpawnLayer(layer, tables.COLOR_TO_ID, tables.SPAWN_BY_BIOME.get(color) ?? tables.ALL_SPAWN, liquids);
+  });
+}
+
 // A Wang spawn marker has zero coverage. Inside a pool, interpolation
 // magnifies that one sample into a dark pocket about ten world pixels wide.
 // Only restore a marker surrounded on three sides by the same liquid.
 // Read the original neighbors throughout so repairs cannot propagate.
-export function liquidSpawnLayer<T extends { width: number; mapH: number; buffer?: Uint8Array }>(
+export function liquidSpawnLayer<T extends WangLayer>(
   layer: T, colors: ReadonlyMap<number, number>, spawns: ReadonlySet<number>, liquids: ReadonlySet<number>,
 ): T {
-  const { buffer, width, mapH } = layer;
+  const { buffer, width, mapH = 0 } = layer;
   if (!buffer || width < 3 || mapH < 3 || !spawns.size) return layer;
   const stride = 3 * width;
   let corrected: Uint8Array | undefined;

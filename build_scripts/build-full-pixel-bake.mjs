@@ -173,7 +173,7 @@ async function prepare() {
   log(`preparing seed ${seed} once (no browser/GPU)`);
   return new Promise((resolveResult, reject) => {
     const worker = new Worker(workerFile, {
-      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot, powders, basins, calendarTime, archivedSkyStartedAt, patchScope: scope },
+      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot, powders, basins, backend, calendarTime, archivedSkyStartedAt, patchScope: scope },
     });
     let settled = false;
     const fail = (error) => {
@@ -199,6 +199,7 @@ async function prepare() {
 const fingerprint = createHash("sha256");
 fingerprint.update(powders ? "settled-powders-v1" : "raw-powders");
 fingerprint.update(basins ? "seed-basins" : "no-basins");
+if (basins) fingerprint.update(backend);
 for (const directory of [
   "src/telescope",
   "src/telescope/starting-equipment",
@@ -217,6 +218,8 @@ for (const directory of [
 for (const file of [
   "src/report-inventory.ts",
   ...(basins ? ["src/liquids/basin-art.ts", "src/liquids/basin-placements.ts",
+    "src/liquids/entrance-pixels.ts", "src/liquids/simulation/entrance-gravity.ts",
+    "src/liquids/simulation/entrance-samples.ts",
     "src/liquids/static-sources.json", "src/liquids/assets/basin-backdrops.webp"] : []),
   "src/liquids/mask-codec.ts",
   "src/liquids/materials.ts",
