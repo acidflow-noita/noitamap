@@ -5,6 +5,7 @@ import { portalLinking } from '../portals/startup';
 import { isSpoilerFree } from '../spoiler-free';
 import { MapImageCache } from './map-image-cache';
 import { useParallelPipeline } from './parallel-pipeline';
+import { touchTerrainBudget } from './terrain-frame-cache';
 import { coverDailyCanvas } from './transition-backdrop';
 import type { BakedDziProbeOk } from './baked-dzi-loader';
 import type { MapSurfaces } from './terrain-display';
@@ -356,7 +357,9 @@ function png(canvas: HTMLCanvasElement) {
  * All three image snapshots start in the same task and commit together. */
 export function saveOpeningCamera(viewer: any, world: string, signal: AbortSignal, surfaces: () => MapSurfaces | undefined) {
   const osd = viewer.viewer ?? viewer;
-  if (signal.aborted || !osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
+  // Avoid three simultaneous GPU readbacks and PNG encoders just after a
+  // pinch. The generated world and the separate Daily cache stay available.
+  if (signal.aborted || touchTerrainBudget() || !osd.canvas?.insertBefore || typeof indexedDB === 'undefined') return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let dead = false, saving = false, retry = false, last: string | undefined;
   // A return to an exact position used to read back all three canvases

@@ -59,7 +59,10 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     right: ((Math.max(...result.parallelWorlds) + 1) * result.worldSize - result.worldCenter) * 512,
     top: WORLD_TOP - WORLD_HEIGHT, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
   let disposed = false;
-  const minimumCache = nativeAreaBudget / (size * size);
+  const warmNeighbors = !touchTerrainBudget();
+  // Keep every drawn patch, but retain only 6 MiB of decoded edges on a
+  // phone after leaving the area. Sparse source pixels stay reusable.
+  const minimumCache = warmNeighbors ? nativeAreaBudget / (size * size) : 24;
   let cacheLimit = minimumCache;
   let protectedArt: Promise<ReturnType<typeof createStaticTerrainMask>> | undefined;
   const protect = () => protectedArt ??= masks().then(createStaticTerrainMask);
@@ -202,7 +205,6 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
   const world = result.worldCacheKey;
   const restoring = new Map<string, Promise<void>>();
   const freshWorld = newWorld;
-  const warmNeighbors = !touchTerrainBudget();
   let camera: Bounds | undefined, screen: Bounds | undefined;
   let opacity = 1;
   const easeLate = warmNeighbors && typeof requestAnimationFrame === 'function' &&
@@ -567,7 +569,7 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     },
     setNavigation(enabled: boolean) {
       navigation = enabled;
-      if (enabled) warm();
+      if (enabled && warmNeighbors) warm();
       if (!enabled) {
         clearTimeout(marginTimer);
         screen = camera = preparation = undefined;
@@ -593,7 +595,10 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
       awaitingPaint = false;
       if (!navigation) void prepare(area, ctx.canvas.width, ctx.canvas.height)
         .catch(error => { if (!disposed) console.warn('[Terrain edges] Detail unavailable', error); });
-      if (opacity <= 0) return;
+      if (opacity <= 0) {
+        if (!warmNeighbors) { cacheLimit = minimumCache; trimBitmaps(); }
+        return;
+      }
       const now = arriving.size ? performance.now() : 0;
       for (const [key, time] of arriving) {
         const patch = published.get(key)!;

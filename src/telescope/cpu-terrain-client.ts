@@ -1,4 +1,5 @@
 import { shareWorldKernel } from './world-kernel';
+import { touchTerrainBudget } from './terrain-frame-cache';
 import { serializeTileLayer } from "./tile-layer-cache";
 import {
   TerrainWorkerPool,
@@ -8,14 +9,17 @@ import {
 
 let pool: TerrainWorkerPool | undefined;
 export function sharedCpuTerrainPool(edgeBudget?: number) {
+  // Each lane holds its own terrain inputs. Leave room for the two
+  // parallel-world workers when a pinch first requests detailed edges.
+  const touch = touchTerrainBudget();
   pool ??= new TerrainWorkerPool(
-    terrainWorkerLimit(),
+    touch ? Math.min(2, terrainWorkerLimit()) : terrainWorkerLimit(),
     () =>
       shareWorldKernel(new Worker(new URL("./cpu-terrain-worker.ts", import.meta.url), {
         type: "module",
       })),
   );
-  if (edgeBudget) pool.allowEdgeWorkers(edgeBudget);
+  if (edgeBudget && !touch) pool.allowEdgeWorkers(edgeBudget);
   return pool;
 }
 /** Diagnostic counts for native tests and local profiling; no UI/browser state. */
