@@ -22,5 +22,4 @@ export const materialPreview = requestedView();
 // Keep seed-authored rooms and level surfaces independent of the camera.
 // The finite simulation window can drain a different amount after a pan.
 // Only run it when explicitly comparing the simulation on a capable desktop.
-export const useSeedBasins = supportsGeneratedMaterials && materialPreview !== 'initial';
 export const settleMaterials = materialPreview === 'settled';

@@ -140,6 +140,7 @@ export class PortalGPUOverlay {
       this.resources = null;
     } catch (error) { this.fail(error); }
   };
+  get presentedCamera() { return this.renderedCamera; }
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
     this.lastRequest = this.lastPresented = 0;

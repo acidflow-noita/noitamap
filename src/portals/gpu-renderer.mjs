@@ -1,6 +1,9 @@
 import { collisionFieldFor } from "./runtime/particle-collision.mjs";
 import { GpuGridRenderer, GPU_SHADERS } from './runtime/gpu-grid-renderer.mjs';
 
+const FULL_PORTAL = { core: true, glow: true };
+const PARTICLES_ONLY = { core: false, glow: true };
+
 // The particle shaders include the reviewed collision branch. This final
 // compositor replaces the laboratory's grid layout with actual map geometry.
 export const MAP_COMPOSITE_VERTEX = `#version 300 es
@@ -69,10 +72,11 @@ export class MapGpuRenderer extends GpuGridRenderer {
       this.bind(null,true);
       for(const [key,entry] of entries){
         const sim=entry.simulation,own=entry.steps??steps;
+        const options=entry.portal.coreInBackdrop ? PARTICLES_ONLY : FULL_PORTAL;
         // Each entry catches up to the shared clock; at most 2 steps per frame
         // except for the final replay steps of a portal that just entered.
-        for(let i=0;i<own;i++){sim.step();this.render(sim,key,{core:true,glow:true},true);}
-        if(!own)this.render(sim,key,{core:true,glow:true},false);
+        for(let i=0;i<own;i++){sim.step();this.render(sim,key,options,true);}
+        if(!own)this.render(sim,key,options,false);
         this.composeMap(key,entry.portal,camera,width,height);
       }
     } finally {

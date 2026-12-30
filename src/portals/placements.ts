@@ -1,4 +1,5 @@
 import { NollaPrng } from '../worldgen/nolla';
+import type { BasinPlacements } from '../liquids/basin-placements';
 import data from './placements.json';
 
 export interface PortalPlacement {
@@ -9,6 +10,7 @@ export interface PortalPlacement {
   y: number;
   condition: string;
   phase: number;
+  coreInBackdrop?: boolean;
 }
 export interface PortalSeed {
   seed: number;
@@ -43,10 +45,22 @@ export function preparePortalPlacements(seed: PortalSeed, entrances: PortalInput
   return portals;
 }
 
-export function collectPortals(seed: PortalSeed): PortalPlacement[] {
+const portalId = (entity: string, x: number, y: number) => `${entity}:${x}:${y}`;
+export function collectPortals(seed: PortalSeed, basins?: BasinPlacements): PortalPlacement[] {
   const ready = prepared.get(seed);
-  if (ready) { prepared.delete(seed); return ready; }
-  return scanPortals(seed, Object.values(seed.poisByPW ?? {}));
+  if (ready) prepared.delete(seed);
+  const portals = ready ?? scanPortals(seed, Object.values(seed.poisByPW ?? {}));
+  if (!basins?.size) return portals;
+
+  // Match the attached art's exact marker, including the two-pixel variant
+  // shift. Keep presentation flags off the prepared list shared with markers.
+  const covered = new Set<string>();
+  for (const room of basins.values()) {
+    if (!room) continue;
+    const point = byKey.get(room.key)?.points.find(p => p.entity === 'teleport_liquid_powered');
+    if (point) covered.add(portalId(point.entity, room.x + point.x, room.y + point.y));
+  }
+  return portals.map(p => covered.has(p.id) ? { ...p, coreInBackdrop: true } : p);
 }
 
 /** The existing scene positions are authoritative, including NG+/Nightmare and
@@ -58,7 +72,7 @@ function scanPortals(seed: PortalSeed, groups: PortalInput[][]): PortalPlacement
   const add = (entity: string, x: number, y: number, condition: string) => {
     const effect = entities[entity];
     if (!effect || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    const id = `${entity}:${x}:${y}`;
+    const id = portalId(entity, x, y);
     if (!portals.has(id)) portals.set(id, { id, entity, effect, x, y, condition, phase: phaseFor(`${seed.seed}:${id}`) });
   };
   for (const scenes of Object.values(seed.pixelScenesByPW ?? {})) for (const scene of scenes) {

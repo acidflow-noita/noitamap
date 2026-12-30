@@ -1,15 +1,12 @@
 import type { SceneTileItem } from '../telescope/pixel-scene-tile-source';
-import type { TerrainScene } from '../telescope/terrain-scenes';
-import { basinPlacements, capturedBasin, EMPTY_BASIN } from './basin-placements';
+import { type BasinPlacements, capturedBasin, EMPTY_BASIN } from './basin-placements';
+import { basinArt } from './basin-art';
 import { holyMountains } from './static-sources.json';
 import sheet from './assets/basin-backdrops.webp?inline';
 
 // Shared across reseeds. The small atlas is packed from Regular's own
 // background, with transparency everywhere outside the authored aperture.
-const variants = ['', '_blood', '_oil', '_radioactive', '_lava', '_water'];
-const width = 367, height = 95, stripHeight = 19;
-const depths = holyMountains.depthChunks.filter(depth => depth * 512 <= 12000);
-const offset = stripHeight * depths.length;
+const { width, height, stripHeight, depths, offset, variants } = basinArt;
 const chamber = 'excavationsite/cube_chamber';
 let decoded: Promise<Map<string, ImageBitmap>> | undefined;
 
@@ -17,7 +14,7 @@ async function decode() {
   const image = new Image();
   image.src = sheet;
   await image.decode();
-  if (image.naturalWidth !== width || image.naturalHeight !== offset + height * variants.length + 1)
+  if (image.naturalWidth !== width || image.naturalHeight !== basinArt.sheetHeight)
     throw new Error('Unexpected basin sheet dimensions');
   const bitmaps = new Map<string, ImageBitmap>();
   await Promise.all([
@@ -36,16 +33,16 @@ export function prewarmBasinArt() {
 
 /** One plan drives the underlay and the material query. Attach before
  * terrain so spills, snow, and other generated details always win. */
-export async function basinBackdrops(rooms: readonly TerrainScene[], pixels: Uint32Array, worlds: readonly number[]) {
-  const placements = basinPlacements(rooms);
+export async function basinBackdrops(placements: BasinPlacements, pixels: Uint32Array, worlds: readonly number[]) {
   const items: SceneTileItem[] = [];
   for (const room of placements.values()) {
     if (!room) continue;
     if (capturedBasin(room) !== EMPTY_BASIN) {
       const depth = (room.y - holyMountains.offsetY) / 512;
       items.push({ osdX: room.x + 73, osdY: room.y + 21, w: width, h: stripHeight, sceneKey: 'dry/' + depth });
-    } else if (room.key === EMPTY_BASIN) continue;
-    items.push({ osdX: room.x + 73, osdY: room.y + 25, w: width, h: height, sceneKey: room.key });
+    }
+    // Even an empty basin owns one stationary ring at the dry spawn point.
+    items.push({ osdX: room.x + basinArt.x, osdY: room.y + basinArt.y, w: width, h: height, sceneKey: room.key });
   }
   // Cube chamber's submerged skull marker leaves a two-texel remnant in
   // the capture. Anchor its clean sample to the biome, across every PW.

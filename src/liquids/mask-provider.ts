@@ -176,6 +176,31 @@ function needsStaticMask({ x, y, width, height }: MaskBounds) {
 const staticMask = { url: new URL('./assets/static-mask.bin.gz', import.meta.url).href,
   bytes: staticAsset.bytes, sha256: staticAsset.sha256 };
 
+// Replace only the upper stamp on the historical mask, before clipping
+// against foreground terrain. Daily and touch can do this without decoding
+// a material grid or reading pixels back from the canvas. The five wet
+// altar stamps have the same row spans, including the partial first row.
+function applySeedBasins(rooms: BasinPlacements, bounds: MaskBounds, pixels: Uint8Array) {
+  for (const room of rooms.values()) {
+    if (!room) continue;
+    const x = room.x - bounds.x, y = room.y - bounds.y;
+    if (x + 440 <= 0 || x + 73 >= bounds.width || y + 120 <= 0 || y + 21 >= bounds.height) continue;
+    const wet = room.key !== EMPTY_BASIN;
+    for (let row = Math.max(21, -y); row < Math.min(120, bounds.height - y); row++) {
+      const start = (row + y) * bounds.width;
+      if (row < 40) {
+        // Old settled drops could reach four rows above the actual surface.
+        pixels.fill(0, start + Math.max(0, x + 73), start + Math.min(bounds.width, x + 440));
+        if (!wet || row < 25) continue;
+      }
+      const inset = row <= 50 ? (row === 43 || row === 47 ? 147 : 149) : 145 + 2 * Math.max(0, row - 81);
+      const left = Math.max(0, x + (row === 25 ? 257 : row < 40 ? 73 : inset));
+      const right = Math.min(bounds.width, x + (row < 40 ? 440 : 526 - inset));
+      if (left < right) pixels.fill(wet ? 255 : 0, start + left, start + right);
+    }
+  }
+}
+
 function merge(target: Uint8Array, source: Uint8Array) {
   // Complete worker/window buffers, one bitwise union per four pixels.
   const words = source.length >>> 2;
@@ -324,9 +349,10 @@ export class LiquidMaskProvider {
       signal.throwIfAborted();
       if (this.destroyed) return null;
       this.loaded.add(asset.url);
-      if (asset === staticMask && this.inputs.generated) this.live?.clipCaptured(bounds, pixels);
       if (asset === staticMask && baked.length)
         clearCapturedFluids(pixels, bounds, baked.filter(p => !p.liquidMask?.preservesCapturedFluids));
+      if (asset === staticMask && this.inputs.liveBasins) applySeedBasins(this.inputs.liveBasins, bounds, pixels);
+      if (asset === staticMask && this.inputs.generated) this.live?.clipCaptured(bounds, pixels);
       if (extra) merge(extra, pixels);
       else extra = pixels;
     }

@@ -42,6 +42,7 @@ const fallbackVersion = typeof document !== 'undefined'
 
 const validVersion = /^[A-Za-z0-9_.:-]{1,128}$/;
 export const isRegularBackground = (version?: string | null) => !!version && /^regular-bg-v1-\d+$/.test(version);
+const regularStamp = (version: string) => Number(version.slice('regular-bg-v1-'.length));
 
 /** Used only to revalidate a provisional tile URL. Never publish this hint
  * or substitute it for a stored version or the live version check. */
@@ -66,9 +67,10 @@ export function getCachedMapVersions(mapName: MapName, unconfirmed?: Set<string>
     // Unversioned captures still validate each provisional tile with the
     // server. A stamp from a previous deployment cannot make it permanent.
     let version = versionHint === null ? undefined : confirmedMapVersion(origin);
-    // The original year-cached black captures have a numeric stamp. On the
-    // first visit after migration, revalidate the published URL immediately.
-    if (mapName === 'dynamic-main-branch' && isRegularBackground(versionHint) && version && /^\d+$/.test(version))
+    // Skip retired captures immediately on upgrade. Never downgrade a newer
+    // cached background if this viewer still has an older publication hint.
+    if (mapName === 'dynamic-main-branch' && versionHint && isRegularBackground(versionHint) && version &&
+        (/^\d+$/.test(version) || (isRegularBackground(version) && regularStamp(version) < regularStamp(versionHint))))
       version = undefined;
     if (!version) unconfirmed?.add(origin);
     return [origin, version ?? fallbackVersion];

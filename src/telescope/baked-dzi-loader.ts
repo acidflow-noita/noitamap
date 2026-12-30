@@ -62,6 +62,8 @@ const priorBodies = new WeakMap<BakedDziPlacement, Array<PixelPoint & { w: numbe
  */
 export interface BakedDziPlacement {
   pw: number;
+  /** The verified Regular bake already supplies its upper basins and portal centers. */
+  basinVersion?: number;
   /** Legacy (pre-merge bakes had one DZI per heaven/main/hell slot). Merged
    *  per-world DZIs span all three slots and omit it. */
   pvt?: number;
@@ -141,6 +143,7 @@ interface PerWorldManifestRegion {
 }
 interface PerWorldManifest {
   seed: number;
+  basinVersion?: number;
   placementVersion?: number;
   gameMode?: string;
   ngPlus?: number;
@@ -382,6 +385,8 @@ export async function probeBakedDZIs(
     for (const r of m.regions) {
       placements.push({
         pw: r.pw,
+        ...(!ngPlus && prefix !== 'nightmare' && m.baked && m.basinVersion != null &&
+          { basinVersion: m.basinVersion }),
         ...(neutralMoons ? { neutralMoons: true as const } : {}),
         pvt: r.pvt,
         dziUrl: `${origin}/${r.dzi}`,

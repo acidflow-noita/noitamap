@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import Flatbush from 'flatbush';
 import { isRepeatedTempleTemplate } from '../src/telescope/terrain-policy';
 import { templeShopShelves } from '../src/telescope/temple-shop-shelves';
+import { basinPlacements } from '../src/liquids/basin-placements';
+import { BASIN_VERSION } from '../src/liquids/basin-art';
 
 function barrier() {
   let resolve!: () => void;
@@ -14,7 +16,7 @@ function barrier() {
 /** Run the bridge's actual orchestration without booting its browser UI imports. */
 function bridgeLifecycle(dependencies: Record<string, unknown>) {
   dependencies = {
-    useSeedBasins: false, settleMaterials: false, materialPreview: undefined, capturedWaterMap: () => null,
+    basinPlacements, BASIN_VERSION, settleMaterials: false, materialPreview: undefined, capturedWaterMap: () => null,
     pixelSceneConfig: { enabled: true, categories: { temple: true }, layers: { background: true, visual: true } },
     templeShopShelves, addSeedBackdrops: async () => {},
     prepareVisibleSuns: () => undefined, getActiveSunUnlocks: () => [],
@@ -224,7 +226,7 @@ describe('terrain before live POIs', () => {
     await f.calls[0][9];
     f.calls[0][6]();
     await opening;
-    expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, f.result, ['sun', 'dark_sun'], true, previews);
+    expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, f.result, ['sun', 'dark_sun'], true, previews, undefined);
   });
 
   it('removes only seed-owned layers on a regular reseed, including a baked layer still attaching', () => {
@@ -653,7 +655,7 @@ describe('same-seed marker request ownership', () => {
     expect(f.window.dispatchEvent).not.toHaveBeenCalled();
     expect(f.installClickHandler).toHaveBeenCalledOnce();
     expect(f.bridge.markers().result).toBe(f.result);
-    expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, initial, ['sun', 'dark_sun'], true, undefined);
+    expect(f.installPortalAnimations).toHaveBeenCalledExactlyOnceWith(f.viewer, initial, ['sun', 'dark_sun'], true, undefined, undefined);
     expect(f.installLiquidWobble).toHaveBeenCalledOnce();
     expect(f.viewer.world.removeItem).toHaveBeenCalledWith(f.oldImage);
   });

@@ -21,7 +21,9 @@ import * as bootstrap from "../bootstrap";
 import { clearPortalAnimations, installPortalAnimations, prepareVisibleSuns } from "../portals";
 import { clearLiquidWobble, installLiquidWobble, prepareLiquidOpening } from "../liquids";
 import type { LiquidMaskInputs } from "../liquids/mask-provider";
-import { materialPreview, settleMaterials, useSeedBasins } from '../liquids/simulation/mode';
+import { materialPreview, settleMaterials } from '../liquids/simulation/mode';
+import { basinPlacements, type BasinPlacements } from '../liquids/basin-placements';
+import { BASIN_VERSION } from '../liquids/basin-art';
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
 import { capturedWaterMap } from "../liquids/capture-identity";
 import { labFloors } from "../liquids/lab-floor";
@@ -426,7 +428,7 @@ export function prewarmMapPresentation(gameMode = "normal", capturedBackground =
     ...(instant ? [] : [getScenePngIndex()]),
     ...(gameMode === "normal" && !capturedBackground ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
     ...(useRenderPerfGeneration() ? [prepareScenePixelInputs()] : []),
-    ...(instant && useSeedBasins && gameMode === 'normal'
+    ...(instant && gameMode === 'normal'
       ? [import('../liquids/basin-backdrops').then(api => api.prewarmBasinArt())] : []),
     ...(instant ? [loadInstantTerrain(), primeEntranceBackdrops(),
       sceneTiles(), sceneEdges()] : [])]);
@@ -2485,7 +2487,8 @@ async function buildSceneBitmaps(
   }
 }
 
-async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: ReturnType<typeof import('./pixel-scene-tile-source').createPixelSceneTileSource>) {
+async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: ReturnType<typeof import('./pixel-scene-tile-source').createPixelSceneTileSource>,
+  belowBaked = false) {
   // Both the backdrop and the foreground must finish attaching in paint order.
   await new Promise<void>((resolve, reject) => viewer.addTiledImage({
     tileSource: tiles.source, x: tiles.originX, y: tiles.originY, width: tiles.width,
@@ -2493,7 +2496,22 @@ async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: 
     success: ({ item }: any) => {
       if (currentGenerationId !== generationId) {
         try { viewer.world.removeItem(item); } catch { /* The old viewer may already be closed. */ }
-      } else dynamicTiledImages.add(item);
+      } else {
+        if (belowBaked) {
+          // The Daily shortcut can already have attached the terrain. Keep
+          // the legacy basin repair under it even during the DZI open callback.
+          const world = viewer.world;
+          for (let i = 0; i < world.getItemCount(); i++) {
+            const other = world.getItemAt(i);
+            if (other === item) break;
+            if (other.source?.__bakedDzi || (typeof other.source?.tilesUrl === 'string' && isDynamicSeedItem(other))) {
+              world.setItemIndex(item, i);
+              break;
+            }
+          }
+        }
+        dynamicTiledImages.add(item);
+      }
       resolve();
     },
   }));
@@ -2502,8 +2520,8 @@ async function attachSceneTiles(viewer: OSDViewer, generationId: number, tiles: 
 type BasinLayer = Awaited<ReturnType<typeof import('../liquids/basin-backdrops').basinBackdrops>>;
 
 async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number, canDraw?: () => boolean,
-  basins?: Promise<BasinLayer>) {
-  const pieces = minesEntranceScenes(result, true);
+  basins?: Promise<BasinLayer>, belowBaked = false) {
+  const pieces = belowBaked ? [] : minesEntranceScenes(result, true);
   if (!pieces.length && !basins) return;
   const module = sceneTiles();
   const bitmapByKey = new Map<string, ImageBitmap>();
@@ -2541,8 +2559,12 @@ async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, gen
     if (!items.length) { release(); return; }
     const tiles = createPixelSceneTileSource({ items, bitmapByKey, generationId, maxCacheBytes: 4 * 1024 * 1024,
       releaseBitmaps: release, canDraw, entranceBackdrop: !!canDraw });
+    // Daily has no instant terrain layer to install the direct Canvas path.
+    // Draw the authored crops at viewport resolution, without a temporary
+    // low-resolution OSD pyramid underneath the already visible terrain.
+    installViewportLayerDrawing(viewer, tiles.source);
     tiles.source.getTileUrl = (level: number, x: number, y: number) => `mines-backdrop://${generationId}/${level}/${x}/${y}`;
-    await attachSceneTiles(viewer, generationId, tiles);
+    await attachSceneTiles(viewer, generationId, tiles, belowBaked);
     return layer?.placements;
   } catch (error) { release(); throw error; }
 }
@@ -5322,14 +5344,30 @@ export async function renderGenerationResult(
     }
   }
 
-  // Share the entrance layer and its first-draw barrier. If the artwork
-  // cannot be decoded, keep the original capture and its collision map.
-  const seedBasins = keepBiomeBackgrounds && useInstantTerrain && useSeedBasins && !bakedDecorations &&
-    pixelSceneConfig.enabled && pixelSceneConfig.layers.background && pixelSceneConfig.categories.temple &&
-    capturedWaterMap(result) === 'dynamic-main-branch'
-    ? import('../liquids/basin-backdrops').then(({ basinBackdrops }) =>
-      basinBackdrops(selection?.captured ?? Object.values(result.pixelScenesByPW).flat(),
-        result.biomeData.pixels, result.parallelWorlds)).catch(() => undefined) : undefined;
+  // Static geometry has no upper liquids or portal centers. Every Regular
+  // path needs the seed art, including touch devices without a material worker.
+  // New Daily tiles already own this layer and don't need the browser atlas.
+  let bakedBasins: BasinPlacements | undefined;
+  let seedBasins: Promise<BasinLayer> | undefined;
+  if ((keepBiomeBackgrounds || bakedDZIs?.length) && capturedWaterMap(result) === 'dynamic-main-branch') {
+    const rooms = basinPlacements(selection?.captured ?? Object.values(result.pixelScenesByPW).flat());
+    if (bakedDZIs?.length) {
+      const supplied = new Set(bakedDZIs.filter(p => p.basinVersion === BASIN_VERSION).map(p => p.pw));
+      if (supplied.size) {
+        bakedBasins = new Map();
+        for (const [id, room] of rooms) if (room && supplied.has(Math.floor(room.x / (result.worldSize * 512) + 0.5))) {
+          bakedBasins.set(id, room);
+          rooms.delete(id);
+        }
+      }
+    }
+    if (rooms.size && pixelSceneConfig.enabled && pixelSceneConfig.layers.background && pixelSceneConfig.categories.temple)
+      seedBasins = import('../liquids/basin-backdrops').then(({ basinBackdrops }) =>
+        basinBackdrops(rooms, result.biomeData.pixels, result.parallelWorlds)).catch(error => {
+          console.warn('[OSD Bridge] Basin artwork unavailable', error);
+          return undefined;
+        });
+  }
 
   // Add biome backgrounds as the bottom-most new layer.
   // Skipped when baked DZIs will replace them — the baked tiles already
@@ -5351,9 +5389,11 @@ export async function renderGenerationResult(
   } else if (keepBiomeBackgrounds && !(viewer.viewer ?? viewer).__regularBackground) {
     addBiomeBgToOSD(viewer);
   }
-  const liveBasins = keepBiomeBackgrounds && pixelSceneConfig.enabled && pixelSceneConfig.layers.background
-    ? await addSeedBackdrops(viewer, result, generationId, useInstantTerrain ? canDrawScenes : undefined, seedBasins)
+  const attachedBasins = (keepBiomeBackgrounds || seedBasins) && pixelSceneConfig.enabled && pixelSceneConfig.layers.background
+    ? await addSeedBackdrops(viewer, result, generationId, useInstantTerrain ? canDrawScenes : undefined, seedBasins, !!bakedDZIs?.length)
     : undefined;
+  const liveBasins = bakedBasins ?? attachedBasins;
+  if (bakedBasins && attachedBasins) for (const [id, room] of attachedBasins) bakedBasins.set(id, room);
   if (currentGenerationId !== generationId) return;
 
   // Correct the captured base beneath both live terrain and archived Daily
@@ -5719,7 +5759,7 @@ export async function renderGenerationResult(
     }
     if (currentGenerationId !== generationId) return;
 
-    installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons, previews);
+    installPortalAnimations(viewer, result, getActiveSunUnlocks(), neutralMoons, previews, liveBasins);
     if (!awaitingTerrainDraw) liquidInputs.generated = undefined;
     installLiquidWobble(viewer, liquidInputs, liquidOpening);
 
