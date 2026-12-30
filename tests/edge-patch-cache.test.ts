@@ -274,7 +274,9 @@ it('warms a bounded margin only after first paint and promotes it synchronously 
   expect(detail.hasVisibleDetail(adjacent, 1)).toBe(true);
   for (const left of [-3.5, 0, 86, 255, 256.5]) {
     const view = { left, top: 0, right: left + 4352, bottom: 2048 };
-    expect(edgeDetailWeight(view, 1600, 900)).toBe(1);
+    expect(edgeDetailWeight(view, 1600, 900)).toBe(0);
+    expect(edgeDetailWeight(view, 2176, 1024)).toBe(.5);
+    expect(edgeDetailWeight(view, 3200, 1800)).toBe(1);
     expect(edgeDetailWeight(view, 1600, 900, undefined, false)).toBe(.5);
   }
   await vi.advanceTimersByTimeAsync(500);

@@ -12,8 +12,8 @@ import type { MapSurfaces } from './terrain-display';
 
 export function openingKey(world: string) {
   const query = new URLSearchParams(window.location.search);
-  // Earlier snapshots could include a floating outline after powder moved.
-  return JSON.stringify([world, 'edges-v3', isSkipCreatures(), isSpoilerFree(),
+  // Earlier snapshots show full-strength edge stamps on downsampled terrain.
+  return JSON.stringify([world, 'edges-v4', isSkipCreatures(), isSpoilerFree(),
     query.get('sun'), query.get('weatherAt'), settleMaterials]);
 }
 

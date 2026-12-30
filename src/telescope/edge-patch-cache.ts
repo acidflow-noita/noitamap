@@ -9,9 +9,9 @@ export const edgeSize = 256;
 export const nativeAreaBudget = 512 * 128 * 128;
 const worldBand = { left: -Infinity, top: WORLD_TOP - WORLD_HEIGHT, right: Infinity, bottom: WORLD_TOP + 2 * WORLD_HEIGHT };
 
-/** Stay independent of tile alignment. In a desktop view a world pixel
- * can still cover most of a display pixel well past the old area limit.
- * Keep those stamps opaque, then fade over a range of linear zoom scales. */
+/** Fade the one-pixel edge texture by its footprint on the actual canvas.
+ * A world-area limit alone leaves full-strength snow speckles on smaller
+ * screens. Keep the separate cost ceiling for very large displays. */
 export function edgeDetailWeight(area: EdgeBounds, width: number, height: number, bounds = worldBand,
   wide = !touchTerrainBudget()) {
   const w = Math.min(bounds.right, area.right) - Math.max(bounds.left, area.left);
@@ -22,11 +22,14 @@ export function edgeDetailWeight(area: EdgeBounds, width: number, height: number
     const full = Math.max(nativeAreaBudget, width * height);
     return Math.max(0, Math.min(1, (1.125 - pixels / full) * 8));
   }
+  const pitch = Math.max(w / width, h / height);
+  if (!(pitch < 2.5)) return 0;
   const full = Math.max(2 * nativeAreaBudget, width * height);
   const end = Math.max(6 * nativeAreaBudget, 1.125 * full);
-  if (pixels <= full) return 1;
   if (pixels >= end) return 0;
-  const t = (Math.sqrt(end) - Math.sqrt(pixels)) / (Math.sqrt(end) - Math.sqrt(full));
+  const budget = pixels <= full ? 1 :
+    (Math.sqrt(end) - Math.sqrt(pixels)) / (Math.sqrt(end) - Math.sqrt(full));
+  const t = Math.min(budget, 2.5 - pitch);
   return t * t * (3 - 2 * t);
 }
 
