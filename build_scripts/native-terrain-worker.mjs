@@ -1,7 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { saveCore, makeParent, writeOverlap, atomicWrite } from "./terrain-pyramid.mjs";
+import { saveCore, makeParent, writeOverlap, TILE } from "./terrain-pyramid.mjs";
 import { pathToFileURL } from "node:url";
 import { deserialize, serialize } from "node:v8";
 import sharp from "sharp";
@@ -28,7 +28,7 @@ try {
   } else {
     const api = await import(pathToFileURL(workerData.entry).href);
     if (workerData.role === "prepare") {
-      const snapshot = await api.prepareBake(workerData.seed, workerData.mode, workerData.archivedSkyStartedAt, workerData.powders);
+      const snapshot = await api.prepareBake(workerData.seed, workerData.mode, workerData.archivedSkyStartedAt, workerData.powders, workerData.basins);
       await env.waitImages();
       env.restoreProcess();
       let patchSelection;
@@ -73,6 +73,41 @@ try {
       const renderer = snapshot ? await api.openBakeRenderer(snapshot, workerData.backend || "cpu") : null;
       env.restoreProcess();
       sharp.concurrency(1);
+      // The uppermost 15 pixels cross into the chunk above the altar.
+      // Index both tile origins so all other jobs skip the atlas entirely.
+      const basins = snapshot?.basins, byRow = new Map();
+      for (const room of basins?.rooms ?? []) {
+        for (let y = Math.floor(room.y / TILE) * TILE; y < room.y + basins.height; y += TILE) {
+          if (!byRow.has(y)) byRow.set(y, []);
+          byRow.get(y).push(room);
+        }
+      }
+      let atlas;
+      async function underlay(pixels, job, room) {
+        const { width, height, sheetHeight } = basins;
+        if (!atlas) {
+          const file = resolve(workerData.root, "src/liquids/assets/basin-backdrops.webp");
+          const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+          if (info.width !== width || info.height !== sheetHeight || info.channels !== 4)
+            throw Error("Unexpected basin sheet dimensions");
+          atlas = data;
+        }
+        // Keep the terrain and settled powders in front of the atlas.
+        const x0 = Math.max(room.x, job.x), x1 = Math.min(room.x + width, job.x + job.width);
+        const y0 = Math.max(room.y, job.y), y1 = Math.min(room.y + height, job.y + job.height);
+        for (let y = y0; y < y1; y++) {
+          let s = ((room.sourceY + y - room.y) * width + x0 - room.x) * 4;
+          let d = ((y - job.y) * job.width + x0 - job.x) * 4;
+          for (let x = x0; x < x1; x++, s += 4, d += 4) {
+            const a = pixels[d + 3], wa = atlas[s + 3] * (255 - a);
+            if (!wa) continue;
+            const total = a * 255 + wa;
+            for (let c = 0; c < 3; c++)
+              pixels[d + c] = Math.round((pixels[d + c] * a * 255 + atlas[s + c] * wa) / total);
+            pixels[d + 3] = Math.round(total / 255);
+          }
+        }
+      }
       const decorCache = new Map();
       async function decorate(pixels, job) {
         if (!snapshot?.decor) return pixels;
@@ -139,10 +174,13 @@ try {
           }
           if (job.kind === "render") {
             await renderer.prepareTile?.(job.x, job.y, job.width, job.height);
-            const pixels = await decorate(
-              renderer.render(job.x, job.y, job.width, job.height),
-              job,
-            );
+            const pixels = renderer.render(job.x, job.y, job.width, job.height);
+            const rooms = job.height === TILE && job.y % TILE === 0 ? byRow.get(job.y) : basins?.rooms;
+            if (rooms) for (const room of rooms)
+              if (room.x < job.x + job.width && room.x + basins.width > job.x &&
+                  room.y < job.y + job.height && room.y + basins.height > job.y)
+                await underlay(pixels, job, room);
+            await decorate(pixels, job);
             await saveCore(job.path, pixels, job.width, job.height);
           } else if (job.kind === "parent") await makeParent(job);
           else if (job.kind === "overlap") await writeOverlap(job);

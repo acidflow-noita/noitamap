@@ -3,6 +3,9 @@ import { captureWorlds } from "./world-coverage";
 import { serializeTileLayer, restoreTileLayer } from "./tile-layer-cache";
 import { setFullPixelTerrainForBake } from "../renderer_settings";
 import { prepareTerrainPlane } from "./terrain-planes";
+import { BASIN_VERSION, basinArt } from "../liquids/basin-art";
+import { basinPlacements, EMPTY_BASIN } from "../liquids/basin-placements";
+import type { TerrainScene } from "./terrain-scenes";
 import {
   TERRAIN_VERSION,
   WORLD_TOP,
@@ -10,10 +13,24 @@ import {
   type VerticalPlane,
 } from "./terrain-metadata";
 
+// The neutral Regular capture has neither a ring nor an upper liquid.
+// Keep only source rectangles in the snapshot, including the dry variant.
+function prepareBasins(scenes: TerrainScene[]) {
+  const { width, height, sheetHeight, variants, offset } = basinArt;
+  const rooms = [];
+  for (const room of basinPlacements(scenes).values()) {
+    if (!room) continue;
+    const index = variants.findIndex(suffix => EMPTY_BASIN + suffix === room.key);
+    if (index < 0) throw new Error("Missing basin artwork for " + room.key);
+    rooms.push({ x: room.x + basinArt.x, y: room.y + basinArt.y, sourceY: offset + index * height });
+  }
+  return { version: BASIN_VERSION, width, height, sheetHeight, rooms };
+}
+
 /** Exactly one seed/POI generation. Main and vertical terrain data are exported
  * read-only to all native renderer workers rather than regenerated per tile. */
 export async function prepareBake(seed: number, mode: "regular" | "nightmare" | "ng-plus" | "classic" = "regular",
-  skyStartedAt?: number, powders = mode === "regular") {
+  skyStartedAt?: number, powders = mode === "regular", basins = mode === "regular") {
   // Offline baking must select the full generation fork explicitly. Browser
   // preferences (including old saved opt-ins) no longer control this mode.
   setFullPixelTerrainForBake(true);
@@ -47,13 +64,14 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
   const { prepareDecorationExport, prepareTerrainSceneData } =
     await import("./telescope-osd-bridge");
   const sceneData = await prepareTerrainSceneData(generation);
+  const captured = Object.values(generation.pixelScenesByPW).flat();
   // Captured rooms are missing from the worker's scene catalogue. Retain only
   // verified static cells along their top edge for the material pass.
   let powderRoofs: (Uint8Array | undefined)[] | undefined;
   if (powders) {
     const { templeRoofs } = await import('../liquids/simulation/temple-roofs');
     const { ensurePixelSceneData } = await import('./scene-inputs');
-    const roof = templeRoofs({ seed, scenes: [], captured: Object.values(generation.pixelScenesByPW).flat(),
+    const roof = templeRoofs({ seed, scenes: [], captured,
       loadScene: key => ensurePixelSceneData(key, { art: false }) });
     powderRoofs = await Promise.all((sceneData.staticMasks ?? []).map(roof));
   }
@@ -78,6 +96,7 @@ export async function prepareBake(seed: number, mode: "regular" | "nightmare" | 
     version: TERRAIN_VERSION,
     powders,
     powderRoofs,
+    basins: basins && mode === "regular" ? prepareBasins(captured) : undefined,
     planes,
     sceneData,
     metadata,

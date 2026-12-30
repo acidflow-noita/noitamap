@@ -64,6 +64,7 @@ const baseline = args["patch-from"] ? resolve(String(args["patch-from"])) : null
 if (!baseline && (args["patch-scope"] || args["patch-slot"])) throw Error("Missing --patch-from");
 let scope, calendarTime, archivedSkyStartedAt;
 let powders = mode === "regular" && backend === "cpu";
+let basins = mode === "regular";
 if (baseline) {
   if (!args.seed || !args["patch-scope"] || args.world || args["prepare-only"] || backend !== "cpu")
     throw Error("A patch needs --seed, --patch-from and --patch-scope with the CPU renderer");
@@ -74,6 +75,7 @@ if (baseline) {
   // chunks. Old tile pyramids have no powder pass outside the patch.
   const archived = JSON.parse(await readFile(resolve(baseline, "middle/manifest.json"), "utf8"));
   powders &&= archived.powderVersion === 1;
+  basins &&= !!archived.basinVersion;
   const { calendar, skyStartedAt } = JSON.parse(await readFile(resolve(baseline, "middle/generation.json"), "utf8"));
   const fields = ["year", "month", "day", "hour", "minute", "second"];
   if (!fields.every(k => Number.isInteger(calendar?.[k]))) throw Error("Archive lacks its original generator calendar; use a full bake");
@@ -171,7 +173,7 @@ async function prepare() {
   log(`preparing seed ${seed} once (no browser/GPU)`);
   return new Promise((resolveResult, reject) => {
     const worker = new Worker(workerFile, {
-      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot, powders, calendarTime, archivedSkyStartedAt, patchScope: scope },
+      workerData: { role: "prepare", root, bundle, entry, seed, mode, snapshot, powders, basins, calendarTime, archivedSkyStartedAt, patchScope: scope },
     });
     let settled = false;
     const fail = (error) => {
@@ -196,6 +198,7 @@ async function prepare() {
 }
 const fingerprint = createHash("sha256");
 fingerprint.update(powders ? "settled-powders-v1" : "raw-powders");
+fingerprint.update(basins ? "seed-basins" : "no-basins");
 for (const directory of [
   "src/telescope",
   "src/telescope/starting-equipment",
@@ -213,6 +216,8 @@ for (const directory of [
 }
 for (const file of [
   "src/report-inventory.ts",
+  ...(basins ? ["src/liquids/basin-art.ts", "src/liquids/basin-placements.ts",
+    "src/liquids/static-sources.json", "src/liquids/assets/basin-backdrops.webp"] : []),
   "src/liquids/mask-codec.ts",
   "src/liquids/materials.ts",
   "src/liquids/simulation/powder.ts",
@@ -262,7 +267,8 @@ log(
 metrics.preparationMs = Date.now() - preparationStart;
 const data = deserialize(await readFile(snapshot));
 const gameMode = mode === "nightmare" ? "nightmare" : "normal", ngPlus = mode === "ng-plus" ? 1 : 0;
-if (data.seed !== seed || data.powders !== powders || (data.metadata.gameMode ?? "normal") !== gameMode || data.metadata.ngPlus !== ngPlus)
+if (data.seed !== seed || data.powders !== powders || !!data.basins !== basins ||
+    (data.metadata.gameMode ?? "normal") !== gameMode || data.metadata.ngPlus !== ngPlus)
   throw new Error("Prepared generation mode or seed mismatch");
 // A checkpoint is usable only when its report metadata can be published for
 // every requested world. This also validates --prepare-only output.
@@ -293,7 +299,8 @@ if (!baseline && selected.length === 3) {
           await readFile(resolve(out, world, "manifest.json"), "utf8"),
         );
         if (!m.complete || m.renderId !== renderId || m.reportInventoryVersion !== REPORT_INVENTORY_VERSION ||
-            m.moonLayerVersion !== MOON_LAYER_VERSION || m.placementVersion !== BAKED_PLACEMENT_VERSION)
+            m.moonLayerVersion !== MOON_LAYER_VERSION || m.placementVersion !== BAKED_PLACEMENT_VERSION ||
+            m.basinVersion !== data.basins?.version)
           return false;
         if (world === "middle" &&
             (m.skyOverviewVersion !== skyOverviewVersion || !await completeFile(resolve(out, world, bakedSkyOverviewName(seed, m.skyStartedAt))))) return false;
@@ -621,6 +628,7 @@ try {
       placementVersion: BAKED_PLACEMENT_VERSION,
       renderBackend: backend,
       ...(powders && { powderVersion: 1 }),
+      ...(data.basins && { basinVersion: data.basins.version }),
       reportInventoryVersion: REPORT_INVENTORY_VERSION,
       moonLayerVersion: MOON_LAYER_VERSION,
       skyStartedAt,

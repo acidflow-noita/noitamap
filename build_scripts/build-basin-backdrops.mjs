@@ -1,4 +1,5 @@
-// Rebuild from a local copy of the project's Regular background DZI.
+// Rebuild from the original December 15 Regular captures. They contain the
+// stationary portal sprites and wet variants absent from the neutral DZI.
 // Usage: node build_scripts/build-basin-backdrops.mjs <root>  (root/middle/17/32_64.webp, etc.)
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -12,6 +13,8 @@ async function pixels(file, w, h) {
   return (x, y) => data.readUInt32BE((y * w + x) * 4);
 }
 const tile = (world, x, y) => pixels(join(root, world, '17', x + '_' + y + '.webp'), 516, 516);
+if ((await tile('middle', 32, 64))(266, 27) === (await tile('middle', 33, 64))(266, 27))
+  throw new Error('Expected the original Regular capture with distinct dry and blood basins');
 // One clean example per variant from static-sources.json. Include only the
 // aperture. All six rooms share the walls, the lower cup and the altar.
 const samples = [['middle',32,64], ['middle',33,64], ['middle',36,64],
