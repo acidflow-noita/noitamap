@@ -149,10 +149,40 @@ function density(): number {
   return OpenSeadragon.pixelDensityRatio || globalThis.devicePixelRatio || 1;
 }
 
+/** A WebGL canvas resize can wait for every outstanding GPU draw. Keep its
+ * dimensions fixed through a pinch. Only the world origin and sample stride
+ * change. The other OSD layers still use the device's full resolution. */
+export function touchTerrainGrid(visible: ViewportTerrainBounds, screen: { x: number; y: number }, dpr: number) {
+  if (!(screen.x > 0 && screen.y > 0)) return;
+  const ratio = Math.min(2, dpr, Math.sqrt(1_228_800 / (screen.x * screen.y)));
+  // Leave room for a drag and for rounding both edges to world pixels.
+  const dimension = (n: number) => Math.min(4096, Math.ceil((n * ratio * 1.16 + 1) / 32) * 32);
+  const pixelWidth = dimension(screen.x), pixelHeight = dimension(screen.y);
+  const pitch = Math.max(1, visible.width / Math.min(screen.x * ratio, pixelWidth - 1),
+    visible.height / Math.min(screen.y * ratio, pixelHeight - 1));
+  return { pixelWidth, pixelHeight, scale: 2 ** Math.ceil(Math.log2(pitch)) };
+}
+
+function padTouchTerrain(area: InstantTerrainViewportPlan, grid: NonNullable<ReturnType<typeof touchTerrainGrid>>,
+  bounds: ViewportTerrainBounds): InstantTerrainViewportPlan {
+  const { scale } = area;
+  const axis = (start: number, length: number, from: number, span: number, capacity: number) => {
+    const low = Math.floor(from / scale), high = Math.ceil((from + span) / scale);
+    const size = Math.min(capacity, high - low);
+    const origin = Math.max(low, Math.min(high - size, start / scale - Math.floor((size - length) / 2)));
+    return { start: origin * scale, size };
+  };
+  const x = axis(area.x, area.pixelWidth, bounds.x, bounds.width, grid.pixelWidth);
+  const y = axis(area.y, area.pixelHeight, bounds.y, bounds.height, grid.pixelHeight);
+  return { x: x.start, y: y.start, width: x.size * scale, height: y.size * scale,
+    scale, pixelWidth: x.size, pixelHeight: y.size };
+}
+
 export function planInstantTerrainViewport(viewport: any, bounds: ViewportTerrainBounds, current = true): InstantTerrainViewportPlan | null {
   const area = viewport.getBounds(current);
   const visible = area.getBoundingBox?.() ?? area;
-  return planArea(visible, bounds, terrainViewportScale(viewport, current));
+  const grid = touchTerrainBudget() ? touchTerrainGrid(visible, viewport.getContainerSize(), density()) : undefined;
+  return planArea(visible, bounds, grid?.scale ?? terrainViewportScale(viewport, current));
 }
 
 function planArea(visible: ViewportTerrainBounds, bounds: ViewportTerrainBounds, scale: number): InstantTerrainViewportPlan | null {
@@ -563,7 +593,7 @@ export function createInstantTerrainViewport(options: {
   let openingTimer: ReturnType<typeof setTimeout> | undefined;
   function scheduleSave() {
     // Direct cameras save the complete set of resting surfaces together.
-    if (directOpening || !options.saveRestingFrame || signal.aborted || !painted) return;
+    if (touchBudget || directOpening || !options.saveRestingFrame || signal.aborted || !painted) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { captureNext = true; osd.forceRedraw?.(); }, 140);
   }
@@ -768,7 +798,7 @@ export function createInstantTerrainViewport(options: {
     // boundary. Only bridge one level, and only with this seed's valid data.
     // Native frames always win; distant overviews never become giant squares.
     const ratio = density();
-    const maxScale = painted && target ? terrainTransitionScale(viewport) : target;
+    const maxScale = painted && target ? Math.max(target, terrainTransitionScale(viewport)) : target;
     const frames = complete ? [complete] : availableFrames().filter(entry => entry.revision === revision()
       && maxScale !== undefined && entry.plan.scale <= maxScale).sort((a, b) =>
       Number(a.plan.scale === target) - Number(b.plan.scale === target) || b.plan.scale - a.plan.scale);
@@ -946,15 +976,16 @@ export function createInstantTerrainViewport(options: {
     // Sample the current display at device resolution. On a wheel zoom include
     // the next step's density so its intermediate frames can reuse the pixels.
     const destinationPitch = ratio ? destination.width / pixels : view.getBoundsNoRotate(false).width / pixels;
-    const scale = Math.max(1, Math.floor(Math.min(pitch, Math.max(pitch / 1.25, destinationPitch))));
+    const grid = touchBudget ? touchTerrainGrid(visible, screen, density()) : undefined;
+    const scale = grid?.scale ?? Math.max(1, Math.floor(Math.min(pitch, Math.max(pitch / 1.25, destinationPitch))));
     const coverage = planArea(visible, bounds, scale);
     if (!coverage) { livePlan = nominal = undefined; return; }
-    const maxScale = Math.max(1, pitch);
+    const maxScale = grid?.scale ?? Math.max(1, pitch);
     // A denser grid is useful in transition, but it samples different
     // world positions. At the destination the same camera must select the
     // same world-aligned grid regardless of the preceding zoom direction.
     const usable = (plan: InstantTerrainViewportPlan) =>
-      !next && pitch === destinationPitch ? plan.scale === scale : plan.scale <= maxScale;
+      grid || (!next && pitch === destinationPitch) ? plan.scale === scale : plan.scale <= maxScale;
     const prior = nominal ?? livePlan;
     const hold = prior && usable(prior) && covers(prior, coverage) && liveCanvas;
     if (!nominal && hold && livePlan && liveCanvas) {
@@ -970,16 +1001,10 @@ export function createInstantTerrainViewport(options: {
     const bottom = Math.min(visible.height * ahead, Math.max(0, destination.y + destination.height - visible.y - visible.height));
     const margin = 32 * scale;
     const cached = hold ? prior : options.cachedLiveFrame?.(coverage, maxScale);
-    let region = cached && usable(cached) ? cached : fitLiveTerrainBuffer(
+    let region = cached && usable(cached) ? cached : grid ? padTouchTerrain(coverage, grid, bounds) : fitLiveTerrainBuffer(
       planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
         width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!,
       prior, bounds);
-    if (touchBudget && region !== cached && pixelsOf(region) > touchBudget) {
-      // Drop speculative margins before growing the live textures. A large
-      // camera still gets every visible pixel, without old zooms alongside it.
-      region = coverage;
-      if (pixelsOf(region) > touchBudget) cache?.clear();
-    }
     if (next && region !== cached) {
       if (pixelsOf(region) > 14 * 1024 * 1024 || Math.max(region.pixelWidth, region.pixelHeight) > 8192)
         region = planArea(visible, bounds, Math.max(1, Math.floor(pitch)))!;
@@ -993,7 +1018,7 @@ export function createInstantTerrainViewport(options: {
       nominal = region;
       return { canvas: liveCanvas, plan: livePlan, bounds };
     }
-    if (!nominal && cache && !paddingUnavailable && region !== cached && livePlan &&
+    if (!grid && !nominal && cache && !paddingUnavailable && region !== cached && livePlan &&
         pixelsOf(livePlan) > cache.budget / 2 && cache.get(livePlan)?.texture) {
       const extra = outwardView(cache, region, visible, destination, scale, pitch, destinationPitch);
       if (extra) {
@@ -1034,7 +1059,8 @@ export function createInstantTerrainViewport(options: {
       const { image, plan } = saved;
       const rect = view.getBounds(true);
       const pitch = view.getBoundsNoRotate(true).width / Math.max(1, view.getContainerSize().x * density());
-      const area = planArea(rect.getBoundingBox?.() ?? rect, bounds, Math.max(1, Math.floor(pitch)));
+      const area = touchBudget ? planInstantTerrainViewport(view, bounds) :
+        planArea(rect.getBoundingBox?.() ?? rect, bounds, Math.max(1, Math.floor(pitch)));
       const valid = !surfaceLost && savedVersion === revision();
       const covered = valid && area && coversCamera(plan, area);
       if (!painted) {

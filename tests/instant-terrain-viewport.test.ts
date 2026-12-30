@@ -6,7 +6,7 @@ import { beginSceneTransfer, retirePainter, takePainter } from '../src/telescope
 import { holdTerrainForJump, installTerrainDisplay, mapSurfaceSnapshot, restingSurfaces } from '../src/telescope/terrain-display';
 import { createCanvas } from '@napi-rs/canvas';
 import {
-  createInstantTerrainViewport, fitLiveTerrainBuffer, installViewportLayerDrawing, planInstantTerrainViewport,
+  createInstantTerrainViewport, fitLiveTerrainBuffer, installViewportLayerDrawing, planInstantTerrainViewport, touchTerrainGrid,
   type InstantTerrainViewportPlan,
 } from '../src/telescope/instant-terrain-viewport';
 
@@ -28,6 +28,22 @@ describe('live GPU buffer sizing', () => {
   const grid = (pixelWidth: number, pixelHeight: number, scale = 1) => ({
     x: -31248, y: -12288, width: pixelWidth * scale, height: pixelHeight * scale,
     scale, pixelWidth, pixelHeight,
+  });
+
+  it('keeps a bounded touch buffer across pinch levels and reaches native detail', () => {
+    for (const screen of [{ x: 390, y: 586 }, { x: 1024, y: 768 }]) {
+      const sizes = new Set<string>();
+      for (const pitch of [12, 5.97, 4, 2.01, 1.5, 1, .25]) {
+        const area = { x: -178.5, y: 4510.5, width: screen.x * pitch, height: screen.y * pitch };
+        const { scale, pixelWidth, pixelHeight } = touchTerrainGrid(area, screen, 3)!;
+        sizes.add(pixelWidth + '/' + pixelHeight);
+        expect(pixelWidth * pixelHeight).toBeLessThan(2 * 1024 * 1024);
+        expect(pixelWidth * scale).toBeGreaterThanOrEqual(area.width + scale);
+        expect(pixelHeight * scale).toBeGreaterThanOrEqual(area.height + scale);
+        if (pitch <= 1) expect(scale).toBe(1);
+      }
+      expect(sizes.size).toBe(1);
+    }
   });
 
   it('reuses a prior surface without resampling or clipping a negative-position camera', () => {
