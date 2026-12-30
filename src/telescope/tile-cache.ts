@@ -21,7 +21,7 @@ import { generationMissing, expireGenerationCache, GENERATION_READ_WAIT_MS, matc
  * Expires requested generations older than 30 days.
  */
 
-const SCENE_BITMAP_PREFIX = "scene-rgba-v3/";
+const SCENE_BITMAP_PREFIX = "scene-rgba-v4/";
 
 export interface CachedBiomeRender {
   /** "${cacheKey}|${pw},${pvt}" */
@@ -642,6 +642,7 @@ async function writeSceneBitmaps(entries: CachedSceneBitmap[]): Promise<void> {
     const store = tx.objectStore(SCENE_BITMAP_STORE_NAME);
     for (const entry of entries) {
       store.put({ ...entry, key: SCENE_BITMAP_PREFIX + entry.key });
+      store.delete("scene-rgba-v3/" + entry.key);
       store.delete(entry.key);
     }
     await storage.complete(tx);

@@ -118,16 +118,16 @@ async function image(source: Source, dir: string, name: string): Promise<Image> 
   return { data, width, height };
 }
 
-function scan(source: Source, input: Image, biome: string) {
+function scan(source: Source, input: Image, biome: string, name: string) {
   makeBlackTransparent(input.data);
-  return scanSceneSpawns(input, biome, source.tables[biome], !!source.settings.clearSpawnPixels);
+  return scanSceneSpawns(input, biome, source.tables[biome], !!source.settings.clearSpawnPixels, name);
 }
 
 async function decode(job: Job, source: Source, art?: Artwork) {
   const { key, biome, name, dir } = job;
   const input = await image(source, dir, name);
   const { width, height, data } = input;
-  const points = scan(source, input, biome);
+  const points = scan(source, input, biome, name);
   if (!art) {
     const record = { key, biome, name, imgElement: data, width, height, isCosmetic: !points.length, variants: {} };
     return { record, points };
@@ -203,8 +203,7 @@ export async function ensurePixels(source: Source, entry: ArchiveEntry | null, {
   const materials = !ArrayBuffer.isView(entry.imgElement) && once(materialLoads, entry, async () => {
     const input = await image(source, dir, entry.name);
     if (input.width !== entry.width || input.height !== entry.height) throw Error('Stale scene dimensions');
-    makeBlackTransparent(input.data);
-    if (source.settings.clearSpawnPixels) scanSceneSpawns(input, entry.biome, source.tables[entry.biome], true);
+    scan(source, input, entry.biome, entry.name);
     entry.imgElement = input.data;
   });
   const name = entry.artName;

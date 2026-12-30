@@ -22,6 +22,19 @@ it('keeps untouched rock, carved air, and the solid fish cell distinct in the ho
   expect([...art.data.filter((_, i) => i % 4 === 3)]).toEqual([0, 255, 255, 255]);
 });
 
+it('keeps retired callbacks, carved rooms, glass, and vertical fill distinct even without a spawn table', () => {
+  const cell = (biome: string, name: string, rgb: number, callbacks?: {color: number}[]) => {
+    const image = {width: 1, height: 1, data: new Uint8Array([rgb >> 16, rgb >> 8, rgb, 255])};
+    expect(scanSceneSpawns(image, biome, callbacks, true, name)).toEqual([]);
+    return [...image.data];
+  };
+  expect(cell('crypt', 'cathedral', 0xffabab, [{ color: 0xff0000 }])).toEqual([0, 0, 0, 0]);
+  expect(cell('the_sky', 'cathedral', 0xffabab, [{ color: 0xff0000 }])).toEqual([255, 171, 171, 255]);
+  expect(cell('general', 'cavern', 0x9dd0c0)).toEqual([0, 0, 66, 255]);
+  expect(cell('general', 'cavern', 0xf0bbee)).toEqual([240, 187, 238, 255]);
+  expect(cell('liquidcave', 'container_01', 0xee00ee)).toEqual([222, 225, 250, 255]);
+});
+
 it('preserves a submerged callback’s surrounding material without filling banks or mixed cells', () => {
   const sludge = 0x00ff33, marker = 0xff8000, fill = 0xf0bbee;
   const run = (pool: number, below: number, center = marker) => {
