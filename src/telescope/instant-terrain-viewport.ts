@@ -455,18 +455,26 @@ export function createInstantTerrainViewport(options: {
       }
     }, 40);
   }
+  let wasMoving = false;
   // A long spring tail can flip nearest-neighbor samples at stone and
   // material edges after the camera looks still. Bound the remaining motion
   // at the viewport corners, including zoom around an off-center pointer.
   function finishSubpixelMotion() {
     const x = vp.centerSpringX, y = vp.centerSpringY, zoom = vp.zoomSpring;
-    if (!zoom || !x || !y || (zoom.isAtTargetValue() && x.isAtTargetValue() && y.isAtTargetValue()) ||
-        flyingToPOI(vp) || vp.getFlip() || vp.getRotation(true) || vp.getRotation(false)) return;
+    if (!zoom || !x || !y || flyingToPOI(vp) || vp.getFlip() || vp.getRotation(true) || vp.getRotation(false)) return;
+    if (zoom.isAtTargetValue() && x.isAtTargetValue() && y.isAtTargetValue()) {
+      if (wasMoving) edges?.finishEdgeReveal(0);
+      wasMoving = false;
+      return;
+    }
+    wasMoving = true;
     const a = vp.getCenter(true), b = vp.getCenter(false), size = vp.getContainerSize();
     const scale = vp.getZoom(false);
     const shift = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) * size.x * scale;
     const stretch = Math.max(size.x, size.y) * Math.abs(scale / vp.getZoom(true) - 1) / 2;
-    if (!((shift + stretch) * density() < .125)) return;
+    const remaining = (shift + stretch) * density();
+    edges?.finishEdgeReveal(remaining);
+    if (!(remaining < .125)) return;
     // The tiles for this frame are already positioned. Expire only the
     // deadlines so OSD applies the exact pivot and target together next tick.
     x.target.time = x.current.time;

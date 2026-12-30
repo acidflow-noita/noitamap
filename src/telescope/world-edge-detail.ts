@@ -575,6 +575,15 @@ export function createWorldEdgeDetail(result: GenerationResult, load: () => Prom
     setMaterialPreview,
     setEntranceMasks,
     beginFrame,
+    // A camera that has reached its target should show every edge already
+    // available. Advance an existing fade over the last two display pixels.
+    // Never restart a fade on reversal or affect a later stationary arrival.
+    finishEdgeReveal(remaining: number) {
+      if (!arriving.size || !(remaining < 2)) return;
+      if (remaining < .125) { stopArrivals(); return; }
+      const latest = performance.now() - revealMs * (1 - remaining * .5);
+      for (const [key, start] of arriving) if (start > latest) arriving.set(key, latest);
+    },
     hasVisibleDetail(area: Bounds, scale: number, budget = 0) {
       if (opacity <= 0) return false;
       return scale <= 1 / reduction ? drawVisible(overview, size * reduction, area, undefined, budget)
