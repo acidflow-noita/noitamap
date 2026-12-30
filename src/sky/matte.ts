@@ -193,6 +193,20 @@ export class SkyMatte {
     const y1 = Math.min(this.rows, Math.ceil((y + height * step) / CHUNK));
     const out = new Uint8Array(width * height);
     const sums = step > CHUNK ? new Uint32Array(out.length) : null;
+    // A close tile touches several compressed masks, including those at
+    // the one-pixel overlap. Decode those together, and share promises for
+    // duplicates. Keep larger weather and overview requests streaming.
+    const ready = new Map<number, (step: number) => Uint8Array>();
+    if (step < COARSE_STEP && (x1 - x0) * (y1 - y0) <= 16) {
+      const ids = new Set<number>();
+      for (let cy = y0; cy < y1; cy++) for (let cx = x0; cx < x1; cx++) {
+        const id = this.dir[cy * this.cols + cx];
+        if (id > 1) ids.add(id);
+      }
+      if (ids.size) await Promise.all(Array.from(ids, async id => {
+        ready.set(id, await this.levels(id - 2));
+      }));
+    }
     let inside = false;
     for (let cy = y0; cy < y1; cy++)
       for (let cx = x0; cx < x1; cx++) {
@@ -214,7 +228,7 @@ export class SkyMatte {
         let plane: Uint8Array | undefined;
         if (id > 1) {
           if (step < COARSE_STEP)
-            plane = (await this.levels(id - 2))(step);
+            plane = (ready.get(id) ?? await this.levels(id - 2))(step);
           else {
             // Sum of all subsequent 4:1 mip areas, including the current one.
             const end = (id - 1) * coarseLevels,
