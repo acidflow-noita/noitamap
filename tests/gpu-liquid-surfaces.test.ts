@@ -50,7 +50,8 @@ describe('sparse GPU liquid-surface records', () => {
       -500, -450, 8, 56, -10, 0, 0, 0,
       -450, -400, 8, 56, 16, 0, 0, 0,
     ]);
-    expect(result.data[start + 26 * 4 + 1]).toBe(1); // old surface extends into the preceding chunk
+    // The second pool also reaches the previous chunk in Hell (8 - 6 - 6).
+    expect(result.data[start + 26 * 4 + 1]).toBe(2);
     expect(result.data[start + 26 * 4 + 3]).toBe(32768);
   });
 });

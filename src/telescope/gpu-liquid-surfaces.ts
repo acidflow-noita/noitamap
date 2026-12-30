@@ -1,4 +1,10 @@
 import { LIQUID_SURFACE_REACH, type LiquidSurface } from './liquid-surfaces';
+import { PLANE_STRIDE } from '../worldgen/biome-layout';
+import { WORLD_HEIGHT } from './terrain-metadata';
+
+// A shared bin must cover sky (+6), main and Hell (−6) within each physical
+// chunk. Only the index expands. The shader's actual correction stays narrow.
+const binReach = LIQUID_SURFACE_REACH + (WORLD_HEIGHT - PLANE_STRIDE);
 
 type EngineTable = { width: number; height: number; data: Float32Array };
 
@@ -27,8 +33,8 @@ export function packLiquidSurfaces(
       const right = Math.min(center, surface.right + shift);
       if (left >= right) continue;
       const record = { ...surface, left, right };
-      const top = Math.max(0, Math.floor((Math.min(surface.y, surface.sourceY ?? surface.y) - LIQUID_SURFACE_REACH + 7168) / 512));
-      const bottom = Math.min(47, Math.floor((Math.max(surface.y, surface.sourceY ?? surface.y) + LIQUID_SURFACE_REACH - 1 + 7168) / 512));
+      const top = Math.max(0, Math.floor((Math.min(surface.y, surface.sourceY ?? surface.y) - binReach + 7168) / 512));
+      const bottom = Math.min(47, Math.floor((Math.max(surface.y, surface.sourceY ?? surface.y) + binReach - 1 + 7168) / 512));
       for (let y = top; y <= bottom; y++)
         for (let x = Math.floor((left + center) / 512); x <= Math.floor((right - 1 + center) / 512); x++)
           bins[y * worldColumns + x].push(record);
@@ -51,8 +57,8 @@ export function packLiquidSurfaces(
     let yMask = 0;
     const rowY = Math.floor(chunk / worldColumns) * 512 - 7168;
     for (const s of bin) {
-      const top = Math.max(0, Math.floor((Math.min(s.y, s.sourceY ?? s.y) - LIQUID_SURFACE_REACH - rowY) / 32));
-      const bottom = Math.min(15, Math.floor((Math.max(s.y, s.sourceY ?? s.y) + LIQUID_SURFACE_REACH - 1 - rowY) / 32));
+      const top = Math.max(0, Math.floor((Math.min(s.y, s.sourceY ?? s.y) - binReach - rowY) / 32));
+      const bottom = Math.min(15, Math.floor((Math.max(s.y, s.sourceY ?? s.y) + binReach - 1 - rowY) / 32));
       for (let y = top; y <= bottom; y++) yMask |= 1 << y;
     }
     data.set([next, bin.length, ownership | (LIQUID_SURFACE_REACH << 3), yMask], start + chunk * 4);

@@ -1,4 +1,5 @@
 import { createPixelTerrainOwnership } from './mountain-terrain-ownership';
+import { PLANE_STRIDE } from '../worldgen/biome-layout';
 import {
   createLiquidSurfacePainter,
   findLiquidSurfaces,
@@ -82,7 +83,7 @@ export async function createTerrainComposition(
       lattice ?? edges.lattice,
       liquidIds,
       width,
-      offsetY,
+      (gen.plane ?? 0) * PLANE_STRIDE,
     ),
     width * 512,
   );

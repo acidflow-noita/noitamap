@@ -1,3 +1,5 @@
+import { PLANE_STRIDE } from '../worldgen/biome-layout';
+
 // Extract the exact retry sample domain. The same linked fragment program
 // resolves both initial and retry cells, including biome wobble and band order.
 function once(text: string, a: string, b: string) {
@@ -48,10 +50,10 @@ uniform int u_retryLiquidStart;
 flat in highp ivec3 v_retry;
 int retryIndex;`);
   s=once(s,`if (y >= min(s.z, sourceY) - reach && y < bottom)
-return ivec3(s.z + u_verticalPlane * 24576, s.w, bottom + u_verticalPlane * 24576);`,
+return ivec3(s.z + u_verticalPlane * ${PLANE_STRIDE}, s.w, bottom + u_verticalPlane * ${PLANE_STRIDE});`,
   `if (y >= min(s.z, sourceY) - reach && y < bottom) {
 retryIndex = (record - u_mapWidth * 48) >> 1;
-return ivec3(s.z + u_verticalPlane * 24576, s.w, bottom + u_verticalPlane * 24576);
+return ivec3(s.z + u_verticalPlane * ${PLANE_STRIDE}, s.w, bottom + u_verticalPlane * ${PLANE_STRIDE});
 }`);
   s=once(s, 'void main() {', `int retryWorld(int x) {
 return fdiv(x + u_centerPx, u_worldWidth) + 2;

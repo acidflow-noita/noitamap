@@ -4,6 +4,7 @@ import { createWorldMaterialSampler, type SampledLattice } from './world-materia
 import { prepareWorldKernel, worldKernelModule, type WorldKernel } from './world-kernel';
 import { OPENING_MATERIAL_BLOCKS, type LiquidMaterialRect } from './liquid-material-query';
 import { WORLD_HEIGHT, WORLD_TOP, type VerticalPlane } from './terrain-metadata';
+import { PLANE_STRIDE } from '../worldgen/biome-layout';
 import { PLANT_ROW_SHIFT } from './plant-table';
 import { ELEVATOR_AIR_FLAG } from './terrain-elevator';
 import { WATER_SHORE_FLAG, SHORE_DONOR_FLAG } from './water-shore';
@@ -69,7 +70,7 @@ function encodeBlock(source: MaterialSource, { x0, y0, w, h }: LiquidMaterialRec
   const { worldSize, biomeData, table } = source;
   const pitch = worldSize * 512, center = pitch / 2;
   const pw = Math.floor((x0 + center) / pitch), plane = Math.floor((y0 - WORLD_TOP) / WORLD_HEIGHT);
-  const dx = pw * pitch, dy = plane * WORLD_HEIGHT;
+  const dx = pw * pitch, dy = plane * WORLD_HEIGHT, surfaceOffset = plane * PLANE_STRIDE;
   const col = Math.floor((x0 - dx + center) / 512);
   const chunk = Math.floor((y0 - dy - WORLD_TOP) / 512) * worldSize + col;
   const { data, width, liquidRow } = table, start = liquidRow * width * 4;
@@ -93,7 +94,7 @@ function encodeBlock(source: MaterialSource, { x0, y0, w, h }: LiquidMaterialRec
         if (inBand) for (let k = 0; k < data[header + 1]; k++) {
           const p = start + 4 * (data[header] + k * 2);
           if (x < data[p] + dx || x >= data[p + 1] + dx) continue;
-          const level = data[p + 2] + dy, liquid = data[p + 3], original = data[p + 4] + dy;
+          const level = data[p + 2] + surfaceOffset, liquid = data[p + 3], original = data[p + 4] + surfaceOffset;
           const bottom = Math.max(level, original) + reach;
           if (y < Math.min(level, original) - reach || y >= bottom) continue;
           if (mat === liquid && y < level) mat = 0;

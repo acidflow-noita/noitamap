@@ -1,4 +1,5 @@
 import { ELEVATOR_AIR_FLAG } from "../src/telescope/terrain-elevator.ts";
+import { PLANE_STRIDE } from '../src/worldgen/biome-layout.ts';
 import { pairStripeShift, pairTextureWidth } from '../src/telescope/terrain-upload-codec.ts';
 import { PLANT_ROW_SHIFT } from "../src/telescope/plant-table.ts";
 import { mineGrassIds, SHORE_DONOR_FLAG, WATER_SHORE_FLAG } from "../src/telescope/terrain-shader-constants.ts";
@@ -135,6 +136,8 @@ export function levelTerrainLiquids(source: string): string {
     source = source.replace(before, after);
   };
   replaceOnce('uniform bool u_engineTerrain;', 'uniform bool u_engineTerrain;\nuniform int u_liquidRow;\nuniform bool u_liquidMaskOut;');
+  // Chunk ownership repeats every 48 * 512 px. Levels and their donors
+  // follow the shorter material lattice, including at negative Y.
   replaceOnce('void main() {\n    // Screen pixel center', `
 vec4 nmLiquidRecord(int index) {
     int width = textureSize(u_engTableTex, 0).x;
@@ -158,7 +161,7 @@ ivec3 nmLiquidSurface(ivec2 w, out int plantRow) {
     if ((int(chunk.z) & (1 << (u_verticalPlane + 1))) == 0) return ivec3(0);
     if ((int(chunk.w) & (1 << (pmod(w.y + u_baseY, CHUNK) / 32))) == 0) return ivec3(0);
     int x = pmod(w.x + u_centerPx, u_worldWidth) - u_centerPx;
-    int y = w.y - u_verticalPlane * 24576;
+    int y = w.y - u_verticalPlane * ${PLANE_STRIDE};
     int reach = (int(chunk.z) & 255) >> 3;
     for (int n = 0; n < int(chunk.y); n++) {
         int record = int(chunk.x) + n * 2;
@@ -167,7 +170,7 @@ ivec3 nmLiquidSurface(ivec2 w, out int plantRow) {
         int sourceY = int(nmLiquidRecord(record + 1).x);
         int bottom = max(s.z, sourceY) + reach;
         if (y >= min(s.z, sourceY) - reach && y < bottom)
-            return ivec3(s.z + u_verticalPlane * 24576, s.w, bottom + u_verticalPlane * 24576);
+            return ivec3(s.z + u_verticalPlane * ${PLANE_STRIDE}, s.w, bottom + u_verticalPlane * ${PLANE_STRIDE});
     }
     return ivec3(0);
 }

@@ -3,12 +3,10 @@
  * See ../telescope/starting-equipment/LICENSE.txt for the notice.
  */
 import type { POI } from '../telescope/telescope-adapter';
-import { getWorldCenter, getWorldSize } from './biome-layout';
+import { getWorldCenter, getWorldSize, PLANE_STRIDE } from './biome-layout';
 
-export { getWorldSize, getWorldCenter };
+export { getWorldSize, getWorldCenter, PLANE_STRIDE };
 export { getDateAndTime } from './generation-settings';
-
-export const PLANE_STRIDE = 24570;
 
 // Five chunks span 256 tiles. The two-pixel remainder after each 51-tile
 // chunk moves the first column in short worlds and the first row in all.

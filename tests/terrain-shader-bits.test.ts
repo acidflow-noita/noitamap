@@ -131,15 +131,15 @@ describe("Noita topology coordinate shader constants",()=>{
 it('emits only the approved liquid lookup for each platform', () => {
   const source = compactTerrainNoise(standaloneTerrainShaders(resolve(root, 'lib/noita-telescope-vm/js')), true);
   const render = new Function('navigator', source.replace(/export (?=const |function )/g, '') + '\nreturn TERRAIN_FS;');
-  // These exact shader bytes passed the Windows GPU comparison. Small source
-  // changes have moved hard-rock boundaries even with equivalent arithmetic.
+  // Keep the Windows GPU comparison shaders pinned. The three liquid
+  // projection constants use the 2,457-row Wang stride in both variants.
   const hash = (shader: string) => createHash('sha256').update(shader).digest('hex');
   const standard = render(undefined);
-  expect(hash(standard)).toBe('c2a39e23b0985c3814bfce02cd0347406b689ff08bdfc9d4a520aa1bf3b52a39');
+  expect(hash(standard)).toBe('3072584319cc1c9bde327d0c974240512f363254f02d93179770a7ad8b52fed2');
   for (const userAgent of ['Windows NT 10.0 Chrome/145', 'X11 Linux Firefox/145', 'Android Firefox/145'])
     expect(render({ userAgent })).toBe(standard);
   const windows = render({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Gecko/20100101 Firefox/145.0' });
-  expect(hash(windows)).toBe('a507a665a70e080c9468b6b147af1db043db3840ff1cbc37b32b4cb077d15d7d');
+  expect(hash(windows)).toBe('05173136a3bde5c294a01463f02db05db7de2a4bc0ee645e5046176d538dc626');
   const body = /vec4 nmLiquidRecord\(int index\) \{[^}]+\}/;
   expect(windows.replace(body, '')).toBe(standard.replace(body, ''));
   expect(windows).toContain('uint offset = uint(index);');

@@ -1,3 +1,6 @@
+import { PLANE_STRIDE } from '../worldgen/biome-layout';
+import { WORLD_HEIGHT } from './terrain-metadata';
+
 // Each mine needs all 512 rows. Liquid probes use one row per packed
 // record and owned plane. Five horizontal worlds cover the main view
 // and two extra worlds, with the ordinary renderer handling other spans.
@@ -60,18 +63,17 @@ export function retryPlan({chunks, table, tableWidth, liquidRow, columns, maxSiz
       const left=Math.max(chunkX,read(record,0)),right=Math.min(chunkX+512,read(record,1));
       const y=read(record,2), mat=read(record,3), source=read(record+1,0);
       const bottom=Math.max(y,source)+reach, start=Math.min(y,source)-reach;
-      if(!mat||left>=right||bottom<=chunkY||start>=chunkY+512)continue;
+      if(!mat||left>=right)continue;
       if(mat<0)throw Error('Negative liquid material');
-      const targetRow=(bottom+7168)>>9;
-      if(targetRow<0||targetRow>=48)continue;
-      const allowed=flags & read(targetRow*columns+cell%columns,2) & 7;
-      if(!allowed)continue;
       for(let plane=-1;plane<=1;plane++){
-        if(!(allowed&(1<<(plane+1))))continue;
+        const bit=1<<(plane+1), shift=plane*(PLANE_STRIDE-WORLD_HEIGHT);
+        if(!(flags&bit)||bottom+shift<=chunkY||start+shift>=chunkY+512)continue;
+        const targetRow=(bottom+shift+7168)>>9;
+        if(targetRow<0||targetRow>=48||!(read(targetRow*columns+cell%columns,2)&bit))continue;
         for(let pw=-2;pw<=2;pw++){
           const block=(index*3+plane+1)*5+pw+2;
           add(plane,(block&7)*512+(left&511),liquidStart+(block>>3),right-left,1,
-            left+pw*worldWidth,bottom+plane*24576,mat);
+            left+pw*worldWidth,bottom+plane*PLANE_STRIDE,mat);
         }
       }
     }

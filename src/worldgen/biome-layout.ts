@@ -10,6 +10,10 @@ interface BiomeKernel {
 
 export const BIOME_DIMENSIONS = { normal: 70, alternate: 64, height: 48 } as const;
 
+// Wang cells cover ten world pixels. The last partial cell is discarded,
+// so the material lattice repeats six pixels before the chunk map does.
+export const PLANE_STRIDE = Math.floor(BIOME_DIMENSIONS.height * 512 / 10) * 10;
+
 export function getWorldSize(isNGP: boolean, gameMode = 'normal') {
   return isNGP || gameMode === 'nightmare' ? BIOME_DIMENSIONS.alternate : BIOME_DIMENSIONS.normal;
 }

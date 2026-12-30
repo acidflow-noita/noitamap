@@ -71,12 +71,15 @@ describe('terrain retry support field', () => {
       const source = empty(width);
       const half = width * 256;
       const owners = [-1, 0, 1].map(() => new Int16Array(width * 48));
+      owners[1].fill(-1, width * 15, width * 16);
       owners[2].fill(-1, width * 15, width * 16);
       const packed = packLiquidSurfaces({width:512, height:175, data:new Float32Array(512 * 175 * 4)},
         [{ left: -half - 4, right: -half + 12, y: 509, sourceY: 510, material: 56 }], owners, width, 16384);
       const field = retryPlan({...source, liquidRow:packed.liquidRow, table:packed.data});
-      expect(field.batches[2]).toHaveLength(0);
-      for (const plane of [-1, 0] as const) {
+      // The main donor is at 516 in the excluded row. Hell's 2,457-row
+      // lattice puts it at 510 within the preceding physical chunk.
+      expect(field.batches[1]).toHaveLength(0);
+      for (const plane of [-1, 1] as const) {
         const records = field.batches[plane + 1];
         expect(records.length).toBeGreaterThan(0);
         const seen = new Set<number>();
@@ -84,7 +87,7 @@ describe('terrain retry support field', () => {
           const [x, y, w, h, ox, oy, target] = records.subarray(k, k + 7);
           expect([h, target]).toEqual([1, 56]);
           expect(w === 4 || w === 12).toBe(true);
-          expect(oy + y).toBe(510 + LIQUID_SURFACE_REACH + plane * 24576);
+          expect(oy + y).toBe(510 + LIQUID_SURFACE_REACH + plane * 24570);
           seen.add(x + ox);
         }
         const expected = new Set<number>();
