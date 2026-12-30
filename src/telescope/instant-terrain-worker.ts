@@ -98,7 +98,9 @@ const uploadModules = loadOnce(() => Promise.all([
 const viewportModule = loadOnce(() => import('./gpu-viewport-compositor'));
 let grids: { seed: number; texture: import('./terrain-cave-cache').SeedTexture } | undefined;
 
-self.onmessage = ({ data }) => {
+// WebKit can evaluate the entry chunk again through a lazy import. Keep
+// the original queue and the generation that owns the uploaded textures.
+self.onmessage ??= ({ data }) => {
   if (receiveWorldKernel(data)) return;
   const { id, type, token } = data;
   if (type === 'modules') {

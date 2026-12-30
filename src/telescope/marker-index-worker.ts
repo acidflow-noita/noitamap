@@ -95,7 +95,9 @@ async function joinScans(input: NonNullable<typeof incoming>, settings: Settings
   } finally { clearTimeout(timer); }
 }
 
-self.onmessage = async ({ data }: MessageEvent<Request>) => {
+// A lazy module can load this entry again in WebKit. The first handler
+// owns the group inventory already received from the page.
+self.onmessage ??= async ({ data }: MessageEvent<Request>) => {
   if (receiveWorldKernel(data)) return;
   // A failed lease is always terminated. Ignore any queued finish while
   // its error travels back, so a partial table can never reach IndexedDB.

@@ -16,7 +16,9 @@ async function openEdges(generation: any) {
 const cancelled = new Set<number>();
 const active = new Set<number>();
 let edgeQueue = Promise.resolve();
-self.onmessage = ({ data }) => {
+// Keep the queue with its initialized edge inputs if a WebKit lazy
+// import evaluates this worker entry a second time.
+self.onmessage ??= ({ data }) => {
   if (receiveWorldKernel(data)) return;
   const { id, type } = data;
   if (type === 'prepare-edges') {
