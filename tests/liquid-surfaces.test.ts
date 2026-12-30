@@ -8,10 +8,27 @@ import {
 import { describe, it, expect } from "vitest";
 import {
   liquidMaterialIds,
+  liquidSpawnLayer,
   findLiquidSurfaces,
   createLiquidSurfacePainter,
 } from "../src/telescope/liquid-surfaces";
 describe("flat authored liquid surfaces", () => {
+  it("covers submerged spawn markers without changing the original spawn or an air pocket", () => {
+    const water = 0x1250a0, spawn = 0xff00, air = 0xff1122;
+    const layer = { width: 7, mapH: 3, buffer: new Uint8Array(7 * 7 * 3) };
+    const paint = (cell: number, rgb: number) => layer.buffer.set([rgb >> 16, rgb >> 8, rgb], cell * 3);
+    for (let i = 28; i < 42; i++) paint(i, water);
+    paint(36, spawn);
+    paint(38, air);
+    paint(40, spawn);
+    paint(33, 0); // Only the horizontal neighbors match here.
+    const original = layer.buffer.slice();
+    const result = liquidSpawnLayer(layer, new Map([[water, 56]]), new Set([spawn]), new Set([56]));
+    expect(layer.buffer).toEqual(original);
+    original.copyWithin(36 * 3, 35 * 3, 36 * 3);
+    expect(result.buffer).toEqual(original);
+  });
+
   const steppedPool = () => {
     const GW = 10, GH = 8, mat = new Uint16Array(GW * GH), cov = new Float32Array(GW * GH);
     for (let y = 2; y <= 5; y++) for (let x = y === 2 ? 4 : 1; x <= 6; x++) {

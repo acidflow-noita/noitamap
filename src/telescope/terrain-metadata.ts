@@ -148,7 +148,7 @@ export function sceneBiomeNames(scene: { key: string; variantKey?: string }): st
 
 export const TERRAIN_VERSION = "full-pixel-v21-instant-gold-cavern";
 // Local pixel caches include artwork changes even while a compatible older DZI is published.
-export const TERRAIN_PIXEL_REVISION = "world-material-edges-v9-inherited-wang";
+export const TERRAIN_PIXEL_REVISION = "world-material-edges-v10-liquid-markers";
 export const BIOME_MAP_HEIGHT = 48;
 export const WORLD_HEIGHT = BIOME_MAP_HEIGHT * 512;
 export const WORLD_TOP = -14 * 512;

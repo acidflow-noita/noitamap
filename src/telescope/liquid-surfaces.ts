@@ -22,6 +22,36 @@ export interface LiquidSurface {
 
 export const LIQUID_SURFACE_REACH = 6;
 
+// A Wang spawn marker has zero coverage. Inside a pool, interpolation
+// magnifies that one sample into a dark pocket about ten world pixels wide.
+// Only restore a marker surrounded on three sides by the same liquid.
+// Read the original neighbors throughout so repairs cannot propagate.
+export function liquidSpawnLayer<T extends { width: number; mapH: number; buffer?: Uint8Array }>(
+  layer: T, colors: ReadonlyMap<number, number>, spawns: ReadonlySet<number>, liquids: ReadonlySet<number>,
+): T {
+  const { buffer, width, mapH } = layer;
+  if (!buffer || width < 3 || mapH < 3 || !spawns.size) return layer;
+  const stride = 3 * width;
+  let corrected: Uint8Array | undefined;
+  const rgb = (p: number) => buffer[p] << 16 | buffer[p + 1] << 8 | buffer[p + 2];
+  // The first four rows are generator padding. Do not bridge a region edge.
+  for (let y = 5; y < mapH + 3; y++) {
+    const end = (y + 1) * stride - 3;
+    for (let p = y * stride + 3; p < end; p += 3) {
+      if (buffer[p] === buffer[p + 1] && buffer[p] === buffer[p + 2]) continue;
+      const water = rgb(p - 3);
+      if (!water || water !== rgb(p + 3) || water === rgb(p) ||
+          (water !== rgb(p - stride) && water !== rgb(p + stride))) continue;
+      const id = colors.get(water);
+      if (id === undefined || !liquids.has(id) || spawns.has(water) || !spawns.has(rgb(p))) continue;
+      // The terrain upload owns this copy. Keep the generation, original
+      // spawn color, search index and worker inputs intact.
+      (corrected ??= buffer.slice()).copyWithin(p, p - 3, p);
+    }
+  }
+  return corrected ? { ...layer, buffer: corrected } : layer;
+}
+
 /** Straight liquid/air runs authored in the Wang lattice are level surfaces.
  * Edge-warp noise must not turn their free surface into a powder/rock edge.
  * Keep the cave wall/bottom samples; this is not a full fluid/reaction simulator. */

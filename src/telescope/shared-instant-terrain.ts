@@ -53,7 +53,7 @@ import type { VerticalPlane } from "./terrain-policy";
 import { createPlaneOwnership } from './terrain-policy';
 import { bottomElevatorColumns, elevatorInteriorCells, ELEVATOR_AIR_FLAG } from './terrain-elevator';
 import { flagWaterShores } from './water-shore';
-import { findLiquidSurfaces, loadLiquidMaterialIds } from './liquid-surfaces';
+import { findLiquidSurfaces, liquidSpawnLayer, loadLiquidMaterialIds } from './liquid-surfaces';
 import { packLiquidSurfaces } from './gpu-liquid-surfaces';
 import { materialPreview } from '../liquids/simulation/mode';
 import { PREVIEW_ROWS } from '../liquids/simulation/pages';
@@ -78,16 +78,21 @@ async function prepareTerrainUpload(layers: any[], biomeData: any, opts: any, li
     ? new Set(opts.liquidMaterialIds) : await loadLiquidMaterialIds();
   const isNGP = opts.isNGP ?? false, gameMode = opts.gameMode ?? 'normal';
   const width = getWorldSize(isNGP, gameMode);
+  const tables = latticeTables as MaterialTables;
+  const terrainLayers = layers.map(layer => {
+    const color = (opts.generatorConfig?.[layer.biomeName]?.color ?? 0) & 0xffffff;
+    return liquidSpawnLayer(layer, tables.COLOR_TO_ID, tables.SPAWN_BY_BIOME.get(color) ?? tables.ALL_SPAWN, liquidIds);
+  });
   const compile = onLattice && !isNGP && gameMode === 'normal' && biomeData.pixels.length === width * BIOME_MAP_HEIGHT;
   const early = compile ? earlyPlantScan(opts.seed ?? 0, biomeData.pixels, opts.parallelPlants) : undefined;
   const native = compile
-    ? compileMaterialGrid(layers, opts.generatorConfig ?? {}, width, BIOME_MAP_HEIGHT,
-        latticeTables as MaterialTables, undefined, early, liquidIds, opts.borrowGrid ? 'borrowed' : 'owned')
+    ? compileMaterialGrid(terrainLayers, opts.generatorConfig ?? {}, width, BIOME_MAP_HEIGHT,
+        tables, undefined, early, liquidIds, opts.borrowGrid ? 'borrowed' : 'owned')
     : undefined;
   const engine = native
     ? { lattice: native.lattice, chunk: buildPlaneEngineChunks(biomeData.pixels, native.lattice.chunkCovered),
         width, height: BIOME_MAP_HEIGHT }
-    : buildEngineResources(layers, biomeData, opts.generatorConfig ?? {}, width);
+    : buildEngineResources(terrainLayers, biomeData, opts.generatorConfig ?? {}, width);
   onLattice?.(engine.lattice, native?.upload);
   // Only a successful sparse compile can reuse its early samples.
   const scanPlants = () => terrainPlants(opts.seed ?? 0, width, gameMode, isNGP, biomeData, engine.lattice,
