@@ -10,6 +10,7 @@ const byTable = new WeakMap<readonly Callback[], ReadonlyMap<number, number>>();
 // These are material stencils, not display colors. Preserve a seed-selected
 // fill token until the room's normal material substitutions have run.
 const fluids = new Set(contacts.filter(c => c < 0).map(c => -c));
+const solids = new Set(contacts.filter(c => c > 0));
 const FILL = 0xf0bbee;
 
 function indexed(table: readonly Callback[]) {
@@ -33,9 +34,26 @@ export function scanSceneSpawns(image: { width: number; height: number; data: Ui
   const { width, height, data } = image;
   const read = (i: number) => data[i + 3] ? data[i] << 16 | data[i + 1] << 8 | data[i + 2] : -1;
   const restore: number[] = [];
+  // Queue isolated holes only. Applying them after the scan prevents a
+  // repair from propagating into another marker, a bank or a second liquid.
+  const submerged = (i: number, x: number, y: number, item = false) => {
+    if (!x || x + 1 >= width || !y || y + 1 >= height) return;
+    const left = read(i - 4);
+    if ((!fluids.has(left) && left !== FILL) || functions.has(left) ||
+        left !== read(i + 4) || left !== read(i - width * 4)) return;
+    const below = read(i + width * 4);
+    // spawn_items can sit directly on a solid floor under the liquid.
+    if (left === below || (item && solids.has(below) && !functions.has(below))) restore.push(i);
+  };
   for (let offset = 0, y = 0; y < height; y++) {
     for (let x = 0; x < width; x++, offset += 4) {
-      if (!data[offset + 3]) continue;
+      if (!data[offset + 3]) {
+        // Black stencil pixels are already transparent at this point.
+        // Skip transparent runs and preserve authored gaps next to air.
+        if (clear && x && x + 1 < width && data[offset - 1] && data[offset + 7] &&
+            !(data[offset] | data[offset + 1] | data[offset + 2])) submerged(offset, x, y);
+        continue;
+      }
       const color = (data[offset] << 16) | (data[offset + 1] << 8) | data[offset + 2];
       if (color === 0 || color === 0xffffff) continue;
       const spawnFunctionIndex = functions.get(color);
@@ -50,15 +68,7 @@ export function scanSceneSpawns(image: { width: number; height: number; data: Ui
         data[offset + 1] = 0x43;
         data[offset + 2] = 0x44;
       } else {
-        // A callback inside a continuous pool spawns the entity over its
-        // contents. Never bridge a bank, air, two fluids or another marker.
-        // Defer filling until the scan ends so a repair cannot spread.
-        if (x > 0 && x + 1 < width && y > 0 && y + 1 < height) {
-          const left = read(offset - 4);
-          if ((fluids.has(left) || left === FILL) && !functions.has(left) &&
-              left === read(offset + 4) && left === read(offset - width * 4) && left === read(offset + width * 4))
-            restore.push(offset);
-        }
+        submerged(offset, x, y, color === 0x00ff00);
         data.fill(0, offset, offset + 4);
       }
     }

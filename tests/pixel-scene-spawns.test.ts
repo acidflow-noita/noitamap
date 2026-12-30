@@ -14,17 +14,23 @@ it('records the cavern fish spawn while preserving its solid rock cell', () => {
 
 it('preserves a submerged callback’s surrounding material without filling banks or mixed cells', () => {
   const sludge = 0x00ff33, marker = 0xff8000, fill = 0xf0bbee;
-  const run = (pool: number, below: number) => {
+  const run = (pool: number, below: number, center = marker) => {
     const data = new Uint8Array(36);
-    for (const [i, color] of [0, pool, 0, pool, marker, pool, 0, below, 0].entries())
+    for (const [i, color] of [0, pool, 0, pool, center, pool, 0, below, 0].entries())
       if (color) data.set([color >> 16, color >> 8, color, 255], i * 4);
-    expect(scanSceneSpawns({ data, width: 3, height: 3 }, 'coalmine', [{ color: marker }], true)).toHaveLength(1);
+    expect(scanSceneSpawns({ data, width: 3, height: 3 }, 'coalmine', [{ color: marker }, { color: 0x00ff00 }], true))
+      .toHaveLength(center ? 1 : 0);
     return [...data.slice(16, 20)];
   };
   expect(run(sludge, sludge)).toEqual([0, 255, 51, 255]);
   expect(run(fill, fill)).toEqual([240, 187, 238, 255]);
   expect(run(sludge, 0)).toEqual([0, 0, 0, 0]);
   expect(run(sludge, 0x2f554c)).toEqual([0, 0, 0, 0]);
+  // The slime pit has a black pinhole and a submerged item on rock.
+  expect(run(sludge, sludge, 0)).toEqual([0, 255, 51, 255]);
+  expect(run(sludge, 0x353923, 0x00ff00)).toEqual([0, 255, 51, 255]);
+  expect(run(sludge, 0x353923, 0)).toEqual([0, 0, 0, 0]);
+  expect(run(sludge, 0, 0x00ff00)).toEqual([0, 0, 0, 0]);
 });
 
 for (const fork of ['noita-telescope', 'noita-telescope-vm']) {

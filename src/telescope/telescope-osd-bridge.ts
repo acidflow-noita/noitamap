@@ -1925,6 +1925,7 @@ function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false):
   const material = !vk || (vk.startsWith('biome=') && !vk.includes('&')) ? ''
     : vk.split('&').filter(p => p && !p.startsWith('biome=')).join('&');
   const key = material ? `${scene.key}|${material}` : scene.key;
+  if (scene.key.endsWith('/slimepit')) return `${key}|submerged-items-v1`;
   if (scene.key === 'general/orbroom' || scene.key.startsWith('general/orbroom#')) {
     const layers = pixelSceneConfig.layerOverrides.orbroom ?? pixelSceneConfig.layerOverrides['general/orbroom'];
     const { background, mid, visual } = { ...pixelSceneConfig.layers, ...layers };
@@ -1971,7 +1972,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
       // These scenes need actual placement coordinates, seed or biome context.
       const allKeys = getAllPixelSceneKeys().filter(key => !questMoonEffect(key) && !carvedRoomBiome(key) && !isWaterCaveLayout(key) && !isSkyOrHellRoom(key)
         && !exitCapsuleBackgrounds.has(key) && !biomeShopVisualPath(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom'
-        && !key.endsWith('/side_cavern_left') && !key.endsWith('/side_cavern_right')
+        && !key.endsWith('/side_cavern_left') && !key.endsWith('/side_cavern_right') && !key.endsWith('/slimepit')
         && !pixelSceneConfig.skipBiomes.has(key.split('/')[0])
         && !pixelSceneConfig.skipNames.has(getPixelSceneData(key)?.name || key.slice(key.indexOf('/') + 1)));
       if (allKeys.length === 0) return;
