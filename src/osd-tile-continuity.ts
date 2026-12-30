@@ -102,7 +102,8 @@ function protect(item: any, budget: ReferenceBudget): () => void {
   if (typeof item.getTilesToDraw !== 'function' || typeof item._positionTile !== 'function')
     return () => {};
   const original = item.getTilesToDraw;
-  let wasComplete = false, lateBackground = false;
+  let wasComplete = false;
+  let lateBackground: { equals(other: unknown): boolean } | undefined;
   const state: State = { remembered: new Set(), extras: new Set() };
 
   const getTilesToDraw = function(this: any): any[] {
@@ -114,11 +115,10 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     // may reveal late detail over it. OSD timestamps even instantly drawn
     // tiles, so never re-fade a recently painted opaque tile.
     const moving = wasComplete && this.source?.__staticBackground && this.viewer?.isAnimating?.();
-    const vp = this.viewport;
-    // OSD may still be animating while late tiles arrive at the final camera.
-    const soften = lateBackground && this.blendTime === 0 && (!moving ||
-      (vp.zoomSpring?.isAtTargetValue() && vp.centerSpringX?.isAtTargetValue() &&
-       vp.centerSpringY?.isAtTargetValue()));
+    // A drag sets each intermediate camera as its own target. Only blend
+    // a late tile if we already drew this exact view without it.
+    const drawArea = this.getDrawArea();
+    const soften = this.blendTime === 0 && lateBackground?.equals(drawArea);
     const revealMs = 85;
     let drawn: any[];
     if (soften) {
@@ -134,9 +134,8 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     } else drawn = original.call(this);
     if (waitingForRegularOverview(this.viewer)) return [];
     for (const { tile } of drawn) alignTerrainTileEdges(this, tile);
-    const drawArea = this.getDrawArea();
     if (!drawArea || this.opacity === 0) {
-      lateBackground = false;
+      lateBackground = undefined;
       budget.forget(state);
       return drawn;
     }
@@ -146,7 +145,7 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     const replacements = drawn.filter(info => info.level >= level && info.tile.opacity === 1);
     if (covered(area, replacements)) {
       wasComplete = true;
-      lateBackground = false;
+      lateBackground = undefined;
       budget.remember(state, drawn);
       return drawn;
     }
@@ -156,9 +155,9 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     const candidates = new Set(state.remembered);
     const base = regularBase(this);
     if (base) candidates.add(base);
-    if (moving && base && !lateBackground) {
-      lateBackground = desktopInput(globalThis.navigator) &&
-        !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (lateBackground || (moving && base && desktopInput(globalThis.navigator) &&
+        !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) {
+      lateBackground = drawArea;
     }
     const cached = this._tileCache?.getLoadedTilesFor?.(this) ?? [];
     for (const tile of cached) candidates.add(tile);
