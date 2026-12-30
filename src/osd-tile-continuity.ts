@@ -114,12 +114,20 @@ function protect(item: any, budget: ReferenceBudget): () => void {
     // may reveal late detail over it. OSD timestamps even instantly drawn
     // tiles, so never re-fade a recently painted opaque tile.
     const moving = wasComplete && this.source?.__staticBackground && this.viewer?.isAnimating?.();
+    const vp = this.viewport;
+    // OSD may still be animating while late tiles arrive at the final camera.
+    const soften = lateBackground && this.blendTime === 0 && (!moving ||
+      (vp.zoomSpring?.isAtTargetValue() && vp.centerSpringX?.isAtTargetValue() &&
+       vp.centerSpringY?.isAtTargetValue()));
     const revealMs = 85;
-    const cutoff = lateBackground ? Date.now() - revealMs : 0;
-    const soften = lateBackground && !moving && this.blendTime === 0 &&
-      !this.lastDrawn?.some(({ tile }: any) => tile.opacity === 1 && tile.blendStart > cutoff);
     let drawn: any[];
     if (soften) {
+      // A tile that was already opaque must stay opaque even when another
+      // tile arrives within the same blend interval.
+      const cutoff = Date.now() - revealMs;
+      for (const { tile } of this.lastDrawn ?? []) {
+        if (tile.opacity === 1 && tile.blendStart > cutoff) tile.blendStart = cutoff;
+      }
       this.blendTime = revealMs / 1000;
       try { drawn = original.call(this); }
       finally { this.blendTime = 0; }

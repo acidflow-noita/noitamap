@@ -366,7 +366,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
         tile.level === item.source.getClosestLevel() + 3;
       if (wide) wideOpening = true;
       const fullBatch = desktop && (releaseOverview || navigating) && item.source.__staticBackground;
-      const limit = wide ? 96 : fullBatch ? 16 : 8;
+      const limit = wide ? 96 : fullBatch ? (navigating ? 24 : 16) : 8;
       if (mask ? masks >= maskLimit : captures >= limit && !pinned.has(tile)) continue;
       destination.delete(tile);
       if (!tile.exists || tile.loaded || tile.loading || item._tryFindTileCacheRecord(tile)) continue;
@@ -423,6 +423,25 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     // immediately copies it into a 2D context after tile invalidation finishes.
     return record.data.decode().catch(() => {});
   }
+  const restoreSelection = new Map<any, () => void>();
+  function prioritizeDestination(item: any) {
+    const compare = item._compareTiles;
+    if (!desktop || typeof compare !== 'function') return;
+    // OSD combines the current zoom with the destination bounds. During a
+    // zoom-out it can queue a screen of extra detail just before discarding
+    // that level. Keep drawing everything cached and defer only new requests.
+    const select = function(this: any, best: any, tile: any, count: number) {
+      if (loadingDestination.size && !releaseOverview &&
+          viewer.viewport.getZoom(false) < viewer.viewport.getZoom(true) &&
+          tile.level > cameraLevel(item, false) &&
+          !flyingToPOI(viewer.viewport) && !isConstrainedConnection() && showingGeneratedTerrain()) {
+        return best;
+      }
+      return compare.call(this, best, tile, count);
+    };
+    item._compareTiles = select;
+    restoreSelection.set(item, () => { if (item._compareTiles === select) item._compareTiles = compare; });
+  }
   function add({ item }: any): void {
     // AppOSD's later add-item handler identifies static base sources; the baked
     // loader tags daily/previous-daily sources in its success callback. Wait for
@@ -435,6 +454,7 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       if (source.__staticBackground || source.__seededSkyDetail) cameraImages.add(item);
       if (!(source.__staticBackground || source.__bakedDzi) || images.has(item)) return;
       images.set(item, entries);
+      if (source.__staticBackground) prioritizeDestination(item);
       try {
         const stored = JSON.parse(localStorage.getItem(historyKey(source)) ?? 'null');
         if (source.queryParams && stored?.[0] === source.queryParams && Array.isArray(stored[1]))
@@ -476,6 +496,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     detach(item);
   }
   function detach(item: any): void {
+    restoreSelection.get(item)?.();
+    restoreSelection.delete(item);
     cameraImages.delete(item);
     if (item.source.__instantViewport || item.source.__staticBackground) previous = projected = undefined;
     for (const [tile, owner] of ahead) if (owner === item) ahead.delete(tile);
@@ -542,6 +564,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     document.removeEventListener('visibilitychange', onHidden);
     if (cache._freeOldRecordRoutine === protectedFree) cache._freeOldRecordRoutine = originalFree;
     if (viewer.staticBackgroundResidency === stats) delete viewer.staticBackgroundResidency;
+    for (const restore of restoreSelection.values()) restore();
+    restoreSelection.clear();
     images.clear(); cameraImages.clear(); recent.clear(); destination.clear(); loadingDestination.clear(); ahead.clear();
     pinned.clear(); active.clear(); queue = []; bytes = 0;
   }
