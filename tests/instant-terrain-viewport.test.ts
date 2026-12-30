@@ -46,6 +46,26 @@ describe('live GPU buffer sizing', () => {
     }
   });
 
+  it('keeps the overview sharp with a secondary touch device and bounds the primary touch grid', () => {
+    const screen = { x: 1856, y: 2004 }, pitch = 2 ** 16.31 / screen.x;
+    const area = { x: -48000, y: -51000, width: screen.x * pitch, height: screen.y * pitch };
+    const view = { getBounds: () => area, getContainerSize: () => screen,
+      deltaPixelsFromPointsNoRotate: () => ({ x: 1 / pitch }) };
+    const previous = window.matchMedia, nav = navigator;
+    let coarse = false;
+    vi.stubGlobal('navigator', { maxTouchPoints: 10, hardwareConcurrency: 8 });
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(any-pointer: coarse)' || coarse }));
+    try {
+      expect(planInstantTerrainViewport(view, world)!.scale).toBe(32);
+      expect(new TerrainFrameCache(8192, () => {}).budget).toBe(4 * 1024 * 1024);
+      coarse = true;
+      const grid = touchTerrainGrid(area, screen, 1)!;
+      expect(planInstantTerrainViewport(view, world)!.scale).toBe(grid.scale);
+      expect(grid.scale).toBeLessThan(2 * pitch);
+      expect(grid.pixelWidth * grid.pixelHeight).toBeLessThan(2 * 1024 * 1024);
+    } finally { vi.stubGlobal('navigator', nav); vi.stubGlobal('matchMedia', previous); }
+  });
+
   it('reuses a prior surface without resampling or clipping a negative-position camera', () => {
     const desired = grid(1430, 835, 8);
     const reused = fitLiveTerrainBuffer(desired, grid(1491, 902, 11), world);

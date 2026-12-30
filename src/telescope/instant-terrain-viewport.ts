@@ -149,6 +149,12 @@ function density(): number {
   return OpenSeadragon.pixelDensityRatio || globalThis.devicePixelRatio || 1;
 }
 
+// A touch-capable desktop can use the smaller texture cache without
+// downsizing the map. Only the primary touch pointer needs pinch sizing.
+function usePinchGrid(budget: number | undefined) {
+  return !!budget && !!window.matchMedia?.('(pointer: coarse)').matches;
+}
+
 /** A WebGL canvas resize can wait for every outstanding GPU draw. Keep its
  * dimensions fixed through a pinch. Only the world origin and sample stride
  * change. The other OSD layers still use the device's full resolution. */
@@ -160,7 +166,9 @@ export function touchTerrainGrid(visible: ViewportTerrainBounds, screen: { x: nu
   const pixelWidth = dimension(screen.x), pixelHeight = dimension(screen.y);
   const pitch = Math.max(1, visible.width / Math.min(screen.x * ratio, pixelWidth - 1),
     visible.height / Math.min(screen.y * ratio, pixelHeight - 1));
-  return { pixelWidth, pixelHeight, scale: 2 ** Math.ceil(Math.log2(pitch)) };
+  // The fixed buffer already limits memory. A second rounding to a power
+  // of two can throw away nearly half the samples along each axis.
+  return { pixelWidth, pixelHeight, scale: Math.ceil(pitch) };
 }
 
 function padTouchTerrain(area: InstantTerrainViewportPlan, grid: NonNullable<ReturnType<typeof touchTerrainGrid>>,
@@ -181,7 +189,7 @@ function padTouchTerrain(area: InstantTerrainViewportPlan, grid: NonNullable<Ret
 export function planInstantTerrainViewport(viewport: any, bounds: ViewportTerrainBounds, current = true): InstantTerrainViewportPlan | null {
   const area = viewport.getBounds(current);
   const visible = area.getBoundingBox?.() ?? area;
-  const grid = touchTerrainBudget() ? touchTerrainGrid(visible, viewport.getContainerSize(), density()) : undefined;
+  const grid = usePinchGrid(touchTerrainBudget()) ? touchTerrainGrid(visible, viewport.getContainerSize(), density()) : undefined;
   return planArea(visible, bounds, grid?.scale ?? terrainViewportScale(viewport, current));
 }
 
@@ -345,6 +353,7 @@ export function createInstantTerrainViewport(options: {
   // Nearby full-resolution cameras and their enclosing levels must coexist
   // across a reversal. Size the budget to the display with a hard upper bound.
   const touchBudget = touchTerrainBudget();
+  const pinchGrid = usePinchGrid(touchBudget);
   const maxRetainedPixels = Math.max(0, options.maxRetainedPixels ?? touchBudget ??
     Math.min(24 * 1024 * 1024, Math.max(8 * 1024 * 1024, screenPixels * 20)));
   Object.defineProperties(stats, {
@@ -417,7 +426,7 @@ export function createInstantTerrainViewport(options: {
         };
         if (budget > 0) {
           candidates.push(focus(1));
-          for (let scale = current.scale / 2; scale > 1; scale /= 2) candidates.push(focus(scale));
+          for (let scale = Math.floor(current.scale / 2); scale > 1; scale = Math.floor(scale / 2)) candidates.push(focus(scale));
         }
         candidates.push(planArea({ x: current.x - current.width / 2, y: current.y - current.height / 2,
           width: current.width * 2, height: current.height * 2 }, bounds, current.scale * 2));
@@ -976,7 +985,7 @@ export function createInstantTerrainViewport(options: {
     // Sample the current display at device resolution. On a wheel zoom include
     // the next step's density so its intermediate frames can reuse the pixels.
     const destinationPitch = ratio ? destination.width / pixels : view.getBoundsNoRotate(false).width / pixels;
-    const grid = touchBudget ? touchTerrainGrid(visible, screen, density()) : undefined;
+    const grid = pinchGrid ? touchTerrainGrid(visible, screen, density()) : undefined;
     const scale = grid?.scale ?? Math.max(1, Math.floor(Math.min(pitch, Math.max(pitch / 1.25, destinationPitch))));
     const coverage = planArea(visible, bounds, scale);
     if (!coverage) { livePlan = nominal = undefined; return; }
@@ -1059,7 +1068,7 @@ export function createInstantTerrainViewport(options: {
       const { image, plan } = saved;
       const rect = view.getBounds(true);
       const pitch = view.getBoundsNoRotate(true).width / Math.max(1, view.getContainerSize().x * density());
-      const area = touchBudget ? planInstantTerrainViewport(view, bounds) :
+      const area = pinchGrid ? planInstantTerrainViewport(view, bounds) :
         planArea(rect.getBoundingBox?.() ?? rect, bounds, Math.max(1, Math.floor(pitch)));
       const valid = !surfaceLost && savedVersion === revision();
       const covered = valid && area && coversCamera(plan, area);
