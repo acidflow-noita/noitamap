@@ -3,7 +3,7 @@
  * MIT, copyright 2026 Lymm. See ../edge-permutation.ts for the notice.
  */
 
-import { ComputeMagicValueFromDoubles } from './simplex';
+import { ComputeMagicValueFromDoubles } from './simplex.ts';
 
 type BiomeMap = { w: number; colorAt(x: number, y: number): number };
 type Cell = { cx: number; cy: number; origColor: number; color: number };

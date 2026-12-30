@@ -43,6 +43,7 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
   const name = "virtual:noitamap-data-archives",
     id = "\0" + name;
   const pagesName = 'virtual:noitamap-asset-pages', pagesId = '\0' + pagesName;
+  const edgesName = 'virtual:noitamap-cavern-edges', edgesId = '\0' + edgesName;
   const paths = Object.entries(archiveFiles).map(([key, file]) => [
     key,
     normalizePath(resolve(root, "public", file)),
@@ -61,8 +62,14 @@ export function dataArchivesPlugin(root: string, inputs = createRuntimeAssetInpu
     resolveId(source) {
       if (source === name) return id;
       if (source === pagesName) return pagesId;
+      if (source === edgesName) return edgesId;
     },
     async load(source) {
+      if (source === edgesId) {
+        const { buildCavernEdges } = await import('./cavern-edges.ts');
+        const sheet = await buildCavernEdges(root, file => this.addWatchFile(file));
+        return 'export default ' + JSON.stringify(sheet);
+      }
       if (source === pagesId) {
         for (const [, path] of paths) this.addWatchFile(path);
         const prepared = await inputs.read();

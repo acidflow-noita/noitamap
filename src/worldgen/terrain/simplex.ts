@@ -3,7 +3,7 @@
  * MIT, copyright 2026 Lymm. See ../edge-permutation.ts for the notice.
  */
 
-import { EDGE_NOISE, EDGE_SIGNS } from '../edge-permutation';
+import { EDGE_NOISE, EDGE_SIGNS } from '../edge-permutation.ts';
 
 const F = Math.fround;
 const skew = (Math.sqrt(3) - 1) / 2, unskew = (3 - Math.sqrt(3)) / 6;

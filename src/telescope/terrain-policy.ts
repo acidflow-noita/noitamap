@@ -90,7 +90,8 @@ export function createPlaneOwnership(
       const id = source.names.push('solid_wall') - 1;
       for (const i of ngPlusWallCells) source.owners[i] = id;
     }
-    return plane === 0 ? withWaterShores(source, sourcePixels, config.water?.color, config.watercave?.color) : source;
+    return plane === 0 ? withWaterShores(source, sourcePixels, config.water?.color, config.watercave?.color,
+      config.snowcastle_cavern?.color) : source;
   }
   const nameByColor = new Map<number, string>();
   for (const [name, cfg] of Object.entries(config))

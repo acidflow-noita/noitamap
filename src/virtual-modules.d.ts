@@ -39,6 +39,10 @@ declare module 'virtual:instant-terrain-shaders' {
   export const TERRAIN_FS: string;
   export const TERRAIN_VS: string;
 }
+declare module 'virtual:noitamap-cavern-edges' {
+  const sheet: Awaited<ReturnType<typeof import('../build_scripts/cavern-edges').buildCavernEdges>>;
+  export default sheet;
+}
 declare module "virtual:noitamap-data-archives" {
   export const archiveRevisions: Record<string, string>;
   export const biomeBackgroundRevisions: Record<string, string>;
