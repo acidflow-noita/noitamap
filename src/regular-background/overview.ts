@@ -9,9 +9,9 @@ declare const OpenSeadragon: any;
 // its whole world, including the overlap at the left and middle joins.
 const level = 9;
 const images = new Map([
-  ['regular-bg-v1-1797317045', { url: left, width: 142, world: 0 }],
-  ['regular-bg-v1-1797316979', { url: middle, width: 142, world: 1 }],
-  ['regular-bg-v1-1797317053', { url: right, width: 140, world: 2 }],
+  ['regular-bg-v1-1798601030', { url: left, width: 142, world: 0 }],
+  ['regular-bg-v1-1798601031', { url: middle, width: 142, world: 1 }],
+  ['regular-bg-v1-1798601032', { url: right, width: 140, world: 2 }],
 ]);
 type Group = { members: { tile: any; current: () => boolean }[]; waiting: boolean; timeout?: ReturnType<typeof setTimeout> };
 type Frame = { version: string; group: Group; ready: Promise<HTMLImageElement> };

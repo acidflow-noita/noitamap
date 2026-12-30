@@ -69,9 +69,9 @@ it('restores cleared overview pixels before requesting another display frame', a
 
 it('uses the published level-nine bytes at their exact DZI dimensions', () => {
   const digests: Record<string, string> = {
-    left: '2e3bc631f184f2df6b52ad483a9bdc5d2016511349115c276b43c6cb4ceb5296',
-    middle: 'f2d46b3f1d7f2869e3b7e17a846149b9f6cde7b2748f6994fc2d819d66cce661',
-    right: '5a92cb37ed623ccc3375f6875d4744b539ae998cae6065ca66df76a61b6bfce2',
+    left: '83b88508a250da2e7e08fc0ef65c3a3c9e39629534969ec099f88039a0189336',
+    middle: '1829fc8a79c141ce3ceec94ad45e8354168e0f5cf52113b857f6204268fc29e3',
+    right: 'af560e05f041424facb57dcd7194458aa12a8af7177416b69b57c8292b847895',
   };
   for (const [side, digest] of Object.entries(digests)) {
     const data = readFileSync(new URL('../src/regular-background/overview/' + side + '.webp', import.meta.url));

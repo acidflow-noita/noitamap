@@ -4,9 +4,9 @@ import identicalTiles from './identical-tiles.json';
 // Each Pages deployment is a frozen copy of exactly one capture. Key by
 // publication as well as host so a later update cannot mix generations.
 const published = [
-  ['left', 'regular-bg-v1-1797317045', '9aeb45de'],
-  ['middle', 'regular-bg-v1-1797316979', '2a41b983'],
-  ['right', 'regular-bg-v1-1797317053', 'a3e0973c'],
+  ['left', 'regular-bg-v1-1798601030', '43fea3c4'],
+  ['middle', 'regular-bg-v1-1798601031', 'f8118e70'],
+  ['right', 'regular-bg-v1-1798601032', '16f8d243'],
 ].map(([side, version, deployment]) => {
   const project = 'dynamic-main-branch-' + side;
   const origin = 'https://' + project + '.acidflow.stream';
