@@ -2221,6 +2221,7 @@ async function buildSceneBitmaps(
   recent?: ReturnType<typeof restoreRecentSceneBitmaps>,
   background?: AbortSignal,
   selection?: SceneSelection,
+  underlay?: SceneUnderlay,
 ) {
   const contextKey = [worldResult.worldSize, worldResult.gameMode || 'normal', worldResult.ngPlus,
     +!!worldResult.dailySeed, +!!worldResult.tileLayers.length, worldResult.calendar?.month, worldResult.calendar?.day].join('/');
@@ -2241,6 +2242,13 @@ async function buildSceneBitmaps(
     return key + (detailOnTop ? '|undressed' : '|world=' + contextKey);
   };
   let validScenes = selection ? selection.visible.filter(scene => !isRepeatedTempleTemplate(scene)) : renderableScenes(result);
+  // Reserve the placements before the first async decode. Terrain can start
+  // immediately, and the existing first-frame barrier joins the artwork.
+  if (underlay) for (const scene of validScenes) {
+    if (maskedBackdrops.has(scene.key)) underlay.items.push({
+      sceneKey: renderKey(scene), osdX: scene.x, osdY: scene.y, w: scene.width, h: scene.height,
+    });
+  }
   // Every placement still draws and clips in its original order. Only the
   // bitmap lookup can use the first representative of each key per world.
   let artwork = separateEdges && selection?.artwork ? selection.artwork.slice() : undefined;
@@ -2258,17 +2266,29 @@ async function buildSceneBitmaps(
   artwork?.unshift(...repairs);
   const bitmapByKey = new Map<string, ImageBitmap>();
   const roomArt = new Map<string, import('./room-art').DrawRoom>();
-  const releases: Array<() => void> = [];
+  const releases = new Map<string | undefined, () => void>();
   let released = false;
   const release = () => {
     if (released) return;
     released = true;
-    for (const close of releases) close();
-    releases.length = 0;
+    for (const close of releases.values()) close();
+    releases.clear();
     bitmapByKey.clear();
     roomArt.clear();
   };
-  if (validScenes.length === 0) return { validScenes, bitmapByKey, roomArt, release, renderKey, loadFloor: undefined };
+  const transfer = (target: SceneUnderlay) => {
+    if (!target.accept) return;
+    for (const { sceneKey } of target.items) {
+      const image = bitmapByKey.get(sceneKey), close = releases.get(sceneKey);
+      if (!image || !close) continue;
+      // One lease per distinct image, even across repeated parallel worlds.
+      // The underlay now owns it regardless of cache eviction order.
+      target.accept(sceneKey, image, close);
+      bitmapByKey.delete(sceneKey);
+      releases.delete(sceneKey);
+    }
+  };
+  if (validScenes.length === 0) return { validScenes, bitmapByKey, roomArt, release, renderKey, transfer, loadFloor: undefined };
   // Offline decoration exports keep their existing, individually owned images.
   const memory = generationId === null ? undefined : liveSceneBitmaps;
   const current = () => !released && !background?.aborted && (generationId === null || currentGenerationId === generationId);
@@ -2277,7 +2297,7 @@ async function buildSceneBitmaps(
   const remember = (key: string, bitmap: ImageBitmap) => {
     if (!current()) { bitmap.close(); return; }
     const lease = memory?.adopt(key, bitmap);
-    releases.push(lease ? lease.release : () => bitmap.close());
+    releases.set(key, lease ? lease.release : () => bitmap.close());
     bitmapByKey.set(key, lease?.bitmap ?? bitmap);
   };
 
@@ -2305,7 +2325,7 @@ async function buildSceneBitmaps(
     const roomWork = rooms.size ? (async () => {
       const renderer = await (await roomArtwork()).createRoomArt(result.seed, current);
       if (!current()) { renderer.close(); return; }
-      releases.push(renderer.close);
+      releases.set(undefined, renderer.close);
       for (const [key, room] of rooms) {
         if (!current()) return;
         roomArt.set(key, await renderer.bind(await withGrid(room)));
@@ -2324,7 +2344,7 @@ async function buildSceneBitmaps(
       const hit = memory?.acquire(key);
       if (hit) {
         bitmapByKey.set(key, hit.bitmap);
-        releases.push(hit.release);
+        releases.set(key, hit.release);
         memoryHitCount++;
       } else if (scene.key === TEMPLE_SHELF) {
         remember(key, await templeShelfImage(templeShelfPng, scene));
@@ -2381,7 +2401,7 @@ async function buildSceneBitmaps(
       const lease = memory?.acquire(rk);
       if (!lease) return false;
       bitmapByKey.set(rk, lease.bitmap);
-      releases.push(lease.release);
+      releases.set(rk, lease.release);
       memoryHitCount++;
       return true;
     };
@@ -2479,7 +2499,7 @@ async function buildSceneBitmaps(
       const hit = memory?.acquire(rk);
       if (hit) {
         bitmapByKey.set(rk, hit.bitmap);
-        releases.push(hit.release);
+        releases.set(rk, hit.release);
         return Promise.resolve(hit.bitmap);
       }
       const work = floorQueue.then(async () => {
@@ -2492,7 +2512,7 @@ async function buildSceneBitmaps(
       pendingFloors.set(rk, work);
       return work;
     };
-    return { validScenes, bitmapByKey, roomArt, release, renderKey, loadFloor: floors.size ? loadFloor : undefined };
+    return { validScenes, bitmapByKey, roomArt, release, renderKey, transfer, loadFloor: floors.size ? loadFloor : undefined };
   } catch (error) {
     release();
     throw error;
@@ -2533,11 +2553,24 @@ type EntranceLayer = Awaited<ReturnType<typeof import('../liquids/entrance-layer
 type BasinLayer = (NonNullable<Awaited<ReturnType<typeof import('../liquids/basin-backdrops').basinBackdrops>>> &
   { entrance?: EntranceLayer }) | undefined;
 
+// The instant terrain mask already cuts out the material pixels of these
+// stencils. The rest of their PNG is background only, with no foreground
+// decoration. Drawing the composite below terrain keeps its authored
+// material visible through the cut, but hides foliage and rails in rock.
+const maskedBackdrops = new Set([
+  'rainforest/plantlife', 'rainforest_open/plantlife', 'rainforest_dark/plantlife',
+  'vault/catwalk_01', 'vault/catwalk_02', 'vault/catwalk_02b', 'vault/catwalk_03', 'vault/catwalk_04',
+]);
+type SceneUnderlay = {
+  items: SceneTileItem[];
+  accept?: (key: string, image: ImageBitmap, close: () => void) => void;
+};
+
 async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number, canDraw?: () => boolean,
-  basins?: Promise<BasinLayer>, belowBaked = false) {
+  basins?: Promise<BasinLayer>, belowBaked = false, underlay?: SceneUnderlay) {
   const pieces = belowBaked ? [] : minesEntranceScenes(result, true);
   const hiisi = !belowBaked && capturedWaterMap(result) === 'dynamic-main-branch';
-  if (!pieces.length && !basins && !hiisi) return;
+  if (!pieces.length && !basins && !hiisi && !underlay?.items.length) return;
   const module = sceneTiles();
   const bitmapByKey = new Map<string, ImageBitmap>();
   const leases: Array<() => void> = [];
@@ -2588,6 +2621,14 @@ async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, gen
         items.push(...layer.entrance.items);
         for (const [key, image] of layer.entrance.bitmaps) bitmapByKey.set(key, image);
       }
+    }
+    if (underlay?.items.length) {
+      items.push(...underlay.items);
+      underlay.accept = (key, image, close) => {
+        if (retired) { close(); return; }
+        leases.push(close);
+        bitmapByKey.set(key, image);
+      };
     }
     if (!items.length) { release(); return; }
     const tiles = createPixelSceneTileSource({ items, bitmapByKey, generationId, maxCacheBytes: 4 * 1024 * 1024,
@@ -2658,6 +2699,7 @@ async function prepareSceneEdges(viewer: OSDViewer, result: GenerationResult, ge
 type ScenePreparation = {
   work: ReturnType<typeof buildSceneBitmaps>;
   edges?: ReturnType<typeof prepareSceneEdges>;
+  underlay?: SceneUnderlay;
 };
 
 function releaseScenePreparation(prepared?: ScenePreparation) {
@@ -2691,6 +2733,7 @@ export async function addPixelScenes(viewer: OSDViewer, result: GenerationResult
     throw error;
   });
   if (!built || !current()) { edges?.dispose(); built?.release(); return; }
+  if (prepared?.underlay) built.transfer(prepared.underlay);
   const { validScenes, bitmapByKey } = built;
   if (validScenes.length === 0 && !detailOnTop) { built.release(); return; }
 
@@ -5367,13 +5410,14 @@ export async function renderGenerationResult(
       };
       // Decoding authored artwork is independent of building terrain cutouts.
       // Keep attachment in OSD paint order below.
-      const work = buildSceneBitmaps(sceneResult, generationId, sceneDecorations(result, true), !!result.tileLayers.length, result, recentScenes, undefined, selection);
+      const underlay: SceneUnderlay = { items: [] };
+      const work = buildSceneBitmaps(sceneResult, generationId, sceneDecorations(result, true), !!result.tileLayers.length, result, recentScenes, undefined, selection, underlay);
       void work.catch(() => {}); // Terrain may fail or retire before joining.
       // An exact native edge patch depends on the generated world, not on
       // OSD attaching the backdrops. Recheck the current camera on attachment.
       const edges = result.tileLayers.length ? prepareSceneEdges(viewer, result, generationId, restoreTerrain, selection) : undefined;
       void edges?.catch(() => {}); // Observed when attached or discarded.
-      preparedScenes = { result: sceneResult, work, edges };
+      preparedScenes = { result: sceneResult, work, edges, underlay };
     }
   }
 
@@ -5460,7 +5504,8 @@ export async function renderGenerationResult(
     addBiomeBgToOSD(viewer);
   }
   const attachedBasins = (keepBiomeBackgrounds || seedBasins) && pixelSceneConfig.enabled && pixelSceneConfig.layers.background
-    ? await addSeedBackdrops(viewer, result, generationId, useInstantTerrain ? canDrawScenes : undefined, seedBasins, !!bakedDZIs?.length)
+    ? await addSeedBackdrops(viewer, result, generationId, useInstantTerrain ? canDrawScenes : undefined,
+      seedBasins, !!bakedDZIs?.length, preparedScenes?.underlay)
     : undefined;
   const liveBasins = bakedBasins ?? attachedBasins;
   if (bakedBasins && attachedBasins) for (const [id, room] of attachedBasins) bakedBasins.set(id, room);

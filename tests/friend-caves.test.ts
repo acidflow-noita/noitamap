@@ -375,7 +375,14 @@ it('reuses native room artwork across live seeds without closing the incoming la
     old.release(); memory.clear();
     for (const [key, image] of next.bitmapByKey) expect(pixels(image).equals(expected.get(key)!)).toBe(true);
     for (const close of closes) expect(close).not.toHaveBeenCalled();
+    // Repeated placements share one lease, even after decoded-cache eviction.
+    const [sceneKey] = images.keys(), accept = vi.fn();
+    next.transfer({ items: [{ sceneKey }, { sceneKey }], accept });
+    expect(accept).toHaveBeenCalledExactlyOnceWith(sceneKey, images.get(sceneKey), expect.any(Function));
+    expect(next.bitmapByKey.has(sceneKey)).toBe(false);
     next.release();
+    expect(closes[0]).not.toHaveBeenCalled();
+    accept.mock.calls[0][2]();
     for (const close of closes) expect(close).toHaveBeenCalledOnce();
 
     // The offline export still decodes its own images from the disk cache.

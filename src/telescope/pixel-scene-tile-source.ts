@@ -128,7 +128,9 @@ export function createPixelSceneTileSource(options: {
   });
   let batch: ReturnType<typeof packScenes>;
   let attempted = false;
-  if (items.length >= 512) source.navigationBatch = () => {
+  // The immutable underlay has its own pan/zoom reuse path. Only the
+  // foreground is batched with markers, irrespective of placement count.
+  if (!options.entranceBackdrop && items.length >= 512) source.navigationBatch = () => {
     if (destroyed || attempted) return batch;
     attempted = true;
     const sprites = below.size ? items.filter((_, i) => !below.has(i)) : items;
