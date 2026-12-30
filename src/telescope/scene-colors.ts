@@ -1,5 +1,20 @@
 import { isSkyOrHellRoom } from './terrain-metadata';
 
+/** The cavern's backdrop extends through the walls into solid rock and
+ * adjoining Hiisi Base platforms. Only paint where the material stencil
+ * actually writes. Use its original alpha, before FORCE AIR is tinted away. */
+export function clipCavernBackdrop(
+  background: { width: number; height: number; data: Uint8ClampedArray },
+  raw: { width: number; height: number; imgElement: Uint8Array | Uint8ClampedArray },
+) {
+  if (!raw?.imgElement || raw.width !== background.width || raw.height !== background.height)
+    throw new Error('Mismatched hourglass cavern backdrop and material mask');
+  const { data } = background;
+  for (let i = 3; i < data.length; i += 4) {
+    if (!raw.imgElement[i]) data[i] = 0;
+  }
+}
+
 /** The sky and Hell reuse two Crypt stencils without its spawn callbacks.
  * Keep the scanner's input intact. The unbound lamp, ghost crystal and
  * scavenger codes leave the existing world alone. Noita treats the retired

@@ -2,14 +2,24 @@ import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { scanSceneSpawns } from '../src/telescope/pixel-scene-spawns';
+import { clipCavernBackdrop } from '../src/telescope/scene-colors';
 import { browserTelescopeSource } from '../build_scripts/vite-telescope-browser';
 
-it('records the cavern fish spawn while preserving its solid rock cell', () => {
-  const image = { width: 1, height: 1, data: new Uint8Array([3, 222, 175, 255]) };
+it('keeps untouched rock, carved air, and the solid fish cell distinct in the hourglass cavern', () => {
+  const image = { width: 4, height: 1, data: new Uint8Array([
+    0, 0, 0, 0,  0xff, 0x29, 0x74, 255,  0x99, 0xff, 0x2a, 255,  3, 222, 175, 255,
+  ]) };
   const biome = 'snowcastle_cavern';
-  expect(scanSceneSpawns(image, biome, [{color: 0x03deaf}], true))
-    .toEqual([{sourceBiome: biome, x: 0, y: 0, spawnFunctionIndex: 0}]);
-  expect([...image.data]).toEqual([0x10, 0x43, 0x44, 255]);
+  expect(scanSceneSpawns(image, biome, [{color: 0x03deaf}, {color: 0xff2974}], true)).toEqual([
+    {sourceBiome: biome, x: 1, y: 0, spawnFunctionIndex: 1},
+    {sourceBiome: biome, x: 3, y: 0, spawnFunctionIndex: 0},
+  ]);
+  expect([...image.data]).toEqual([
+    0, 0, 0, 0,  0, 0, 66, 255,  0, 0, 66, 255,  0x10, 0x43, 0x44, 255,
+  ]);
+  const art = { width: 4, height: 1, data: new Uint8ClampedArray(16).fill(255) };
+  clipCavernBackdrop(art, { ...image, imgElement: image.data });
+  expect([...art.data.filter((_, i) => i % 4 === 3)]).toEqual([0, 255, 255, 255]);
 });
 
 it('preserves a submerged callback’s surrounding material without filling banks or mixed cells', () => {

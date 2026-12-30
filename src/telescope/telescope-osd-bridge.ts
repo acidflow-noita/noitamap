@@ -4,6 +4,7 @@ import { collectedOrbIcon, startupIcon } from "virtual:noitamap-marker-atlas";
 import { eyeCanvas } from './eye-art';
 import { primeSearchText } from '../search/world-search';
 import { entranceBackdrops } from './entrance-backdrops';
+import { cavernEdges } from '../regular-background/cavern-edges';
 import { loadOnce } from './load-once';
 import { sceneArtists, releaseSceneArtists } from './scene-art-client';
 import { decodeMarkerSheet } from './marker-sheet';
@@ -45,7 +46,8 @@ import { loadInstantSceneMasks } from "./instant-scene-masks";
 import { GOLD_ROOM_REPAIR_KEY, isCapturedGoldRoom, capturedGoldRepairs } from './captured-gold-room';
 import type { TerrainSceneData, TerrainSceneSource } from "./terrain-scenes";
 import { questMoonEffect } from './quest-moon';
-import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-metadata";
+import { STATIC_TERRAIN_BIOMES as SKIP_BIOMES, BIOME_BACKGROUND_MAP, repeatBottomOrbRooms, isRepeatedTempleTemplate, carvedRoomBiome, isSkyOrHellRoom, isHourglassCavern, isWaterCaveLayout, biomeShopVisualPath } from "./terrain-metadata";
+import { clipCavernBackdrop } from './scene-colors';
 import { loadWorldArt } from '../worldgen/art';
 import { getWorldSize, getWorldCenter } from '../worldgen/biome-layout';
 import { isGLTerrainEnabled, isInstantTerrainEnabled, useRenderPerfGeneration } from "../renderer_settings";
@@ -429,7 +431,7 @@ export function prewarmMapPresentation(gameMode = "normal", capturedBackground =
     ...(gameMode === "normal" && !capturedBackground ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
     ...(useRenderPerfGeneration() ? [prepareScenePixelInputs()] : []),
     ...(instant && gameMode === 'normal'
-      ? [import('../liquids/basin-backdrops').then(api => api.prewarmBasinArt())] : []),
+      ? [import('../liquids/basin-backdrops').then(api => api.prewarmBasinArt()), cavernEdges()] : []),
     ...(instant ? [loadInstantTerrain(), primeEntranceBackdrops(),
       sceneTiles(), sceneEdges()] : [])]);
 }
@@ -1677,7 +1679,7 @@ function batchConfig() {
 
 function hasSceneEdges(scene: PixelScene) {
   return scene.entranceParts || isWaterCaveLayout(scene.key) || exitCapsuleBackgrounds.has(scene.key) ||
-    isSkyOrHellRoom(scene.key) || biomeShopVisualPath(scene.key) || scene.key === 'general/orbroom#floor';
+    isSkyOrHellRoom(scene.key) || isHourglassCavern(scene.key) || biomeShopVisualPath(scene.key) || scene.key === 'general/orbroom#floor';
 }
 
 function separateArtKey(scene: PixelScene, seed: number) {
@@ -1938,10 +1940,10 @@ function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false):
     const biome = vk.split('&').filter(p => p.startsWith('biome=')).join('&') || 'biome=general';
     return `${key}|shop-biome-v1|${biome}`;
   }
-  if (scene.key.endsWith('/side_cavern_left') || scene.key.endsWith('/side_cavern_right')) {
+  if (isHourglassCavern(scene.key)) {
     const layers = pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key];
     const { background, mid, visual } = { ...pixelSceneConfig.layers, ...layers };
-    return `${scene.key}|cavern-air-v1|${vk}|${+background}${+mid}${+visual}`;
+    return `${scene.key}|cavern-mask-v2|${scene.x},${scene.y}|${vk}|${+background}${+mid}${+visual}`;
   }
   if (scene.key === GOLD_ROOM_REPAIR_KEY) return `${key}|${scene.x ?? 0},${scene.y ?? 0}`;
   const cavern = carvedRoomBiome(scene.key);
@@ -1972,7 +1974,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
       // These scenes need actual placement coordinates, seed or biome context.
       const allKeys = getAllPixelSceneKeys().filter(key => !questMoonEffect(key) && !carvedRoomBiome(key) && !isWaterCaveLayout(key) && !isSkyOrHellRoom(key)
         && !exitCapsuleBackgrounds.has(key) && !biomeShopVisualPath(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom'
-        && !key.endsWith('/side_cavern_left') && !key.endsWith('/side_cavern_right') && !key.endsWith('/slimepit')
+        && !isHourglassCavern(key) && !key.endsWith('/slimepit')
         && !pixelSceneConfig.skipBiomes.has(key.split('/')[0])
         && !pixelSceneConfig.skipNames.has(getPixelSceneData(key)?.name || key.slice(key.indexOf('/') + 1)));
       if (allKeys.length === 0) return;
@@ -2117,6 +2119,7 @@ export async function prepareTerrainSceneData(result: GenerationResult): Promise
       const file = await readTelescopeAsset(backgroundPath);
       if (!file) throw new Error(`Missing scene background: ${backgroundPath}`);
       backgroundArt = decodePngToRgba(await file.arrayBuffer());
+      if (isHourglassCavern(scene.key)) clipCavernBackdrop(backgroundArt, raw);
     }
     sources[scene.key] = {
       data: (override?.mid ?? pixelSceneConfig.layers.mid) ? raw.imgElement : new Uint8Array(raw.imgElement.length),
@@ -2533,7 +2536,8 @@ type BasinLayer = (NonNullable<Awaited<ReturnType<typeof import('../liquids/basi
 async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, generationId: number, canDraw?: () => boolean,
   basins?: Promise<BasinLayer>, belowBaked = false) {
   const pieces = belowBaked ? [] : minesEntranceScenes(result, true);
-  if (!pieces.length && !basins) return;
+  const hiisi = !belowBaked && capturedWaterMap(result) === 'dynamic-main-branch';
+  if (!pieces.length && !basins && !hiisi) return;
   const module = sceneTiles();
   const bitmapByKey = new Map<string, ImageBitmap>();
   const leases: Array<() => void> = [];
@@ -2554,7 +2558,9 @@ async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, gen
       if (!unique.has(sceneKey)) unique.set(sceneKey, scene);
       items.push({ osdX: scene.x, osdY: scene.y, w: scene.width, h: scene.height, sceneKey });
     }
-    const [{ createPixelSceneTileSource }, layer] = await Promise.all([module, basins, prepareAssetJobs([...unique], async ([key, scene]) => {
+    const [{ createPixelSceneTileSource }, layer, strips] = await Promise.all([module, basins,
+      hiisi ? cavernEdges().catch(error => { console.warn('[OSD Bridge] Cavern boundary unavailable', error); return []; }) : [],
+      prepareAssetJobs([...unique], async ([key, scene]) => {
       if (retired || currentGenerationId !== generationId) return;
       const lease = await entranceBackdrops.acquire(scene);
       if (!lease) return;
@@ -2564,6 +2570,17 @@ async function addSeedBackdrops(viewer: OSDViewer, result: GenerationResult, gen
     })]);
     if (layer?.entrance) leases.push(layer.entrance.release);
     if (currentGenerationId !== generationId) { release(); return; }
+    if (strips.length) {
+      const room = result.pixelScenesByPW['0,0']?.find(s => isHourglassCavern(s.key));
+      const layers = room && (pixelSceneConfig.layerOverrides[room.name] ?? pixelSceneConfig.layerOverrides[room.key]);
+      const active = room && pixelSceneConfig.categories.snowcastle && !pixelSceneConfig.skipFn?.(room) &&
+        (layers?.mid ?? pixelSceneConfig.layers.mid) ? room.name : undefined;
+      for (const { item, bitmap, pw, scene } of strips) {
+        if (!result.parallelWorlds.includes(pw) || (scene && scene !== active)) continue;
+        items.push(item);
+        bitmapByKey.set(item.sceneKey, bitmap);
+      }
+    }
     if (layer) {
       items.push(...layer.items);
       for (const [key, image] of layer.bitmaps) bitmapByKey.set(key, image);

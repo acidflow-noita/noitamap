@@ -65,7 +65,7 @@ beforeAll(async () => {
   }, 'const textures = new Map();');
   bridge = functions('src/telescope/telescope-osd-bridge.ts', [
     'cleanSceneColors', 'sceneBitmapColors', 'exitCapsuleBackgrounds', 'getScenePngIndex', 'resolveScenePath', 'decodeScenePng', 'imgElementToBitmap',
-    'sceneRenderKey', 'recolorSceneVariant', 'sceneContext', 'compositeSceneBitmap', 'positionedRooms', 'hasSceneEdges',
+    'sceneRenderKey', 'recolorSceneVariant', 'sceneContext', 'compositeSceneBitmap', 'positionedRooms', 'hasSceneEdges', 'clipCavernBackdrop',
   ], {
     ...policy, ...telescope, ...goldRoom, pitPart, pitBackground, decodePngToRgba, applyFlatLiquidArt, ImageData, HTMLCanvasElement: Canvas,
     OffscreenCanvas: class {
@@ -125,7 +125,7 @@ it('starts all three Vault lab pages together and skips prepared or disabled lay
 function bitmapScenePolicy() {
   return { pixelSceneConfig: { enabled: true }, TEMPLE_SHELF, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
     positionedRooms: bridge.positionedRooms, hasSceneEdges: bridge.hasSceneEdges,
-    isSkyOrHellRoom: policy.isSkyOrHellRoom,
+    isSkyOrHellRoom: policy.isSkyOrHellRoom, isHourglassCavern: policy.isHourglassCavern,
     isWaterCaveLayout: policy.isWaterCaveLayout, biomeShopVisualPath: policy.biomeShopVisualPath };
 }
 

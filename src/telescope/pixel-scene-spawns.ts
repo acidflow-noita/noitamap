@@ -31,15 +31,18 @@ export function scanSceneSpawns(image: { width: number; height: number; data: Ui
   const spawns: Spawn[] = [];
   if (!image || !table?.length) return spawns;
   const functions = indexed(table);
+  const hourglass = sourceBiome === 'snowcastle_cavern';
   const { width, height, data } = image;
   const read = (i: number) => data[i + 3] ? data[i] << 16 | data[i + 1] << 8 | data[i + 2] : -1;
   const restore: number[] = [];
   // Queue isolated holes only. Applying them after the scan prevents a
   // repair from propagating into another marker, a bank or a second liquid.
-  const submerged = (i: number, x: number, y: number, item = false) => {
+  const isolated = (i: number, x: number, y: number, item = false) => {
     if (!x || x + 1 >= width || !y || y + 1 >= height) return;
     const left = read(i - 4);
-    if ((!fluids.has(left) && left !== FILL) || functions.has(left) ||
+    // Both hourglass stencils also have isolated black pixels inside
+    // carved air. In the settled world these cells contain no rock.
+    if ((!fluids.has(left) && left !== FILL && !(hourglass && left === 0x42)) || functions.has(left) ||
         left !== read(i + 4) || left !== read(i - width * 4)) return;
     const below = read(i + width * 4);
     // spawn_items can sit directly on a solid floor under the liquid.
@@ -49,26 +52,33 @@ export function scanSceneSpawns(image: { width: number; height: number; data: Ui
     for (let x = 0; x < width; x++, offset += 4) {
       if (!data[offset + 3]) {
         // Black stencil pixels are already transparent at this point.
-        // Skip transparent runs and preserve authored gaps next to air.
+        // Skip transparent runs and leave the room perimeter alone.
         if (clear && x && x + 1 < width && data[offset - 1] && data[offset + 7] &&
-            !(data[offset] | data[offset + 1] | data[offset + 2])) submerged(offset, x, y);
+            !(data[offset] | data[offset + 1] | data[offset + 2])) isolated(offset, x, y);
         continue;
       }
       const color = (data[offset] << 16) | (data[offset + 1] << 8) | data[offset + 2];
       if (color === 0 || color === 0xffffff) continue;
       const spawnFunctionIndex = functions.get(color);
-      if (spawnFunctionIndex === undefined) continue;
-      spawns.push({ sourceBiome, x, y, spawnFunctionIndex });
+      // The unused green pixel under spawn_hourglass_blood is not a
+      // material or a callback. It is air in both mirrored chambers.
+      if (spawnFunctionIndex !== undefined) spawns.push({ sourceBiome, x, y, spawnFunctionIndex });
+      else if (!hourglass || color !== 0x99ff2a) continue;
       if (!clear) continue;
       // In both Hiisi side caverns spawn_fish leaves the original solid
       // rock_hard_border cell in the water. Keep the Wang material so the
       // normal painter and material sampler agree, including on Daily.
-      if (sourceBiome === 'snowcastle_cavern' && color === 0x03deaf) {
+      if (hourglass && color === 0x03deaf) {
         data[offset] = 0x10;
         data[offset + 1] = 0x43;
         data[offset + 2] = 0x44;
+      } else if (hourglass) {
+        // The other markers are inside the carved room. Transparent
+        // would leave the rock behind them intact instead of cutting air.
+        data[offset] = data[offset + 1] = 0;
+        data[offset + 2] = 0x42;
       } else {
-        submerged(offset, x, y, color === 0x00ff00);
+        isolated(offset, x, y, color === 0x00ff00);
         data.fill(0, offset, offset + 4);
       }
     }

@@ -10,7 +10,7 @@ import {
   makePillarUnlockPredicateFromFlags,
   PILLAR_BASE,
 } from "../data/pillars";
-import type { GenerateOptions, GenerationResult, POI } from './telescope-adapter';
+import type { GenerateOptions, GenerationResult, PixelScene, POI } from './telescope-adapter';
 
 type SpawnRules = {
   GUN_NAMES: readonly string[];
@@ -380,27 +380,6 @@ export function completeWorldPlacements(world: World, opts: SaveSettings, rules:
         } as any);
       };
 
-      // The fillable Hourglass sits above the Hiisi Base shop, whose pixel
-      // scene ("snowcastle_cavern") spawns at one of TWO spots 50/50 per seed
-      // — anchor to the scene the scanner actually emitted. NOTE:
-      // "hourglass_chamber" is the DESTINATION room at a fixed spot, exposed
-      // as its own POI below; the pillar goto targets the structure.
-      const shopScene = (pixelScenesByPW[pwKey] || []).find(
-        (s: any) =>
-          s.name === "snowcastle_cavern" || (s.name === "cavern" && String(s.key || "").includes("snowcastle")),
-      );
-      if (shopScene) {
-        poisByPW[pwKey].push({
-          type: "item",
-          item: "hourglass",
-          name: "Hourglass",
-          wiki: "https://noita.wiki.gg/wiki/The_Hourglass_Chamber",
-          clickOnly: true,
-          x: shopScene.x + (shopScene.width || 0) / 2,
-          y: shopScene.y + (shopScene.height || 0) / 2,
-          biome: "snowcastle",
-        } as any);
-      }
       sceneMarker(
         "hourglass_chamber",
         "hourglass_chamber",
@@ -686,5 +665,32 @@ export function completeWorldPlacements(world: World, opts: SaveSettings, rules:
     if (pw === 0 && !isNGP && gameMode === "nightmare")
       pois.push(...nightmareStartPerks(seed, pixelScenesByPW[key] ?? [], rules.getPerkDeck));
     pois.push(...templePerks(pois, seed, ngPlus, pw, gameMode, rules));
+    // Append after existing placements to preserve their shared-link indices.
+    if (pw === 0 && ngPlus === 0 && !isNGP && gameMode === "normal")
+      addHourglassCavern(pois, pixelScenesByPW[key]);
   }
+}
+
+// Static scenes bypass the Wang callback scan. Noita loads one mirrored
+// template in the main world and invokes its callbacks at scene-local pixels.
+function addHourglassCavern(pois: POI[], scenes: PixelScene[] | undefined) {
+  const room = scenes?.find(s => s.name === "side_cavern_left" || s.name === "side_cavern_right" ||
+    s.name === "snowcastle_cavern" || (s.name === "cavern" && s.key?.includes("snowcastle")));
+  if (!room) return;
+  const right = room.x > 0;
+  // Match spawn_hourglass_master so the specific click target replaces the
+  // generic portal target without changing its on-map animation.
+  pois.push({
+    type: "item", item: "hourglass", name: "Hourglass", clickOnly: true,
+    wiki: "https://noita.wiki.gg/wiki/The_Hourglass_Chamber",
+    x: room.x + (right ? 222 : 289), y: room.y + 68, biome: "snowcastle",
+  });
+  // spawn(g_fish, x, y, 0, 0) adds (5, 5) without jitter. Use one creature
+  // marker at the shared spawn and leave the solid callback cell intact.
+  const x = room.x + (right ? 458 : 53) + 5, y = room.y + 398 + 5;
+  pois.push({
+    type: "enemies",
+    items: [{ type: "entity", entity: "fish", x, y }],
+    x, y, biome: "snowcastle_cavern",
+  });
 }

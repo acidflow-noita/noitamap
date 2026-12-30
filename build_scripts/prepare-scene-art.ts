@@ -2,7 +2,7 @@ import { encode as encodePng, decode as decodePng, convertIndexedToRgb } from 'f
 import { pixelSceneConfig } from '../src/telescope/scene-options';
 import { questMoonEffect } from '../src/telescope/quest-moon';
 import { getDataZip } from '../src/data-archive';
-import { cleanSceneColors, sceneBitmapColors } from '../src/telescope/scene-colors';
+import { cleanSceneColors, clipCavernBackdrop, sceneBitmapColors } from '../src/telescope/scene-colors';
 import { applyFlatLiquidArt } from '../src/telescope/scene-liquid-art';
 import { flattenOpaqueLayers, type SceneArt } from '../src/telescope/scene-art-pack';
 import { decodeScenePixelRuns, encodeScenePixelRuns } from '../src/telescope/scene-pixel-runs';
@@ -10,7 +10,7 @@ import { decodeScenePng, getScenePngIndex, exitCapsuleBackgrounds, resolveSceneP
 import { decodePngToRgba } from '../src/telescope/png-decode';
 import { GOLD_ROOM_KEY } from '../src/telescope/captured-gold-room';
 import { PIXEL_SCENE_BIOME_MAP } from '../src/worldgen/full-pools';
-import { NG_PLUS_WALL_TEXTURE, biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout } from '../src/telescope/terrain-metadata';
+import { NG_PLUS_WALL_TEXTURE, biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isHourglassCavern, isWaterCaveLayout } from '../src/telescope/terrain-metadata';
 
 const maxBytes = 256 * 1024;
 
@@ -79,13 +79,14 @@ export async function prepareSceneArt(materials: Record<number, number>, paint: 
       const preserveAlpha = kind === 'background' && (!!cave || exit);
       const image = await decodeScenePng(zip, path, preserveAlpha, materials);
       if (!image) return null;
+      if (kind === 'background' && isHourglassCavern(key)) clipCavernBackdrop(image, raw);
       const record = encode(image.data, image.width, image.height);
       if (record) art[kind] = { ...record, path, preserveAlpha };
       return image;
     }
     const skipBg = biome === 'temple' || (biome === 'general' && !cave);
     const [background, visual] = await Promise.all([skipBg ? null : layer('background'), layer('visual')]);
-    if (!exit && !cave && !key.startsWith('general/the_end_shop')) {
+    if (!exit && !cave && !isHourglassCavern(key) && !key.startsWith('general/the_end_shop')) {
       const { width, height } = raw;
       const painted = paint(name, raw.imgElement, biome);
       cleanSceneColors(painted);

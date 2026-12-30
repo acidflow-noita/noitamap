@@ -43,6 +43,10 @@ export function isRepeatedTempleTemplate(scene: { key: string }): boolean {
     scene.key === "static_tile/temples-assets/darkness";
 }
 
+export function isHourglassCavern(key: string) {
+  return key.endsWith('/side_cavern_left') || key.endsWith('/side_cavern_right');
+}
+
 export function isWaterCaveLayout(key: string): boolean {
   return /^general\/watercave_layout_[1-5]$/.test(key);
 }
@@ -148,7 +152,7 @@ export function sceneBiomeNames(scene: { key: string; variantKey?: string }): st
 
 export const TERRAIN_VERSION = "full-pixel-v21-instant-gold-cavern";
 // Local pixel caches include artwork changes even while a compatible older DZI is published.
-export const TERRAIN_PIXEL_REVISION = "world-material-edges-v12-entrance-settlement";
+export const TERRAIN_PIXEL_REVISION = "world-material-edges-v13-hourglass-cavern";
 export const BIOME_MAP_HEIGHT = 48;
 export const WORLD_HEIGHT = BIOME_MAP_HEIGHT * 512;
 export const WORLD_TOP = -14 * 512;
