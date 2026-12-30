@@ -21,7 +21,7 @@ import * as bootstrap from "../bootstrap";
 import { clearPortalAnimations, installPortalAnimations, prepareVisibleSuns } from "../portals";
 import { clearLiquidWobble, installLiquidWobble, prepareLiquidOpening } from "../liquids";
 import type { LiquidMaskInputs } from "../liquids/mask-provider";
-import { materialPreview, settleMaterials } from '../liquids/simulation/mode';
+import { materialPreview, settleMaterials, useSeedBasins } from '../liquids/simulation/mode';
 import { liquidMarkerExclusions } from "../liquids/marker-exclusions";
 import { capturedWaterMap } from "../liquids/capture-identity";
 import { labFloors } from "../liquids/lab-floor";
@@ -426,7 +426,7 @@ export function prewarmMapPresentation(gameMode = "normal", capturedBackground =
     ...(instant ? [] : [getScenePngIndex()]),
     ...(gameMode === "normal" && !capturedBackground ? [prepareBiomeBackgroundLayer().then(layer => { _bgLayer = layer; })] : []),
     ...(useRenderPerfGeneration() ? [prepareScenePixelInputs()] : []),
-    ...(instant && settleMaterials && gameMode === 'normal'
+    ...(instant && useSeedBasins && gameMode === 'normal'
       ? [import('../liquids/basin-backdrops').then(api => api.prewarmBasinArt())] : []),
     ...(instant ? [loadInstantTerrain(), primeEntranceBackdrops(),
       sceneTiles(), sceneEdges()] : [])]);
@@ -5324,7 +5324,7 @@ export async function renderGenerationResult(
 
   // Share the entrance layer and its first-draw barrier. If the artwork
   // cannot be decoded, keep the original capture and its collision map.
-  const seedBasins = keepBiomeBackgrounds && useInstantTerrain && settleMaterials && !bakedDecorations &&
+  const seedBasins = keepBiomeBackgrounds && useInstantTerrain && useSeedBasins && !bakedDecorations &&
     pixelSceneConfig.enabled && pixelSceneConfig.layers.background && pixelSceneConfig.categories.temple &&
     capturedWaterMap(result) === 'dynamic-main-branch'
     ? import('../liquids/basin-backdrops').then(({ basinBackdrops }) =>

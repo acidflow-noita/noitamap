@@ -14,7 +14,7 @@ function barrier() {
 /** Run the bridge's actual orchestration without booting its browser UI imports. */
 function bridgeLifecycle(dependencies: Record<string, unknown>) {
   dependencies = {
-    settleMaterials: false, materialPreview: undefined, capturedWaterMap: () => null,
+    useSeedBasins: false, settleMaterials: false, materialPreview: undefined, capturedWaterMap: () => null,
     pixelSceneConfig: { enabled: true, categories: { temple: true }, layers: { background: true, visual: true } },
     templeShopShelves, addSeedBackdrops: async () => {},
     prepareVisibleSuns: () => undefined, getActiveSunUnlocks: () => [],

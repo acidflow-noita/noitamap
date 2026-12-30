@@ -244,6 +244,17 @@ describe("live liquid occupancy from real scene material grids", () => {
     live!.clipCaptured(blocks[3].bounds, stale);
     expect(stale[30 * B + 56]).toBe(0);
     expect(stale[176 * B + 56]).toBe(255); // Separate lower cup.
+
+    // The ordinary animation path has no preview or writable cells.
+    const animation = await createLiveLiquidSource({ seed: 115240743, scenes: [], staticSpills: true,
+      liveBasins: basinPlacements(rooms), loadScene });
+    const visible = new Uint8Array(B * B);
+    await animation!.paint(blocks[1].bounds, visible, signal());
+    expect(visible).toEqual(blocks[1].pixels);
+    stale.fill(255);
+    animation!.clipCaptured(blocks[3].bounds, stale);
+    expect(stale[30 * B + 56]).toBe(0);
+    expect(stale[176 * B + 56]).toBe(255);
   });
 
   it("uses the right vertical owner and wraps ownership across horizontal parallel worlds", async () => {

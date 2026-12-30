@@ -71,7 +71,9 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
     } };
   }
   const roof = preview && input.captured?.length ? templeRoofs(input, 40) : undefined;
-  const basin = preview && input.staticSpills ? templeBasins(input) : undefined;
+  // Seed-specific artwork also needs the matching wet mask during ordinary
+  // refraction, when no editable material grid is allocated.
+  const basin = input.staticSpills && (preview || input.liveBasins) ? templeBasins(input) : undefined;
   const floor = preview && input.biomePixels && clip.owners[1]
     ? templeFloors(input, input.biomePixels, clip.owners[1].width) : undefined;
   const maskIndex = masks.length ? new Flatbush(masks.length) : null;
@@ -94,7 +96,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       const x0 = Math.max(bounds.x, m.x), x1 = Math.min(bounds.x + bounds.width, m.x + m.width);
       const y0 = Math.max(bounds.y, m.y), y1 = Math.min(bottom, m.y + m.height);
       if (x0 >= x1 || y0 >= y1) continue; // Flatbush includes adjacent rooms touching a block edge.
-      const lookup = cells && basin?.read(m);
+      const lookup = (cells || input.liveBasins) && basin?.read(m);
       const support = lookup ? await lookup : undefined;
       const top = !support && cells && roof && m.y >= bounds.y ? await roof(m) : undefined;
       for (let y = y0; y < y1; y++)
@@ -106,7 +108,7 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
             protectedPixels ??= new Uint8Array(pixels.length);
             // Overlapping stamps remain unknown, regardless of placement order.
             if (cells) cells[out] = protectedPixels[out] ? 0 : support?.cells[p] ?? (!air && top?.[p] ? FIXED_BOUNDARY : 0);
-            if (cells && input.liveBasins && (support || protectedPixels[out]))
+            if (input.liveBasins && (support || protectedPixels[out]))
               pixels[out] = protectedPixels[out] ? 0 : support?.wet?.[p] ?? 0;
             protectedPixels[out] = 1;
           }
@@ -226,11 +228,11 @@ export async function createLiveLiquidSource(input: LiveLiquidInput) {
       if (!owner) continue;
       const chunk = chunkAt(bounds.x, bounds.y, owner.width, plane);
       if (owner.owners[chunk] >= 0) { terrain.push(block); continue; }
-      const source = cells && plane === 0 ? staticSource(bounds) : undefined;
+      const source = (cells || input.liveBasins) && plane === 0 ? staticSource(bounds) : undefined;
       if (source === 'basin') {
         await paintTerrain(block);
         current(signal);
-      } else if (source === 'floor') {
+      } else if (source === 'floor' && cells) {
         terrain.push(block);
         floorBlocks.push(block);
       } else if (cells && plane === 0 && bounds.y % 512 === 0 && owner.owners[chunk - owner.width] >= 0 &&

@@ -19,6 +19,8 @@ function requestedView() {
 }
 export const materialPreview = requestedView();
 
-// Only explicit comparison links override baked pixels and saved cameras.
-// On eligible desktops the generated view settles powder and liquid together.
-export const settleMaterials = materialPreview !== 'initial' && supportsGeneratedMaterials;
+// Keep seed-authored rooms and level surfaces independent of the camera.
+// The finite simulation window can drain a different amount after a pan.
+// Only run it when explicitly comparing the simulation on a capable desktop.
+export const useSeedBasins = supportsGeneratedMaterials && materialPreview !== 'initial';
+export const settleMaterials = materialPreview === 'settled';
