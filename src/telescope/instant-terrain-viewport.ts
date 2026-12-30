@@ -939,6 +939,17 @@ export function createInstantTerrainViewport(options: {
   // camera as well so stopping or reversing selects the same pixel grid.
   let nominal: InstantTerrainViewportPlan | undefined;
   let liveCache: TerrainFrameCache | undefined;
+  // Firefox filters a transformed canvas relative to its outside edges.
+  // Keep the last few resting cameras' geometry even when their GPU textures
+  // are evicted. Recreating a different margin shifts the samples on screen.
+  const recentViews: { area: InstantTerrainViewportPlan; plan: InstantTerrainViewportPlan }[] = [];
+  function rememberView(area: InstantTerrainViewportPlan, plan: InstantTerrainViewportPlan) {
+    if (recentViews[0]?.plan === plan || plan.inFlight) return;
+    const index = recentViews.findIndex(entry => entry.plan === plan);
+    if (index >= 0) recentViews.splice(index, 1);
+    else if (recentViews.length === 8) recentViews.pop();
+    recentViews.unshift({ area, plan });
+  }
   let paddingUnavailable = false;
   const pixelsOf = (p: InstantTerrainViewportPlan) => p.pixelWidth * p.pixelHeight;
   function covers(p: ViewportTerrainBounds, c: ViewportTerrainBounds) {
@@ -968,6 +979,7 @@ export function createInstantTerrainViewport(options: {
     const cache = options.liveCache?.();
     if (cache !== liveCache) {
       liveCache = cache;
+      recentViews.length = 0;
       livePlan = nominal = undefined;
       liveCanvas = undefined;
       paddingUnavailable = false;
@@ -996,8 +1008,11 @@ export function createInstantTerrainViewport(options: {
     const usable = (plan: InstantTerrainViewportPlan) =>
       grid || (!next && pitch === destinationPitch) ? plan.scale === scale : plan.scale <= maxScale;
     const prior = nominal ?? livePlan;
+    const track = !grid && !next && scale > 1 && scale === Math.floor(destinationPitch);
+    const resting = track && pitch === destinationPitch && visible.x === destination.x && visible.y === destination.y;
     const hold = prior && usable(prior) && covers(prior, coverage) && liveCanvas;
     if (!nominal && hold && livePlan && liveCanvas) {
+      if (resting) rememberView(coverage, livePlan);
       saveLiveView(livePlan, liveCanvas);
       return { canvas: liveCanvas, plan: livePlan, bounds };
     }
@@ -1009,7 +1024,16 @@ export function createInstantTerrainViewport(options: {
     const right = Math.min(visible.width * ahead, Math.max(0, destination.x + destination.width - visible.x - visible.width));
     const bottom = Math.min(visible.height * ahead, Math.max(0, destination.y + destination.height - visible.y - visible.height));
     const margin = 32 * scale;
-    const cached = hold ? prior : options.cachedLiveFrame?.(coverage, maxScale);
+    let cached = hold ? prior : options.cachedLiveFrame?.(coverage, maxScale);
+    if (track && prior && prior.scale !== scale && recentViews.length) {
+      const target = resting ? coverage : planArea(destination, bounds, scale);
+      if (target) {
+        const returned = recentViews.find(({ area, plan }) => area.scale === scale &&
+          area.x === target.x && area.y === target.y && area.width === target.width &&
+          area.height === target.height && covers(plan, coverage));
+        if (returned) cached = returned.plan;
+      }
+    }
     let region = cached && usable(cached) ? cached : grid ? padTouchTerrain(coverage, grid, bounds) : fitLiveTerrainBuffer(
       planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
         width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!,
@@ -1052,7 +1076,11 @@ export function createInstantTerrainViewport(options: {
     nominal = undefined;
     try {
       const canvas = options.liveFrame!(region);
-      if (canvas) { livePlan = region; liveCanvas = canvas; scheduleSave(); return { canvas, plan: region, bounds }; }
+      if (canvas) {
+        if (resting) rememberView(coverage, region);
+        livePlan = region; liveCanvas = canvas; scheduleSave();
+        return { canvas, plan: region, bounds };
+      }
     } catch (error) { queueMicrotask(() => { if (!destroyed && !signal.aborted) fail(error); }); }
     livePlan = nominal = undefined;
   }

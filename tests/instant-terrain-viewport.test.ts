@@ -495,6 +495,31 @@ describe('direct viewport terrain with installed OSD and native canvas', () => {
     expect(liveFrame).toHaveBeenCalledTimes(submitted + 1);
   });
 
+  it('returns to the same overview margins even if another cached view at that scale covers it', async () => {
+    const canvas = document.createElement('canvas');
+    let cached: InstantTerrainViewportPlan | undefined;
+    const f = fixture({ x: -53760, y: -31744, width: 107520, height: 73728 }, undefined, {
+      display: true, liveReady: () => true, liveFrame: () => canvas, cachedLiveFrame: () => cached,
+    });
+    await drain(); f.image(); await drain(); f.draw(); await drain();
+    f.viewport.getContainerSize = () => new OSD.Point(1856, 2004);
+    function view(y: number, zoom = 1631) {
+      const width = 2 ** (zoom / 100), height = width * 2004 / 1856;
+      f.viewport.getBounds = f.viewport.getBoundsNoRotate = () =>
+        new OSD.Rect(-7833 - width / 2, y - height / 2, width, height);
+      f.draw();
+      return f.layer.getLivePlan()!;
+    }
+    const original = view(-7867);
+    cached = view(2000);
+    expect(cached.pixelHeight).toBeGreaterThan(original.pixelHeight);
+    view(3910, 1060);
+    expect(view(-7867)).toEqual(original);
+    cached = undefined;
+    view(3910, 1060);
+    expect(view(-7867)).toEqual(original);
+  });
+
   it.each(['normal', 'reversal', 'replacement', 'limited', 'allocation failure'] as const)(
     'keeps the resting grid and cache order through a wide outward zoom with %s', async scenario => {
       const world = { x: -53760, y: -31744, width: 107520, height: 73728 };
