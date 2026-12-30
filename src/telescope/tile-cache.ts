@@ -21,7 +21,7 @@ import { generationMissing, expireGenerationCache, GENERATION_READ_WAIT_MS, matc
  * Expires requested generations older than 30 days.
  */
 
-const SCENE_BITMAP_PREFIX = "scene-rgba-v2/";
+const SCENE_BITMAP_PREFIX = "scene-rgba-v3/";
 
 export interface CachedBiomeRender {
   /** "${cacheKey}|${pw},${pvt}" */

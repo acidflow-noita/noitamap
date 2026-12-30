@@ -21,6 +21,7 @@ export async function sceneInputFingerprint(root, watchFile = (_file) => {}) {
     "src/telescope/scene-png.ts",
     "src/telescope/scene-options.ts",
     "src/telescope/pixel-scene-spawns.ts",
+    "src/telescope/scene-contact-materials.json",
     "src/telescope/quest-moon.ts",
     "src/telescope/scene-liquid-art.ts",
     "src/telescope/scene-liquid-palette.json",

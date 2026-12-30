@@ -12,6 +12,21 @@ it('records the cavern fish spawn while preserving its solid rock cell', () => {
   expect([...image.data]).toEqual([0x10, 0x43, 0x44, 255]);
 });
 
+it('preserves a submerged callback’s surrounding material without filling banks or mixed cells', () => {
+  const sludge = 0x00ff33, marker = 0xff8000, fill = 0xf0bbee;
+  const run = (pool: number, below: number) => {
+    const data = new Uint8Array(36);
+    for (const [i, color] of [0, pool, 0, pool, marker, pool, 0, below, 0].entries())
+      if (color) data.set([color >> 16, color >> 8, color, 255], i * 4);
+    expect(scanSceneSpawns({ data, width: 3, height: 3 }, 'coalmine', [{ color: marker }], true)).toHaveLength(1);
+    return [...data.slice(16, 20)];
+  };
+  expect(run(sludge, sludge)).toEqual([0, 255, 51, 255]);
+  expect(run(fill, fill)).toEqual([240, 187, 238, 255]);
+  expect(run(sludge, 0)).toEqual([0, 0, 0, 0]);
+  expect(run(sludge, 0x2f554c)).toEqual([0, 0, 0, 0]);
+});
+
 for (const fork of ['noita-telescope', 'noita-telescope-vm']) {
   const folder = resolve(import.meta.dirname, '../lib', fork, 'js');
   it('matches ' + fork + ' for duplicate, transparent and background colours with clearing on and off', async () => {
