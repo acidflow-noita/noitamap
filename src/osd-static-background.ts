@@ -171,7 +171,8 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     if (!desktop || document.hidden || isConstrainedConnection() || flyingToPOI(vp) ||
         vp.getFlip?.() || vp.getRotation?.(false) || !vp.getBounds) return;
     const { width, height } = vp.getBounds(false), size = vp.getContainerSize();
-    if (!(width > 0 && height > 0 && width <= size.x * 2.25 && width <= 4096 && height <= 2304)) return;
+    const maxWidth = Math.min(5632, size.x * 3.5), maxHeight = 3168;
+    if (!(width > 0 && height > 0 && width <= maxWidth && height <= maxHeight)) return;
     const { x, y } = vp.getCenter(false), time = performance.now();
     if (prior && prior.width === width && prior.height === height && prior.x === x && prior.y === y) {
       previous = prior;
@@ -198,17 +199,18 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     // A gentle zoom-out during a pan exposes both a new row and a new
     // column. Give those requests the zoom lead while motion is steady.
     const steady = zoomOnly || (expanding && grow < 1.05 && Math.abs(dx) * 16 <= width && Math.abs(dy) * 16 <= height);
-    const lead = Math.min(steady ? 21 : 14, (steady ? 360 : 270) / Math.max(1, step), 1280 / Math.max(1, travel));
-    // OSD interpolates zoom (inverse width). Only a steady zoom about
-    // the middle half of the screen may borrow a full lower-resolution
-    // batch. Limit the extra ring for off-center or large wheel steps.
-    // An expanding drag can start deep inside a single tile. Keep the
-    // same screen-space and loader limits when it crosses several levels.
+    // A slow draw must not collapse the prediction while a zoom-out
+    // exposes new tiles. Keep both the time and distance limits on pans.
+    const frames = (steady ? 360 : 270) / Math.max(1, step);
+    const lead = Math.min(steady ? 21 : 14, Math.max(expanding ? 8 : 0, frames), 1280 / Math.max(1, travel));
+    // OSD interpolates inverse width. A steady diagonal zoom can cross
+    // the detail threshold before the current row of tiles finishes.
+    // Stay inside the next level and bound the predicted rectangle.
     const wideSweep = pan && grow < 1.1 && travel * 8 <= width;
     const factor = expanding ? 1 / Math.max(wideSweep ? 1 / 5 : 1 / 3, 1 - lead * (grow - 1)) : 1;
-    const crossing = zoomOnly && grow < 1.05 && travel * 4 < width - prior.width && width * factor > 2 * size.x;
-    const limit = crossing ? 4096 : Math.max(width, size.x * 1.3);
-    const ratio = Math.min(factor, limit / width, 2304 / height);
+    const crossing = expanding && (steady || wideSweep) && grow < 1.1 && width * factor > 2 * size.x;
+    const limit = crossing ? maxWidth : Math.max(width, size.x * 1.3);
+    const ratio = Math.min(factor, limit / width, (crossing ? maxHeight : Math.max(2304, height)) / height);
     // A simultaneous pan advances the center independently of the zoom.
     // Let the search rectangle expand even when the pointer travels faster
     // than the expanding viewport edge.
@@ -220,15 +222,18 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     return { slots, x: x + (reach - trail / 2) * dx, y: y + (reach - trail / 2) * dy, ratio,
       width: width * ratio + trail * Math.abs(dx), height: height * ratio + trail * Math.abs(dy) };
   }
-  function loadAhead(view: NonNullable<typeof projected>) {
-    if (destination.size || loadingDestination.size >= 6 || flyingToPOI(viewer.viewport)) return;
+  function showingGeneratedTerrain() {
     let generated = false;
     for (let i = 0; i < viewer.world.getItemCount(); i++) {
       const item = viewer.world.getItemAt(i), src = item.source;
-      if (src.__bakedDzi) return;
+      if (src.__bakedDzi) return false;
       if (item.opacity && src.__instantViewport && src.canPresentTerrain?.()) generated = true;
     }
-    if (!generated) return;
+    return generated;
+  }
+  function loadAhead(view: NonNullable<typeof projected>) {
+    if (destination.size || loadingDestination.size >= 6 || flyingToPOI(viewer.viewport)) return;
+    if (!showingGeneratedTerrain()) return;
     const rect = new OpenSeadragon.Rect(view.x - view.width / 2, view.y - view.height / 2, view.width, view.height);
     const candidates: { tile: any; item: any; distance: number }[] = [];
     for (const item of cameraImages) {
@@ -251,9 +256,10 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     // mask arrives with its foreground without blocking network downloads.
     let masks = 0;
     for (const owner of ahead.values()) if (owner.source.__seededSkyDetail) masks++;
+    const maskLimit = view.slots === 16 ? 8 : 4;
     for (const { tile, item } of candidates.sort((a, b) => a.distance - b.distance)) {
       const mask = item.source.__seededSkyDetail;
-      if (mask ? masks >= 4 : ahead.size - masks >= view.slots) continue;
+      if (mask ? masks >= maskLimit : ahead.size - masks >= view.slots) continue;
       const loader = item._imageLoader;
       if (!loader.canAcceptNewJob() ||
           (loader.jobLimit && loader.jobsInProgress + 1 >= loader.jobLimit)) break;
@@ -343,6 +349,12 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
     let masks = 0;
     for (const owner of loadingDestination.values()) if (owner.source.__seededSkyDetail) masks++;
     let captures = loadingDestination.size - masks;
+    // While crossing zoom levels, reserve the first loader batch for the
+    // destination. Paint its sky masks in parallel with the capture fetches.
+    // This only admits visible tiles, never additional speculative work.
+    const navigating = destination.size > 0 && desktop && !releaseOverview &&
+      !isConstrainedConnection() && showingGeneratedTerrain();
+    const maskLimit = navigating ? 12 : 4;
     for (const [tile, item] of destination) {
       if (item._imageLoader.canAcceptNewJob?.() === false) break;
       const mask = item.source.__seededSkyDetail;
@@ -353,11 +365,9 @@ export function installStaticBackgroundResidency(viewer: any, options: { maxByte
       const wide = releaseOverview && !mask && (item.source.__staticBackground || item.source.__bakedDzi) &&
         tile.level === item.source.getClosestLevel() + 3;
       if (wide) wideOpening = true;
-      // If OSD sees gaps in the opening detail it queues intermediate
-      // levels across the same area. Start up to one desktop loader batch
-      // of visible tiles first. Leave interactive and mobile budgets alone.
-      const limit = wide ? 96 : desktop && releaseOverview && item.source.__staticBackground ? 16 : 8;
-      if (mask ? masks >= 4 : captures >= limit && !pinned.has(tile)) continue;
+      const fullBatch = desktop && (releaseOverview || navigating) && item.source.__staticBackground;
+      const limit = wide ? 96 : fullBatch ? 16 : 8;
+      if (mask ? masks >= maskLimit : captures >= limit && !pinned.has(tile)) continue;
       destination.delete(tile);
       if (!tile.exists || tile.loaded || tile.loading || item._tryFindTileCacheRecord(tile)) continue;
       if (mask) masks++; else captures++;
