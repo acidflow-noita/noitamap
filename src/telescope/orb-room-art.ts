@@ -1,6 +1,6 @@
 import type { PixelScene } from './telescope-adapter';
 import { ensurePixelSceneData } from './scene-inputs';
-import { encodeSceneBitmap } from './scene-bitmap-storage';
+import { encodeSceneBitmap, sceneContext } from './scene-bitmap-storage';
 import { decodePngToRgba } from './png-decode';
 import { readTelescopeAsset } from './telescope-assets';
 import { compositeTerrain, loadTerrainBackgrounds, textureColor } from './terrain-backgrounds';
@@ -67,9 +67,9 @@ export async function renderOrbRoomArt(scene: Placement, layers: Layers, world?:
   const y0 = onlyFloor ? art.floorTop : 0;
   const height = onlyUpper ? art.floorTop : art.height - y0;
   const width = art.width;
-  const canvas = new OffscreenCanvas(width, height);
+  const ctx = sceneContext(width, height);
+  const { canvas } = ctx;
   try {
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     const out = ctx.createImageData(width, height);
     const offset = y0 * width * 4;
     if (layers.background) out.data.set(art.background.data.subarray(offset, offset + out.data.length));

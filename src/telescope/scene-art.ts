@@ -5,7 +5,7 @@ import { pixelSceneConfig } from './scene-options';
 import { getDataZip } from '../data-archive';
 import { pitPart, pitBackground } from './nightmare-lava-pit';
 import { applyFlatLiquidArt } from './scene-liquid-art';
-import { encodeSceneBitmap } from './scene-bitmap-storage';
+import { encodeSceneBitmap, sceneContext } from './scene-bitmap-storage';
 import { GOLD_ROOM_KEY, GOLD_ROOM_REPAIR_KEY, capturedGoldRepairPixels } from './captured-gold-room';
 import { NG_PLUS_WALL_TEXTURE, biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isWaterCaveLayout } from './terrain-metadata';
 import { decodePngToRgba } from './png-decode';
@@ -27,7 +27,8 @@ async function imgElementToBitmap(
   height: number
 ): Promise<ImageBitmap | null> {
   try {
-    if ((typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) || img instanceof OffscreenCanvas) {
+    if ((typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) ||
+        (typeof OffscreenCanvas !== 'undefined' && img instanceof OffscreenCanvas)) {
       return await createImageBitmap(img);
     }
     const fixed = sceneBitmapColors(img as Uint8ClampedArray | Uint8Array);
@@ -118,8 +119,8 @@ export async function compositeSceneBitmap(
     if (!raw?.imgElement || !ArrayBuffer.isView(raw.imgElement) || !texture)
       throw new Error('Missing captured gold room repair data');
     const pixels = capturedGoldRepairPixels(raw, texture, { ...scene, x: scene.x ?? 0, y: scene.y ?? 0 });
-    const canvas = new OffscreenCanvas(scene.width, scene.height);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const ctx = sceneContext(scene.width, scene.height);
+    const { canvas } = ctx;
     const image = ctx.createImageData(scene.width, scene.height);
     image.data.set(pixels);
     ctx.putImageData(image, 0, 0);
@@ -272,12 +273,12 @@ export async function compositeSceneBitmap(
   }
   if (cw <= 0 || ch <= 0) return null;
 
-  const canvas = new OffscreenCanvas(cw, ch);
   // These inputs are decoded CPU pixels and the result is encoded
   // for persistence. A GPU canvas forces a readback for every scene
   // and competes with the first terrain draw; only the preparatory canvas
   // uses CPU rasterization. The displayed ImageBitmap stays unchanged.
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const ctx = sceneContext(cw, ch);
+  const { canvas } = ctx;
   ctx.imageSmoothingEnabled = false;
 
   // The worker already has the original pixels. A draw onto another CPU
@@ -288,11 +289,11 @@ export async function compositeSceneBitmap(
       ctx.putImageData(source, 0, 0);
       return;
     }
-    const scratch = new OffscreenCanvas(source.width, source.height);
+    const scratch = sceneContext(source.width, source.height);
     try {
-      scratch.getContext('2d', { willReadFrequently: true })!.putImageData(source, 0, 0);
-      ctx.drawImage(scratch, 0, 0);
-    } finally { scratch.width = scratch.height = 0; }
+      scratch.putImageData(source, 0, 0);
+      ctx.drawImage(scratch.canvas, 0, 0);
+    } finally { scratch.canvas.width = scratch.canvas.height = 0; }
   };
   if (bgData) draw(bgData, true);
   if (midPixels) draw(midPixels, !bgData);

@@ -326,9 +326,10 @@ async function entranceBitmap(width: number, height: number, pixels: Uint8Clampe
   publish?: import('./scene-bitmap-storage').PublishBitmap) {
   // The streamed painter already owns the final RGBA. Decode fresh and
   // cached entrances from the same ImageData, without a canvas readback.
-  if (publish && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined') {
+  if (typeof OffscreenCanvas === 'undefined' ||
+      (publish && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined')) {
     const bitmap = await createImageBitmap(new ImageData(pixels, width, height));
-    await publish(bitmap, width, height, 'composite');
+    await publish?.(bitmap, width, height, 'composite');
     const blob = await encodeScenePixels(pixels).catch(() => null);
     return { bitmap, blob, width, height, kind: 'composite' as const };
   }

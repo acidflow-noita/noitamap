@@ -16,11 +16,22 @@ function sizeOf(width: number, height: number) {
   return width * height * 4;
 }
 
-export async function encodeSceneBitmap(ctx: OffscreenCanvasRenderingContext2D): Promise<Blob | null> {
+/** Browsers without worker canvases prepare scenes on the main thread. */
+export function sceneContext(width: number, height: number) {
+  if (typeof OffscreenCanvas !== 'undefined')
+    return new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas.getContext('2d', { willReadFrequently: true })!;
+}
+
+export async function encodeSceneBitmap(ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D): Promise<Blob | null> {
   const { canvas } = ctx;
   const { width, height } = canvas;
   if (ctx.isContextLost?.() || width * height > maxBytes / 4) return null;
   const { data } = ctx.getImageData(0, 0, width, height);
+  if (!('convertToBlob' in canvas)) return encodeScenePixels(data);
   for (let i = 3; i < data.length; i += 4) {
     if (!data[i] || data[i] === 255) continue;
     return encodeScenePixels(data);
