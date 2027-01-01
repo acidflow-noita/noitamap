@@ -205,7 +205,11 @@ describe('worker GPU map overlay', () => {
     expect(overlay.stats()).toMatchObject({ suspended: true, suspensionReason: 'zoom', active: 0, requests: 0, frames: 0 });
     v.setCamera({ a: .12, b: 0, c: 0, d: .12, e: 400, f: 300 }); v.handlers.get('update-viewport')!();
     expect(factory).toHaveBeenCalledOnce();
-    w.send({ type: 'ready' }); tick(121000);
+    w.send({ type: 'ready' }); tick(119100);
+    v.setCamera({ a: .13, b: 0, c: 0, d: .13, e: 410, f: 300 }); v.handlers.get('update-viewport')!();
+    tick(119200);
+    expect(w.requests()).toHaveLength(0);
+    tick(119270);
     expect(w.requests()).toHaveLength(1); expect(w.requests()[0].elapsed).toBe(0);
   });
 

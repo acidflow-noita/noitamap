@@ -50,6 +50,7 @@ export class PortalGPUOverlay {
   private enabled = true;
   private frame = 0;
   private requestID = 0;
+  private firstFrameAfter = 0;
   private inFlight: { id: number; cameraRevision: number; started: number } | null = null;
   private cameraRevision = 0;
   private lastRequest = 0;
@@ -163,7 +164,13 @@ export class PortalGPUOverlay {
     const point = (x: number, y: number) => this.viewer.viewport.pixelFromPoint(new OpenSeadragon.Point(x, y), true);
     const matrix = readCameraMatrix(point, width, this.viewer.viewport.getFlip?.());
     if (!this.camera || width !== this.camera.width || height !== this.camera.height ||
-      (Object.keys(matrix) as (keyof CameraMatrix)[]).some(key => matrix[key] !== this.camera!.matrix[key])) this.cameraRevision++;
+      (Object.keys(matrix) as (keyof CameraMatrix)[]).some(key => matrix[key] !== this.camera!.matrix[key])) {
+      this.cameraRevision++;
+      // The first particle frame links a shader in the worker. Firefox can
+      // block the terrain canvas on that same graphics queue. Download and
+      // initialize as usual, but let a wheel or drag finish before linking.
+      if (this.camera && !this.requestID && !document.hidden) this.firstFrameAfter = performance.now() + 160;
+    }
     this.camera = { matrix, width, height, resolution: 1 };
     const zoom = this.viewer.viewport.getZoom?.(true) ?? Math.hypot(matrix.a, matrix.b) / width;
     this.detailed = portalZoomActive(matrix, this.detailed, this.enterPixels, this.exitPixels, zoom);
@@ -194,6 +201,7 @@ export class PortalGPUOverlay {
   private draw = (now: number) => {
     this.frame = 0;
     if (this.destroyed || !this.running || this.inFlight || !this.camera || !this.worker) return;
+    if (!this.requestID && now < this.firstFrameAfter) { this.wake(); return; }
     // Avoid zero-step redraws at 120/144Hz, but never impose extra idle time
     // after expensive work. Camera changes may redraw before the next step.
     if (this.lastRequest && now - this.lastRequest < FRAME_MS - RAF_ROUNDING_MS &&
