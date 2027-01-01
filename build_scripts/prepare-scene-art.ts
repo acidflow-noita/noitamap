@@ -78,22 +78,25 @@ export async function prepareSceneArt(materials: Record<number, number>, paint: 
   const atlas = getMaterialAtlas();
   if (!atlas) throw new Error('Missing scene material atlas');
   const periods = new Map<number, [number, number]>();
-  const opaque = new Map<number, number>();
+  const cutouts = new Map<number, number>();
   const entries = new Map<number, number>();
   for (const [hex, name] of Object.entries(MATERIAL_COLOR_LOOKUP)) {
     const entry = atlas.entryByMaterial.get(name);
     const color = parseInt(hex, 16) & 0xffffff;
-    opaque.delete(color);
+    cutouts.delete(color);
     entries.delete(color);
     if (!entry) periods.delete(color);
     else {
       const [x, y, w, h] = atlas.meta.subarray(entry * 4 - 4, entry * 4);
       entries.set(color, entry);
       periods.set(color, [w, h]);
-      let solid = true;
-      for (let j = y; solid && j < y + h; j++)
-        for (let i = x; i < x + w; i++) if (atlas.data[(j * atlas.width + i) * 4 + 3] !== 255) { solid = false; break; }
-      if (solid) opaque.set(color, entry);
+      let binary = true;
+      for (let j = y; binary && j < y + h; j++)
+        for (let i = x; i < x + w; i++) {
+          const alpha = atlas.data[(j * atlas.width + i) * 4 + 3];
+          if (alpha !== 0 && alpha !== 255) { binary = false; break; }
+        }
+      if (binary) cutouts.set(color, entry);
     }
   }
   // Rolled fills reuse the same ornament and backdrop but change the
@@ -150,7 +153,10 @@ export async function prepareSceneArt(materials: Record<number, number>, paint: 
         if (period) {
           // flattenOpaqueLayers leaves only alpha 0 or 255. A tag of 1
           // stores an atlas entry in RG until the placement is known.
-          // Translucent textures still need the full layered compositor.
+          // A transparent texel can expose the original backdrop. Keep
+          // mismatched backgrounds and alpha blending on the full painter.
+          if (background && (!art.background || background.width !== width || background.height !== height))
+            return { background: art.background, visual: art.visual };
           const data = raw.imgElement;
           for (let i = 0; i < result.length; i += 4) {
             if (!data[i + 3]) continue;
@@ -158,7 +164,7 @@ export async function prepareSceneArt(materials: Record<number, number>, paint: 
             if (!periods.has(rgb)) continue;
             const x = i / 4 % width, y = Math.floor(i / 4 / width);
             if (visual && x < visual.width && y < visual.height && visual.data[4 * (y * visual.width + x) + 3]) continue;
-            const entry = (background ? opaque : entries).get(rgb);
+            const entry = (background ? cutouts : entries).get(rgb);
             if (!entry) return { background: art.background, visual: art.visual };
             result[i] = entry & 255; result[i + 1] = entry >>> 8;
             result[i + 2] = 0; result[i + 3] = 1;

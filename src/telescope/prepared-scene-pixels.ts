@@ -166,7 +166,7 @@ export function preparedSceneArt(scene: PlacedScene, settings: {
   if (!background || !mid || !visual) return;
   if (art?.flat) return art.flat;
   if (art?.stamp && scene.x !== undefined && scene.y !== undefined)
-    return { stamp: art.stamp, width, height, x: scene.x, y: scene.y };
+    return { stamp: art.stamp, background: art.background, width, height, x: scene.x, y: scene.y };
 }
 
 type PreparedArt = NonNullable<ReturnType<typeof preparedSceneArt>>;
@@ -179,13 +179,21 @@ export async function openPreparedArt(record: PreparedArt) {
         .catch(error => { textureAtlas = undefined; throw error; }));
       const atlas = getMaterialAtlas()!;
       const pixels = image(record.stamp), data = pixels.data;
+      let backdrop: ReturnType<typeof decodeScenePixelRuns> | undefined;
       // Resolve the texture slots directly. No PNG or cache write per
       // catwalk, pillar or stair. The source template remains shared.
       for (let i = 0; i < data.length; i += 4) {
         if (data[i + 3] !== 1) continue;
         const color = materialTexelRGBA(atlas, data[i] | data[i + 1] << 8,
           record.x + i / 4 % record.width, record.y + Math.floor(i / 4 / record.width));
-        if (color < 0) { data[i + 3] = 0; continue; }
+        if (color < 0) {
+          // Holes in rusted steel reveal the wall painted behind the beam.
+          if (record.background) {
+            backdrop ??= decodeScenePixelRuns(record.background);
+            data.set(backdrop.subarray(i, i + 4), i);
+          } else data[i + 3] = 0;
+          continue;
+        }
         data[i] = color >>> 16 & 255; data[i + 1] = color >>> 8 & 255;
         data[i + 2] = color & 255; data[i + 3] = color >>> 24;
       }

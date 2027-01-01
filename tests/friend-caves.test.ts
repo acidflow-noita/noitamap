@@ -74,7 +74,7 @@ beforeAll(async () => {
         return Object.assign(canvas, { convertToBlob: async () => new Blob([new Uint8Array(await canvas.encode('png'))]) });
       }
     },
-    createImageBitmap: bitmap, encodeSceneBitmap,
+    createImageBitmap: bitmap, encodeSceneBitmap, sceneTexturePeriod: () => undefined,
     getDataZip: async () => archive.zip,
     ensurePixelSceneData: async (key: string) => ({ ...raw.get(key), imgElement: raw.get(key)?.data }),
     getPixelSceneImgElement: (key: string) => raw.get(key)?.data,
@@ -123,7 +123,8 @@ it('starts all three Vault lab pages together and skips prepared or disabled lay
 });
 
 function bitmapScenePolicy() {
-  return { pixelSceneConfig: { enabled: true }, TEMPLE_SHELF, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
+  return { pixelSceneConfig: { enabled: true }, sceneTexturePeriod: () => undefined,
+    TEMPLE_SHELF, exitCapsuleBackgrounds: bridge.exitCapsuleBackgrounds,
     positionedRooms: bridge.positionedRooms, hasSceneEdges: bridge.hasSceneEdges,
     isSkyOrHellRoom: policy.isSkyOrHellRoom, isHourglassCavern: policy.isHourglassCavern,
     isWaterCaveLayout: policy.isWaterCaveLayout, biomeShopVisualPath: policy.biomeShopVisualPath };
