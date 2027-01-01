@@ -160,13 +160,14 @@ export default defineConfig({
         if (!root) return;
         server.middlewares.use("/__local-bake", (req, res) => {
           const path = (req.url || "").split("?")[0];
-          if (!/^\/(left|middle|right)\/(manifest\.json|generation\.json|map\.dzi|map_files\/\d+\/\d+_\d+\.webp)$/.test(path)) {
+          if (!/^\/(left|middle|right)\/(manifest\.json|generation\.json|liquid-mask\.bin|map\.dzi|map_files\/\d+\/\d+_\d+\.webp)$/.test(path)) {
             res.statusCode = 404; res.end(); return;
           }
           const file = resolve(root, '.' + path);
           const stream = fs.createReadStream(file);
           stream.on("error", () => { if (!res.headersSent) res.statusCode = 404; res.end(); });
-          res.setHeader("Content-Type", path.endsWith(".webp") ? "image/webp" : "application/json");
+          res.setHeader("Content-Type", path.endsWith(".webp") ? "image/webp"
+            : path.endsWith(".bin") ? "application/octet-stream" : "application/json");
           res.setHeader("Cache-Control", path.endsWith(".webp") ? "public, max-age=3600" : "no-store");
           stream.pipe(res);
         });

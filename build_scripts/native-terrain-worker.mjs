@@ -1,7 +1,8 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { saveCore, makeParent, writeOverlap, TILE } from "./terrain-pyramid.mjs";
+import { saveCore, makeParent, writeOverlap, atomicWrite, TILE } from "./terrain-pyramid.mjs";
+import { liquidMaskCheckpointPath, encodeLiquidMaskCheckpoint } from "./baked-world-metadata.mjs";
 import { pathToFileURL } from "node:url";
 import { deserialize, serialize } from "node:v8";
 import sharp from "sharp";
@@ -110,7 +111,7 @@ try {
         }
       }
       const decorCache = new Map();
-      async function decorate(pixels, job) {
+      async function decorate(pixels, job, mask) {
         if (!snapshot?.decor) return pixels;
         const size = snapshot.decor.cellSize,
           dir = workerData.snapshot + ".decor";
@@ -152,6 +153,9 @@ try {
                   d = ((y - job.y) * job.width + x - job.x) * 4,
                   a = image.data[s + 3];
                 if (!a) continue;
+                // These sprites are already part of a Daily leaf. Never
+                // refract their pixels when they overlap a liquid cell.
+                if (mask) mask[d / 4] = 0;
                 const wa = pixels[d + 3] * (255 - a),
                   total = a * 255 + wa;
                 for (let c = 0; c < 3; c++)
@@ -175,14 +179,18 @@ try {
           }
           if (job.kind === "render") {
             await renderer.prepareTile?.(job.x, job.y, job.width, job.height);
-            const pixels = renderer.render(job.x, job.y, job.width, job.height);
+            // The renderer already resolves the final terrain and scene
+            // material IDs in its edge pass. Capture them before reduction.
+            const mask = job.liquidMask ? new Uint8Array(job.width * job.height) : undefined;
+            const pixels = renderer.render(job.x, job.y, job.width, job.height, mask);
             const rooms = job.height === TILE && job.y % TILE === 0 ? byRow.get(job.y) : basins?.rooms;
             if (rooms) for (const room of rooms)
               if (room.x < job.x + job.width && room.x + basins.width > job.x &&
                   room.y < job.y + job.height && room.y + basins.height > job.y)
                 await underlay(pixels, job, room);
-            await decorate(pixels, job);
+            await decorate(pixels, job, mask);
             await saveCore(job.path, pixels, job.width, job.height);
+            if (mask) await atomicWrite(liquidMaskCheckpointPath(job.path), encodeLiquidMaskCheckpoint(job, mask));
           } else if (job.kind === "parent") await makeParent(job);
           else if (job.kind === "overlap") await writeOverlap(job);
           else throw new Error(`Unknown bake task ${job.kind}`);

@@ -11,7 +11,7 @@ import { deserialize } from "node:v8";
 import { decodePngToRgba } from "../src/telescope/png-decode";
 import { unpackSceneInputs } from "../src/telescope/unpack-scene-inputs";
 import { templeExitMask } from "../src/telescope/temple-mask-placements";
-import { writeBakedWorldMetadata, readBakedWorldMetadata, REPORT_INVENTORY_VERSION } from "../build_scripts/baked-world-metadata.mjs";
+import { writeBakedWorldMetadata, readBakedWorldMetadata, completeLiquidMaskCheckpoint, REPORT_INVENTORY_VERSION } from "../build_scripts/baked-world-metadata.mjs";
 import { hydrateBakedGeneration } from "../src/telescope/baked-generation";
 import { createReportInventorySnapshot, readReportInventorySnapshot, reportFindInventory, reportInventoryCount } from "../src/report-inventory";
 import { getAllPOIsFlat } from "../src/telescope/poi-inventory";
@@ -145,9 +145,11 @@ it("prepares missing scene assets and the CI seed through the actual native bake
           s.name === 'left_entrance_below_background' && s.x === x0 && s.y === 0);
         expect(snapshot.sceneData.sources[back?.key]?.backgroundArt?.width).toBe(512);
         const path = resolve(out, 'roof-' + pw + '.png');
-        renderer.postMessage({kind:'render', id:pw+1, x:x0, y:0, width:128, height:128, path});
+        const tile = {kind:'render', id:pw+1, x:x0, y:0, width:128, height:128, path, liquidMask:true};
+        renderer.postMessage(tile);
         const [done] = await once(renderer, 'message');
         expect(done.type, done.error).toBe('done');
+        expect(await completeLiquidMaskCheckpoint(tile)).toBe(true);
         const png = await readFile(path);
         const image = decodePngToRgba(png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer);
         for (const [x, y] of [[50, 65], [100, 10]]) {

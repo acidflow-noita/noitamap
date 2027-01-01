@@ -4,6 +4,7 @@
 import { mkdir, readFile, rename, writeFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { LIQUID_MASK_VERSION, CAPTURED_FLUID_VERSION, maskBlock, encodeLiquidMask, decodeLiquidMask } from "../src/liquids/mask-codec.ts";
 
 export { LIQUID_MASK_VERSION };
@@ -106,6 +107,7 @@ export async function readBakedWorldMetadata(directory, world, seed) {
 // Private checkpoints include a valid empty-mask header for known-empty tiles.
 // A legacy core PNG without this versioned sibling must be rendered again.
 export const liquidMaskCheckpointPath = core => `${core}.liquid-v${LIQUID_MASK_VERSION}.bin`;
+const MAX_PUBLIC_BYTES = 25 * 1024 * 1024, MAX_DECODED_BYTES = 64 * 1024 * 1024;
 export function encodeLiquidMaskCheckpoint(tile, pixels) {
   const block = maskBlock(tile.x, tile.y, tile.width, tile.height, pixels);
   return encodeLiquidMask(block ? [block] : []);
@@ -143,17 +145,26 @@ export async function writeBakedWorldLiquidMask(directory, world, seed, renderId
       tile.width !== Math.min(512, region.width - col * 512) ||
       tile.height !== Math.min(512, region.height - row * 512))
       throw new Error("Incomplete or duplicate liquid mask tile coverage");
-    if (!(await stat(tile.path)).size) throw new Error(`Missing core for liquid mask: ${tile.path}`);
-    const block = await readLiquidMaskCheckpoint(tile);
-    if (block) {
+  }
+  // A Regular page spans more than ten thousand leaves. Bound concurrent
+  // reads without serializing every tiny empty checkpoint on the CI runner.
+  for (let i = 0; i < ordered.length; i += 32) {
+    const batch = await Promise.all(ordered.slice(i, i + 32).map(async tile => {
+      if (!(await stat(tile.path)).size) throw new Error(`Missing core for liquid mask: ${tile.path}`);
+      return readLiquidMaskCheckpoint(tile);
+    }));
+    for (const block of batch) if (block) {
       encodedBytes += 16 + block.runs.byteLength;
-      // Keep a single published file inside the existing Pages asset limit,
-      // and bound accumulation before allocating the final encoded buffer.
-      if (encodedBytes > 25 * 1024 * 1024) throw new Error("Baked liquid mask exceeds public file limit");
+      if (encodedBytes > MAX_DECODED_BYTES) throw new Error("Baked liquid mask exceeds worker decode limit");
       blocks.push(block);
     }
   }
-  const bytes = encodeLiquidMask(blocks), root = join(directory, world);
+  // The browser verifies the published bytes before inflating them in its
+  // mask worker. Older, uncompressed LQMS files remain readable.
+  const raw = encodeLiquidMask(blocks), packed = gzipSync(raw, { level: 6 });
+  const bytes = packed.byteLength < raw.byteLength ? packed : raw;
+  if (bytes.byteLength > MAX_PUBLIC_BYTES) throw new Error("Baked liquid mask exceeds public file limit");
+  const root = join(directory, world);
   const path = join(root, "liquid-mask.bin"), temporary = `${path}.tmp`;
   await mkdir(root, { recursive: true });
   await writeFile(temporary, bytes);
@@ -169,7 +180,7 @@ export async function readBakedWorldLiquidMask(directory, world, seed, renderId,
   worldId(world);
   if (!object(descriptor) || descriptor.version !== LIQUID_MASK_VERSION ||
     descriptor.path !== "liquid-mask.bin" || descriptor.seed !== seed || descriptor.renderId !== renderId ||
-    !Number.isSafeInteger(descriptor.bytes) || descriptor.bytes < 12 || descriptor.bytes > 25 * 1024 * 1024 ||
+    !Number.isSafeInteger(descriptor.bytes) || descriptor.bytes < 12 || descriptor.bytes > MAX_PUBLIC_BYTES ||
     !/^[0-9a-f]{64}$/.test(descriptor.sha256))
     throw new Error(`Missing or invalid ${world} liquid mask descriptor`);
   const path = join(directory, world, descriptor.path);
@@ -177,5 +188,6 @@ export async function readBakedWorldLiquidMask(directory, world, seed, renderId,
   const bytes = await readFile(path);
   if (createHash("sha256").update(bytes).digest("hex") !== descriptor.sha256)
     throw new Error(`Invalid ${world} liquid mask digest`);
-  return decodeLiquidMask(bytes);
+  return decodeLiquidMask(bytes[0] === 0x1f && bytes[1] === 0x8b
+    ? gunzipSync(bytes, { maxOutputLength: MAX_DECODED_BYTES }) : bytes);
 }

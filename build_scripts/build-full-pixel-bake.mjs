@@ -19,7 +19,10 @@ import { fileURLToPath } from "node:url";
 import { deserialize } from "node:v8";
 import { createHash } from "node:crypto";
 import { availableParallelism, totalmem } from "node:os";
-import { bakeWorldSpans, createBakedWorldMetadata, readBakedWorldMetadata, writeBakedWorldMetadata, REPORT_INVENTORY_VERSION } from "./baked-world-metadata.mjs";
+import {
+  bakeWorldSpans, createBakedWorldMetadata, readBakedWorldMetadata, writeBakedWorldMetadata, REPORT_INVENTORY_VERSION,
+  completeLiquidMaskCheckpoint, readBakedWorldLiquidMask, writeBakedWorldLiquidMask,
+} from "./baked-world-metadata.mjs";
 import {
   TILE,
   OVERLAP,
@@ -47,6 +50,7 @@ const args = Object.fromEntries(
 const mode = String(args.mode ?? "regular");
 if (!["regular", "nightmare", "ng-plus", "classic"].includes(mode)) throw new Error("Unsupported bake mode: " + mode);
 const capture = mode === "classic" ? "regular" : mode;
+const dailyMasks = mode === "regular";
 if (mode === "classic" && (typeof args.seed !== "string" || !/^\d+$/.test(args.seed) || args["patch-from"]))
   throw new Error("A classic map requires a full bake with an explicit --seed");
 const backend = String(args.backend || "cpu");
@@ -307,6 +311,7 @@ if (!baseline && selected.length === 3) {
           return false;
         if (world === "middle" &&
             (m.skyOverviewVersion !== skyOverviewVersion || !await completeFile(resolve(out, world, bakedSkyOverviewName(seed, m.skyStartedAt))))) return false;
+        if (dailyMasks) await readBakedWorldLiquidMask(out, world, seed, renderId, m.liquidMask);
         return true;
       } catch {
         return false;
@@ -459,7 +464,7 @@ async function pending(jobs) {
   // readers instead of opening every leaf checkpoint in the world at once.
   for (let start = 0; start < jobs.length; start += 32) {
     const checks = await Promise.all(jobs.slice(start, start + 32).map(async job =>
-      await completeFile(job.path) ? null : job));
+      await completeFile(job.path) && (!job.liquidMask || await completeLiquidMaskCheckpoint(job)) ? null : job));
     result.push(...checks.filter(Boolean));
   }
   return result;
@@ -530,6 +535,7 @@ try {
         const shape = coreShape(width, height, tx, ty);
         leafTasks.push({
           kind: "render",
+          liquidMask: dailyMasks,
           id: serial++,
           world,
           pw,
@@ -605,7 +611,12 @@ try {
     const { tileCount: verified, tileIndex } = await writeBakedTileIndex(resolve(publish, world), width, height, generatedAt);
     const skyStartedAt = data.metadata.skyStartedAt;
     const includeSky = world === "middle";
-    if (verified + 4 + Number(includeSky) > 20000) throw new Error(`${world} exceeds the publication file budget`);
+    // DZI, manifest, generation JSON and pack, tile index, optional sky and mask.
+    if (verified + 5 + Number(includeSky) + Number(dailyMasks) > 20000)
+      throw new Error(`${world} exceeds the publication file budget`);
+    const liquidMask = dailyMasks ? await writeBakedWorldLiquidMask(publish, world, seed, renderId,
+      { x: minX, y: top, width, height }, leafTasks.filter(job => job.world === world)) : undefined;
+    if (liquidMask) log(`${world} liquid mask: ${liquidMask.bytes} bytes`);
     if (includeSky) {
       const { bakeSkyOverview } = await import("./bake-sky-overview.mjs");
       await atomicWrite(resolve(publish, world, bakedSkyOverviewName(seed, skyStartedAt)), await bakeSkyOverview(seed, skyStartedAt, capture, ngPlus));
@@ -632,6 +643,7 @@ try {
       renderBackend: backend,
       ...(powders && { powderVersion: 1 }),
       ...(data.basins && { basinVersion: data.basins.version }),
+      liquidMask,
       reportInventoryVersion: REPORT_INVENTORY_VERSION,
       moonLayerVersion: MOON_LAYER_VERSION,
       skyStartedAt,
