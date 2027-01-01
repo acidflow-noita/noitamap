@@ -74,6 +74,8 @@ describe('live GPU buffer sizing', () => {
     expect(smaller).toEqual(grid(1536, 896, 8));
     expect(fitLiveTerrainBuffer(desired, undefined, world)).toBe(desired);
     expect(fitLiveTerrainBuffer(smaller, smaller, world)).toBe(smaller);
+    const desktop = grid(3328, 1920);
+    expect(fitLiveTerrainBuffer(grid(3200, 1824), desktop, world, 8 * 1024 * 1024)).toEqual(desktop);
   });
 
   it('never grows through a world edge or across the live buffer budget', () => {

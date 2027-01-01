@@ -208,7 +208,7 @@ function planArea(visible: ViewportTerrainBounds, bounds: ViewportTerrainBounds,
  * trailing margins. Keep the existing grid origin, scale and world clip.
  * Limit growth to one eighth per axis and leave large buffers unchanged. */
 export function fitLiveTerrainBuffer(plan: InstantTerrainViewportPlan, previous: InstantTerrainViewportPlan | undefined,
-  bounds: ViewportTerrainBounds): InstantTerrainViewportPlan {
+  bounds: ViewportTerrainBounds, budget = 4 * 1024 * 1024): InstantTerrainViewportPlan {
   if (!previous || plan.pixelWidth < 256 || plan.pixelHeight < 256 || !Number.isInteger(plan.scale)) return plan;
   const fit = (n: number, before: number, available: number) => {
     const step = n >= 1024 ? 128 : n >= 512 ? 64 : 32;
@@ -217,7 +217,7 @@ export function fitLiveTerrainBuffer(plan: InstantTerrainViewportPlan, previous:
   };
   const pixelWidth = fit(plan.pixelWidth, previous.pixelWidth, bounds.x + bounds.width - plan.x);
   const pixelHeight = fit(plan.pixelHeight, previous.pixelHeight, bounds.y + bounds.height - plan.y);
-  if ((pixelWidth === plan.pixelWidth && pixelHeight === plan.pixelHeight) || pixelWidth * pixelHeight > 4 * 1024 * 1024)
+  if ((pixelWidth === plan.pixelWidth && pixelHeight === plan.pixelHeight) || pixelWidth * pixelHeight > budget)
     return plan;
   return { ...plan, pixelWidth, pixelHeight, width: pixelWidth * plan.scale, height: pixelHeight * plan.scale };
 }
@@ -1045,9 +1045,13 @@ export function createInstantTerrainViewport(options: {
     let region = cached && usable(cached) ? cached : grid ? padTouchTerrain(coverage, grid, bounds) : fitLiveTerrainBuffer(
       planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
         width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!,
-      prior, bounds);
-    if (next && region !== cached) {
-      if (pixelsOf(region) > 14 * 1024 * 1024 || Math.max(region.pixelWidth, region.pixelHeight) > 8192)
+      // Keep two fitted desktop views within the 16 Mi-pixel return cache.
+      // Larger overviews already use outwardView's bounded zoom margin.
+      prior, bounds, touchBudget ? undefined : 8 * 1024 * 1024);
+    // Ordinary OSD wheel and pinch springs have no flight camera. Their
+    // intermediate zoom levels are just as transient as a guided flight.
+    if ((next || pitch !== destinationPitch) && region !== cached) {
+      if (next && (pixelsOf(region) > 14 * 1024 * 1024 || Math.max(region.pixelWidth, region.pixelHeight) > 8192))
         region = planArea(visible, bounds, Math.max(1, Math.floor(pitch)))!;
       region = { ...region, inFlight: true };
     }
