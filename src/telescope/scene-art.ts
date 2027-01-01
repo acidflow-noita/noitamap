@@ -1,5 +1,5 @@
 import { cleanSceneColors, clipCavernBackdrop, sceneBitmapColors } from './scene-colors';
-import { preparedArtLayer } from './prepared-scene-pixels';
+import { preparedArtLayer, sceneTexturePeriod } from './prepared-scene-pixels';
 import { exitCapsuleBackgrounds, resolveScenePath, decodeScenePng } from './scene-png';
 import { pixelSceneConfig } from './scene-options';
 import { getDataZip } from '../data-archive';
@@ -229,13 +229,31 @@ export async function compositeSceneBitmap(
             recolored[i + 3] = color >>> 24;
           }
         }
+        if (sceneTexturePeriod(key) && scene.x !== undefined && scene.y !== undefined && raw?.imgElement) {
+          // Use the bake's world-space material selection under the original
+          // foreground. Keep FORCE AIR's backdrop and clear markers intact.
+          const { loadSceneMaterialPainter } = await import('./terrain-scenes');
+          const source = { data: raw.imgElement, width: raw.width, height: raw.height };
+          const placed = { ...scene, x: scene.x, y: scene.y };
+          const { pixels } = (await loadSceneMaterialPainter())(placed, source);
+          const d = source.data;
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (!d[i + 3] || (!d[i] && !d[i + 1] && d[i + 2] === 66)) continue;
+            recolored[i] = pixels[i];
+            recolored[i + 1] = pixels[i + 1];
+            recolored[i + 2] = pixels[i + 2];
+            recolored[i + 3] = pixels[i + 3];
+          }
+        }
         cleanSceneColors(recolored);
         if (raw?.imgElement instanceof Uint8Array || raw?.imgElement instanceof Uint8ClampedArray) {
           applyFlatLiquidArt({ data: raw.imgElement, width: raw.width, height: raw.height },
             recolored, visualData, scene.variantKey);
         }
       } catch (e) {
-        recolored = baseImg;
+        // A texture load failure must not expose the raw material/spawn
+        // codes. The flat recolor still contains the original scene art.
+        if (recolored === baseImg) throw e;
         console.warn('[OSD Bridge] Failed to recolor pixel scene:', scene.key, e);
       }
       if (publish && (recolored instanceof Uint8Array || recolored instanceof Uint8ClampedArray))

@@ -108,6 +108,7 @@ try {
           file: 'pixels.bin.gz', scenes: result.pixelScenes,
           packedBytes: result.pixelPack.length, compressedBytes: compressedPixels.length,
           decodedPixelBytes: result.pixelBytes,
+          texturePeriods: result.texturePeriods,
           sha256: createHash('sha256').update(compressedPixels).digest('hex'),
         };
         console.log(`[scene assets] pixels: ${result.pixelScenes} scenes; ${compressedPixels.length} compressed bytes; ${result.pixelBytes} decoded bytes verified, expanded only on demand`);

@@ -1,4 +1,4 @@
-import type { SceneArt, FlatSceneArt } from './scene-art-pack';
+import type { SceneArt } from './scene-art-pack';
 import { packs, provenance } from 'virtual:noitamap-scene-assets';
 import { immutableTelescopeAssets, revisionedAssetUrl } from './immutable-assets';
 import { loadSceneAssetOffThread, loadSceneInputsOffThread } from './scene-input-loader';
@@ -145,24 +145,52 @@ export function preparedArtLayer(key: string, kind: 'visual' | 'background' | 'b
   catch { return; }
 }
 
-type PlacedScene = { key: string; name: string; variantKey?: string; imgElement?: unknown; width: number; height: number };
+type PlacedScene = { key: string; name: string; variantKey?: string; imgElement?: unknown; width: number; height: number; x?: number; y?: number };
 type Layers = { background: boolean; mid: boolean; visual: boolean };
+
+export function sceneTexturePeriod(key: string) {
+  return packs.pixels?.texturePeriods?.[key];
+}
 
 export function preparedSceneArt(scene: PlacedScene, settings: {
   layers: Layers; layerOverrides: Record<string, Partial<Layers>>;
 }) {
   const { key, name, width, height, variantKey } = scene;
-  const flat = ready?.[key]?.art?.flat;
+  const art = ready?.[key]?.art;
+  const flat = art?.flat ?? art?.stamp;
   if (!flat || scene.imgElement || flat.width !== width || flat.height !== height) return;
   const split = key.indexOf('/');
   if (split < 1 || name !== key.slice(split + 1) || (variantKey && variantKey !== 'biome=' + key.slice(0, split))) return;
   const custom = settings.layerOverrides[name] ?? settings.layerOverrides[key];
   const { background, mid, visual } = custom ? { ...settings.layers, ...custom } : settings.layers;
-  if (background && mid && visual) return flat;
+  if (!background || !mid || !visual) return;
+  if (art?.flat) return art.flat;
+  if (art?.stamp && scene.x !== undefined && scene.y !== undefined)
+    return { stamp: art.stamp, width, height, x: scene.x, y: scene.y };
 }
 
-export async function openPreparedArt(record: FlatSceneArt) {
+type PreparedArt = NonNullable<ReturnType<typeof preparedSceneArt>>;
+let textureAtlas: Promise<typeof import('./terrain-material-atlas')> | undefined;
+export async function openPreparedArt(record: PreparedArt) {
   try {
+    if ('stamp' in record) {
+      const { getMaterialAtlas, materialTexelRGBA } = await (textureAtlas ??= import('./terrain-material-atlas')
+        .then(async module => { await module.initMaterialAtlas(); return module; })
+        .catch(error => { textureAtlas = undefined; throw error; }));
+      const atlas = getMaterialAtlas()!;
+      const pixels = image(record.stamp), data = pixels.data;
+      // Resolve the texture slots directly. No PNG or cache write per
+      // catwalk, pillar or stair. The source template remains shared.
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] !== 1) continue;
+        const color = materialTexelRGBA(atlas, data[i] | data[i + 1] << 8,
+          record.x + i / 4 % record.width, record.y + Math.floor(i / 4 / record.width));
+        if (color < 0) { data[i + 3] = 0; continue; }
+        data[i] = color >>> 16 & 255; data[i + 1] = color >>> 8 & 255;
+        data[i + 2] = color & 255; data[i + 3] = color >>> 24;
+      }
+      return { bitmap: await createImageBitmap(pixels), blob: null };
+    }
     const type = record.format === 'webp' ? 'image/webp' : 'image/png';
     const blob = new Blob([record.bytes as Uint8Array<ArrayBuffer>], { type });
     const bitmap = await createImageBitmap(blob);

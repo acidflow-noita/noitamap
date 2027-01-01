@@ -37,7 +37,7 @@ import { markerCardAnchor, mountPOICardPlacement, type CardAnchor } from './poi-
 import { POICardLifecycle, type POICardOwner, type POICardRequest } from './poi-card-lifecycle';
 import Flatbush from "flatbush";
 import { CONTAINER_TYPES } from "./poi-containers";
-import { preparedSceneMask, prepareScenePixelInputs, joinScenePixelInputs, openPreparedArt, preparedSceneArt } from './prepared-scene-pixels';
+import { preparedSceneMask, prepareScenePixelInputs, joinScenePixelInputs, openPreparedArt, preparedSceneArt, sceneTexturePeriod } from './prepared-scene-pixels';
 import { EGG_SPAWNS } from './egg-spawns';
 import { getPOISpawnDetails } from './poi-spawn-details';
 import { prepareAssetJobs } from './background-idle';
@@ -1751,7 +1751,7 @@ export function prepareWorldArtwork(layers: TileLayer[], scenes: PixelScene[], s
       // Fresh material replacements are cheap to recolor. Don't serialize
       // them behind unrelated PNG writes and decodes. The ordinary cache
       // remains available to a reload or a return to a saved generation.
-      const record = key === scene.key && preparedSceneArt(scene, pixelSceneConfig);
+      const record = (key === scene.key || sceneTexturePeriod(scene.key)) && preparedSceneArt(scene, pixelSceneConfig);
       if (record) packed.push([key, scene, record]);
       // On a new seed the ordinary painters are already resident. Reserve
       // plain misses for the first placement in world order too. A handful
@@ -1927,7 +1927,6 @@ function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false):
   const material = !vk || (vk.startsWith('biome=') && !vk.includes('&')) ? ''
     : vk.split('&').filter(p => p && !p.startsWith('biome=')).join('&');
   const key = material ? `${scene.key}|${material}` : scene.key;
-  if (scene.key.endsWith('/slimepit')) return `${key}|submerged-items-v1`;
   if (scene.key === 'general/orbroom' || scene.key.startsWith('general/orbroom#')) {
     const layers = pixelSceneConfig.layerOverrides.orbroom ?? pixelSceneConfig.layerOverrides['general/orbroom'];
     const { background, mid, visual } = { ...pixelSceneConfig.layers, ...layers };
@@ -1946,7 +1945,18 @@ function sceneRenderKey(scene: PixelScene, seed: number, separateEdges = false):
     return `${scene.key}|cavern-mask-v2|${scene.x},${scene.y}|${vk}|${+background}${+mid}${+visual}`;
   }
   if (scene.key === GOLD_ROOM_REPAIR_KEY) return `${key}|${scene.x ?? 0},${scene.y ?? 0}`;
+  const period = sceneTexturePeriod(scene.key);
+  if (period) {
+    const { background, mid, visual } = { ...pixelSceneConfig.layers,
+      ...(pixelSceneConfig.layerOverrides[scene.name] ?? pixelSceneConfig.layerOverrides[scene.key]) };
+    // Substitutions can change the material's texture period. Only the
+    // default visible stencil has the repeat verified by the packer.
+    const wrap = !material && visual;
+    const phase = (n: number, p: number) => wrap && p ? (n % p + p) % p : n;
+    return `${scene.key}|tex-v1|${vk}|${phase(scene.x, period[0])},${phase(scene.y, period[1])}|${+background}${+mid}${+visual}`;
+  }
   const cavern = carvedRoomBiome(scene.key);
+  if (scene.key.endsWith('/slimepit')) return `${key}|submerged-items-v1`;
   if (!cavern) return key;
   // The painter forces these rooms to the same 256 x 256 cave texture.
   // Preserve its phase for negative coordinates and retain every material
@@ -1974,7 +1984,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
       // These scenes need actual placement coordinates, seed or biome context.
       const allKeys = getAllPixelSceneKeys().filter(key => !questMoonEffect(key) && !carvedRoomBiome(key) && !isWaterCaveLayout(key) && !isSkyOrHellRoom(key)
         && !exitCapsuleBackgrounds.has(key) && !biomeShopVisualPath(key) && key !== 'general/the_end_shop' && key !== 'general/orbroom'
-        && !isHourglassCavern(key) && !key.endsWith('/slimepit')
+        && !isHourglassCavern(key) && !key.endsWith('/slimepit') && !sceneTexturePeriod(key)
         && !pixelSceneConfig.skipBiomes.has(key.split('/')[0])
         && !pixelSceneConfig.skipNames.has(getPixelSceneData(key)?.name || key.slice(key.indexOf('/') + 1)));
       if (allKeys.length === 0) return;
@@ -2017,7 +2027,7 @@ export const prefetchAllSceneBitmaps = createScenePrefetch(async (isCurrent, bef
             if (art) {
               art.bitmap.close();
               if (!isCurrent()) break;
-              await cacheSceneBitmap(key, art.blob, record.width, record.height);
+              if (art.blob) await cacheSceneBitmap(key, art.blob, record.width, record.height);
               warmed++;
               continue;
             }
@@ -2479,7 +2489,10 @@ async function buildSceneBitmaps(
       release();
       return null;
     }
-    recent?.remember(uniqueKeys.keys());
+    // Stamps come straight from the catalogue. Thousands of per-placement
+    // keys would overflow the reload hint and have no disk entry to read.
+    if (recent) recent.remember([...uniqueKeys].filter(([, scene]) =>
+      !sceneTexturePeriod(scene.key)?.[0]).map(([key]) => key));
 
     console.log(
       `[OSD Bridge] Pixel scene bitmaps: ${bitmapByKey.size}/${uniqueKeys.size} ` +

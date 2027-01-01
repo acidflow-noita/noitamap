@@ -21,7 +21,8 @@ it('gates the actual bridge prefetch loop before every missing scene and resumes
   const dependencies = {
     createScenePrefetch, questMoonEffect, biomeShopVisualPath, isSkyOrHellRoom, isHourglassCavern,
     exitCapsuleBackgrounds: new Map([['snowcave/altar_snowcave_capsule', null]]),
-    getAllPixelSceneKeys: () => ['one', 'general/the_end_shop', 'coalmine/shop', 'crypt/shop_b', 'general/moon',
+    sceneTexturePeriod: (key: string) => key === 'textured' ? [64, 64] : undefined,
+    getAllPixelSceneKeys: () => ['one', 'textured', 'general/the_end_shop', 'coalmine/shop', 'crypt/shop_b', 'general/moon',
       'the_sky/mining', 'the_end/mining', 'the_sky/cathedral', 'the_end/cathedral',
       'snowcastle/side_cavern_left', 'snowcastle/side_cavern_right',
       'two', 'snowcave/altar_snowcave_capsule', 'three', 'ignored/room', 'mine/fixed', 'mine/alias'],
@@ -152,6 +153,7 @@ it('reserves warm plain misses for the canonical painter and keeps packed, memor
     capturedGoldRepairs: () => [], batchConfig: () => '', separateArtKey: (scene: any) => scene.render ?? scene.key,
     liveSceneBitmaps: { acquire: (key: string) => key === 'resident' ? { release } : undefined },
     carvedRoomBiome: () => null, biomeShopVisualPath, isWaterCaveLayout: () => false, GOLD_ROOM_REPAIR_KEY: 'repair',
+    sceneTexturePeriod: () => undefined,
     preparedSceneArt: ({ key }: any) => key === 'packed' ? {} : undefined, openPreparedArt: open,
     prepareAssetJobs: (jobs: any[], run: (job: any) => Promise<void>) => Promise.all(jobs.map(run)),
     getCachedSceneBitmapsBulk: read,

@@ -10,6 +10,8 @@ import { decodeScenePng, getScenePngIndex, exitCapsuleBackgrounds, resolveSceneP
 import { decodePngToRgba } from '../src/telescope/png-decode';
 import { GOLD_ROOM_KEY } from '../src/telescope/captured-gold-room';
 import { PIXEL_SCENE_BIOME_MAP } from '../src/worldgen/full-pools';
+import { MATERIAL_COLOR_LOOKUP } from '../src/worldgen/materials/full';
+import { getMaterialAtlas } from '../src/telescope/terrain-material-atlas';
 import { NG_PLUS_WALL_TEXTURE, biomeShopVisualPath, carvedRoomBiome, isSkyOrHellRoom, isHourglassCavern, isWaterCaveLayout } from '../src/telescope/terrain-metadata';
 
 const maxBytes = 256 * 1024;
@@ -45,10 +47,55 @@ export function flatPng(data: Uint8ClampedArray, width: number, height: number) 
 type Raw = { width: number; height: number; imgElement: Uint8Array | Uint8ClampedArray };
 type Paint = (name: string, source: Raw['imgElement'], biome: string) => Uint8Array;
 
+// Opaque foreground art hides the material underneath. Exposed material
+// textures can share a bitmap only when their world coordinates wrap to
+// the same texels. Biome fill uses noise at absolute coordinates.
+function materialPeriod(raw: Raw, visual: { data: Uint8ClampedArray; width: number; height: number } | null,
+  periods: Map<number, [number, number]>) {
+  let w = 1, h = 1;
+  const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
+  const data = raw.imgElement;
+  for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue;
+    if (visual) {
+      const x = i / 4 % raw.width, y = Math.floor(i / 4 / raw.width);
+      if (x < visual.width && y < visual.height && visual.data[4 * (y * visual.width + x) + 3] === 255) continue;
+    }
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (r && r === g && g === b) return [0, 0];
+    const size = periods.get(r << 16 | g << 8 | b);
+    if (!size) continue;
+    w = w / gcd(w, size[0]) * size[0];
+    h = h / gcd(h, size[1]) * size[1];
+  }
+  if (w > 1 || h > 1) return [w, h];
+}
+
 /** Build from the same scene catalogue and colour rules as the fallback.
  * Large or position-specific scenes stay on their ordinary painting path. */
-export async function prepareSceneArt(materials: Record<number, number>, paint: Paint) {
+export async function prepareSceneArt(materials: Record<number, number>, paint: Paint, texturePeriods: Record<string, number[]>) {
   const [index, zip] = await Promise.all([getScenePngIndex(), getDataZip()]);
+  const atlas = getMaterialAtlas();
+  if (!atlas) throw new Error('Missing scene material atlas');
+  const periods = new Map<number, [number, number]>();
+  const opaque = new Map<number, number>();
+  const entries = new Map<number, number>();
+  for (const [hex, name] of Object.entries(MATERIAL_COLOR_LOOKUP)) {
+    const entry = atlas.entryByMaterial.get(name);
+    const color = parseInt(hex, 16) & 0xffffff;
+    opaque.delete(color);
+    entries.delete(color);
+    if (!entry) periods.delete(color);
+    else {
+      const [x, y, w, h] = atlas.meta.subarray(entry * 4 - 4, entry * 4);
+      entries.set(color, entry);
+      periods.set(color, [w, h]);
+      let solid = true;
+      for (let j = y; solid && j < y + h; j++)
+        for (let i = x; i < x + w; i++) if (atlas.data[(j * atlas.width + i) * 4 + 3] !== 255) { solid = false; break; }
+      if (solid) opaque.set(color, entry);
+    }
+  }
   // Rolled fills reuse the same ornament and backdrop but change the
   // material underneath. Keep both layers for those rooms even if their
   // default artwork can be flattened into a single PNG.
@@ -87,7 +134,10 @@ export async function prepareSceneArt(materials: Record<number, number>, paint: 
     const skipBg = biome === 'temple' || (biome === 'general' && !cave);
     const [background, visual] = await Promise.all([skipBg ? null : layer('background'), layer('visual')]);
     if (!exit && !cave && !isHourglassCavern(key) && !key.startsWith('general/the_end_shop')) {
+      const period = materialPeriod(raw, visual, periods);
+      if (period) texturePeriods[key] = period;
       const { width, height } = raw;
+      if (period && (!period[0] || variants.has(name))) return { background: art.background, visual: art.visual };
       const painted = paint(name, raw.imgElement, biome);
       cleanSceneColors(painted);
       // The liquid pass consumes visual alpha. Layer records already own a
@@ -97,6 +147,25 @@ export async function prepareSceneArt(materials: Record<number, number>, paint: 
       const result = flattenOpaqueLayers(width, height,
         [background && background.width >= width / 2 ? background : null, mid, visual]);
       if (result) {
+        if (period) {
+          // flattenOpaqueLayers leaves only alpha 0 or 255. A tag of 1
+          // stores an atlas entry in RG until the placement is known.
+          // Translucent textures still need the full layered compositor.
+          const data = raw.imgElement;
+          for (let i = 0; i < result.length; i += 4) {
+            if (!data[i + 3]) continue;
+            const rgb = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
+            if (!periods.has(rgb)) continue;
+            const x = i / 4 % width, y = Math.floor(i / 4 / width);
+            if (visual && x < visual.width && y < visual.height && visual.data[4 * (y * visual.width + x) + 3]) continue;
+            const entry = (background ? opaque : entries).get(rgb);
+            if (!entry) return { background: art.background, visual: art.visual };
+            result[i] = entry & 255; result[i + 1] = entry >>> 8;
+            result[i + 2] = 0; result[i + 3] = 1;
+          }
+          const stamp = encode(result, width, height);
+          return { background: art.background, visual: art.visual, stamp };
+        }
         // Use a browser-decodable entry directly in the persistent bitmap
         // cache. An F5 never needs the material pack just to reopen this art.
         const bytes = flatPng(result, width, height);

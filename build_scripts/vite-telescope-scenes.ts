@@ -127,8 +127,9 @@ export function telescopeScenesPlugin(root: string, inputs = createSceneInputs(r
           command === "serve"
             ? JSON.stringify(`/@fs/${path}`)
             : `import.meta.ROLLUP_FILE_URL_${this.emitFile({ type: "asset", name: `telescope-scenes-${key}.bin.gz`, source })}`;
+        const periods = key === "pixels" ? `, texturePeriods: ${JSON.stringify(pack.texturePeriods)}` : '';
         urls.push(
-          `${JSON.stringify(key)}: { url: ${url}, scenes: ${pack.scenes}, bytes: ${pack.packedBytes}${loadPlacement} }`,
+          `${JSON.stringify(key)}: { url: ${url}, scenes: ${pack.scenes}, bytes: ${pack.packedBytes}${loadPlacement}${periods} }`,
         );
       }
       return `export const provenance = ${JSON.stringify(manifest.provenance)}; export const packs = { ${urls.join(",")} };`;

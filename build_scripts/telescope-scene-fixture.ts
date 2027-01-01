@@ -65,10 +65,11 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string,
   let pixelPack: Uint8Array | undefined;
   let pixelBytes = 0;
   let pixelScenes = 0;
+  const texturePeriods: Record<string, number[]> = {};
   if (fullPixels) {
     const { prepareStaticSceneBits } = await import('../src/telescope/static-terrain-mask');
     const { mountainStampWrites } = await import('../src/telescope/mountain-stamp-materials');
-    const artFor = await prepareSceneArt(modules.MATERIAL_COLOR_CONVERSION, modules.recolorPixelSceneForBiome);
+    const artFor = await prepareSceneArt(modules.MATERIAL_COLOR_CONVERSION, modules.recolorPixelSceneForBiome, texturePeriods);
     const data: Record<string, any> = {}, spawns: Record<string, any[]> = {};
     for (const [key, scene] of Object.entries(modules.PIXEL_SCENE_DATA) as [string, any][]) {
       await modules.ensureScenePixels(scene, { art: false });
@@ -115,6 +116,7 @@ export async function bakeScenePack(fullPixels: boolean, provenance: string,
     sourceBytes: snapshotSourceBytes,
     restoredBytes: snapshotRestoredBytes,
     pixelPack,
+    texturePeriods,
     pixelScenes,
     pixelBytes,
   };
