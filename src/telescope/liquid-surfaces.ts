@@ -38,7 +38,8 @@ export function liquidTerrainLayers<T extends WangLayer & { biomeName: string }>
 
 // A Wang spawn marker has zero coverage. Inside a pool, interpolation
 // magnifies that one sample into a dark pocket about ten world pixels wide.
-// Only restore a marker surrounded on three sides by the same liquid.
+// Restore surrounded markers and submerged markers against a sloping
+// solid bed. Never bridge open air, dissimilar liquids or adjacent spawns.
 // Read the original neighbors throughout so repairs cannot propagate.
 export function liquidSpawnLayer<T extends WangLayer>(
   layer: T, colors: ReadonlyMap<number, number>, spawns: ReadonlySet<number>, liquids: ReadonlySet<number>,
@@ -48,19 +49,31 @@ export function liquidSpawnLayer<T extends WangLayer>(
   const stride = 3 * width;
   let corrected: Uint8Array | undefined;
   const rgb = (p: number) => buffer[p] << 16 | buffer[p + 1] << 8 | buffer[p + 2];
+  const bed = (p: number) => buffer[p] > 0 && buffer[p] === buffer[p + 1] && buffer[p] === buffer[p + 2];
   // The first four rows are generator padding. Do not bridge a region edge.
   for (let y = 5; y < mapH + 3; y++) {
     const end = (y + 1) * stride - 3;
     for (let p = y * stride + 3; p < end; p += 3) {
       if (buffer[p] === buffer[p + 1] && buffer[p] === buffer[p + 2]) continue;
-      const water = rgb(p - 3);
-      if (!water || water !== rgb(p + 3) || water === rgb(p) ||
-          (water !== rgb(p - stride) && water !== rgb(p + stride))) continue;
+      const left = rgb(p - 3), right = rgb(p + 3), above = rgb(p - stride);
+      let source = p - 3;
+      if (left === right) {
+        if (left !== above && left !== rgb(p + stride)) continue;
+      } else {
+        // The marker can occupy the last wet cell in a row. Require a
+        // contiguous corner of water and solid fill on the dry sides.
+        if (above !== left && above !== right) continue;
+        const step = above === left ? -3 : 3;
+        if (!bed(p - step) || !bed(p + stride) || rgb(p - stride + step) !== above) continue;
+        source = p + step;
+      }
+      const water = rgb(source);
+      if (!water || water === rgb(p)) continue;
       const id = colors.get(water);
       if (id === undefined || !liquids.has(id) || spawns.has(water) || !spawns.has(rgb(p))) continue;
       // The terrain upload owns this copy. Keep the generation, original
       // spawn color, search index and worker inputs intact.
-      (corrected ??= buffer.slice()).copyWithin(p, p - 3, p);
+      (corrected ??= buffer.slice()).copyWithin(p, source, source + 3);
     }
   }
   return corrected ? { ...layer, buffer: corrected } : layer;

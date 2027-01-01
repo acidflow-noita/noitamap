@@ -29,6 +29,20 @@ describe("flat authored liquid surfaces", () => {
     expect(result.buffer).toEqual(original);
   });
 
+  it("fills prop markers at either end of a submerged shelf but never across open air", () => {
+    const layer = { width: 7, mapH: 3, buffer: new Uint8Array(7 * 7 * 3) };
+    const water = 0x2f554c, spawn = 0xc88d1a;
+    const set = (i: number, c: number) => layer.buffer.set([c >> 16, c >> 8, c], i * 3);
+    layer.buffer.fill(255);
+    for (let i = 29; i <= 33; i++) set(i, water);
+    for (let i = 37; i <= 39; i++) set(i, water);
+    set(36, spawn); set(40, spawn);
+    const paint = () => liquidSpawnLayer(layer, new Map([[water, 56]]), new Set([spawn]), new Set([56]));
+    expect(paint().buffer.slice(108, 123)).toEqual(layer.buffer.slice(87, 102));
+    set(35, 0); set(47, 0);
+    expect(paint()).toBe(layer);
+  });
+
   const steppedPool = () => {
     const GW = 10, GH = 8, mat = new Uint16Array(GW * GH), cov = new Float32Array(GW * GH);
     for (let y = 2; y <= 5; y++) for (let x = y === 2 ? 4 : 1; x <= 6; x++) {
