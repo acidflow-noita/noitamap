@@ -577,6 +577,19 @@ export async function getCachedSceneBitmapsBulk(keys: string[]): Promise<Map<str
   if (keys.length === 0) return result;
   try {
     const db = await openDB();
+    // WebKit can spend milliseconds per miss even inside one transaction.
+    // Read a bounded list of keys first on large scene batches. If the
+    // store exceeds the limit, fall back to direct reads for every key.
+    if (keys.length > 128) {
+      const index = db.transaction(SCENE_BITMAP_STORE_NAME, "readonly").objectStore(SCENE_BITMAP_STORE_NAME);
+      const limit = 4096;
+      const names = await storage.read<IDBValidKey[]>(index.getAllKeys(undefined, limit + 1));
+      if (names.length <= limit) {
+        const known = new Set(names);
+        keys = keys.filter(key => known.has(SCENE_BITMAP_PREFIX + key));
+        if (!keys.length) return result;
+      }
+    }
     const tx = db.transaction(SCENE_BITMAP_STORE_NAME, "readonly");
     const store = tx.objectStore(SCENE_BITMAP_STORE_NAME);
     const now = Date.now();
