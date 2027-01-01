@@ -45,6 +45,7 @@ function context() {
     useProgram: vi.fn(), getProgramParameter: () => true, getUniformLocation: vi.fn(),
     createTexture: vi.fn(() => ({})), bindTexture: vi.fn(), enable: vi.fn(), disable: vi.fn(),
     blendFunc: vi.fn(), texParameteri: vi.fn(), texImage2D: vi.fn(), activeTexture: vi.fn(),
+    texStorage2D: vi.fn(), texSubImage2D: vi.fn(),
     uniform2f: vi.fn(), uniform1i: vi.fn(), uniform2i: vi.fn(), uniform4f: vi.fn(),
     clear: vi.fn(), drawArrays: vi.fn(), deleteTexture: vi.fn(), deleteProgram: vi.fn(),
     getError: vi.fn(() => 0), NO_ERROR: 0,
@@ -64,7 +65,9 @@ it('keeps the visible tile order, uploads each texture once and never replays a 
   tiles.add(b, 74, 20, 72, 72, 128, 128);
   tiles.add(b, 400, 20, 72, 72, 128, 128);
   tiles.finish();
-  expect(gl.texImage2D).toHaveBeenCalledTimes(3); // Two tiles and one axis table.
+  expect(gl.texImage2D).toHaveBeenCalledTimes(2);
+  expect(gl.texStorage2D).toHaveBeenCalledOnce();
+  expect(gl.texSubImage2D).toHaveBeenCalledOnce();
   expect(gl.drawArrays).toHaveBeenCalledTimes(2);
   expect(gl.uniform4f.mock.calls.map(call => call.slice(1))).toEqual([[3,20,76,92], [74,20,146,92]]);
   tiles.retire(viewer);
@@ -73,7 +76,9 @@ it('keeps the visible tile order, uploads each texture once and never replays a 
   next.begin();
   next.add(b, 27, 20, 72, 72, 128, 128);
   next.finish();
-  expect(gl.texImage2D).toHaveBeenCalledTimes(4);
+  expect(gl.texImage2D).toHaveBeenCalledTimes(2);
+  expect(gl.texStorage2D).toHaveBeenCalledOnce();
+  expect(gl.texSubImage2D).toHaveBeenCalledTimes(2);
   expect(gl.drawArrays).toHaveBeenCalledTimes(3);
   expect(gl.uniform4f.mock.calls.at(-1)?.slice(1)).toEqual([27,20,99,92]);
   next.retire(viewer);
@@ -172,7 +177,8 @@ it('retains textures across a same-size owner change and falls back on a failed 
   canvas.style.opacity = '0.9';
   paint(293.2, 120.25);
   expect(canvas.style.transform).toBe('translate(264px,118px)');
-  expect(gl.texImage2D).toHaveBeenCalledTimes(3);
+  expect(gl.texImage2D).toHaveBeenCalledOnce();
+  expect(gl.texSubImage2D).toHaveBeenCalledTimes(2);
   paint(20, 20, false);
   expect(canvas.style.opacity).toBe('0.9');
   fail();
@@ -232,6 +238,13 @@ it('composes overlapping sky tiles in order and adds their clipped area once, th
   tiles.finish();
   expect(gl.drawArrays).toHaveBeenCalledTimes(5);
   expect(gl.copyTexSubImage2D).toHaveBeenCalledTimes(2);
+  // A smaller sky crop reuses storage, but only the new clip is added.
+  tiles.begin(); capture(); detail(0);
+  tiles.completeSky({ x: 5, y: 12, width: 60, height: 30 });
+  tiles.finish();
+  expect(gl.checkFramebufferStatus).toHaveBeenCalledOnce();
+  expect(gl.scissor).toHaveBeenLastCalledWith(0, 34, 60, 30);
+  expect(gl.uniform4f.mock.calls.at(-1)?.slice(1)).toEqual([5, 12, 65, 42]);
   tiles.retire(viewer);
   expect(gl.deleteFramebuffer).toHaveBeenCalledOnce();
   expect(gl.deleteTexture).toHaveBeenCalledTimes(2);

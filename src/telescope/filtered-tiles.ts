@@ -271,6 +271,8 @@ export class FilteredTiles {
     gl.disable(gl.DITHER);
     gl.activeTexture(gl.TEXTURE1);
     this.axes = this.texture();
+    // Allocate once for the bounded CPU table. A pan only changes its rows.
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8UI, 1024, this.table.bytes.length / (4 * 1024));
     gl.activeTexture(gl.TEXTURE0);
   }
 
@@ -473,14 +475,19 @@ export class FilteredTiles {
     const bottom = Math.min(top + canvas.height, clip.y + clip.height);
     if (skyAt === queue.length || x >= right || y >= bottom) return;
     const align = (value: number) => Math.ceil(value / 64) * 64;
-    const w = align(right - x), h = align(bottom - y);
+    // Keep storage through a pan. Shrinking and then growing the framebuffer
+    // forces a driver sync on each resize. Both textures still fit the two
+    // aligned viewport bounds in canFitSky, and reserve can evict them.
+    const w = Math.max(this.sky?.w ?? 0, align(right - x));
+    const h = Math.max(this.sky?.h ?? 0, align(bottom - y));
     let pw = 0, ph = 0;
     for (let i = skyAt; i < queue.length; i++) {
       const tile = queue[i];
       pw = Math.max(pw, Math.min(w, tile.right - tile.x));
       ph = Math.max(ph, Math.min(h, tile.bottom - tile.y));
     }
-    pw = align(pw); ph = align(ph);
+    pw = Math.max(this.sky?.priorWidth ?? 0, align(pw));
+    ph = Math.max(this.sky?.priorHeight ?? 0, align(ph));
     const pixels = w * h + pw * ph;
     this.reserve(pixels - this.skyPixels);
     this.skyPixels = pixels;
@@ -546,7 +553,7 @@ export class FilteredTiles {
     if (this.queue.length) {
       // Submit all the row and column choices together, before sampling.
       gl.activeTexture(gl.TEXTURE1);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8UI, 1024, Math.ceil(this.table.count / 1024), 0,
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1024, Math.ceil(this.table.count / 1024),
         gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, this.table.bytes);
       gl.activeTexture(gl.TEXTURE0);
       if (this.uploaded && gl.getError() !== gl.NO_ERROR) throw Error('Tile upload failed');
