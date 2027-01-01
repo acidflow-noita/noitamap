@@ -1045,9 +1045,9 @@ export function createInstantTerrainViewport(options: {
     let region = cached && usable(cached) ? cached : grid ? padTouchTerrain(coverage, grid, bounds) : fitLiveTerrainBuffer(
       planArea({ x: visible.x - dx - margin, y: visible.y - dy - margin,
         width: visible.width + dx + right + margin * 2, height: visible.height + dy + bottom + margin * 2 }, bounds, scale)!,
-      // Keep two fitted desktop views within the 16 Mi-pixel return cache.
-      // Larger overviews already use outwardView's bounded zoom margin.
-      prior, bounds, touchBudget ? undefined : 8 * 1024 * 1024);
+      // Only extend the reuse budget for transient desktop frames. Changing
+      // the texture extent can change browser sampling on a wide still view.
+      prior, bounds, !touchBudget && (next || pitch !== destinationPitch) ? 8 * 1024 * 1024 : undefined);
     // Ordinary OSD wheel and pinch springs have no flight camera. Their
     // intermediate zoom levels are just as transient as a guided flight.
     if ((next || pitch !== destinationPitch) && region !== cached) {
